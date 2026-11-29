@@ -26,3 +26,27 @@ paths-ignore:
   - app/.cxx/**/_deps/opus-src/**
   - app/.cxx/**/_deps/googletest-src/**
   - app/build/**
+
+# Three rules of the Java suite are left out of the Java and Kotlin analysis. Each reads Kotlin as
+# if it were Java, or repeats a check that already fails the build, and on 2026-11-29 they made up
+# 102 of the 105 results in the app's own code:
+#
+# - java/whitespace-contradicts-precedence (61): `bits and MASK != 0`. The rule takes Kotlin's
+#   infix `and` for Java's `&`, which binds looser than `!=`. A named infix function binds
+#   tighter, so the code means what its spacing says. ktlint holds operator spacing.
+# - java/local-variable-is-never-read (29): `tmp0_other_with_cast`, a variable the Kotlin compiler
+#   writes into every data class's equals(). It is in no source line, so each result points at
+#   line 1 of a file. An unused variable in source is a compiler warning, and a warning fails the
+#   build (allWarningsAsErrors).
+# - java/deprecated-call (12): the calls the sources mark `Marker:`, deprecated in the SDK the app
+#   compiles against and the only ones on Android 7 to 13. Any other deprecated call is a compiler
+#   warning and fails the build.
+#
+# scripts/codeql_config_test.py holds this list to these three ids, each left out by id and never
+# by tag, severity or kind.
+query-filters:
+  - exclude:
+      id:
+        - java/whitespace-contradicts-precedence
+        - java/local-variable-is-never-read
+        - java/deprecated-call
