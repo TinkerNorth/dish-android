@@ -27,7 +27,8 @@ internal fun buildFlowLines(
     var count = 0
     var width = 0
     var height = 0
-    sizes.forEachIndexed { i, (w, h) ->
+    for ((i, size) in sizes.withIndex()) {
+        val (w, h) = size
         if (count > 0 && width + gap + w > maxWidth) {
             lines.add(FlowLine(first, count, width, height))
             first = i

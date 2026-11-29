@@ -34,7 +34,7 @@ read -r -a flags <<< "${GRADLE_FLAGS:-}"
 gradle_with_a_clean_native_log() {
   local log
   log="$(mktemp)"
-  ./gradlew "${flags[@]}" "$@" 2>&1 | tee "$log"
+  ./gradlew ${flags[@]+"${flags[@]}"} "$@" 2>&1 | tee "$log"
   if grep -E '^C/C\+\+: .*[Ww]arning' "$log" > "$log.warnings"; then
     echo "check-builds: the native build printed $(wc -l < "$log.warnings" | tr -d ' ') warning line(s):" >&2
     cat "$log.warnings" >&2

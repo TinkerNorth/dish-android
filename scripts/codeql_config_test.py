@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""The CodeQL config skips exactly the third-party sources the native build fetches.
+"""Code scanning holds the app's own code: what the build fetches and generates is filtered out.
 
     python3 -m unittest discover -s scripts -p 'codeql_config_test.py' -t scripts
 """
+import importlib.util
 import re
 import unittest
 from pathlib import Path
@@ -10,6 +11,10 @@ from pathlib import Path
 import check_source_urls as sources
 
 ROOT = Path(__file__).resolve().parent.parent
+FILTER_SPEC = importlib.util.spec_from_file_location("filter_sarif", ROOT / "scripts/filter-sarif.py")
+filter_sarif = importlib.util.module_from_spec(FILTER_SPEC)
+FILTER_SPEC.loader.exec_module(filter_sarif)
+BUILD_DIRECTORY = "app/build/**"
 CONFIG = (ROOT / ".github/codeql/codeql-config.yml").read_text(encoding="utf-8")
 WORKFLOW = (ROOT / ".github/workflows/codeql.yml").read_text(encoding="utf-8")
 THIRD_PARTY = (ROOT / "THIRD_PARTY.md").read_text(encoding="utf-8")
@@ -36,9 +41,43 @@ def ignored_names():
     return set(re.findall(r"^\s*-\s*['\"]?app/\.cxx/\*\*/_deps/(\w+)-src/\*\*['\"]?\s*$", CONFIG, re.MULTILINE))
 
 
+def step(workflow, name):
+    """The text of one step of the workflow, from its name to the next step's."""
+    match = re.search(rf"^      - name: {re.escape(name)}\n(.*?)(?=^      - name: |\Z)", workflow, re.MULTILINE | re.DOTALL)
+    return match.group(1) if match else ""
+
+
+def action_pin(step_text):
+    match = re.search(r"uses: github/codeql-action/[a-z-]+@([0-9a-f]{40}) # (v[0-9.]+)", step_text)
+    return match.groups() if match else None
+
+
 class CodeqlConfigTest(unittest.TestCase):
-    def test_it_ignores_each_fetched_source_and_nothing_else(self):
+    def test_it_ignores_each_fetched_source(self):
         self.assertEqual(fetched_names(), ignored_names())
+
+    def test_it_ignores_what_the_gradle_build_generates(self):
+        self.assertIn(BUILD_DIRECTORY, filter_sarif.ignored_paths(CONFIG))
+
+    def test_it_ignores_nothing_else_so_the_list_cannot_grow_over_the_apps_own_code(self):
+        fetched = {f"app/.cxx/**/_deps/{name}-src/**" for name in fetched_names()}
+
+        self.assertEqual(fetched | {BUILD_DIRECTORY}, set(filter_sarif.ignored_paths(CONFIG)))
+
+    def test_no_entry_reaches_a_source_set(self):
+        patterns = [filter_sarif.pattern(entry) for entry in filter_sarif.ignored_paths(CONFIG)]
+        own = (
+            "app/src/main/java/com/tinkernorth/dish/DishApplication.kt",
+            "app/src/main/cpp/CMakeLists.txt",
+            "app/src/play/java/com/tinkernorth/dish/source/billing/BillingGateway.kt",
+            "app/src/test/cpp/CMakeLists.txt",
+            "app/build.gradle.kts",
+            "scripts/sbom.py",
+        )
+        for path in own:
+            with self.subTest(path=path):
+                self.assertTrue((ROOT / path).exists())
+                self.assertFalse(any(one.fullmatch(path) for one in patterns))
 
     def test_every_ignored_source_is_attributed_in_third_party(self):
         for name in sorted(ignored_names()):
@@ -47,6 +86,48 @@ class CodeqlConfigTest(unittest.TestCase):
 
     def test_the_cpp_analysis_reads_the_config(self):
         self.assertIn("config-file: ./.github/codeql/codeql-config.yml", WORKFLOW)
+
+
+class FirstPartyUploadTest(unittest.TestCase):
+    """paths-ignore does not filter a compiled language's results, so the workflow does."""
+
+    ANALYZE = "Perform CodeQL analysis"
+    FILTER = "Keep first-party results only"
+    UPLOAD = "Upload the first-party results"
+
+    def test_the_analysis_itself_uploads_nothing(self):
+        analyze = step(WORKFLOW, self.ANALYZE)
+
+        self.assertIn("uses: github/codeql-action/analyze@", analyze)
+        self.assertRegex(analyze, r"(?m)^          upload: never$")
+        self.assertRegex(analyze, r"(?m)^          output: sarif-results$")
+        self.assertEqual(1, WORKFLOW.count("github/codeql-action/analyze@"))
+
+    def test_the_results_pass_through_the_filter_which_reads_the_config(self):
+        filtered = step(WORKFLOW, self.FILTER)
+
+        self.assertIn("python3 scripts/filter-sarif.py .github/codeql/codeql-config.yml", filtered)
+        self.assertIn("first-party.sarif", filtered)
+
+    def test_only_the_filtered_results_are_uploaded_under_the_language_s_category(self):
+        upload = step(WORKFLOW, self.UPLOAD)
+
+        self.assertIn("uses: github/codeql-action/upload-sarif@", upload)
+        self.assertRegex(upload, r"(?m)^          sarif_file: first-party\.sarif$")
+        self.assertIn('category: "/language:${{ matrix.language }}"', upload)
+        self.assertEqual(1, WORKFLOW.count("github/codeql-action/upload-sarif@"))
+
+    def test_the_three_steps_run_in_that_order(self):
+        positions = [WORKFLOW.find(f"- name: {name}\n") for name in (self.ANALYZE, self.FILTER, self.UPLOAD)]
+
+        self.assertNotIn(-1, positions)
+        self.assertEqual(sorted(positions), positions)
+
+    def test_init_analyze_and_upload_are_one_release_of_the_action(self):
+        pins = {action_pin(step(WORKFLOW, name)) for name in ("Initialize CodeQL", self.ANALYZE, self.UPLOAD)}
+
+        self.assertEqual(1, len(pins))
+        self.assertNotIn(None, pins)
 
 
 class CodeqlBuildTest(unittest.TestCase):
