@@ -189,6 +189,8 @@ if [ "$INSTRUMENTED" -eq 1 ]; then
     echo "--with-instrumented needs a device or emulator attached (adb devices lists none)." >&2
     exit 1
   fi
+  "${GRADLE[@]}" :app:assembleGithubDebugAndroidTest
+  python3 scripts/check_test_apk_manifest.py app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk
   "${GRADLE[@]}" :app:connectedGithubDebugAndroidTest "$INTEGRATION_FILTER"
 fi
 

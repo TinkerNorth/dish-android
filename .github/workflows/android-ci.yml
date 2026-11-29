@@ -203,6 +203,11 @@ jobs:
       - name: Build app + test APKs
         run: ./gradlew :app:assembleGithubDebug :app:assembleGithubDebugAndroidTest
 
+      # The manifest merger warns that app/src/androidTest/AndroidManifest.xml removes nothing. It
+      # removes the provider that kills the test process; this fails if it ever stops doing so.
+      - name: The test APK declares no provider its own process cannot load
+        run: python3 scripts/check_test_apk_manifest.py app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk
+
       - name: Run integration tests
         # Same emulator path the screenshots workflow uses (google_apis, KVM):
         # a known-good CI image for this app's GameActivity. Scoped to the
@@ -303,6 +308,9 @@ jobs:
 
       - name: The APK carries no 32-bit x86 library
         run: python3 scripts/check_apk_abis.py app/build/outputs/apk/amazon/debug/app-amazon-debug.apk armeabi-v7a arm64-v8a x86_64
+
+      - name: The test APK declares no provider its own process cannot load
+        run: python3 scripts/check_test_apk_manifest.py app/build/outputs/apk/androidTest/amazon/debug/app-amazon-debug-androidTest.apk
 
       - name: Run integration tests through ARM translation
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0

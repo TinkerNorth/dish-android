@@ -69,7 +69,7 @@ Fixed in this wave, each proven by the lint run that used to need it: `Bluetooth
 `@SuppressLint("MissingPermission")`, by making each read do its permission-gated calls inside its own
 `try` that catches `SecurityException`.
 
-## 4. Build tool deprecations
+## 4. Build tool warnings that are not ours to fix
 
 `./gradlew --warning-mode all help` prints two notices, both from the detekt Gradle plugin 1.23.8
 (`io.gitlab.arturbosch.detekt`), which is the latest stable release; the only newer line is
@@ -82,3 +82,11 @@ Fixed in this wave, each proven by the lint run that used to need it: `Bluetooth
 
 Neither is in this repository's build scripts, so there is nothing to move to a replacement API here;
 the fix is detekt 2.0 when it is stable, and `gradle/libs.versions.toml` moves to it then.
+
+Three more lines appear in a build log and are no statement about this code:
+
+| Line | From | Why it stays |
+|---|---|---|
+| `provider#androidx.startup.InitializationProvider was tagged at AndroidManifest.xml:17 to remove other declarations but no other declaration present` | the manifest merger, building an `androidTest` APK | false: it is the first of the merger's two passes over a test manifest. Built without the element, both test APKs declare the provider (2026-11-29, read with `aapt2 dump xmltree`), and the test process dies loading it. `scripts/check_test_apk_manifest.py` fails a test APK that declares it, in both emulator jobs |
+| `This version only understands SDK XML versions up to 3 but an SDK XML file of version 4 was encountered` | `sdkmanager`, run by `reactivecircus/android-emulator-runner` 2.38.0 (its latest release) with the command-line tools it installs | the action picks that version; nothing here does |
+| `[DEP0005] DeprecationWarning: Buffer() is deprecated` | Node, inside `actions/download-artifact` 8.0.2 | the action's own code |

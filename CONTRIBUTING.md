@@ -425,7 +425,11 @@ Build + style:
   after the debug build) and `scripts/check_sodium_ti_mode.py`
   (libsodium's 128-bit arithmetic on the 64-bit ABIs only).
 - `android-ci.yml`, "Integration tests (emulator)": `connectedGithubDebugAndroidTest`
-  over the `integration` package on an API 35 emulator.
+  over the `integration` package on an API 35 emulator. Before it,
+  `scripts/check_test_apk_manifest.py` fails a test APK whose manifest declares a
+  provider the test process cannot load (the API 28 job runs it on its APK too);
+  `app/src/androidTest/AndroidManifest.xml` says why the manifest merger's warning
+  about that file is wrong.
 - `android-ci.yml`, "C++ host tests (32-bit ARM, qemu)": the `app/src/test/cpp`
   targets built with `g++-arm-linux-gnueabihf` and run by `ctest` under
   `qemu-arm` (`scripts/native-tests.sh armv7`).
