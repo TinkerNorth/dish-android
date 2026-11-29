@@ -5,4 +5,7 @@ package com.tinkernorth.dish.ui.donate
 
 import android.content.Context
 
-internal fun Context.isSupporter(): Boolean = false
+// Tips to a GitHub build are paid on pages outside the app, so the app never learns of one.
+internal class SupporterStatus : SupporterCheck {
+    override fun isSupporter(context: Context): Boolean = false
+}

@@ -320,6 +320,9 @@ detekt {
     config.setFrom(files("detekt.yml"))
     buildUponDefaultConfig = true
     allRules = false
+    // The plugin reads src/main and src/test unless told otherwise, and registers no per-variant task
+    // under AGP's built-in Kotlin; every source set's Kotlin is named here (scripts/detekt_sources_test.py).
+    source.setFrom(fileTree("src") { include("*/java/**/*.kt", "*/kotlin/**/*.kt") })
 }
 
 // Host-built native unit tests bypass AGP NDK because AGP only cross-compiles for Android targets.
