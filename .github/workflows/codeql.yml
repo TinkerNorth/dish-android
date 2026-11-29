@@ -48,7 +48,7 @@ jobs:
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       - name: Pre-install CMake 3.22.1
-        run: ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager "cmake;3.22.1"
+        run: '"${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1"'
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
@@ -57,12 +57,21 @@ jobs:
           queries: security-extended,security-and-quality
           config-file: ./.github/codeql/codeql-config.yml
 
-      - name: Build
+      # CodeQL reads a source file when it sees the compiler read it. Gradle's build cache
+      # (org.gradle.caching in gradle.properties; setup-gradle restores it with the Gradle user
+      # home) hands back compiled classes for sources that did not change, the compiler never runs,
+      # and the java-kotlin analysis fails with no code seen: a pull request that touched only
+      # workflows did that on 2026-11-24. So this build takes nothing from the build cache. The
+      # checkout is fresh, so every compile task then runs.
+      #
+      # It builds the debug variant of every distribution flavor, as the pull request's own build
+      # does: src/play (the Play Billing code), src/amazon and src/storeUpdates are compiled by the
+      # play and amazon flavors only, so the github flavor alone would leave them unread. The native
+      # build is one for all three.
+      - name: Build every flavor, taking nothing from the build cache
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon --no-build-cache --no-configuration-cache \
-            clean :app:assembleGithubDebug \
-            --rerun-tasks
+          ./gradlew --no-daemon --no-build-cache --no-configuration-cache assembleDebug
 
       - name: Stop the build's daemons
         # Their heaps would otherwise sit beside an analysis told it may take 14 GB of the runner's 16.
