@@ -14,6 +14,11 @@
 #                                     hardening dry run (android-ci.yml) scans and signs, with the
 #                                     components SBOM scripts/sbom.py writes beside them
 #
+# A warning from the native build fails `debug` and `release`. The JNI sources already compile
+# with -Werror; this holds the libraries the build fetches (libsodium, Opus) and CMake itself to the
+# same clean log, so a warning that arrives with an NDK or a library bump is fixed where it starts
+# (Opus, compiled without optimisation, said so in every debug build through 2.8.1).
+#
 # GRADLE_FLAGS carries extra Gradle arguments (ci-local.sh passes --no-daemon). What a pull
 # request cannot exercise is in the header of ci-local.sh: signing, Crashlytics upload, the
 # baseline profile and the store uploads.
@@ -23,15 +28,31 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 ABIS=(armeabi-v7a arm64-v8a x86_64)
 read -r -a flags <<< "${GRADLE_FLAGS:-}"
 
+# Gradle prints what a native compiler or CMake said only when it said something, each line under
+# "C/C++: ". These two builds are the first to compile the native code of their build type, so the
+# log of each holds every warning there is.
+gradle_with_a_clean_native_log() {
+  local log
+  log="$(mktemp)"
+  ./gradlew "${flags[@]}" "$@" 2>&1 | tee "$log"
+  if grep -E '^C/C\+\+: .*[Ww]arning' "$log" > "$log.warnings"; then
+    echo "check-builds: the native build printed $(wc -l < "$log.warnings" | tr -d ' ') warning line(s):" >&2
+    cat "$log.warnings" >&2
+    rm -f "$log" "$log.warnings"
+    exit 1
+  fi
+  rm -f "$log" "$log.warnings"
+}
+
 case "${1:-}" in
   debug)
-    ./gradlew "${flags[@]}" :app:assembleGithubDebug :app:assemblePlayDebug :app:assembleAmazonDebug
+    gradle_with_a_clean_native_log :app:assembleGithubDebug :app:assemblePlayDebug :app:assembleAmazonDebug
     for flavor in github play amazon; do
       python3 scripts/check_apk_abis.py "app/build/outputs/apk/$flavor/debug/app-$flavor-debug.apk" "${ABIS[@]}"
     done
     ;;
   release)
-    ./gradlew "${flags[@]}" :app:assembleGithubRelease :app:assemblePlayRelease :app:bundlePlayRelease :app:assembleAmazonRelease
+    gradle_with_a_clean_native_log :app:assembleGithubRelease :app:assemblePlayRelease :app:bundlePlayRelease :app:assembleAmazonRelease
     outputs=(
       app/build/outputs/apk/github/release/app-github-release-unsigned.apk
       app/build/outputs/apk/play/release/app-play-release-unsigned.apk
