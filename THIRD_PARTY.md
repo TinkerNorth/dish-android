@@ -60,7 +60,9 @@ implementation; see the upstream `COPYING` file in the release tarball.
 These run in CI and in `scripts/ci-local.sh`; none is compiled into or distributed with the app.
 Each is pinned by version and by the SHA-256 of its release asset, in `scripts/tools.sh` and the
 shared workflows (`.github/workflows/_security.yml`, `_release_harden.yml`), and
-`scripts/tools_pins_test.py` holds the copies together.
+`scripts/tools_pins_test.py` holds the copies together. The three that publish to Google Play are
+pinned in `.ruby-version` and `Gemfile.lock` and installed by `.github/actions/setup-fastlane`;
+`scripts/release_toolchain_test.py` holds those.
 
 - **googletest** (`1.18.0`, https://github.com/google/googletest): the C++ host tests' framework,
   fetched by `app/src/test/cpp/CMakeLists.txt` and never part of the app. BSD-3-Clause.
@@ -78,6 +80,13 @@ shared workflows (`.github/workflows/_security.yml`, `_release_harden.yml`), and
   exceptions.
 - **clang-format** (`23.1.5`, https://pypi.org/project/clang-format/): the JNI's formatter.
   Apache-2.0 with LLVM exceptions.
+- **Ruby** (`3.4.13`, https://www.ruby-lang.org): runs fastlane in the workflows that talk to
+  Google Play, and nowhere else. The version is `.ruby-version`'s. Ruby License or BSD-2-Clause.
+- **Bundler** (the version `Gemfile.lock` names under `BUNDLED WITH`, https://bundler.io): installs
+  the locked gems, each checked against its SHA-256. MIT.
+- **fastlane** (the version `Gemfile.lock` pins, https://fastlane.tools): its `supply` tool uploads
+  the bundle, the listing and the release notes to Google Play, and promotes a release between
+  tracks. MIT. Its own dependencies are the rest of `Gemfile.lock`.
 
 ## SDL (Simple DirectMedia Layer): controller IDs, Switch Pro motion scaling, Steam Controller protocols
 

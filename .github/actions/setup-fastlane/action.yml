@@ -1,0 +1,40 @@
+name: Set up fastlane
+description: >-
+  Installs the Ruby that .ruby-version names, the Bundler and the gems that Gemfile.lock names, and
+  shows that fastlane starts. Every workflow that talks to Google Play uses it (release.yml,
+  play-listing.yml, play-promote.yml), and android-ci.yml runs it on every pull request, so a tag
+  is never the first run of this install. The repository must be checked out first.
+
+# Why this exists: until 2.8.0 each workflow ran `gem install fastlane`. The move to a lockfile made
+# them run `bundle`, which the ubuntu-24.04 runner does not have, and no pull request ran those
+# jobs. The 2.8.0 tag found out: its Play upload stopped at "bundle: command not found" after the
+# GitHub release had gone out.
+#
+# The versions live in one place each. setup-ruby reads .ruby-version when it is given no
+# ruby-version, and installs the Bundler that Gemfile.lock's BUNDLED WITH names when it is given no
+# bundler. scripts/release_toolchain_test.py keeps a workflow from naming either again.
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Ruby (.ruby-version) and Bundler (Gemfile.lock)
+      uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
+
+    # frozen: the lockfile is installed as written or the step fails. No cache: a release job
+    # installs from rubygems.org with the lockfile's checksums of record, not from a saved tree.
+    - name: Install the locked gems
+      shell: bash
+      run: |
+        set -euo pipefail
+        bundle config set --local frozen true
+        bundle config set --local path vendor/bundle
+        bundle install --jobs 4 --retry 3
+
+    # fastlane reports usage to its own analytics unless told not to; a release job has no
+    # reason to. GITHUB_ENV carries the setting to the steps that run supply.
+    - name: fastlane starts, and keeps its usage reports to itself
+      shell: bash
+      run: |
+        set -euo pipefail
+        echo "FASTLANE_OPT_OUT_USAGE=1" >> "$GITHUB_ENV"
+        FASTLANE_OPT_OUT_USAGE=1 bundle exec fastlane --version
