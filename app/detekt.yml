@@ -1,12 +1,12 @@
 # Dish: detekt configuration
 # Tuned for a single-activity Android gamepad controller app.
 #
-# Test sources. detekt's default config exempts test code from sixteen rules by path, and its
+# Test sources. detekt's default config exempts test code from fifteen rules by path, and its
 # patterns name only the plain source sets (`**/test/**`, `**/androidTest/**`). This app's flavor
 # test source sets (`src/testGithub`, `src/testPlay`, `src/testDonate`, `src/androidTestAmazon`
-# and the rest) are test code under the same rules, so every one of those sixteen rules takes the
+# and the rest) are test code under the same rules, so every one of those fifteen rules takes the
 # default list plus the two patterns that name them. The list is written once, as `testSources`,
-# and the other fifteen rules refer to it. Non-test code (`src/main` and the flavor directories)
+# and the other fourteen rules refer to it. Non-test code (`src/main` and the flavor directories)
 # matches none of these patterns.
 
 comments:
