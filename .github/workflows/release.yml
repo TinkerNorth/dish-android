@@ -32,13 +32,15 @@ on:
 # build. Nothing is published before it passes, so a release whose USB poller,
 # UI or receive thread takes a lock reaches no store and no release page.
 #
-# Order of publication: the build, then the artifact scan and signing (harden)
-# and the measurements, then the stores (publish-play, publish-amazon), then
-# GitHub (publish). A store upload starts only after the scan and the
-# measurements passed, and the GitHub release only after the store uploads did,
-# so a version is out everywhere it was meant to go or nowhere: 2.8.0 was
-# published on GitHub by a run whose Play upload had failed. When a job fails,
-# `gh run rerun --failed` runs it and everything after it again.
+# Order of publication. First everything a release makes or checks before
+# anything leaves the runner: the build, the artifact scan and signing (harden),
+# the provenance, the measurements and, with the Play credentials, the fresh
+# store screenshots. Then the stores (publish-play, publish-amazon). Then GitHub
+# (publish). A store upload cannot be taken back, so neither starts until all
+# of the first group passed, and the GitHub release waits for the store
+# uploads, so a version is out everywhere it was meant to go or nowhere: 2.8.0
+# was published on GitHub by a run whose Play upload had failed. When a job
+# fails, `gh run rerun --failed` runs it and everything after it again.
 #
 # Required secrets (optional: workflow falls back to unsigned artifacts
 # for workflow_dispatch on feature branches; tagged releases on main are
@@ -493,17 +495,19 @@ jobs:
 
   publish-play:
     name: Upload AAB to Google Play
-    needs: [release, screenshots, harden, measurements]
+    needs: [release, screenshots, harden, provenance, measurements]
     # Fresh screenshots are part of the upload, so a failed capture fails the
     # publish instead of quietly shipping the committed baseline; `gh run
     # rerun --failed` re-runs the capture and this job. A skipped capture
     # (no Play credentials) skips this job the same way. The bundle goes to
-    # Play only after its scan (harden) and the measurements passed.
+    # Play only after its scan and signing (harden), its provenance and the
+    # measurements passed: whatever can fail before an upload has, by then.
     if: >-
       ${{ !cancelled()
       && needs.release.result == 'success'
       && needs.screenshots.result == 'success'
       && needs.harden.result == 'success'
+      && needs.provenance.result == 'success'
       && needs.measurements.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -651,12 +655,18 @@ jobs:
 
   publish-amazon:
     name: Upload APK to the Amazon Appstore
-    needs: [release, harden, measurements]
-    # Like Play: only after the scan and the measurements passed.
+    needs: [release, play-inputs, screenshots, harden, provenance, measurements]
+    # Like Play: only after the scan and signing, the provenance and the
+    # measurements passed. It waits for the Play screenshots as well, unless
+    # there is no Play upload to wait for (play-inputs says so), so a capture
+    # that fails cannot leave the version on Amazon and nowhere else.
     if: >-
       ${{ !cancelled()
       && needs.release.result == 'success'
+      && needs.play-inputs.result == 'success'
+      && (needs.screenshots.result == 'success' || needs.play-inputs.outputs.enabled != 'true')
       && needs.harden.result == 'success'
+      && needs.provenance.result == 'success'
       && needs.measurements.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20

@@ -31,6 +31,19 @@ def job(workflow, name):
     return match.group(1) if match else ""
 
 
+def jobs(workflow):
+    """The name and the text of every job of a workflow."""
+    body = workflow.split("\njobs:\n", 1)[1] if "\njobs:\n" in workflow else ""
+    names = re.findall(r"^  ([A-Za-z0-9_-]+):\n", body, re.MULTILINE)
+    return [(name, job(workflow, name)) for name in names]
+
+
+def waited_for(job_text):
+    """The jobs a job lists under `needs`."""
+    needs = re.search(r"^    needs: \[([^\]]*)\]", job_text, re.MULTILINE)
+    return {name.strip() for name in needs.group(1).split(",")} if needs else set()
+
+
 def fastlane_workflows():
     return [path for path in WORKFLOWS if "fastlane supply" in path.read_text(encoding="utf-8")]
 
@@ -127,22 +140,28 @@ class RehearsedOnPullRequestsTest(unittest.TestCase):
 class NothingHalfPublishedTest(unittest.TestCase):
     """2.8.0 was published on GitHub by a run whose Play upload had failed."""
 
+    # What a release makes or checks before anything leaves the runner. A store upload cannot be
+    # taken back, so all of it is done first: a job that fails here fails with nothing published.
+    PREPARED = ("release", "harden", "provenance", "measurements")
+    SCREENSHOTS_OR_NO_PLAY = (
+        "(needs.screenshots.result == 'success' || needs.play-inputs.outputs.enabled != 'true')"
+    )
+
     def gate(self, name):
         """The jobs a release job waits for, and the condition it then runs under, on one line."""
         text = job(read(".github/workflows/release.yml"), name)
-        needs = re.search(r"^    needs: \[([^\]]*)\]", text, re.MULTILINE)
         condition = re.search(r"^    if: >-\n((?:      .*\n)+)", text, re.MULTILINE)
-        self.assertIsNotNone(needs)
+        self.assertTrue(waited_for(text))
         self.assertIsNotNone(condition)
-        return {name.strip() for name in needs.group(1).split(",")}, " ".join(condition.group(1).split())
+        return waited_for(text), " ".join(condition.group(1).split())
 
-    def test_a_store_gets_only_what_passed_the_scan_and_the_measurements(self):
+    def test_a_store_gets_only_what_was_built_scanned_signed_attested_and_measured(self):
         for store in ("publish-play", "publish-amazon"):
             with self.subTest(store=store):
                 needed, condition = self.gate(store)
-                self.assertLessEqual({"release", "harden", "measurements"}, needed)
+                self.assertLessEqual(set(self.PREPARED), needed)
                 self.assertIn("!cancelled()", condition)
-                for passed in ("release", "harden", "measurements"):
+                for passed in self.PREPARED:
                     self.assertIn(f"needs.{passed}.result == 'success'", condition)
 
     def test_play_still_waits_for_its_fresh_screenshots(self):
@@ -150,6 +169,13 @@ class NothingHalfPublishedTest(unittest.TestCase):
 
         self.assertIn("screenshots", needed)
         self.assertIn("needs.screenshots.result == 'success'", condition)
+
+    def test_amazon_does_not_go_out_while_the_play_screenshots_can_still_fail(self):
+        needed, condition = self.gate("publish-amazon")
+
+        self.assertLessEqual({"play-inputs", "screenshots"}, needed)
+        self.assertIn("needs.play-inputs.result == 'success'", condition)
+        self.assertIn(self.SCREENSHOTS_OR_NO_PLAY, condition)
 
     def test_the_github_release_waits_for_both_store_uploads(self):
         needed, _ = self.gate("publish")
@@ -177,6 +203,24 @@ class NothingHalfPublishedTest(unittest.TestCase):
         _, condition = self.gate("publish")
 
         self.assertIn("needs.publish-amazon.result == 'success'", condition)
+
+
+class EveryNeedIsDeclaredTest(unittest.TestCase):
+    """`needs.x` in a job that does not list x under `needs` reads as empty: no error, the condition
+    is false, the job is skipped and so is everything after it. Nothing but a tag runs release.yml,
+    so such a slip would first show as a release that quietly published nothing."""
+
+    def test_the_workflows_have_jobs_to_read(self):
+        release = dict(jobs(read(".github/workflows/release.yml")))
+
+        self.assertLessEqual({"gates", "release", "harden", "publish-play", "publish-amazon", "publish"}, set(release))
+
+    def test_a_job_reads_the_result_and_outputs_of_no_job_it_does_not_wait_for(self):
+        for path in WORKFLOWS:
+            for name, text in jobs(path.read_text(encoding="utf-8")):
+                with self.subTest(workflow=path.name, job=name):
+                    read_from = set(re.findall(r"needs\.([A-Za-z0-9_-]+)\.(?:result|outputs)", text))
+                    self.assertLessEqual(read_from, waited_for(text))
 
 
 if __name__ == "__main__":

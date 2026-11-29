@@ -25,9 +25,10 @@ lockstep, and do not share a version number.
 
 - **A release reaches every store it is meant for, or none.** 2.8.0 was published
   on GitHub while its upload to Google Play had failed, so GitHub had a version
-  Google Play never got, until 2.8.1. A release now goes to the stores first, and
-  only after it passed its vulnerability scan and its measurements, and it is
-  published on GitHub only when the store uploads succeeded.
+  Google Play never got, until 2.8.1. A release now finishes everything that can
+  fail beforehand (the vulnerability scan, the signatures and provenance, the
+  measurements, the store screenshots), then goes to the stores, and is published
+  on GitHub only when the store uploads succeeded.
 - **The tools that upload to Google Play are installed on every pull request.**
   The 2.8.0 upload failed because the tag was the first time anything ran that
   install. A pull request now installs the same Ruby, Bundler and fastlane the

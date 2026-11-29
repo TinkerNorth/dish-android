@@ -654,15 +654,17 @@ GitHub APK, the Play bundle and the Amazon APK (the signing keystore, and
 `google-services.json` for Crashlytics, come from repository secrets; the
 keystore secrets are mandatory for a tag), and checks each artifact's ABIs and
 that R8 kept what native code calls. The shared hardening then scans the
-artifacts, writes the SBOMs and signs every file, and the host bench measures the
-tagged commit. Nothing is published before both pass. Then, in this order:
+artifacts, writes the SBOMs and signs every file, the SLSA generator writes the
+provenance, the host bench measures the tagged commit and, with
+`PLAY_SERVICE_ACCOUNT_JSON` set, fresh store screenshots are captured on CI
+emulators. A store upload cannot be taken back, so nothing is uploaded anywhere
+before all of that has passed. Then, in this order:
 
-1. The stores. With `PLAY_SERVICE_ACCOUNT_JSON` set, fresh store screenshots are
-   captured on CI emulators and the bundle is uploaded to the track the
-   `PLAY_TRACK` repository variable names (production when unset) with the
-   listing, the screenshots and the per-locale notes. With the Amazon secrets
-   set, `scripts/amazon_appstore_publish.py` replaces the live APK in the
-   Appstore.
+1. The stores. With `PLAY_SERVICE_ACCOUNT_JSON` set, the bundle is uploaded to
+   the track the `PLAY_TRACK` repository variable names (production when unset)
+   with the listing, the fresh screenshots and the per-locale notes. With the
+   Amazon secrets set, `scripts/amazon_appstore_publish.py` replaces the live
+   APK in the Appstore.
 2. GitHub, only after the store uploads succeeded (or were skipped for want of
    credentials). The Release is uploaded as a draft with the signed APK
    (`dish-X.Y.Z.apk` and the permanent `dish.apk`), the bundle, the R8 mapping
@@ -675,7 +677,10 @@ tagged commit. Nothing is published before both pass. Then, in this order:
 So a version is out everywhere it was meant to go, or nowhere. 2.8.0 is the
 release that taught this: its Play upload failed after its GitHub Release had
 been published, so GitHub has a 2.8.0 that Google Play never got, and 2.8.1 is
-the same app on both. When a job of a release run fails for a reason a re-run
+the same app on both. What no order can rule out is one store's upload failing
+after the other's went through; that is why every pull request rehearses the
+install and the options (the "Release tooling" job) and why the dry run above
+comes before the tag. When a job of a release run fails for a reason a re-run
 cures, `gh run rerun <run> --failed` runs it and everything after it again. When
 the cure is a change to a workflow, the tag's own copy of the workflow cannot
 take it: fix it on `main` and cut the next patch version, as 2.8.1 was.
