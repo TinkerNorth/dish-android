@@ -56,6 +56,12 @@ lockstep, and do not share a version number.
   CodeQL analysis was narrowed to the GitHub build, which left the Google Play
   billing code and the Amazon build unread. It reads all three again, and it no
   longer fails on a pull request that changes no source file.
+- **The code checks read all of the app's code.** The style and bug checks
+  had been reading only the code every build shares and its tests, so the code
+  of the GitHub, Google Play and Amazon builds alone went unchecked. They read
+  all of it now, and what they then found is fixed. A new check also fails any
+  number the app would write in the digits of the phone's language where it
+  needs the digits 0 to 9, the mistake that broke Moonlight pairing.
 - **Every gem fastlane needs is pinned by checksum.** `Gemfile.lock` names a
   SHA-256 for each one and the install refuses a gem that does not match. The
   Ruby is one exact release (3.4.13, in `.ruby-version`), Bundler is 4.1.1 and the
