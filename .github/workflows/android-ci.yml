@@ -19,7 +19,12 @@ jobs:
   build:
     name: Build, test, lint, format
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # A limit for a hang, not a budget for the build. When nothing the build reads has changed
+    # since main's last run, Gradle's build cache answers most tasks and this job takes about 10
+    # minutes; a change to the app's sources takes about 21; a new Android Gradle plugin
+    # invalidates every task, and that run was still building the release variants when a limit
+    # of 30 minutes cancelled it (2026-11-29).
+    timeout-minutes: 60
 
     steps:
       - name: Checkout code

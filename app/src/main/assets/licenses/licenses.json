@@ -329,7 +329,7 @@
     {
       "group": "androidx.databinding",
       "artifact": "viewbinding",
-      "version": "9.5.2",
+      "version": "9.5.3",
       "name": "androidx.databinding:viewbinding",
       "url": null,
       "licenses": [
