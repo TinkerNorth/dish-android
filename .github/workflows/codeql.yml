@@ -82,7 +82,33 @@ jobs:
             sleep 1
           done
 
+      # Analysed in full, uploaded filtered. For a compiled language CodeQL reads whatever the
+      # build compiles, whatever paths-ignore says, so the sources the native build fetches and
+      # the ones the Gradle build generates are analysed with the app's own (on 2.8.1's main, 85
+      # of 190 open alerts were in them). scripts/filter-sarif.py drops the results located in
+      # the paths the config file lists, and what remains goes to code scanning.
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
+          category: "/language:${{ matrix.language }}"
+          upload: never
+          output: sarif-results
+
+      # One language a job, so one file; its name is the action's to choose.
+      - name: Keep first-party results only
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          analysed=(sarif-results/*.sarif)
+          if [ "${#analysed[@]}" -ne 1 ]; then
+            echo "::error::expected one SARIF file from the analysis, found ${#analysed[@]}"
+            exit 1
+          fi
+          python3 scripts/filter-sarif.py .github/codeql/codeql-config.yml "${analysed[0]}" first-party.sarif
+
+      # Blocking, as before: a finding in a pull request's own lines fails the CodeQL check.
+      - name: Upload the first-party results
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        with:
+          sarif_file: first-party.sarif
           category: "/language:${{ matrix.language }}"

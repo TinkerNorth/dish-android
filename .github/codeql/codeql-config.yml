@@ -1,16 +1,28 @@
-# CodeQL analyses this repository's own code. The native build fetches three third-party source
-# trees at configure time (libsodium, Opus, and googletest for the host tests; THIRD_PARTY.md
-# attributes them), and CodeQL's C++ extractor sees them because the build compiles them inside the
-# workspace, under app/.cxx. Their findings are not ours to fix.
+# Code scanning holds this repository's own code. Two kinds of source are in the build and are not
+# ours to fix:
 #
-# What watches them instead: their versions and SHA-256s are pinned in the two CMake files and held
-# equal to THIRD_PARTY.md by DocumentationAgreesWithCodeTest, and scripts/check_source_urls.py checks
-# weekly that each pinned URL still serves the pinned bytes. OSV-Scanner finds no manifest for a
-# CMake fetch, so the release's Grype scans them instead, by CPE, through the components SBOM
-# (scripts/sbom.py; app/src/test/PARITY.md records the gap between releases).
+# - The native build fetches three third-party source trees at configure time (libsodium, Opus,
+#   and googletest for the host tests; THIRD_PARTY.md attributes them), and CodeQL's C++ extractor
+#   sees them because the build compiles them inside the workspace, under app/.cxx.
+# - The Gradle build writes sources of its own under app/build (the view bindings, BuildConfig and
+#   what the annotation processors emit), once for each flavor, and the Java extractor reads them.
 #
-# scripts/codeql_config_test.py holds this list equal to the FetchContent names in the CMake files.
+# Listing them under paths-ignore does not keep their findings out: for a compiled language CodeQL
+# analyses whatever the build compiles. codeql.yml therefore analyses without uploading and passes
+# the results through scripts/filter-sarif.py, which reads this list and drops the results located
+# in it, so what is uploaded is first-party.
+#
+# What watches the fetched sources instead: their versions and SHA-256s are pinned in the two CMake
+# files and held equal to THIRD_PARTY.md by DocumentationAgreesWithCodeTest, and
+# scripts/check_source_urls.py checks weekly that each pinned URL still serves the pinned bytes.
+# OSV-Scanner finds no manifest for a CMake fetch, so the release's Grype scans them instead, by
+# CPE, through the components SBOM (scripts/sbom.py; app/src/test/PARITY.md records the gap between
+# releases).
+#
+# scripts/codeql_config_test.py holds this list to the FetchContent names in the CMake files and
+# the Gradle build directory, and to nothing else, so it cannot grow over the app's own code.
 paths-ignore:
   - app/.cxx/**/_deps/libsodium-src/**
   - app/.cxx/**/_deps/opus-src/**
   - app/.cxx/**/_deps/googletest-src/**
+  - app/build/**

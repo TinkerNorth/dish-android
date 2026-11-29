@@ -47,6 +47,11 @@ lockstep, and do not share a version number.
 
 ### Changed
 
+- **Code scanning reports on the app's own code only.** It was also reporting
+  on code the build downloads (the Opus audio codec) and on code the build
+  writes for itself, which made up 85 of the 190 findings it had open and none
+  of which is ours to change. Those are filtered out before the results are
+  uploaded, so what is listed is what can be fixed here.
 - **Code scanning reads every build of the app again.** To get 2.8.1 out, the
   CodeQL analysis was narrowed to the GitHub build, which left the Google Play
   billing code and the Amazon build unread. It reads all three again, and it no
