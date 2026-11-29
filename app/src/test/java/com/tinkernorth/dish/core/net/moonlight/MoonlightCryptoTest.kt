@@ -9,6 +9,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 /**
  * Pinned against Wolf's captured session vectors (tests/testCrypto.cpp,
@@ -56,6 +57,30 @@ class MoonlightCryptoTest {
     fun `randomBytes does not repeat itself, so a salt is never reused`() {
         val seen = (1..64).map { randomBytes(16).toList() }.toSet()
         assertEquals(64, seen.size)
+    }
+
+    // The pairing key is SHA-256(salt || PIN as ASCII), and the host derives its own from the
+    // PIN as it was typed there. A PIN in the digits a locale writes with (what "%04d" gives on a
+    // phone set to Arabic, Persian or Bengali) is "????" as ASCII, and no host has that key.
+    @Test
+    fun `randomPin is four ASCII digits whatever digits the phone's language writes`() {
+        val before = Locale.getDefault()
+        try {
+            for (tag in listOf("en-US", "ar-EG", "fa-IR", "bn-BD", "my-MM")) {
+                Locale.setDefault(Locale.forLanguageTag(tag))
+                repeat(32) {
+                    val pin = randomPin()
+                    assertTrue("$tag gave $pin", pin.length == 4 && pin.all { it in '0'..'9' })
+                }
+            }
+        } finally {
+            Locale.setDefault(before)
+        }
+    }
+
+    @Test
+    fun `randomPin does not hand out one PIN again and again`() {
+        assertTrue((1..64).map { randomPin() }.toSet().size > 1)
     }
 
     @Test

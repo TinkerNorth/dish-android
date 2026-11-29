@@ -23,6 +23,12 @@ lockstep, and do not share a version number.
 
 ### Fixed
 
+- **Pairing with a Sunshine or Wolf host works on a phone whose language writes
+  its own digits.** On a phone set to Arabic, Persian, Bengali, Marathi, Nepali,
+  Burmese and some others, the pairing PIN was shown in that language's digits,
+  and the app then worked out its side of the pairing from a PIN the host could
+  never have, so pairing failed every time. The PIN is now the digits 0 to 9 on
+  every phone.
 - **A release reaches every store it is meant for, or none.** 2.8.0 was published
   on GitHub while its upload to Google Play had failed, so GitHub had a version
   Google Play never got, until 2.8.1. A release now finishes everything that can
