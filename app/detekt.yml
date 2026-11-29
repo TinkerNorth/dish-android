@@ -1,5 +1,33 @@
 # Dish: detekt configuration
 # Tuned for a single-activity Android gamepad controller app.
+#
+# Test sources. detekt's default config exempts test code from sixteen rules by path, and its
+# patterns name only the plain source sets (`**/test/**`, `**/androidTest/**`). This app's flavor
+# test source sets (`src/testGithub`, `src/testPlay`, `src/testDonate`, `src/androidTestAmazon`
+# and the rest) are test code under the same rules, so every one of those sixteen rules takes the
+# default list plus the two patterns that name them. The list is written once, as `testSources`,
+# and the other fifteen rules refer to it. Non-test code (`src/main` and the flavor directories)
+# matches none of these patterns.
+
+comments:
+  KDocReferencesNonPublicProperty:
+    excludes: &testSources
+      - '**/test/**'
+      - '**/androidTest/**'
+      - '**/commonTest/**'
+      - '**/jvmTest/**'
+      - '**/androidUnitTest/**'
+      - '**/androidInstrumentedTest/**'
+      - '**/jsTest/**'
+      - '**/iosTest/**'
+      - '**/src/test*/**'
+      - '**/src/androidTest*/**'
+  UndocumentedPublicClass:
+    excludes: *testSources
+  UndocumentedPublicFunction:
+    excludes: *testSources
+  UndocumentedPublicProperty:
+    excludes: *testSources
 
 complexity:
   LongMethod:
@@ -11,21 +39,14 @@ complexity:
   TooManyFunctions:
     thresholdInClasses: 60
     thresholdInObjects: 20
+    excludes: *testSources
   LongParameterList:
     functionThreshold: 10
     constructorThreshold: 10
   ComplexCondition:
     threshold: 5
-
-style:
-  MagicNumber:
-    active: false
-  ReturnCount:
-    max: 5
-  LoopWithTooManyJumpStatements:
-    maxJumpCount: 3
-  MaxLineLength:
-    maxLineLength: 140
+  StringLiteralDuplication:
+    excludes: *testSources
 
 exceptions:
   # Best-effort JSON parsing in NetworkUtils falls back to null/empty when the
@@ -34,4 +55,36 @@ exceptions:
     ignoredExceptionTypes:
       - SerializationException
       - IllegalArgumentException
+  InstanceOfCheckForException:
+    excludes: *testSources
+  ThrowingExceptionsWithoutMessageOrCause:
+    excludes: *testSources
+  TooGenericExceptionCaught:
+    excludes: *testSources
 
+naming:
+  FunctionNaming:
+    excludes: *testSources
+
+performance:
+  ForEachOnRange:
+    excludes: *testSources
+  SpreadOperator:
+    excludes: *testSources
+
+potential-bugs:
+  LateinitUsage:
+    excludes: *testSources
+  UnsafeCallOnNullableType:
+    excludes: *testSources
+
+style:
+  MagicNumber:
+    active: false
+    excludes: *testSources
+  ReturnCount:
+    max: 5
+  LoopWithTooManyJumpStatements:
+    maxJumpCount: 3
+  MaxLineLength:
+    maxLineLength: 140
