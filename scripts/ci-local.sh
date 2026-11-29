@@ -33,6 +33,9 @@
 #   - CodeQL, and dependency review (off until the repository's Dependency graph setting is on)
 #   - the release hardening dry run ("Release hardening (dry run)"): Grype, Syft and cosign are
 #     pinned for linux-amd64 in _release_harden.yml, so it runs on the runner only
+#   - the release tooling job ("Release tooling"): the action installs the Ruby of .ruby-version
+#     on the runner. With that Ruby and Bundler on a machine, the same two commands run anywhere:
+#     the action's bundle install, then python3 scripts/check_fastlane_options.py
 # Not exercised before a tag, because they need a secret: signing (the release keystore), the
 # Crashlytics symbol upload (google-services.json), the Play, Amazon and GitHub uploads, and the
 # baseline profile, which needs the KVM emulator release.yml starts.
@@ -186,6 +189,8 @@ if [ "$INSTRUMENTED" -eq 1 ]; then
     echo "--with-instrumented needs a device or emulator attached (adb devices lists none)." >&2
     exit 1
   fi
+  "${GRADLE[@]}" :app:assembleGithubDebugAndroidTest
+  python3 scripts/check_test_apk_manifest.py app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk
   "${GRADLE[@]}" :app:connectedGithubDebugAndroidTest "$INTEGRATION_FILTER"
 fi
 

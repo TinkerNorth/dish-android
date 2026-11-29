@@ -13,7 +13,15 @@
              EmptyActivity on every launch: the provider cannot be loaded, the
              process dies, and Android's "keeps stopping" dialog was being
              captured into the store screenshots. Nothing in the tests needs
-             the initializer (OkHttp works without it), so it is removed. -->
+             the initializer (OkHttp works without it), so it is removed.
+
+             The manifest merger says of this element that it "was tagged to
+             remove other declarations but no other declaration present". That
+             is its first pass over a test manifest speaking; the library
+             manifests arrive in the second. A test APK built without this
+             element declares the provider, and
+             scripts/check_test_apk_manifest.py fails the build that made
+             it, so the warning is no reason to delete this. -->
         <provider
             android:name="androidx.startup.InitializationProvider"
             android:authorities="${applicationId}.androidx-startup"

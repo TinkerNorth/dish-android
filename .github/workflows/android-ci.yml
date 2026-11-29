@@ -37,7 +37,7 @@ jobs:
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       - name: Pre-install CMake 3.22.1
-        run: ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager "cmake;3.22.1"
+        run: '"${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1"'
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -146,6 +146,28 @@ jobs:
       product: dish-android
       dry-run: true
 
+  # What a tag installs before it talks to Google Play, on every pull request: the Ruby of
+  # .ruby-version, the Bundler and the gems of Gemfile.lock, through the action release.yml,
+  # play-listing.yml and play-promote.yml use. Then every option those three pass to `fastlane
+  # supply` is held to the fastlane just installed. 2.8.0 is why: its Play upload was the first run
+  # of that install, and it failed. The upload itself needs the Play credentials; "Play Listing Sync"
+  # with validate_only runs it without committing anything (CONTRIBUTING, "Cutting a release").
+  release-tooling:
+    name: Release tooling (fastlane, as the tag installs it)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up fastlane (.ruby-version, Gemfile.lock)
+        uses: ./.github/actions/setup-fastlane
+
+      - name: The workflows' supply options are ones this fastlane has
+        run: python3 scripts/check_fastlane_options.py
+
   instrumented:
     name: Integration tests (emulator)
     runs-on: ubuntu-24.04
@@ -166,7 +188,7 @@ jobs:
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       - name: Pre-install CMake 3.22.1
-        run: ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager "cmake;3.22.1"
+        run: '"${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1"'
 
       - name: Enable KVM
         run: |
@@ -180,6 +202,11 @@ jobs:
 
       - name: Build app + test APKs
         run: ./gradlew :app:assembleGithubDebug :app:assembleGithubDebugAndroidTest
+
+      # The manifest merger warns that app/src/androidTest/AndroidManifest.xml removes nothing. It
+      # removes the provider that kills the test process; this fails if it ever stops doing so.
+      - name: The test APK declares no provider its own process cannot load
+        run: python3 scripts/check_test_apk_manifest.py app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk
 
       - name: Run integration tests
         # Same emulator path the screenshots workflow uses (google_apis, KVM):
@@ -264,7 +291,7 @@ jobs:
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       - name: Pre-install CMake 3.22.1
-        run: ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager "cmake;3.22.1"
+        run: '"${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1"'
 
       - name: Enable KVM
         run: |
@@ -281,6 +308,9 @@ jobs:
 
       - name: The APK carries no 32-bit x86 library
         run: python3 scripts/check_apk_abis.py app/build/outputs/apk/amazon/debug/app-amazon-debug.apk armeabi-v7a arm64-v8a x86_64
+
+      - name: The test APK declares no provider its own process cannot load
+        run: python3 scripts/check_test_apk_manifest.py app/build/outputs/apk/androidTest/amazon/debug/app-amazon-debug-androidTest.apk
 
       - name: Run integration tests through ARM translation
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0

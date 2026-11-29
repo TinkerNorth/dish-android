@@ -85,5 +85,8 @@ gradle/verification-metadata.xml
 /vendor/bundle/
 /.bundle/
 
+# The unsigned release build scripts/check-builds.sh stages for the hardening dry run
+/dist/
+
 # Written by --write-locks, always empty: only app/gradle.lockfile is kept
 /settings-gradle.lockfile

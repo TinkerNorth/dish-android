@@ -22,6 +22,16 @@ def fetched_names():
     return names
 
 
+def gradle_arguments(workflow):
+    lines = workflow.split("./gradlew ", 1)[1].split("\n")
+    command = []
+    for line in lines:
+        command.append(line.rstrip("\\").strip())
+        if not line.rstrip().endswith("\\"):
+            break
+    return " ".join(command).split()
+
+
 def ignored_names():
     return set(re.findall(r"^\s*-\s*['\"]?app/\.cxx/\*\*/_deps/(\w+)-src/\*\*['\"]?\s*$", CONFIG, re.MULTILINE))
 
@@ -37,6 +47,22 @@ class CodeqlConfigTest(unittest.TestCase):
 
     def test_the_cpp_analysis_reads_the_config(self):
         self.assertIn("config-file: ./.github/codeql/codeql-config.yml", WORKFLOW)
+
+
+class CodeqlBuildTest(unittest.TestCase):
+    """CodeQL reads only what it watches a compiler compile."""
+
+    def gradle_command(self):
+        """The arguments of the workflow's first ./gradlew line, a trailing backslash joining the next line."""
+        return gradle_arguments(WORKFLOW)
+
+    def test_the_build_takes_nothing_from_the_build_cache(self):
+        self.assertIn("--no-build-cache", self.gradle_command())
+
+    def test_the_build_compiles_every_distribution_flavor(self):
+        tasks = [word for word in self.gradle_command() if not word.startswith("-")]
+
+        self.assertEqual(["assembleDebug"], tasks)
 
 
 if __name__ == "__main__":

@@ -200,6 +200,9 @@ A match means the signature came from a tagged-release run on the public
 commit that produced these artifacts; the Sigstore transparency log
 (`https://search.sigstore.dev/`) carries the same record.
 
+(Run against dish-android 2.8.1, the first release signed this way: `Verified OK`.
+With `release.yml` in the identity instead, cosign refuses it, as it should.)
+
 To verify one artifact on its own (not just `SHA256SUMS`), use its bundle:
 
 ```bash
@@ -261,9 +264,9 @@ slsa-verifier verify-artifact <artifact-filename> \
 ```
 
 `slsa-verifier` ends with `PASSED: SLSA verification passed`; cosign ends with
-`Verified OK`. The first release cut after the generator moved to a commit pin
-is the first the cosign form with the commit identity applies to; it is run
-against that release when it exists.
+`Verified OK`. 2.8.0 was the first release cut with the generator pinned by
+commit. The cosign form with the commit identity was run against dish-android
+2.8.1, for `dish-2.8.1.apk`, `dish-2.8.1.aab` and `dish.apk`: `Verified OK` each.
 
 ### 5) (Optional) Inspect the SBOM
 
@@ -281,10 +284,6 @@ diff <(jq -S . prev-release/<repo>.sbom.spdx.json) \
 
 ## Known gaps
 
-- **Branch protection on `main`.** Three of the four repos run on a
-  free org plan that does not expose required-status-check enforcement
-  for private repositories. Direct pushes to `main` are blocked by
-  convention only; the per-repo CI workflows are the de-facto gate.
 - **Vendored-header scanners.** `satellite/lib/` and
   `satellite/vigem/include/` are not understood by ecosystem scanners.
   We feed OSV-Scanner a synthetic `osv-scanner.toml` derived from

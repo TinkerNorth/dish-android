@@ -19,7 +19,11 @@ updates:
           - "patch"
 
   - package-ecosystem: "github-actions"
-    directory: "/"
+    # "/" covers .github/workflows only. The setup-fastlane action pins its own
+    # `uses:` line (ruby/setup-ruby), so its directory is listed too.
+    directories:
+      - "/"
+      - "/.github/actions/*"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -34,6 +38,9 @@ updates:
         patterns:
           - "*"
 
+  # fastlane and its tree (Gemfile.lock). The Ruby that runs them is in .ruby-version, which is no
+  # Dependabot ecosystem: it is bumped by hand, with its line in THIRD_PARTY.md
+  # (scripts/release_toolchain_test.py holds the two together).
   - package-ecosystem: "bundler"
     directory: "/"
     schedule:

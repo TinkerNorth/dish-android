@@ -127,6 +127,12 @@ set(OPUS_INSTALL_PKG_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
 set(OPUS_INSTALL_CMAKE_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(opus)
 
+# Opus encodes and decodes on the audio path in real time, and at -O0 it is too slow for that: its
+# own sources say so, with a "#pragma message" in every translation unit compiled without
+# optimisation. So the codec is optimised in a debug build too. The app's own code stays -O0 there
+# (below), and controller audio in a debug build then behaves like the release's.
+target_compile_options(opus PRIVATE $<$<CONFIG:Debug>:-O2>)
+
 # ── Main satellite library ──────────────────────────────────────────────────
 add_library(satellite SHARED
     satellite_jni.cpp

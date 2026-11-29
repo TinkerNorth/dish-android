@@ -31,6 +31,8 @@
 | Baseline-profile generation on pull requests | `release.yml` generates it on a KVM emulator at tag time; a PR-time lane needs a second emulator job of about fifteen minutes. Nothing about it is checked before a tag |
 | The 32-bit ARM qemu lane on a laptop | the pacing-sensitive tests (`LockLaws.TheRunReachedEveryRoleAndEveryPath`, `send_path_bench_smoke`) miss their deadlines under qemu on a Mac; `ci-local.sh --with-armv7` runs it in a container on a machine you can leave alone, CI runs it on a runner |
 | Vulnerability scanning of the fetched C sources | libsodium and Opus are fetched by CMake at configure time and pinned by version and SHA-256. OSV-Scanner reads no manifest for them; at release the hardening's Grype scans them by CPE through the components SBOM (`scripts/sbom.py`), which a pull request's dry run also builds. CodeQL skips them (`.github/codeql/codeql-config.yml`). Between releases nothing watches their advisories |
+| The upload to Google Play on pull requests | it needs `PLAY_SERVICE_ACCOUNT_JSON`, which a pull request does not get. A pull request installs the tools the same way ("Release tooling") and holds the workflows' `fastlane supply` options to the installed fastlane (`scripts/check_fastlane_options.py`); the upload itself is rehearsed by hand before a tag, with "Play Listing Sync" left on `validate_only` (CONTRIBUTING, "The dry run before the tag") |
+| Ruby 4.0 for fastlane | fastlane runs on Ruby 3.4.13, the line 2.8.1 was released on and which is maintained until 2028-03. Ruby 4.0.10 is the current stable release. The install and fastlane's start are proven on every pull request, but supply's signed-in upload is not, so the move waits for a release window in which the dry run before the tag can prove it |
 | The Amazon Appstore channel | built by `release.yml` and not uploaded: the `AMAZON_APPSTORE_*` secrets and variable are not set, so nothing publishes there (CONTRIBUTING, "The channels today") |
 | What Google Play signs with | the bundle is uploaded signed with the release key, but the key Play signs delivered APKs with is in the Play Console (App integrity) and not readable from here, so whether the Play build installs over the GitHub APK is unconfirmed |
 | Locking the Gradle plugin classpath | only the shipped runtime classpaths are locked (`app/gradle.lockfile`); build plugins are not scanned for vulnerabilities |
@@ -67,7 +69,7 @@ Fixed in this wave, each proven by the lint run that used to need it: `Bluetooth
 `@SuppressLint("MissingPermission")`, by making each read do its permission-gated calls inside its own
 `try` that catches `SecurityException`.
 
-## 4. Build tool deprecations
+## 4. Build tool warnings that are not ours to fix
 
 `./gradlew --warning-mode all help` prints two notices, both from the detekt Gradle plugin 1.23.8
 (`io.gitlab.arturbosch.detekt`), which is the latest stable release; the only newer line is
@@ -80,3 +82,11 @@ Fixed in this wave, each proven by the lint run that used to need it: `Bluetooth
 
 Neither is in this repository's build scripts, so there is nothing to move to a replacement API here;
 the fix is detekt 2.0 when it is stable, and `gradle/libs.versions.toml` moves to it then.
+
+Three more lines appear in a build log and are no statement about this code:
+
+| Line | From | Why it stays |
+|---|---|---|
+| `provider#androidx.startup.InitializationProvider was tagged at AndroidManifest.xml:17 to remove other declarations but no other declaration present` | the manifest merger, building an `androidTest` APK | false: it is the first of the merger's two passes over a test manifest. Built without the element, both test APKs declare the provider (2026-11-29, read with `aapt2 dump xmltree`), and the test process dies loading it. `scripts/check_test_apk_manifest.py` fails a test APK that declares it, in both emulator jobs |
+| `This version only understands SDK XML versions up to 3 but an SDK XML file of version 4 was encountered` | `sdkmanager`, run by `reactivecircus/android-emulator-runner` 2.38.0 (its latest release) with the command-line tools it installs | the action picks that version; nothing here does |
+| `[DEP0005] DeprecationWarning: Buffer() is deprecated` | Node, inside `actions/download-artifact` 8.0.2 | the action's own code |

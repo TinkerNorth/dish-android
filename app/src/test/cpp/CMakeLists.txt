@@ -230,6 +230,9 @@ set(OPUS_BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)
 set(OPUS_INSTALL_PKG_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
 set(OPUS_INSTALL_CMAKE_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(opus)
+# Optimised, like the codec the app ships and like sodium_host above: this build sets no build
+# type, and Opus says in every unoptimised translation unit that it is too slow to be itself.
+target_compile_options(opus PRIVATE -O2)
 
 add_executable(audio_codec_test
     audio_codec_test.cpp
