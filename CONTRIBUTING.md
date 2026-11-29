@@ -167,6 +167,31 @@ Suppressions that predate this rule are inventoried, with the real fix for each,
 `app/src/test/PARITY.md`, "Suppressions". Remove one when you touch its file and the fix
 is within reach; do not add to the list.
 
+### What detekt reads
+
+`./gradlew detekt` reads the Kotlin of every source set of both modules: each module's
+`detekt { }` block names `src/*/java` and `src/*/kotlin` itself, because the plugin's default is
+`src/main` and `src/test` only and, under AGP's built-in Kotlin, it registers no per-variant task
+that would read a flavor's directories. `scripts/detekt_sources_test.py` fails a directory with
+Kotlin in it that detekt does not read, so a new flavor or source set lands inside the gate.
+
+The flavor test source sets (`src/testGithub`, `src/testPlay`, `src/testDonate`,
+`src/androidTestAmazon` and the rest) are test code to detekt as `src/test` is: every rule its
+default config exempts tests from takes the `testSources` list in `app/detekt.yml`, which is
+that default list plus `**/src/test*/**` and `**/src/androidTest*/**`. Nothing under `src/main`
+or a flavor's own directory matches it.
+
+detekt's type-resolution rules do not run: the plain task has no classpath, and detekt 1.23.8
+cannot read the metadata Kotlin 2.4 writes (`app/src/test/PARITY.md`, "Deferred").
+
+A number formatted through the phone's locale is written in its language's digits, which is how
+the Moonlight pairing PIN broke on phones set to Arabic or Persian. Android lint's `DefaultLocale`
+and detekt's `ImplicitDefaultLocale` (which needs no type resolution) catch
+`String.format("%d", n)` but not Kotlin's `"%d".format(n)`, so `NumberFormatLocaleTest` holds every
+`%d` and floating-point conversion in the app's own sources to `Locale.ROOT`, `Locale.US` or
+`Locale.ENGLISH`, or to `Locale.getDefault()` only where the result goes straight into a view's
+text.
+
 ### Shape of the code
 
 These rules are enforced in review, not by a gate. They come from the
@@ -413,7 +438,7 @@ Build + style:
   (the pinned clang-format over `app/src/main/cpp/`), `scripts/check_play_metadata.py`,
   `scripts/check-translations.py`, the release script tests (`python3 -m
   unittest discover -s scripts -p '*_test.py' -t scripts`), `./gradlew
-  ktlintCheck`, `./gradlew detekt`, `./gradlew lintGithubDebug lintPlayDebug
+  ktlintCheck`, `./gradlew detekt` (every source set of both modules; see "What detekt reads"), `./gradlew lintGithubDebug lintPlayDebug
   lintAmazonDebug`, `./gradlew testGithubDebugUnitTest testPlayDebugUnitTest
   testAmazonDebugUnitTest`, `./gradlew :app:nativeTest`, then
   `scripts/check-builds.sh debug` (the three debug APKs, uploaded as a CI

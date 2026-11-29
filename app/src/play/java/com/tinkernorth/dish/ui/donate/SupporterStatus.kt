@@ -17,8 +17,11 @@ internal interface TipJarEntryPoint {
     fun tipJar(): TipJarSource
 }
 
-internal fun Context.isSupporter(): Boolean {
-    if (!storedSupporterActive(this)) return false
-    EntryPointAccessors.fromApplication(applicationContext, TipJarEntryPoint::class.java).tipJar().verifySupporter()
-    return true
+internal class SupporterStatus : SupporterCheck {
+    override fun isSupporter(context: Context): Boolean {
+        if (!storedSupporterActive(context)) return false
+        val entryPoint = EntryPointAccessors.fromApplication(context.applicationContext, TipJarEntryPoint::class.java)
+        entryPoint.tipJar().verifySupporter()
+        return true
+    }
 }

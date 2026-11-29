@@ -290,7 +290,7 @@ class FakeSatellite(
     ): Resp {
         val plainPath = path.substringBefore('?')
         val (status, responseBody) =
-            routePair(method, plainPath, headers, body, path)
+            routePair(method, plainPath, headers, body)
         return Resp(status, responseBody)
     }
 
@@ -299,22 +299,50 @@ class FakeSatellite(
         plainPath: String,
         headers: Map<String, String>,
         body: String,
-        rawPath: String,
     ): Pair<String, String> =
         when {
+            plainPath == PAIR_PATH || plainPath.startsWith("$PAIR_PATH/") -> routePairing(method, plainPath, headers, body)
+            plainPath == CONNECTIONS_PATH -> routeConnections(method, headers, body)
+            plainPath.startsWith(CONNECTION_PREFIX) -> routeConnection(method, plainPath, headers, body)
             method == "GET" && plainPath == "/api/catalog" -> catalog(headers)
-            method == "POST" && plainPath == "/api/pair" -> pair(body)
-            method == "DELETE" && plainPath == "/api/pair" -> unpair(headers)
-            method == "PUT" && plainPath == "/api/connections" -> putSession(headers, body)
-            method == "GET" && plainPath.startsWith("/api/connections/") ->
-                reconcile(headers, plainPath.removePrefix("/api/connections/"))
-            method == "DELETE" && plainPath.contains("/controllers/") -> deleteController(headers, plainPath)
-            method == "DELETE" && plainPath.startsWith("/api/connections/") -> "200 OK" to """{"ok":true}"""
-            method == "PUT" && plainPath.contains("/controllers/") -> putController(headers, plainPath, body)
             method == "GET" && plainPath == "/api/server/capabilities" -> "200 OK" to CAPABILITIES_JSON
-            method == "GET" && rawPath.startsWith("/api/pair/status") -> pairStatus()
-            else -> "404 Not Found" to """{"error":"unknown route"}"""
+            else -> NOT_FOUND
         }
+
+    private fun routePairing(
+        method: String,
+        plainPath: String,
+        headers: Map<String, String>,
+        body: String,
+    ): Pair<String, String> =
+        when {
+            method == "POST" && plainPath == PAIR_PATH -> pair(body)
+            method == "DELETE" && plainPath == PAIR_PATH -> unpair(headers)
+            method == "GET" && plainPath.startsWith(PAIR_STATUS_PATH) -> pairStatus()
+            else -> NOT_FOUND
+        }
+
+    private fun routeConnections(
+        method: String,
+        headers: Map<String, String>,
+        body: String,
+    ): Pair<String, String> = if (method == "PUT") putSession(headers, body) else NOT_FOUND
+
+    private fun routeConnection(
+        method: String,
+        plainPath: String,
+        headers: Map<String, String>,
+        body: String,
+    ): Pair<String, String> {
+        val isAController = plainPath.contains("/controllers/")
+        return when {
+            method == "GET" -> reconcile(headers, plainPath.removePrefix(CONNECTION_PREFIX))
+            method == "PUT" && isAController -> putController(headers, plainPath, body)
+            method == "DELETE" && isAController -> deleteController(headers, plainPath)
+            method == "DELETE" -> "200 OK" to """{"ok":true}"""
+            else -> NOT_FOUND
+        }
+    }
 
     private fun catalog(headers: Map<String, String>): Pair<String, String> {
         catalogRequests += 1
@@ -650,7 +678,13 @@ class FakeSatellite(
 
         const val CATALOG_ETAG = "\"1.7.0+en\""
 
+        const val PAIR_PATH = "/api/pair"
+        const val PAIR_STATUS_PATH = "/api/pair/status"
+        const val CONNECTIONS_PATH = "/api/connections"
+        const val CONNECTION_PREFIX = "/api/connections/"
+
         val UNAUTHORIZED = "401 Unauthorized" to """{"error":"unauthorized","code":"BAD_PROOF"}"""
+        val NOT_FOUND = "404 Not Found" to """{"error":"unknown route"}"""
 
         val CAPABILITIES_JSON =
             """

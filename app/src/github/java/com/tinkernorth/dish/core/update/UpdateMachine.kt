@@ -124,13 +124,8 @@ internal const val RECONNECT_CHECK_DELAY_MS = 30_000L // after the network retur
 
 // 10, 20, 40 ... 360 min. `failures` is the count INCLUDING the one just
 // recorded, so the first failure waits BACKOFF_BASE_MS.
-internal fun backoffDelayMs(failures: Int): Long {
-    var delay = BACKOFF_BASE_MS
-    for (i in 1 until failures) {
-        delay = (delay * 2).coerceAtMost(BACKOFF_CAP_MS)
-    }
-    return delay
-}
+internal fun backoffDelayMs(failures: Int): Long =
+    (1 until failures).fold(BACKOFF_BASE_MS) { delay, _ -> (delay * 2).coerceAtMost(BACKOFF_CAP_MS) }
 
 // Deterministic given `unit` in [0, 1]: the coordinator supplies the random
 // draw, so the ladder itself stays pinnable in a test. Applied ONLY to
