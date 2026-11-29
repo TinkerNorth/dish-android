@@ -441,6 +441,15 @@ Build + style:
   bridge is set, the install has `primaryCpuAbi=armeabi-v7a`, the running app
   maps a translator and the ARM guest `liblog.so` and `libandroid.so`, and its
   log has no native-load failure.
+- `android-ci.yml`, "Release tooling (fastlane, as the tag installs it)": the
+  install every workflow that talks to Google Play starts with
+  (`.github/actions/setup-fastlane`: the Ruby of `.ruby-version`, the Bundler and
+  the gems of `Gemfile.lock`, checksums checked, then `fastlane --version`), and
+  `scripts/check_fastlane_options.py`, which fails an option of a workflow's
+  `fastlane supply` line that the installed fastlane does not have or marks
+  deprecated. Those workflows run only with the Play credentials, so this job is
+  what keeps a tag from being the first run of their install: the 2.8.0 tag was,
+  and its Play upload failed at `bundle: command not found`.
 - `version-consistency.yml`: the CHANGELOG's headings are well formed, and its
   newest released version has `play/metadata/android/<locale>/changelogs/<code>.txt`
   in every locale (`scripts/check_version_consistency.py`, then
@@ -466,10 +475,16 @@ Security gates (also blocking):
   fails a document that misses a locked library, a library `licenses.json` lacks, or a native version
   that is not CMake's.
 - `codeql.yml`: CodeQL `java-kotlin` and `cpp` analysis (security-extended +
-  security-and-quality query packs). Its findings block and upload.
+  security-and-quality query packs). Its findings block and upload. It builds
+  `assembleDebug`, every distribution flavor, with `--no-build-cache`: CodeQL reads
+  a source file only when it watches the compiler read it, and a build that takes
+  compiled classes from Gradle's build cache shows it nothing (the analysis then
+  fails with no code seen, as it did on a pull request that changed only
+  workflows). `scripts/codeql_config_test.py` holds both.
 
 The Play workflows run only when started by hand or on a schedule, never on a pull
-request: see "The Play workflows" under Cutting a release.
+request: see "The Play workflows" under Cutting a release. What a pull request does
+run of them is their fastlane install, in "Release tooling" above.
 
 If any blocking step fails, the PR is blocked. `scripts/ci-local.sh` runs the
 build and style gates locally in the same order.
@@ -523,6 +538,29 @@ dependency will fail that check until someone runs the command above on its bran
 lockfile; this is the step that keeps the lock current. When OSV-Scanner reports a vulnerability,
 upgrade the library and regenerate the lock; an `.security/allowlist.yaml` entry is for a finding
 with no fixed version, with an expiry. Build plugins (the Gradle plugin classpath) are not locked.
+
+### The Ruby that publishes to Google Play
+
+fastlane's `supply` uploads the bundle and the listing. Three files pin what runs it, each in one
+place: `.ruby-version` names the Ruby (one exact release), `Gemfile` asks for fastlane, and
+`Gemfile.lock` names every gem of its tree with a SHA-256 (`CHECKSUMS`) and the Bundler that reads
+it (`BUNDLED WITH`). `.github/actions/setup-fastlane` installs exactly that, frozen, so a gem whose
+bytes differ from its checksum fails the install; no workflow names a Ruby or a Bundler version of
+its own (`scripts/release_toolchain_test.py`). OSV-Scanner reads `Gemfile.lock` in `security.yml`.
+
+Dependabot's `bundler` entry keeps the gems current. The Ruby is bumped by hand: change
+`.ruby-version` and its line in `THIRD_PARTY.md` together, and let the "Release tooling" job show
+that fastlane still installs and starts on it. To move the lockfile to a newer Bundler by hand, run
+that Bundler under the Ruby of `.ruby-version`; this is how `BUNDLED WITH` and the `CHECKSUMS`
+section were written:
+
+```bash
+docker run --rm -v "$PWD":/w -w /w "ruby:$(cat .ruby-version)-slim" bash -c \
+  'gem install bundler -v X.Y.Z && bundle _X.Y.Z_ lock --bundler && bundle _X.Y.Z_ lock --add-checksums'
+```
+
+A Bundler that rewrites a lockfile with a `CHECKSUMS` section keeps the section current, and
+`scripts/release_toolchain_test.py` fails a lockfile that names a gem without its checksum.
 
 ### Gradle dependency verification
 
@@ -585,7 +623,22 @@ version to X.Y.Z and date the changelog") that holds:
   being released).
 
 `version-consistency.yml` fails a pull request whose newest CHANGELOG heading
-lacks its Play notes. Merge it, then tag the squash commit on `main`:
+lacks its Play notes.
+
+**The dry run before the tag.** A pull request cannot talk to Google Play, so
+after the bump is merged and before the tag, start "Play Listing Sync" on `main`
+and leave `validate_only` on, which is its default:
+
+```bash
+gh workflow run play-listing.yml --ref main
+```
+
+It installs fastlane the way the tag will, signs in with the real service
+account, sends the listing to the Play API for validation and commits nothing. A
+missing tool, a rejected credential or a listing Play refuses fails here, where
+it costs a re-run, instead of in the middle of a release.
+
+Then tag the squash commit on `main`:
 
 ```bash
 git tag X.Y.Z <squash commit> && git push origin X.Y.Z
@@ -596,20 +649,32 @@ tagged commit and the version checks against the tag, builds and signs the
 GitHub APK, the Play bundle and the Amazon APK (the signing keystore, and
 `google-services.json` for Crashlytics, come from repository secrets; the
 keystore secrets are mandatory for a tag), and checks each artifact's ABIs and
-that R8 kept what native code calls. Then:
+that R8 kept what native code calls. The shared hardening then scans the
+artifacts, writes the SBOMs and signs every file, and the host bench measures the
+tagged commit. Nothing is published before both pass. Then, in this order:
 
-- the GitHub Release is uploaded as a draft with the signed APK (`dish-X.Y.Z.apk`
-  and the permanent `dish.apk`), the bundle, the R8 mapping files, the native
-  debug symbols, `latest.json` (what the GitHub build's update check reads),
-  `SHA256SUMS`, a cosign Sigstore bundle per file, the SPDX and CycloneDX SBOMs, the SLSA
-  provenance and the bench measurements, and is flipped to published last so
-  `releases/latest` never points at a half-published release;
-- with `PLAY_SERVICE_ACCOUNT_JSON` set, fresh store screenshots are captured on CI
-  emulators and the bundle is uploaded to the track the `PLAY_TRACK` repository
-  variable names (production when unset) with the listing, the screenshots and
-  the per-locale notes;
-- with the Amazon secrets set, `scripts/amazon_appstore_publish.py` replaces the
-  live APK in the Appstore.
+1. The stores. With `PLAY_SERVICE_ACCOUNT_JSON` set, fresh store screenshots are
+   captured on CI emulators and the bundle is uploaded to the track the
+   `PLAY_TRACK` repository variable names (production when unset) with the
+   listing, the screenshots and the per-locale notes. With the Amazon secrets
+   set, `scripts/amazon_appstore_publish.py` replaces the live APK in the
+   Appstore.
+2. GitHub, only after the store uploads succeeded (or were skipped for want of
+   credentials). The Release is uploaded as a draft with the signed APK
+   (`dish-X.Y.Z.apk` and the permanent `dish.apk`), the bundle, the R8 mapping
+   files, the native debug symbols, `latest.json` (what the GitHub build's update
+   check reads), `SHA256SUMS`, a cosign Sigstore bundle per file, the SPDX and
+   CycloneDX SBOMs, the SLSA provenance and the bench measurements, and is
+   flipped to published last so `releases/latest` never points at a
+   half-published release.
+
+So a version is out everywhere it was meant to go, or nowhere. 2.8.0 is the
+release that taught this: its Play upload failed after its GitHub Release had
+been published, so GitHub has a 2.8.0 that Google Play never got, and 2.8.1 is
+the same app on both. When a job of a release run fails for a reason a re-run
+cures, `gh run rerun <run> --failed` runs it and everything after it again. When
+the cure is a change to a workflow, the tag's own copy of the workflow cannot
+take it: fix it on `main` and cut the next patch version, as 2.8.1 was.
 
 **The channels today.** The GitHub APK and the Google Play bundle are signed with the same release
 keystore (the 2.7.0 APK and bundle show one certificate, SHA-256
@@ -627,7 +692,9 @@ the app's update check read them by name. After the run, download `dish.apk`,
 check it against `SHA256SUMS`, install it and pair once.
 
 **The Play workflows.** Each is started by hand (or on a schedule) and none runs
-on a pull request or from CI:
+on a pull request or from CI. The two that run fastlane (`play-promote.yml`,
+`play-listing.yml`) and the release's Play upload install it through
+`.github/actions/setup-fastlane`, the install a pull request rehearses:
 
 - `play-promote.yml` moves the release already on one track to another
   (internal to production by default) without rebuilding, since Play refuses a

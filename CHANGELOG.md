@@ -21,6 +21,34 @@ lockstep, and do not share a version number.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A release reaches every store it is meant for, or none.** 2.8.0 was published
+  on GitHub while its upload to Google Play had failed, so GitHub had a version
+  Google Play never got, until 2.8.1. A release now goes to the stores first, and
+  only after it passed its vulnerability scan and its measurements, and it is
+  published on GitHub only when the store uploads succeeded.
+- **The tools that upload to Google Play are installed on every pull request.**
+  The 2.8.0 upload failed because the tag was the first time anything ran that
+  install. A pull request now installs the same Ruby, Bundler and fastlane the
+  same way the release does, and checks that every option the release passes to
+  fastlane is one that fastlane has.
+- **A debug build has a fast audio codec.** Debug builds compiled Opus without
+  optimisation, which is too slow for controller audio in real time; Opus said so
+  in the build log. It is optimised in debug builds now, and a warning from the
+  native build fails the build.
+
+### Changed
+
+- **Code scanning reads every build of the app again.** To get 2.8.1 out, the
+  CodeQL analysis was narrowed to the GitHub build, which left the Google Play
+  billing code and the Amazon build unread. It reads all three again, and it no
+  longer fails on a pull request that changes no source file.
+- **Every gem fastlane needs is pinned by checksum.** `Gemfile.lock` names a
+  SHA-256 for each one and the install refuses a gem that does not match. The
+  Ruby is one exact release (3.4.13, in `.ruby-version`), Bundler is 4.1.1 and the
+  setup-ruby action is 1.345.0.
+
 ## [2.8.1] - 2026-11-24
 
 ### Fixed
