@@ -12,7 +12,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 read -r -a flags <<< "${GRADLE_FLAGS:-}"
 files=(app/gradle.lockfile app/src/main/assets/licenses/licenses.json)
-./gradlew "${flags[@]}" --no-configuration-cache :app:resolveShippedDependencies --write-locks :app:generateLicenseManifest
+./gradlew ${flags[@]+"${flags[@]}"} --no-configuration-cache :app:resolveShippedDependencies --write-locks :app:generateLicenseManifest
 if ! git diff --exit-code -- "${files[@]}"; then
   echo "::error::a dependency lock or the licence list is stale: run ./gradlew :app:resolveShippedDependencies --write-locks :app:generateLicenseManifest and commit both" >&2
   exit 1
