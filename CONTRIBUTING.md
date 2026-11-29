@@ -484,7 +484,15 @@ Security gates (also blocking):
   a source file only when it watches the compiler read it, and a build that takes
   compiled classes from Gradle's build cache shows it nothing (the analysis then
   fails with no code seen, as it did on a pull request that changed only
-  workflows). `scripts/codeql_config_test.py` holds both.
+  workflows). What it uploads is the app's own code only. For a compiled language
+  CodeQL analyses whatever the build compiles, whatever `paths-ignore` says, so
+  the sources the native build fetches (under `app/.cxx`) and the ones Gradle
+  generates (under `app/build`, once for each flavor) are analysed too. The
+  workflow analyses without uploading, `scripts/filter-sarif.py` drops the
+  results located in the paths `.github/codeql/codeql-config.yml` lists, and the
+  rest goes to code scanning. `scripts/codeql_config_test.py` holds the build,
+  the list (the fetched sources and the build directory, nothing else) and the
+  three steps.
 
 The Play workflows run only when started by hand or on a schedule, never on a pull
 request: see "The Play workflows" under Cutting a release. What a pull request does
@@ -516,8 +524,9 @@ gitleaks git --config=.gitleaks.toml --redact --exit-code=1 .
 ```
 
 `.github/workflows/_security.yml`, `_release_harden.yml` and the three scripts above are the
-fleet's shared copies, byte-identical in every repository. Never edit one here: a needed change
-goes to satellite's copy first, then is copied everywhere.
+fleet's shared copies, byte-identical in every repository, and `scripts/filter-sarif.py` (the
+CodeQL result filter) is the same file wherever a repository needs one. Never edit one here: a
+needed change goes to satellite's copy first, then is copied everywhere.
 
 ### Dependency locking
 

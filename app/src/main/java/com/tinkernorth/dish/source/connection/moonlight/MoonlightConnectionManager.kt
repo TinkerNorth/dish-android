@@ -32,6 +32,7 @@ import com.tinkernorth.dish.core.net.moonlight.parsePairReply
 import com.tinkernorth.dish.core.net.moonlight.parseServerInfo
 import com.tinkernorth.dish.core.net.moonlight.parseStatus
 import com.tinkernorth.dish.core.net.moonlight.randomBytes
+import com.tinkernorth.dish.core.net.moonlight.randomPin
 import com.tinkernorth.dish.core.net.moonlight.resume
 import com.tinkernorth.dish.core.net.moonlight.serverInfoHttp
 import com.tinkernorth.dish.core.net.moonlight.serverInfoHttps
@@ -1188,11 +1189,6 @@ class MoonlightConnectionManager
 
         fun rememberedHost(hostId: String): MoonlightHost? = hostFor(hostId)
 
-        private fun randomPin(): String {
-            val n = java.security.SecureRandom().nextInt(PIN_RANGE)
-            return "%04d".format(n)
-        }
-
         // A termination is the host's goodbye; everything else is feedback for the pad it names.
         private fun onControlEvent(
             conn: MoonlightConnection,
@@ -1221,7 +1217,6 @@ class MoonlightConnectionManager
             const val EVENT_BUFFER = 8
             const val DISCOVERY_TIMEOUT_MS = 4000
             const val RIKEY_LEN = 16
-            const val PIN_RANGE = 10_000
             const val LAUNCH_MODE = "1280x720x30"
             const val LAUNCH_WIDTH = 1280
             const val LAUNCH_HEIGHT = 720
