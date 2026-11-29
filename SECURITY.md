@@ -298,3 +298,19 @@ diff <(jq -S . prev-release/<repo>.sbom.spdx.json) \
   artifact name (`satellite-macos-stub-...`) reflects this. Don't open
   a vulnerability report for the absence of virtual-gamepad creation
   on macOS. It's a documented platform gap.
+- **GameStream pairing uses AES-128-ECB.** Pairing with a Sunshine or
+  Wolf host (the Moonlight path) encrypts its fixed-size challenge blobs
+  with AES-128-ECB, because the GameStream pairing protocol prescribes
+  it: a client that used another mode could not pair. Nothing else in
+  the app uses ECB. Don't report the mode by itself; a weakness in how
+  the pairing uses it is welcome.
+- **The controller database is not pinned or signed.** The app fetches
+  it from `https://dish.tinkernorth.com` with the system's trust store.
+  It holds controller descriptions and no code, and the app caps what it
+  reads and checks each file's size and SHA-256 against the manifest,
+  but the manifest comes from the same host: whoever can present a
+  trusted certificate for it can serve a different database.
+- **Backup is on, without the pairing keys.** Android backs up Dish's
+  settings. The one file that holds pairing keys is excluded from cloud
+  backup and from device transfer, so a restored or new phone pairs
+  again.
