@@ -130,6 +130,50 @@ class FirstPartyUploadTest(unittest.TestCase):
         self.assertNotIn(None, pins)
 
 
+KOTLIN_MISREADINGS = (
+    "java/deprecated-call",
+    "java/local-variable-is-never-read",
+    "java/whitespace-contradicts-precedence",
+)
+
+
+def query_filters():
+    """The text of the config's top-level `query-filters:` block, without its comments."""
+    block = re.search(r"^query-filters:\n((?:[ \t].*\n|\n)*)", CONFIG + "\n", re.MULTILINE)
+    lines = block.group(1).splitlines() if block else []
+    return "\n".join(line for line in lines if line.strip() and not line.lstrip().startswith("#"))
+
+
+def excluded_rule_ids():
+    return re.findall(r"^\s+-\s+([a-z]+/[\w/-]+)\s*$", query_filters(), re.MULTILINE)
+
+
+class KotlinMisreadingsTest(unittest.TestCase):
+    """Three Java rules read Kotlin as if it were Java, or repeat a check that already fails the
+    build. They are left out by id; the list is held here so it cannot grow quietly."""
+
+    def test_exactly_those_three_rules_are_left_out(self):
+        self.assertEqual(sorted(KOTLIN_MISREADINGS), sorted(excluded_rule_ids()))
+
+    def test_each_is_a_java_rule_so_no_cpp_result_is_lost(self):
+        for rule in excluded_rule_ids():
+            with self.subTest(rule=rule):
+                self.assertTrue(rule.startswith("java/"))
+
+    def test_rules_are_left_out_one_by_one_never_by_tag_severity_or_kind(self):
+        keys = set(re.findall(r"^\s*(?:-\s+)?([A-Za-z.\-]+):", query_filters(), re.MULTILINE))
+
+        self.assertEqual({"exclude", "id"}, keys)
+
+    def test_the_compiler_still_fails_the_build_on_what_two_of_them_repeat(self):
+        build = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
+
+        self.assertIn("allWarningsAsErrors.set(true)", build)
+
+    def test_the_paths_the_upload_filters_are_read_as_before(self):
+        self.assertEqual(4, len(filter_sarif.ignored_paths(CONFIG)))
+
+
 class CodeqlBuildTest(unittest.TestCase):
     """CodeQL reads only what it watches a compiler compile."""
 

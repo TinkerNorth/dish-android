@@ -517,7 +517,13 @@ Security gates (also blocking):
   results located in the paths `.github/codeql/codeql-config.yml` lists, and the
   rest goes to code scanning. `scripts/codeql_config_test.py` holds the build,
   the list (the fetched sources and the build directory, nothing else) and the
-  three steps.
+  three steps. Three rules of the Java suite are left out by id, in the config
+  file, which says why for each: `java/whitespace-contradicts-precedence` reads
+  Kotlin's infix `and` as Java's `&`, `java/local-variable-is-never-read`
+  reports a variable the Kotlin compiler writes into every data class, and
+  `java/deprecated-call` repeats the compiler's own warning at the calls the
+  sources mark as the only ones below Android 14. The same test holds that list
+  to those three.
 
 The Play workflows run only when started by hand or on a schedule, never on a pull
 request: see "The Play workflows" under Cutting a release. What a pull request does

@@ -47,6 +47,11 @@ lockstep, and do not share a version number.
 
 ### Changed
 
+- **Code scanning leaves out three checks that misread Kotlin.** They made up
+  102 of its 105 remaining findings: one mistakes Kotlin's `and` for Java's `&`,
+  one reports a variable the Kotlin compiler adds to every data class, and one
+  repeats a warning the compiler already gives. What they would rightly catch
+  already fails the build.
 - **Code scanning reports on the app's own code only.** It was also reporting
   on code the build downloads (the Opus audio codec) and on code the build
   writes for itself, which made up 85 of the 190 findings it had open and none
