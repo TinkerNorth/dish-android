@@ -1,0 +1,4 @@
+Dish 2.8.2: emparejar con un PC con Sunshine, Apollo o Wolf funciona en cualquier idioma.
+
+• En un teléfono configurado en árabe, persa, bengalí y algunos otros idiomas, el PIN se mostraba con las cifras de ese idioma y la vinculación fallaba siempre. Ahora el PIN usa las cifras del 0 al 9 en todos los teléfonos.
+• Todo lo demás funciona como antes.

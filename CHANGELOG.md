@@ -21,6 +21,8 @@ lockstep, and do not share a version number.
 
 ## [Unreleased]
 
+## [2.8.2] - 2026-11-30
+
 ### Fixed
 
 - **Pairing with a Sunshine or Wolf host works on a phone whose language writes

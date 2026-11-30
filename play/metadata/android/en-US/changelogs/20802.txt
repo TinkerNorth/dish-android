@@ -1,0 +1,4 @@
+Dish 2.8.2: pairing with a Sunshine, Apollo or Wolf PC works in every language.
+
+• On a phone set to Arabic, Persian, Bengali and some other languages, the pairing PIN was shown in that language's digits, and pairing always failed. The PIN is now the digits 0 to 9 on every phone.
+• Everything else works as before.

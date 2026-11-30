@@ -1,0 +1,4 @@
+Dish 2.8.2 : l’association avec un PC sous Sunshine, Apollo ou Wolf fonctionne dans toutes les langues.
+
+• Sur un téléphone réglé en arabe, en persan, en bengali ou dans quelques autres langues, le code PIN s’affichait avec les chiffres de cette langue et l’association échouait toujours. Le code PIN utilise maintenant les chiffres de 0 à 9 sur tous les téléphones.
+• Tout le reste fonctionne comme avant.

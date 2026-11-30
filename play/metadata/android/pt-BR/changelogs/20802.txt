@@ -1,0 +1,4 @@
+Dish 2.8.2: o pareamento com um PC com Sunshine, Apollo ou Wolf funciona em qualquer idioma.
+
+• Em um telefone configurado em árabe, persa, bengali e alguns outros idiomas, o PIN aparecia com os algarismos desse idioma e o pareamento sempre falhava. Agora o PIN usa os algarismos de 0 a 9 em todos os telefones.
+• Todo o resto funciona como antes.
