@@ -1,0 +1,4 @@
+Dish 2.8.2: Das Koppeln mit einem PC mit Sunshine, Apollo oder Wolf klappt in jeder Sprache.
+
+• Auf einem Telefon, das auf Arabisch, Persisch, Bengalisch oder einige andere Sprachen eingestellt ist, wurde die PIN in den Ziffern dieser Sprache angezeigt, und das Koppeln schlug immer fehl. Die PIN besteht jetzt auf jedem Telefon aus den Ziffern 0 bis 9.
+• Alles andere funktioniert wie bisher.

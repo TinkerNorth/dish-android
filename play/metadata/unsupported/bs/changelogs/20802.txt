@@ -1,0 +1,4 @@
+Dish 2.8.2: uparivanje s PC-jem na kojem radi Sunshine, Apollo ili Wolf radi na svakom jeziku.
+
+• Na telefonu postavljenom na arapski, perzijski, bengalski i neke druge jezike PIN se prikazivao ciframa tog jezika i uparivanje nikad nije uspijevalo. PIN se sada na svakom telefonu sastoji od cifara 0 do 9.
+• Sve ostalo radi kao i prije.
