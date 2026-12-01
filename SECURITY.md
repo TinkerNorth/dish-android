@@ -75,12 +75,12 @@ Out of scope:
 
 | Repo | Supported | Notes |
 |---|---|---|
-| `satellite` | latest minor on `main` (2.3.x); previous minor for 90 days | Windows is the canonical target; Linux is supported; macOS ships as a stub (no virtual gamepad) |
+| `satellite` | latest minor on `main` (2.4.x); previous minor for 90 days | Windows is the canonical target; Linux is supported; macOS ships as a stub (no virtual gamepad) |
 | `dish-android` | latest minor on `main` (2.8.x); previous minor for 90 days | minSdk 24 |
-| `dish-ios` | `main` until the first release | not yet released |
-| `dish-mac` | latest minor on `main` (1.4.x); previous minor for 90 days | macOS 13+ |
-| `dish-windows` | latest minor on `main` (2.8.x); previous minor for 90 days | Windows 10 (1809) or 11 |
-| `dish-linux` | latest minor on `main` (2.8.x); previous minor for 90 days | tracks the oldest LTS the release CI builds against |
+| `dish-ios` | latest minor on `main` (1.1.x); previous minor for 90 days | iOS 26+ |
+| `dish-mac` | latest minor on `main` (1.5.x); previous minor for 90 days | macOS 13+ |
+| `dish-windows` | latest minor on `main` (2.9.x); previous minor for 90 days | Windows 10 (1809) or 11 |
+| `dish-linux` | latest minor on `main` (2.9.x); previous minor for 90 days | tracks the oldest LTS the release CI builds against |
 
 Patch releases (`X.Y.Z+1`) are issued on demand for the latest minor;
 the previous minor only receives backports for high/critical fixes.
