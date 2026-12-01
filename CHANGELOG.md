@@ -21,7 +21,7 @@ lockstep, and do not share a version number.
 
 ## [Unreleased]
 
-## [2.8.2] - 2026-11-30
+## [2.8.2] - 2026-12-01
 
 ### Fixed
 
