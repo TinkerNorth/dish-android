@@ -21,6 +21,13 @@ lockstep, and do not share a version number.
 
 ## [Unreleased]
 
+### Changed
+
+- **The README says where Dish for iOS is.** Its first release, 1.1.0, is an unsigned
+  IPA on GitHub and is not on the App Store yet; the table of apps said "Not yet
+  released". The table of supported versions in `SECURITY.md` names the releases of
+  2026-12-01.
+
 ## [2.8.2] - 2026-12-01
 
 ### Fixed
