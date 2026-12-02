@@ -227,6 +227,8 @@ int SlotTable::findOrTake(const int32_t deviceId) {
 void SlotTable::freeSlot(const size_t index) {
     ids_[index].store(0, std::memory_order_release);
     slots_[index].held = false;
+    connectionIds_[index].reset();
+    connectionNumbers_[index] = 0;
 }
 
 // Caller holds bindingsMtx_. Never 0, which names no connection.
@@ -499,17 +501,6 @@ void SlotTable::applyFrameworkMotion(const int32_t deviceId, const int32_t actio
     publishIfChanged(slot);
 }
 
-void SlotTable::releaseAll() {
-    for (size_t i = 0; i < MAX_SLOTS; i++) {
-        std::unique_lock<TrackedMutex> lock(bindingsMtx_);
-        if (ids_[i].load(std::memory_order_relaxed) == 0) continue;
-        HotSlot& slot = slots_[i];
-        const ColdWrite write(slot);
-        lock.unlock();
-        resetToNeutral(slot);
-    }
-}
-
 void SlotTable::bindSatellite(const int32_t deviceId, const int sessionHandle,
                               const int controllerIndex) {
     std::unique_lock<TrackedMutex> lock(bindingsMtx_);
@@ -539,27 +530,35 @@ void SlotTable::bindBridge(const int32_t deviceId, dish_bridge::BridgeConnection
     syncSlotBaseline(slot);
 }
 
-// Caller holds bindingsMtx_.
-void SlotTable::unbindLocked(const size_t index) {
+// The caller's hold of bindingsMtx_ is given back before anything is sent, and the neutral goes
+// out inside the cold write with the binding cleared before it closes. The bind's connection keeps
+// resolving until the slot is bound again or freed: a bridge slot's neutral is still queued here.
+void SlotTable::letGo(const size_t index, std::unique_lock<TrackedMutex>& lock) {
     HotSlot& slot = slots_[index];
     const ColdWrite write(slot);
+    if (!slot.hasState) {
+        slot.binding = SlotBinding{};
+        freeSlot(index);
+        return;
+    }
+    if (slot.binding.kind == SLOT_NONE) return;
+    lock.unlock();
+    resetToNeutral(slot);
     slot.binding = SlotBinding{};
-    connectionIds_[index].reset();
-    connectionNumbers_[index] = 0;
-    if (!slot.hasState) freeSlot(index);
 }
 
 void SlotTable::unbind(const int32_t deviceId) {
-    const std::lock_guard<TrackedMutex> lock(bindingsMtx_);
+    std::unique_lock<TrackedMutex> lock(bindingsMtx_);
     const int index = find(deviceId);
     if (index < 0) return;
-    unbindLocked(static_cast<size_t>(index));
+    letGo(static_cast<size_t>(index), lock);
 }
 
 void SlotTable::clearAll() {
-    const std::lock_guard<TrackedMutex> lock(bindingsMtx_);
     for (size_t i = 0; i < MAX_SLOTS; i++) {
-        if (ids_[i].load(std::memory_order_relaxed) != 0) unbindLocked(i);
+        std::unique_lock<TrackedMutex> lock(bindingsMtx_);
+        if (ids_[i].load(std::memory_order_relaxed) == 0) continue;
+        letGo(i, lock);
     }
 }
 

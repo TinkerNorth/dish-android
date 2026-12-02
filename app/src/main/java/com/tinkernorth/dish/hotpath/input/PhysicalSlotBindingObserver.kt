@@ -171,7 +171,7 @@ data class DedupedBindOps(
 // Drops a satellite/bluetooth bind byte-identical to the one already applied for that device, since
 // re-applying it costs a destructive syncSlotBaseline (held inputs flicker to neutral). A changed
 // bind (new handle/controller index/connection) still goes through, and unbinds are always kept --
-// they are idempotent on the native side and carry no neutral publish.
+// the native side sends a slot's neutral once, when it lets go, and ignores an unbind after that.
 fun dedupeBindOps(
     ops: List<BindOp>,
     lastApplied: Map<Int, BindOp>,

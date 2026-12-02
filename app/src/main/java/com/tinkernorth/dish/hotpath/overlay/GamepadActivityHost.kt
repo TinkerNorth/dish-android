@@ -23,6 +23,7 @@ import com.tinkernorth.dish.core.jni.PhysicalSlotNative
 import com.tinkernorth.dish.databinding.OverlayLowPowerBinding
 import com.tinkernorth.dish.databinding.OverlayLowPowerChipBinding
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
+import com.tinkernorth.dish.hotpath.input.windowFedPadIds
 import com.tinkernorth.dish.source.inputrate.FrameworkInputTimingStore
 import com.tinkernorth.dish.source.lowpower.LowPowerManager
 import com.tinkernorth.dish.source.lowpower.LowPowerSignal
@@ -196,16 +197,23 @@ class GamepadActivityHost(
         return consume
     }
 
-    // Release reports on focus loss so no button stays held across shades, calls, or back-button nav.
     fun onWindowFocusChanged(hasFocus: Boolean) {
         padTouchpad.onWindowFocusChanged(hasFocus)
         if (!hasFocus) {
-            PhysicalSlotNative.releaseAllPhysicalReports()
+            releaseWindowFedPads()
             return
         }
         if (performanceHintsApplied) return
         performanceHintsApplied = true
         applyPerformanceWindowHints()
+    }
+
+    // A pad the window feeds goes quiet with the window's focus, so what it held is let go: no
+    // button stays down across a shade, a call or a tile. A Direct pad keeps reporting.
+    private fun releaseWindowFedPads() {
+        for (deviceId in windowFedPadIds(gamepadRegistry.devices.value.keys)) {
+            PhysicalSlotNative.releasePhysicalReport(deviceId)
+        }
     }
 
     private fun applyScreenOn(

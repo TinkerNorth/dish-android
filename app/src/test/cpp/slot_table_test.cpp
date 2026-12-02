@@ -34,6 +34,7 @@ constexpr int kRoleReports = 1500;
 constexpr int kFastHeartbeatMs = 50;
 constexpr int kMicFrames = 20;
 constexpr int kBatteryReports = 50;
+constexpr size_t kTheReportAndItsNeutral = 2;
 
 gamepad::DeviceState pinnedUsbReport() {
     gamepad::DeviceState nu{};
@@ -156,6 +157,7 @@ TEST_F(Slots, ABindSyncsTheSlotToNeutralSoAReportAfterARebindIsSentAgain) {
     EXPECT_EQ(sentButtons(), (std::vector<uint16_t>{0x0008}));
 
     slots->unbind(1);
+    EXPECT_EQ(sentButtons(), (std::vector<uint16_t>{0x0000}));
     slots->applyUsbReport(1, buttons(0x0010));
     EXPECT_TRUE(sentBytes().empty());
 
@@ -173,6 +175,67 @@ TEST_F(Slots, ClearingEverySlotStopsEveryDevicesReports) {
     slots->applyUsbReport(1, buttons(0x0001));
     slots->applyUsbReport(2, buttons(0x0002));
     EXPECT_TRUE(sentBytes().empty());
+}
+
+TEST_F(Slots, AnUnbindReleasesTheInputTheSlotWasHolding) {
+    slots->bindSatellite(1, handle, 0);
+    slots->applyUsbReport(1, buttons(0x0008));
+    slots->unbind(1);
+    EXPECT_EQ(sentButtons(), (std::vector<uint16_t>{0x0008, 0x0000}));
+}
+
+TEST_F(Slots, AnUnbindOfASlotAtRestSendsNothing) {
+    slots->bindSatellite(1, handle, 0);
+    slots->applyUsbReport(1, buttons(0x0008));
+    slots->applyUsbReport(1, buttons(0x0000));
+    EXPECT_EQ(sentBytes().size(), 2u);
+    slots->unbind(1);
+    EXPECT_TRUE(sentBytes().empty());
+}
+
+TEST_F(Slots, ClearingEverySlotReleasesWhatEachWasHolding) {
+    slots->bindSatellite(1, handle, 0);
+    slots->bindSatellite(2, handle, 1);
+    slots->applyUsbReport(1, buttons(0x0001));
+    slots->applyUsbReport(2, buttons(0x0002));
+    EXPECT_EQ(sentBytes().size(), 2u);
+    slots->clearAll();
+    EXPECT_EQ(sentButtons(), (std::vector<uint16_t>{0x0000, 0x0000}));
+    slots->applyUsbReport(1, buttons(0x0004));
+    EXPECT_TRUE(sentBytes().empty());
+}
+
+TEST_F(Slots, AnUnbindOfABridgeSlotHandsItsNeutralToTheBridgeUnderAConnectionThatStillResolves) {
+    const dish_bridge::BridgeConnectionId id = std::make_shared<const std::string>("bt-1");
+    slots->bindBridge(1, id, dish_slots::SLOT_BLUETOOTH, -1);
+    slots->applyUsbReport(1, buttons(0x0020));
+    slots->unbind(1);
+    const std::vector<dish_slots::BridgeReport> reports = bridge.taken();
+    ASSERT_EQ(reports.size(), 2u);
+    EXPECT_EQ(reports[0].wButtons, 0x0020);
+    EXPECT_EQ(reports[1].wButtons, 0x0000);
+    EXPECT_EQ(reports[1].connection, reports[0].connection);
+    EXPECT_EQ(slots->bridgeConnectionId(reports[1].connection), id);
+}
+
+TEST_F(Slots, AnUnboundBridgeSlotsConnectionResolvesToNothingOnceTheSlotIsBoundAgain) {
+    const dish_bridge::BridgeConnectionId id = std::make_shared<const std::string>("bt-1");
+    slots->bindBridge(1, id, dish_slots::SLOT_BLUETOOTH, -1);
+    slots->applyUsbReport(1, buttons(0x0020));
+    slots->unbind(1);
+    const uint32_t left = bridge.taken().back().connection;
+    slots->bindSatellite(1, handle, 0);
+    EXPECT_EQ(slots->bridgeConnectionId(left), nullptr);
+}
+
+TEST_F(Slots, AnUnboundBridgeSlotsConnectionResolvesToNothingOnceItsDeviceIsForgotten) {
+    const dish_bridge::BridgeConnectionId id = std::make_shared<const std::string>("bt-1");
+    slots->bindBridge(1, id, dish_slots::SLOT_BLUETOOTH, -1);
+    slots->applyUsbReport(1, buttons(0x0020));
+    slots->unbind(1);
+    const uint32_t left = bridge.taken().back().connection;
+    slots->forgetDevice(1);
+    EXPECT_EQ(slots->bridgeConnectionId(left), nullptr);
 }
 
 TEST_F(Slots, AMoonlightSlotHandsEveryReportToTheBridgeAndNothingToTheWire) {
@@ -242,14 +305,16 @@ TEST_F(Slots, ResettingADevicePublishesNeutral) {
     EXPECT_EQ(sentButtons(), (std::vector<uint16_t>{0x0080, 0x0000}));
 }
 
-TEST_F(Slots, ReleasingEveryReportPublishesNeutralForEachBoundDevice) {
+TEST_F(Slots, ResettingOneDeviceLeavesAnotherHoldingItsInput) {
     slots->bindSatellite(1, handle, 0);
     slots->bindSatellite(2, handle, 1);
     slots->applyUsbReport(1, buttons(0x0100));
     slots->applyUsbReport(2, buttons(0x0200));
     EXPECT_EQ(sentBytes().size(), 2u);
-    slots->releaseAll();
-    EXPECT_EQ(sentButtons(), (std::vector<uint16_t>{0x0000, 0x0000}));
+    slots->resetAndPublish(1);
+    EXPECT_EQ(sentButtons(), (std::vector<uint16_t>{0x0000}));
+    slots->applyUsbReport(2, buttons(0x0200));
+    EXPECT_TRUE(sentBytes().empty());
 }
 
 TEST_F(Slots, AForgottenDeviceHasNothingLeftToReset) {
@@ -406,6 +471,40 @@ TEST_F(Slots, AReportThatMeetsARebindGoesOutAfterItsNeutral) {
     EXPECT_EQ(order, (std::vector<uint16_t>{0x0000, 0x0002}));
 }
 
+// An unbind's neutral goes out inside its cold write and the binding is gone before the write
+// closes, so a report that arrives meanwhile waits and then has nowhere to go.
+TEST_F(Slots, AReportThatMeetsAnUnbindIsNeverSentAfterItsNeutral) {
+    slots->bindSatellite(1, handle, 0);
+    slots->applyUsbReport(1, buttons(0x0001));
+    ASSERT_EQ(sentBytes().size(), 1u);
+    recording::HeldPort held;
+    held.attachTo(*session);
+    held.holdNext();
+    std::thread binder([this] { slots->unbind(1); });
+    const bool neutralIsLeaving = held.waitUntilHolding();
+    std::atomic<bool> reported{false};
+    std::thread poller([this, &reported] {
+        slots->applyUsbReport(1, buttons(0x0002));
+        reported = true;
+    });
+    std::this_thread::sleep_for(kStillWaiting);
+    const bool reportedBeforeTheNeutralLeft = reported.load();
+    held.letGo();
+    binder.join();
+    poller.join();
+    ASSERT_TRUE(neutralIsLeaving);
+    EXPECT_FALSE(reportedBeforeTheNeutralLeft);
+    const vector_session::Key key = vector_session::vectorKey();
+    std::vector<uint16_t> order;
+    for (const Bytes& sent : held.taken()) {
+        const auto inner = fake_satellite::openFromClient(wire_vectors::kToken, key.bytes,
+                                                          sent.data(), sent.size());
+        ASSERT_TRUE(inner.has_value());
+        order.push_back((uint16_t)(inner->payload[1] | inner->payload[2] << 8));
+    }
+    EXPECT_EQ(order, (std::vector<uint16_t>{0x0000}));
+}
+
 // An unbind waits out the report in flight, so once it returns nothing more of the slot's leaves.
 TEST_F(Slots, AnUnbindReturnsOnlyOnceTheReportInFlightHasLeft) {
     slots->bindSatellite(1, handle, 0);
@@ -424,7 +523,7 @@ TEST_F(Slots, AnUnbindReturnsOnlyOnceTheReportInFlightHasLeft) {
     held.letGo();
     poller.join();
     binder.join();
-    EXPECT_EQ(held.taken().size(), 1u);
+    EXPECT_EQ(held.taken().size(), kTheReportAndItsNeutral);
     slots->applyUsbReport(1, buttons(0x0008));
     EXPECT_TRUE(held.taken().empty());
 }
@@ -696,11 +795,11 @@ TEST_F(Slots, AChangeInTheExtendedButtonsAloneIsAReport) {
     EXPECT_EQ(extendedButtonsOf(sentBytes()), (std::vector<uint32_t>{0x0001, 0x0000}));
 }
 
-TEST_F(Slots, ReleasingEveryReportClearsTheExtendedButtons) {
+TEST_F(Slots, ResettingADeviceClearsTheExtendedButtons) {
     session->protocolVersion.store(4);
     slots->bindSatellite(1, handle, 0);
     slots->applyUsbReport(1, extendedButtons(0x1000));
-    slots->releaseAll();
+    slots->resetAndPublish(1);
     EXPECT_EQ(extendedButtonsOf(sentBytes()), (std::vector<uint32_t>{0x1000, 0x0000}));
 }
 

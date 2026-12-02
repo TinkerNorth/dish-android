@@ -914,10 +914,10 @@ Java_com_tinkernorth_dish_core_jni_PhysicalSlotNative_processGamepadMotionEvent(
     return JNI_TRUE;
 }
 
-JNIEXPORT void JNICALL
-Java_com_tinkernorth_dish_core_jni_PhysicalSlotNative_releaseAllPhysicalReports(JNIEnv*, jobject) {
+JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_PhysicalSlotNative_releasePhysicalReport(
+    JNIEnv*, jobject, jint deviceId) {
     const ScopedThreadRole role(ThreadRole::UiInput);
-    g_slotTable.releaseAll();
+    g_slotTable.resetAndPublish((int32_t)deviceId);
 }
 
 // A bridge method that is missing degrades to a silent bridge rather than a pending exception:
