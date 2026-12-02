@@ -117,12 +117,38 @@ streaming pill's words (`streamingPillFor`) and its tap.
 **Feedback and limits.** `StreamingLifecycle.leaves` emits one `Leave`
 per departure; `source/notification/LeaveAnnouncer` turns it into a
 toast, with a notification in its place where Android says the toast did
-not show (API 30). The service notification names the state
-(`StreamingServiceDecisions.kt`). `composer/IdleStopController` stops
+not show (API 30). `composer/IdleStopController` stops
 background play after `IDLE_STOP_MINUTES` with nothing sent
 (`source/connection/SentInputReader` reads the tallies each transport
 already keeps), and `source/system/BackgroundPlayLedger` notices a
 process that died mid-play and tells the next launch.
+
+**The notification.** It is the one thing of Dish's a person sees while
+Dish is off screen, so what it says is decided in one tested place and
+drawn in another. `composer/StreamingNotice.kt` decides: the state the
+title and the words share, the buttons (the stop always last), the time
+since Dish left, and whether to ask Android 16 for a live notification,
+which only background play does. `composer/StreamingNotification.kt`
+draws it. Four rules keep it honest:
+
+- Nothing is said that is not so. The microphone plan
+  (`source/audio/MicCapturePlan.kt`) takes "a screen of Dish is visible"
+  as one of its facts, so nothing off screen is called a live microphone.
+- A notification a person swiped away is not posted back at them
+  (`postsAfterDismissal`): the service is told of the swipe and stays
+  quiet until the state changes.
+- Play that ends by itself says so. With no claimed pad left the service
+  goes and `source/notification/StoppedNotice` leaves a line behind,
+  taken down when a screen of Dish is next in front.
+- Android's two switches are both read
+  (`source/notification/NotificationAccessSource`): the one for all of
+  Dish and the one for the streaming channel. Settings says which is
+  off, and the service posts again the moment either comes back on.
+
+`source/notification/NotificationChannels` declares every channel at
+process start and on a change of language, since Android keeps a
+channel's words as they were when it was made. A tap on any of Dish's
+notifications brings Dish back as it was left (`OpenDish.kt`).
 
 **Counted, not predicted.** What the background costs differs by phone,
 so `composer/AwayMeter` counts it where it happens: the minutes a trip
@@ -132,11 +158,13 @@ keeps anyway) and how often the connection dropped. The main screen says
 it once on return. Reply times are not in it: Dish times a reply only
 while latency profiling is on.
 
-**On a device.** `LeavingDishIntegrationTest` runs all of this through
-the real application against the fake satellite, with Android's own
-home action and picture-in-picture. An emulator has no USB port, so the
-Direct pad is one the registry is told of, and its reports enter its
-slot through the native key entry.
+**On a device.** `LeavingDishIntegrationTest` and
+`StreamingNotificationIntegrationTest` run all of this through the real
+application against the fake satellite, with Android's own home action
+and picture-in-picture, and read the notification back from Android. An
+emulator has no USB port, so the Direct pad is one the registry is told
+of, and its reports enter its slot through the native key entry
+(`DirectPadDeviceTest`).
 
 ## Top-level packages
 

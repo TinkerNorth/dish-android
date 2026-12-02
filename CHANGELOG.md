@@ -38,9 +38,16 @@ lockstep, and do not share a version number.
 - **Dish tells you what your controllers are doing when you leave it.** A short
   message says whether they are still streaming or paused, and the notification says
   the same for as long as it lasts, with a button for the floating tile and one to
-  stop.
+  stop. While Dish streams in the background the notification counts the time since
+  you left, and on Android 16 and newer it is a live notification: Dish's icon and
+  that timer sit in the status bar, or "Waiting" while the connection is down. You
+  can switch the live part off for Dish in Android's settings.
+- **If background play stops by itself after 15 minutes without input, a notification
+  stays to say so** until you swipe it away or open Dish.
 - **If Android closes Dish while it streams in the background, Dish says so the next
-  time you open it,** with the way to the battery setting that usually prevents it.
+  time you open it,** with the way to the battery setting where that usually decides
+  it. When Android closed it to free memory it says that instead, and when you
+  stopped it yourself it says nothing.
 - **Dish counts what happened while it streamed in the background.** After a minute
   or more away, the main screen says once how long it streamed, how many of its
   connection checks your PC answered, and how many times the connection dropped.
@@ -52,6 +59,18 @@ lockstep, and do not share a version number.
   notification, with its Stop button, stayed hidden unless you had turned
   notifications on by hand in Android's settings. With the default, Pause, it still
   does not ask.
+- **The notification's title says what state Dish is in.** It read "Streaming" even
+  while the text under it said the controllers were paused or waiting for the PC.
+- **A tap on the notification brings Dish back where you left it.** From any screen
+  but the main one it used to lay a second main screen over the one you were on.
+- **A notification you swipe away stays away** until Dish has something new to say,
+  where it used to come back at the next change.
+- **Nothing is called a live microphone while Dish is off screen.** Android stops
+  the microphone there, and the notification could still say "Mic live".
+- **Settings notices when only the streaming notification is switched off,** not just
+  when all of Dish's notifications are, and takes you to the right switch.
+- **The names of Dish's notification categories follow a change of the phone's
+  language.**
 - **A held button is let go when a controller pauses.** A controller in Direct mode
   that was holding a button or a stick when you left Dish could stay held on the PC
   until you came back. The PC now sees it released.

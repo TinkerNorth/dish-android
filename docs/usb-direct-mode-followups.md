@@ -599,6 +599,12 @@ or throttles a process under instrumentation, which is the very thing left to fi
 - That a toast shows over the next app on each Android version, and that the fallback notification
   appears where it does not.
 - The idle stop against a pad with stick drift past the dead zone, which never stops sending.
+- The live notification on phones that are not Pixels. It was seen on the Android 17 emulator
+  (Dish's icon and the timer beside the clock, the notification at the top of the shade); phone
+  makers may add their own rules for which notifications they promote.
+- What a stop from Android's own list of active apps leaves on the PC. Android ends the whole
+  process there without telling it, so Dish cannot release a held button; the PC lets go only when
+  Satellite times the session out. Dish's own Stop button releases at once.
 
 **How to measure:** the hot-path bench (`tools/bench/README.md`) runs from a broadcast, so it works
 with Dish off screen. Take the USB-read-to-send percentiles, the heartbeat round trip with its

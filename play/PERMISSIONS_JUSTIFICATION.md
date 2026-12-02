@@ -34,6 +34,10 @@ These are the user-facing explanations for the Play Console "Sensitive Permissio
 
 **When it is requested**: at runtime, when the user chooses *Floating tile* or *Background* under Settings, *When you leave Dish*. In those two modes the notification is the one place that shows the session is still streaming off screen and carries its Stop button. It is requested at no other time.
 
+## POST_PROMOTED_NOTIFICATIONS (API 36+)
+
+**Why we declare it**: While a controller keeps streaming with Dish off screen, which happens only when the user chose *Background* under *When you leave Dish*, the session notification asks to be shown as a live notification: a chip in the status bar with Dish's icon and the time since the user left, or "Waiting" while the connection to the host is down. The activity is ongoing, started by the user, and has a start and an end; the notification stops asking the moment Dish is back on screen or the session ends. It is never used for anything else, and the user can switch live notifications off for Dish in Android's settings.
+
 ## WAKE_LOCK
 
 **Why we declare it**: Prevents the CPU from sleeping while a controller is streaming to a host. Input latency on a sleeping CPU spikes from ~10ms to multi-100ms during sleep-wake transitions, which is unplayable. The wake lock is held only while a controller streams, from the streaming foreground service, with a ten-minute timeout that is renewed while it is needed. With the screen off it is held only if the user chose *Background* under *When you leave Dish*, and it is released at the latest 15 minutes after the last input.
