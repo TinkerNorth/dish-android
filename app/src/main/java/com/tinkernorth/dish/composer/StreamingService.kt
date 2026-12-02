@@ -3,7 +3,6 @@
 package com.tinkernorth.dish.composer
 
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
@@ -24,6 +23,8 @@ import com.tinkernorth.dish.source.audio.MicIndicatorState
 import com.tinkernorth.dish.source.audio.micIndicatorStateOf
 import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
+import com.tinkernorth.dish.source.notification.NotificationAccessSource
+import com.tinkernorth.dish.source.notification.STREAMING_CHANNEL
 import com.tinkernorth.dish.source.system.TileSupport
 import com.tinkernorth.dish.source.system.tileSupportFor
 import com.tinkernorth.dish.source.usb.UsbController
@@ -62,6 +63,8 @@ class StreamingService : Service() {
 
     @Inject lateinit var crashReporting: CrashReportingController
 
+    @Inject lateinit var notificationAccess: NotificationAccessSource
+
     private var observerJob: Job? = null
 
     // The microphone type bit we last actually asserted. The service type only changes through
@@ -71,7 +74,6 @@ class StreamingService : Service() {
     override fun onCreate() {
         super.onCreate()
         liveness.markLive()
-        ensureChannel()
         // Refused foreground start: the service is already stopping, so don't wire observers that
         // would notify for a service that never entered the foreground.
         if (!startForegroundInitial()) return
@@ -81,7 +83,8 @@ class StreamingService : Service() {
     // Held Direct claims keep the service up on their own: nothing streams once streaming has
     // stopped, but a claimed pad still needs this process alive for its eventual device-side
     // restore. Collected in the process scope so a background unplug or release still reaches the
-    // stopSelf in refresh.
+    // stopSelf in refresh. A notification Android would not show is posted again the moment a
+    // person allows it: nothing else would put it in the shade until the stream next changed.
     private fun observeServiceSnapshot(): Job =
         combine(
             play.state,
@@ -90,7 +93,8 @@ class StreamingService : Service() {
             usbGamepadManager.controllersByUnit,
             micCapture.state,
             ::snapshotOf,
-        ).onEach(::refresh)
+        ).combine(notificationAccess.state) { snapshot, _ -> snapshot }
+            .onEach(::refresh)
             .launchIn(processScope())
 
     private fun snapshotOf(
@@ -232,7 +236,7 @@ class StreamingService : Service() {
             )
         val builder =
             NotificationCompat
-                .Builder(this, CHANNEL_ID)
+                .Builder(this, STREAMING_CHANNEL)
                 .setSmallIcon(R.drawable.ic_dish_connected)
                 .setContentTitle(getString(R.string.streaming_notification_title))
                 .setContentText(bodyFor(snapshot))
@@ -328,22 +332,6 @@ class StreamingService : Service() {
             false
         }
 
-    private fun ensureChannel() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (nm.getNotificationChannel(CHANNEL_ID) != null) return
-        val channel =
-            NotificationChannel(
-                CHANNEL_ID,
-                getString(R.string.streaming_channel_name),
-                NotificationManager.IMPORTANCE_LOW,
-            ).apply {
-                description = getString(R.string.streaming_channel_description)
-                setShowBadge(false)
-            }
-        nm.createNotificationChannel(channel)
-    }
-
     private fun processScope(): CoroutineScope {
         val app = applicationContext as DishApplication
         return app.processScope
@@ -352,7 +340,6 @@ class StreamingService : Service() {
     companion object {
         const val ACTION_STOP_ALL = "com.tinkernorth.dish.action.STOP_ALL"
         const val ACTION_TOGGLE_MIC = "com.tinkernorth.dish.action.TOGGLE_MIC"
-        private const val CHANNEL_ID = "dish.streaming"
         private const val NOTIFICATION_ID = 0x1D15
         private const val FLOAT_REQUEST = 3
         private const val TAG = "StreamingService"

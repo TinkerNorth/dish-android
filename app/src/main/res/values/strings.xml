@@ -532,6 +532,7 @@
     <string name="settings_leave_tile_detail">Dish shrinks to a small tile when you leave it. Controllers in Direct mode keep streaming and the screen stays on. Other controllers pause until Dish is full screen again.</string>
     <string name="settings_leave_tile_detail_by_hand">Tap the streaming pill to shrink Dish to a small tile before you leave. Controllers in Direct mode keep streaming and the screen stays on. Other controllers pause until Dish is full screen again.</string>
     <string name="settings_leave_notifications_off">Notifications are off for Dish, so it cannot show that it is still streaming or offer its Stop button. Tap to turn them on.</string>
+    <string name="settings_leave_streaming_notice_off">Dish\'s streaming notification is switched off in Android\'s settings, so Dish cannot show that it is still streaming or offer its Stop button. Tap to switch it on.</string>
     <plurals name="settings_leave_background_detail">
         <item quantity="one">Controllers in Direct mode keep streaming when Dish is off screen or the screen is off, and stop after %1$d minute without input. Replies from the PC may be slower. Other controllers pause until you open Dish again.</item>
         <item quantity="other">Controllers in Direct mode keep streaming when Dish is off screen or the screen is off, and stop after %1$d minutes without input. Replies from the PC may be slower. Other controllers pause until you open Dish again.</item>

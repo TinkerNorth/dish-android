@@ -4,6 +4,7 @@ package com.tinkernorth.dish
 
 import android.app.Application
 import android.content.pm.ApplicationInfo
+import android.content.res.Configuration
 import android.os.StrictMode
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -40,6 +41,8 @@ import com.tinkernorth.dish.source.bluetooth.SteamBleManager
 import com.tinkernorth.dish.source.controllerdb.ControllerDbUpdater
 import com.tinkernorth.dish.source.inputrate.InputRateStore
 import com.tinkernorth.dish.source.notification.LeaveAnnouncer
+import com.tinkernorth.dish.source.notification.NotificationAccessSource
+import com.tinkernorth.dish.source.notification.NotificationChannels
 import com.tinkernorth.dish.source.sensor.PhysicalBatterySource
 import com.tinkernorth.dish.source.sensor.PhysicalMotionSource
 import com.tinkernorth.dish.source.sensor.VirtualBatterySource
@@ -156,6 +159,10 @@ class DishApplication : Application() {
 
     @Inject lateinit var awayMeter: AwayMeter
 
+    @Inject lateinit var notificationChannels: NotificationChannels
+
+    @Inject lateinit var notificationAccess: NotificationAccessSource
+
     // Exposed so StreamingService (framework-owned lifecycle) can reuse the Hilt singleton scope.
     @Inject lateinit var processScope: CoroutineScope
 
@@ -166,10 +173,20 @@ class DishApplication : Application() {
         installNativeBacked()
     }
 
+    // A change of language is a change of configuration: the channels' names follow it.
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        notificationChannels.declare()
+    }
+
     private fun installProcessWideDefaults() {
         // AppCompatDelegate default night mode is process-wide; apply here before any Activity
         // inflates so the first frame already matches the user's pick.
         themePreferenceStore.applyPersistedMode()
+        // Before anything can post: the channels, and whether Android shows what goes on them.
+        notificationChannels.declare()
+        notificationAccess.install()
+        ProcessLifecycleOwner.get().lifecycle.addObserver(notificationAccess)
         // Must install before the native-load try so the opt-in applies even when load fails.
         ProcessLifecycleOwner.get().lifecycle.addObserver(crashReportingController)
         // The GitHub build's release check runs only while the app is on screen; the Play build

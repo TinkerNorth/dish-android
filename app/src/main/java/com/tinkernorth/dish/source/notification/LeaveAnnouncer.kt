@@ -4,7 +4,6 @@
 package com.tinkernorth.dish.source.notification
 
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -124,13 +123,12 @@ class LeaveAnnouncer
         }
 
         private fun notifyInstead(words: String) {
-            ensureChannel()
             notifications.notify(FALLBACK_NOTIFICATION_ID, fallbackNotification(words))
         }
 
         private fun fallbackNotification(words: String): Notification =
             NotificationCompat
-                .Builder(context, CHANNEL_ID)
+                .Builder(context, LEAVING_CHANNEL)
                 .setSmallIcon(R.drawable.ic_dish_connected)
                 .setContentTitle(context.getString(R.string.app_name))
                 .setContentText(words)
@@ -150,25 +148,6 @@ class LeaveAnnouncer
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
 
-        // High importance so it pops up as the toast would have, and silent: it is a status line,
-        // not an alert.
-        private fun ensureChannel() {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-            if (notifications.getNotificationChannel(CHANNEL_ID) != null) return
-            val channel =
-                NotificationChannel(
-                    CHANNEL_ID,
-                    context.getString(R.string.leave_channel_name),
-                    NotificationManager.IMPORTANCE_HIGH,
-                ).apply {
-                    description = context.getString(R.string.leave_channel_description)
-                    setShowBadge(false)
-                    setSound(null, null)
-                    enableVibration(false)
-                }
-            notifications.createNotificationChannel(channel)
-        }
-
         // A toast that shows after its grace ran out takes back the notification that stood in
         // for it, so the two never say the same thing side by side.
         @RequiresApi(Build.VERSION_CODES.R)
@@ -183,7 +162,6 @@ class LeaveAnnouncer
         }
 
         private companion object {
-            const val CHANNEL_ID = "dish.leaving"
             const val FALLBACK_NOTIFICATION_ID = 0x1D17
             const val OPEN_REQUEST = 4
             const val TOAST_GRACE_MS = 2_000L

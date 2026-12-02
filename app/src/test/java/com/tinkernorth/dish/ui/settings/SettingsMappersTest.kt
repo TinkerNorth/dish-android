@@ -5,6 +5,7 @@ package com.tinkernorth.dish.ui.settings
 
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.IDLE_STOP_MINUTES
+import com.tinkernorth.dish.source.notification.NotificationAccess
 import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.store.ThemeMode
 import com.tinkernorth.dish.source.system.TileSupport
@@ -86,21 +87,51 @@ class SettingsMappersTest {
     }
 
     @Test
-    fun `with notifications off a behavior that carries on warns that Dish cannot say so`() {
-        assertTrue(warnsNotificationsAreOff(LeaveBehavior.BACKGROUND, notificationsOn = false))
-        assertTrue(warnsNotificationsAreOff(LeaveBehavior.TILE, notificationsOn = false))
+    fun `with notifications off for Dish a behavior that carries on warns that Dish cannot say so`() {
+        assertEquals(LeaveWarning.NOTIFICATIONS_OFF, leaveWarningFor(LeaveBehavior.BACKGROUND, NotificationAccess.OFF_FOR_DISH))
+        assertEquals(LeaveWarning.NOTIFICATIONS_OFF, leaveWarningFor(LeaveBehavior.TILE, NotificationAccess.OFF_FOR_DISH))
+    }
+
+    @Test
+    fun `with only the streaming notification switched off the warning names that one`() {
+        assertEquals(LeaveWarning.STREAMING_NOTICE_OFF, leaveWarningFor(LeaveBehavior.BACKGROUND, NotificationAccess.OFF_FOR_STREAMING))
+        assertEquals(LeaveWarning.STREAMING_NOTICE_OFF, leaveWarningFor(LeaveBehavior.TILE, NotificationAccess.OFF_FOR_STREAMING))
     }
 
     @Test
     fun `pausing needs no notification, so it never warns`() {
-        assertFalse(warnsNotificationsAreOff(LeaveBehavior.PAUSE, notificationsOn = false))
+        for (access in NotificationAccess.entries) {
+            assertEquals(access.name, LeaveWarning.NONE, leaveWarningFor(LeaveBehavior.PAUSE, access))
+        }
     }
 
     @Test
-    fun `with notifications on nothing warns`() {
+    fun `with the notification allowed nothing warns`() {
         for (behavior in LeaveBehavior.entries) {
-            assertFalse(behavior.name, warnsNotificationsAreOff(behavior, notificationsOn = true))
+            assertEquals(behavior.name, LeaveWarning.NONE, leaveWarningFor(behavior, NotificationAccess.ALLOWED))
         }
+    }
+
+    @Test
+    fun `choosing a behavior that carries on asks for notifications where Android has a prompt and Dish is switched off`() {
+        assertTrue(asksForNotifications(LeaveBehavior.BACKGROUND, NotificationAccess.OFF_FOR_DISH, sdkInt = 33))
+        assertTrue(asksForNotifications(LeaveBehavior.TILE, NotificationAccess.OFF_FOR_DISH, sdkInt = 37))
+    }
+
+    @Test
+    fun `an Android without the prompt is never asked`() {
+        assertFalse(asksForNotifications(LeaveBehavior.BACKGROUND, NotificationAccess.OFF_FOR_DISH, sdkInt = 32))
+    }
+
+    @Test
+    fun `a channel a person switched off is theirs to switch on, so no prompt is raised for it`() {
+        assertFalse(asksForNotifications(LeaveBehavior.BACKGROUND, NotificationAccess.OFF_FOR_STREAMING, sdkInt = 37))
+    }
+
+    @Test
+    fun `pausing, or notifications already allowed, asks for nothing`() {
+        assertFalse(asksForNotifications(LeaveBehavior.PAUSE, NotificationAccess.OFF_FOR_DISH, sdkInt = 37))
+        assertFalse(asksForNotifications(LeaveBehavior.BACKGROUND, NotificationAccess.ALLOWED, sdkInt = 37))
     }
 
     @Test

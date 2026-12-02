@@ -3,7 +3,6 @@
 package com.tinkernorth.dish.composer
 
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
@@ -19,6 +18,7 @@ import androidx.core.app.NotificationCompat
 import com.tinkernorth.dish.DishApplication
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
+import com.tinkernorth.dish.source.notification.MOONLIGHT_CHANNEL
 import com.tinkernorth.dish.ui.main.MainActivity
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Job
@@ -50,7 +50,6 @@ class MoonlightSessionService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        ensureChannel()
         if (!startForegroundInitial()) return
         acquireLocks()
         observerJob =
@@ -110,7 +109,7 @@ class MoonlightSessionService : Service() {
         val openIntent = openAppIntent()
         val body = bodyFor(hostIds)
         return NotificationCompat
-            .Builder(this, CHANNEL_ID)
+            .Builder(this, MOONLIGHT_CHANNEL)
             .setSmallIcon(R.drawable.ic_dish_connected)
             .setContentTitle(getString(R.string.ml_service_title))
             .setContentText(body)
@@ -156,24 +155,7 @@ class MoonlightSessionService : Service() {
         wifiLocks = emptyList()
     }
 
-    private fun ensureChannel() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (nm.getNotificationChannel(CHANNEL_ID) != null) return
-        val channel =
-            NotificationChannel(
-                CHANNEL_ID,
-                getString(R.string.ml_service_channel_name),
-                NotificationManager.IMPORTANCE_LOW,
-            ).apply {
-                description = getString(R.string.ml_service_channel_description)
-                setShowBadge(false)
-            }
-        nm.createNotificationChannel(channel)
-    }
-
     companion object {
-        private const val CHANNEL_ID = "dish.moonlight"
         private const val NOTIFICATION_ID = 0x1D16
         private const val TAG = "MoonlightSessionService"
         private const val WAKE_LOCK_TAG = "Dish::MoonlightSession"
