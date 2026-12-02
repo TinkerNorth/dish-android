@@ -57,6 +57,7 @@ class MicCapturePolicyTest {
                 micCapturePlanFor(
                     listOf(slot(streaming = row.streaming, micEnabled = row.micEnabled, muted = row.muted)),
                     permissionGranted = row.granted,
+                    dishIsVisible = true,
                 )
             val shouldArm = row.streaming && row.micEnabled && row.granted
             val shouldDeliver = shouldArm && !row.muted
@@ -77,7 +78,7 @@ class MicCapturePolicyTest {
         // The distinction is the whole reason there are two sets: the foreground service keeps
         // its microphone type across a mute (it can only be re-taken from the foreground), while
         // not one packet goes out.
-        val plan = micCapturePlanFor(listOf(slot(muted = true)), permissionGranted = true)
+        val plan = micCapturePlanFor(listOf(slot(muted = true)), permissionGranted = true, dishIsVisible = true)
         assertEquals(setOf(MicCaptureTarget(SLOT, CONN)), plan.armed)
         assertTrue(plan.delivering.isEmpty())
         assertFalse(plan.capturing)
@@ -91,13 +92,14 @@ class MicCapturePolicyTest {
             micCapturePlanFor(
                 listOf(slot(slotId = "a"), slot(slotId = "b", connectionId = "other")),
                 permissionGranted = false,
+                dishIsVisible = true,
             )
         assertEquals(MicCapturePlan.IDLE, plan)
     }
 
     @Test
     fun `an unbound slot contributes nothing`() {
-        val plan = micCapturePlanFor(listOf(slot(connectionId = null)), permissionGranted = true)
+        val plan = micCapturePlanFor(listOf(slot(connectionId = null)), permissionGranted = true, dishIsVisible = true)
         assertEquals(MicCapturePlan.IDLE, plan)
     }
 
@@ -110,6 +112,7 @@ class MicCapturePolicyTest {
                     slot(slotId = "-1000", connectionId = "conn-b"),
                 ),
                 permissionGranted = true,
+                dishIsVisible = true,
             )
         assertEquals(
             setOf(MicCaptureTarget("virtual", CONN), MicCaptureTarget("-1000", "conn-b")),
@@ -124,6 +127,7 @@ class MicCapturePolicyTest {
             micCapturePlanFor(
                 listOf(slot(slotId = "off", micEnabled = false), slot(slotId = "on")),
                 permissionGranted = true,
+                dishIsVisible = true,
             )
         assertEquals(setOf(MicCaptureTarget("on", CONN)), plan.armed)
         assertEquals(setOf(MicCaptureTarget("on", CONN)), plan.delivering)
@@ -131,14 +135,21 @@ class MicCapturePolicyTest {
 
     @Test
     fun `a slot that stopped streaming drops out even while its toggle stays on`() {
-        val plan = micCapturePlanFor(listOf(slot(streaming = false)), permissionGranted = true)
+        val plan = micCapturePlanFor(listOf(slot(streaming = false)), permissionGranted = true, dishIsVisible = true)
         assertEquals(MicCapturePlan.IDLE, plan)
     }
 
     @Test
     fun `no slots at all is idle, not an empty capture`() {
-        assertEquals(MicCapturePlan.IDLE, micCapturePlanFor(emptyList(), permissionGranted = true))
+        assertEquals(MicCapturePlan.IDLE, micCapturePlanFor(emptyList(), permissionGranted = true, dishIsVisible = true))
         assertFalse(MicCapturePlan.IDLE.capturing)
+    }
+
+    @Test
+    fun `with no screen of Dish to be seen no microphone is armed, since Android lets one run only while Dish is visible`() {
+        val plan = micCapturePlanFor(listOf(slot()), permissionGranted = true, dishIsVisible = false)
+
+        assertEquals(MicCapturePlan.IDLE, plan)
     }
 
     private companion object {

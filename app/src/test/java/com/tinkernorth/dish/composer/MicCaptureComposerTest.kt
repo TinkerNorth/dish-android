@@ -2,6 +2,7 @@
 
 package com.tinkernorth.dish.composer
 
+import androidx.lifecycle.LifecycleOwner
 import com.tinkernorth.dish.core.model.CapabilitySet
 import com.tinkernorth.dish.core.model.Feature
 import com.tinkernorth.dish.core.model.SlotCapabilities
@@ -10,6 +11,7 @@ import com.tinkernorth.dish.source.audio.MicCapturePlan
 import com.tinkernorth.dish.source.audio.MicCaptureTarget
 import com.tinkernorth.dish.source.store.MicMuteStore
 import com.tinkernorth.dish.source.system.MicPermissionGate
+import com.tinkernorth.dish.source.system.PresenceSource
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -48,13 +50,34 @@ class MicCaptureComposerTest {
     private val permission =
         mockk<MicPermissionGate> { every { state } returns this@MicCaptureComposerTest.granted }
 
-    private val composer = MicCaptureComposer(hub, capabilities, permission, mute, scope)
+    private val screens = mockk<LifecycleOwner>()
+    private val presence = PresenceSource().also { it.onStart(screens) }
+
+    private val composer = MicCaptureComposer(hub, capabilities, permission, mute, presence, scope)
 
     /**
      * Settle the composer and read it. Touching [MicCaptureComposer.state] is what starts the
      * eager collection (it is lazy), so the touch has to happen before the scheduler runs or the
      * first emission never lands.
      */
+    @Test
+    fun `leaving the screen disarms the microphone, and coming back arms it again`() {
+        assertTrue(plan().arming)
+
+        presence.onStop(screens)
+        assertEquals(MicCapturePlan.IDLE, plan())
+
+        presence.onStart(screens)
+        assertTrue(plan().arming)
+    }
+
+    @Test
+    fun `a screen that shrank to a tile is still visible, so the microphone stays armed`() {
+        presence.setTile(true)
+
+        assertTrue(plan().arming)
+    }
+
     private fun plan(): MicCapturePlan {
         composer.state
         scope.testScheduler.runCurrent()

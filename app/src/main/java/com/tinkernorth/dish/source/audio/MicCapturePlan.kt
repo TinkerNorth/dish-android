@@ -53,10 +53,15 @@ data class MicCapturePlan(
  * The mic eligibility rule, in one place and with nothing else in it.
  *
  * A slot captures only where ALL of these hold: it is bound to a live satellite session, the whole
- * capability path carries a microphone and the user switched it on, RECORD_AUDIO is granted, and
- * the slot is not muted. Each of the four can move independently at runtime, and any one of them
- * going false has to stop the microphone, which is why this is a rule and not four scattered
- * guards.
+ * capability path carries a microphone and the user switched it on, RECORD_AUDIO is granted, a
+ * screen of Dish is visible, and the slot is not muted. Each of the five can move independently at
+ * runtime, and any one of them going false has to stop the microphone, which is why this is a rule
+ * and not five scattered guards.
+ *
+ * Visibility is here for the reason the permission is: Android lets a microphone run only while
+ * the app can be seen, and the capture engine stops with the last screen. A controller in Direct
+ * mode can go on streaming after that, and a plan that did not know would have the notification
+ * report a live microphone Dish does not have, and hold the microphone service type for nothing.
  *
  * The permission is checked here rather than only at the AudioRecord: a grant revoked in system
  * settings while the app is backgrounded would otherwise leave a capture running against a
@@ -66,8 +71,9 @@ data class MicCapturePlan(
 fun micCapturePlanFor(
     slots: Collection<MicSlotInput>,
     permissionGranted: Boolean,
+    dishIsVisible: Boolean,
 ): MicCapturePlan {
-    if (!permissionGranted) return MicCapturePlan.IDLE
+    if (!permissionGranted || !dishIsVisible) return MicCapturePlan.IDLE
     val armed = LinkedHashSet<MicCaptureTarget>()
     val delivering = LinkedHashSet<MicCaptureTarget>()
     for (slot in slots) {
