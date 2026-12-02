@@ -29,7 +29,7 @@ class StreamingRunTest {
     private fun withTheServiceUp(
         before: StreamingRun,
         play: PlayState,
-    ) = streamingRunAfter(before, play, serviceLive = true)
+    ) = streamingRunAfter(before, play, serviceKeepsDishAlive = true)
 
     private val onScreen = StreamingRun(running = true, presence = DishPresence.ON_SCREEN)
     private val away = StreamingRun(running = true, presence = DishPresence.OFF_SCREEN)
@@ -44,28 +44,28 @@ class StreamingRunTest {
     fun `leaving does not carry on without the foreground service that keeps Android from stopping Dish`() {
         val left = play(DishPresence.OFF_SCREEN, playing = setOf(DIRECT_SLOT))
 
-        assertFalse(streamingRunAfter(onScreen, left, serviceLive = false).running)
+        assertFalse(streamingRunAfter(onScreen, left, serviceKeepsDishAlive = false).running)
     }
 
     @Test
     fun `while away the foreground service going away ends background play`() {
         val stillPlaying = play(DishPresence.OFF_SCREEN, playing = setOf(DIRECT_SLOT))
 
-        assertFalse(streamingRunAfter(away, stillPlaying, serviceLive = false).running)
+        assertFalse(streamingRunAfter(away, stillPlaying, serviceKeepsDishAlive = false).running)
     }
 
     @Test
     fun `while away a stop that took the service down ends the wait for a link too`() {
         val waiting = play(DishPresence.OFF_SCREEN, waitingForTheLink = setOf(DIRECT_SLOT))
 
-        assertFalse(streamingRunAfter(away, waiting, serviceLive = false).running)
+        assertFalse(streamingRunAfter(away, waiting, serviceKeepsDishAlive = false).running)
     }
 
     @Test
     fun `on screen streaming runs whether or not the service is up yet`() {
         val visible = play(DishPresence.ON_SCREEN, playing = setOf(DIRECT_SLOT))
 
-        assertTrue(streamingRunAfter(StreamingRun.Stopped, visible, serviceLive = false).running)
+        assertTrue(streamingRunAfter(StreamingRun.Stopped, visible, serviceKeepsDishAlive = false).running)
     }
 
     @Test

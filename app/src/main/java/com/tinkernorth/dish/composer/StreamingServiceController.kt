@@ -36,8 +36,8 @@ class StreamingServiceController
         private var startPending = false
 
         override fun upstream(): Flow<Input> =
-            combine(wakeState.streamingSlotCount, usbGamepadManager.controllersByUnit, liveness.state) { slots, controllers, live ->
-                Input(slots + controllers.directClaimCount(), live)
+            combine(wakeState.streamingSlotCount, usbGamepadManager.controllersByUnit, liveness.state) { slots, controllers, life ->
+                Input(slots + controllers.directClaimCount(), serviceLive = life == ServiceLife.LIVE)
             }
 
         override fun onStarting() {
@@ -56,6 +56,7 @@ class StreamingServiceController
         }
 
         private fun startService() {
+            liveness.markStarting()
             startPending =
                 try {
                     ContextCompat.startForegroundService(context, Intent(context, StreamingService::class.java))
@@ -63,6 +64,7 @@ class StreamingServiceController
                 } catch (e: IllegalStateException) {
                     Log.w(TAG, "foreground service start refused: ${e.message}")
                     crashReporting.recordNonFatal(e)
+                    liveness.markGone()
                     false
                 }
         }

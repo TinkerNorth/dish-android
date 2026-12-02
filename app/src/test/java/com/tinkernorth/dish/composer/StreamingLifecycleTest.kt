@@ -16,6 +16,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -133,6 +134,40 @@ class StreamingLifecycleTest {
         settle()
 
         play.leaveTheScreen()
+        settle()
+
+        assertEquals(listOf(STARTED, STOPPED), follower.seen)
+        assertFalse(streaming.run.value.running)
+    }
+
+    @Test
+    fun `leaving while the service is still on its way up carries on, since a start asked for on screen completes`() {
+        installed()
+        service.markGone()
+        service.markStarting()
+        play.choose(LeaveBehavior.BACKGROUND)
+        play.comeOnScreen()
+        settle()
+
+        play.leaveTheScreen()
+        settle()
+
+        assertEquals(listOf(STARTED), follower.seen)
+        assertTrue(streaming.run.value.running)
+    }
+
+    @Test
+    fun `a start that was asked for and then refused ends background play`() {
+        installed()
+        service.markGone()
+        service.markStarting()
+        play.choose(LeaveBehavior.BACKGROUND)
+        play.comeOnScreen()
+        settle()
+        play.leaveTheScreen()
+        settle()
+
+        service.markGone()
         settle()
 
         assertEquals(listOf(STARTED, STOPPED), follower.seen)

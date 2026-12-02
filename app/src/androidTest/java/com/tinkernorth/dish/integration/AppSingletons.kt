@@ -9,6 +9,7 @@ import com.tinkernorth.dish.composer.CapabilityComposer
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.PlayComposer
 import com.tinkernorth.dish.composer.StreamingLifecycle
+import com.tinkernorth.dish.composer.StreamingServiceLiveness
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.repository.ConnectionStore
 import com.tinkernorth.dish.repository.SatelliteCatalogRepository
@@ -72,6 +73,9 @@ object AppSingletons {
     lateinit var heartbeats: HeartbeatReader
         private set
 
+    lateinit var serviceLiveness: StreamingServiceLiveness
+        private set
+
     private var grabbed = false
 
     @Synchronized
@@ -101,6 +105,7 @@ object AppSingletons {
             }
         }
         leaveBehavior = play.fieldValue("leaveBehavior") as LeaveBehaviorStore
+        serviceLiveness = streaming.fieldValue("serviceLiveness") as StreamingServiceLiveness
         store = satellite.fieldValue("store") as ConnectionStore
         bindingStore = hub.fieldValue("bindingStore") as SlotBindingStore
         typeStore = hub.fieldValue("typeStore") as ControllerTypeStore

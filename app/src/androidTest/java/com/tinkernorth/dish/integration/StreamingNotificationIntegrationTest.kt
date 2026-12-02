@@ -190,10 +190,9 @@ class StreamingNotificationIntegrationTest : DirectPadDeviceTest() {
             assertTrue("Settings should open", await { resumedScreens().any { it is SettingsActivity } })
             goHome()
             assertTrue("Dish should read as off screen", await { presence() == DishPresence.OFF_SCREEN })
-            val open = streamingNotification()?.contentIntent
-            assertTrue("the notification should open Dish", open != null)
+            assertTrue("the notification should open Dish", await { streamingNotification()?.contentIntent != null })
 
-            open?.let(::tap)
+            streamingNotification()?.contentIntent?.let(::tap)
 
             assertTrue("Dish should come back on the screen it was left on", await { resumedScreens().any { it is SettingsActivity } })
             assertEquals("no second main screen is laid over it", 1, screensOf(MainActivity::class.java))

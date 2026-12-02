@@ -16,6 +16,7 @@ import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.CONTROLLER_TYPE_XBOX
+import com.tinkernorth.dish.composer.ServiceLife
 import com.tinkernorth.dish.core.jni.PhysicalSlotNative
 import com.tinkernorth.dish.source.connection.SatelliteSessionState
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
@@ -105,7 +106,13 @@ abstract class DirectPadDeviceTest {
 
     protected fun presence(): DishPresence = AppSingletons.play.state.value.presence
 
-    protected fun isPlaying(): Boolean = AppSingletons.play.state.value.playing == setOf(DIRECT_SLOT)
+    // The pad plays and the service that keeps it playing off screen is up. A test waits for both
+    // before it leaves Dish: on a slow emulator the service comes up a moment after the stream.
+    protected fun isPlaying(): Boolean {
+        val plays = AppSingletons.play.state.value.playing == setOf(DIRECT_SLOT)
+        val isServed = AppSingletons.serviceLiveness.state.value == ServiceLife.LIVE
+        return plays && isServed
+    }
 
     protected fun isStreaming(): Boolean = AppSingletons.streaming.run.value.running
 

@@ -43,11 +43,11 @@ data class StreamingRun(
 internal fun streamingRunAfter(
     before: StreamingRun,
     play: PlayState,
-    serviceLive: Boolean,
+    serviceKeepsDishAlive: Boolean,
 ): StreamingRun {
     val isStillAway = play.presence == DishPresence.OFF_SCREEN
     return StreamingRun(
-        running = runsWhere(before, play, serviceLive),
+        running = runsWhere(before, play, serviceKeepsDishAlive),
         presence = play.presence,
         idle = before.idle && isStillAway,
     )
@@ -56,23 +56,23 @@ internal fun streamingRunAfter(
 private fun runsWhere(
     before: StreamingRun,
     play: PlayState,
-    serviceLive: Boolean,
+    serviceKeepsDishAlive: Boolean,
 ): Boolean =
     when (play.presence) {
         DishPresence.ON_SCREEN, DishPresence.TILE -> true
-        DishPresence.OFF_SCREEN -> keepsRunningOffScreen(before, play, serviceLive)
+        DishPresence.OFF_SCREEN -> keepsRunningOffScreen(before, play, serviceKeepsDishAlive)
     }
 
 // Streaming never starts off screen: Android refuses a foreground service started from there, so
-// it can only carry on, and only for as long as that service is up, since without it Android may
-// stop Dish at any moment and nothing would say so. It carries on past the moment of leaving for
+// it can only carry on, and only for as long as that service is up or on its way, since without
+// it Android may stop Dish at any moment and nothing would say so. It carries on past the moment of leaving for
 // a pad that is playing, and from then on also for one whose link dropped and may come back.
 private fun keepsRunningOffScreen(
     before: StreamingRun,
     play: PlayState,
-    serviceLive: Boolean,
+    serviceKeepsDishAlive: Boolean,
 ): Boolean {
-    val mayPlayOffScreen = before.running && play.leaveBehavior == LeaveBehavior.BACKGROUND && serviceLive
+    val mayPlayOffScreen = before.running && play.leaveBehavior == LeaveBehavior.BACKGROUND && serviceKeepsDishAlive
     if (!mayPlayOffScreen) return false
     val hasJustLeft = before.presence != DishPresence.OFF_SCREEN
     val isPlaying = play.playing.isNotEmpty()
@@ -145,11 +145,11 @@ class StreamingLifecycle
             scope.launch(main) { settle(streamingRunStoppedForIdle(_run.value)) }
         }
 
-        private suspend fun follow(seen: Pair<PlayState, Boolean>) {
-            val (state, serviceLive) = seen
+        private suspend fun follow(seen: Pair<PlayState, ServiceLife>) {
+            val (state, service) = seen
             val before = lastPlay
             lastPlay = state
-            val next = streamingRunAfter(_run.value, state, serviceLive)
+            val next = streamingRunAfter(_run.value, state, serviceKeepsDishAlive = service.keepsDishAlive)
             settle(next)
             leaveBetween(before, state, next.running)?.let { _leaves.emit(it) }
         }
