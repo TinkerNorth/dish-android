@@ -69,8 +69,11 @@ class StreamingNotificationIntegrationTest : DirectPadDeviceTest() {
     }
 
     // A tap in the shade is sent by Android itself. Sent from here, a background start has to be
-    // allowed by the sender, which from Android 14 it says in so many words.
+    // allowed by the sender, which from Android 14 it says in so many words. Before Android 10,
+    // Android holds back for five seconds a screen that an app in the background starts after the
+    // home action; the shade lifts that hold before it sends a tap, and a tap from here waits it out.
     private fun tap(intent: PendingIntent) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) Thread.sleep(HOME_HOLD_MS)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             intent.send()
             return
@@ -192,7 +195,7 @@ class StreamingNotificationIntegrationTest : DirectPadDeviceTest() {
             assertTrue("Dish should read as off screen", await { presence() == DishPresence.OFF_SCREEN })
             assertTrue("the notification should open Dish", await { streamingNotification()?.contentIntent != null })
 
-            streamingNotification()?.contentIntent?.let(::tap)
+            tap(requireNotNull(streamingNotification()?.contentIntent) { "the notification should still be there to tap" })
 
             assertTrue("Dish should come back on the screen it was left on", await { resumedScreens().any { it is SettingsActivity } })
             assertEquals("no second main screen is laid over it", 1, screensOf(MainActivity::class.java))
@@ -219,7 +222,7 @@ class StreamingNotificationIntegrationTest : DirectPadDeviceTest() {
             val float = context.getString(R.string.streaming_notification_float)
             assertTrue("off screen the notification should offer the tile", await { buttonNamed(float) != null })
 
-            buttonNamed(float)?.actionIntent?.let(::tap)
+            tap(requireNotNull(buttonNamed(float)?.actionIntent) { "the tile button should still be there to tap" })
 
             assertTrue("Dish should come back as a tile", await { presence() == DishPresence.TILE })
             assertTrue(
@@ -255,6 +258,10 @@ class StreamingNotificationIntegrationTest : DirectPadDeviceTest() {
 
     private companion object {
         const val LINK_DEATH_TIMEOUT_MS = 40_000L
+
+        // How long Android 9 and earlier hold back a screen started from the background after the
+        // home action (ActivityManagerService's APP_SWITCH_DELAY_TIME), with a margin.
+        const val HOME_HOLD_MS = 5_500L
 
         // The value of ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED, the only spelling
         // Android 14 and 15 know; Android 16 replaced it and marks it deprecated.
