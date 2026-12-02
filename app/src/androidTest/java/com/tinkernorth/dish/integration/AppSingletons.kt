@@ -7,10 +7,14 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tinkernorth.dish.composer.CapabilityComposer
 import com.tinkernorth.dish.composer.ConnectionCoordinator
+import com.tinkernorth.dish.composer.PlayComposer
+import com.tinkernorth.dish.composer.StreamingLifecycle
+import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.repository.ConnectionStore
 import com.tinkernorth.dish.repository.SatelliteCatalogRepository
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.store.ControllerTypeStore
+import com.tinkernorth.dish.source.store.LeaveBehaviorStore
 import com.tinkernorth.dish.source.store.SatelliteHostFacts
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.store.SlotBindingStore
@@ -49,6 +53,18 @@ object AppSingletons {
     lateinit var capabilityComposer: CapabilityComposer
         private set
 
+    lateinit var registry: PhysicalGamepadRegistry
+        private set
+
+    lateinit var play: PlayComposer
+        private set
+
+    lateinit var leaveBehavior: LeaveBehaviorStore
+        private set
+
+    lateinit var streaming: StreamingLifecycle
+        private set
+
     private var grabbed = false
 
     @Synchronized
@@ -70,8 +86,12 @@ object AppSingletons {
             scenario.onActivity { activity ->
                 satellite = activity.satellite
                 hub = activity.hub
+                registry = activity.gamepadRegistry
+                play = activity.play
+                streaming = activity.backgroundPlayLedger.fieldValue("streaming") as StreamingLifecycle
             }
         }
+        leaveBehavior = play.fieldValue("leaveBehavior") as LeaveBehaviorStore
         store = satellite.fieldValue("store") as ConnectionStore
         bindingStore = hub.fieldValue("bindingStore") as SlotBindingStore
         typeStore = hub.fieldValue("typeStore") as ControllerTypeStore
