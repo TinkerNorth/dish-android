@@ -119,6 +119,20 @@ background play after `IDLE_STOP_MINUTES` with nothing sent
 already keeps), and `source/system/BackgroundPlayLedger` notices a
 process that died mid-play and tells the next launch.
 
+**Counted, not predicted.** What the background costs differs by phone,
+so `composer/AwayMeter` counts it where it happens: the minutes a trip
+away lasted, how many heartbeat checks the PC answered
+(`source/connection/HeartbeatReader`, over tallies the native session
+keeps anyway) and how often the connection dropped. The main screen says
+it once on return. Reply times are not in it: Dish times a reply only
+while latency profiling is on.
+
+**On a device.** `LeavingDishIntegrationTest` runs all of this through
+the real application against the fake satellite, with Android's own
+home action and picture-in-picture. An emulator has no USB port, so the
+Direct pad is one the registry is told of, and its reports enter its
+slot through the native key entry.
+
 ## Top-level packages
 
 ```

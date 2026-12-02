@@ -568,10 +568,18 @@ game color back after the light bar test.
 
 ### 13. Direct pads keep playing off screen (implemented, needs hardware)
 
-**Status:** Implemented and tested on the JVM, on the host and, for the tile, on the Android 17 and
-Android 15 emulators (`TilePresenceIntegrationTest`: a floated screen stays started, loses window
-focus, keeps foreground importance). No Direct pad has streamed through it on a phone: an emulator
-has no USB host port. `docs/ARCHITECTURE.md`, "Where Dish is, and what keeps playing", is the map.
+**Status:** Implemented and tested on the JVM, on the host and on an emulator.
+`TilePresenceIntegrationTest` (Android 17 and 15) holds the facts the tile is built on: a floated
+screen stays started, loses window focus, keeps foreground importance. `LeavingDishIntegrationTest`
+(Android 17) runs the whole feature through the real application against the fake satellite: with
+*Background* chosen a press made after going home reaches the satellite and its answers keep being
+counted; with *Pause* the held button is released there and nothing more is sent; a tap on the pill
+floats Dish; going home floats it by itself when the tile is the choice; opening another screen of
+Dish floats nothing; closing the tile releases what the pad held. The pad in those tests is one the
+registry is told of, since an emulator has no USB host port, and its reports enter the slot through
+the native key entry. So no poller has streamed through this, on any phone, and Android never stops
+or throttles a process under instrumentation, which is the very thing left to find out.
+`docs/ARCHITECTURE.md`, "Where Dish is, and what keeps playing", is the map.
 
 **Unverified and worth checking first:**
 - That input keeps reaching the host with another app in front, with the screen off, and after the
@@ -595,7 +603,14 @@ has no USB host port. `docs/ARCHITECTURE.md`, "Where Dish is, and what keeps pla
 with Dish off screen. Take the USB-read-to-send percentiles, the heartbeat round trip with its
 missed replies, and the pad's report rate in four states: Dish on screen, another app in front,
 screen off, and Doze forced over wireless adb (`adb shell dumpsys deviceidle force-idle`; the USB
-port is taken by the pad). An in-app readout of the same numbers for the time away is not built.
+port is taken by the pad).
+
+In the app itself, the main screen says once, after a trip away of a minute or more, how long Dish
+streamed off screen, how many of its heartbeat checks the PC answered and how often the connection
+dropped (`AwayMeter`). Those are counts Dish keeps at all times. Reply times are not among them:
+a reply is timed only while latency profiling is on (Diagnostics), by design, so the cost in
+milliseconds is the bench's to give. With profiling on, Diagnostics shows the last two minutes'
+round trip, which right after a return is the end of the time away.
 
 **Deliberately absent:**
 - The microphone and controller sound off screen. Android lets a microphone start only while the

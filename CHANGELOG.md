@@ -41,6 +41,9 @@ lockstep, and do not share a version number.
   stop.
 - **If Android closes Dish while it streams in the background, Dish says so the next
   time you open it,** with the way to the battery setting that usually prevents it.
+- **Dish counts what happened while it streamed in the background.** After a minute
+  or more away, the main screen says once how long it streamed, how many of its
+  connection checks your PC answered, and how many times the connection dropped.
 
 ### Fixed
 
