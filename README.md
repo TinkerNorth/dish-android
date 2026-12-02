@@ -63,7 +63,7 @@ When something doesn't work, Settings has Diagnostics. Each controller's card th
 
 Android 7.0 or newer, on 64-bit or 32-bit ARM or on x86_64, which includes the 32-bit Amazon Fire tablets. Pairing with a PC as a Bluetooth controller needs Android 9 or newer. A USB controller needs a device that can act as a USB host (USB OTG).
 
-Network access comes with the install, and on Android 17 and newer Android also asks you the first time Dish reaches a host on your local network. It asks for Bluetooth when you add a Bluetooth controller or host, for notifications on Android 13 and newer so it can show the notification while a controller streams, and for the microphone only when you switch a controller's Microphone on or start the inspector's microphone test. It does not ask for location, contacts, the camera or your files.
+Network access comes with the install, and on Android 17 and newer Android also asks you the first time Dish reaches a host on your local network. It asks for Bluetooth when you add a Bluetooth controller or host, for notifications on Android 13 and newer when you choose Floating tile or Background under When you leave Dish, so it can show that it is still streaming and offer its Stop button, and for the microphone only when you switch a controller's Microphone on or start the inspector's microphone test. It does not ask for location, contacts, the camera or your files.
 
 Network: the device and the PC on the same local network. Satellite takes input on UDP 9876 and pairs on TCP 9443, and Dish finds it over mDNS. A Moonlight host pairs on port 47989 and then uses port 47984.
 

@@ -32,6 +32,8 @@ These are the user-facing explanations for the Play Console "Sensitive Permissio
 
 **Why we declare it**: We surface a sticky session notification while a controller is actively streaming, plus actionable error banners (satellite disconnected mid-game, discoverability expired, etc.). Declining is graceful: the app runs normally, just without the visible notification.
 
+**When it is requested**: at runtime, when the user chooses *Floating tile* or *Background* under Settings, *When you leave Dish*. In those two modes the notification is the one place that shows the session is still streaming off screen and carries its Stop button. It is requested at no other time.
+
 ## WAKE_LOCK
 
 **Why we declare it**: Prevents the CPU from sleeping while a controller is streaming to a host. Input latency on a sleeping CPU spikes from ~10ms to multi-100ms during sleep-wake transitions, which is unplayable. The wake lock is held only while a controller streams, from the streaming foreground service, with a ten-minute timeout that is renewed while it is needed. With the screen off it is held only if the user chose *Background* under *When you leave Dish*, and it is released at the latest 15 minutes after the last input.

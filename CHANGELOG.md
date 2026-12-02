@@ -47,6 +47,11 @@ lockstep, and do not share a version number.
 
 ### Fixed
 
+- **Dish asks for the notification permission when you choose Floating tile or
+  Background.** On Android 13 and newer it had never asked, so its streaming
+  notification, with its Stop button, stayed hidden unless you had turned
+  notifications on by hand in Android's settings. With the default, Pause, it still
+  does not ask.
 - **A held button is let go when a controller pauses.** A controller in Direct mode
   that was holding a button or a stick when you left Dish could stay held on the PC
   until you came back. The PC now sees it released.

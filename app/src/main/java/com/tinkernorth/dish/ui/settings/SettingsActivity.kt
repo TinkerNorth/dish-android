@@ -2,6 +2,7 @@
 
 package com.tinkernorth.dish.ui.settings
 
+import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -10,6 +11,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.text.TextUtils
 import android.view.View
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.view.isVisible
 import com.tinkernorth.dish.BuildConfig
@@ -53,6 +55,10 @@ class SettingsActivity : BaseGamepadHostActivity() {
 
     private lateinit var binding: ActivitySettingsBinding
     private val nav by lazy { DishNavigator(this) }
+
+    // Whatever the answer, the warning under the picker is read again from what Android now says.
+    private val notificationsPrompt =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> showTheChosenLeaveBehavior() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -123,8 +129,10 @@ class SettingsActivity : BaseGamepadHostActivity() {
     // Back from the system settings, the warning has to re-read whether notifications are on.
     override fun onResume() {
         super.onResume()
-        showLeaveBehavior(leaveBehaviorShown(leaveBehaviorStore.state.value, tileSupport()))
+        showTheChosenLeaveBehavior()
     }
+
+    private fun showTheChosenLeaveBehavior() = showLeaveBehavior(leaveBehaviorShown(leaveBehaviorStore.state.value, tileSupport()))
 
     private fun openNotificationSettings() {
         val forDish =
@@ -158,6 +166,17 @@ class SettingsActivity : BaseGamepadHostActivity() {
         if (alreadyShown) return
         leaveBehaviorStore.setBehavior(behavior)
         showLeaveBehavior(behavior)
+        askForNotificationsIfOff(behavior)
+    }
+
+    // Android 13 put notifications behind a permission an app has only by asking, and nothing in
+    // Dish asked. The moment a person chooses a behaviour that carries on is when its notification
+    // starts to matter, so that is when Dish asks. Once Android will not show its prompt any more,
+    // this does nothing and the warning's tap is the way.
+    private fun askForNotificationsIfOff(behavior: LeaveBehavior) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val notificationsOn = NotificationManagerCompat.from(this).areNotificationsEnabled()
+        if (warnsNotificationsAreOff(behavior, notificationsOn)) notificationsPrompt.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
     private fun bindDiagnosticsSection() {
