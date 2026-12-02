@@ -145,6 +145,24 @@ abstract class DirectPadDeviceTest {
         return resumed.get()
     }
 
+    // A screen that came back straight into a tile rests started and not resumed, a stage the
+    // test scenario will not close a screen from: such a test closes its screens itself.
+    protected fun closeEveryScreen() {
+        instrumentation.runOnMainSync { screensAlive().forEach(Activity::finish) }
+        assertTrue("every screen should close", await { screensAliveNow().isEmpty() })
+    }
+
+    private fun screensAlive(): List<Activity> {
+        val screens = ActivityLifecycleMonitorRegistry.getInstance()
+        return Stage.entries.filter { it != Stage.DESTROYED }.flatMap(screens::getActivitiesInStage)
+    }
+
+    private fun screensAliveNow(): List<Activity> {
+        val alive = AtomicReference<List<Activity>>(emptyList())
+        instrumentation.runOnMainSync { alive.set(screensAlive()) }
+        return alive.get()
+    }
+
     protected fun answeredChecks(): Long =
         AppSingletons.heartbeats
             .countsFor(setOf(DIRECT_SLOT))

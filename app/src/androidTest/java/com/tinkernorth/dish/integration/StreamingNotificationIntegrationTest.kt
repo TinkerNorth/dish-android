@@ -8,6 +8,7 @@ import android.app.ActivityOptions
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.service.notification.StatusBarNotification
 import android.view.KeyEvent
@@ -51,6 +52,9 @@ class StreamingNotificationIntegrationTest : DirectPadDeviceTest() {
         AppSingletons.hub.connections.value
             .first()
             .label
+
+    private fun buttonNamed(title: String): Notification.Action? =
+        streamingNotification()?.actions?.firstOrNull { it.title.toString() == title }
 
     private fun stoppedNotice(): StatusBarNotification? = notifications().activeNotifications.firstOrNull { it.id == STOPPED_NOTICE_ID }
 
@@ -194,6 +198,38 @@ class StreamingNotificationIntegrationTest : DirectPadDeviceTest() {
             assertTrue("Dish should come back on the screen it was left on", await { resumedScreens().any { it is SettingsActivity } })
             assertEquals("no second main screen is laid over it", 1, screensOf(MainActivity::class.java))
             assertEquals(1, screensOf(SettingsActivity::class.java))
+        }
+    }
+
+    @Test
+    fun theFloatingTileButtonBringsDishBackAsATileAndThePadPlaysOn() {
+        assumeTrue("picture-in-picture arrived with API 26", Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+        assumeTrue(
+            "this device has no picture-in-picture",
+            context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE),
+        )
+        val satellite = streamingToTheBackground()
+        // Not closed through the scenario: the button hands the main screen a new intent, and the
+        // scenario stops following a screen whose intent is no longer the one it launched.
+        ActivityScenario.launch(MainActivity::class.java)
+        try {
+            assertTrue("the pad should play while Dish is on screen", await(condition = ::isPlaying))
+            assertTrue("a press should reach the satellite", satellite.comesToSeeHeld(KeyEvent.KEYCODE_BUTTON_A, XUSB_A))
+            goHome()
+            assertTrue("Dish should read as off screen", await { presence() == DishPresence.OFF_SCREEN })
+            val float = context.getString(R.string.streaming_notification_float)
+            assertTrue("off screen the notification should offer the tile", await { buttonNamed(float) != null })
+
+            buttonNamed(float)?.actionIntent?.let(::tap)
+
+            assertTrue("Dish should come back as a tile", await { presence() == DishPresence.TILE })
+            assertTrue(
+                "a press made while Dish is a tile should reach the satellite",
+                satellite.comesToSeeHeld(KeyEvent.KEYCODE_BUTTON_B, XUSB_B),
+            )
+            assertTrue("as a tile the notification offers no tile", await { streamingNotification() != null && buttonNamed(float) == null })
+        } finally {
+            closeEveryScreen()
         }
     }
 
