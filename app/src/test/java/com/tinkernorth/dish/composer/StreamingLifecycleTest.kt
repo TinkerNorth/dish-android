@@ -15,6 +15,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -40,8 +41,15 @@ class StreamingLifecycleTest {
             connections = listOf(satelliteLink(PC, LinkState.Connected)),
             padIds = setOf(DIRECT_PAD),
         )
+    private val service = serviceUp()
     private val streaming =
-        StreamingLifecycle(play.composer, scope.backgroundScope, dispatcher, LifecycleRegistryFactory(LifecycleRegistry::createUnsafe))
+        StreamingLifecycle(
+            play.composer,
+            service,
+            scope.backgroundScope,
+            dispatcher,
+            LifecycleRegistryFactory(LifecycleRegistry::createUnsafe),
+        )
     private val follower = Follower()
 
     private fun installed(): StreamingLifecycle {
@@ -100,6 +108,50 @@ class StreamingLifecycleTest {
 
         assertEquals(listOf(STARTED), follower.seen)
         assertEquals(StreamingRun(running = true, presence = DishPresence.OFF_SCREEN), streaming.run.value)
+    }
+
+    @Test
+    fun `the foreground service going away while away stops what follows it, as a tap on Stop does`() {
+        installed()
+        playingAwayInTheBackground()
+
+        service.markGone()
+        settle()
+
+        assertEquals(Lifecycle.State.CREATED, streaming.lifecycle.currentState)
+        assertEquals(listOf(STARTED, STOPPED), follower.seen)
+        assertFalse(streaming.run.value.running)
+    }
+
+    @Test
+    fun `leaving with the foreground service not up pauses, since nothing would keep Android from stopping Dish`() {
+        installed()
+        play.choose(LeaveBehavior.BACKGROUND)
+        play.comeOnScreen()
+        settle()
+        service.markGone()
+        settle()
+
+        play.leaveTheScreen()
+        settle()
+
+        assertEquals(listOf(STARTED, STOPPED), follower.seen)
+        assertFalse(streaming.run.value.running)
+    }
+
+    @Test
+    fun `on screen the service coming and going changes nothing`() {
+        installed()
+        play.comeOnScreen()
+        settle()
+
+        service.markGone()
+        settle()
+        service.markLive()
+        settle()
+
+        assertEquals(listOf(STARTED), follower.seen)
+        assertEquals(Lifecycle.State.STARTED, streaming.lifecycle.currentState)
     }
 
     @Test

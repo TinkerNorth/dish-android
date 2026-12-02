@@ -24,6 +24,13 @@ class StreamingRunTest {
         waitingForTheLink = waitingForTheLink,
     )
 
+    // What the cases below take for granted unless they say otherwise: the foreground service is
+    // up, as it is whenever a pad streams.
+    private fun withTheServiceUp(
+        before: StreamingRun,
+        play: PlayState,
+    ) = streamingRunAfter(before, play, serviceLive = true)
+
     private val onScreen = StreamingRun(running = true, presence = DishPresence.ON_SCREEN)
     private val away = StreamingRun(running = true, presence = DishPresence.OFF_SCREEN)
     private val stoppedAway = StreamingRun(running = false, presence = DishPresence.OFF_SCREEN)
@@ -31,6 +38,34 @@ class StreamingRunTest {
     @Test
     fun `before anything is seen streaming is stopped and off screen`() {
         assertEquals(StreamingRun(running = false, presence = DishPresence.OFF_SCREEN), StreamingRun.Stopped)
+    }
+
+    @Test
+    fun `leaving does not carry on without the foreground service that keeps Android from stopping Dish`() {
+        val left = play(DishPresence.OFF_SCREEN, playing = setOf(DIRECT_SLOT))
+
+        assertFalse(streamingRunAfter(onScreen, left, serviceLive = false).running)
+    }
+
+    @Test
+    fun `while away the foreground service going away ends background play`() {
+        val stillPlaying = play(DishPresence.OFF_SCREEN, playing = setOf(DIRECT_SLOT))
+
+        assertFalse(streamingRunAfter(away, stillPlaying, serviceLive = false).running)
+    }
+
+    @Test
+    fun `while away a stop that took the service down ends the wait for a link too`() {
+        val waiting = play(DishPresence.OFF_SCREEN, waitingForTheLink = setOf(DIRECT_SLOT))
+
+        assertFalse(streamingRunAfter(away, waiting, serviceLive = false).running)
+    }
+
+    @Test
+    fun `on screen streaming runs whether or not the service is up yet`() {
+        val visible = play(DishPresence.ON_SCREEN, playing = setOf(DIRECT_SLOT))
+
+        assertTrue(streamingRunAfter(StreamingRun.Stopped, visible, serviceLive = false).running)
     }
 
     @Test
@@ -43,33 +78,33 @@ class StreamingRunTest {
 
     @Test
     fun `on screen streaming runs`() {
-        assertTrue(streamingRunAfter(StreamingRun.Stopped, play(DishPresence.ON_SCREEN)).running)
+        assertTrue(withTheServiceUp(StreamingRun.Stopped, play(DishPresence.ON_SCREEN)).running)
     }
 
     @Test
     fun `a tile keeps streaming running`() {
-        assertTrue(streamingRunAfter(onScreen, play(DishPresence.TILE, LeaveBehavior.PAUSE)).running)
+        assertTrue(withTheServiceUp(onScreen, play(DishPresence.TILE, LeaveBehavior.PAUSE)).running)
     }
 
     @Test
     fun `leaving stops streaming when leaving pauses the controllers`() {
         val left = play(DishPresence.OFF_SCREEN, LeaveBehavior.PAUSE, playing = setOf(DIRECT_SLOT))
 
-        assertFalse(streamingRunAfter(onScreen, left).running)
+        assertFalse(withTheServiceUp(onScreen, left).running)
     }
 
     @Test
     fun `leaving without the tile stops streaming when the tile was the choice`() {
         val left = play(DishPresence.OFF_SCREEN, LeaveBehavior.TILE, playing = setOf(DIRECT_SLOT))
 
-        assertFalse(streamingRunAfter(onScreen, left).running)
+        assertFalse(withTheServiceUp(onScreen, left).running)
     }
 
     @Test
     fun `leaving keeps streaming with background play chosen and a pad that plays off screen`() {
         val left = play(DishPresence.OFF_SCREEN, playing = setOf(DIRECT_SLOT))
 
-        assertEquals(away, streamingRunAfter(onScreen, left))
+        assertEquals(away, withTheServiceUp(onScreen, left))
     }
 
     @Test
@@ -77,45 +112,45 @@ class StreamingRunTest {
         val tile = StreamingRun(running = true, presence = DishPresence.TILE)
         val closed = play(DishPresence.OFF_SCREEN, playing = setOf(DIRECT_SLOT))
 
-        assertTrue(streamingRunAfter(tile, closed).running)
+        assertTrue(withTheServiceUp(tile, closed).running)
     }
 
     @Test
     fun `leaving with nothing playing stops, even with a pad still waiting for its link`() {
         val left = play(DishPresence.OFF_SCREEN, waitingForTheLink = setOf(DIRECT_SLOT))
 
-        assertFalse(streamingRunAfter(onScreen, left).running)
+        assertFalse(withTheServiceUp(onScreen, left).running)
     }
 
     @Test
     fun `while away a link that drops keeps streaming up for its return`() {
         val dropped = play(DishPresence.OFF_SCREEN, waitingForTheLink = setOf(DIRECT_SLOT))
 
-        assertTrue(streamingRunAfter(away, dropped).running)
+        assertTrue(withTheServiceUp(away, dropped).running)
     }
 
     @Test
     fun `while away streaming stops once no pad is left that could play`() {
-        assertFalse(streamingRunAfter(away, play(DishPresence.OFF_SCREEN)).running)
+        assertFalse(withTheServiceUp(away, play(DishPresence.OFF_SCREEN)).running)
     }
 
     @Test
     fun `while away a change of mind about background play stops streaming`() {
         val paused = play(DishPresence.OFF_SCREEN, LeaveBehavior.PAUSE, playing = setOf(DIRECT_SLOT))
 
-        assertFalse(streamingRunAfter(away, paused).running)
+        assertFalse(withTheServiceUp(away, paused).running)
     }
 
     @Test
     fun `once stopped off screen a pad that plays again does not start streaming`() {
         val playingAgain = play(DishPresence.OFF_SCREEN, playing = setOf(DIRECT_SLOT))
 
-        assertFalse(streamingRunAfter(stoppedAway, playingAgain).running)
+        assertFalse(withTheServiceUp(stoppedAway, playingAgain).running)
     }
 
     @Test
     fun `coming back on screen starts streaming again`() {
-        assertEquals(onScreen, streamingRunAfter(stoppedAway, play(DishPresence.ON_SCREEN, LeaveBehavior.PAUSE)))
+        assertEquals(onScreen, withTheServiceUp(stoppedAway, play(DishPresence.ON_SCREEN, LeaveBehavior.PAUSE)))
     }
 
     @Test
@@ -123,7 +158,7 @@ class StreamingRunTest {
         val idled = streamingRunStoppedForIdle(away)
 
         assertEquals(StreamingRun(running = false, presence = DishPresence.OFF_SCREEN, idle = true), idled)
-        val stillIdle = streamingRunAfter(idled, play(DishPresence.OFF_SCREEN, playing = setOf(DIRECT_SLOT)))
+        val stillIdle = withTheServiceUp(idled, play(DishPresence.OFF_SCREEN, playing = setOf(DIRECT_SLOT)))
         assertEquals(idled, stillIdle)
     }
 
@@ -136,7 +171,7 @@ class StreamingRunTest {
     fun `coming back on screen forgets the idle stop`() {
         val idled = streamingRunStoppedForIdle(away)
 
-        assertEquals(onScreen, streamingRunAfter(idled, play(DishPresence.ON_SCREEN, LeaveBehavior.PAUSE)))
+        assertEquals(onScreen, withTheServiceUp(idled, play(DishPresence.ON_SCREEN, LeaveBehavior.PAUSE)))
     }
 
     @Test

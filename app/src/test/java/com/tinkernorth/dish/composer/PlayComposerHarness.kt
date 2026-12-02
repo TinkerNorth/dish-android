@@ -63,3 +63,7 @@ internal fun satelliteLink(
         live = live,
         boundSlotIds = emptyList(),
     )
+
+// The foreground service as it is whenever a pad streams: up. Background play carries on only
+// while it is, so a test of anything off screen starts from here.
+internal fun serviceUp(): StreamingServiceLiveness = StreamingServiceLiveness().also(StreamingServiceLiveness::markLive)

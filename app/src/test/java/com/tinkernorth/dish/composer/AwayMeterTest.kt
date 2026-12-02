@@ -43,7 +43,13 @@ class AwayMeterTest {
                 padIds = setOf(DIRECT_PAD),
             )
         val streaming =
-            StreamingLifecycle(play.composer, backgroundScope, dispatcher, LifecycleRegistryFactory(LifecycleRegistry::createUnsafe))
+            StreamingLifecycle(
+                play.composer,
+                serviceUp(),
+                backgroundScope,
+                dispatcher,
+                LifecycleRegistryFactory(LifecycleRegistry::createUnsafe),
+            )
         every { heartbeats.countsFor(any()) } answers { mapOf(PC to HeartbeatCount(session, sent, answered)) }
         val meter = AwayMeter(streaming, play.composer, heartbeats, backgroundScope)
         streaming.install()

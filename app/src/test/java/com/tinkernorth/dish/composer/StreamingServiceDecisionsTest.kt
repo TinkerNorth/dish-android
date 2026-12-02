@@ -48,6 +48,31 @@ class StreamingServiceDecisionsTest {
     }
 
     @Test
+    fun `a pad waiting for its link keeps a running service up, so a link that re-keys does not stop it`() {
+        val waiting = snapshot(streamingSlots = 0, directClaims = 0).copy(waitingSlots = 1)
+
+        assertEquals(RefreshAction.NOTIFY, refreshActionFor(waiting, micTypeHeld = false))
+    }
+
+    @Test
+    fun `the slots that wait are the ones waiting for their link, and none once streaming has stopped`() {
+        val waiting = PlayState(presence = DishPresence.ON_SCREEN, waitingForTheLink = setOf("-1000", "7"))
+
+        assertEquals(2, waitingSlotsFor(StreamingRun(running = true, presence = DishPresence.ON_SCREEN), waiting))
+        assertEquals(0, waitingSlotsFor(StreamingRun(running = false, presence = DishPresence.OFF_SCREEN), waiting))
+    }
+
+    @Test
+    fun `with Dish visible and nothing streaming a pad waiting for its link reads as reconnecting`() {
+        assertEquals(StreamingBodyKind.RECONNECTING, streamingBodyKind(streamingSlots = 0, waitingSlots = 1))
+    }
+
+    @Test
+    fun `with Dish visible a pad that streams beside one that waits reads as streaming`() {
+        assertEquals(StreamingBodyKind.STREAMING, streamingBodyKind(streamingSlots = 1, waitingSlots = 1))
+    }
+
+    @Test
     fun `a held direct claim keeps the service up with nothing streaming`() {
         assertEquals(RefreshAction.NOTIFY, refreshActionFor(snapshot(streamingSlots = 0, directClaims = 1), micTypeHeld = false))
     }
@@ -112,9 +137,9 @@ class StreamingServiceDecisionsTest {
 
     @Test
     fun `each state of background play has a body of its own`() {
-        assertEquals(StreamingBodyKind.BACKGROUND, streamingBodyKind(streamingSlots = 1, away = AwayPlay.STREAMING))
-        assertEquals(StreamingBodyKind.RECONNECTING, streamingBodyKind(streamingSlots = 0, away = AwayPlay.RECONNECTING))
-        assertEquals(StreamingBodyKind.IDLE_STOPPED, streamingBodyKind(streamingSlots = 0, away = AwayPlay.IDLE_STOPPED))
+        assertEquals(StreamingBodyKind.BACKGROUND, streamingBodyKind(streamingSlots = 1, waitingSlots = 0, away = AwayPlay.STREAMING))
+        assertEquals(StreamingBodyKind.RECONNECTING, streamingBodyKind(streamingSlots = 0, waitingSlots = 1, away = AwayPlay.RECONNECTING))
+        assertEquals(StreamingBodyKind.IDLE_STOPPED, streamingBodyKind(streamingSlots = 0, waitingSlots = 0, away = AwayPlay.IDLE_STOPPED))
     }
 
     @Test
@@ -169,12 +194,12 @@ class StreamingServiceDecisionsTest {
 
     @Test
     fun `zero streaming slots reads as the usb hold body`() {
-        assertEquals(StreamingBodyKind.USB_HOLD, streamingBodyKind(streamingSlots = 0))
+        assertEquals(StreamingBodyKind.USB_HOLD, streamingBodyKind(streamingSlots = 0, waitingSlots = 0))
     }
 
     @Test
     fun `one streaming slot reads as the streaming body`() {
-        assertEquals(StreamingBodyKind.STREAMING, streamingBodyKind(streamingSlots = 1))
+        assertEquals(StreamingBodyKind.STREAMING, streamingBodyKind(streamingSlots = 1, waitingSlots = 0))
     }
 
     @Test

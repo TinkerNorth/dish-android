@@ -87,7 +87,12 @@ whenever a screen is visible and, off screen, for as long as background
 play carries on (`streamingRunAfter`, a reducer). It carries on past the
 moment of leaving only for a pad that is playing, afterwards also for one
 whose link dropped, and it never starts off screen, since Android refuses
-a foreground service started from there. `DishApplication` registers on
+a foreground service started from there. It carries on only while that
+service is up (`StreamingServiceLiveness`): without it Android may stop
+Dish at any moment and nothing would say so, so a service that is gone,
+a tap on its Stop button included, ends background play. The service in
+turn stays up while a pad of a running stream waits for its link, since
+a link re-keys the moment a controller is first bound. `DishApplication` registers on
 it what a Direct pad needs to keep playing (the slot binder, the wake and
 Wi-Fi locks, the topology converge, the pad battery, the service
 controller) and leaves on the process lifecycle what needs a screen by

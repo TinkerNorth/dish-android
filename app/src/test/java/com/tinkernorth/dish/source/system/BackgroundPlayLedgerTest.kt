@@ -11,6 +11,7 @@ import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.composer.PlayComposerHarness
 import com.tinkernorth.dish.composer.StreamingLifecycle
 import com.tinkernorth.dish.composer.satelliteLink
+import com.tinkernorth.dish.composer.serviceUp
 import com.tinkernorth.dish.source.store.LeaveBehavior
 import io.mockk.every
 import io.mockk.mockk
@@ -38,7 +39,13 @@ class BackgroundPlayLedgerTest {
             padIds = setOf(DIRECT_PAD),
         )
     private val streaming =
-        StreamingLifecycle(play.composer, scope.backgroundScope, dispatcher, LifecycleRegistryFactory(LifecycleRegistry::createUnsafe))
+        StreamingLifecycle(
+            play.composer,
+            serviceUp(),
+            scope.backgroundScope,
+            dispatcher,
+            LifecycleRegistryFactory(LifecycleRegistry::createUnsafe),
+        )
 
     private fun marker() = BackgroundPlayMarker(folder.root)
 

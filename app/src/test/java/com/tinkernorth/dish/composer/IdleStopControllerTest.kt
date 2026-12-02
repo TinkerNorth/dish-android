@@ -33,7 +33,13 @@ class IdleStopControllerTest {
                 padIds = setOf(DIRECT_PAD),
             )
         val streaming =
-            StreamingLifecycle(play.composer, backgroundScope, dispatcher, LifecycleRegistryFactory(LifecycleRegistry::createUnsafe))
+            StreamingLifecycle(
+                play.composer,
+                serviceUp(),
+                backgroundScope,
+                dispatcher,
+                LifecycleRegistryFactory(LifecycleRegistry::createUnsafe),
+            )
         every { sent.countsFor(any()) } answers { mapOf(DIRECT_SLOT to sentCount) }
         val idleStop = IdleStopController(streaming, play.composer, sent, backgroundScope)
         streaming.install()

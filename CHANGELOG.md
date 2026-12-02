@@ -54,7 +54,10 @@ lockstep, and do not share a version number.
   input.** A controller in Direct mode does not need Dish's window, so it is left
   alone when the window loses focus; before, what it held was let go for a moment.
 - **A link that falters for a moment no longer drops the streaming notification and
-  the hold on the CPU,** which came back only when the link steadied.
+  the hold on the CPU,** which came back only when the link steadied. While a
+  controller waits for its PC, the notification stays and says it is waiting. Before,
+  the notification could also vanish for good right after a controller was first bound,
+  until Dish was next opened.
 
 ### Changed
 

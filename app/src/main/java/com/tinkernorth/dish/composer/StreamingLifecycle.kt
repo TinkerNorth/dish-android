@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -42,10 +43,11 @@ data class StreamingRun(
 internal fun streamingRunAfter(
     before: StreamingRun,
     play: PlayState,
+    serviceLive: Boolean,
 ): StreamingRun {
     val isStillAway = play.presence == DishPresence.OFF_SCREEN
     return StreamingRun(
-        running = runsWhere(before, play),
+        running = runsWhere(before, play, serviceLive),
         presence = play.presence,
         idle = before.idle && isStillAway,
     )
@@ -54,20 +56,23 @@ internal fun streamingRunAfter(
 private fun runsWhere(
     before: StreamingRun,
     play: PlayState,
+    serviceLive: Boolean,
 ): Boolean =
     when (play.presence) {
         DishPresence.ON_SCREEN, DishPresence.TILE -> true
-        DishPresence.OFF_SCREEN -> keepsRunningOffScreen(before, play)
+        DishPresence.OFF_SCREEN -> keepsRunningOffScreen(before, play, serviceLive)
     }
 
 // Streaming never starts off screen: Android refuses a foreground service started from there, so
-// it can only carry on. It carries on past the moment of leaving for a pad that is playing, and
-// from then on also for one whose link dropped and may come back.
+// it can only carry on, and only for as long as that service is up, since without it Android may
+// stop Dish at any moment and nothing would say so. It carries on past the moment of leaving for
+// a pad that is playing, and from then on also for one whose link dropped and may come back.
 private fun keepsRunningOffScreen(
     before: StreamingRun,
     play: PlayState,
+    serviceLive: Boolean,
 ): Boolean {
-    val mayPlayOffScreen = before.running && play.leaveBehavior == LeaveBehavior.BACKGROUND
+    val mayPlayOffScreen = before.running && play.leaveBehavior == LeaveBehavior.BACKGROUND && serviceLive
     if (!mayPlayOffScreen) return false
     val hasJustLeft = before.presence != DishPresence.OFF_SCREEN
     val isPlaying = play.playing.isNotEmpty()
@@ -110,6 +115,7 @@ class StreamingLifecycle
     @Inject
     constructor(
         private val play: PlayComposer,
+        private val serviceLiveness: StreamingServiceLiveness,
         private val scope: CoroutineScope,
         @param:MainDispatcher private val main: CoroutineDispatcher,
         registries: LifecycleRegistryFactory,
@@ -131,7 +137,7 @@ class StreamingLifecycle
         fun install() {
             if (job != null) return
             registry.currentState = Lifecycle.State.CREATED
-            job = scope.launch(main) { play.state.collect(::follow) }
+            job = scope.launch(main) { combine(play.state, serviceLiveness.state, ::Pair).collect(::follow) }
         }
 
         // Ends background play, for want of input, until Dish is next on screen.
@@ -139,10 +145,11 @@ class StreamingLifecycle
             scope.launch(main) { settle(streamingRunStoppedForIdle(_run.value)) }
         }
 
-        private suspend fun follow(state: PlayState) {
+        private suspend fun follow(seen: Pair<PlayState, Boolean>) {
+            val (state, serviceLive) = seen
             val before = lastPlay
             lastPlay = state
-            val next = streamingRunAfter(_run.value, state)
+            val next = streamingRunAfter(_run.value, state, serviceLive)
             settle(next)
             leaveBetween(before, state, next.running)?.let { _leaves.emit(it) }
         }

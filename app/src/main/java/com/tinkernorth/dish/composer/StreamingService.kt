@@ -107,6 +107,7 @@ class StreamingService : Service() {
         micState = micIndicatorStateOf(plan),
         away = awayPlayFor(run, state),
         waitingHost = hostLabelOf(state.waitingForTheLink, hub.bindings.value, conns),
+        waitingSlots = waitingSlotsFor(run, state),
     )
 
     private fun snapshotNow(): StreamingSnapshot =
@@ -179,7 +180,7 @@ class StreamingService : Service() {
         val count = snapshot.streamingSlots
         val streamingTo = primaryLabelFor(snapshot.connections) ?: getString(R.string.satellite_fallback_name)
         val waitingFor = snapshot.waitingHost ?: getString(R.string.satellite_fallback_name)
-        return when (streamingBodyKind(count, snapshot.away)) {
+        return when (streamingBodyKind(count, snapshot.waitingSlots, snapshot.away)) {
             StreamingBodyKind.STREAMING ->
                 resources.getQuantityString(R.plurals.streaming_notification_body, count, count, streamingTo)
             StreamingBodyKind.BACKGROUND ->
