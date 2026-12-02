@@ -45,6 +45,7 @@ import com.tinkernorth.dish.source.sensor.VirtualBatterySource
 import com.tinkernorth.dish.source.store.LatencyProfilingStore
 import com.tinkernorth.dish.source.store.MicMuteStore
 import com.tinkernorth.dish.source.store.ThemePreferenceStore
+import com.tinkernorth.dish.source.system.BackgroundPlayLedger
 import com.tinkernorth.dish.source.system.BluetoothAdapterStateObserver
 import com.tinkernorth.dish.source.system.BluetoothBondMonitor
 import com.tinkernorth.dish.source.system.BluetoothPermissionStateObserver
@@ -148,6 +149,8 @@ class DishApplication : Application() {
 
     @Inject lateinit var idleStopController: IdleStopController
 
+    @Inject lateinit var backgroundPlayLedger: BackgroundPlayLedger
+
     @Inject lateinit var leaveAnnouncer: LeaveAnnouncer
 
     // Exposed so StreamingService (framework-owned lifecycle) can reuse the Hilt singleton scope.
@@ -239,6 +242,7 @@ class DishApplication : Application() {
         val screens = ProcessLifecycleOwner.get().lifecycle
         screens.addObserver(presenceSource)
         streamingLifecycle.install()
+        backgroundPlayLedger.install()
         val streaming = streamingLifecycle.lifecycle
         installSessionObservers(screens, streaming)
         installInputSources(screens, streaming)

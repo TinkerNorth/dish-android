@@ -3,7 +3,10 @@
 
 package com.tinkernorth.dish.ui.main
 
+import androidx.annotation.StringRes
+import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionSummary
+import com.tinkernorth.dish.source.system.StoppedInBackground
 
 // The one line under the connections heading. Unstable links are still streaming, so they
 // count as online here just as on the connections screen; the plural selects on the total.
@@ -43,4 +46,12 @@ internal fun dashboardRedirect(
         nativeLoadFailed -> DashboardRedirect.NATIVE_UNAVAILABLE
         !welcomeCompleted -> DashboardRedirect.SETUP
         else -> null
+    }
+
+// What the main screen says after a process that died while Dish was streaming in the background.
+@StringRes
+internal fun stoppedInBackgroundBodyFor(stopped: StoppedInBackground): Int =
+    when (stopped) {
+        StoppedInBackground.BY_ANDROID -> R.string.stopped_in_background_body_android
+        StoppedInBackground.CAUSE_UNKNOWN -> R.string.stopped_in_background_body_unknown
     }

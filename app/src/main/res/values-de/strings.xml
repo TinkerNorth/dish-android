@@ -391,6 +391,10 @@
     <string name="leave_paused">Dish hat deine Controller pausiert. Öffne Dish, um weiterzuspielen.</string>
     <string name="leave_channel_name">Dish verlassen</string>
     <string name="leave_channel_description">Sagt, was deine Controller tun, wenn Dish den Bildschirm verlässt, falls Android die kurze Meldung nicht gezeigt hat.</string>
+    <string name="stopped_in_background_title">Dish wurde im Hintergrund gestoppt</string>
+    <string name="stopped_in_background_body_android">Android hat Dish beim Streamen geschlossen. Wenn du Dish in den App-Einstellungen die Akkunutzung ohne Einschränkung erlaubst, passiert das meist nicht mehr.</string>
+    <string name="stopped_in_background_body_unknown">Dish wurde geschlossen, während es im Hintergrund streamte.</string>
+    <string name="stopped_in_background_action">App-Einstellungen</string>
     <string name="streaming_notification_stop">Stoppen</string>
 
     <!-- Fallback-Bildschirm, wenn das native Laden fehlschlägt. -->

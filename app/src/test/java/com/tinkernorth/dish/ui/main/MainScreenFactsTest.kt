@@ -3,9 +3,11 @@
 
 package com.tinkernorth.dish.ui.main
 
+import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.LinkState
+import com.tinkernorth.dish.source.system.StoppedInBackground
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -66,5 +68,15 @@ class MainScreenFactsTest {
     @Test
     fun `a welcomed user with native code stays on the dashboard`() {
         assertNull(dashboardRedirect(nativeLoadFailed = false, welcomeCompleted = true))
+    }
+
+    @Test
+    fun `a stop that was Android's doing points at what usually prevents it`() {
+        assertEquals(R.string.stopped_in_background_body_android, stoppedInBackgroundBodyFor(StoppedInBackground.BY_ANDROID))
+    }
+
+    @Test
+    fun `a stop with no cause on record is told without one`() {
+        assertEquals(R.string.stopped_in_background_body_unknown, stoppedInBackgroundBodyFor(StoppedInBackground.CAUSE_UNKNOWN))
     }
 }

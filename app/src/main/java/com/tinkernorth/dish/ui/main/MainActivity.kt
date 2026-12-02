@@ -4,7 +4,9 @@ package com.tinkernorth.dish.ui.main
 
 import android.content.Intent
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -35,7 +37,9 @@ import com.tinkernorth.dish.source.inputrate.FrameworkInputTimingStore
 import com.tinkernorth.dish.source.lowpower.LowPowerSignal
 import com.tinkernorth.dish.source.notification.DishNotifications
 import com.tinkernorth.dish.source.store.OnboardingPreferenceStore
+import com.tinkernorth.dish.source.system.BackgroundPlayLedger
 import com.tinkernorth.dish.source.system.PERMISSION
+import com.tinkernorth.dish.source.system.StoppedInBackground
 import com.tinkernorth.dish.source.system.isGranted
 import com.tinkernorth.dish.source.update.UpdateNotices
 import com.tinkernorth.dish.source.usb.PathChoice
@@ -89,6 +93,8 @@ class MainActivity :
     @Inject lateinit var play: PlayComposer
 
     @Inject lateinit var streamTiles: StreamTiles
+
+    @Inject lateinit var backgroundPlayLedger: BackgroundPlayLedger
 
     @Inject lateinit var onboarding: OnboardingPreferenceStore
 
@@ -294,9 +300,28 @@ class MainActivity :
 
     private fun observeViewModel() {
         observeWhileStarted(viewModel.uiState) { updateUI(it) }
+        observeWhileStarted(backgroundPlayLedger.state) { tellOfAStopInTheBackground(it) }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.events.collect { handleEvent(it) } }
         }
+    }
+
+    // A process that died while Dish was streaming in the background is told once, on the next
+    // screen a person sees, with the way to the settings that usually decide it.
+    private fun tellOfAStopInTheBackground(stopped: StoppedInBackground?) {
+        if (stopped == null) return
+        notifications.warn(
+            glyph = R.drawable.ic_satellite_off,
+            title = getString(R.string.stopped_in_background_title),
+            body = getString(stoppedInBackgroundBodyFor(stopped)),
+            action = DishNotification.Action(getString(R.string.stopped_in_background_action), ::openDishInSystemSettings),
+            key = "stopped-in-background",
+        )
+        backgroundPlayLedger.acknowledge()
+    }
+
+    private fun openDishInSystemSettings() {
+        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
     }
 
     private fun updateUI(s: MainUiState) {

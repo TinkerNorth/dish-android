@@ -398,6 +398,10 @@
     <string name="leave_paused">O Dish pausou seus controles. Abra o Dish para voltar a jogar.</string>
     <string name="leave_channel_name">Sair do Dish</string>
     <string name="leave_channel_description">Diz o que seus controles fazem quando o Dish sai da tela, se o Android não mostrou a mensagem curta.</string>
+    <string name="stopped_in_background_title">O Dish parou em segundo plano</string>
+    <string name="stopped_in_background_body_android">O Android fechou o Dish enquanto ele transmitia. Permitir que o Dish use a bateria sem restrições, nas configurações do app, costuma evitar isso.</string>
+    <string name="stopped_in_background_body_unknown">O Dish fechou enquanto transmitia em segundo plano.</string>
+    <string name="stopped_in_background_action">Configurações do app</string>
     <string name="streaming_notification_stop">Parar</string>
 
     <!-- Tela de fallback quando o carregamento nativo falha. -->
