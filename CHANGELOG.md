@@ -21,6 +21,38 @@ lockstep, and do not share a version number.
 
 ## [Unreleased]
 
+### Added
+
+- **A controller in Direct mode can keep playing when you leave Dish.** Settings has
+  a new choice, *When you leave Dish*: *Pause* (the default, and how Dish has always
+  worked), *Floating tile*, or *Background*. With *Floating tile* Dish shrinks to a
+  small picture-in-picture window that shows what is streaming, and the screen stays
+  on; from Android 12 it shrinks by itself when you go home, and on Android 8 to 11 a
+  tap on the streaming pill does it. With *Background* the controller keeps streaming
+  with another app in front or the screen off, and stops by itself after 15 minutes
+  without input. A controller on Standard, a Bluetooth controller and the on-screen
+  controller still need Dish on screen and pause until it is back, because Android
+  delivers their input only to the app in front. Not yet measured on real phones:
+  with Dish in the background or the screen off, replies from the PC (rumble) may come
+  later than they do with Dish on screen.
+- **Dish tells you what your controllers are doing when you leave it.** A short
+  message says whether they are still streaming or paused, and the notification says
+  the same for as long as it lasts, with a button for the floating tile and one to
+  stop.
+- **If Android closes Dish while it streams in the background, Dish says so the next
+  time you open it,** with the way to the battery setting that usually prevents it.
+
+### Fixed
+
+- **A held button is let go when a controller pauses.** A controller in Direct mode
+  that was holding a button or a stick when you left Dish could stay held on the PC
+  until you came back. The PC now sees it released.
+- **Pulling down the notification shade no longer drops a Direct controller's
+  input.** A controller in Direct mode does not need Dish's window, so it is left
+  alone when the window loses focus; before, what it held was let go for a moment.
+- **A link that falters for a moment no longer drops the streaming notification and
+  the hold on the CPU,** which came back only when the link steadied.
+
 ### Changed
 
 - **The README says where Dish for iOS is.** Its first release, 1.1.0, is an unsigned

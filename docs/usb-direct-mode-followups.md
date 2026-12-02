@@ -6,7 +6,7 @@ current code first.
 
 - **Open** (work nobody has done): items 6 and 11.
 - **Implemented, needs hardware** (the code is written and tested against fixtures, but no one has run
-  it on the device): items 1, 2, 7, 8, 9, 10 and 12.
+  it on the device): items 1, 2, 7, 8, 9, 10, 12 and 13.
 - **Done**: items 3, 4 and 5.
 
 ---
@@ -563,6 +563,58 @@ on-screen pad, whose skin the bench never borrows. These pieces are shaped this 
 triggers and mic lamp, each test shows its pattern and then the pad shows the game's state again;
 the haptics test buzzes the grips with the two notes; a framework DualSense on Bluetooth gets its
 game color back after the light bar test.
+
+---
+
+### 13. Direct pads keep playing off screen (implemented, needs hardware)
+
+**Status:** Implemented and tested on the JVM, on the host and, for the tile, on the Android 17 and
+Android 15 emulators (`TilePresenceIntegrationTest`: a floated screen stays started, loses window
+focus, keeps foreground importance). No Direct pad has streamed through it on a phone: an emulator
+has no USB host port. `docs/ARCHITECTURE.md`, "Where Dish is, and what keeps playing", is the map.
+
+**Unverified and worth checking first:**
+- That input keeps reaching the host with another app in front, with the screen off, and after the
+  phone has sat still long enough to enter Doze. Android's source keeps the network and a partial
+  wake lock for a process at foreground-service state (`PowerManagerService`,
+  `NetworkPolicyManager`); its documentation does not say so.
+- What it costs. Nothing here is measured. Android applies the low-latency Wi-Fi lock only with the
+  screen on and the app at foreground importance (`WifiLockManager`), which a tile keeps and a
+  service alone does not; from API 29 to 33 the high-performance lock held beside it should cover
+  the rest, and from API 34 nothing does. The leave message says "may be slower" from API 34 for that
+  reason and for no measured one.
+- That the phone maker's battery manager leaves the service alone. `BackgroundPlayLedger` only
+  notices afterwards.
+- That the tile holds the screen on (it sets the same window flag a full screen does), and what the
+  tile looks like at its smallest on a small phone.
+- That a toast shows over the next app on each Android version, and that the fallback notification
+  appears where it does not.
+- The idle stop against a pad with stick drift past the dead zone, which never stops sending.
+
+**How to measure:** the hot-path bench (`tools/bench/README.md`) runs from a broadcast, so it works
+with Dish off screen. Take the USB-read-to-send percentiles, the heartbeat round trip with its
+missed replies, and the pad's report rate in four states: Dish on screen, another app in front,
+screen off, and Doze forced over wireless adb (`adb shell dumpsys deviceidle force-idle`; the USB
+port is taken by the pad). An in-app readout of the same numbers for the time away is not built.
+
+**Deliberately absent:**
+- The microphone and controller sound off screen. Android lets a microphone start only while the
+  app is visible, and Android 17 holds background audio to the same rule; both work in the tile.
+- Background play for a pad the window feeds. Android delivers its events to the focused window
+  only; an overlay window that holds focus, or an accessibility service, would be the ways round.
+- Floating on leave below API 31. `onUserLeaveHint` also fires when a screen opens another, so
+  there the tile is a tap on the pill.
+
+**Where:** `composer/PlayComposer.kt`, `composer/StreamingLifecycle.kt`,
+`composer/IdleStop.kt`, `composer/WakeStateController.kt`, `composer/StreamingService.kt`,
+`ui/common/StreamTileController.kt`, `source/notification/LeaveAnnouncer.kt`,
+`source/system/BackgroundPlayLedger.kt`, `app/src/main/cpp/slot_table.cpp` (`letGo`).
+
+**Acceptance:** With *Background* chosen, a Direct pad plays a game for an hour with the phone's
+screen off, the PC sees every input and no input held after the pad is put down, rumble arrives,
+and the stream ends by itself fifteen minutes after the last input. With *Floating tile* chosen,
+going home shrinks Dish to the tile, the pad keeps playing, and closing the tile releases whatever
+it held.
 
 ---
 

@@ -27,7 +27,8 @@ Framework controller events (Bluetooth pads, USB Standard) enter
 through the focused Activity's dispatch overrides. EVERY screen hosts
 them: standard screens extend `BaseGamepadHostActivity` (ui/common),
 which owns the `GamepadActivityHost` plumbing (dispatch forwarding,
-focus-loss release, keep-screen-on, the low-power dim);
+the focus-loss release of the pads the window feeds, keep-screen-on,
+the low-power dim);
 `MainActivity` wires the same host itself on top of `GameActivity`,
 and only `NativeUnavailableActivity` is exempt.
 `StreamingScreenCoverageTest` enforces this against the manifest.
@@ -39,7 +40,9 @@ pad of its own while a controller is paired to it,
 Bluetooth LE is a Direct pad too (`source/bluetooth/SteamBleManager.kt`):
 a GATT client of the app's own hands each notification to native in
 one JNI call (`SteamBleNative.processBleReport`), which decodes and sends
-it on that binder thread as a poller does a URB. Events get
+it on that binder thread as a poller does a URB. That is why a Direct
+pad, and only a Direct pad, can keep playing with no screen of Dish in
+front (see "Where Dish is, and what keeps playing"). Events get
 normalised on the JVM, cross into the native layer via the `core.jni`
 objects (`PhysicalSlotNative`, `SlotReportNative`), and the native side runs the encoder + `sendto` on
 the same thread the event arrived on. Discovery, motion, battery, and
@@ -60,6 +63,61 @@ routes, the catalog) **doesn't** go through JNI: TLS lives on the JVM
 (`SatelliteHttpClient`) so the NDK build doesn't need OpenSSL. The JNI
 layer carries only the encrypted UDP streams plus the enriched
 heartbeat ack and the close-notify.
+
+## Where Dish is, and what keeps playing
+
+Android hands a framework pad's events, and the on-screen pad's touches,
+to the focused window only. A Direct pad is read by its own poller. So
+what can play depends on where Dish is, and three small sources say so:
+
+- `source/system/PresenceSource` is where Dish is: `ON_SCREEN`, a
+  picture-in-picture `TILE` (visible, never focused), or `OFF_SCREEN`.
+  It follows the process lifecycle for "a screen is visible", and the
+  screen in front tells it whether it is a tile.
+- `source/store/LeaveBehaviorStore` is what the person chose for leaving:
+  `PAUSE` (the default, and what Dish always did), `TILE`, `BACKGROUND`.
+- `composer/PlayComposer` folds those with the bindings, the links and
+  the pads into one `PlayState`: the slots `playing`, those
+  `waitingForTheWindow` and those `waitingForTheLink`. `slotNeedsTheWindow`
+  (`hotpath/input/WindowFedPads.kt`) is the one rule for which is which.
+
+**Two lifecycles.** `ProcessLifecycleOwner` is STARTED while a screen is
+visible. `composer/StreamingLifecycle` is STARTED while streaming runs:
+whenever a screen is visible and, off screen, for as long as background
+play carries on (`streamingRunAfter`, a reducer). It carries on past the
+moment of leaving only for a pad that is playing, afterwards also for one
+whose link dropped, and it never starts off screen, since Android refuses
+a foreground service started from there. `DishApplication` registers on
+it what a Direct pad needs to keep playing (the slot binder, the wake and
+Wi-Fi locks, the topology converge, the pad battery, the service
+controller) and leaves on the process lifecycle what needs a screen by
+Android's rules or only makes sense with one (the audio engines, the
+framework pads' motion, the foreground reconnect, the Bluetooth
+observers). A new process-wide observer has to pick one of the two.
+
+**Letting go.** A slot sends its neutral before it lets go of its
+controller (`SlotTable::unbind` and `clearAll`, inside the cold write),
+so a pause never leaves an input held on the host. While Dish has no
+screen in front the binder and the reachability map let go of the pads
+the window feeds and keep a Direct one bound, and losing window focus
+releases only the pads the window feeds.
+
+**The tile.** `ui/common/StreamTileController`, installed beside the
+gamepad host on every screen but the input overlays, tells Android the
+tile's shape, its menu and whether leaving floats it (API 31), and paints
+`overlay_stream_tile` in place of the shrunk screen. A tile is visible,
+so nothing in the streaming code changes for it. It also owns the docked
+streaming pill's words (`streamingPillFor`) and its tap.
+
+**Feedback and limits.** `StreamingLifecycle.leaves` emits one `Leave`
+per departure; `source/notification/LeaveAnnouncer` turns it into a
+toast, with a notification in its place where Android says the toast did
+not show (API 30). The service notification names the state
+(`StreamingServiceDecisions.kt`). `composer/IdleStopController` stops
+background play after `IDLE_STOP_MINUTES` with nothing sent
+(`source/connection/SentInputReader` reads the tallies each transport
+already keeps), and `source/system/BackgroundPlayLedger` notices a
+process that died mid-play and tells the next launch.
 
 ## Top-level packages
 

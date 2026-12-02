@@ -4,7 +4,7 @@ These are the user-facing explanations for the Play Console "Sensitive Permissio
 
 ## FOREGROUND_SERVICE / FOREGROUND_SERVICE_CONNECTED_DEVICE
 
-**Why we declare it**: Dish keeps a streaming controller session alive while the user has the app backgrounded, so input keeps flowing to the host PC without latency spikes from being killed by the OS. The `connectedDevice` service type is the correct match per Play policy: this is a user-initiated session to a paired physical device (the host PC or console).
+**Why we declare it**: Dish holds a user-initiated session between a game controller plugged into the phone and a paired host (the user's PC or console). The service shows the ongoing notification with its Stop button while a controller streams, and keeps a controller claimed in Direct mode until it can be handed back to Android. When the user has chosen *Background* under Settings, *When you leave Dish*, it also keeps a controller in Direct mode streaming while another app is in front or the screen is off, and stops by itself after 15 minutes without input. With the default, *Pause*, input stops when the user leaves the app. The service is always started while the app is on screen, never from the background. The `connectedDevice` service type is the correct match per Play policy: this is a user-initiated session to connected physical devices (the controller over USB or Bluetooth, and the host).
 
 ## RECORD_AUDIO
 
@@ -18,7 +18,7 @@ These are the user-facing explanations for the Play Console "Sensitive Permissio
 
 ## FOREGROUND_SERVICE_MICROPHONE
 
-**Why we declare it**: the same streaming session that carries controller input carries the controller's microphone, and a user who backgrounds the app mid-game expects both to keep working. The `microphone` service type is added to the session's types ONLY while a controller with the Microphone switch on is actually streaming, and it is always accompanied by `connectedDevice`. A session with no controller microphone in it never claims the type, so the microphone indicator in the status bar always corresponds to a microphone Dish is really using. The type is claimed from the foreground (the binding screen, its permission prompt, or the controller overlay), which is what the Android 12+ while-in-use rule requires.
+**Why we declare it**: the same streaming session that carries controller input carries the controller's microphone. Dish captures only while one of its screens is visible, which includes its picture-in-picture tile, and stops capturing when it is off screen. The `microphone` service type is added to the session's types ONLY while a controller with the Microphone switch on is actually streaming, and it is always accompanied by `connectedDevice`. A session with no controller microphone in it never claims the type, so the microphone indicator in the status bar always corresponds to a microphone Dish is really using. The type is claimed from the foreground (the binding screen, its permission prompt, or the controller overlay), which is what the Android 12+ while-in-use rule requires.
 
 ## BLUETOOTH_CONNECT (API 31+) / BLUETOOTH / BLUETOOTH_ADMIN (API ≤30 fallback)
 
@@ -34,7 +34,7 @@ These are the user-facing explanations for the Play Console "Sensitive Permissio
 
 ## WAKE_LOCK
 
-**Why we declare it**: Prevents the CPU from sleeping while a controller is bound to a host. Input latency on a sleeping CPU spikes from ~10ms to multi-100ms during sleep-wake transitions, which is unplayable. The wake lock is held only while a session is active.
+**Why we declare it**: Prevents the CPU from sleeping while a controller is streaming to a host. Input latency on a sleeping CPU spikes from ~10ms to multi-100ms during sleep-wake transitions, which is unplayable. The wake lock is held only while a controller streams, from the streaming foreground service, with a ten-minute timeout that is renewed while it is needed. With the screen off it is held only if the user chose *Background* under *When you leave Dish*, and it is released at the latest 15 minutes after the last input.
 
 ## VIBRATE
 
