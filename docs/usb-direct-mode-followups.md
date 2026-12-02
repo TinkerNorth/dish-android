@@ -575,7 +575,8 @@ screen stays started, loses window focus, keeps foreground importance. `LeavingD
 *Background* chosen a press made after going home reaches the satellite and its answers keep being
 counted; with *Pause* the held button is released there and nothing more is sent; a tap on the pill
 floats Dish; going home floats it by itself when the tile is the choice; opening another screen of
-Dish floats nothing; closing the tile releases what the pad held. The pad in those tests is one the
+Dish floats nothing; closing the tile releases what the pad held; Stop on the notification ends
+background play. The pad in those tests is one the
 registry is told of, since an emulator has no USB host port, and its reports enter the slot through
 the native key entry. So no poller has streamed through this, on any phone, and Android never stops
 or throttles a process under instrumentation, which is the very thing left to find out.

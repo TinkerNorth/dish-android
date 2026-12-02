@@ -19,6 +19,8 @@ import com.tinkernorth.dish.source.store.LeaveBehaviorStore
 import com.tinkernorth.dish.source.store.SatelliteHostFacts
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.store.SlotBindingStore
+import com.tinkernorth.dish.source.system.PERMISSION
+import com.tinkernorth.dish.source.system.isEnforced
 import com.tinkernorth.dish.ui.main.MainActivity
 
 /**
@@ -27,7 +29,8 @@ import com.tinkernorth.dish.ui.main.MainActivity
  * rest off the manager/hub/composer they hold. The suite exercises production
  * wiring, so there is no Hilt test component to ask. Prefs are wiped and the
  * welcome flag set before the first launch so MainActivity does not bounce to
- * setup and startup auto-reconnect has no ghost to chase.
+ * setup and startup auto-reconnect has no ghost to chase. On Android 17 the
+ * local-network permission is granted first, as a person would have.
  */
 object AppSingletons {
     lateinit var satellite: SatelliteConnectionManager
@@ -75,6 +78,7 @@ object AppSingletons {
     fun grab() {
         if (grabbed) return
         val context = InstrumentationRegistry.getInstrumentation().targetContext
+        grantTheLocalNetwork(context)
         context
             .getSharedPreferences("user_preferences", Context.MODE_PRIVATE)
             .edit()
@@ -112,6 +116,14 @@ object AppSingletons {
         catalogRepo = hostFacts.catalog
         hostFeaturesStore = hostFacts.features
         grabbed = true
+    }
+
+    // Android 17 asks a person before Dish reaches a host on the local network. Until they agree,
+    // the main screen shows that dialog over itself and the reconnects Dish makes on its own wait.
+    // The suite stands in for the person who agreed; an older Android has nothing to grant.
+    private fun grantTheLocalNetwork(context: Context) {
+        if (!isEnforced()) return
+        InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(context.packageName, PERMISSION)
     }
 
     fun resetConnections() {

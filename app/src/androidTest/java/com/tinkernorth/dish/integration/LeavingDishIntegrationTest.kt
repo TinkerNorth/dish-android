@@ -29,8 +29,6 @@ import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.system.BackgroundPlayMarker
 import com.tinkernorth.dish.source.system.DishPresence
-import com.tinkernorth.dish.source.system.PERMISSION
-import com.tinkernorth.dish.source.system.isEnforced
 import com.tinkernorth.dish.ui.main.MainActivity
 import com.tinkernorth.dish.ui.settings.SettingsActivity
 import org.junit.After
@@ -64,7 +62,7 @@ class LeavingDishIntegrationTest {
     @Before
     fun setUp() {
         AppSingletons.resetConnections()
-        grantWhatDishWouldAskFor()
+        allowNotifications()
     }
 
     @After
@@ -75,15 +73,13 @@ class LeavingDishIntegrationTest {
         fake = null
     }
 
-    // A permission dialog over the main screen pauses it, and Android floats only a screen that is
-    // in front: with a host to reach, the main screen asks for the local network on Android 17.
-    // The streaming notification is read back below, and from Android 13 it needs its permission.
-    private fun grantWhatDishWouldAskFor() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) grant(Manifest.permission.POST_NOTIFICATIONS)
-        if (isEnforced()) grant(PERMISSION)
+    // The streaming notification is read back below, and from Android 13 it is posted only with
+    // this permission. The local network, which the main screen would otherwise ask for over
+    // itself (and Android floats only a screen in front), is granted with the app's graph.
+    private fun allowNotifications() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
     }
-
-    private fun grant(permission: String) = instrumentation.uiAutomation.grantRuntimePermission(context.packageName, permission)
 
     private fun aDirectPadBoundToASatellite(): FakeSatellite {
         val satellite = FakeSatellite().also { fake = it }
@@ -212,15 +208,23 @@ class LeavingDishIntegrationTest {
 
     private fun markerFile() = File(context.noBackupFilesDir, BackgroundPlayMarker.FILE_NAME)
 
-    private fun streamingNotificationText(): String? {
+    private fun streamingNotification(): Notification? {
         val notifications = context.getSystemService(NotificationManager::class.java)
         val ofTheService =
             notifications.activeNotifications.firstOrNull { it.notification.flags and Notification.FLAG_FOREGROUND_SERVICE != 0 }
-        return ofTheService
-            ?.notification
+        return ofTheService?.notification
+    }
+
+    private fun streamingNotificationText(): String? =
+        streamingNotification()
             ?.extras
             ?.getCharSequence(Notification.EXTRA_TEXT)
             ?.toString()
+
+    // The notification's own Stop button, as a tap on it in the shade would send it.
+    private fun stopButton(): Notification.Action? {
+        val stop = context.getString(R.string.streaming_notification_stop)
+        return streamingNotification()?.actions?.firstOrNull { it.title.toString() == stop }
     }
 
     private fun backgroundBody(): String {
@@ -256,6 +260,30 @@ class LeavingDishIntegrationTest {
                 "the notification should say it streams in the background, was \"${streamingNotificationText()}\"",
                 await { streamingNotificationText() == backgroundBody() },
             )
+        }
+    }
+
+    @Test
+    fun stopOnTheNotificationEndsBackgroundPlay() {
+        val satellite = aDirectPadBoundToASatellite()
+        choose(LeaveBehavior.BACKGROUND)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            assertTrue("the pad should play while Dish is on screen", await(condition = ::isPlaying))
+            assertTrue("a press should reach the satellite", satellite.comesToSeeHeld(KeyEvent.KEYCODE_BUTTON_A, XUSB_A))
+            goHome()
+            assertTrue("Dish should read as off screen", await { presence() == DishPresence.OFF_SCREEN })
+            assertTrue("streaming should carry on", isStreaming())
+            assertTrue("the notification should carry a Stop button", await { stopButton() != null })
+
+            stopButton()?.actionIntent?.send()
+
+            assertTrue("background play should end with the service", await { !isStreaming() })
+            assertTrue("the streaming notification should go", await { streamingNotification() == null })
+            assertTrue("no mark is left for play that was stopped", await { !markerFile().exists() })
+            val reportsBefore = satellite.gamepadButtons.size
+            key(KeyEvent.KEYCODE_BUTTON_B, KeyEvent.ACTION_DOWN)
+            Thread.sleep(QUIET_MS)
+            assertEquals("a pad that was stopped sends nothing", reportsBefore, satellite.gamepadButtons.size)
         }
     }
 
