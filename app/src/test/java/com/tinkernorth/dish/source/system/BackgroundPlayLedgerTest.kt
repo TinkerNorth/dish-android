@@ -4,6 +4,18 @@
 package com.tinkernorth.dish.source.system
 
 import android.app.ApplicationExitInfo
+import android.content.Context
+import androidx.lifecycle.LifecycleRegistry
+import com.tinkernorth.dish.composer.LifecycleRegistryFactory
+import com.tinkernorth.dish.composer.LinkState
+import com.tinkernorth.dish.composer.PlayComposerHarness
+import com.tinkernorth.dish.composer.StreamingLifecycle
+import com.tinkernorth.dish.composer.satelliteLink
+import com.tinkernorth.dish.source.store.LeaveBehavior
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -11,11 +23,127 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 
 class BackgroundPlayLedgerTest {
     @get:Rule val folder = TemporaryFolder()
 
+    private val dispatcher = StandardTestDispatcher()
+    private val scope = TestScope(dispatcher)
+    private val play =
+        PlayComposerHarness(
+            scope.backgroundScope,
+            bindings = mapOf(DIRECT_SLOT to PC),
+            connections = listOf(satelliteLink(PC, LinkState.Connected)),
+            padIds = setOf(DIRECT_PAD),
+        )
+    private val streaming =
+        StreamingLifecycle(play.composer, scope.backgroundScope, dispatcher, LifecycleRegistryFactory(LifecycleRegistry::createUnsafe))
+
     private fun marker() = BackgroundPlayMarker(folder.root)
+
+    private fun markerFile() = File(folder.root, BackgroundPlayMarker.FILE_NAME)
+
+    private fun ledger(): BackgroundPlayLedger {
+        val context = mockk<Context> { every { noBackupFilesDir } returns folder.root }
+        return BackgroundPlayLedger(context, streaming, scope.backgroundScope, dispatcher)
+    }
+
+    private fun settle() = scope.testScheduler.runCurrent()
+
+    private fun playAwayInTheBackground() {
+        streaming.install()
+        play.choose(LeaveBehavior.BACKGROUND)
+        play.comeOnScreen()
+        settle()
+        play.leaveTheScreen()
+        settle()
+    }
+
+    @Test
+    fun `installing reads nothing on the thread that asks`() {
+        marker().markPlaying(STARTED_AT)
+        val ledger = ledger()
+
+        ledger.install()
+
+        assertNull(ledger.state.value)
+        assertTrue(markerFile().exists())
+    }
+
+    @Test
+    fun `a marker the last process left is told, and taken, once the ledger has read it`() {
+        marker().markPlaying(STARTED_AT)
+        val ledger = ledger()
+
+        ledger.install()
+        settle()
+
+        assertEquals(StoppedInBackground.CAUSE_UNKNOWN, ledger.state.value)
+        assertFalse(markerFile().exists())
+    }
+
+    @Test
+    fun `with no marker left there is nothing to tell`() {
+        val ledger = ledger()
+
+        ledger.install()
+        settle()
+
+        assertNull(ledger.state.value)
+    }
+
+    @Test
+    fun `this process's own background play is marked, and never read as one cut short`() {
+        playAwayInTheBackground()
+        val ledger = ledger()
+
+        ledger.install()
+        settle()
+
+        assertNull(ledger.state.value)
+        assertTrue(markerFile().exists())
+    }
+
+    @Test
+    fun `coming back to the screen clears the mark`() {
+        playAwayInTheBackground()
+        val ledger = ledger()
+        ledger.install()
+        settle()
+
+        play.comeOnScreen()
+        settle()
+
+        assertFalse(markerFile().exists())
+        assertNull(ledger.state.value)
+    }
+
+    @Test
+    fun `acknowledging clears what was told`() {
+        marker().markPlaying(STARTED_AT)
+        val ledger = ledger()
+        ledger.install()
+        settle()
+
+        ledger.acknowledge()
+
+        assertNull(ledger.state.value)
+    }
+
+    @Test
+    fun `installing twice reads the marker once`() {
+        marker().markPlaying(STARTED_AT)
+        val ledger = ledger()
+        ledger.install()
+        settle()
+        ledger.acknowledge()
+
+        ledger.install()
+        settle()
+
+        assertNull(ledger.state.value)
+    }
 
     @Test
     fun `with no marker left nothing was cut short`() {
@@ -143,5 +271,8 @@ class BackgroundPlayLedgerTest {
 
     private companion object {
         const val STARTED_AT = 1_700_000_000_000L
+        const val DIRECT_PAD = -1000
+        const val DIRECT_SLOT = "-1000"
+        const val PC = "pc"
     }
 }

@@ -11,7 +11,9 @@ import androidx.annotation.RequiresApi
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
 import com.tinkernorth.dish.composer.StreamingLifecycle
 import com.tinkernorth.dish.composer.StreamingRun
+import com.tinkernorth.dish.di.IoDispatcher
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -108,28 +110,34 @@ class BackgroundPlayLedger
         @param:ApplicationContext private val context: Context,
         private val streaming: StreamingLifecycle,
         private val scope: CoroutineScope,
+        @param:IoDispatcher private val io: CoroutineDispatcher,
     ) : AbstractStateSource<StoppedInBackground?>(null) {
-        private val marker = BackgroundPlayMarker(context.noBackupFilesDir)
         private var job: Job? = null
 
-        // Once, at process start, before any background play of this process can mark anything.
+        // The marker is a file and the exit record a call into Android, so neither is read on
+        // the thread that starts the app.
         fun install() {
             if (job != null) return
-            setState(stoppedInBackgroundFor(marker.takeCutShort(), recordedExits()))
-            job =
-                scope.launch {
-                    streaming.run
-                        .map(::isPlayingAway)
-                        .distinctUntilChanged()
-                        .collect(::mark)
-                }
+            job = scope.launch(io) { keep(BackgroundPlayMarker(context.noBackupFilesDir)) }
         }
 
         fun acknowledge() = setState(null)
 
+        // One coroutine reads what the last process left and only then marks this one's play.
+        private suspend fun keep(marker: BackgroundPlayMarker) {
+            setState(stoppedInBackgroundFor(marker.takeCutShort(), recordedExits()))
+            streaming.run
+                .map(::isPlayingAway)
+                .distinctUntilChanged()
+                .collect { playingAway -> mark(marker, playingAway) }
+        }
+
         private fun isPlayingAway(run: StreamingRun): Boolean = marksBackgroundPlay(run.running, run.presence)
 
-        private fun mark(playingAway: Boolean) {
+        private fun mark(
+            marker: BackgroundPlayMarker,
+            playingAway: Boolean,
+        ) {
             if (playingAway) marker.markPlaying(System.currentTimeMillis()) else marker.markEnded()
         }
 
