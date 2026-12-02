@@ -399,6 +399,22 @@
     </plurals>
     <string name="low_power_streaming_hint">TRANSMITINDO · MANTENHA O APP ABERTO</string>
     <string name="low_power_dim_body">A transmissão continua com a tela esmaecida. Não feche o Dish.</string>
+    <string name="low_power_hint_tap_to_float">TRANSMITINDO · TOQUE PARA FLUTUAR</string>
+    <string name="low_power_hint_go_home_to_float">TRANSMITINDO · VÁ PARA O INÍCIO PARA FLUTUAR</string>
+    <string name="low_power_hint_keeps_playing">TRANSMITINDO · CONTINUA FORA DA TELA</string>
+    <string name="low_power_hint_direct_keeps_playing">TRANSMITINDO · CONTROLES DIRETOS CONTINUAM</string>
+    <string name="tile_streaming">Transmitindo</string>
+    <string name="tile_waiting_for_the_link">Reconectando</string>
+    <string name="tile_nothing_to_stream">Nada transmitindo</string>
+    <string name="tile_waiting_detail">Aguardando %1$s</string>
+    <plurals name="tile_paused">
+        <item quantity="one">%1$d controle pausado · abra o Dish</item>
+        <item quantity="many">%1$d controles pausados · abra o Dish</item>
+        <item quantity="other">%1$d controles pausados · abra o Dish</item>
+    </plurals>
+    <string name="tile_float_desc">Reduzir o Dish a uma janela flutuante</string>
+    <string name="tile_switched_off_title">O picture-in-picture está desativado para o Dish</string>
+    <string name="tile_switched_off_body">Ative nas configurações do Android para o Dish flutuar como janela.</string>
     <!-- Link da Política de Privacidade (em Configurações) e mensagem de erro compartilhada. -->
     <string name="menu_privacy_policy">Política de privacidade</string>
     <string name="error_open_url">Não foi possível abrir o navegador</string>

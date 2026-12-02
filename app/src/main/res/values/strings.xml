@@ -453,6 +453,21 @@
     </plurals>
     <string name="low_power_streaming_hint">STREAMING · KEEP APP OPEN</string>
     <string name="low_power_dim_body">Streaming continues while dimmed. Don\'t close Dish.</string>
+    <string name="low_power_hint_tap_to_float">STREAMING · TAP TO FLOAT</string>
+    <string name="low_power_hint_go_home_to_float">STREAMING · GO HOME TO FLOAT</string>
+    <string name="low_power_hint_keeps_playing">STREAMING · KEEPS GOING OFF SCREEN</string>
+    <string name="low_power_hint_direct_keeps_playing">STREAMING · DIRECT PADS KEEP GOING</string>
+    <string name="tile_streaming">Streaming</string>
+    <string name="tile_waiting_for_the_link">Reconnecting</string>
+    <string name="tile_nothing_to_stream">Nothing is streaming</string>
+    <string name="tile_waiting_detail">Waiting for %1$s</string>
+    <plurals name="tile_paused">
+        <item quantity="one">%1$d controller paused · open Dish</item>
+        <item quantity="other">%1$d controllers paused · open Dish</item>
+    </plurals>
+    <string name="tile_float_desc">Shrink Dish to a floating tile</string>
+    <string name="tile_switched_off_title">Picture-in-picture is off for Dish</string>
+    <string name="tile_switched_off_body">Turn it on in Android\'s settings to float Dish as a tile.</string>
     <!-- Numeric placeholders rendered before the runtime value lands. Kept as
          resources (translatable=false) so layout previews and lint pass, but
          the runtime always overwrites them. -->

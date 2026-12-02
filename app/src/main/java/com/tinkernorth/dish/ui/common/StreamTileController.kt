@@ -1,0 +1,317 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+package com.tinkernorth.dish.ui.common
+
+import android.app.PendingIntent
+import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.Icon
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.util.Rational
+import android.view.View
+import android.widget.TextView
+import androidx.annotation.DrawableRes
+import androidx.annotation.RequiresApi
+import androidx.annotation.StringRes
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.PictureInPictureModeChangedInfo
+import androidx.core.content.ContextCompat
+import androidx.core.util.Consumer
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.tinkernorth.dish.R
+import com.tinkernorth.dish.composer.ConnectionCoordinator
+import com.tinkernorth.dish.composer.MicIndicatorCoordinator
+import com.tinkernorth.dish.composer.PlayComposer
+import com.tinkernorth.dish.composer.StreamingService
+import com.tinkernorth.dish.core.model.DishNotification
+import com.tinkernorth.dish.databinding.OverlayLowPowerChipBinding
+import com.tinkernorth.dish.databinding.OverlayStreamTileBinding
+import com.tinkernorth.dish.source.audio.MicIndicatorState
+import com.tinkernorth.dish.source.connection.SentInputReader
+import com.tinkernorth.dish.source.notification.DishNotifications
+import com.tinkernorth.dish.source.system.DishPresence
+import com.tinkernorth.dish.source.system.PresenceSource
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.scan
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+import javax.inject.Singleton
+
+// The tile's face and the microphone beside it, painted together.
+internal data class TilePaint(
+    val face: TileFace,
+    val mic: MicIndicatorState,
+)
+
+// One look at the sent counts, and whether they rose since the look before.
+internal data class TilePulse(
+    val counts: Map<String, Long> = emptyMap(),
+    val beat: Boolean = false,
+)
+
+internal fun tilePulseAfter(
+    last: TilePulse,
+    counts: Map<String, Long>,
+): TilePulse = TilePulse(counts, hasSentInputSince(last.counts, counts))
+
+// What a screen needs to float as a tile, gathered once so each screen asks for one thing.
+@Singleton
+class StreamTiles
+    @Inject
+    constructor(
+        private val play: PlayComposer,
+        private val presence: PresenceSource,
+        private val hub: ConnectionCoordinator,
+        private val mic: MicIndicatorCoordinator,
+        private val sentInput: SentInputReader,
+        private val notifications: DishNotifications,
+    ) {
+        fun attach(
+            activity: AppCompatActivity,
+            rootView: View,
+        ) = StreamTileController(activity, rootView, play, presence, hub, mic, sentInput, notifications).install()
+    }
+
+/**
+ * Dish as a picture-in-picture tile. It tells Android what the tile is (its shape, its menu,
+ * whether leaving Dish floats it), paints the status light the tile shows in place of the
+ * shrunk screen, reports to [PresenceSource] whether this screen is a tile, and owns the docked
+ * streaming pill's words and its tap, which floats the tile on any phone that has
+ * picture-in-picture. Installed by `attachGamepadHost` on every screen but the input overlays.
+ */
+class StreamTileController internal constructor(
+    private val activity: AppCompatActivity,
+    private val root: View,
+    private val play: PlayComposer,
+    private val presence: PresenceSource,
+    private val hub: ConnectionCoordinator,
+    private val mic: MicIndicatorCoordinator,
+    private val sentInput: SentInputReader,
+    private val notifications: DishNotifications,
+) : DefaultLifecycleObserver {
+    private val tile = OverlayStreamTileBinding.bind(root)
+    private val pill = OverlayLowPowerChipBinding.bind(root)
+    private val support =
+        tileSupportFor(Build.VERSION.SDK_INT, activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE))
+    private val tileChanges = Consumer(::onTileChanged)
+    private var plan = TilePlan(floatsOnLeave = false, actions = listOf(TileAction.STOP))
+
+    fun install() {
+        activity.lifecycle.addObserver(this)
+        activity.addOnPictureInPictureModeChangedListener(tileChanges)
+        pill.llStreamingHint.setOnClickListener { float() }
+        whileStarted { paints().collect(::paint) }
+        whileStarted { plans().collect(::tellAndroid) }
+        whileStarted { pills().collect(::showPill) }
+        whileStarted { presence.state.collectLatest(::pulseWhileATile) }
+    }
+
+    private fun whileStarted(work: suspend () -> Unit) {
+        activity.lifecycleScope.launch { activity.repeatOnLifecycle(Lifecycle.State.STARTED) { work() } }
+    }
+
+    // A tile that went dark with the screen is still a tile when it comes back, and no mode change
+    // says so: the screen is asked on every start.
+    override fun onStart(owner: LifecycleOwner) = showAs(activity.isInPictureInPictureMode)
+
+    override fun onDestroy(owner: LifecycleOwner) = activity.removeOnPictureInPictureModeChangedListener(tileChanges)
+
+    private fun onTileChanged(info: PictureInPictureModeChangedInfo) = showAs(info.isInPictureInPictureMode)
+
+    private fun showAs(isTile: Boolean) {
+        presence.setTile(isTile)
+        tile.llStreamTile.visibility = if (isTile) View.VISIBLE else View.GONE
+    }
+
+    private fun paints(): Flow<TilePaint> =
+        combine(play.state, hub.bindings, hub.connections, mic.state) { state, bindings, hosts, micState ->
+            TilePaint(tileFaceFor(state, bindings, hosts), micState)
+        }.distinctUntilChanged()
+
+    private fun plans(): Flow<TilePlan> = combine(play.state, mic.state, ::tilePlanFor).distinctUntilChanged()
+
+    private fun pills(): Flow<StreamingPill> = play.state.map { streamingPillFor(it, support) }.distinctUntilChanged()
+
+    private fun paint(paint: TilePaint) {
+        val face = paint.face
+        val status = tileStatusPaintFor(face.status)
+        val host = face.host ?: activity.getString(R.string.satellite_fallback_name)
+        (tile.vTileDot.background as GradientDrawable).setColor(ContextCompat.getColor(activity, status.dotColorRes))
+        tile.tvTileStatus.setText(status.labelRes)
+        showText(tile.tvTileDetail, detailFor(face, host))
+        showText(tile.tvTilePaused, pausedFor(face))
+        paintMic(micChipPaintFor(paint.mic))
+    }
+
+    private fun detailFor(
+        face: TileFace,
+        host: String,
+    ): String? =
+        when (face.status) {
+            TileStatus.PLAYING ->
+                activity.resources.getQuantityString(R.plurals.streaming_notification_body, face.playing, face.playing, host)
+            TileStatus.WAITING_FOR_THE_LINK -> activity.getString(R.string.tile_waiting_detail, host)
+            TileStatus.NOTHING_TO_PLAY -> null
+        }
+
+    private fun pausedFor(face: TileFace): String? {
+        if (face.paused == 0) return null
+        return activity.resources.getQuantityString(R.plurals.tile_paused, face.paused, face.paused)
+    }
+
+    private fun showText(
+        view: TextView,
+        text: String?,
+    ) {
+        view.text = text
+        view.visibility = if (text == null) View.GONE else View.VISIBLE
+    }
+
+    private fun paintMic(mic: MicChipPaint) {
+        tile.ivTileMic.visibility = if (mic.visible) View.VISIBLE else View.GONE
+        tile.ivTileMic.setImageResource(mic.iconRes)
+        tile.ivTileMic.imageTintList = ContextCompat.getColorStateList(activity, mic.tintRes)
+        tile.ivTileMic.contentDescription = activity.getString(mic.labelRes)
+    }
+
+    private fun showPill(shown: StreamingPill) {
+        pill.tvStreamingHint.setText(streamingHintTextFor(shown.hint))
+        pill.ivFloatTile.visibility = if (shown.offersTheTile) View.VISIBLE else View.GONE
+        pill.llStreamingHint.isClickable = shown.offersTheTile
+        pill.llStreamingHint.contentDescription =
+            if (shown.offersTheTile) activity.getString(R.string.tile_float_desc) else null
+    }
+
+    private fun tellAndroid(next: TilePlan) {
+        plan = next
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !support.canFloat) return
+        activity.setPictureInPictureParams(paramsFor(next))
+    }
+
+    private fun float() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !support.canFloat) return
+        val isFloating = activity.enterPictureInPictureMode(paramsFor(plan))
+        if (!isFloating) sayTheTileIsSwitchedOff()
+    }
+
+    // Android refused: the person turned picture-in-picture off for Dish in the system settings.
+    private fun sayTheTileIsSwitchedOff() {
+        notifications.info(
+            title = activity.getString(R.string.tile_switched_off_title),
+            body = activity.getString(R.string.tile_switched_off_body),
+            glyph = R.drawable.ic_float_tile,
+            action = DishNotification.Action(activity.getString(R.string.action_open), ::openTileSettings),
+            key = "tile-switched-off",
+        )
+    }
+
+    // The SDK names no screen for the picture-in-picture switch itself; Dish's own page in the
+    // system settings is the public one that leads to it.
+    private fun openTileSettings() {
+        val forDish = Uri.fromParts("package", activity.packageName, null)
+        activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, forDish))
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun paramsFor(shown: TilePlan): PictureInPictureParams {
+        val builder =
+            PictureInPictureParams
+                .Builder()
+                .setAspectRatio(Rational(TILE_WIDTH, TILE_HEIGHT))
+                .setSourceRectHint(theWholeScreen())
+                .setActions(shown.actions.map(::remoteActionFor))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) floatOnLeave(builder, shown.floatsOnLeave)
+        return builder.build()
+    }
+
+    // The whole screen shrinks into the tile, where the status light replaces it: no part of
+    // it is the picture, as a video's frame would be.
+    private fun theWholeScreen(): Rect = Rect().also(root::getGlobalVisibleRect)
+
+    // The tile is laid out, not video: Android cross-fades a resize instead of stretching it.
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun floatOnLeave(
+        builder: PictureInPictureParams.Builder,
+        floatsOnLeave: Boolean,
+    ) {
+        builder.setAutoEnterEnabled(floatsOnLeave)
+        builder.setSeamlessResizeEnabled(false)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun remoteActionFor(action: TileAction): RemoteAction {
+        val look = tileActionLookFor(action)
+        val title = activity.getString(look.titleRes)
+        val tapped =
+            PendingIntent.getService(
+                activity,
+                look.requestCode,
+                Intent(activity, StreamingService::class.java).setAction(look.serviceAction),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+        return RemoteAction(Icon.createWithResource(activity, look.iconRes), title, title, tapped)
+    }
+
+    private suspend fun pulseWhileATile(where: DishPresence) {
+        if (where != DishPresence.TILE) return
+        sentCounts().scan(TilePulse(), ::tilePulseAfter).collect(::showPulse)
+    }
+
+    private fun sentCounts(): Flow<Map<String, Long>> =
+        flow {
+            while (true) {
+                emit(sentInput.countsFor(play.state.value.playing))
+                delay(PULSE_LOOK_MS)
+            }
+        }
+
+    private fun showPulse(pulse: TilePulse) {
+        tile.vTilePulse.visibility = if (pulse.beat) View.VISIBLE else View.INVISIBLE
+    }
+
+    private companion object {
+        // The widest shape Android allows, so the tile hides as little as it can.
+        const val TILE_WIDTH = 239
+        const val TILE_HEIGHT = 100
+        const val PULSE_LOOK_MS = 250L
+    }
+}
+
+// How one of the tile's menu buttons looks and what it asks the streaming service to do. The
+// request codes are the service notification's own, so both surfaces hold the same intents.
+internal data class TileActionLook(
+    @param:DrawableRes val iconRes: Int,
+    @param:StringRes val titleRes: Int,
+    val serviceAction: String,
+    val requestCode: Int,
+)
+
+internal fun tileActionLookFor(action: TileAction): TileActionLook =
+    when (action) {
+        TileAction.MUTE_MIC ->
+            TileActionLook(R.drawable.ic_mic_off, R.string.mic_action_mute, StreamingService.ACTION_TOGGLE_MIC, MIC_REQUEST)
+        TileAction.UNMUTE_MIC ->
+            TileActionLook(R.drawable.ic_mic, R.string.mic_action_unmute, StreamingService.ACTION_TOGGLE_MIC, MIC_REQUEST)
+        TileAction.STOP ->
+            TileActionLook(R.drawable.ic_close, R.string.streaming_notification_stop, StreamingService.ACTION_STOP_ALL, STOP_REQUEST)
+    }
+
+private const val STOP_REQUEST = 1
+private const val MIC_REQUEST = 2

@@ -398,6 +398,22 @@
     </plurals>
     <string name="low_power_streaming_hint">DIFFUSION · GARDEZ L\'APPLI OUVERTE</string>
     <string name="low_power_dim_body">La diffusion continue à l\'écran tamisé. Ne fermez pas Dish.</string>
+    <string name="low_power_hint_tap_to_float">DIFFUSION · TOUCHEZ POUR RÉDUIRE</string>
+    <string name="low_power_hint_go_home_to_float">DIFFUSION · L\'ACCUEIL RÉDUIT DISH</string>
+    <string name="low_power_hint_keeps_playing">DIFFUSION · CONTINUE HORS ÉCRAN</string>
+    <string name="low_power_hint_direct_keeps_playing">DIFFUSION · LES MANETTES DIRECT CONTINUENT</string>
+    <string name="tile_streaming">Diffusion en cours</string>
+    <string name="tile_waiting_for_the_link">Reconnexion</string>
+    <string name="tile_nothing_to_stream">Rien ne diffuse</string>
+    <string name="tile_waiting_detail">En attente de %1$s</string>
+    <plurals name="tile_paused">
+        <item quantity="one">%1$d manette en pause · ouvrez Dish</item>
+        <item quantity="many">%1$d manettes en pause · ouvrez Dish</item>
+        <item quantity="other">%1$d manettes en pause · ouvrez Dish</item>
+    </plurals>
+    <string name="tile_float_desc">Réduire Dish en fenêtre flottante</string>
+    <string name="tile_switched_off_title">Le Picture-in-picture est désactivé pour Dish</string>
+    <string name="tile_switched_off_body">Activez-le dans les réglages d\'Android pour réduire Dish en fenêtre flottante.</string>
     <!-- Lien Politique de confidentialité (dans Paramètres) et message d\'erreur partagé. -->
     <string name="menu_privacy_policy">Politique de confidentialité</string>
     <string name="error_open_url">Impossible d\'ouvrir le navigateur</string>

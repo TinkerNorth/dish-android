@@ -398,6 +398,22 @@
     </plurals>
     <string name="low_power_streaming_hint">STRIMING · NE ZATVARAJTE APLIKACIJU</string>
     <string name="low_power_dim_body">Striming se nastavlja dok je ekran zatamnjen. Ne zatvarajte Dish.</string>
+    <string name="low_power_hint_tap_to_float">STRIMING · DODIRNITE ZA PLUTAJUĆI PROZOR</string>
+    <string name="low_power_hint_go_home_to_float">STRIMING · POČETNI EKRAN GA SMANJUJE</string>
+    <string name="low_power_hint_keeps_playing">STRIMING · NASTAVLJA I VAN EKRANA</string>
+    <string name="low_power_hint_direct_keeps_playing">STRIMING · BRZI KONTROLERI NASTAVLJAJU</string>
+    <string name="tile_streaming">Striming</string>
+    <string name="tile_waiting_for_the_link">Ponovno povezivanje</string>
+    <string name="tile_nothing_to_stream">Ništa ne strima</string>
+    <string name="tile_waiting_detail">Čeka se %1$s</string>
+    <plurals name="tile_paused">
+        <item quantity="one">%1$d kontroler pauziran · otvorite Dish</item>
+        <item quantity="few">%1$d kontrolera pauzirana · otvorite Dish</item>
+        <item quantity="other">%1$d kontrolera pauzirano · otvorite Dish</item>
+    </plurals>
+    <string name="tile_float_desc">Smanji Dish u plutajući prozor</string>
+    <string name="tile_switched_off_title">Slika u slici je isključena za Dish</string>
+    <string name="tile_switched_off_body">Uključite je u postavkama Androida da bi Dish plutao kao prozor.</string>
     <!-- Link na politiku privatnosti (u Postavkama) i zajednička poruka greške. -->
     <string name="menu_privacy_policy">Politika privatnosti</string>
     <string name="error_open_url">Nije moguće otvoriti preglednik</string>

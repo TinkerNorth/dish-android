@@ -393,6 +393,21 @@
     </plurals>
     <string name="low_power_streaming_hint">STREAMING · APP OFFEN LASSEN</string>
     <string name="low_power_dim_body">Streaming läuft im gedimmten Modus weiter. Dish nicht schließen.</string>
+    <string name="low_power_hint_tap_to_float">STREAMING · TIPPEN ZUM VERKLEINERN</string>
+    <string name="low_power_hint_go_home_to_float">STREAMING · STARTBILDSCHIRM VERKLEINERT DISH</string>
+    <string name="low_power_hint_keeps_playing">STREAMING · LÄUFT OHNE BILDSCHIRM WEITER</string>
+    <string name="low_power_hint_direct_keeps_playing">STREAMING · DIREKT-CONTROLLER LAUFEN WEITER</string>
+    <string name="tile_streaming">Streamt</string>
+    <string name="tile_waiting_for_the_link">Verbindet erneut</string>
+    <string name="tile_nothing_to_stream">Nichts streamt</string>
+    <string name="tile_waiting_detail">Wartet auf %1$s</string>
+    <plurals name="tile_paused">
+        <item quantity="one">%1$d Controller pausiert · Dish öffnen</item>
+        <item quantity="other">%1$d Controller pausiert · Dish öffnen</item>
+    </plurals>
+    <string name="tile_float_desc">Dish zu einem schwebenden Fenster verkleinern</string>
+    <string name="tile_switched_off_title">Bild im Bild ist für Dish aus</string>
+    <string name="tile_switched_off_body">In den Android-Einstellungen einschalten, damit Dish als Fenster schweben kann.</string>
     <!-- Datenschutzerklärung-Link (in den Einstellungen) und gemeinsame Fehlermeldung. -->
     <string name="menu_privacy_policy">Datenschutzerklärung</string>
     <string name="error_open_url">Browser konnte nicht geöffnet werden</string>

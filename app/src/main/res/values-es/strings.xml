@@ -399,6 +399,22 @@
     </plurals>
     <string name="low_power_streaming_hint">TRANSMITIENDO · MANTÉN LA APP ABIERTA</string>
     <string name="low_power_dim_body">La transmisión sigue con la pantalla atenuada. No cierres Dish.</string>
+    <string name="low_power_hint_tap_to_float">TRANSMITIENDO · TOCA PARA FLOTAR</string>
+    <string name="low_power_hint_go_home_to_float">TRANSMITIENDO · VE A INICIO PARA FLOTAR</string>
+    <string name="low_power_hint_keeps_playing">TRANSMITIENDO · SIGUE FUERA DE PANTALLA</string>
+    <string name="low_power_hint_direct_keeps_playing">TRANSMITIENDO · LOS MANDOS DIRECTOS SIGUEN</string>
+    <string name="tile_streaming">Transmitiendo</string>
+    <string name="tile_waiting_for_the_link">Reconectando</string>
+    <string name="tile_nothing_to_stream">Nada transmite</string>
+    <string name="tile_waiting_detail">Esperando a %1$s</string>
+    <plurals name="tile_paused">
+        <item quantity="one">%1$d mando en pausa · abre Dish</item>
+        <item quantity="many">%1$d mandos en pausa · abre Dish</item>
+        <item quantity="other">%1$d mandos en pausa · abre Dish</item>
+    </plurals>
+    <string name="tile_float_desc">Reducir Dish a una ventana flotante</string>
+    <string name="tile_switched_off_title">La imagen en imagen está desactivada para Dish</string>
+    <string name="tile_switched_off_body">Actívala en los ajustes de Android para que Dish flote como ventana.</string>
     <!-- Enlace a la Política de privacidad (en Ajustes) y mensaje de error compartido. -->
     <string name="menu_privacy_policy">Política de privacidad</string>
     <string name="error_open_url">No se pudo abrir el navegador</string>

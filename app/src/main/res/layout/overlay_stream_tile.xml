@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What Dish shows while it is a picture-in-picture tile: a status light in place of the
+     shrunk screen. Android delivers no touch into a tile, so nothing here is a control; the
+     tile's menu carries the buttons. Painted by StreamTileController, which attachGamepadHost
+     installs on every screen that can float; the input overlays carry the include for
+     uniformity and never show it. -->
+<merge xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <LinearLayout
+        android:id="@+id/llStreamTile"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/colorBackground"
+        android:elevation="@dimen/elevation_floating"
+        android:gravity="center_vertical"
+        android:orientation="vertical"
+        android:paddingHorizontal="@dimen/spacing_xl"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <View
+                android:id="@+id/vTileDot"
+                style="@style/Widget.Dish.StatusDot.Large"
+                android:layout_marginEnd="@dimen/spacing_md" />
+
+            <TextView
+                android:id="@+id/tvTileStatus"
+                style="@style/TextAppearance.Dish.Title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1" />
+
+            <ImageView
+                android:id="@+id/ivTileMic"
+                android:layout_width="@dimen/icon_card_glyph"
+                android:layout_height="@dimen/icon_card_glyph"
+                android:layout_marginStart="@dimen/spacing_md"
+                android:src="@drawable/ic_mic"
+                android:contentDescription="@string/mic_state_live"
+                android:visibility="gone"
+                app:tint="@color/colorError" />
+
+            <View
+                android:id="@+id/vTilePulse"
+                style="@style/Widget.Dish.StatusDot.Large"
+                android:layout_marginStart="@dimen/spacing_md"
+                android:importantForAccessibility="no"
+                android:visibility="invisible" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvTileDetail"
+            style="@style/TextAppearance.Dish.BodySmall"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/spacing_xs"
+            android:ellipsize="end"
+            android:maxLines="1" />
+
+        <TextView
+            android:id="@+id/tvTilePaused"
+            style="@style/TextAppearance.Dish.BodySmall"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:visibility="gone" />
+    </LinearLayout>
+</merge>

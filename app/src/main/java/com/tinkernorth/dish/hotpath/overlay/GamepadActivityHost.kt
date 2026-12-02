@@ -18,7 +18,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.tinkernorth.dish.composer.CapabilityComposer
 import com.tinkernorth.dish.composer.PhysicalReachabilityComposer
-import com.tinkernorth.dish.composer.WakeStateController
+import com.tinkernorth.dish.composer.PlayComposer
 import com.tinkernorth.dish.core.jni.PhysicalSlotNative
 import com.tinkernorth.dish.databinding.OverlayLowPowerBinding
 import com.tinkernorth.dish.databinding.OverlayLowPowerChipBinding
@@ -31,7 +31,9 @@ import com.tinkernorth.dish.source.notification.DishNotifications
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 
@@ -39,7 +41,7 @@ import kotlinx.coroutines.launch
 class GamepadActivityHost(
     private val activity: AppCompatActivity,
     private val rootView: View,
-    private val wakeState: WakeStateController,
+    private val play: PlayComposer,
     private val gamepadRegistry: PhysicalGamepadRegistry,
     private val lowPowerSignal: LowPowerSignal,
     private val inputTiming: FrameworkInputTimingStore,
@@ -59,7 +61,7 @@ class GamepadActivityHost(
     private var unbufferedJoystickRequested = false
     private var performanceHintsApplied = false
     private val screenHold = MutableStateFlow(false)
-    private var keepScreenOn = false
+    private var dims = false
 
     init {
         val overlay = OverlayLowPowerBinding.bind(rootView)
@@ -77,7 +79,7 @@ class GamepadActivityHost(
                         llStreamingHint = chip.llStreamingHint,
                         tvLowPowerDimBody = overlay.tvLowPowerDimBody,
                     )
-                activeControllerCount = { wakeState.streamingSlotCount.value }
+                activeControllerCount = { play.state.value.playing.size }
             }
     }
 
@@ -100,13 +102,10 @@ class GamepadActivityHost(
         lowPowerSignal.setActive(state == LowPowerManager.State.ACTIVE)
     }
 
-    // A hold keeps the screen on without counting as streaming, so the two are carried separately
-    // all the way to applyScreenOn rather than collapsed here.
     private fun observeScreenHold() {
         activity.lifecycleScope.launch {
             activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                combine(wakeState.shouldKeepScreenOn, screenHold) { streaming, hold -> streaming to (streaming || hold) }
-                    .collect { (streaming, keepOn) -> applyScreenOn(keepOn, streaming) }
+                combine(play.state, screenHold, ::screenPlanFor).collect(::applyScreenPlan)
             }
         }
     }
@@ -114,7 +113,10 @@ class GamepadActivityHost(
     private fun observeStreamingSlots() {
         activity.lifecycleScope.launch {
             activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                wakeState.streamingSlotCount.collect { lowPowerManager.refreshStatus() }
+                play.state
+                    .map { it.playing.size }
+                    .distinctUntilChanged()
+                    .collect { lowPowerManager.refreshStatus() }
             }
         }
     }
@@ -191,7 +193,7 @@ class GamepadActivityHost(
     fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         val overlayActive = lowPowerManager.state.value == LowPowerManager.State.ACTIVE
         val consume = lowPowerTouchGate.onDispatch(ev.action, overlayActive)
-        if (shouldResetInactivity(keepScreenOn, ev.actionMasked)) {
+        if (shouldResetInactivity(dims, ev.actionMasked)) {
             lowPowerManager.onUserInteraction()
         }
         return consume
@@ -216,17 +218,14 @@ class GamepadActivityHost(
         }
     }
 
-    private fun applyScreenOn(
-        keepOn: Boolean,
-        streaming: Boolean,
-    ) {
-        keepScreenOn = keepOn
-        if (keepOn) {
+    private fun applyScreenPlan(plan: ScreenPlan) {
+        dims = plan.dims
+        if (plan.keepsScreenOn) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
-        lowPowerManager.onLockStateChanged(keepOn, streaming)
+        lowPowerManager.onLockStateChanged(plan.dims, plan.streaming)
     }
 
     // Joystick MotionEvents are vsync-batched by default; unbuffered dispatch delivers each sample as it lands.

@@ -24,7 +24,7 @@ import com.tinkernorth.dish.composer.CapabilityComposer
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.MicIndicatorCoordinator
 import com.tinkernorth.dish.composer.PhysicalReachabilityComposer
-import com.tinkernorth.dish.composer.WakeStateController
+import com.tinkernorth.dish.composer.PlayComposer
 import com.tinkernorth.dish.core.model.DishNotification
 import com.tinkernorth.dish.databinding.ActivityMainBinding
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
@@ -41,6 +41,7 @@ import com.tinkernorth.dish.source.usb.PathChoice
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
 import com.tinkernorth.dish.ui.common.DishNavigator
 import com.tinkernorth.dish.ui.common.DishSpinnerDrawable
+import com.tinkernorth.dish.ui.common.StreamTiles
 import com.tinkernorth.dish.ui.common.applyDishActivityTransitions
 import com.tinkernorth.dish.ui.common.applyDishSystemBars
 import com.tinkernorth.dish.ui.common.attachGamepadHost
@@ -66,8 +67,6 @@ class MainActivity :
 
     @Inject lateinit var hub: ConnectionCoordinator
 
-    @Inject lateinit var wakeState: WakeStateController
-
     @Inject lateinit var gamepadRegistry: PhysicalGamepadRegistry
 
     @Inject lateinit var usbGamepadManager: UsbGamepadManager
@@ -83,6 +82,10 @@ class MainActivity :
     @Inject lateinit var reachability: PhysicalReachabilityComposer
 
     @Inject lateinit var capabilityComposer: CapabilityComposer
+
+    @Inject lateinit var play: PlayComposer
+
+    @Inject lateinit var streamTiles: StreamTiles
 
     @Inject lateinit var onboarding: OnboardingPreferenceStore
 
@@ -162,6 +165,7 @@ class MainActivity :
         setContentView(binding.root)
         applyPaneLayout(resources.configuration)
         gamepadHost = attachHost()
+        streamTiles.attach(this, binding.root)
         applyDishSystemBars(binding.root)
         applyDishActivityTransitions()
         attachDonatePill()
@@ -177,7 +181,7 @@ class MainActivity :
     private fun attachHost() =
         attachGamepadHost(
             binding.root,
-            wakeState,
+            play,
             gamepadRegistry,
             notifications,
             lowPowerSignal,
