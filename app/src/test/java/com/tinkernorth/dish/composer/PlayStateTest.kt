@@ -116,6 +116,22 @@ class PlayStateTest {
     }
 
     @Test
+    fun `the host named for some slots is the lowest slot's, so the name holds still`() {
+        val bindings = mapOf("-1001" to FORGOTTEN_PC, "-1000" to PC)
+
+        assertEquals(PC, hostLabelOf(setOf("-1001", "-1000"), bindings, listOf(link(PC, LinkState.Connected))))
+    }
+
+    @Test
+    fun `no slots, an unbound slot or a host Dish no longer lists has no name`() {
+        val hosts = listOf(link(PC, LinkState.Connected))
+
+        assertEquals(null, hostLabelOf(emptySet(), mapOf(DIRECT_SLOT to PC), hosts))
+        assertEquals(null, hostLabelOf(setOf(DIRECT_SLOT), emptyMap(), hosts))
+        assertEquals(null, hostLabelOf(setOf(DIRECT_SLOT), mapOf(DIRECT_SLOT to FORGOTTEN_PC), hosts))
+    }
+
+    @Test
     fun `nothing playing holds no screen on`() {
         assertFalse(holdsTheScreenOn(play(DishPresence.ON_SCREEN, live = LinkState.Connecting)))
     }

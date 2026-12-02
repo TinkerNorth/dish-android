@@ -3,26 +3,11 @@
 
 package com.tinkernorth.dish.ui.common
 
-import android.os.Build
 import androidx.annotation.StringRes
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.PlayState
 import com.tinkernorth.dish.source.store.LeaveBehavior
-
-// What this phone can do with a tile: float one at all (picture-in-picture, API 26, where the
-// device has the feature), and float one by itself when Dish is left (API 31).
-internal data class TileSupport(
-    val canFloat: Boolean,
-    val floatsOnLeave: Boolean,
-)
-
-internal fun tileSupportFor(
-    sdkInt: Int,
-    hasPictureInPicture: Boolean,
-): TileSupport {
-    val canFloat = hasPictureInPicture && sdkInt >= Build.VERSION_CODES.O
-    return TileSupport(canFloat = canFloat, floatsOnLeave = canFloat && sdkInt >= Build.VERSION_CODES.S)
-}
+import com.tinkernorth.dish.source.system.TileSupport
 
 internal enum class StreamingHint { KEEP_APP_OPEN, TAP_TO_FLOAT, GO_HOME_TO_FLOAT, KEEPS_PLAYING, DIRECT_KEEPS_PLAYING }
 

@@ -433,8 +433,25 @@
         <item quantity="one">%1$d controller streaming to %2$s</item>
         <item quantity="other">%1$d controllers streaming to %2$s</item>
     </plurals>
-    <!-- Body while nothing is streaming but a USB controller is still claimed in Direct mode. -->
-    <string name="streaming_notification_body_usb_hold">USB controller held in Direct mode</string>
+    <!-- Body while nothing is streaming but a USB controller is still claimed in Direct mode:
+         its pad is paused until Dish is opened again. -->
+    <string name="streaming_notification_body_usb_hold">Controllers paused. Open Dish to keep playing.</string>
+    <plurals name="streaming_notification_body_background">
+        <item quantity="one">%1$d controller streaming to %2$s in the background</item>
+        <item quantity="other">%1$d controllers streaming to %2$s in the background</item>
+    </plurals>
+    <string name="streaming_notification_body_reconnecting">Waiting for %1$s to reconnect</string>
+    <plurals name="streaming_notification_body_idle_stopped">
+        <item quantity="one">Stopped after %1$d minute without input. Open Dish to play again.</item>
+        <item quantity="other">Stopped after %1$d minutes without input. Open Dish to play again.</item>
+    </plurals>
+    <string name="streaming_notification_float">Floating tile</string>
+    <string name="leave_still_streaming">Dish is still streaming in the background.</string>
+    <string name="leave_still_streaming_slower">Dish is still streaming. Replies from the PC may be slower in the background.</string>
+    <string name="leave_some_paused">Controllers in Direct mode are still streaming. The others paused.</string>
+    <string name="leave_paused">Dish paused your controllers. Open Dish to play again.</string>
+    <string name="leave_channel_name">Leaving Dish</string>
+    <string name="leave_channel_description">Says what your controllers are doing when Dish leaves the screen, if Android did not show the short message.</string>
     <string name="streaming_notification_stop">Stop</string>
 
     <!-- Native-load fatal fallback. -->

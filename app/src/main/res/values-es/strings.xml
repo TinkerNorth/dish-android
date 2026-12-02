@@ -379,7 +379,25 @@
         <item quantity="many">%1$d mandos transmiten a %2$s</item>
         <item quantity="other">%1$d mandos transmiten a %2$s</item>
     </plurals>
-    <string name="streaming_notification_body_usb_hold">Mando USB retenido en modo directo</string>
+    <string name="streaming_notification_body_usb_hold">Mandos en pausa. Abre Dish para seguir jugando.</string>
+    <plurals name="streaming_notification_body_background">
+        <item quantity="one">%1$d mando transmite a %2$s en segundo plano</item>
+        <item quantity="many">%1$d mandos transmiten a %2$s en segundo plano</item>
+        <item quantity="other">%1$d mandos transmiten a %2$s en segundo plano</item>
+    </plurals>
+    <string name="streaming_notification_body_reconnecting">Esperando a que %1$s se reconecte</string>
+    <plurals name="streaming_notification_body_idle_stopped">
+        <item quantity="one">Detenido tras %1$d minuto sin actividad. Abre Dish para seguir jugando.</item>
+        <item quantity="many">Detenido tras %1$d minutos sin actividad. Abre Dish para seguir jugando.</item>
+        <item quantity="other">Detenido tras %1$d minutos sin actividad. Abre Dish para seguir jugando.</item>
+    </plurals>
+    <string name="streaming_notification_float">Ventana flotante</string>
+    <string name="leave_still_streaming">Dish sigue transmitiendo en segundo plano.</string>
+    <string name="leave_still_streaming_slower">Dish sigue transmitiendo. Las respuestas del PC pueden ser más lentas en segundo plano.</string>
+    <string name="leave_some_paused">Los mandos en modo Directo siguen transmitiendo. Los demás se han pausado.</string>
+    <string name="leave_paused">Dish ha pausado tus mandos. Abre Dish para seguir jugando.</string>
+    <string name="leave_channel_name">Salir de Dish</string>
+    <string name="leave_channel_description">Dice qué hacen tus mandos cuando Dish sale de la pantalla, si Android no mostró el mensaje breve.</string>
     <string name="streaming_notification_stop">Detener</string>
 
     <!-- Pantalla de respaldo cuando falla la carga nativa. -->

@@ -39,9 +39,11 @@ import com.tinkernorth.dish.databinding.OverlayLowPowerChipBinding
 import com.tinkernorth.dish.databinding.OverlayStreamTileBinding
 import com.tinkernorth.dish.source.audio.MicIndicatorState
 import com.tinkernorth.dish.source.connection.SentInputReader
+import com.tinkernorth.dish.source.connection.hasSentInputSince
 import com.tinkernorth.dish.source.notification.DishNotifications
 import com.tinkernorth.dish.source.system.DishPresence
 import com.tinkernorth.dish.source.system.PresenceSource
+import com.tinkernorth.dish.source.system.tileSupportFor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
@@ -86,8 +88,21 @@ class StreamTiles
         fun attach(
             activity: AppCompatActivity,
             rootView: View,
-        ) = StreamTileController(activity, rootView, play, presence, hub, mic, sentInput, notifications).install()
+        ): StreamTileController =
+            StreamTileController(activity, rootView, play, presence, hub, mic, sentInput, notifications).also { it.install() }
     }
+
+// On the intent that opens the main screen: shrink to the tile as soon as the screen is up. The
+// streaming notification's tile button sets it.
+const val EXTRA_FLOAT_TILE = "com.tinkernorth.dish.extra.FLOAT_TILE"
+
+// Whether an intent asks for the tile, answered once: the ask is taken off the intent, so a
+// rotation or a return to the screen does not float it again.
+internal fun takeFloatRequest(intent: Intent): Boolean {
+    val asked = intent.getBooleanExtra(EXTRA_FLOAT_TILE, false)
+    intent.removeExtra(EXTRA_FLOAT_TILE)
+    return asked
+}
 
 /**
  * Dish as a picture-in-picture tile. It tells Android what the tile is (its shape, its menu,
@@ -113,7 +128,7 @@ class StreamTileController internal constructor(
     private val tileChanges = Consumer(::onTileChanged)
     private var plan = TilePlan(floatsOnLeave = false, actions = listOf(TileAction.STOP))
 
-    fun install() {
+    internal fun install() {
         activity.lifecycle.addObserver(this)
         activity.addOnPictureInPictureModeChangedListener(tileChanges)
         pill.llStreamingHint.setOnClickListener { float() }
@@ -205,7 +220,7 @@ class StreamTileController internal constructor(
         activity.setPictureInPictureParams(paramsFor(next))
     }
 
-    private fun float() {
+    fun float() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !support.canFloat) return
         val isFloating = activity.enterPictureInPictureMode(paramsFor(plan))
         if (!isFloating) sayTheTileIsSwitchedOff()

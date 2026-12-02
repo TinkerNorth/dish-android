@@ -2,6 +2,7 @@
 
 package com.tinkernorth.dish.ui.main
 
+import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
 import android.view.KeyEvent
@@ -41,6 +42,7 @@ import com.tinkernorth.dish.source.usb.PathChoice
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
 import com.tinkernorth.dish.ui.common.DishNavigator
 import com.tinkernorth.dish.ui.common.DishSpinnerDrawable
+import com.tinkernorth.dish.ui.common.StreamTileController
 import com.tinkernorth.dish.ui.common.StreamTiles
 import com.tinkernorth.dish.ui.common.applyDishActivityTransitions
 import com.tinkernorth.dish.ui.common.applyDishSystemBars
@@ -48,6 +50,7 @@ import com.tinkernorth.dish.ui.common.attachGamepadHost
 import com.tinkernorth.dish.ui.common.connectionErrorWords
 import com.tinkernorth.dish.ui.common.observeWhileStarted
 import com.tinkernorth.dish.ui.common.openExternalLink
+import com.tinkernorth.dish.ui.common.takeFloatRequest
 import com.tinkernorth.dish.ui.donate.attachDonatePill
 import com.tinkernorth.dish.ui.donate.wireDonateButton
 import com.tinkernorth.dish.ui.update.attachUpdatePill
@@ -92,6 +95,8 @@ class MainActivity :
     @Inject lateinit var updateNotices: UpdateNotices
 
     private lateinit var gamepadHost: GamepadActivityHost
+
+    private lateinit var streamTile: StreamTileController
 
     private val nav by lazy { DishNavigator(this) }
 
@@ -165,7 +170,7 @@ class MainActivity :
         setContentView(binding.root)
         applyPaneLayout(resources.configuration)
         gamepadHost = attachHost()
-        streamTiles.attach(this, binding.root)
+        streamTile = streamTiles.attach(this, binding.root)
         applyDishSystemBars(binding.root)
         applyDishActivityTransitions()
         attachDonatePill()
@@ -202,6 +207,19 @@ class MainActivity :
             usbGamepadManager.reconcileForeground()
             ensureLocalNetworkForReconnect()
         }
+        floatIfAsked()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }
+
+    // The streaming notification's tile button opens this screen with the ask on its intent.
+    // Posted, so the screen is fully resumed when Android is asked to shrink it.
+    private fun floatIfAsked() {
+        if (!::streamTile.isInitialized || !takeFloatRequest(intent)) return
+        binding.root.post(streamTile::float)
     }
 
     // The reconnect observer runs off an Activity and can't prompt; ask here or Android 17 fails it silently.

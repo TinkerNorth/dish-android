@@ -73,6 +73,18 @@ internal fun playStateFor(
     )
 }
 
+// The host some slots stream to, for a line that has room for one name: the lowest slot's, so
+// the name does not jump between two hosts.
+internal fun hostLabelOf(
+    slots: Set<String>,
+    bindings: Map<String, String>,
+    summaries: List<ConnectionSummary>,
+): String? {
+    val slot = slots.minOrNull() ?: return null
+    val connectionId = bindings[slot] ?: return null
+    return summaries.firstOrNull { it.id == connectionId }?.label
+}
+
 // With background play chosen and every playing pad a Direct one, nothing needs the screen: it
 // may time out and the pads keep playing.
 private fun theScreenMaySleep(play: PlayState): Boolean =

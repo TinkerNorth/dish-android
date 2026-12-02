@@ -5,6 +5,8 @@ package com.tinkernorth.dish.composer
 
 import android.os.Build
 import com.tinkernorth.dish.source.audio.MicIndicatorState
+import com.tinkernorth.dish.source.system.DishPresence
+import com.tinkernorth.dish.source.system.TileSupport
 
 // One emission of everything the streaming service reads: the notification's facts and the
 // foreground declaration's.
@@ -14,17 +16,46 @@ internal data class StreamingSnapshot(
     val directClaims: Int,
     val micArmed: Boolean,
     val micState: MicIndicatorState,
+    val away: AwayPlay = AwayPlay.NONE,
+    val waitingHost: String? = null,
 )
+
+// What background play is doing while Dish is off screen: nothing of its own (Dish is visible, or
+// leaving paused the controllers), streaming, waiting for a host whose link dropped, or stopped
+// for want of input.
+internal enum class AwayPlay { NONE, STREAMING, RECONNECTING, IDLE_STOPPED }
+
+internal fun awayPlayFor(
+    run: StreamingRun,
+    play: PlayState,
+): AwayPlay {
+    val isAway = run.presence == DishPresence.OFF_SCREEN
+    return when {
+        !isAway -> AwayPlay.NONE
+        run.idle -> AwayPlay.IDLE_STOPPED
+        !run.running -> AwayPlay.NONE
+        play.playing.isNotEmpty() -> AwayPlay.STREAMING
+        else -> AwayPlay.RECONNECTING
+    }
+}
+
+// Nothing streams once streaming has stopped, whatever the play state still lists.
+internal fun streamingSlotsFor(
+    run: StreamingRun,
+    play: PlayState,
+): Int = if (run.running) play.playing.size else 0
 
 internal enum class RefreshAction { STOP, REDECLARE, NOTIFY }
 
-// A held Direct claim keeps the service alive on its own for the pad's eventual restore, and the
-// microphone type only ever moves through another startForeground.
+// A held Direct claim keeps the service alive on its own for the pad's eventual restore, background
+// play keeps it for the wait on a dropped link, and the microphone type only ever moves through
+// another startForeground.
 internal fun refreshActionFor(
     snapshot: StreamingSnapshot,
     micTypeHeld: Boolean,
 ): RefreshAction {
-    val hasWork = snapshot.streamingSlots > 0 || snapshot.directClaims > 0
+    val carriesOnAway = snapshot.away == AwayPlay.STREAMING || snapshot.away == AwayPlay.RECONNECTING
+    val hasWork = snapshot.streamingSlots > 0 || snapshot.directClaims > 0 || carriesOnAway
     if (!hasWork) return RefreshAction.STOP
     val micTypeMoved = snapshot.micArmed != micTypeHeld
     return if (micTypeMoved) RefreshAction.REDECLARE else RefreshAction.NOTIFY
@@ -34,11 +65,30 @@ internal fun primaryLabelFor(connections: List<ConnectionSummary>): String? =
     connections.firstOrNull { it.live == LinkState.Connected }?.label
 
 // With no active stream the service is alive only for held Direct claims, so a zero count reads
-// as the claim-hold body rather than "0 streaming".
-internal enum class StreamingBodyKind { STREAMING, USB_HOLD }
+// as the paused body rather than "0 streaming". Off screen the body says what background play is
+// doing instead.
+internal enum class StreamingBodyKind { STREAMING, BACKGROUND, RECONNECTING, IDLE_STOPPED, USB_HOLD }
 
-internal fun streamingBodyKind(streamingSlots: Int): StreamingBodyKind =
-    if (streamingSlots > 0) StreamingBodyKind.STREAMING else StreamingBodyKind.USB_HOLD
+internal fun streamingBodyKind(
+    streamingSlots: Int,
+    away: AwayPlay = AwayPlay.NONE,
+): StreamingBodyKind =
+    when (away) {
+        AwayPlay.STREAMING -> StreamingBodyKind.BACKGROUND
+        AwayPlay.RECONNECTING -> StreamingBodyKind.RECONNECTING
+        AwayPlay.IDLE_STOPPED -> StreamingBodyKind.IDLE_STOPPED
+        AwayPlay.NONE -> if (streamingSlots > 0) StreamingBodyKind.STREAMING else StreamingBodyKind.USB_HOLD
+    }
+
+// The notification offers the tile while background play carries on, on a phone that floats one:
+// a tap brings Dish back as the tile, where Android treats it as the app in front again.
+internal fun offersTheTileFromTheNotification(
+    away: AwayPlay,
+    tile: TileSupport,
+): Boolean {
+    val carriesOnAway = away == AwayPlay.STREAMING || away == AwayPlay.RECONNECTING
+    return carriesOnAway && tile.canFloat
+}
 
 internal data class SessionsToStop(
     val satelliteIds: List<String>,

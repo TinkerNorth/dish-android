@@ -128,18 +128,14 @@ class StreamTileFaceTest {
     }
 
     @Test
-    fun `input that went out since the last look is a pulse`() {
-        assertTrue(hasSentInputSince(mapOf(DIRECT_SLOT to 4L), mapOf(DIRECT_SLOT to 5L)))
-    }
+    fun `the tile's pulse beats when a count rose since the look before and rests when none did`() {
+        val first = tilePulseAfter(TilePulse(), mapOf(DIRECT_SLOT to 4L))
+        val beat = tilePulseAfter(first, mapOf(DIRECT_SLOT to 5L))
+        val rest = tilePulseAfter(beat, mapOf(DIRECT_SLOT to 5L))
 
-    @Test
-    fun `counts that stand still are no pulse`() {
-        assertFalse(hasSentInputSince(mapOf(DIRECT_SLOT to 5L), mapOf(DIRECT_SLOT to 5L)))
-    }
-
-    @Test
-    fun `a pad seen for the first time is no pulse until it sends again`() {
-        assertFalse(hasSentInputSince(emptyMap(), mapOf(DIRECT_SLOT to 5L)))
+        assertFalse(first.beat)
+        assertTrue(beat.beat)
+        assertFalse(rest.beat)
     }
 
     private companion object {

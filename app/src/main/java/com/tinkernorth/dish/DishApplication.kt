@@ -12,6 +12,7 @@ import com.tinkernorth.dish.composer.CatalogPrewarmer
 import com.tinkernorth.dish.composer.CrashReportingController
 import com.tinkernorth.dish.composer.DiagnosticsLogRecorder
 import com.tinkernorth.dish.composer.HostCapabilitiesProbe
+import com.tinkernorth.dish.composer.IdleStopController
 import com.tinkernorth.dish.composer.LinkHistoryRecorder
 import com.tinkernorth.dish.composer.MoonlightBindingRestoreController
 import com.tinkernorth.dish.composer.MoonlightSessionController
@@ -37,6 +38,7 @@ import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
 import com.tinkernorth.dish.source.bluetooth.SteamBleManager
 import com.tinkernorth.dish.source.controllerdb.ControllerDbUpdater
 import com.tinkernorth.dish.source.inputrate.InputRateStore
+import com.tinkernorth.dish.source.notification.LeaveAnnouncer
 import com.tinkernorth.dish.source.sensor.PhysicalBatterySource
 import com.tinkernorth.dish.source.sensor.PhysicalMotionSource
 import com.tinkernorth.dish.source.sensor.VirtualBatterySource
@@ -144,6 +146,10 @@ class DishApplication : Application() {
 
     @Inject lateinit var streamingLifecycle: StreamingLifecycle
 
+    @Inject lateinit var idleStopController: IdleStopController
+
+    @Inject lateinit var leaveAnnouncer: LeaveAnnouncer
+
     // Exposed so StreamingService (framework-owned lifecycle) can reuse the Hilt singleton scope.
     @Inject lateinit var processScope: CoroutineScope
 
@@ -240,6 +246,8 @@ class DishApplication : Application() {
         installNativeBridges()
         screens.addObserver(networkStateObserver)
         streaming.addObserver(streamingServiceController)
+        idleStopController.install()
+        leaveAnnouncer.install()
     }
 
     private fun installSessionObservers(

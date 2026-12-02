@@ -378,7 +378,25 @@
         <item quantity="many">%1$d manettes diffusent vers %2$s</item>
         <item quantity="other">%1$d manettes diffusent vers %2$s</item>
     </plurals>
-    <string name="streaming_notification_body_usb_hold">Manette USB maintenue en mode direct</string>
+    <string name="streaming_notification_body_usb_hold">Manettes en pause. Ouvrez Dish pour reprendre.</string>
+    <plurals name="streaming_notification_body_background">
+        <item quantity="one">%1$d manette diffuse vers %2$s en arrière-plan</item>
+        <item quantity="many">%1$d manettes diffusent vers %2$s en arrière-plan</item>
+        <item quantity="other">%1$d manettes diffusent vers %2$s en arrière-plan</item>
+    </plurals>
+    <string name="streaming_notification_body_reconnecting">En attente de la reconnexion de %1$s</string>
+    <plurals name="streaming_notification_body_idle_stopped">
+        <item quantity="one">Arrêté après %1$d minute sans activité. Ouvrez Dish pour reprendre.</item>
+        <item quantity="many">Arrêté après %1$d minutes sans activité. Ouvrez Dish pour reprendre.</item>
+        <item quantity="other">Arrêté après %1$d minutes sans activité. Ouvrez Dish pour reprendre.</item>
+    </plurals>
+    <string name="streaming_notification_float">Fenêtre flottante</string>
+    <string name="leave_still_streaming">Dish continue de diffuser en arrière-plan.</string>
+    <string name="leave_still_streaming_slower">Dish continue de diffuser. Les réponses du PC peuvent être plus lentes en arrière-plan.</string>
+    <string name="leave_some_paused">Les manettes en mode Direct continuent de diffuser. Les autres sont en pause.</string>
+    <string name="leave_paused">Dish a mis vos manettes en pause. Ouvrez Dish pour reprendre.</string>
+    <string name="leave_channel_name">Quitter Dish</string>
+    <string name="leave_channel_description">Indique ce que font vos manettes quand Dish quitte l\'écran, si Android n\'a pas affiché le message bref.</string>
     <string name="streaming_notification_stop">Arrêter</string>
 
     <!-- Écran de repli quand le chargement natif échoue. -->

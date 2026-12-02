@@ -10,8 +10,10 @@ import androidx.lifecycle.LifecycleRegistry
 import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.system.DishPresence
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -112,18 +114,36 @@ class StreamingLifecycleTest {
     }
 
     @Test
-    fun `a pause while away stops what follows it until the screen is back`() {
+    fun `an idle stop while away stops what follows it until the screen is back`() {
         installed()
         playingAwayInTheBackground()
 
-        streaming.pauseOffScreen()
+        streaming.stopForIdle()
         settle()
         assertEquals(listOf(STARTED, STOPPED), follower.seen)
+        assertEquals(true, streaming.run.value.idle)
 
         play.comeOnScreen()
         settle()
         assertEquals(listOf(STARTED, STOPPED, STARTED), follower.seen)
     }
+
+    @Test
+    fun `leaving the screen is announced once, with whether streaming carries on`() =
+        runTest(dispatcher) {
+            installed()
+            val leaves = mutableListOf<Leave>()
+            backgroundScope.launch(dispatcher) { streaming.leaves.collect { leaves += it } }
+            settle()
+
+            playingAwayInTheBackground()
+            play.plugIn(emptySet())
+            settle()
+
+            assertEquals(1, leaves.size)
+            assertEquals(DishPresence.ON_SCREEN, leaves.single().before.presence)
+            assertEquals(true, leaves.single().keepsStreaming)
+        }
 
     @Test
     fun `installing twice follows the play state once`() {

@@ -376,7 +376,25 @@
         <item quantity="few">%1$d kontrolera strimaju na %2$s</item>
         <item quantity="other">%1$d kontrolera strima na %2$s</item>
     </plurals>
-    <string name="streaming_notification_body_usb_hold">USB kontroler zadržan u brzom načinu</string>
+    <string name="streaming_notification_body_usb_hold">Kontroleri su pauzirani. Otvorite Dish da nastavite igrati.</string>
+    <plurals name="streaming_notification_body_background">
+        <item quantity="one">%1$d kontroler strima na %2$s u pozadini</item>
+        <item quantity="few">%1$d kontrolera strimaju na %2$s u pozadini</item>
+        <item quantity="other">%1$d kontrolera strima na %2$s u pozadini</item>
+    </plurals>
+    <string name="streaming_notification_body_reconnecting">Čeka se da se %1$s ponovo poveže</string>
+    <plurals name="streaming_notification_body_idle_stopped">
+        <item quantity="one">Zaustavljeno nakon %1$d minute bez unosa. Otvorite Dish da nastavite igrati.</item>
+        <item quantity="few">Zaustavljeno nakon %1$d minute bez unosa. Otvorite Dish da nastavite igrati.</item>
+        <item quantity="other">Zaustavljeno nakon %1$d minuta bez unosa. Otvorite Dish da nastavite igrati.</item>
+    </plurals>
+    <string name="streaming_notification_float">Plutajući prozor</string>
+    <string name="leave_still_streaming">Dish i dalje strima u pozadini.</string>
+    <string name="leave_still_streaming_slower">Dish i dalje strima. Odgovori s PC-a mogu biti sporiji u pozadini.</string>
+    <string name="leave_some_paused">Kontroleri u Brzom načinu i dalje strimaju. Ostali su pauzirani.</string>
+    <string name="leave_paused">Dish je pauzirao kontrolere. Otvorite Dish da nastavite igrati.</string>
+    <string name="leave_channel_name">Napuštanje Disha</string>
+    <string name="leave_channel_description">Govori šta kontroleri rade kada Dish napusti ekran, ako Android nije prikazao kratku poruku.</string>
     <string name="streaming_notification_stop">Zaustavi</string>
 
     <!-- Rezervni ekran kada nativno učitavanje ne uspije. -->

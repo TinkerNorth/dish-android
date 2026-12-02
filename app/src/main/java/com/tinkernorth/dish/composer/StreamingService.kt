@@ -9,6 +9,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
@@ -18,12 +19,18 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.tinkernorth.dish.DishApplication
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.source.audio.MicCapturePlan
 import com.tinkernorth.dish.source.audio.MicIndicatorState
 import com.tinkernorth.dish.source.audio.micIndicatorStateOf
 import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
+import com.tinkernorth.dish.source.system.TileSupport
+import com.tinkernorth.dish.source.system.tileSupportFor
+import com.tinkernorth.dish.source.usb.UsbController
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
+import com.tinkernorth.dish.source.usb.UsbUnitKey
 import com.tinkernorth.dish.source.usb.directClaimCount
+import com.tinkernorth.dish.ui.common.EXTRA_FLOAT_TILE
 import com.tinkernorth.dish.ui.main.MainActivity
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
@@ -35,7 +42,9 @@ import javax.inject.Inject
 
 @AndroidEntryPoint
 class StreamingService : Service() {
-    @Inject lateinit var wakeState: WakeStateController
+    @Inject lateinit var play: PlayComposer
+
+    @Inject lateinit var streaming: StreamingLifecycle
 
     @Inject lateinit var hub: ConnectionCoordinator
 
@@ -69,20 +78,45 @@ class StreamingService : Service() {
         observerJob = observeServiceSnapshot()
     }
 
-    // Held Direct claims keep the service up on their own: WakeState zeroes the slot count when
-    // the app leaves the foreground, but a claimed pad still needs this process alive for its
-    // eventual device-side restore. Collected in the process scope so a background unplug or
-    // release still reaches the stopSelf in refresh.
+    // Held Direct claims keep the service up on their own: nothing streams once streaming has
+    // stopped, but a claimed pad still needs this process alive for its eventual device-side
+    // restore. Collected in the process scope so a background unplug or release still reaches the
+    // stopSelf in refresh.
     private fun observeServiceSnapshot(): Job =
         combine(
-            wakeState.streamingSlotCount,
+            play.state,
+            streaming.run,
             hub.connections,
             usbGamepadManager.controllersByUnit,
             micCapture.state,
-        ) { count, conns, controllers, plan ->
-            StreamingSnapshot(count, conns, controllers.directClaimCount(), plan.arming, micIndicatorStateOf(plan))
-        }.onEach(::refresh)
-            .launchIn(wakeStateScope())
+            ::snapshotOf,
+        ).onEach(::refresh)
+            .launchIn(processScope())
+
+    private fun snapshotOf(
+        state: PlayState,
+        run: StreamingRun,
+        conns: List<ConnectionSummary>,
+        controllers: Map<UsbUnitKey, UsbController>,
+        plan: MicCapturePlan,
+    ) = StreamingSnapshot(
+        streamingSlots = streamingSlotsFor(run, state),
+        connections = conns,
+        directClaims = controllers.directClaimCount(),
+        micArmed = plan.arming,
+        micState = micIndicatorStateOf(plan),
+        away = awayPlayFor(run, state),
+        waitingHost = hostLabelOf(state.waitingForTheLink, hub.bindings.value, conns),
+    )
+
+    private fun snapshotNow(): StreamingSnapshot =
+        snapshotOf(
+            play.state.value,
+            streaming.run.value,
+            hub.connections.value,
+            usbGamepadManager.controllersByUnit.value,
+            micCapture.state.value,
+        )
 
     override fun onDestroy() {
         observerJob?.cancel()
@@ -118,14 +152,8 @@ class StreamingService : Service() {
     }
 
     private fun startForegroundInitial(): Boolean {
-        val plan = micCapture.state.value
-        val notification =
-            build(
-                count = wakeState.streamingSlotCount.value,
-                primaryLabel = null,
-                micState = micIndicatorStateOf(plan),
-            )
-        return startInForeground(notification, plan.arming)
+        val snapshot = snapshotNow()
+        return startInForeground(notificationFor(snapshot), snapshot.micArmed)
     }
 
     private fun refresh(snapshot: StreamingSnapshot) {
@@ -136,12 +164,7 @@ class StreamingService : Service() {
         }
     }
 
-    private fun notificationFor(snapshot: StreamingSnapshot): Notification =
-        build(
-            count = snapshot.streamingSlots,
-            primaryLabel = primaryLabelFor(snapshot.connections),
-            micState = snapshot.micState,
-        )
+    private fun notificationFor(snapshot: StreamingSnapshot): Notification = build(snapshot)
 
     private fun postNotification(notification: Notification) {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -152,11 +175,44 @@ class StreamingService : Service() {
     // reads as the claim-hold body rather than "0 streaming". While a microphone is armed the
     // notification also says what it is doing and carries the mute/unmute action, because the
     // shade is the one mic surface that works outside the app.
-    private fun build(
-        count: Int,
-        primaryLabel: String?,
-        micState: MicIndicatorState,
-    ): Notification {
+    private fun bodyFor(snapshot: StreamingSnapshot): String {
+        val count = snapshot.streamingSlots
+        val streamingTo = primaryLabelFor(snapshot.connections) ?: getString(R.string.satellite_fallback_name)
+        val waitingFor = snapshot.waitingHost ?: getString(R.string.satellite_fallback_name)
+        return when (streamingBodyKind(count, snapshot.away)) {
+            StreamingBodyKind.STREAMING ->
+                resources.getQuantityString(R.plurals.streaming_notification_body, count, count, streamingTo)
+            StreamingBodyKind.BACKGROUND ->
+                resources.getQuantityString(R.plurals.streaming_notification_body_background, count, count, streamingTo)
+            StreamingBodyKind.RECONNECTING -> getString(R.string.streaming_notification_body_reconnecting, waitingFor)
+            StreamingBodyKind.IDLE_STOPPED ->
+                resources.getQuantityString(R.plurals.streaming_notification_body_idle_stopped, IDLE_STOP_MINUTES, IDLE_STOP_MINUTES)
+            StreamingBodyKind.USB_HOLD -> getString(R.string.streaming_notification_body_usb_hold)
+        }
+    }
+
+    private fun tileSupport(): TileSupport =
+        tileSupportFor(Build.VERSION.SDK_INT, packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE))
+
+    // Opens Dish and asks it to shrink to the tile at once, so background play is back in front
+    // of Android without the person's own app being covered.
+    private fun floatAction(): NotificationCompat.Action {
+        val asATile =
+            PendingIntent.getActivity(
+                this,
+                FLOAT_REQUEST,
+                Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra(EXTRA_FLOAT_TILE, true),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+        return NotificationCompat.Action
+            .Builder(R.drawable.ic_float_tile, getString(R.string.streaming_notification_float), asATile)
+            .build()
+    }
+
+    private fun build(snapshot: StreamingSnapshot): Notification {
+        val micState = snapshot.micState
         val openIntent =
             PendingIntent.getActivity(
                 this,
@@ -173,19 +229,12 @@ class StreamingService : Service() {
                 Intent(this, StreamingService::class.java).apply { action = ACTION_STOP_ALL },
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
-        val hostLabel = primaryLabel ?: getString(R.string.satellite_fallback_name)
-        val body =
-            when (streamingBodyKind(count)) {
-                StreamingBodyKind.STREAMING ->
-                    resources.getQuantityString(R.plurals.streaming_notification_body, count, count, hostLabel)
-                StreamingBodyKind.USB_HOLD -> getString(R.string.streaming_notification_body_usb_hold)
-            }
         val builder =
             NotificationCompat
                 .Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_dish_connected)
                 .setContentTitle(getString(R.string.streaming_notification_title))
-                .setContentText(body)
+                .setContentText(bodyFor(snapshot))
                 .setContentIntent(openIntent)
         val micUi = micNotificationUiFor(micState)
         if (micUi != null) {
@@ -206,6 +255,7 @@ class StreamingService : Service() {
                         .build(),
                 )
         }
+        if (offersTheTileFromTheNotification(snapshot.away, tileSupport())) builder.addAction(floatAction())
         return builder
             .addAction(
                 NotificationCompat.Action
@@ -293,7 +343,7 @@ class StreamingService : Service() {
         nm.createNotificationChannel(channel)
     }
 
-    private fun wakeStateScope(): CoroutineScope {
+    private fun processScope(): CoroutineScope {
         val app = applicationContext as DishApplication
         return app.processScope
     }
@@ -303,6 +353,7 @@ class StreamingService : Service() {
         const val ACTION_TOGGLE_MIC = "com.tinkernorth.dish.action.TOGGLE_MIC"
         private const val CHANNEL_ID = "dish.streaming"
         private const val NOTIFICATION_ID = 0x1D15
+        private const val FLOAT_REQUEST = 3
         private const val TAG = "StreamingService"
     }
 }

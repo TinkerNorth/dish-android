@@ -10,7 +10,7 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.IDLE_STOP_MINUTES
 import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.store.ThemeMode
-import com.tinkernorth.dish.ui.common.TileSupport
+import com.tinkernorth.dish.source.system.TileSupport
 
 private const val SCHEME_HTTPS = "https://"
 private const val SCHEME_HTTP = "http://"

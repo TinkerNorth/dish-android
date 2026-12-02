@@ -11,6 +11,13 @@ import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManag
 import javax.inject.Inject
 import javax.inject.Singleton
 
+// A slot whose sent count rose between two looks: input went out in between. A slot seen for the
+// first time is no evidence either way.
+internal fun hasSentInputSince(
+    before: Map<String, Long>,
+    now: Map<String, Long>,
+): Boolean = now.any { (slot, count) -> before[slot]?.let { count > it } == true }
+
 // How many gamepad reports each slot has sent to its host. A report goes out only when the pad's
 // state changed, so a count that rises means a person is playing, whichever kind of host it is.
 // Each transport already keeps its own tally; this reads them and adds nothing to the send path.

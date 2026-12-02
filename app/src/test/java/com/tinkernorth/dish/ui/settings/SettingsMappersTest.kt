@@ -7,7 +7,7 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.IDLE_STOP_MINUTES
 import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.store.ThemeMode
-import com.tinkernorth.dish.ui.common.TileSupport
+import com.tinkernorth.dish.source.system.TileSupport
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

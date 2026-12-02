@@ -7,6 +7,7 @@ import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.system.DishPresence
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -110,19 +111,59 @@ class StreamingRunTest {
     }
 
     @Test
-    fun `a pause while away stops streaming until Dish is back`() {
-        val paused = streamingRunPausedOffScreen(away)
+    fun `an idle stop while away stops streaming, says why, and holds until Dish is back`() {
+        val idled = streamingRunStoppedForIdle(away)
 
-        assertEquals(stoppedAway, paused)
-        assertFalse(streamingRunAfter(paused, play(DishPresence.OFF_SCREEN, playing = setOf(DIRECT_SLOT))).running)
+        assertEquals(StreamingRun(running = false, presence = DishPresence.OFF_SCREEN, idle = true), idled)
+        val stillIdle = streamingRunAfter(idled, play(DishPresence.OFF_SCREEN, playing = setOf(DIRECT_SLOT)))
+        assertEquals(idled, stillIdle)
     }
 
     @Test
-    fun `a pause while Dish is visible changes nothing`() {
-        assertEquals(onScreen, streamingRunPausedOffScreen(onScreen))
+    fun `an idle stop while Dish is visible changes nothing`() {
+        assertEquals(onScreen, streamingRunStoppedForIdle(onScreen))
+    }
+
+    @Test
+    fun `coming back on screen forgets the idle stop`() {
+        val idled = streamingRunStoppedForIdle(away)
+
+        assertEquals(onScreen, streamingRunAfter(idled, play(DishPresence.ON_SCREEN, LeaveBehavior.PAUSE)))
+    }
+
+    @Test
+    fun `going from a screen to none is a leave that carries both sides of it`() {
+        val before = play(DishPresence.ON_SCREEN, playing = setOf(DIRECT_SLOT, FRAMEWORK_SLOT))
+        val after = play(DishPresence.OFF_SCREEN, playing = setOf(DIRECT_SLOT))
+
+        assertEquals(Leave(before, after, keepsStreaming = true), leaveBetween(before, after, keepsStreaming = true))
+    }
+
+    @Test
+    fun `closing a tile is a leave too`() {
+        val before = play(DishPresence.TILE, playing = setOf(DIRECT_SLOT))
+        val after = play(DishPresence.OFF_SCREEN, playing = setOf(DIRECT_SLOT))
+
+        assertEquals(Leave(before, after, keepsStreaming = false), leaveBetween(before, after, keepsStreaming = false))
+    }
+
+    @Test
+    fun `a screen shrinking to a tile is no leave`() {
+        assertNull(leaveBetween(play(DishPresence.ON_SCREEN), play(DishPresence.TILE), keepsStreaming = true))
+    }
+
+    @Test
+    fun `a change while already away is no leave`() {
+        assertNull(leaveBetween(play(DishPresence.OFF_SCREEN), play(DishPresence.OFF_SCREEN), keepsStreaming = true))
+    }
+
+    @Test
+    fun `coming back is no leave`() {
+        assertNull(leaveBetween(play(DishPresence.OFF_SCREEN), play(DishPresence.ON_SCREEN), keepsStreaming = true))
     }
 
     private companion object {
         const val DIRECT_SLOT = "-1000"
+        const val FRAMEWORK_SLOT = "7"
     }
 }

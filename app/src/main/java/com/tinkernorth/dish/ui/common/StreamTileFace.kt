@@ -8,6 +8,7 @@ import androidx.annotation.StringRes
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.PlayState
+import com.tinkernorth.dish.composer.hostLabelOf
 import com.tinkernorth.dish.source.audio.MicIndicatorState
 import com.tinkernorth.dish.source.store.LeaveBehavior
 
@@ -53,17 +54,6 @@ private fun slotsNamedBy(
         TileStatus.NOTHING_TO_PLAY -> emptySet()
     }
 
-// One host is named: the lowest slot's, so the name does not jump between two hosts.
-private fun hostLabelOf(
-    slots: Set<String>,
-    bindings: Map<String, String>,
-    summaries: List<ConnectionSummary>,
-): String? {
-    val slot = slots.minOrNull() ?: return null
-    val connectionId = bindings[slot] ?: return null
-    return summaries.firstOrNull { it.id == connectionId }?.label
-}
-
 internal data class TileStatusPaint(
     @param:StringRes val labelRes: Int,
     @param:ColorRes val dotColorRes: Int,
@@ -103,9 +93,3 @@ private fun micActionsFor(mic: MicIndicatorState): List<TileAction> =
         MicIndicatorState.LIVE -> listOf(TileAction.MUTE_MIC)
         MicIndicatorState.MUTED -> listOf(TileAction.UNMUTE_MIC)
     }
-
-// The tile's proof of life: a slot whose sent count rose between two looks.
-internal fun hasSentInputSince(
-    before: Map<String, Long>,
-    now: Map<String, Long>,
-): Boolean = now.any { (slot, count) -> before[slot]?.let { count > it } == true }

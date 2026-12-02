@@ -12,18 +12,24 @@ import com.tinkernorth.dish.source.system.DishPresence
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 
 // Whether streaming runs, and where Dish was when that was decided: leaving and being away are
-// judged differently, so the last place seen is part of the state.
+// judged differently, so the last place seen is part of the state. [idle] says background play
+// stopped itself for want of input, which holds until Dish is next visible.
 data class StreamingRun(
     val running: Boolean,
     val presence: DishPresence,
+    val idle: Boolean = false,
 ) {
     companion object {
         val Stopped = StreamingRun(running = false, presence = DishPresence.OFF_SCREEN)
@@ -33,7 +39,14 @@ data class StreamingRun(
 internal fun streamingRunAfter(
     before: StreamingRun,
     play: PlayState,
-): StreamingRun = StreamingRun(running = runsWhere(before, play), presence = play.presence)
+): StreamingRun {
+    val isStillAway = play.presence == DishPresence.OFF_SCREEN
+    return StreamingRun(
+        running = runsWhere(before, play),
+        presence = play.presence,
+        idle = before.idle && isStillAway,
+    )
+}
 
 private fun runsWhere(
     before: StreamingRun,
@@ -59,8 +72,26 @@ private fun keepsRunningOffScreen(
     return if (hasJustLeft) isPlaying else isPlaying || isWaitingForALink
 }
 
-internal fun streamingRunPausedOffScreen(before: StreamingRun): StreamingRun =
-    if (before.presence == DishPresence.OFF_SCREEN) before.copy(running = false) else before
+internal fun streamingRunStoppedForIdle(before: StreamingRun): StreamingRun =
+    if (before.presence == DishPresence.OFF_SCREEN) before.copy(running = false, idle = true) else before
+
+// Dish going from somewhere a person can see it to nowhere: what was playing just before, what
+// still can, and whether streaming carries on.
+data class Leave(
+    val before: PlayState,
+    val after: PlayState,
+    val keepsStreaming: Boolean,
+)
+
+internal fun leaveBetween(
+    before: PlayState,
+    after: PlayState,
+    keepsStreaming: Boolean,
+): Leave? {
+    val wasVisible = before.presence != DishPresence.OFF_SCREEN
+    val isAway = after.presence == DishPresence.OFF_SCREEN
+    return if (wasVisible && isAway) Leave(before, after, keepsStreaming) else null
+}
 
 // A LifecycleRegistry checks that it is on the main thread, which a JVM test has not got: a test
 // hands in one that does not look.
@@ -82,11 +113,16 @@ class StreamingLifecycle
     ) : LifecycleOwner {
         private val registry = registries.create(this)
         private val _run = MutableStateFlow(StreamingRun.Stopped)
+        private val _leaves = MutableSharedFlow<Leave>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+        private var lastPlay = PlayState.Idle
         private var job: Job? = null
 
         override val lifecycle: Lifecycle get() = registry
 
         val run: StateFlow<StreamingRun> = _run.asStateFlow()
+
+        // One per time Dish leaves the screen, sent after the lifecycle has settled for it.
+        val leaves: SharedFlow<Leave> = _leaves.asSharedFlow()
 
         // Main thread, once, before any observer is added.
         fun install() {
@@ -95,12 +131,18 @@ class StreamingLifecycle
             job = scope.launch(main) { play.state.collect(::follow) }
         }
 
-        // Ends background play until Dish is next on screen.
-        fun pauseOffScreen() {
-            scope.launch(main) { settle(streamingRunPausedOffScreen(_run.value)) }
+        // Ends background play, for want of input, until Dish is next on screen.
+        fun stopForIdle() {
+            scope.launch(main) { settle(streamingRunStoppedForIdle(_run.value)) }
         }
 
-        private fun follow(state: PlayState) = settle(streamingRunAfter(_run.value, state))
+        private suspend fun follow(state: PlayState) {
+            val before = lastPlay
+            lastPlay = state
+            val next = streamingRunAfter(_run.value, state)
+            settle(next)
+            leaveBetween(before, state, next.running)?.let { _leaves.emit(it) }
+        }
 
         private fun settle(next: StreamingRun) {
             _run.value = next

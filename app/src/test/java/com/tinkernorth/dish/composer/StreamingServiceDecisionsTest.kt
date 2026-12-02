@@ -6,9 +6,12 @@ package com.tinkernorth.dish.composer
 import android.content.pm.ServiceInfo
 import android.os.Build
 import com.tinkernorth.dish.source.audio.MicIndicatorState
+import com.tinkernorth.dish.source.system.DishPresence
+import com.tinkernorth.dish.source.system.TileSupport
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 // The streaming service's decisions, pure: what one snapshot asks of the service, what the
@@ -47,6 +50,84 @@ class StreamingServiceDecisionsTest {
     @Test
     fun `a held direct claim keeps the service up with nothing streaming`() {
         assertEquals(RefreshAction.NOTIFY, refreshActionFor(snapshot(streamingSlots = 0, directClaims = 1), micTypeHeld = false))
+    }
+
+    @Test
+    fun `background play keeps the service up while it streams or waits for its host`() {
+        val streamingAway = snapshot(streamingSlots = 0, directClaims = 0).copy(away = AwayPlay.STREAMING)
+        val waitingAway = snapshot(streamingSlots = 0, directClaims = 0).copy(away = AwayPlay.RECONNECTING)
+
+        assertEquals(RefreshAction.NOTIFY, refreshActionFor(streamingAway, micTypeHeld = false))
+        assertEquals(RefreshAction.NOTIFY, refreshActionFor(waitingAway, micTypeHeld = false))
+    }
+
+    @Test
+    fun `background play that idled out keeps the service only for a held claim`() {
+        val idled = snapshot(streamingSlots = 0, directClaims = 0).copy(away = AwayPlay.IDLE_STOPPED)
+
+        assertEquals(RefreshAction.STOP, refreshActionFor(idled, micTypeHeld = false))
+        assertEquals(RefreshAction.NOTIFY, refreshActionFor(idled.copy(directClaims = 1), micTypeHeld = false))
+    }
+
+    @Test
+    fun `with Dish visible there is no background play to speak of`() {
+        val onScreen = StreamingRun(running = true, presence = DishPresence.ON_SCREEN)
+        val tile = StreamingRun(running = true, presence = DishPresence.TILE)
+
+        assertEquals(AwayPlay.NONE, awayPlayFor(onScreen, PlayState(playing = setOf(DIRECT_SLOT))))
+        assertEquals(AwayPlay.NONE, awayPlayFor(tile, PlayState(playing = setOf(DIRECT_SLOT))))
+    }
+
+    @Test
+    fun `off screen with a pad playing background play streams`() {
+        assertEquals(AwayPlay.STREAMING, awayPlayFor(AWAY, PlayState(playing = setOf(DIRECT_SLOT))))
+    }
+
+    @Test
+    fun `off screen with only a pad waiting for its link background play is reconnecting`() {
+        assertEquals(AwayPlay.RECONNECTING, awayPlayFor(AWAY, PlayState(waitingForTheLink = setOf(DIRECT_SLOT))))
+    }
+
+    @Test
+    fun `off screen after leaving paused the controllers there is no background play`() {
+        val paused = StreamingRun(running = false, presence = DishPresence.OFF_SCREEN)
+
+        assertEquals(AwayPlay.NONE, awayPlayFor(paused, PlayState(playing = setOf(DIRECT_SLOT))))
+    }
+
+    @Test
+    fun `background play that stopped for want of input says so`() {
+        val idled = StreamingRun(running = false, presence = DishPresence.OFF_SCREEN, idle = true)
+
+        assertEquals(AwayPlay.IDLE_STOPPED, awayPlayFor(idled, PlayState(playing = setOf(DIRECT_SLOT))))
+    }
+
+    @Test
+    fun `the slots that stream are the ones playing, and none once streaming has stopped`() {
+        val play = PlayState(playing = setOf(DIRECT_SLOT, "7"))
+
+        assertEquals(2, streamingSlotsFor(AWAY, play))
+        assertEquals(0, streamingSlotsFor(StreamingRun.Stopped, play))
+    }
+
+    @Test
+    fun `each state of background play has a body of its own`() {
+        assertEquals(StreamingBodyKind.BACKGROUND, streamingBodyKind(streamingSlots = 1, away = AwayPlay.STREAMING))
+        assertEquals(StreamingBodyKind.RECONNECTING, streamingBodyKind(streamingSlots = 0, away = AwayPlay.RECONNECTING))
+        assertEquals(StreamingBodyKind.IDLE_STOPPED, streamingBodyKind(streamingSlots = 0, away = AwayPlay.IDLE_STOPPED))
+    }
+
+    @Test
+    fun `the notification offers the tile while background play carries on, on a phone that floats`() {
+        assertTrue(offersTheTileFromTheNotification(AwayPlay.STREAMING, FLOATS))
+        assertTrue(offersTheTileFromTheNotification(AwayPlay.RECONNECTING, FLOATS))
+    }
+
+    @Test
+    fun `the notification offers no tile to float once nothing carries on, or on a phone that cannot`() {
+        assertFalse(offersTheTileFromTheNotification(AwayPlay.NONE, FLOATS))
+        assertFalse(offersTheTileFromTheNotification(AwayPlay.IDLE_STOPPED, FLOATS))
+        assertFalse(offersTheTileFromTheNotification(AwayPlay.STREAMING, NO_TILE))
     }
 
     @Test
@@ -164,5 +245,12 @@ class StreamingServiceDecisionsTest {
     @Test
     fun `below Q there is no type to declare`() {
         assertEquals(FOREGROUND_TYPE_NONE, foregroundServiceTypesForThisApi(Build.VERSION_CODES.P, micArmed = true))
+    }
+
+    private companion object {
+        const val DIRECT_SLOT = "-1000"
+        val AWAY = StreamingRun(running = true, presence = DishPresence.OFF_SCREEN)
+        val FLOATS = TileSupport(canFloat = true, floatsOnLeave = true)
+        val NO_TILE = TileSupport(canFloat = false, floatsOnLeave = false)
     }
 }

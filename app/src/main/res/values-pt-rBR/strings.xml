@@ -379,7 +379,25 @@
         <item quantity="many">%1$d controles transmitindo para %2$s</item>
         <item quantity="other">%1$d controles transmitindo para %2$s</item>
     </plurals>
-    <string name="streaming_notification_body_usb_hold">Controle USB mantido no modo direto</string>
+    <string name="streaming_notification_body_usb_hold">Controles pausados. Abra o Dish para continuar jogando.</string>
+    <plurals name="streaming_notification_body_background">
+        <item quantity="one">%1$d controle transmitindo para %2$s em segundo plano</item>
+        <item quantity="many">%1$d controles transmitindo para %2$s em segundo plano</item>
+        <item quantity="other">%1$d controles transmitindo para %2$s em segundo plano</item>
+    </plurals>
+    <string name="streaming_notification_body_reconnecting">Aguardando %1$s reconectar</string>
+    <plurals name="streaming_notification_body_idle_stopped">
+        <item quantity="one">Parado após %1$d minuto sem atividade. Abra o Dish para voltar a jogar.</item>
+        <item quantity="many">Parado após %1$d minutos sem atividade. Abra o Dish para voltar a jogar.</item>
+        <item quantity="other">Parado após %1$d minutos sem atividade. Abra o Dish para voltar a jogar.</item>
+    </plurals>
+    <string name="streaming_notification_float">Janela flutuante</string>
+    <string name="leave_still_streaming">O Dish continua transmitindo em segundo plano.</string>
+    <string name="leave_still_streaming_slower">O Dish continua transmitindo. As respostas do PC podem ficar mais lentas em segundo plano.</string>
+    <string name="leave_some_paused">Os controles no modo Direto continuam transmitindo. Os outros foram pausados.</string>
+    <string name="leave_paused">O Dish pausou seus controles. Abra o Dish para voltar a jogar.</string>
+    <string name="leave_channel_name">Sair do Dish</string>
+    <string name="leave_channel_description">Diz o que seus controles fazem quando o Dish sai da tela, se o Android não mostrou a mensagem curta.</string>
     <string name="streaming_notification_stop">Parar</string>
 
     <!-- Tela de fallback quando o carregamento nativo falha. -->

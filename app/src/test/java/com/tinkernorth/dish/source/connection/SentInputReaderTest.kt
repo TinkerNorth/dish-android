@@ -16,6 +16,8 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -122,6 +124,21 @@ class SentInputReaderTest {
         every { bt.reportsSent(CONSOLE) } returns 7L
 
         assertEquals(mapOf(BLUETOOTH_SLOT to 7L, UNBOUND_SLOT to 0L), reader.countsFor(setOf(BLUETOOTH_SLOT, UNBOUND_SLOT)))
+    }
+
+    @Test
+    fun `a count that rose since the last look is input that went out`() {
+        assertTrue(hasSentInputSince(mapOf(SATELLITE_SLOT to 4L), mapOf(SATELLITE_SLOT to 5L)))
+    }
+
+    @Test
+    fun `counts that stand still are no input`() {
+        assertFalse(hasSentInputSince(mapOf(SATELLITE_SLOT to 5L), mapOf(SATELLITE_SLOT to 5L)))
+    }
+
+    @Test
+    fun `a slot seen for the first time is no input until it sends again`() {
+        assertFalse(hasSentInputSince(emptyMap(), mapOf(SATELLITE_SLOT to 5L)))
     }
 
     private companion object {

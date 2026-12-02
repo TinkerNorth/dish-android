@@ -374,7 +374,23 @@
         <item quantity="one">%1$d Controller streamt an %2$s</item>
         <item quantity="other">%1$d Controller streamen an %2$s</item>
     </plurals>
-    <string name="streaming_notification_body_usb_hold">USB-Controller im Direktmodus gehalten</string>
+    <string name="streaming_notification_body_usb_hold">Controller pausiert. Öffne Dish, um weiterzuspielen.</string>
+    <plurals name="streaming_notification_body_background">
+        <item quantity="one">%1$d Controller streamt im Hintergrund an %2$s</item>
+        <item quantity="other">%1$d Controller streamen im Hintergrund an %2$s</item>
+    </plurals>
+    <string name="streaming_notification_body_reconnecting">Wartet darauf, dass %1$s sich wieder verbindet</string>
+    <plurals name="streaming_notification_body_idle_stopped">
+        <item quantity="one">Nach %1$d Minute ohne Eingabe gestoppt. Öffne Dish, um weiterzuspielen.</item>
+        <item quantity="other">Nach %1$d Minuten ohne Eingabe gestoppt. Öffne Dish, um weiterzuspielen.</item>
+    </plurals>
+    <string name="streaming_notification_float">Schwebendes Fenster</string>
+    <string name="leave_still_streaming">Dish streamt im Hintergrund weiter.</string>
+    <string name="leave_still_streaming_slower">Dish streamt weiter. Antworten vom PC können im Hintergrund langsamer sein.</string>
+    <string name="leave_some_paused">Controller im Direkt-Modus streamen weiter. Die anderen pausieren.</string>
+    <string name="leave_paused">Dish hat deine Controller pausiert. Öffne Dish, um weiterzuspielen.</string>
+    <string name="leave_channel_name">Dish verlassen</string>
+    <string name="leave_channel_description">Sagt, was deine Controller tun, wenn Dish den Bildschirm verlässt, falls Android die kurze Meldung nicht gezeigt hat.</string>
     <string name="streaming_notification_stop">Stoppen</string>
 
     <!-- Fallback-Bildschirm, wenn das native Laden fehlschlägt. -->
