@@ -3,146 +3,40 @@
 
 package com.tinkernorth.dish.integration
 
-import android.Manifest
-import android.accessibilityservice.AccessibilityService
 import android.app.Activity
-import android.app.Notification
-import android.app.NotificationManager
 import android.content.pm.PackageManager
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
-import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.View
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.composer.CONTROLLER_TYPE_XBOX
-import com.tinkernorth.dish.core.jni.PhysicalSlotNative
-import com.tinkernorth.dish.source.connection.SatelliteSessionState
-import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.store.LeaveBehavior
-import com.tinkernorth.dish.source.system.BackgroundPlayMarker
 import com.tinkernorth.dish.source.system.DishPresence
 import com.tinkernorth.dish.ui.main.MainActivity
 import com.tinkernorth.dish.ui.settings.SettingsActivity
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * What leaving Dish does to a controller in Direct mode, through the real application: its two
- * lifecycles, the slot binder, the native slot table and the wire, against an in-process
- * satellite, with Android's own home action and picture-in-picture.
- *
- * An emulator has no USB port, so the pad is one the registry is told of, and its reports enter
- * the slot through the native key entry in place of a poller's read; from the slot onward it is
- * the Direct pad's own path. What this cannot show is what a phone does to a process left in the
- * background: Android never stops or throttles a process under instrumentation.
+ * What leaving Dish does to a controller in Direct mode: whether it keeps reaching the satellite
+ * with Background chosen, is let go cleanly with Pause, and plays on as a picture-in-picture tile,
+ * with Android's own home action. [DirectPadDeviceTest] says what the pad is and what an emulator
+ * cannot show.
  */
 @RunWith(AndroidJUnit4::class)
-class LeavingDishIntegrationTest {
-    private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
-    private val context get() = instrumentation.targetContext
-    private var fake: FakeSatellite? = null
-
-    @Before
-    fun setUp() {
-        AppSingletons.resetConnections()
-        allowNotifications()
-    }
-
-    @After
-    fun tearDown() {
-        AppSingletons.registry.removeUsbSynthetic(DIRECT_PAD)
-        AppSingletons.resetConnections()
-        fake?.close()
-        fake = null
-    }
-
-    // The streaming notification is read back below, and from Android 13 it is posted only with
-    // this permission. The local network, which the main screen would otherwise ask for over
-    // itself (and Android floats only a screen in front), is granted with the app's graph.
-    private fun allowNotifications() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
-    }
-
-    private fun aDirectPadBoundToASatellite(): FakeSatellite {
-        val satellite = FakeSatellite().also { fake = it }
-        val server = satellite.server()
-        val id = satelliteConnectionIdFor(server)
-        AppSingletons.satellite.pairWithPin(server, "1234")
-        assertTrue(
-            "session should reach Live",
-            await {
-                AppSingletons.satellite
-                    .get(id)
-                    ?.state
-                    ?.value == SatelliteSessionState.Live
-            },
-        )
-        AppSingletons.registry.addUsbSynthetic(
-            deviceId = DIRECT_PAD,
-            name = "Direct pad",
-            hasGyro = false,
-            pollRateHz = 0,
-            vendorId = XBOX_VENDOR,
-            productId = XBOX_PAD,
-        )
-        assertTrue("the hub should take the binding", AppSingletons.hub.bind(DIRECT_SLOT, id, CONTROLLER_TYPE_XBOX))
-        return satellite
-    }
-
-    private fun choose(behavior: LeaveBehavior) = AppSingletons.leaveBehavior.setBehavior(behavior)
-
-    private fun presence(): DishPresence = AppSingletons.play.state.value.presence
-
-    private fun isPlaying(): Boolean = AppSingletons.play.state.value.playing == setOf(DIRECT_SLOT)
-
-    private fun isStreaming(): Boolean = AppSingletons.streaming.run.value.running
-
-    private fun key(
-        keyCode: Int,
-        action: Int,
-    ) = PhysicalSlotNative.processGamepadKeyEvent(DIRECT_PAD, InputDevice.SOURCE_GAMEPAD, action, keyCode)
-
-    // UDP is lossy and the native slot binds a moment after the play state says it plays, so the
-    // button is pressed afresh until the satellite's latest report holds it. It is left held.
-    private fun FakeSatellite.comesToSeeHeld(
-        keyCode: Int,
-        bit: Int,
-    ): Boolean {
-        val deadline = System.currentTimeMillis() + WIRE_TIMEOUT_MS
-        while (System.currentTimeMillis() < deadline) {
-            key(keyCode, KeyEvent.ACTION_UP)
-            key(keyCode, KeyEvent.ACTION_DOWN)
-            Thread.sleep(WIRE_SETTLE_MS)
-            if (holdsNow(bit)) return true
-        }
-        return false
-    }
-
-    private fun FakeSatellite.holdsNow(bit: Int): Boolean = (gamepadButtons.lastOrNull() ?: 0) and bit != 0
-
-    private fun goHome() {
-        val wentHome = instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
-        assertTrue("Android should take the home action", wentHome)
-    }
-
+class LeavingDishIntegrationTest : DirectPadDeviceTest() {
     private fun canFloat(): Boolean {
         val isOldEnough = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
         return isOldEnough && context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
@@ -170,14 +64,6 @@ class LeavingDishIntegrationTest {
         return status.get()
     }
 
-    private fun resumedScreens(): List<Activity> {
-        val resumed = AtomicReference<List<Activity>>(emptyList())
-        instrumentation.runOnMainSync {
-            resumed.set(ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).toList())
-        }
-        return resumed.get()
-    }
-
     // Asked of the screen itself, whatever stage it is in: a scenario answers only for a screen
     // in a steady one.
     private fun mainScreenIsATile(): Boolean {
@@ -198,41 +84,6 @@ class LeavingDishIntegrationTest {
                 .filterIsInstance<SettingsActivity>()
                 .forEach(Activity::finish)
         }
-    }
-
-    private fun answeredChecks(): Long =
-        AppSingletons.heartbeats
-            .countsFor(setOf(DIRECT_SLOT))
-            .values
-            .sumOf { it.answered }
-
-    private fun markerFile() = File(context.noBackupFilesDir, BackgroundPlayMarker.FILE_NAME)
-
-    private fun streamingNotification(): Notification? {
-        val notifications = context.getSystemService(NotificationManager::class.java)
-        val ofTheService =
-            notifications.activeNotifications.firstOrNull { it.notification.flags and Notification.FLAG_FOREGROUND_SERVICE != 0 }
-        return ofTheService?.notification
-    }
-
-    private fun streamingNotificationText(): String? =
-        streamingNotification()
-            ?.extras
-            ?.getCharSequence(Notification.EXTRA_TEXT)
-            ?.toString()
-
-    // The notification's own Stop button, as a tap on it in the shade would send it.
-    private fun stopButton(): Notification.Action? {
-        val stop = context.getString(R.string.streaming_notification_stop)
-        return streamingNotification()?.actions?.firstOrNull { it.title.toString() == stop }
-    }
-
-    private fun backgroundBody(): String {
-        val host =
-            AppSingletons.hub.connections.value
-                .first()
-                .label
-        return context.resources.getQuantityString(R.plurals.streaming_notification_body_background, 1, 1, host)
     }
 
     @Test
@@ -430,18 +281,5 @@ class LeavingDishIntegrationTest {
             assertFalse("the screen left behind must not float", floated)
             assertEquals(DishPresence.ON_SCREEN, presence())
         }
-    }
-
-    private companion object {
-        const val DIRECT_PAD = -1000
-        const val DIRECT_SLOT = "-1000"
-        const val XBOX_VENDOR = 0x045E
-        const val XBOX_PAD = 0x028E
-        const val XUSB_A = 0x1000
-        const val XUSB_B = 0x2000
-        const val NEUTRAL = 0
-        const val WIRE_TIMEOUT_MS = 20_000L
-        const val WIRE_SETTLE_MS = 250L
-        const val QUIET_MS = 1_500L
     }
 }
