@@ -10,7 +10,6 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
 import com.tinkernorth.dish.composer.StreamingLifecycle
-import com.tinkernorth.dish.composer.StreamingRun
 import com.tinkernorth.dish.di.IoDispatcher
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
@@ -62,11 +61,6 @@ internal fun stoppedInBackgroundFor(
     val isNothingToReport = cause.reason in DISHS_OWN_FAILURES || cause.reason in SOMEONES_CHOICE
     return if (isNothingToReport) null else StoppedInBackground.BY_ANDROID
 }
-
-internal fun marksBackgroundPlay(
-    running: Boolean,
-    presence: DishPresence,
-): Boolean = running && presence == DishPresence.OFF_SCREEN
 
 // A file that exists exactly while background play is under way and holds when it began. A
 // process that dies leaves it behind, which is how the next launch knows play was cut short.
@@ -127,12 +121,10 @@ class BackgroundPlayLedger
         private suspend fun keep(marker: BackgroundPlayMarker) {
             setState(stoppedInBackgroundFor(marker.takeCutShort(), recordedExits()))
             streaming.run
-                .map(::isPlayingAway)
+                .map { run -> run.isAway }
                 .distinctUntilChanged()
                 .collect { playingAway -> mark(marker, playingAway) }
         }
-
-        private fun isPlayingAway(run: StreamingRun): Boolean = marksBackgroundPlay(run.running, run.presence)
 
         private fun mark(
             marker: BackgroundPlayMarker,

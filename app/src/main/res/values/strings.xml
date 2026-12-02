@@ -456,6 +456,15 @@
     <string name="stopped_in_background_body_android">Android closed Dish while it was streaming. Letting Dish use the battery without limits, in its app settings, usually prevents this.</string>
     <string name="stopped_in_background_body_unknown">Dish closed while it was streaming in the background.</string>
     <string name="stopped_in_background_action">App settings</string>
+    <plurals name="away_title">
+        <item quantity="one">Dish streamed in the background for %1$d minute</item>
+        <item quantity="other">Dish streamed in the background for %1$d minutes</item>
+    </plurals>
+    <string name="away_checks">Connection checks the PC answered: %1$d of %2$d.</string>
+    <plurals name="away_drops">
+        <item quantity="one">The connection dropped %1$d time.</item>
+        <item quantity="other">The connection dropped %1$d times.</item>
+    </plurals>
     <string name="streaming_notification_stop">Stop</string>
 
     <!-- Native-load fatal fallback. -->

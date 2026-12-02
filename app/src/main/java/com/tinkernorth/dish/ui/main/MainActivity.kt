@@ -23,6 +23,8 @@ import androidx.recyclerview.widget.ConcatAdapter
 import com.google.androidgamesdk.GameActivity
 import com.tinkernorth.dish.DishApplication
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.composer.AwayMeter
+import com.tinkernorth.dish.composer.AwayNumbers
 import com.tinkernorth.dish.composer.CapabilityComposer
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.MicIndicatorCoordinator
@@ -95,6 +97,8 @@ class MainActivity :
     @Inject lateinit var streamTiles: StreamTiles
 
     @Inject lateinit var backgroundPlayLedger: BackgroundPlayLedger
+
+    @Inject lateinit var awayMeter: AwayMeter
 
     @Inject lateinit var onboarding: OnboardingPreferenceStore
 
@@ -301,6 +305,7 @@ class MainActivity :
     private fun observeViewModel() {
         observeWhileStarted(viewModel.uiState) { updateUI(it) }
         observeWhileStarted(backgroundPlayLedger.state) { tellOfAStopInTheBackground(it) }
+        observeWhileStarted(awayMeter.state) { tellOfTheTimeAway(it) }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.events.collect { handleEvent(it) } }
         }
@@ -319,6 +324,25 @@ class MainActivity :
         )
         backgroundPlayLedger.acknowledge()
     }
+
+    // What Dish counted while it streamed off screen, told once when a person is back.
+    private fun tellOfTheTimeAway(numbers: AwayNumbers?) {
+        if (numbers == null) return
+        notifications.info(
+            glyph = R.drawable.ic_satellite_connected,
+            title = resources.getQuantityString(R.plurals.away_title, numbers.minutes, numbers.minutes),
+            body = awayLinesFor(numbers).joinToString(separator = "\n", transform = ::awayLineText).ifEmpty { null },
+            key = "away-numbers",
+            durationMs = DishNotification.DURATION_LONG,
+        )
+        awayMeter.acknowledge()
+    }
+
+    private fun awayLineText(line: AwayLine): String =
+        when (line) {
+            is AwayLine.Checks -> getString(R.string.away_checks, line.answered, line.sent)
+            is AwayLine.Drops -> resources.getQuantityString(R.plurals.away_drops, line.count, line.count)
+        }
 
     private fun openDishInSystemSettings() {
         startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))

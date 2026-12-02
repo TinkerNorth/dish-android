@@ -31,6 +31,9 @@ data class StreamingRun(
     val presence: DishPresence,
     val idle: Boolean = false,
 ) {
+    // Streaming with no screen of Dish to be seen: background play.
+    val isAway: Boolean get() = running && presence == DishPresence.OFF_SCREEN
+
     companion object {
         val Stopped = StreamingRun(running = false, presence = DishPresence.OFF_SCREEN)
     }

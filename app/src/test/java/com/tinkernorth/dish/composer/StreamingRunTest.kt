@@ -34,6 +34,14 @@ class StreamingRunTest {
     }
 
     @Test
+    fun `streaming is away only while it runs with no screen of Dish to be seen`() {
+        assertTrue(StreamingRun(running = true, presence = DishPresence.OFF_SCREEN).isAway)
+        assertFalse(StreamingRun(running = false, presence = DishPresence.OFF_SCREEN).isAway)
+        assertFalse(StreamingRun(running = true, presence = DishPresence.ON_SCREEN).isAway)
+        assertFalse(StreamingRun(running = true, presence = DishPresence.TILE).isAway)
+    }
+
+    @Test
     fun `on screen streaming runs`() {
         assertTrue(streamingRunAfter(StreamingRun.Stopped, play(DishPresence.ON_SCREEN)).running)
     }

@@ -12,6 +12,7 @@ import com.tinkernorth.dish.composer.StreamingLifecycle
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.repository.ConnectionStore
 import com.tinkernorth.dish.repository.SatelliteCatalogRepository
+import com.tinkernorth.dish.source.connection.HeartbeatReader
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.store.ControllerTypeStore
 import com.tinkernorth.dish.source.store.LeaveBehaviorStore
@@ -65,6 +66,9 @@ object AppSingletons {
     lateinit var streaming: StreamingLifecycle
         private set
 
+    lateinit var heartbeats: HeartbeatReader
+        private set
+
     private var grabbed = false
 
     @Synchronized
@@ -89,6 +93,7 @@ object AppSingletons {
                 registry = activity.gamepadRegistry
                 play = activity.play
                 streaming = activity.backgroundPlayLedger.fieldValue("streaming") as StreamingLifecycle
+                heartbeats = activity.awayMeter.fieldValue("heartbeats") as HeartbeatReader
             }
         }
         leaveBehavior = play.fieldValue("leaveBehavior") as LeaveBehaviorStore

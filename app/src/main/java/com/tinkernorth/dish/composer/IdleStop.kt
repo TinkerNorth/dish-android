@@ -6,7 +6,6 @@ package com.tinkernorth.dish.composer
 import android.os.SystemClock
 import com.tinkernorth.dish.source.connection.SentInputReader
 import com.tinkernorth.dish.source.connection.hasSentInputSince
-import com.tinkernorth.dish.source.system.DishPresence
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -74,7 +73,7 @@ class IdleStopController
 
         internal suspend fun watch(nowMs: () -> Long) {
             streaming.run
-                .map(::isPlayingAway)
+                .map { run -> run.isAway }
                 .distinctUntilChanged()
                 .collectLatest { isAway -> if (isAway) stopOnceIdle(nowMs) }
         }
@@ -95,5 +94,3 @@ class IdleStopController
                 }
             }
     }
-
-private fun isPlayingAway(run: StreamingRun): Boolean = run.running && run.presence == DishPresence.OFF_SCREEN

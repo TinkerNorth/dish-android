@@ -395,6 +395,15 @@
     <string name="stopped_in_background_body_android">Android hat Dish beim Streamen geschlossen. Wenn du Dish in den App-Einstellungen die Akkunutzung ohne Einschränkung erlaubst, passiert das meist nicht mehr.</string>
     <string name="stopped_in_background_body_unknown">Dish wurde geschlossen, während es im Hintergrund streamte.</string>
     <string name="stopped_in_background_action">App-Einstellungen</string>
+    <plurals name="away_title">
+        <item quantity="one">Dish hat %1$d Minute im Hintergrund gestreamt</item>
+        <item quantity="other">Dish hat %1$d Minuten im Hintergrund gestreamt</item>
+    </plurals>
+    <string name="away_checks">Vom PC beantwortete Verbindungsprüfungen: %1$d von %2$d.</string>
+    <plurals name="away_drops">
+        <item quantity="one">Die Verbindung ist %1$d Mal abgebrochen.</item>
+        <item quantity="other">Die Verbindung ist %1$d Mal abgebrochen.</item>
+    </plurals>
     <string name="streaming_notification_stop">Stoppen</string>
 
     <!-- Fallback-Bildschirm, wenn das native Laden fehlschlägt. -->

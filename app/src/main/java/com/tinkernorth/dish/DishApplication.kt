@@ -8,6 +8,7 @@ import android.os.StrictMode
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.tinkernorth.dish.bench.HotPathBenchController
+import com.tinkernorth.dish.composer.AwayMeter
 import com.tinkernorth.dish.composer.CatalogPrewarmer
 import com.tinkernorth.dish.composer.CrashReportingController
 import com.tinkernorth.dish.composer.DiagnosticsLogRecorder
@@ -153,6 +154,8 @@ class DishApplication : Application() {
 
     @Inject lateinit var leaveAnnouncer: LeaveAnnouncer
 
+    @Inject lateinit var awayMeter: AwayMeter
+
     // Exposed so StreamingService (framework-owned lifecycle) can reuse the Hilt singleton scope.
     @Inject lateinit var processScope: CoroutineScope
 
@@ -252,6 +255,7 @@ class DishApplication : Application() {
         streaming.addObserver(streamingServiceController)
         idleStopController.install()
         leaveAnnouncer.install()
+        awayMeter.install()
     }
 
     private fun installSessionObservers(

@@ -402,6 +402,17 @@
     <string name="stopped_in_background_body_android">O Android fechou o Dish enquanto ele transmitia. Permitir que o Dish use a bateria sem restrições, nas configurações do app, costuma evitar isso.</string>
     <string name="stopped_in_background_body_unknown">O Dish fechou enquanto transmitia em segundo plano.</string>
     <string name="stopped_in_background_action">Configurações do app</string>
+    <plurals name="away_title">
+        <item quantity="one">O Dish transmitiu em segundo plano por %1$d minuto</item>
+        <item quantity="many">O Dish transmitiu em segundo plano por %1$d minutos</item>
+        <item quantity="other">O Dish transmitiu em segundo plano por %1$d minutos</item>
+    </plurals>
+    <string name="away_checks">Verificações de conexão respondidas pelo PC: %1$d de %2$d.</string>
+    <plurals name="away_drops">
+        <item quantity="one">A conexão caiu %1$d vez.</item>
+        <item quantity="many">A conexão caiu %1$d vezes.</item>
+        <item quantity="other">A conexão caiu %1$d vezes.</item>
+    </plurals>
     <string name="streaming_notification_stop">Parar</string>
 
     <!-- Tela de fallback quando o carregamento nativo falha. -->

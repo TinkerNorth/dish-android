@@ -204,6 +204,12 @@ class LeavingDishIntegrationTest {
         }
     }
 
+    private fun answeredChecks(): Long =
+        AppSingletons.heartbeats
+            .countsFor(setOf(DIRECT_SLOT))
+            .values
+            .sumOf { it.answered }
+
     private fun markerFile() = File(context.noBackupFilesDir, BackgroundPlayMarker.FILE_NAME)
 
     private fun streamingNotificationText(): String? {
@@ -244,6 +250,8 @@ class LeavingDishIntegrationTest {
                 satellite.comesToSeeHeld(KeyEvent.KEYCODE_BUTTON_B, XUSB_B),
             )
             assertTrue("background play should be marked while it lasts", await { markerFile().exists() })
+            val answeredSoFar = answeredChecks()
+            assertTrue("the satellite's answers should still be counted off screen", await { answeredChecks() > answeredSoFar })
             assertTrue(
                 "the notification should say it streams in the background, was \"${streamingNotificationText()}\"",
                 await { streamingNotificationText() == backgroundBody() },

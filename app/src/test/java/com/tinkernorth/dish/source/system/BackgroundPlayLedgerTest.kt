@@ -261,14 +261,6 @@ class BackgroundPlayLedgerTest {
         assertEquals(ApplicationExitInfo.REASON_PACKAGE_UPDATED, EXIT_PACKAGE_UPDATED)
     }
 
-    @Test
-    fun `playing away is marked and anything else is not`() {
-        assertTrue(marksBackgroundPlay(running = true, presence = DishPresence.OFF_SCREEN))
-        assertFalse(marksBackgroundPlay(running = false, presence = DishPresence.OFF_SCREEN))
-        assertFalse(marksBackgroundPlay(running = true, presence = DishPresence.ON_SCREEN))
-        assertFalse(marksBackgroundPlay(running = true, presence = DishPresence.TILE))
-    }
-
     private companion object {
         const val STARTED_AT = 1_700_000_000_000L
         const val DIRECT_PAD = -1000

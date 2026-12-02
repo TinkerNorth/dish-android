@@ -399,6 +399,17 @@
     <string name="stopped_in_background_body_android">Android je zatvorio Dish dok je strimao. Ako u postavkama aplikacije dopustite Dishu da koristi bateriju bez ograničenja, to obično više neće biti slučaj.</string>
     <string name="stopped_in_background_body_unknown">Dish se zatvorio dok je strimao u pozadini.</string>
     <string name="stopped_in_background_action">Postavke aplikacije</string>
+    <plurals name="away_title">
+        <item quantity="one">Dish je strimao u pozadini %1$d minutu</item>
+        <item quantity="few">Dish je strimao u pozadini %1$d minute</item>
+        <item quantity="other">Dish je strimao u pozadini %1$d minuta</item>
+    </plurals>
+    <string name="away_checks">Provjere veze na koje je PC odgovorio: %1$d od %2$d.</string>
+    <plurals name="away_drops">
+        <item quantity="one">Veza je prekinuta %1$d put.</item>
+        <item quantity="few">Veza je prekinuta %1$d puta.</item>
+        <item quantity="other">Veza je prekinuta %1$d puta.</item>
+    </plurals>
     <string name="streaming_notification_stop">Zaustavi</string>
 
     <!-- Rezervni ekran kada nativno učitavanje ne uspije. -->
