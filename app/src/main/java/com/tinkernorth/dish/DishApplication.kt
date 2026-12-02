@@ -16,6 +16,7 @@ import com.tinkernorth.dish.composer.LinkHistoryRecorder
 import com.tinkernorth.dish.composer.MoonlightBindingRestoreController
 import com.tinkernorth.dish.composer.MoonlightSessionController
 import com.tinkernorth.dish.composer.SlotTopologyController
+import com.tinkernorth.dish.composer.StreamingLifecycle
 import com.tinkernorth.dish.composer.StreamingServiceController
 import com.tinkernorth.dish.composer.TrackpadPickGateway
 import com.tinkernorth.dish.composer.WakeStateController
@@ -48,6 +49,7 @@ import com.tinkernorth.dish.source.system.BluetoothPermissionStateObserver
 import com.tinkernorth.dish.source.system.ConnectionForegroundObserver
 import com.tinkernorth.dish.source.system.MicPermissionGate
 import com.tinkernorth.dish.source.system.NetworkStateObserver
+import com.tinkernorth.dish.source.system.PresenceSource
 import com.tinkernorth.dish.source.update.UpdateNotices
 import com.tinkernorth.dish.source.usb.PollRateSampler
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
@@ -138,6 +140,10 @@ class DishApplication : Application() {
 
     @Inject lateinit var controllerDbUpdater: ControllerDbUpdater
 
+    @Inject lateinit var presenceSource: PresenceSource
+
+    @Inject lateinit var streamingLifecycle: StreamingLifecycle
+
     // Exposed so StreamingService (framework-owned lifecycle) can reuse the Hilt singleton scope.
     @Inject lateinit var processScope: CoroutineScope
 
@@ -219,51 +225,64 @@ class DishApplication : Application() {
             .penaltyLog()
             .build()
 
+    // Two lifecycles: [screens] is STARTED while a screen of Dish is visible (a tile counts), and
+    // [streaming] while streaming runs, which outlives the screens for a Direct pad once the person
+    // chose background play. What a Direct pad needs to keep playing follows streaming; what only
+    // makes sense with a screen, or needs one by Android's rules, follows the screens.
     private fun installNativeBackedObservers() {
-        val lifecycle = ProcessLifecycleOwner.get().lifecycle
-        installSessionObservers(lifecycle)
-        installInputSources(lifecycle)
-        installAudioEngines(lifecycle)
+        val screens = ProcessLifecycleOwner.get().lifecycle
+        screens.addObserver(presenceSource)
+        streamingLifecycle.install()
+        val streaming = streamingLifecycle.lifecycle
+        installSessionObservers(screens, streaming)
+        installInputSources(screens, streaming)
+        installAudioEngines(screens)
         installNativeBridges()
-        lifecycle.addObserver(networkStateObserver)
-        lifecycle.addObserver(streamingServiceController)
+        screens.addObserver(networkStateObserver)
+        streaming.addObserver(streamingServiceController)
     }
 
-    private fun installSessionObservers(lifecycle: Lifecycle) {
-        lifecycle.addObserver(connectionForegroundObserver)
-        lifecycle.addObserver(slotTopologyController)
-        lifecycle.addObserver(moonlightSessionController)
-        lifecycle.addObserver(moonlightBindingRestoreController)
+    private fun installSessionObservers(
+        screens: Lifecycle,
+        streaming: Lifecycle,
+    ) {
+        screens.addObserver(connectionForegroundObserver)
+        streaming.addObserver(slotTopologyController)
+        screens.addObserver(moonlightSessionController)
+        screens.addObserver(moonlightBindingRestoreController)
     }
 
     // The installs here are process-scoped so bindings survive the MainActivity →
     // GamepadOverlayActivity handoff, and so the capability model is composed whether or not a
     // screen is up.
-    private fun installInputSources(lifecycle: Lifecycle) {
+    private fun installInputSources(
+        screens: Lifecycle,
+        streaming: Lifecycle,
+    ) {
         physicalGamepadRegistry.install()
         usbGamepadManager.install()
         steamBleManager.install()
         pollRateSampler.install()
         inputRateStore.install()
         padAudioRouteResolver.install()
-        lifecycle.addObserver(physicalSlotBindingObserver)
-        lifecycle.addObserver(physicalBatterySource)
-        lifecycle.addObserver(virtualBatterySource)
-        lifecycle.addObserver(physicalMotionSource)
-        lifecycle.addObserver(wakeStateController)
-        lifecycle.addObserver(bluetoothBondMonitor)
-        lifecycle.addObserver(bluetoothAdapterStateObserver)
-        lifecycle.addObserver(bluetoothPermissionStateObserver)
+        streaming.addObserver(physicalSlotBindingObserver)
+        streaming.addObserver(physicalBatterySource)
+        screens.addObserver(virtualBatterySource)
+        screens.addObserver(physicalMotionSource)
+        streaming.addObserver(wakeStateController)
+        screens.addObserver(bluetoothBondMonitor)
+        screens.addObserver(bluetoothAdapterStateObserver)
+        screens.addObserver(bluetoothPermissionStateObserver)
     }
 
-    // Both engines are process-STARTED like every other streaming source: leaving the app tears
-    // down the foreground service and with it the session, so a microphone that outlived the
-    // foreground would have nowhere to send. Capture registers after the permission gate so the
-    // first plan it sees already carries a re-read grant.
-    private fun installAudioEngines(lifecycle: Lifecycle) {
-        lifecycle.addObserver(micPermissionGate)
-        lifecycle.addObserver(micEngine)
-        lifecycle.addObserver(speakerEngine)
+    // Both engines follow the screens, not streaming: Android lets a microphone start only while
+    // Dish is visible, and from Android 17 holds controller sound to the same rule. A tile is
+    // visible, so both work there. Capture registers after the permission gate so the first plan
+    // it sees already carries a re-read grant.
+    private fun installAudioEngines(screens: Lifecycle) {
+        screens.addObserver(micPermissionGate)
+        screens.addObserver(micEngine)
+        screens.addObserver(speakerEngine)
     }
 
     private fun installNativeBridges() {

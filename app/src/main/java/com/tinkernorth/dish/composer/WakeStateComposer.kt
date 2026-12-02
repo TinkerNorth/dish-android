@@ -5,17 +5,18 @@ package com.tinkernorth.dish.composer
 import com.tinkernorth.dish.architecture.abstracts.AbstractComposer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
 data class WakeState(
     val streamingSlotCount: Int,
     val shouldKeepScreenOn: Boolean,
+    val keepsAwake: Boolean,
 ) {
     companion object {
-        val Idle = WakeState(streamingSlotCount = 0, shouldKeepScreenOn = false)
+        val Idle = WakeState(streamingSlotCount = 0, shouldKeepScreenOn = false, keepsAwake = false)
     }
 }
 
@@ -23,17 +24,15 @@ data class WakeState(
 class WakeStateComposer
     @Inject
     constructor(
-        private val hub: ConnectionCoordinator,
+        private val play: PlayComposer,
         scope: CoroutineScope,
     ) : AbstractComposer<WakeState>(scope, WakeState.Idle) {
-        override fun upstream(): Flow<WakeState> = combine(hub.bindings, hub.connections, ::wakeStateFor).distinctUntilChanged()
+        override fun upstream(): Flow<WakeState> = play.state.map(::wakeStateFor).distinctUntilChanged()
     }
 
-internal fun wakeStateFor(
-    bindings: Map<String, String>,
-    conns: List<ConnectionSummary>,
-): WakeState {
-    val byId = conns.associateBy { it.id }
-    val count = bindings.values.count { cid -> byId[cid]?.live == LinkState.Connected }
-    return WakeState(streamingSlotCount = count, shouldKeepScreenOn = count > 0)
-}
+internal fun wakeStateFor(play: PlayState): WakeState =
+    WakeState(
+        streamingSlotCount = play.playing.size,
+        shouldKeepScreenOn = holdsTheScreenOn(play),
+        keepsAwake = keepsThePhoneAwake(play),
+    )

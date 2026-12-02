@@ -6,6 +6,8 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.os.Build
 import android.util.Log
+import androidx.lifecycle.LifecycleRegistry
+import com.tinkernorth.dish.composer.LifecycleRegistryFactory
 import com.tinkernorth.dish.core.input.GamepadProfile
 import com.tinkernorth.dish.repository.KeystoreSecretSealer
 import com.tinkernorth.dish.repository.SecretSealer
@@ -30,6 +32,10 @@ import javax.inject.Singleton
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class IoDispatcher
+
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class MainDispatcher
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -59,6 +65,15 @@ object AppModule {
     @Singleton
     @IoDispatcher
     fun provideIoDispatcher(): CoroutineDispatcher = Dispatchers.IO
+
+    @Provides
+    @Singleton
+    @MainDispatcher
+    fun provideMainDispatcher(): CoroutineDispatcher = Dispatchers.Main.immediate
+
+    @Provides
+    @Singleton
+    fun provideLifecycleRegistryFactory(): LifecycleRegistryFactory = LifecycleRegistryFactory(::LifecycleRegistry)
 
     @Provides
     @Singleton

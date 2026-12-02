@@ -4,83 +4,54 @@ package com.tinkernorth.dish.composer
 
 import com.tinkernorth.dish.architecture.testing.composerTest
 import com.tinkernorth.dish.architecture.testing.probe
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
+import com.tinkernorth.dish.source.store.LeaveBehavior
+import com.tinkernorth.dish.source.system.DishPresence
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class WakeStateComposerTest {
-    private fun connectionSummary(
-        id: String,
-        live: LinkState,
-    ): ConnectionSummary =
-        ConnectionSummary(
-            id = id,
-            kind = ConnectionKind.SATELLITE,
-            label = id,
-            detail = "",
-            live = live,
-            boundSlotIds = emptyList(),
-        )
-
-    private fun composerFor(
-        bindings: MutableStateFlow<
-            Map<
-                String,
-                String,
-            >,
-        >,
-        connections: MutableStateFlow<List<ConnectionSummary>>,
-        scope: kotlinx.coroutines.CoroutineScope,
-    ): WakeStateComposer {
-        val hub: ConnectionCoordinator =
-            mockk {
-                every { this@mockk.bindings } returns bindings
-                every { this@mockk.connections } returns connections
-            }
-        return WakeStateComposer(hub, scope)
-    }
-
     @Test
     fun `idle when no bindings`() =
         composerTest {
-            val bindings = MutableStateFlow<Map<String, String>>(emptyMap())
-            val conns = MutableStateFlow<List<ConnectionSummary>>(emptyList())
-            val probe = composerFor(bindings, conns, backgroundScope).probe(this)
+            val play = PlayComposerHarness(backgroundScope)
+            play.comeOnScreen()
+            val probe = WakeStateComposer(play.composer, backgroundScope).probe(this)
             testScheduler.runCurrent()
 
             probe.assertLatest(WakeState.Idle)
         }
 
     @Test
-    fun `streamingSlotCount counts slots whose connection is Connected`() =
+    fun `streamingSlotCount counts slots whose link streams`() =
         composerTest {
-            val bindings = MutableStateFlow(mapOf("slot-1" to "sat-A", "slot-2" to "sat-B"))
-            val conns =
-                MutableStateFlow(
-                    listOf(
-                        connectionSummary("sat-A", LinkState.Connected),
-                        connectionSummary("sat-B", LinkState.Connecting),
-                    ),
+            val play =
+                PlayComposerHarness(
+                    backgroundScope,
+                    bindings = mapOf("slot-1" to "sat-A", "slot-2" to "sat-B"),
+                    connections = listOf(satelliteLink("sat-A", LinkState.Connected), satelliteLink("sat-B", LinkState.Connecting)),
                 )
-            val probe = composerFor(bindings, conns, backgroundScope).probe(this)
+            play.comeOnScreen()
+            val probe = WakeStateComposer(play.composer, backgroundScope).probe(this)
             testScheduler.runCurrent()
 
-            probe.assertLatest(WakeState(streamingSlotCount = 1, shouldKeepScreenOn = true))
+            probe.assertLatest(WakeState(streamingSlotCount = 1, shouldKeepScreenOn = true, keepsAwake = true))
         }
 
     @Test
     fun `shouldKeepScreenOn flips when last Connected slot disconnects`() =
         composerTest {
-            val bindings = MutableStateFlow(mapOf("slot-1" to "sat-A"))
-            val conns = MutableStateFlow(listOf(connectionSummary("sat-A", LinkState.Connected)))
-            val probe = composerFor(bindings, conns, backgroundScope).probe(this)
+            val play =
+                PlayComposerHarness(
+                    backgroundScope,
+                    bindings = mapOf("slot-1" to "sat-A"),
+                    connections = listOf(satelliteLink("sat-A", LinkState.Connected)),
+                )
+            play.comeOnScreen()
+            val probe = WakeStateComposer(play.composer, backgroundScope).probe(this)
             testScheduler.runCurrent()
-
             assertEquals(true, probe.latest.shouldKeepScreenOn)
 
-            conns.value = listOf(connectionSummary("sat-A", LinkState.Saved))
+            play.connections.value = listOf(satelliteLink("sat-A", LinkState.Saved))
             testScheduler.runCurrent()
 
             assertEquals(false, probe.latest.shouldKeepScreenOn)
@@ -88,14 +59,37 @@ class WakeStateComposerTest {
         }
 
     @Test
-    fun `wakeStateFor counts only the bound slots whose link is Connected`() {
-        val bindings = mapOf("slot-1" to "sat-A", "slot-2" to "sat-A", "slot-3" to "sat-B", "slot-4" to "sat-gone")
-        val conns =
-            listOf(
-                connectionSummary("sat-A", LinkState.Connected),
-                connectionSummary("sat-B", LinkState.Unstable),
+    fun `a slot on an unstable link still counts, since its pad is still sending`() {
+        val play =
+            PlayState(
+                presence = DishPresence.ON_SCREEN,
+                playing = setOf("slot-1", "slot-2", "slot-3"),
+                waitingForTheLink = setOf("slot-4"),
             )
 
-        assertEquals(WakeState(streamingSlotCount = 2, shouldKeepScreenOn = true), wakeStateFor(bindings, conns))
+        assertEquals(WakeState(streamingSlotCount = 3, shouldKeepScreenOn = true, keepsAwake = true), wakeStateFor(play))
+    }
+
+    @Test
+    fun `a Direct pad playing off screen counts and keeps the phone awake with no screen to hold`() {
+        val play = PlayState(presence = DishPresence.OFF_SCREEN, leaveBehavior = LeaveBehavior.BACKGROUND, playing = setOf(DIRECT_SLOT))
+
+        assertEquals(WakeState(streamingSlotCount = 1, shouldKeepScreenOn = false, keepsAwake = true), wakeStateFor(play))
+    }
+
+    @Test
+    fun `off screen a pad waiting for its link counts for nothing but keeps the phone awake`() {
+        val play =
+            PlayState(
+                presence = DishPresence.OFF_SCREEN,
+                leaveBehavior = LeaveBehavior.BACKGROUND,
+                waitingForTheLink = setOf(DIRECT_SLOT),
+            )
+
+        assertEquals(WakeState(streamingSlotCount = 0, shouldKeepScreenOn = false, keepsAwake = true), wakeStateFor(play))
+    }
+
+    private companion object {
+        const val DIRECT_SLOT = "-1000"
     }
 }

@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+package com.tinkernorth.dish.composer
+
+import com.tinkernorth.dish.architecture.abstracts.AbstractComposer
+import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
+import com.tinkernorth.dish.hotpath.input.slotNeedsTheWindow
+import com.tinkernorth.dish.source.store.LeaveBehavior
+import com.tinkernorth.dish.source.store.LeaveBehaviorStore
+import com.tinkernorth.dish.source.system.DishPresence
+import com.tinkernorth.dish.source.system.PresenceSource
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import javax.inject.Inject
+import javax.inject.Singleton
+
+// What the bound pads can do where Dish is now. A slot is in at most one of the three sets.
+data class PlayState(
+    val presence: DishPresence = DishPresence.OFF_SCREEN,
+    val leaveBehavior: LeaveBehavior = LeaveBehavior.PAUSE,
+    // Sending input: the link streams and the pad can report here.
+    val playing: Set<String> = emptySet(),
+    // The link streams, but the pad needs a window with focus and Dish has none.
+    val waitingForTheWindow: Set<String> = emptySet(),
+    // The pad can report here, but its link is down.
+    val waitingForTheLink: Set<String> = emptySet(),
+) {
+    val playingWithoutTheWindow: Set<String> get() = playing.filterNotTo(mutableSetOf(), ::slotNeedsTheWindow)
+
+    companion object {
+        val Idle = PlayState()
+    }
+}
+
+internal fun linkStreams(live: LinkState?): Boolean = live == LinkState.Connected || live == LinkState.Unstable
+
+// A logical slot (the on-screen pad) always exists; a numeric one only while the registry knows
+// its device.
+private fun slotExists(
+    slotId: String,
+    deviceIds: Set<Int>,
+): Boolean {
+    val deviceId = slotId.toIntOrNull() ?: return true
+    return deviceId in deviceIds
+}
+
+private fun canReportIn(
+    presence: DishPresence,
+    slotId: String,
+): Boolean = presence == DishPresence.ON_SCREEN || !slotNeedsTheWindow(slotId)
+
+internal fun playStateFor(
+    bindings: Map<String, String>,
+    summaries: List<ConnectionSummary>,
+    deviceIds: Set<Int>,
+    presence: DishPresence,
+    leaveBehavior: LeaveBehavior,
+): PlayState {
+    val liveById = summaries.associate { it.id to it.live }
+    val bound = bindings.filterKeys { slotExists(it, deviceIds) }
+    val onAStreamingLink = bound.filterValues { linkStreams(liveById[it]) }.keys
+    val ableToReport = bound.keys.filterTo(mutableSetOf()) { canReportIn(presence, it) }
+    return PlayState(
+        presence = presence,
+        leaveBehavior = leaveBehavior,
+        playing = onAStreamingLink intersect ableToReport,
+        waitingForTheWindow = onAStreamingLink - ableToReport,
+        waitingForTheLink = ableToReport - onAStreamingLink,
+    )
+}
+
+// With background play chosen and every playing pad a Direct one, nothing needs the screen: it
+// may time out and the pads keep playing.
+private fun theScreenMaySleep(play: PlayState): Boolean =
+    play.leaveBehavior == LeaveBehavior.BACKGROUND && play.playing.none(::slotNeedsTheWindow)
+
+internal fun holdsTheScreenOn(play: PlayState): Boolean {
+    if (play.playing.isEmpty()) return false
+    return when (play.presence) {
+        DishPresence.ON_SCREEN -> !theScreenMaySleep(play)
+        DishPresence.TILE -> true
+        DishPresence.OFF_SCREEN -> false
+    }
+}
+
+// The CPU and the Wi-Fi radio: held for a pad that plays, and, off screen, for one whose link
+// dropped, so the reconnect it waits for can run.
+internal fun keepsThePhoneAwake(play: PlayState): Boolean {
+    val isWaitingOffScreen = play.presence == DishPresence.OFF_SCREEN && play.waitingForTheLink.isNotEmpty()
+    return play.playing.isNotEmpty() || isWaitingOffScreen
+}
+
+@Singleton
+class PlayComposer
+    @Inject
+    constructor(
+        private val hub: ConnectionCoordinator,
+        private val registry: PhysicalGamepadRegistry,
+        private val presence: PresenceSource,
+        private val leaveBehavior: LeaveBehaviorStore,
+        scope: CoroutineScope,
+    ) : AbstractComposer<PlayState>(scope, PlayState.Idle) {
+        override fun upstream(): Flow<PlayState> =
+            combine(
+                hub.bindings,
+                hub.connections,
+                registry.devices.map { it.keys }.distinctUntilChanged(),
+                presence.state,
+                leaveBehavior.state,
+                ::playStateFor,
+            ).distinctUntilChanged()
+    }

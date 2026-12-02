@@ -9,6 +9,7 @@ import com.tinkernorth.dish.source.connection.SatelliteConnection
 import com.tinkernorth.dish.source.connection.SatelliteConnection.SlotBinding
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnection
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightPad
+import com.tinkernorth.dish.source.system.DishPresence
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -159,6 +160,44 @@ class PhysicalReachabilityTest {
     }
 
     @Test
+    fun `on screen every pad is able to report`() {
+        assertEquals(setOf(9, DIRECT_PAD), padsAbleToReport(setOf(9, DIRECT_PAD), DishPresence.ON_SCREEN))
+    }
+
+    @Test
+    fun `in a tile only a Direct pad is able to report`() {
+        assertEquals(setOf(DIRECT_PAD), padsAbleToReport(setOf(9, DIRECT_PAD), DishPresence.TILE))
+    }
+
+    @Test
+    fun `off screen only a Direct pad is able to report`() {
+        assertEquals(setOf(DIRECT_PAD), padsAbleToReport(setOf(9, DIRECT_PAD), DishPresence.OFF_SCREEN))
+    }
+
+    @Test
+    fun `reachableSlots drops a pad the window feeds while Dish is a tile and brings it back with the screen`() =
+        runTest {
+            val conn = connection(MutableStateFlow(mapOf("9" to slot(registered = true))))
+            val devices = MutableStateFlow(mapOf(9 to device(9)))
+            val bindings = MutableStateFlow(mapOf("9" to "c"))
+            val summaries = MutableStateFlow(listOf(summary("c")))
+            val connections = MutableStateFlow(mapOf("c" to conn))
+            val presence = MutableStateFlow(DishPresence.ON_SCREEN)
+
+            reachableSlots(devices, bindings, summaries, connections, presence = presence)
+                .test {
+                    assertEquals(mapOf("9" to conn), awaitItem())
+
+                    presence.value = DishPresence.TILE
+                    assertEquals(emptyMap<String, SatelliteConnection>(), awaitItem())
+
+                    presence.value = DishPresence.ON_SCREEN
+                    assertEquals(mapOf("9" to conn), awaitItem())
+                    cancelAndIgnoreRemainingEvents()
+                }
+        }
+
+    @Test
     fun `reachableSlots re-emits when a slot flips registered with no other change`() =
         runTest {
             val slots = MutableStateFlow(mapOf("9" to slot(registered = false)))
@@ -289,5 +328,9 @@ class PhysicalReachabilityTest {
                 moonlightConnections = emptyMap(),
             ),
         )
+    }
+
+    private companion object {
+        const val DIRECT_PAD = -1000
     }
 }

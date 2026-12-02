@@ -46,7 +46,7 @@ class MoonlightSessionService : Service() {
 
     private var observerJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
-    private var wifiLock: WifiManager.WifiLock? = null
+    private var wifiLocks: List<WifiManager.WifiLock> = emptyList()
 
     override fun onCreate() {
         super.onCreate()
@@ -146,14 +146,14 @@ class MoonlightSessionService : Service() {
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG)
                 .apply { acquire(WAKE_LOCK_TIMEOUT_MS) }
         val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-        wifiLock = wifi.createWifiLock(wifiLockMode(Build.VERSION.SDK_INT), WIFI_LOCK_TAG).apply { acquire() }
+        wifiLocks = wifiLockModes(Build.VERSION.SDK_INT).map { mode -> wifi.createWifiLock(mode, WIFI_LOCK_TAG).apply { acquire() } }
     }
 
     private fun releaseLocks() {
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
-        wifiLock?.let { if (it.isHeld) it.release() }
-        wifiLock = null
+        wifiLocks.forEach { if (it.isHeld) it.release() }
+        wifiLocks = emptyList()
     }
 
     private fun ensureChannel() {

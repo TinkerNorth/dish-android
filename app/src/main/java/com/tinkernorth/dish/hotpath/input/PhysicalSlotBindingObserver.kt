@@ -15,6 +15,8 @@ import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightSessionState
 import com.tinkernorth.dish.source.lights.FrameworkLightGateway
 import com.tinkernorth.dish.source.lights.LightSource
+import com.tinkernorth.dish.source.system.DishPresence
+import com.tinkernorth.dish.source.system.PresenceSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -81,6 +83,8 @@ data class SatelliteSlotSnapshot(
 // registry no longer knows: a device that left while the observer was stopped is in neither
 // `present` nor `lastBound`, and without the sweep its slot would be re-declared to the satellite
 // on every reconnect forever. Non-numeric slot ids (the on-screen controller) are never swept.
+// A present pad the window feeds is let go while Dish has no screen in front ([windowOpen] false):
+// it has no events to send, and its hub binding stays for the screen's return.
 fun reconcileSlots(
     present: Set<Int>,
     lastBound: Set<Int>,
@@ -90,6 +94,7 @@ fun reconcileSlots(
     btConnectedIds: Set<String>,
     moonlightLiveIds: Set<String> = emptySet(),
     moonlightPadNumbers: Map<String, Int> = emptyMap(),
+    windowOpen: Boolean = true,
 ): List<BindOp> {
     val ops = mutableListOf<BindOp>()
     val staleBound = bindings.keys.mapNotNull { it.toIntOrNull() }.filter { it !in present }
@@ -108,7 +113,8 @@ fun reconcileSlots(
             moonlightPadNumbers = moonlightPadNumbers,
         )
     for (id in present) {
-        ops += bindOpFor(id, bindings[id.toString()], live)
+        val canReport = windowOpen || isSyntheticId(id)
+        ops += if (canReport) bindOpFor(id, bindings[id.toString()], live) else BindOp.Unbind(id)
     }
     return ops
 }
@@ -220,12 +226,14 @@ class PhysicalSlotBindingObserver
         private val moonlight: com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager,
         private val frameworkLights: FrameworkLightGateway,
         private val native: PhysicalInputNative,
+        private val presence: PresenceSource,
         private val scope: CoroutineScope,
     ) : DefaultLifecycleObserver {
         private data class BindingState(
             val devices: Map<Int, PhysicalGamepadRegistry.Device>,
             val bindings: Map<String, String>,
             val summaries: List<ConnectionSummary>,
+            val windowOpen: Boolean,
         )
 
         private var job: Job? = null
@@ -249,7 +257,7 @@ class PhysicalSlotBindingObserver
                 stopped = true
                 native.clearAllPhysicalSlots()
                 // A framework light bar the app opened is given back here too: physical-slot
-                // streaming ends when the last activity stops, so a bar left mid-color would
+                // streaming ends when streaming stops, so a bar left mid-color would
                 // otherwise hold the last game color with nothing driving it.
                 frameworkLights.releaseAll()
                 lastBoundDeviceIds = emptySet()
@@ -270,8 +278,11 @@ class PhysicalSlotBindingObserver
                     registry.devices,
                     hub.bindings,
                     hub.connections,
+                    presence.state,
                     slotsTrigger,
-                ) { devs, bindings, summaries, _ -> BindingState(devs, bindings, summaries) }
+                ) { devs, bindings, summaries, where, _ ->
+                    BindingState(devs, bindings, summaries, windowOpen = where == DishPresence.ON_SCREEN)
+                }
             }
 
         // Read each live source once into a flat snapshot so reconcileSlots is pure; the resolved
@@ -322,6 +333,7 @@ class PhysicalSlotBindingObserver
                 btConnectedIds = referencedConnIds.filterTo(mutableSetOf()) { bt.isConnected(it) },
                 moonlightLiveIds = liveIds,
                 moonlightPadNumbers = moonlightPadNumbers(liveIds),
+                windowOpen = state.windowOpen,
             )
         }
 
