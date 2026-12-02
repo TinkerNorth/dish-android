@@ -370,6 +370,10 @@
     <string name="streaming_channel_name">Streaming-Sitzung</string>
     <string name="streaming_channel_description">Hält Dish aktiv, während ein Controller streamt.</string>
     <string name="streaming_notification_title">Dish · Streamt</string>
+    <string name="streaming_notification_title_reconnecting">Dish · Verbindet erneut</string>
+    <string name="streaming_notification_title_paused">Dish · Pausiert</string>
+    <string name="streaming_notification_title_stopped">Dish · Gestoppt</string>
+    <string name="streaming_chip_waiting">Wartet</string>
     <plurals name="streaming_notification_body">
         <item quantity="one">%1$d Controller streamt an %2$s</item>
         <item quantity="other">%1$d Controller streamen an %2$s</item>

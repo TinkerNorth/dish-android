@@ -23,7 +23,16 @@ internal data class StreamingSnapshot(
 // What background play is doing while Dish is off screen: nothing of its own (Dish is visible, or
 // leaving paused the controllers), streaming, waiting for a host whose link dropped, or stopped
 // for want of input.
-internal enum class AwayPlay { NONE, STREAMING, RECONNECTING, IDLE_STOPPED }
+internal enum class AwayPlay {
+    NONE,
+    STREAMING,
+    RECONNECTING,
+    IDLE_STOPPED,
+    ;
+
+    // Background play is under way: streaming, or waiting for a link that may return.
+    val carriesOn: Boolean get() = this == STREAMING || this == RECONNECTING
+}
 
 internal fun awayPlayFor(
     run: StreamingRun,
@@ -62,9 +71,8 @@ internal fun refreshActionFor(
     snapshot: StreamingSnapshot,
     micTypeHeld: Boolean,
 ): RefreshAction {
-    val carriesOnAway = snapshot.away == AwayPlay.STREAMING || snapshot.away == AwayPlay.RECONNECTING
     val hasPadsAtWork = snapshot.streamingSlots > 0 || snapshot.waitingSlots > 0
-    val hasWork = hasPadsAtWork || snapshot.directClaims > 0 || carriesOnAway
+    val hasWork = hasPadsAtWork || snapshot.directClaims > 0 || snapshot.away.carriesOn
     if (!hasWork) return RefreshAction.STOP
     val micTypeMoved = snapshot.micArmed != micTypeHeld
     return if (micTypeMoved) RefreshAction.REDECLARE else RefreshAction.NOTIFY
@@ -105,10 +113,7 @@ private fun visibleBodyKind(
 internal fun offersTheTileFromTheNotification(
     away: AwayPlay,
     tile: TileSupport,
-): Boolean {
-    val carriesOnAway = away == AwayPlay.STREAMING || away == AwayPlay.RECONNECTING
-    return carriesOnAway && tile.canFloat
-}
+): Boolean = away.carriesOn && tile.canFloat
 
 internal data class SessionsToStop(
     val satelliteIds: List<String>,

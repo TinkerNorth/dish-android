@@ -5,9 +5,7 @@ package com.tinkernorth.dish.source.notification
 
 import android.app.Notification
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.os.Build
 import android.os.PowerManager
 import android.widget.Toast
@@ -18,7 +16,6 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.Leave
 import com.tinkernorth.dish.composer.StreamingLifecycle
 import com.tinkernorth.dish.di.MainDispatcher
-import com.tinkernorth.dish.ui.main.MainActivity
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -133,20 +130,12 @@ class LeaveAnnouncer
                 .setContentTitle(context.getString(R.string.app_name))
                 .setContentText(words)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(words))
-                .setContentIntent(openDish())
+                .setContentIntent(openDishAsItWasLeft(context, OPEN_REQUEST))
                 .setAutoCancel(true)
                 .setTimeoutAfter(FALLBACK_SHOWN_MS)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_STATUS)
                 .build()
-
-        private fun openDish(): PendingIntent =
-            PendingIntent.getActivity(
-                context,
-                OPEN_REQUEST,
-                Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
 
         // A toast that shows after its grace ran out takes back the notification that stood in
         // for it, so the two never say the same thing side by side.

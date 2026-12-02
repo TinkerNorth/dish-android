@@ -371,6 +371,10 @@
     <string name="streaming_channel_name">Sesija strimanja</string>
     <string name="streaming_channel_description">Drži Dish aktivnim dok kontroler strima.</string>
     <string name="streaming_notification_title">Dish · Striming</string>
+    <string name="streaming_notification_title_reconnecting">Dish · Ponovno povezivanje</string>
+    <string name="streaming_notification_title_paused">Dish · Pauzirano</string>
+    <string name="streaming_notification_title_stopped">Dish · Zaustavljeno</string>
+    <string name="streaming_chip_waiting">Čekam</string>
     <plurals name="streaming_notification_body">
         <item quantity="one">%1$d kontroler strima na %2$s</item>
         <item quantity="few">%1$d kontrolera strimaju na %2$s</item>

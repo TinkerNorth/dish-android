@@ -43,6 +43,7 @@ import com.tinkernorth.dish.source.inputrate.InputRateStore
 import com.tinkernorth.dish.source.notification.LeaveAnnouncer
 import com.tinkernorth.dish.source.notification.NotificationAccessSource
 import com.tinkernorth.dish.source.notification.NotificationChannels
+import com.tinkernorth.dish.source.notification.StoppedNotice
 import com.tinkernorth.dish.source.sensor.PhysicalBatterySource
 import com.tinkernorth.dish.source.sensor.PhysicalMotionSource
 import com.tinkernorth.dish.source.sensor.VirtualBatterySource
@@ -163,6 +164,8 @@ class DishApplication : Application() {
 
     @Inject lateinit var notificationAccess: NotificationAccessSource
 
+    @Inject lateinit var stoppedNotice: StoppedNotice
+
     // Exposed so StreamingService (framework-owned lifecycle) can reuse the Hilt singleton scope.
     @Inject lateinit var processScope: CoroutineScope
 
@@ -187,6 +190,7 @@ class DishApplication : Application() {
         notificationChannels.declare()
         notificationAccess.install()
         ProcessLifecycleOwner.get().lifecycle.addObserver(notificationAccess)
+        ProcessLifecycleOwner.get().lifecycle.addObserver(stoppedNotice)
         // Must install before the native-load try so the opt-in applies even when load fails.
         ProcessLifecycleOwner.get().lifecycle.addObserver(crashReportingController)
         // The GitHub build's release check runs only while the app is on screen; the Play build

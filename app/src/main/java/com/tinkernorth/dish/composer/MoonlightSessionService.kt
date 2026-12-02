@@ -4,7 +4,6 @@ package com.tinkernorth.dish.composer
 
 import android.app.Notification
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -19,7 +18,7 @@ import com.tinkernorth.dish.DishApplication
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.notification.MOONLIGHT_CHANNEL
-import com.tinkernorth.dish.ui.main.MainActivity
+import com.tinkernorth.dish.source.notification.openDishAsItWasLeft
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.launchIn
@@ -85,14 +84,6 @@ class MoonlightSessionService : Service() {
         nm.notify(NOTIFICATION_ID, build(hostIds))
     }
 
-    private fun openAppIntent(): PendingIntent =
-        PendingIntent.getActivity(
-            this,
-            0,
-            Intent(this, MainActivity::class.java).apply { addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP) },
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-
     private fun bodyFor(hostIds: Set<String>): String {
         val primary = hostIds.firstOrNull()
         val label = primary?.let { hub.summary(it)?.label }
@@ -106,7 +97,7 @@ class MoonlightSessionService : Service() {
     }
 
     private fun build(hostIds: Set<String>): Notification {
-        val openIntent = openAppIntent()
+        val openIntent = openDishAsItWasLeft(this, OPEN_REQUEST)
         val body = bodyFor(hostIds)
         return NotificationCompat
             .Builder(this, MOONLIGHT_CHANNEL)
@@ -118,6 +109,7 @@ class MoonlightSessionService : Service() {
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
     }
 
@@ -157,6 +149,7 @@ class MoonlightSessionService : Service() {
 
     companion object {
         private const val NOTIFICATION_ID = 0x1D16
+        private const val OPEN_REQUEST = 7
         private const val TAG = "MoonlightSessionService"
         private const val WAKE_LOCK_TAG = "Dish::MoonlightSession"
         private const val WIFI_LOCK_TAG = "Dish::MoonlightWifi"

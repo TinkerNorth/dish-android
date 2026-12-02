@@ -426,6 +426,10 @@
     <string name="streaming_channel_name">Streaming session</string>
     <string name="streaming_channel_description">Keeps Dish running while a controller is streaming.</string>
     <string name="streaming_notification_title">Dish · Streaming</string>
+    <string name="streaming_notification_title_reconnecting">Dish · Reconnecting</string>
+    <string name="streaming_notification_title_paused">Dish · Paused</string>
+    <string name="streaming_notification_title_stopped">Dish · Stopped</string>
+    <string name="streaming_chip_waiting">Waiting</string>
     <!-- Both quantities take the same args (count, hostLabel) so the caller
          can use a single getQuantityString. When no connected host is known
          the caller passes a localised fallback (satellite_fallback_name). -->

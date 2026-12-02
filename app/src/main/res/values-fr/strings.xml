@@ -373,6 +373,10 @@
     <string name="streaming_channel_name">Session de diffusion</string>
     <string name="streaming_channel_description">Maintient Dish actif pendant qu\'une manette diffuse.</string>
     <string name="streaming_notification_title">Dish · Diffusion</string>
+    <string name="streaming_notification_title_reconnecting">Dish · Reconnexion</string>
+    <string name="streaming_notification_title_paused">Dish · En pause</string>
+    <string name="streaming_notification_title_stopped">Dish · Arrêté</string>
+    <string name="streaming_chip_waiting">Attente</string>
     <plurals name="streaming_notification_body">
         <item quantity="one">%1$d manette diffuse vers %2$s</item>
         <item quantity="many">%1$d manettes diffusent vers %2$s</item>

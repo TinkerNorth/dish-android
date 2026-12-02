@@ -374,6 +374,10 @@
     <string name="streaming_channel_name">Sessão de transmissão</string>
     <string name="streaming_channel_description">Mantém o Dish ativo enquanto um controle transmite.</string>
     <string name="streaming_notification_title">Dish · Transmitindo</string>
+    <string name="streaming_notification_title_reconnecting">Dish · Reconectando</string>
+    <string name="streaming_notification_title_paused">Dish · Pausado</string>
+    <string name="streaming_notification_title_stopped">Dish · Parado</string>
+    <string name="streaming_chip_waiting">Espera</string>
     <plurals name="streaming_notification_body">
         <item quantity="one">%1$d controle transmitindo para %2$s</item>
         <item quantity="many">%1$d controles transmitindo para %2$s</item>

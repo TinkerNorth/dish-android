@@ -25,6 +25,10 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Android 16: lets the streaming notification be shown as a live one, with a chip in the
+         status bar, while Dish streams in the background. Granted at install; a person can
+         switch it off for Dish in Android's settings. -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
     <uses-permission android:name="android.permission.VIBRATE" />
 
