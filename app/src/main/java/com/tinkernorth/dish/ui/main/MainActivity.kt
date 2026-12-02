@@ -319,7 +319,7 @@ class MainActivity :
             glyph = R.drawable.ic_satellite_off,
             title = getString(R.string.stopped_in_background_title),
             body = getString(stoppedInBackgroundBodyFor(stopped)),
-            action = DishNotification.Action(getString(R.string.stopped_in_background_action), ::openDishInSystemSettings),
+            action = appSettingsAction().takeIf { offersAppSettingsFor(stopped) },
             key = "stopped-in-background",
         )
         backgroundPlayLedger.acknowledge()
@@ -343,6 +343,9 @@ class MainActivity :
             is AwayLine.Checks -> getString(R.string.away_checks, line.answered, line.sent)
             is AwayLine.Drops -> resources.getQuantityString(R.plurals.away_drops, line.count, line.count)
         }
+
+    private fun appSettingsAction(): DishNotification.Action =
+        DishNotification.Action(getString(R.string.stopped_in_background_action), ::openDishInSystemSettings)
 
     private fun openDishInSystemSettings() {
         startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))

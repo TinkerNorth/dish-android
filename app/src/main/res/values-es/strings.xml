@@ -404,6 +404,7 @@
     <string name="leave_channel_description">Dice qué hacen tus mandos cuando Dish sale de la pantalla, si Android no mostró el mensaje breve.</string>
     <string name="stopped_in_background_title">Dish se detuvo en segundo plano</string>
     <string name="stopped_in_background_body_android">Android cerró Dish mientras transmitía. Permitir que Dish use la batería sin restricciones, en los ajustes de la app, suele evitarlo.</string>
+    <string name="stopped_in_background_body_memory">Android cerró Dish para liberar memoria mientras transmitía.</string>
     <string name="stopped_in_background_body_unknown">Dish se cerró mientras transmitía en segundo plano.</string>
     <string name="stopped_in_background_action">Ajustes de la app</string>
     <plurals name="away_title">

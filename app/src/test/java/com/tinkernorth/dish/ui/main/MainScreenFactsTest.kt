@@ -10,7 +10,9 @@ import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.source.system.StoppedInBackground
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MainScreenFactsTest {
@@ -105,5 +107,17 @@ class MainScreenFactsTest {
     @Test
     fun `a trip away with nothing counted says only how long it was`() {
         assertEquals(emptyList<AwayLine>(), awayLinesFor(AwayNumbers(minutes = 12, checksSent = 0, checksAnswered = 0, drops = 0)))
+    }
+
+    @Test
+    fun `a stop for memory is said as that`() {
+        assertEquals(R.string.stopped_in_background_body_memory, stoppedInBackgroundBodyFor(StoppedInBackground.FOR_MEMORY))
+    }
+
+    @Test
+    fun `the way to the app's settings is offered only where a setting there is the usual cause`() {
+        assertTrue(offersAppSettingsFor(StoppedInBackground.BY_ANDROID))
+        assertFalse(offersAppSettingsFor(StoppedInBackground.FOR_MEMORY))
+        assertFalse(offersAppSettingsFor(StoppedInBackground.CAUSE_UNKNOWN))
     }
 }

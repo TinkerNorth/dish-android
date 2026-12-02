@@ -401,6 +401,7 @@
     <string name="leave_channel_description">Govori šta kontroleri rade kada Dish napusti ekran, ako Android nije prikazao kratku poruku.</string>
     <string name="stopped_in_background_title">Dish je zaustavljen u pozadini</string>
     <string name="stopped_in_background_body_android">Android je zatvorio Dish dok je strimao. Ako u postavkama aplikacije dopustite Dishu da koristi bateriju bez ograničenja, to obično više neće biti slučaj.</string>
+    <string name="stopped_in_background_body_memory">Android je zatvorio Dish da oslobodi memoriju dok je strimao.</string>
     <string name="stopped_in_background_body_unknown">Dish se zatvorio dok je strimao u pozadini.</string>
     <string name="stopped_in_background_action">Postavke aplikacije</string>
     <plurals name="away_title">

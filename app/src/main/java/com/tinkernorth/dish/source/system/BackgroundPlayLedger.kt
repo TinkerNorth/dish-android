@@ -22,18 +22,24 @@ import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
-// The values of ApplicationExitInfo.REASON_* this file tells apart. The platform constants arrive
-// with API 30 and later; javac inlines either spelling, and a test holds each to its constant.
+// Every value of ApplicationExitInfo.REASON_*. The platform constants arrive with API 30 and
+// later; javac inlines either spelling, and a test holds each to its constant.
+internal const val EXIT_UNKNOWN = 0
+internal const val EXIT_SELF = 1
 internal const val EXIT_SIGNALED = 2
 internal const val EXIT_LOW_MEMORY = 3
 internal const val EXIT_CRASH = 4
 internal const val EXIT_CRASH_NATIVE = 5
 internal const val EXIT_ANR = 6
+internal const val EXIT_INITIALIZATION_FAILURE = 7
+internal const val EXIT_PERMISSION_CHANGE = 8
 internal const val EXIT_EXCESSIVE_RESOURCE_USAGE = 9
 internal const val EXIT_USER_REQUESTED = 10
 internal const val EXIT_USER_STOPPED = 11
+internal const val EXIT_DEPENDENCY_DIED = 12
 internal const val EXIT_OTHER = 13
 internal const val EXIT_FREEZER = 14
+internal const val EXIT_PACKAGE_STATE_CHANGE = 15
 internal const val EXIT_PACKAGE_UPDATED = 16
 
 // A death of this app's process, as Android recorded it.
@@ -42,25 +48,40 @@ internal data class ProcessExit(
     val atMs: Long,
 )
 
-// How to tell a person that background play ended with the process, when it is worth telling.
-enum class StoppedInBackground { BY_ANDROID, CAUSE_UNKNOWN }
+// How to tell a person that background play ended with the process, when it is worth telling:
+// Android ended it in a way its settings for Dish usually decide, Android needed the memory, or
+// nothing on record says why.
+enum class StoppedInBackground { BY_ANDROID, FOR_MEMORY, CAUSE_UNKNOWN }
 
-private val DISHS_OWN_FAILURES = setOf(EXIT_CRASH, EXIT_CRASH_NATIVE, EXIT_ANR)
-private val SOMEONES_CHOICE = setOf(EXIT_USER_REQUESTED, EXIT_USER_STOPPED, EXIT_PACKAGE_UPDATED)
+private val DISHS_OWN_FAILURES = setOf(EXIT_CRASH, EXIT_CRASH_NATIVE, EXIT_ANR, EXIT_SELF, EXIT_INITIALIZATION_FAILURE)
+private val SOMEONES_CHOICE =
+    setOf(EXIT_USER_REQUESTED, EXIT_USER_STOPPED, EXIT_PACKAGE_UPDATED, EXIT_PERMISSION_CHANGE, EXIT_PACKAGE_STATE_CHANGE)
+private val ANDROIDS_DOING = setOf(EXIT_SIGNALED, EXIT_EXCESSIVE_RESOURCE_USAGE, EXIT_DEPENDENCY_DIED, EXIT_OTHER, EXIT_FREEZER)
 
-// The cause is the latest exit Android recorded since background play began. A crash is the crash
-// report's to tell and a person's own stop needs no telling; anything else is Android ending the
-// process, which its battery settings for Dish usually decide. With no exit on record (before
-// API 30, or none kept) the stop is told without a cause.
+internal val REASONS_DECIDED: Set<Int> = DISHS_OWN_FAILURES + SOMEONES_CHOICE + ANDROIDS_DOING + EXIT_LOW_MEMORY + EXIT_UNKNOWN
+
+// The cause is the latest exit Android recorded since background play began. With no exit on
+// record (before API 30, or none kept) the stop is told without a cause.
 internal fun stoppedInBackgroundFor(
     cutShortAt: Long?,
     exits: List<ProcessExit>,
 ): StoppedInBackground? {
     if (cutShortAt == null) return null
     val cause = exits.filter { it.atMs >= cutShortAt }.maxByOrNull { it.atMs } ?: return StoppedInBackground.CAUSE_UNKNOWN
-    val isNothingToReport = cause.reason in DISHS_OWN_FAILURES || cause.reason in SOMEONES_CHOICE
-    return if (isNothingToReport) null else StoppedInBackground.BY_ANDROID
+    return verdictOn(cause.reason)
 }
+
+// A crash is the crash report's to tell, and a person's own stop, a permission they changed or an
+// update needs no telling. A process closed for memory is said as that, since no battery setting
+// would have kept it. A reason Android does not know, or one a later Android adds, is told without
+// a cause rather than pinned on Android.
+private fun verdictOn(reason: Int): StoppedInBackground? =
+    when (reason) {
+        in DISHS_OWN_FAILURES, in SOMEONES_CHOICE -> null
+        EXIT_LOW_MEMORY -> StoppedInBackground.FOR_MEMORY
+        in ANDROIDS_DOING -> StoppedInBackground.BY_ANDROID
+        else -> StoppedInBackground.CAUSE_UNKNOWN
+    }
 
 // A file that exists exactly while background play is under way and holds when it began. A
 // process that dies leaves it behind, which is how the next launch knows play was cut short.

@@ -74,5 +74,10 @@ internal fun awayLinesFor(numbers: AwayNumbers): List<AwayLine> {
 internal fun stoppedInBackgroundBodyFor(stopped: StoppedInBackground): Int =
     when (stopped) {
         StoppedInBackground.BY_ANDROID -> R.string.stopped_in_background_body_android
+        StoppedInBackground.FOR_MEMORY -> R.string.stopped_in_background_body_memory
         StoppedInBackground.CAUSE_UNKNOWN -> R.string.stopped_in_background_body_unknown
     }
+
+// The way to Dish's page in Android's settings is offered only where a setting there is the usual
+// cause: nothing on that page would have kept a process Android closed for memory.
+internal fun offersAppSettingsFor(stopped: StoppedInBackground): Boolean = stopped == StoppedInBackground.BY_ANDROID

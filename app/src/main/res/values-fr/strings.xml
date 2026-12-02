@@ -403,6 +403,7 @@
     <string name="leave_channel_description">Indique ce que font vos manettes quand Dish quitte l\'écran, si Android n\'a pas affiché le message bref.</string>
     <string name="stopped_in_background_title">Dish s\'est arrêté en arrière-plan</string>
     <string name="stopped_in_background_body_android">Android a fermé Dish pendant la diffusion. Autoriser Dish à utiliser la batterie sans restriction, dans les réglages de l\'appli, l\'évite en général.</string>
+    <string name="stopped_in_background_body_memory">Android a fermé Dish pour libérer de la mémoire pendant la diffusion.</string>
     <string name="stopped_in_background_body_unknown">Dish s\'est fermé pendant qu\'il diffusait en arrière-plan.</string>
     <string name="stopped_in_background_action">Réglages de l\'appli</string>
     <plurals name="away_title">

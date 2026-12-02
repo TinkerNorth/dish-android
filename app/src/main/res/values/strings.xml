@@ -458,6 +458,7 @@
     <string name="leave_channel_description">Says what your controllers are doing when Dish leaves the screen, if Android did not show the short message.</string>
     <string name="stopped_in_background_title">Dish stopped in the background</string>
     <string name="stopped_in_background_body_android">Android closed Dish while it was streaming. Letting Dish use the battery without limits, in its app settings, usually prevents this.</string>
+    <string name="stopped_in_background_body_memory">Android closed Dish to free memory while it was streaming.</string>
     <string name="stopped_in_background_body_unknown">Dish closed while it was streaming in the background.</string>
     <string name="stopped_in_background_action">App settings</string>
     <plurals name="away_title">

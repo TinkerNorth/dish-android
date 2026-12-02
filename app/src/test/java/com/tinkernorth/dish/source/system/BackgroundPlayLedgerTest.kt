@@ -203,26 +203,56 @@ class BackgroundPlayLedgerTest {
     }
 
     @Test
-    fun `Android closing the process for memory or battery is Android's doing`() {
-        for (reason in listOf(EXIT_LOW_MEMORY, EXIT_EXCESSIVE_RESOURCE_USAGE, EXIT_SIGNALED, EXIT_OTHER, EXIT_FREEZER)) {
-            val told = stoppedInBackgroundFor(STARTED_AT, listOf(ProcessExit(reason, STARTED_AT + 1)))
+    fun `Android ending the process for what it used, or freezing or signalling it, is Android's doing`() {
+        for (reason in listOf(EXIT_EXCESSIVE_RESOURCE_USAGE, EXIT_SIGNALED, EXIT_OTHER, EXIT_FREEZER, EXIT_DEPENDENCY_DIED)) {
+            val stopped = stoppedInBackgroundFor(STARTED_AT, listOf(ProcessExit(reason, STARTED_AT + 1)))
 
-            assertEquals("reason $reason", StoppedInBackground.BY_ANDROID, told)
+            assertEquals("reason $reason", StoppedInBackground.BY_ANDROID, stopped)
         }
     }
 
     @Test
-    fun `the person stopping Dish, or an update replacing it, is nothing to report`() {
-        for (reason in listOf(EXIT_USER_REQUESTED, EXIT_USER_STOPPED, EXIT_PACKAGE_UPDATED)) {
+    fun `a process closed to free memory is said as that, since no battery setting would have kept it`() {
+        val stopped = stoppedInBackgroundFor(STARTED_AT, listOf(ProcessExit(EXIT_LOW_MEMORY, STARTED_AT + 1)))
+
+        assertEquals(StoppedInBackground.FOR_MEMORY, stopped)
+    }
+
+    @Test
+    fun `the person stopping Dish, changing what it may do, or an update replacing it, is nothing to report`() {
+        val theirOwnDoing =
+            listOf(EXIT_USER_REQUESTED, EXIT_USER_STOPPED, EXIT_PACKAGE_UPDATED, EXIT_PERMISSION_CHANGE, EXIT_PACKAGE_STATE_CHANGE)
+        for (reason in theirOwnDoing) {
             assertNull("reason $reason", stoppedInBackgroundFor(STARTED_AT, listOf(ProcessExit(reason, STARTED_AT + 1))))
         }
     }
 
     @Test
-    fun `Dish's own crash is the crash report's to tell, not Android's fault`() {
-        for (reason in listOf(EXIT_CRASH, EXIT_CRASH_NATIVE, EXIT_ANR)) {
+    fun `Dish's own crash, exit or failure to start is not Android's doing`() {
+        for (reason in listOf(EXIT_CRASH, EXIT_CRASH_NATIVE, EXIT_ANR, EXIT_SELF, EXIT_INITIALIZATION_FAILURE)) {
             assertNull("reason $reason", stoppedInBackgroundFor(STARTED_AT, listOf(ProcessExit(reason, STARTED_AT + 1))))
         }
+    }
+
+    @Test
+    fun `a reason Android itself does not know is told without a cause`() {
+        val stopped = stoppedInBackgroundFor(STARTED_AT, listOf(ProcessExit(EXIT_UNKNOWN, STARTED_AT + 1)))
+
+        assertEquals(StoppedInBackground.CAUSE_UNKNOWN, stopped)
+    }
+
+    @Test
+    fun `a reason a later Android adds is told without a cause, not pinned on Android`() {
+        val stopped = stoppedInBackgroundFor(STARTED_AT, listOf(ProcessExit(A_REASON_NOT_YET_INVENTED, STARTED_AT + 1)))
+
+        assertEquals(StoppedInBackground.CAUSE_UNKNOWN, stopped)
+    }
+
+    @Test
+    fun `every reason Android can give is one this file has decided about`() {
+        val decided = REASONS_DECIDED.toSortedSet()
+
+        assertEquals((ApplicationExitInfo.REASON_UNKNOWN..ApplicationExitInfo.REASON_PACKAGE_UPDATED).toSortedSet(), decided)
     }
 
     @Test
@@ -239,14 +269,14 @@ class BackgroundPlayLedgerTest {
 
     @Test
     fun `of several exits since, the latest is the one that ended it`() {
-        val exits = listOf(ProcessExit(EXIT_USER_REQUESTED, STARTED_AT + 1), ProcessExit(EXIT_LOW_MEMORY, STARTED_AT + 2))
+        val exits = listOf(ProcessExit(EXIT_USER_REQUESTED, STARTED_AT + 1), ProcessExit(EXIT_FREEZER, STARTED_AT + 2))
 
         assertEquals(StoppedInBackground.BY_ANDROID, stoppedInBackgroundFor(STARTED_AT, exits))
     }
 
     @Test
     fun `with the start time lost the latest exit on record is taken as the cause`() {
-        val exits = listOf(ProcessExit(EXIT_LOW_MEMORY, 5L))
+        val exits = listOf(ProcessExit(EXIT_FREEZER, 5L))
 
         assertEquals(StoppedInBackground.BY_ANDROID, stoppedInBackgroundFor(BackgroundPlayMarker.TIME_UNKNOWN, exits))
     }
@@ -266,10 +296,17 @@ class BackgroundPlayLedgerTest {
         assertEquals(ApplicationExitInfo.REASON_OTHER, EXIT_OTHER)
         assertEquals(ApplicationExitInfo.REASON_FREEZER, EXIT_FREEZER)
         assertEquals(ApplicationExitInfo.REASON_PACKAGE_UPDATED, EXIT_PACKAGE_UPDATED)
+        assertEquals(ApplicationExitInfo.REASON_UNKNOWN, EXIT_UNKNOWN)
+        assertEquals(ApplicationExitInfo.REASON_EXIT_SELF, EXIT_SELF)
+        assertEquals(ApplicationExitInfo.REASON_INITIALIZATION_FAILURE, EXIT_INITIALIZATION_FAILURE)
+        assertEquals(ApplicationExitInfo.REASON_PERMISSION_CHANGE, EXIT_PERMISSION_CHANGE)
+        assertEquals(ApplicationExitInfo.REASON_DEPENDENCY_DIED, EXIT_DEPENDENCY_DIED)
+        assertEquals(ApplicationExitInfo.REASON_PACKAGE_STATE_CHANGE, EXIT_PACKAGE_STATE_CHANGE)
     }
 
     private companion object {
         const val STARTED_AT = 1_700_000_000_000L
+        const val A_REASON_NOT_YET_INVENTED = 99
         const val DIRECT_PAD = -1000
         const val DIRECT_SLOT = "-1000"
         const val PC = "pc"
