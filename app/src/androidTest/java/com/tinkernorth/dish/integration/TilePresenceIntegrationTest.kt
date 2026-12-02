@@ -5,6 +5,7 @@ package com.tinkernorth.dish.integration
 
 import android.app.ActivityManager
 import android.app.PictureInPictureParams
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
@@ -14,7 +15,10 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.source.notification.theLaunchersIntent
 import com.tinkernorth.dish.source.system.DishPresence
+import com.tinkernorth.dish.ui.common.EXTRA_FLOAT_TILE
+import com.tinkernorth.dish.ui.main.MainActivity
 import com.tinkernorth.dish.ui.settings.SettingsActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -79,6 +83,12 @@ class TilePresenceIntegrationTest {
 
     private fun importance(): Int = ActivityManager.RunningAppProcessInfo().also(ActivityManager::getMyMemoryState).importance
 
+    // What the streaming notification's Floating tile button sends when no main screen is left to
+    // hand it to, as after Dish was swiped out of the recent apps while it streamed.
+    private fun theTileAsk(): Intent = theLaunchersIntent(context).putExtra(EXTRA_FLOAT_TILE, true)
+
+    private fun dishsPresence(): DishPresence = AppSingletons.play.state.value.presence
+
     @Test
     fun aScreenInFrontReadsAsOnScreenAndShowsNoStatusLight() {
         ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
@@ -102,6 +112,26 @@ class TilePresenceIntegrationTest {
             Log.i(TAG, "importance as a tile: ${importance()}")
             assertEquals(ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND, importance())
             assertFalse(scenario.hasFocus())
+        }
+    }
+
+    @Test
+    fun aMainScreenStartedWithTheTileAskFloats() {
+        ActivityScenario.launch<MainActivity>(theTileAsk()).use {
+            assertTrue("the ask should float the screen it starts", await { dishsPresence() == DishPresence.TILE })
+        }
+    }
+
+    // A task reopened from the recent apps after its screens closed starts its first screen again
+    // with the intent the task was started with, marked as coming from the recent apps.
+    @Test
+    fun aMainScreenReopenedFromTheRecentAppsDoesNotFloatAgain() {
+        val reopened = theTileAsk().addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
+        ActivityScenario.launch<MainActivity>(reopened).use { scenario ->
+            Thread.sleep(QUIET_MS)
+
+            assertEquals("the ask had its answer when it first came", DishPresence.ON_SCREEN, dishsPresence())
+            assertEquals(Lifecycle.State.RESUMED, scenario.state)
         }
     }
 

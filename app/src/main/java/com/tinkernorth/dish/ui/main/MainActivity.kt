@@ -54,6 +54,7 @@ import com.tinkernorth.dish.ui.common.applyDishActivityTransitions
 import com.tinkernorth.dish.ui.common.applyDishSystemBars
 import com.tinkernorth.dish.ui.common.attachGamepadHost
 import com.tinkernorth.dish.ui.common.connectionErrorWords
+import com.tinkernorth.dish.ui.common.dropReplayedFloatRequest
 import com.tinkernorth.dish.ui.common.observeWhileStarted
 import com.tinkernorth.dish.ui.common.openExternalLink
 import com.tinkernorth.dish.ui.common.takeFloatRequest
@@ -154,6 +155,7 @@ class MainActivity :
         val splash = installSplashScreen()
         splash.setKeepOnScreenCondition { splashHoldUntilFirstRender }
         super.onCreate(savedInstanceState)
+        dropReplayedFloatRequest(intent, isRecreated = savedInstanceState != null)
         if (redirectedAwayFromTheDashboard()) return
         installDashboard()
     }

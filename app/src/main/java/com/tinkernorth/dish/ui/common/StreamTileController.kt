@@ -104,6 +104,23 @@ internal fun takeFloatRequest(intent: Intent): Boolean {
     return asked
 }
 
+// Android gives a screen an intent it has had before: the one it recreates a screen with, after a
+// configuration change or after it ended Dish's process in the background, and the one it starts
+// the first screen of a task with again when a person reopens the task from the recent apps after
+// its screens closed. An ask on such an intent had its answer when it first came.
+internal fun isReplayed(
+    isRecreated: Boolean,
+    launchFlags: Int,
+): Boolean = isRecreated || launchFlags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+
+// Takes the ask off a replayed intent before anything reads it.
+internal fun dropReplayedFloatRequest(
+    intent: Intent,
+    isRecreated: Boolean,
+) {
+    if (isReplayed(isRecreated, intent.flags)) intent.removeExtra(EXTRA_FLOAT_TILE)
+}
+
 /**
  * Dish as a picture-in-picture tile. It tells Android what the tile is (its shape, its menu,
  * whether leaving Dish floats it), paints the status light the tile shows in place of the

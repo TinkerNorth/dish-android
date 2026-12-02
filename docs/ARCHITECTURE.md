@@ -151,7 +151,12 @@ draws it. Four rules keep it honest:
 `source/notification/NotificationChannels` declares every channel at
 process start and on a change of language, since Android keeps a
 channel's words as they were when it was made. A tap on any of Dish's
-notifications brings Dish back as it was left (`OpenDish.kt`).
+notifications brings Dish back as it was left (`OpenDish.kt`): it sends
+what a launcher sends, since Android brings a task back as it stands
+only for an intent equal to the one that started it. The Floating tile
+button's ask is answered once. An intent Android hands the main screen
+again, when it recreates the screen or a person reopens the task from
+the recent apps, floats nothing (`isReplayed`).
 
 **Counted, not predicted.** What the background costs differs by phone,
 so `composer/AwayMeter` counts it where it happens: the minutes a trip
