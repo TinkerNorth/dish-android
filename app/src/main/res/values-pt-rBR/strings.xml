@@ -435,8 +435,8 @@
         <item quantity="other">%1$d controles pausados · abra o Dish</item>
     </plurals>
     <string name="tile_float_desc">Reduzir o Dish a uma janela flutuante</string>
-    <string name="tile_switched_off_title">O picture-in-picture está desativado para o Dish</string>
-    <string name="tile_switched_off_body">Ative nas configurações do Android para o Dish flutuar como janela.</string>
+    <string name="tile_refused_title">O Dish não pôde se reduzir a uma janela flutuante</string>
+    <string name="tile_refused_body">O Android não permitiu isso agora. Verifique nas configurações do Android se o picture-in-picture está permitido para o Dish.</string>
     <!-- Link da Política de Privacidade (em Configurações) e mensagem de erro compartilhada. -->
     <string name="menu_privacy_policy">Política de privacidade</string>
     <string name="error_open_url">Não foi possível abrir o navegador</string>

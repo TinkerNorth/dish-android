@@ -426,8 +426,8 @@
         <item quantity="other">%1$d Controller pausiert · Dish öffnen</item>
     </plurals>
     <string name="tile_float_desc">Dish zu einem schwebenden Fenster verkleinern</string>
-    <string name="tile_switched_off_title">Bild im Bild ist für Dish aus</string>
-    <string name="tile_switched_off_body">In den Android-Einstellungen einschalten, damit Dish als Fenster schweben kann.</string>
+    <string name="tile_refused_title">Dish konnte nicht zum schwebenden Fenster verkleinert werden</string>
+    <string name="tile_refused_body">Android hat es gerade nicht zugelassen. Prüfe in den Android-Einstellungen, ob Bild im Bild für Dish erlaubt ist.</string>
     <!-- Datenschutzerklärung-Link (in den Einstellungen) und gemeinsame Fehlermeldung. -->
     <string name="menu_privacy_policy">Datenschutzerklärung</string>
     <string name="error_open_url">Browser konnte nicht geöffnet werden</string>

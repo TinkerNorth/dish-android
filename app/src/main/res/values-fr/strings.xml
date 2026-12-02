@@ -434,8 +434,8 @@
         <item quantity="other">%1$d manettes en pause · ouvrez Dish</item>
     </plurals>
     <string name="tile_float_desc">Réduire Dish en fenêtre flottante</string>
-    <string name="tile_switched_off_title">Le Picture-in-picture est désactivé pour Dish</string>
-    <string name="tile_switched_off_body">Activez-le dans les réglages d\'Android pour réduire Dish en fenêtre flottante.</string>
+    <string name="tile_refused_title">Dish n\'a pas pu se réduire en fenêtre flottante</string>
+    <string name="tile_refused_body">Android ne l\'a pas autorisé pour le moment. Vérifiez dans les réglages d\'Android que le Picture-in-picture est autorisé pour Dish.</string>
     <!-- Lien Politique de confidentialité (dans Paramètres) et message d\'erreur partagé. -->
     <string name="menu_privacy_policy">Politique de confidentialité</string>
     <string name="error_open_url">Impossible d\'ouvrir le navigateur</string>

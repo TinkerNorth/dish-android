@@ -52,6 +52,7 @@
                 android:id="@+id/vTilePulse"
                 style="@style/Widget.Dish.StatusDot.Large"
                 android:layout_marginStart="@dimen/spacing_md"
+                android:backgroundTint="@color/colorPrimary"
                 android:importantForAccessibility="no"
                 android:visibility="invisible" />
         </LinearLayout>

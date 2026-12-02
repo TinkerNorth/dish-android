@@ -434,8 +434,8 @@
         <item quantity="other">%1$d kontrolera pauzirano · otvorite Dish</item>
     </plurals>
     <string name="tile_float_desc">Smanji Dish u plutajući prozor</string>
-    <string name="tile_switched_off_title">Slika u slici je isključena za Dish</string>
-    <string name="tile_switched_off_body">Uključite je u postavkama Androida da bi Dish plutao kao prozor.</string>
+    <string name="tile_refused_title">Dish se nije mogao smanjiti u plutajući prozor</string>
+    <string name="tile_refused_body">Android to trenutno nije dozvolio. Provjerite je li slika u slici dozvoljena za Dish u postavkama Androida.</string>
     <!-- Link na politiku privatnosti (u Postavkama) i zajednička poruka greške. -->
     <string name="menu_privacy_policy">Politika privatnosti</string>
     <string name="error_open_url">Nije moguće otvoriti preglednik</string>

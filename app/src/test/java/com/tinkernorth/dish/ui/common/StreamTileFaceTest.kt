@@ -138,11 +138,31 @@ class StreamTileFaceTest {
         assertFalse(rest.beat)
     }
 
+    @Test
+    fun `a layout pass that leaves the screen where it was has not moved it`() {
+        assertFalse(hasMoved(0, 0, WIDTH, HEIGHT, 0, 0, WIDTH, HEIGHT))
+    }
+
+    @Test
+    fun `the first layout moves a screen out of nothing`() {
+        assertTrue(hasMoved(0, 0, WIDTH, HEIGHT, 0, 0, 0, 0))
+    }
+
+    @Test
+    fun `any one edge that differs is a move`() {
+        assertTrue(hasMoved(1, 0, WIDTH, HEIGHT, 0, 0, WIDTH, HEIGHT))
+        assertTrue(hasMoved(0, 1, WIDTH, HEIGHT, 0, 0, WIDTH, HEIGHT))
+        assertTrue(hasMoved(0, 0, WIDTH - 1, HEIGHT, 0, 0, WIDTH, HEIGHT))
+        assertTrue(hasMoved(0, 0, WIDTH, HEIGHT - 1, 0, 0, WIDTH, HEIGHT))
+    }
+
     private companion object {
         const val PC = "sat:pc"
         const val OTHER_PC = "sat:den"
         const val DIRECT_SLOT = "-1000"
         const val SECOND_DIRECT_SLOT = "-1001"
         const val FRAMEWORK_SLOT = "7"
+        const val WIDTH = 1080
+        const val HEIGHT = 2400
     }
 }

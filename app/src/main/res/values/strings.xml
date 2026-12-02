@@ -487,8 +487,8 @@
         <item quantity="other">%1$d controllers paused · open Dish</item>
     </plurals>
     <string name="tile_float_desc">Shrink Dish to a floating tile</string>
-    <string name="tile_switched_off_title">Picture-in-picture is off for Dish</string>
-    <string name="tile_switched_off_body">Turn it on in Android\'s settings to float Dish as a tile.</string>
+    <string name="tile_refused_title">Dish could not shrink to a floating tile</string>
+    <string name="tile_refused_body">Android would not allow it just now. Check that picture-in-picture is allowed for Dish in Android\'s settings.</string>
     <!-- Numeric placeholders rendered before the runtime value lands. Kept as
          resources (translatable=false) so layout previews and lint pass, but
          the runtime always overwrites them. -->

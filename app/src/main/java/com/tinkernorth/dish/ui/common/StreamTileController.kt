@@ -123,14 +123,23 @@ class StreamTileController internal constructor(
 ) : DefaultLifecycleObserver {
     private val tile = OverlayStreamTileBinding.bind(root)
     private val pill = OverlayLowPowerChipBinding.bind(root)
+
+    // Android shares one copy of the dot's shape between every status dot that has not asked for
+    // its own, so a colour set on the shared one would follow into the dots drawn after it.
+    private val dot = tile.vTileDot.background.mutate() as GradientDrawable
     private val support =
         tileSupportFor(Build.VERSION.SDK_INT, activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE))
     private val tileChanges = Consumer(::onTileChanged)
+    private val rootResized =
+        View.OnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            if (hasMoved(left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom)) tellAndroid(plan)
+        }
     private var plan = TilePlan(floatsOnLeave = false, actions = listOf(TileAction.STOP))
 
     internal fun install() {
         activity.lifecycle.addObserver(this)
         activity.addOnPictureInPictureModeChangedListener(tileChanges)
+        root.addOnLayoutChangeListener(rootResized)
         pill.llStreamingHint.setOnClickListener { float() }
         whileStarted { paints().collect(::paint) }
         whileStarted { plans().collect(::tellAndroid) }
@@ -146,7 +155,10 @@ class StreamTileController internal constructor(
     // says so: the screen is asked on every start.
     override fun onStart(owner: LifecycleOwner) = showAs(activity.isInPictureInPictureMode)
 
-    override fun onDestroy(owner: LifecycleOwner) = activity.removeOnPictureInPictureModeChangedListener(tileChanges)
+    override fun onDestroy(owner: LifecycleOwner) {
+        activity.removeOnPictureInPictureModeChangedListener(tileChanges)
+        root.removeOnLayoutChangeListener(rootResized)
+    }
 
     private fun onTileChanged(info: PictureInPictureModeChangedInfo) = showAs(info.isInPictureInPictureMode)
 
@@ -168,7 +180,7 @@ class StreamTileController internal constructor(
         val face = paint.face
         val status = tileStatusPaintFor(face.status)
         val host = face.host ?: activity.getString(R.string.satellite_fallback_name)
-        (tile.vTileDot.background as GradientDrawable).setColor(ContextCompat.getColor(activity, status.dotColorRes))
+        dot.setColor(ContextCompat.getColor(activity, status.dotColorRes))
         tile.tvTileStatus.setText(status.labelRes)
         showText(tile.tvTileDetail, detailFor(face, host))
         showText(tile.tvTilePaused, pausedFor(face))
@@ -220,20 +232,23 @@ class StreamTileController internal constructor(
         activity.setPictureInPictureParams(paramsFor(next))
     }
 
+    // Android throws at a request to float a screen it has already stopped, so one is not asked.
     fun float() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !support.canFloat) return
+        if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         val isFloating = activity.enterPictureInPictureMode(paramsFor(plan))
-        if (!isFloating) sayTheTileIsSwitchedOff()
+        if (!isFloating) sayAndroidRefused()
     }
 
-    // Android refused: the person turned picture-in-picture off for Dish in the system settings.
-    private fun sayTheTileIsSwitchedOff() {
+    // Android gives no reason with a refusal. The switch a person can turn off is the usual one,
+    // so the notice says what happened and where to look, and claims no cause.
+    private fun sayAndroidRefused() {
         notifications.info(
-            title = activity.getString(R.string.tile_switched_off_title),
-            body = activity.getString(R.string.tile_switched_off_body),
+            title = activity.getString(R.string.tile_refused_title),
+            body = activity.getString(R.string.tile_refused_body),
             glyph = R.drawable.ic_float_tile,
             action = DishNotification.Action(activity.getString(R.string.action_open), ::openTileSettings),
-            key = "tile-switched-off",
+            key = "tile-refused",
         )
     }
 
@@ -250,15 +265,23 @@ class StreamTileController internal constructor(
             PictureInPictureParams
                 .Builder()
                 .setAspectRatio(Rational(TILE_WIDTH, TILE_HEIGHT))
-                .setSourceRectHint(theWholeScreen())
                 .setActions(shown.actions.map(::remoteActionFor))
+        val screen = theScreenInFront()
+        if (screen != null) builder.setSourceRectHint(screen)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) floatOnLeave(builder, shown.floatsOnLeave)
         return builder.build()
     }
 
-    // The whole screen shrinks into the tile, where the status light replaces it: no part of
-    // it is the picture, as a video's frame would be.
-    private fun theWholeScreen(): Rect = Rect().also(root::getGlobalVisibleRect)
+    // The rect the tile shrinks out of and grows back into: the whole screen, since no part of it
+    // is the picture as a video's frame would be. A screen that is not in front has none to give:
+    // before its first layout the rect is empty, and as a tile it is the tile's own. Android
+    // keeps the rect it was last given for whatever a later call leaves out.
+    private fun theScreenInFront(): Rect? {
+        if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return null
+        val seen = Rect()
+        val isOnScreen = root.getGlobalVisibleRect(seen)
+        return seen.takeIf { isOnScreen }
+    }
 
     // The tile is laid out, not video: Android cross-fades a resize instead of stretching it.
     @RequiresApi(Build.VERSION_CODES.S)
@@ -308,6 +331,18 @@ class StreamTileController internal constructor(
         const val PULSE_LOOK_MS = 250L
     }
 }
+
+// Whether a layout pass left a view somewhere else, or at another size.
+internal fun hasMoved(
+    left: Int,
+    top: Int,
+    right: Int,
+    bottom: Int,
+    oldLeft: Int,
+    oldTop: Int,
+    oldRight: Int,
+    oldBottom: Int,
+): Boolean = left != oldLeft || top != oldTop || right != oldRight || bottom != oldBottom
 
 // How one of the tile's menu buttons looks and what it asks the streaming service to do. The
 // request codes are the service notification's own, so both surfaces hold the same intents.
