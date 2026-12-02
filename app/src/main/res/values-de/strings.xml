@@ -423,6 +423,19 @@
     <string name="settings_appearance_system">System</string>
     <string name="settings_appearance_light">Hell</string>
     <string name="settings_appearance_dark">Dunkel</string>
+    <string name="settings_section_leave">WENN DU DISH VERLÄSST</string>
+    <string name="settings_leave_title">Dish verlassen</string>
+    <string name="settings_leave_body">Lege fest, was deine Controller tun, wenn Dish nicht die App auf dem Bildschirm ist.</string>
+    <string name="settings_leave_pause">Pausieren</string>
+    <string name="settings_leave_tile">Schwebendes Fenster</string>
+    <string name="settings_leave_background">Hintergrund</string>
+    <string name="settings_leave_pause_detail">Controller pausieren, bis du Dish wieder öffnest.</string>
+    <string name="settings_leave_tile_detail">Dish verkleinert sich zu einem kleinen Fenster, wenn du es verlässt. Controller im Direkt-Modus streamen weiter und der Bildschirm bleibt an. Andere Controller pausieren, bis Dish wieder im Vollbild ist.</string>
+    <string name="settings_leave_tile_detail_by_hand">Tippe auf die Streaming-Anzeige, um Dish vor dem Verlassen zu einem kleinen Fenster zu verkleinern. Controller im Direkt-Modus streamen weiter und der Bildschirm bleibt an. Andere Controller pausieren, bis Dish wieder im Vollbild ist.</string>
+    <plurals name="settings_leave_background_detail">
+        <item quantity="one">Controller im Direkt-Modus streamen weiter, wenn Dish nicht auf dem Bildschirm ist oder der Bildschirm aus ist, und stoppen nach %1$d Minute ohne Eingabe. Antworten vom PC können langsamer sein. Andere Controller pausieren, bis du Dish wieder öffnest.</item>
+        <item quantity="other">Controller im Direkt-Modus streamen weiter, wenn Dish nicht auf dem Bildschirm ist oder der Bildschirm aus ist, und stoppen nach %1$d Minuten ohne Eingabe. Antworten vom PC können langsamer sein. Andere Controller pausieren, bis du Dish wieder öffnest.</item>
+    </plurals>
     <string name="settings_crash_reporting_title">Absturzberichte teilen</string>
     <string name="settings_crash_reporting_body">Teile anonymisierte Absturzprotokolle und Stack-Traces mit TinkerNorth, um Bugs zu beheben. Spielgeschehen und Controller-Eingaben sind nicht enthalten.</string>
     <string name="settings_section_updates">UPDATES</string>

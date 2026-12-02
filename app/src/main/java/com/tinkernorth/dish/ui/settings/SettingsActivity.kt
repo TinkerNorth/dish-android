@@ -2,8 +2,11 @@
 
 package com.tinkernorth.dish.ui.settings
 
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.text.TextUtils
+import android.view.View
 import androidx.core.view.isVisible
 import com.tinkernorth.dish.BuildConfig
 import com.tinkernorth.dish.R
@@ -11,6 +14,8 @@ import com.tinkernorth.dish.databinding.ActivitySettingsBinding
 import com.tinkernorth.dish.source.controllerdb.ControllerDbStatus
 import com.tinkernorth.dish.source.controllerdb.ControllerDbUpdater
 import com.tinkernorth.dish.source.store.CrashReportingStore
+import com.tinkernorth.dish.source.store.LeaveBehavior
+import com.tinkernorth.dish.source.store.LeaveBehaviorStore
 import com.tinkernorth.dish.source.store.ThemeMode
 import com.tinkernorth.dish.source.store.ThemePreferenceStore
 import com.tinkernorth.dish.source.update.UpdateNoticePhase
@@ -18,10 +23,12 @@ import com.tinkernorth.dish.source.update.UpdateNoticeStatus
 import com.tinkernorth.dish.source.update.UpdateNotices
 import com.tinkernorth.dish.ui.common.BaseGamepadHostActivity
 import com.tinkernorth.dish.ui.common.DishNavigator
+import com.tinkernorth.dish.ui.common.TileSupport
 import com.tinkernorth.dish.ui.common.controllerDbCheckNowEnabled
 import com.tinkernorth.dish.ui.common.controllerDbStatusText
 import com.tinkernorth.dish.ui.common.observeWhileStarted
 import com.tinkernorth.dish.ui.common.setupDishToolbar
+import com.tinkernorth.dish.ui.common.tileSupportFor
 import com.tinkernorth.dish.ui.donate.attachDonatePill
 import com.tinkernorth.dish.ui.donate.bindDonateSettingsCard
 import com.tinkernorth.dish.ui.update.updateStatusLine
@@ -33,6 +40,8 @@ class SettingsActivity : BaseGamepadHostActivity() {
     @Inject lateinit var crashReportingStore: CrashReportingStore
 
     @Inject lateinit var themePreferenceStore: ThemePreferenceStore
+
+    @Inject lateinit var leaveBehaviorStore: LeaveBehaviorStore
 
     @Inject lateinit var updateNotices: UpdateNotices
 
@@ -50,6 +59,7 @@ class SettingsActivity : BaseGamepadHostActivity() {
         bindSectionLabels()
         bindSetupSection()
         bindAppearanceSection()
+        bindLeaveSection()
         bindDiagnosticsSection()
         bindAboutSection()
         bindDonateSettingsCard()
@@ -62,6 +72,7 @@ class SettingsActivity : BaseGamepadHostActivity() {
     private fun bindSectionLabels() {
         binding.sectionSetup.labelSection.setText(R.string.settings_section_setup)
         binding.sectionAppearance.labelSection.setText(R.string.settings_section_appearance)
+        binding.sectionLeave.labelSection.setText(R.string.settings_section_leave)
         binding.sectionDiagnostics.labelSection.setText(R.string.settings_section_diagnostics)
         binding.sectionAbout.labelSection.setText(R.string.settings_section_about)
     }
@@ -93,6 +104,37 @@ class SettingsActivity : BaseGamepadHostActivity() {
         val alreadyChosen = mode == themePreferenceStore.state.value
         if (alreadyChosen) return
         themePreferenceStore.setMode(mode)
+    }
+
+    private fun bindLeaveSection() {
+        binding.cardRowLeave.cardRowIcon.setImageResource(R.drawable.ic_float_tile)
+        binding.cardRowLeave.cardRowTitle.setText(R.string.settings_leave_title)
+        binding.cardRowLeave.cardRowSubtitle.setText(R.string.settings_leave_body)
+        binding.chipLeaveTile.visibility = if (tileSupport().canFloat) View.VISIBLE else View.GONE
+        showLeaveBehavior(leaveBehaviorShown(leaveBehaviorStore.state.value, tileSupport()))
+        binding.chipGroupLeave.setOnCheckedStateChangeListener { _, checkedIds -> onLeaveChipsChanged(checkedIds) }
+    }
+
+    private fun tileSupport(): TileSupport =
+        tileSupportFor(Build.VERSION.SDK_INT, packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE))
+
+    private fun showLeaveBehavior(behavior: LeaveBehavior) {
+        binding.chipGroupLeave.check(chipForLeaveBehavior(behavior))
+        binding.tvLeaveDetail.text = leaveDetailText(leaveDetailFor(behavior, tileSupport()))
+    }
+
+    private fun leaveDetailText(detail: LeaveDetail): String =
+        when (detail) {
+            is LeaveDetail.Plain -> getString(detail.textRes)
+            is LeaveDetail.WithMinutes -> resources.getQuantityString(detail.textRes, detail.minutes, detail.minutes)
+        }
+
+    private fun onLeaveChipsChanged(checkedIds: List<Int>) {
+        val behavior = leaveBehaviorForChip(checkedIds.firstOrNull()) ?: return
+        val alreadyShown = behavior == leaveBehaviorShown(leaveBehaviorStore.state.value, tileSupport())
+        if (alreadyShown) return
+        leaveBehaviorStore.setBehavior(behavior)
+        showLeaveBehavior(behavior)
     }
 
     private fun bindDiagnosticsSection() {

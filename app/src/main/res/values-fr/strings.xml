@@ -429,6 +429,20 @@
     <string name="settings_appearance_system">Système</string>
     <string name="settings_appearance_light">Clair</string>
     <string name="settings_appearance_dark">Sombre</string>
+    <string name="settings_section_leave">QUAND VOUS QUITTEZ DISH</string>
+    <string name="settings_leave_title">Quitter Dish</string>
+    <string name="settings_leave_body">Choisissez ce que font vos manettes quand Dish n\'est pas l\'appli à l\'écran.</string>
+    <string name="settings_leave_pause">Pause</string>
+    <string name="settings_leave_tile">Fenêtre flottante</string>
+    <string name="settings_leave_background">Arrière-plan</string>
+    <string name="settings_leave_pause_detail">Les manettes se mettent en pause jusqu\'à ce que vous rouvriez Dish.</string>
+    <string name="settings_leave_tile_detail">Dish se réduit en petite fenêtre quand vous le quittez. Les manettes en mode Direct continuent de diffuser et l\'écran reste allumé. Les autres manettes se mettent en pause jusqu\'au retour de Dish en plein écran.</string>
+    <string name="settings_leave_tile_detail_by_hand">Touchez l\'indicateur de diffusion pour réduire Dish en petite fenêtre avant de le quitter. Les manettes en mode Direct continuent de diffuser et l\'écran reste allumé. Les autres manettes se mettent en pause jusqu\'au retour de Dish en plein écran.</string>
+    <plurals name="settings_leave_background_detail">
+        <item quantity="one">Les manettes en mode Direct continuent de diffuser quand Dish n\'est pas à l\'écran ou que l\'écran est éteint, et s\'arrêtent après %1$d minute sans activité. Les réponses du PC peuvent être plus lentes. Les autres manettes se mettent en pause jusqu\'à ce que vous rouvriez Dish.</item>
+        <item quantity="many">Les manettes en mode Direct continuent de diffuser quand Dish n\'est pas à l\'écran ou que l\'écran est éteint, et s\'arrêtent après %1$d minutes sans activité. Les réponses du PC peuvent être plus lentes. Les autres manettes se mettent en pause jusqu\'à ce que vous rouvriez Dish.</item>
+        <item quantity="other">Les manettes en mode Direct continuent de diffuser quand Dish n\'est pas à l\'écran ou que l\'écran est éteint, et s\'arrêtent après %1$d minutes sans activité. Les réponses du PC peuvent être plus lentes. Les autres manettes se mettent en pause jusqu\'à ce que vous rouvriez Dish.</item>
+    </plurals>
     <string name="settings_crash_reporting_title">Partager les rapports de plantage</string>
     <string name="settings_crash_reporting_body">Partagez avec TinkerNorth des journaux de plantage anonymisés et des traces de pile pour aider à corriger les bugs. Aucune partie ni entrée de manette n\'est incluse.</string>
     <string name="settings_section_updates">MISES À JOUR</string>

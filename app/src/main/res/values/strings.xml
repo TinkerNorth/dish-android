@@ -492,6 +492,19 @@
     <string name="settings_appearance_system">System</string>
     <string name="settings_appearance_light">Light</string>
     <string name="settings_appearance_dark">Dark</string>
+    <string name="settings_section_leave">WHEN YOU LEAVE DISH</string>
+    <string name="settings_leave_title">Leaving Dish</string>
+    <string name="settings_leave_body">Choose what your controllers do when Dish is not the app on screen.</string>
+    <string name="settings_leave_pause">Pause</string>
+    <string name="settings_leave_tile">Floating tile</string>
+    <string name="settings_leave_background">Background</string>
+    <string name="settings_leave_pause_detail">Controllers pause until you open Dish again.</string>
+    <string name="settings_leave_tile_detail">Dish shrinks to a small tile when you leave it. Controllers in Direct mode keep streaming and the screen stays on. Other controllers pause until Dish is full screen again.</string>
+    <string name="settings_leave_tile_detail_by_hand">Tap the streaming pill to shrink Dish to a small tile before you leave. Controllers in Direct mode keep streaming and the screen stays on. Other controllers pause until Dish is full screen again.</string>
+    <plurals name="settings_leave_background_detail">
+        <item quantity="one">Controllers in Direct mode keep streaming when Dish is off screen or the screen is off, and stop after %1$d minute without input. Replies from the PC may be slower. Other controllers pause until you open Dish again.</item>
+        <item quantity="other">Controllers in Direct mode keep streaming when Dish is off screen or the screen is off, and stop after %1$d minutes without input. Replies from the PC may be slower. Other controllers pause until you open Dish again.</item>
+    </plurals>
     <string name="settings_crash_reporting_title">Share crash reports</string>
     <string name="settings_crash_reporting_body">Share anonymized crash logs and stack traces with TinkerNorth to help fix bugs. No gameplay or controller input is included.</string>
     <string name="settings_section_updates">UPDATES</string>
