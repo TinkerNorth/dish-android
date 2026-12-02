@@ -16,6 +16,7 @@ import android.os.Build
 import android.provider.Settings
 import android.util.Rational
 import android.view.View
+import android.view.ViewTreeObserver
 import android.widget.TextView
 import androidx.annotation.DrawableRes
 import androidx.annotation.RequiresApi
@@ -53,6 +54,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -255,6 +257,42 @@ class StreamTileController internal constructor(
         if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         val isFloating = activity.enterPictureInPictureMode(paramsFor(plan))
         if (!isFloating) sayAndroidRefused()
+    }
+
+    // Floats the screen once it has drawn a frame. A screen the ask starts has drawn nothing when
+    // it resumes, and floated then, CI's Android 9 emulator moved it into a tile without ever
+    // finishing the move or telling the screen. An ask still waiting when the screen stops lapses.
+    fun floatOnceDrawn() = FloatOnceDrawn().install()
+
+    private inner class FloatOnceDrawn :
+        ViewTreeObserver.OnDrawListener,
+        DefaultLifecycleObserver {
+        private val answered = AtomicBoolean(false)
+
+        fun install() {
+            root.viewTreeObserver.addOnDrawListener(this)
+            activity.lifecycle.addObserver(this)
+        }
+
+        // Android does not let a listener leave the tree from inside its own draw, so the answer
+        // comes just after the frame.
+        override fun onDraw() {
+            if (answered.compareAndSet(false, true)) root.post(::stopWaitingAndFloat)
+        }
+
+        override fun onStop(owner: LifecycleOwner) {
+            if (answered.compareAndSet(false, true)) stopWaiting()
+        }
+
+        private fun stopWaitingAndFloat() {
+            stopWaiting()
+            float()
+        }
+
+        private fun stopWaiting() {
+            root.viewTreeObserver.removeOnDrawListener(this)
+            activity.lifecycle.removeObserver(this)
+        }
     }
 
     // Android gives no reason with a refusal. The switch a person can turn off is the usual one,

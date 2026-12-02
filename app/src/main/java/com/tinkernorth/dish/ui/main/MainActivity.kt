@@ -228,10 +228,9 @@ class MainActivity :
     }
 
     // The streaming notification's tile button opens this screen with the ask on its intent.
-    // Posted, so the screen is fully resumed when Android is asked to shrink it.
     private fun floatIfAsked() {
         if (!::streamTile.isInitialized || !takeFloatRequest(intent)) return
-        binding.root.post(streamTile::float)
+        streamTile.floatOnceDrawn()
     }
 
     // The reconnect observer runs off an Activity and can't prompt; ask here or Android 17 fails it silently.
