@@ -11,8 +11,8 @@ import androidx.core.app.NotificationCompat
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.source.notification.STREAMING_CHANNEL
 import com.tinkernorth.dish.source.notification.openDishAsItWasLeft
+import com.tinkernorth.dish.source.notification.theLaunchersIntent
 import com.tinkernorth.dish.ui.common.EXTRA_FLOAT_TILE
-import com.tinkernorth.dish.ui.main.MainActivity
 
 internal const val STREAMING_NOTIFICATION_ID = 0x1D15
 
@@ -183,8 +183,8 @@ private fun floatDish(context: Context): PendingIntent =
     PendingIntent.getActivity(
         context,
         FLOAT_REQUEST,
-        Intent(context, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        theLaunchersIntent(context)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .putExtra(EXTRA_FLOAT_TILE, true),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )

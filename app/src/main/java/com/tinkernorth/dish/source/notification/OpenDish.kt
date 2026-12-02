@@ -8,12 +8,19 @@ import android.content.Context
 import android.content.Intent
 import com.tinkernorth.dish.ui.main.MainActivity
 
-// What a tap on one of Dish's notifications does: bring Dish back as it was left. The launcher's
-// own intent resumes the task where it stands. An intent that names the main screen would lay a
-// second copy of it over whatever screen a person was on, and Back would then walk through both.
+// What a tap on one of Dish's notifications does: bring Dish back as it was left. Android resumes
+// a task where it stands only for an intent equal to the one the task was started with, which for
+// an app opened from the home screen is the launcher's: the main action, the launcher category
+// and the main screen's own name, nothing else. An intent that only names the main screen lays a
+// second copy of it over whatever screen a person was on. So does the one PackageManager hands
+// out for a package on Android 9, which carries the package name as well and so equals nothing.
 internal fun dishAsItWasLeft(context: Context): Intent =
-    context.packageManager.getLaunchIntentForPackage(context.packageName)
-        ?: Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    theLaunchersIntent(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+
+// The intent a launcher starts Dish with. Whatever starts or reaches the main screen from outside
+// is built on it, so the task is never left holding an intent a later tap would not equal.
+internal fun theLaunchersIntent(context: Context): Intent =
+    Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClass(context, MainActivity::class.java)
 
 internal fun openDishAsItWasLeft(
     context: Context,
