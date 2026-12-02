@@ -91,6 +91,14 @@ internal fun leaveDetailFor(
 private fun tileDetailFor(tile: TileSupport): Int =
     if (tile.floatsOnLeave) R.string.settings_leave_tile_detail else R.string.settings_leave_tile_detail_by_hand
 
+// The ongoing notification is how Dish shows it is still streaming off screen, and where its Stop
+// button lives. Android also blocks a background toast while notifications are off, so with them
+// off a behavior that carries on would do so with nothing to show for it.
+internal fun warnsNotificationsAreOff(
+    behavior: LeaveBehavior,
+    notificationsOn: Boolean,
+): Boolean = behavior != LeaveBehavior.PAUSE && !notificationsOn
+
 internal fun hostOf(url: String): String =
     url
         .removePrefix(SCHEME_HTTPS)

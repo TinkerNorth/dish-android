@@ -461,6 +461,7 @@
     <string name="settings_leave_pause_detail">Los mandos se pausan hasta que vuelvas a abrir Dish.</string>
     <string name="settings_leave_tile_detail">Dish se reduce a una ventana pequeña cuando sales. Los mandos en modo Directo siguen transmitiendo y la pantalla permanece encendida. Los demás mandos se pausan hasta que Dish vuelva a pantalla completa.</string>
     <string name="settings_leave_tile_detail_by_hand">Toca el indicador de transmisión para reducir Dish a una ventana pequeña antes de salir. Los mandos en modo Directo siguen transmitiendo y la pantalla permanece encendida. Los demás mandos se pausan hasta que Dish vuelva a pantalla completa.</string>
+    <string name="settings_leave_notifications_off">Las notificaciones de Dish están desactivadas, así que no puede mostrar que sigue transmitiendo ni ofrecer su botón Detener. Toca para activarlas.</string>
     <plurals name="settings_leave_background_detail">
         <item quantity="one">Los mandos en modo Directo siguen transmitiendo cuando Dish no está en pantalla o la pantalla está apagada, y se detienen tras %1$d minuto sin actividad. Las respuestas del PC pueden ser más lentas. Los demás mandos se pausan hasta que vuelvas a abrir Dish.</item>
         <item quantity="many">Los mandos en modo Directo siguen transmitiendo cuando Dish no está en pantalla o la pantalla está apagada, y se detienen tras %1$d minutos sin actividad. Las respuestas del PC pueden ser más lentas. Los demás mandos se pausan hasta que vuelvas a abrir Dish.</item>

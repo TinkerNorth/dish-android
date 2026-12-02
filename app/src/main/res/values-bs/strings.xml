@@ -460,6 +460,7 @@
     <string name="settings_leave_pause_detail">Kontroleri pauziraju dok ponovo ne otvorite Dish.</string>
     <string name="settings_leave_tile_detail">Dish se smanji u mali prozor kada ga napustite. Kontroleri u Brzom načinu nastavljaju striming, a ekran ostaje uključen. Ostali kontroleri pauziraju dok Dish ponovo ne bude preko cijelog ekrana.</string>
     <string name="settings_leave_tile_detail_by_hand">Dodirnite oznaku striminga da smanjite Dish u mali prozor prije nego što ga napustite. Kontroleri u Brzom načinu nastavljaju striming, a ekran ostaje uključen. Ostali kontroleri pauziraju dok Dish ponovo ne bude preko cijelog ekrana.</string>
+    <string name="settings_leave_notifications_off">Obavijesti su isključene za Dish, pa ne može pokazati da i dalje strima niti ponuditi dugme Zaustavi. Dodirnite da ih uključite.</string>
     <plurals name="settings_leave_background_detail">
         <item quantity="one">Kontroleri u Brzom načinu nastavljaju striming kada Dish nije na ekranu ili je ekran ugašen, a staju nakon %1$d minute bez unosa. Odgovori s PC-a mogu biti sporiji. Ostali kontroleri pauziraju dok ponovo ne otvorite Dish.</item>
         <item quantity="few">Kontroleri u Brzom načinu nastavljaju striming kada Dish nije na ekranu ili je ekran ugašen, a staju nakon %1$d minute bez unosa. Odgovori s PC-a mogu biti sporiji. Ostali kontroleri pauziraju dok ponovo ne otvorite Dish.</item>

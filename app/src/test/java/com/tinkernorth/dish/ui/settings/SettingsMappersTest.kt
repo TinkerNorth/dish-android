@@ -9,7 +9,9 @@ import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.store.ThemeMode
 import com.tinkernorth.dish.source.system.TileSupport
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingsMappersTest {
@@ -81,6 +83,24 @@ class SettingsMappersTest {
         val detail = leaveDetailFor(LeaveBehavior.BACKGROUND, FLOATS)
 
         assertEquals(LeaveDetail.WithMinutes(R.plurals.settings_leave_background_detail, IDLE_STOP_MINUTES), detail)
+    }
+
+    @Test
+    fun `with notifications off a behavior that carries on warns that Dish cannot say so`() {
+        assertTrue(warnsNotificationsAreOff(LeaveBehavior.BACKGROUND, notificationsOn = false))
+        assertTrue(warnsNotificationsAreOff(LeaveBehavior.TILE, notificationsOn = false))
+    }
+
+    @Test
+    fun `pausing needs no notification, so it never warns`() {
+        assertFalse(warnsNotificationsAreOff(LeaveBehavior.PAUSE, notificationsOn = false))
+    }
+
+    @Test
+    fun `with notifications on nothing warns`() {
+        for (behavior in LeaveBehavior.entries) {
+            assertFalse(behavior.name, warnsNotificationsAreOff(behavior, notificationsOn = true))
+        }
     }
 
     @Test

@@ -461,6 +461,7 @@
     <string name="settings_leave_pause_detail">Os controles pausam até você abrir o Dish de novo.</string>
     <string name="settings_leave_tile_detail">O Dish se reduz a uma janela pequena quando você sai. Os controles no modo Direto continuam transmitindo e a tela permanece ligada. Os outros controles pausam até o Dish voltar à tela cheia.</string>
     <string name="settings_leave_tile_detail_by_hand">Toque no indicador de transmissão para reduzir o Dish a uma janela pequena antes de sair. Os controles no modo Direto continuam transmitindo e a tela permanece ligada. Os outros controles pausam até o Dish voltar à tela cheia.</string>
+    <string name="settings_leave_notifications_off">As notificações do Dish estão desativadas, então ele não pode mostrar que continua transmitindo nem oferecer o botão Parar. Toque para ativá-las.</string>
     <plurals name="settings_leave_background_detail">
         <item quantity="one">Os controles no modo Direto continuam transmitindo quando o Dish não está na tela ou a tela está desligada, e param após %1$d minuto sem atividade. As respostas do PC podem ficar mais lentas. Os outros controles pausam até você abrir o Dish de novo.</item>
         <item quantity="many">Os controles no modo Direto continuam transmitindo quando o Dish não está na tela ou a tela está desligada, e param após %1$d minutos sem atividade. As respostas do PC podem ficar mais lentas. Os outros controles pausam até você abrir o Dish de novo.</item>

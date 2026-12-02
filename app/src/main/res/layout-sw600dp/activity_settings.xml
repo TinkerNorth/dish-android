@@ -210,6 +210,17 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="@dimen/spacing_lg" />
+
+                    <TextView
+                        android:id="@+id/tvLeaveNotificationsOff"
+                        style="@style/TextAppearance.Dish.Body"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/spacing_lg"
+                        android:background="?attr/selectableItemBackground"
+                        android:text="@string/settings_leave_notifications_off"
+                        android:textColor="@color/colorWarning"
+                        android:visibility="gone" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 

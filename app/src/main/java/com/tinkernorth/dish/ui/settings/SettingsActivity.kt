@@ -2,11 +2,15 @@
 
 package com.tinkernorth.dish.ui.settings
 
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.text.TextUtils
 import android.view.View
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.view.isVisible
 import com.tinkernorth.dish.BuildConfig
 import com.tinkernorth.dish.R
@@ -113,6 +117,23 @@ class SettingsActivity : BaseGamepadHostActivity() {
         binding.chipLeaveTile.visibility = if (tileSupport().canFloat) View.VISIBLE else View.GONE
         showLeaveBehavior(leaveBehaviorShown(leaveBehaviorStore.state.value, tileSupport()))
         binding.chipGroupLeave.setOnCheckedStateChangeListener { _, checkedIds -> onLeaveChipsChanged(checkedIds) }
+        binding.tvLeaveNotificationsOff.setOnClickListener { openNotificationSettings() }
+    }
+
+    // Back from the system settings, the warning has to re-read whether notifications are on.
+    override fun onResume() {
+        super.onResume()
+        showLeaveBehavior(leaveBehaviorShown(leaveBehaviorStore.state.value, tileSupport()))
+    }
+
+    private fun openNotificationSettings() {
+        val forDish =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            } else {
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+            }
+        startActivity(forDish)
     }
 
     private fun tileSupport(): TileSupport =
@@ -121,6 +142,8 @@ class SettingsActivity : BaseGamepadHostActivity() {
     private fun showLeaveBehavior(behavior: LeaveBehavior) {
         binding.chipGroupLeave.check(chipForLeaveBehavior(behavior))
         binding.tvLeaveDetail.text = leaveDetailText(leaveDetailFor(behavior, tileSupport()))
+        val notificationsOn = NotificationManagerCompat.from(this).areNotificationsEnabled()
+        binding.tvLeaveNotificationsOff.isVisible = warnsNotificationsAreOff(behavior, notificationsOn)
     }
 
     private fun leaveDetailText(detail: LeaveDetail): String =
