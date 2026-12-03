@@ -145,7 +145,7 @@ drawn in another. `composer/StreamingNotice.kt` decides: the state the
 title and the words share, the buttons (the stop always last), the time
 since Dish left, and whether to ask Android 16 for a live notification,
 which only background play does. `composer/StreamingNotification.kt`
-draws it. Four rules keep it honest:
+draws it. Six rules keep it honest:
 
 - Nothing is said that is not so. The microphone plan
   (`source/audio/MicCapturePlan.kt`) takes "a screen of Dish is visible"
@@ -180,19 +180,26 @@ draws it. Four rules keep it honest:
   the same place.
 
 **Stop.** `composer/StreamingStop` takes its steps in order
-(`STOP_STEPS`): it ends the run, so what follows streaming lets go of the
-pads and the locks; quiets the service; closes every satellite and
-Bluetooth link that is up, faltering or on its way back (`sessionsToStop`),
-since one left reconnecting would stream again; releases the Direct claims;
-and lets the service go. A Moonlight session has its own service and is
-left alone. A satellite link the person closed (Stop, or Disconnect on
-the Connections screen) stays down until they connect it again
-(`SatelliteConnectionManager.closedByThePerson`), and its summary says so
+(`STOP_STEPS`): it quiets the service first, since the service watches the
+run, the links and the Direct claims on the main thread and would post
+again at the first change; ends the run, so what follows streaming lets go
+of the pads and the locks; closes every satellite and Bluetooth link,
+asking the managers themselves (`disconnectAll`), because the connections
+summary follows them a moment later and shows a satellite idle between the
+retries of a dropped link as merely saved, though it would come back by
+itself; releases the Direct claims; and lets the service go. A Moonlight
+session has its own service and is left alone. A link the person closed
+(Stop, or Disconnect on the Connections screen) says so in its summary
 (`ConnectionSummary.closedByThePerson`): no pad bound to it is playing or
 waiting for it, so nothing reads as reconnecting afterwards, on the tile
-or in the summary of what happened while Dish was away. A Bluetooth host
-link has no such state yet: on the next screen of Dish, Bluetooth
-reconnects by itself.
+or in the summary of what happened while Dish was away. A satellite stays
+down until the person asks for it again
+(`SatelliteConnectionManager.closedByThePerson`, kept in memory, so a new
+process of Dish reconnects it as every start does), and every Reconnect
+button is that ask, for the host it is about
+(`ConnectionCoordinator.reconnectForThePerson`). A Bluetooth host stays
+closed until its next start (`BluetoothGamepadRegistry.closedByThePerson`),
+which Dish's own reconnect on its next screen still makes.
 
 **Asking for notifications.** From Android 13 an app has them only by
 asking, and a foreground service runs without them, its notification

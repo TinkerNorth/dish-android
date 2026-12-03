@@ -247,7 +247,7 @@ abstract class BaseInputOverlayActivity : BaseGamepadHostActivity() {
             g.btnGuardPrimary.visibility = View.VISIBLE
             g.btnGuardPrimary.setIconResource(R.drawable.ic_refresh)
             g.btnGuardPrimary.setText(R.string.binding_edge_action_reconnect)
-            g.btnGuardPrimary.setOnClickListener { hub.autoReconnectAll() }
+            g.btnGuardPrimary.setOnClickListener { hub.reconnectForThePerson(connectionId) }
         } else if (ui.autoClose) {
             g.btnGuardPrimary.visibility = View.VISIBLE
             g.btnGuardPrimary.setIconResource(R.drawable.ic_link_off)

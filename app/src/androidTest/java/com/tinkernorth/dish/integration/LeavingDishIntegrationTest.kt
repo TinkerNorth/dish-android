@@ -193,6 +193,28 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
         }
     }
 
+    // Stop holds the satellite down against Dish's own reconnects. The pad's Reconnect is the person
+    // asking for it again, so it comes back.
+    @Test
+    fun afterAStopThePadsReconnectBringsItsSatelliteBack() {
+        aDirectPadBoundToASatellite()
+        choose(LeaveBehavior.BACKGROUND)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            assertTrue(await(condition = ::isPlaying))
+            goHome()
+            assertTrue(await { presence() == DishPresence.OFF_SCREEN })
+            assertTrue("the notification should carry a Stop button", await { stopButton() != null })
+            stopButton()?.actionIntent?.send()
+            assertTrue("background play should end", await { !isStreaming() })
+            comeBackToDish()
+
+            scenario.onActivity { it.onReconnect(DIRECT_SLOT) }
+
+            val playsAgain = await(condition = ::isPlaying)
+            assertTrue("the pad should play again; its link reads ${AppSingletons.hub.boundConnection(DIRECT_SLOT)?.live}", playsAgain)
+        }
+    }
+
     @Test
     fun aStopWhileDishIsATileLeavesTheTileSayingNothingIsStreaming() {
         assumeTrue("this device has no picture-in-picture", canFloat())

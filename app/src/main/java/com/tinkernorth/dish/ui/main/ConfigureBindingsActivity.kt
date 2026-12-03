@@ -515,7 +515,7 @@ class ConfigureBindingsActivity : BaseGamepadHostActivity() {
             R.string.binding_edge_host_lost_title,
             getString(R.string.binding_edge_host_lost_detail, label),
         )
-        bindBlockerPrimary(R.string.binding_edge_action_reconnect, blocker.reconnecting) { viewModel.reconnectHosts() }
+        bindBlockerPrimary(R.string.binding_edge_action_reconnect, blocker.reconnecting) { viewModel.reconnectHost() }
     }
 
     private fun renderUnsteadyBlocker() {

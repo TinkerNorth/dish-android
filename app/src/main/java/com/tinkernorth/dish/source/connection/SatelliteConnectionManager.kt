@@ -1384,3 +1384,7 @@ class SatelliteConnectionManager
             private const val APPROVAL_TIMEOUT_MS = 120_000L
         }
     }
+
+// Stop: the user's disconnect of every satellite the manager holds, whatever its state. One idle
+// after its link died is waiting out the backoff of a silent retry, and would come back by itself.
+fun SatelliteConnectionManager.disconnectAll() = connections.value.keys.forEach(::disconnect)

@@ -17,9 +17,13 @@ class StreamingStopTest {
         assertTrue(stepOf(StopStep.END_THE_RUN) < stepOf(StopStep.RELEASE_DIRECT))
     }
 
+    // The service watches the run, the links and the Direct claims on the main thread, where a change
+    // reaches it at once: one made before it is quiet would have it post again.
     @Test
-    fun `the service is quiet before any link closes, so nothing it posts can outlive it`() {
-        assertTrue(stepOf(StopStep.QUIET_THE_SERVICE) < stepOf(StopStep.CLOSE_SESSIONS))
+    fun `the service is quiet before Stop changes anything it watches, so it posts nothing more`() {
+        for (change in listOf(StopStep.END_THE_RUN, StopStep.CLOSE_SESSIONS, StopStep.RELEASE_DIRECT)) {
+            assertTrue("the service should be quiet before $change", stepOf(StopStep.QUIET_THE_SERVICE) < stepOf(change))
+        }
     }
 
     @Test

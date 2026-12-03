@@ -45,6 +45,7 @@ class ConnectionsComposerMoonlightTest {
         mockk<BluetoothGamepadRegistry> {
             every { states } returns MutableStateFlow(emptyMap())
             every { staleBtIds } returns MutableStateFlow(emptyMap())
+            every { closedByThePerson } returns MutableStateFlow(emptySet())
         }
 
     private val store =

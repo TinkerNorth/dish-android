@@ -5,16 +5,17 @@ package com.tinkernorth.dish.composer
 
 import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
+import com.tinkernorth.dish.source.connection.disconnectAll
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
 import javax.inject.Inject
 import javax.inject.Singleton
 
-internal enum class StopStep { END_THE_RUN, QUIET_THE_SERVICE, CLOSE_SESSIONS, RELEASE_DIRECT, LET_THE_SERVICE_GO }
+internal enum class StopStep { QUIET_THE_SERVICE, END_THE_RUN, CLOSE_SESSIONS, RELEASE_DIRECT, LET_THE_SERVICE_GO }
 
 internal val STOP_STEPS: List<StopStep> =
     listOf(
-        StopStep.END_THE_RUN,
         StopStep.QUIET_THE_SERVICE,
+        StopStep.END_THE_RUN,
         StopStep.CLOSE_SESSIONS,
         StopStep.RELEASE_DIRECT,
         StopStep.LET_THE_SERVICE_GO,
@@ -27,7 +28,6 @@ class StreamingStop
     constructor(
         private val streaming: StreamingLifecycle,
         private val service: StreamingServiceHandle,
-        private val hub: ConnectionCoordinator,
         private val satellite: SatelliteConnectionManager,
         private val btRegistry: BluetoothGamepadRegistry,
         private val usbGamepadManager: UsbGamepadManager,
@@ -36,16 +36,18 @@ class StreamingStop
 
         private fun take(step: StopStep) =
             when (step) {
-                StopStep.END_THE_RUN -> streaming.stopByThePerson()
                 StopStep.QUIET_THE_SERVICE -> service.quiet()
+                StopStep.END_THE_RUN -> streaming.stopByThePerson()
                 StopStep.CLOSE_SESSIONS -> closeSessions()
                 StopStep.RELEASE_DIRECT -> usbGamepadManager.releaseAllDirect()
                 StopStep.LET_THE_SERVICE_GO -> service.letGo()
             }
 
+        // Asked of the managers themselves, not of the connections summary, which follows them a
+        // moment later and says nothing of a satellite waiting to retry. Moonlight has its own service
+        // and is left alone.
         private fun closeSessions() {
-            val sessions = sessionsToStop(hub.connections.value)
-            sessions.satelliteIds.forEach(satellite::disconnect)
-            sessions.bluetoothIds.forEach(btRegistry::stop)
+            satellite.disconnectAll()
+            btRegistry.disconnectAll()
         }
     }

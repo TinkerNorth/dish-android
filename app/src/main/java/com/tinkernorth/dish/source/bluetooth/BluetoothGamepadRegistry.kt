@@ -58,6 +58,11 @@ class BluetoothGamepadRegistry
 
         fun staleReasonFor(id: String): BtStaleReason? = _staleBtIds.value[id]
 
+        // The sessions the person closed (Stop, or Disconnect on the Connections screen), each until
+        // its next start: nothing brings a stopped session back before then, so no pad waits for it.
+        private val _closedByThePerson = MutableStateFlow<Set<String>>(emptySet())
+        val closedByThePerson: StateFlow<Set<String>> = _closedByThePerson.asStateFlow()
+
         fun markStale(
             id: String,
             reason: BtStaleReason,
@@ -97,6 +102,7 @@ class BluetoothGamepadRegistry
             synchronized(lock) {
                 activeConnId?.takeIf { it != connId }?.let { prior -> _states.update { it - prior } }
                 activeConnId = connId
+                _closedByThePerson.update { closed -> closed - connId }
                 _states.update { map ->
                     map + (
                         connId to
@@ -121,6 +127,15 @@ class BluetoothGamepadRegistry
                 }
             if (wasActive) session.stop()
         }
+
+        // The person's own stop of a session.
+        fun disconnect(connId: String) {
+            _closedByThePerson.update { closed -> closed + connId }
+            stop(connId)
+        }
+
+        // Stop: the person's stop of every session tracked here.
+        fun disconnectAll() = _states.value.keys.forEach(::disconnect)
 
         fun stopAll() {
             synchronized(lock) {

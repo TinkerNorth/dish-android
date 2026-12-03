@@ -61,11 +61,13 @@ private data class SatelliteWorld(
     val closedIds: Set<String>,
 )
 
-// The Bluetooth side: live slot states, remembered hosts, and the stale ones among them.
+// The Bluetooth side: live slot states, remembered hosts, the stale ones among them, and the ones
+// the person closed.
 private data class BluetoothWorld(
     val states: Map<String, BluetoothGamepadRegistry.SlotState>,
     val remembered: List<RememberedBt>,
     val staleIds: Set<String>,
+    val closedIds: Set<String>,
 )
 
 // The slot tables every kind of host is summarised against.
@@ -126,8 +128,8 @@ class ConnectionsComposer
             }
 
         private val bluetoothWorld: Flow<BluetoothWorld> =
-            combine(bt.states, store.rememberedBtFlow, bt.staleBtIds) { states, remembered, stale ->
-                BluetoothWorld(states, remembered, stale.keys)
+            combine(bt.states, store.rememberedBtFlow, bt.staleBtIds, bt.closedByThePerson) { states, remembered, stale, closed ->
+                BluetoothWorld(states, remembered, stale.keys, closed)
             }
 
         private val slotWorld: Flow<SlotWorld> = combine(bindingStore.state, typeStore.state, ::SlotWorld)
@@ -172,6 +174,7 @@ class ConnectionsComposer
                         bluetooth.states[entry.id],
                         slots.bindings,
                         isStale = entry.id in bluetooth.staleIds,
+                        isClosedByThePerson = entry.id in bluetooth.closedIds,
                     )
             }
 
@@ -214,6 +217,7 @@ class ConnectionsComposer
             slotState: BluetoothGamepadRegistry.SlotState?,
             bindings: Map<String, String>,
             isStale: Boolean,
+            isClosedByThePerson: Boolean,
         ): ConnectionSummary {
             val bound = bindings.entries.filter { it.value == entry.id }.map { it.key }
             val live =
@@ -230,6 +234,7 @@ class ConnectionsComposer
                 live = live,
                 boundSlotIds = bound,
                 btProfile = entry.profileName,
+                closedByThePerson = isClosedByThePerson,
             )
         }
 

@@ -114,18 +114,3 @@ internal fun offersTheTileFromTheNotification(
     away: AwayPlay,
     tile: TileSupport,
 ): Boolean = away.carriesOn && tile.canFloat
-
-internal data class SessionsToStop(
-    val satelliteIds: List<String>,
-    val bluetoothIds: List<String>,
-)
-
-// A link that is up, faltering, or on its way back: left alone it would stream again after Stop.
-private val LINKS_STOP_CLOSES = setOf(LinkState.Connected, LinkState.Unstable, LinkState.Connecting)
-
-internal fun sessionsToStop(summaries: List<ConnectionSummary>): SessionsToStop {
-    val toClose = summaries.filter { it.live in LINKS_STOP_CLOSES }
-    val satelliteIds = toClose.filter { it.kind == ConnectionKind.SATELLITE }.map { it.id }
-    val bluetoothIds = toClose.filter { it.kind == ConnectionKind.BLUETOOTH }.map { it.id }
-    return SessionsToStop(satelliteIds, bluetoothIds)
-}
