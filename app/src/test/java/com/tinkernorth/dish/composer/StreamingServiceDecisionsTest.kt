@@ -203,27 +203,6 @@ class StreamingServiceDecisionsTest {
     }
 
     @Test
-    fun `stop-all picks only the connected satellite and bluetooth links`() {
-        val summaries =
-            listOf(
-                summary("sat-live", ConnectionKind.SATELLITE, LinkState.Connected),
-                summary("sat-linking", ConnectionKind.SATELLITE, LinkState.Connecting),
-                summary("bt-live", ConnectionKind.BLUETOOTH, LinkState.Connected),
-                summary("bt-saved", ConnectionKind.BLUETOOTH, LinkState.Saved),
-            )
-        assertEquals(
-            SessionsToStop(satelliteIds = listOf("sat-live"), bluetoothIds = listOf("bt-live")),
-            sessionsToStop(summaries),
-        )
-    }
-
-    @Test
-    fun `stop-all leaves a moonlight session alone`() {
-        val summaries = listOf(summary("ml", ConnectionKind.MOONLIGHT, LinkState.Connected))
-        assertEquals(SessionsToStop(satelliteIds = emptyList(), bluetoothIds = emptyList()), sessionsToStop(summaries))
-    }
-
-    @Test
     fun `an armed microphone is declared first and falls back to connected device only`() {
         assertEquals(
             listOf(ForegroundDeclaration.CONNECTED_DEVICE_AND_MICROPHONE, ForegroundDeclaration.CONNECTED_DEVICE_ONLY),

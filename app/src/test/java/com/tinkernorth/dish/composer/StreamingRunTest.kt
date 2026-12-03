@@ -154,6 +154,30 @@ class StreamingRunTest {
     }
 
     @Test
+    fun `a Stop while away ends streaming at once, without calling it idle`() {
+        assertEquals(StreamingRun(running = false, presence = DishPresence.OFF_SCREEN), streamingRunStoppedByThePerson(away))
+    }
+
+    @Test
+    fun `after a Stop while away a pad that plays again does not start streaming`() {
+        val stopped = streamingRunStoppedByThePerson(away)
+
+        assertFalse(withTheServiceUp(stopped, play(DishPresence.OFF_SCREEN, playing = setOf(DIRECT_SLOT))).running)
+    }
+
+    @Test
+    fun `a Stop while Dish is visible leaves streaming to the screen`() {
+        assertEquals(onScreen, streamingRunStoppedByThePerson(onScreen))
+    }
+
+    @Test
+    fun `a Stop while Dish is a tile leaves streaming to the tile`() {
+        val aTile = StreamingRun(running = true, presence = DishPresence.TILE)
+
+        assertEquals(aTile, streamingRunStoppedByThePerson(aTile))
+    }
+
+    @Test
     fun `an idle stop while away stops streaming, says why, and holds until Dish is back`() {
         val idled = streamingRunStoppedForIdle(away)
 

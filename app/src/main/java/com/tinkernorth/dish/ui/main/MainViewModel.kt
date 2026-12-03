@@ -243,9 +243,8 @@ class MainViewModel
             hub.unbind(slotId)
         }
 
-        fun reconnectHosts() {
-            hub.autoReconnectAll()
-        }
+        // The host of the pad whose Reconnect the person tapped.
+        fun reconnectHostOf(slotId: String) = hub.reconnectForThePerson(hub.bindings.value[slotId])
 
         // No-op for Bluetooth: BT type fixed by remembered host's HID profile.
         fun setSatelliteControllerType(

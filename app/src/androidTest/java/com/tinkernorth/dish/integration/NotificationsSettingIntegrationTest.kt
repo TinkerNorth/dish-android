@@ -51,10 +51,8 @@ class NotificationsSettingIntegrationTest {
 
             scenario.onActivity { it.findViewById<TextView>(R.id.btnNotifications).performClick() }
 
-            assertTrue(
-                "Android's prompt should come up; on top of Dish's tasks: ${onTopOfDishsTasks(context)}",
-                await(timeoutMs = PROMPT_TIMEOUT_MS) { androidsPromptIsUp(context) },
-            )
+            val promptIsUp = await(timeoutMs = PROMPT_TIMEOUT_MS) { androidsPromptIsUp(context) }
+            assertTrue("Android's prompt should come up; on top of Dish's tasks: ${onTopOfDishsTasks(context)}", promptIsUp)
             closeDishsTasks(context)
         }
     }

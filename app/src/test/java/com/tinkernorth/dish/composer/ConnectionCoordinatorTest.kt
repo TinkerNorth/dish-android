@@ -77,8 +77,10 @@ class ConnectionCoordinatorTest {
         every { satellite.connections } returns satConnsFlow
         every { satellite.discoveredServers } returns discoveredFlow
         every { satellite.staleSatelliteIds } returns staleSatFlow
+        every { satellite.closedByThePerson } returns MutableStateFlow(emptySet())
         every { bt.states } returns btStatesFlow
         every { bt.staleBtIds } returns staleBtFlow
+        every { bt.closedByThePerson } returns MutableStateFlow(emptySet())
         // The composer derives from the observable flows; the hub still reads remembered() directly,
         // so both are backed by the same per-test flow value.
         every { store.rememberedSatellitesFlow } returns satEntriesFlow
@@ -672,6 +674,58 @@ class ConnectionCoordinatorTest {
 
         verify { bt.tryAutoReconnect("bt:A") }
         verify(exactly = 0) { bt.tryAutoReconnect("bt:B") }
+    }
+
+    // A satellite the person closed (Stop, Disconnect) is held down against Dish's own reconnects; a
+    // tap on Reconnect is the person asking for it again.
+    @Test
+    fun `a person's reconnect is their own connect for the satellite they asked about`() {
+        val asked = RememberedSatellite(id = "s:asked", name = "A", ip = "1.1.1.1", udpPort = 1, pairPort = 2, httpPort = 3)
+        val other = RememberedSatellite(id = "s:other", name = "O", ip = "2.2.2.2", udpPort = 4, pairPort = 5, httpPort = 6)
+        satEntriesFlow.value = listOf(asked, other)
+        every { satellite.get(any()) } returns null
+        val hub = buildHub()
+
+        hub.reconnectForThePerson("s:asked")
+
+        verify { satellite.connect(match { it.ip == "1.1.1.1" }, ConnectIntent.USER_INITIATED) }
+        verify(exactly = 0) { satellite.connect(match { it.ip == "2.2.2.2" }, ConnectIntent.USER_INITIATED) }
+    }
+
+    @Test
+    fun `a person's reconnect leaves every other host to reconnect as Dish does by itself`() {
+        val asked = RememberedSatellite(id = "s:asked", name = "A", ip = "1.1.1.1", udpPort = 1, pairPort = 2, httpPort = 3)
+        val other = RememberedSatellite(id = "s:other", name = "O", ip = "2.2.2.2", udpPort = 4, pairPort = 5, httpPort = 6)
+        satEntriesFlow.value = listOf(asked, other)
+        every { satellite.get(any()) } returns null
+        val hub = buildHub()
+
+        hub.reconnectForThePerson("s:asked")
+
+        verify { satellite.connect(match { it.ip == "2.2.2.2" }, ConnectIntent.AUTO_RECONNECT) }
+    }
+
+    @Test
+    fun `a person's reconnect starts the bluetooth host they asked about`() {
+        btEntriesFlow.value =
+            listOf(
+                RememberedBt(id = "bt:A", name = "A", mac = "A", profileName = "XBOX"),
+                RememberedBt(id = "bt:B", name = "B", mac = "B", profileName = "XBOX"),
+            )
+        val hub = buildHub()
+
+        hub.reconnectForThePerson("bt:B")
+
+        verify { bt.tryAutoReconnect("bt:B") }
+    }
+
+    @Test
+    fun `a bluetooth host the person closed says so in its summary`() {
+        btEntriesFlow.value = listOf(RememberedBt(id = "bt:A", name = "A", mac = "A", profileName = "XBOX"))
+        every { bt.closedByThePerson } returns MutableStateFlow(setOf("bt:A"))
+        val hub = buildHub()
+
+        assertTrue(hub.summary("bt:A")?.closedByThePerson == true)
     }
 
     @Test

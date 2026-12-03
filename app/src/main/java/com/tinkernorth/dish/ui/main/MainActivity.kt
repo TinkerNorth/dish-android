@@ -449,7 +449,7 @@ class MainActivity :
     }
 
     override fun onReconnect(slotId: String) {
-        viewModel.reconnectHosts()
+        viewModel.reconnectHostOf(slotId)
     }
 
     override fun onUnbind(slotId: String) {

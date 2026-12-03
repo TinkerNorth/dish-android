@@ -3,7 +3,6 @@
 
 package com.tinkernorth.dish.ui.common
 
-import android.app.PendingIntent
 import android.app.PictureInPictureParams
 import android.app.RemoteAction
 import android.content.Intent
@@ -36,6 +35,7 @@ import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.MicIndicatorCoordinator
 import com.tinkernorth.dish.composer.PlayComposer
 import com.tinkernorth.dish.composer.StreamingService
+import com.tinkernorth.dish.composer.streamingButtonIntent
 import com.tinkernorth.dish.core.model.DishNotification
 import com.tinkernorth.dish.databinding.OverlayLowPowerChipBinding
 import com.tinkernorth.dish.databinding.OverlayStreamTileBinding
@@ -257,10 +257,11 @@ class StreamTileController internal constructor(
         activity.setPictureInPictureParams(paramsFor(next))
     }
 
-    // The tap is counted before Dish steps back, so the departure it starts already keeps playing.
+    // The tap counts only for a departure Android lets happen: a pinned Dish is not moved back. It
+    // is counted before Dish stops, which Android does only after this returns, so the departure
+    // it starts already keeps playing.
     private fun keepPlayingInTheBackground() {
-        backgroundAsks.ask()
-        activity.moveTaskToBack(true)
+        if (activity.moveTaskToBack(true)) backgroundAsks.ask()
     }
 
     // Android throws at a request to float a screen it has already stopped, so one is not asked.
@@ -364,13 +365,7 @@ class StreamTileController internal constructor(
     private fun remoteActionFor(action: TileAction): RemoteAction {
         val look = tileActionLookFor(action)
         val title = activity.getString(look.titleRes)
-        val tapped =
-            PendingIntent.getService(
-                activity,
-                look.requestCode,
-                Intent(activity, StreamingService::class.java).setAction(look.serviceAction),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
+        val tapped = streamingButtonIntent(activity, look.action, look.requestCode)
         return RemoteAction(Icon.createWithResource(activity, look.iconRes), title, title, tapped)
     }
 
@@ -411,12 +406,12 @@ internal fun hasMoved(
     oldBottom: Int,
 ): Boolean = left != oldLeft || top != oldTop || right != oldRight || bottom != oldBottom
 
-// How one of the tile's menu buttons looks and what it asks the streaming service to do. The
-// request codes are the service notification's own, so both surfaces hold the same intents.
+// How one of the tile's menu buttons looks and what it asks Dish to do. The request codes are the
+// streaming notification's own, so both surfaces hold the same intents.
 internal data class TileActionLook(
     @param:DrawableRes val iconRes: Int,
     @param:StringRes val titleRes: Int,
-    val serviceAction: String,
+    val action: String,
     val requestCode: Int,
 )
 

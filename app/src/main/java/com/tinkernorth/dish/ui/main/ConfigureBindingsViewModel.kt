@@ -779,9 +779,8 @@ class ConfigureBindingsViewModel
             loadedSlotId?.let { hub.unbind(it) }
         }
 
-        fun reconnectHosts() {
-            hub.autoReconnectAll()
-        }
+        // The host the screen says is lost, asked for by the person.
+        fun reconnectHost() = hub.reconnectForThePerson(_ui.value.draft?.hostId)
 
         fun dismissUnsteady() =
             _ui.update { state ->

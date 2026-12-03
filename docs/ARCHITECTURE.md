@@ -98,8 +98,9 @@ whose link dropped, and it never starts off screen, since Android refuses
 a foreground service started from there. It carries on only while that
 service is up or on its way (`StreamingServiceLiveness`): without it
 Android may stop Dish at any moment and nothing would say so, so a
-service that is gone, a tap on its Stop button included, ends background
-play. A service counts from the moment it is asked for, since Android
+service that is gone ends background play. Stop does not wait for that:
+it ends the run itself (`streamingRunStoppedByThePerson`), before anything
+is closed. A service counts from the moment it is asked for, since Android
 lets a start made on screen complete after Dish has left it, and stops
 counting if that start is refused. The service in
 turn stays up while a pad of a running stream waits for its link, since
@@ -144,7 +145,7 @@ drawn in another. `composer/StreamingNotice.kt` decides: the state the
 title and the words share, the buttons (the stop always last), the time
 since Dish left, and whether to ask Android 16 for a live notification,
 which only background play does. `composer/StreamingNotification.kt`
-draws it. Four rules keep it honest:
+draws it. Six rules keep it honest:
 
 - Nothing is said that is not so. The microphone plan
   (`source/audio/MicCapturePlan.kt`) takes "a screen of Dish is visible"
@@ -160,6 +161,45 @@ draws it. Four rules keep it honest:
   Dish and the one for the streaming channel. Settings' Notifications
   card says which is off, and the service posts again the moment either
   comes back on.
+- Nothing outlives the service. It owns the notification on one thread:
+  its snapshot observer runs on the main thread, as its start and its
+  end do, and its phase (`ServicePhase`: starting, in the foreground,
+  stopping) gates every post, so a stopping service posts nothing. It
+  removes the notification on purpose (`stopForeground` with
+  `STOP_FOREGROUND_REMOVE`) before it stops, rather than leaving that to
+  Android's teardown, which is asynchronous. It enters the foreground in
+  `onCreate`, before anything else on the main thread can reach it, so
+  Stop never finds it still owing Android the foreground start the
+  controller asked for; Android crashes an app whose service ends before
+  it answers one.
+- Buttons never start the service. The notification's and the tile's
+  Stop, mute and dismissal are broadcasts to Dish's own package, answered
+  by `StreamingActions`, a receiver registered at process start; a button
+  on a notification whose process has gone does nothing. A button from an
+  older build's notification still reaches the service, which hands it to
+  the same place.
+
+**Stop.** `composer/StreamingStop` takes its steps in order
+(`STOP_STEPS`): it quiets the service first, since the service watches the
+run, the links and the Direct claims on the main thread and would post
+again at the first change; ends the run, so what follows streaming lets go
+of the pads and the locks; closes every satellite and Bluetooth link,
+asking the managers themselves (`disconnectAll`), because the connections
+summary follows them a moment later and shows a satellite idle between the
+retries of a dropped link as merely saved, though it would come back by
+itself; releases the Direct claims; and lets the service go. A Moonlight
+session has its own service and is left alone. A link the person closed
+(Stop, or Disconnect on the Connections screen) says so in its summary
+(`ConnectionSummary.closedByThePerson`): no pad bound to it is playing or
+waiting for it, so nothing reads as reconnecting afterwards, on the tile
+or in the summary of what happened while Dish was away. A satellite stays
+down until the person asks for it again
+(`SatelliteConnectionManager.closedByThePerson`, kept in memory, so a new
+process of Dish reconnects it as every start does), and every Reconnect
+button is that ask, for the host it is about
+(`ConnectionCoordinator.reconnectForThePerson`). A Bluetooth host stays
+closed until its next start (`BluetoothGamepadRegistry.closedByThePerson`),
+which Dish's own reconnect on its next screen still makes.
 
 **Asking for notifications.** From Android 13 an app has them only by
 asking, and a foreground service runs without them, its notification

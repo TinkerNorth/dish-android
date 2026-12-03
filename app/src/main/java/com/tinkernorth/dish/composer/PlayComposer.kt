@@ -65,15 +65,17 @@ internal fun playStateFor(
     leaveBehavior: LeaveBehavior,
 ): PlayState {
     val liveById = summaries.associate { it.id to it.live }
+    val closedIds = summaries.filter(ConnectionSummary::closedByThePerson).mapTo(mutableSetOf(), ConnectionSummary::id)
     val bound = bindings.filterKeys { slotExists(it, deviceIds) }
     val onAStreamingLink = bound.filterValues { linkStreams(liveById[it]) }.keys
+    val onAClosedLink = bound.filterValues { it in closedIds }.keys
     val ableToReport = bound.keys.filterTo(mutableSetOf()) { canReportIn(presence, it) }
     return PlayState(
         presence = presence,
         leaveBehavior = leaveBehavior,
         playing = onAStreamingLink intersect ableToReport,
         waitingForTheWindow = onAStreamingLink - ableToReport,
-        waitingForTheLink = ableToReport - onAStreamingLink,
+        waitingForTheLink = ableToReport - onAStreamingLink - onAClosedLink,
     )
 }
 

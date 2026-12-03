@@ -38,6 +38,10 @@ data class ConnectionSummary(
     val boundSlotIds: List<String>,
     val btProfile: String? = null,
     val satelliteControllerTypes: Map<String, Int> = emptyMap(),
+    // The person closed this link (Stop, or Disconnect): nothing reconnects it until it is asked for
+    // again (a satellite by the person, a Bluetooth host by its next start), so no pad bound to it is
+    // waiting for it.
+    val closedByThePerson: Boolean = false,
 )
 
 @Singleton
@@ -210,6 +214,17 @@ class ConnectionCoordinator
             bindingStore.connectionFor(slotId)?.let { id ->
                 connections.value.firstOrNull { it.id == id }
             }
+
+        // A person's Reconnect, for the host they asked about: their own connect for a satellite, which
+        // lifts the hold Stop or Disconnect put on it, and a new session for a Bluetooth host. Every
+        // other host reconnects as Dish does by itself.
+        fun reconnectForThePerson(connectionId: String?) {
+            store.remembered().firstOrNull { it.id == connectionId }?.let { asked ->
+                satellite.connect(asked.toDiscovered(), ConnectIntent.USER_INITIATED)
+            }
+            store.rememberedBt().firstOrNull { it.id == connectionId }?.let { asked -> bt.tryAutoReconnect(asked.id) }
+            autoReconnectAll()
+        }
 
         fun autoReconnectAll() {
             for (remembered in store.remembered()) {

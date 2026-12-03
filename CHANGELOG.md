@@ -66,6 +66,19 @@ lockstep, and do not share a version number.
   had turned notifications on by hand in Android's settings. It asks once, when your
   first controller in Direct mode plays, and Settings' *Notifications* card asks again
   whenever you like.
+- **Stop ends play at once and leaves nothing behind.** After Stop on the notification or the
+  floating tile, its notification could stay up, or come back for a moment as "Reconnecting",
+  and the summary of what happened while Dish was away could count your own Stop as a dropped
+  connection. A satellite or Bluetooth link that was reconnecting, faltering or waiting to try
+  again when you tapped Stop was left to come back on its own, and the floating tile was left
+  saying "Reconnecting". Stop now ends play first, closes every satellite and Bluetooth link,
+  and removes the notification itself. A link you stopped or disconnected no longer reads as
+  reconnecting: a satellite stays closed until you connect it again or Dish restarts, and a
+  Bluetooth link until Dish reconnects it, as it does when you next open Dish.
+- **Reconnect works on a satellite you stopped or disconnected.** The Reconnect button on a
+  controller's row, on its binding screen and on the touchpad, mouse and on-screen controller
+  screens did nothing for a satellite you had stopped or disconnected, until you connected it
+  again from the Connections screen. It now connects the satellite the button is about.
 - **The floating tile's Stop button no longer looks like Android's close button.** It
   wore the same X, right beside Android's own, though one closes the tile and the
   other ends every stream.

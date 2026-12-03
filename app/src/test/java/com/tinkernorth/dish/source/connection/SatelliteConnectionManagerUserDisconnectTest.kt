@@ -157,4 +157,92 @@ class SatelliteConnectionManagerUserDisconnectTest : SatelliteConnectionManagerF
             scope.testScheduler.runCurrent()
             every { controllerRepo.getSessionCloseReason(any()) } returns -1
         }
+
+    // What the play model reads: a satellite the user disconnected is closed by them, so no pad waits
+    // for it; one the manager ended itself is not.
+    @Test
+    fun `a user disconnect tells the app the satellite is closed by the person`() =
+        runMgrTest { mgr, _ ->
+            stubLiveSession()
+            connectLive(mgr)
+
+            mgr.disconnect(serverId)
+
+            assertEquals(setOf(serverId), mgr.closedByThePerson.value)
+        }
+
+    @Test
+    fun `asking for the satellite again opens it`() =
+        runMgrTest { mgr, _ ->
+            stubLiveSession()
+            connectLive(mgr)
+            mgr.disconnect(serverId)
+
+            mgr.connect(server, ConnectIntent.USER_INITIATED)
+            scope.testScheduler.runCurrent()
+
+            assertEquals(emptySet<String>(), mgr.closedByThePerson.value)
+        }
+
+    @Test
+    fun `forgetting a satellite the user disconnected leaves nothing closed`() =
+        runMgrTest { mgr, _ ->
+            stubLiveSession()
+            connectLive(mgr)
+            mgr.disconnect(serverId)
+
+            mgr.forget(serverId)
+
+            assertEquals(emptySet<String>(), mgr.closedByThePerson.value)
+        }
+
+    // Stop: every satellite the manager holds is closed by the person, whatever state it is in.
+    @Test
+    fun `disconnecting every satellite closes a live one and holds it down`() =
+        runMgrTest { mgr, _ ->
+            stubLiveSession()
+            connectLive(mgr)
+
+            mgr.disconnectAll()
+            reconnectOnItsOwn(mgr, ConnectIntent.AUTO_RECONNECT)
+
+            assertEquals(SatelliteSessionState.Idle, stateOf(mgr))
+            assertEquals(setOf(serverId), mgr.closedByThePerson.value)
+            assertSessionPuts(server.ip, 1)
+        }
+
+    // After a heartbeat death the satellite is idle, waiting out its backoff: it reads as Ready, not
+    // as a link on its way back, and its silent retry would otherwise bring it back after Stop.
+    @Test
+    fun `disconnecting every satellite holds down one waiting out its backoff`() =
+        runMgrTest { mgr, _ ->
+            stubLiveSession()
+            connectLive(mgr)
+            every { controllerRepo.isConnectionAlive(any()) } returns false
+            scope.testScheduler.advanceTimeBy(PAST_DEATH_MS)
+            scope.testScheduler.runCurrent()
+            every { controllerRepo.isConnectionAlive(any()) } returns true
+            assertEquals(SatelliteSessionState.Idle, stateOf(mgr))
+
+            mgr.disconnectAll()
+            scope.testScheduler.advanceTimeBy(PAST_EVERY_BACKOFF_MS)
+            scope.testScheduler.runCurrent()
+
+            assertEquals(SatelliteSessionState.Idle, stateOf(mgr))
+            assertEquals(setOf(serverId), mgr.closedByThePerson.value)
+            assertSessionPuts(server.ip, 1)
+        }
+
+    @Test
+    fun `a session the manager ends itself closes nothing`() =
+        runMgrTest { mgr, _ ->
+            stubLiveSession()
+            connectLive(mgr)
+
+            every { controllerRepo.isConnectionAlive(any()) } returns false
+            scope.testScheduler.advanceTimeBy(PAST_DEATH_MS)
+            scope.testScheduler.runCurrent()
+
+            assertEquals(emptySet<String>(), mgr.closedByThePerson.value)
+        }
 }

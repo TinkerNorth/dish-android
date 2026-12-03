@@ -3,9 +3,11 @@
 
 package com.tinkernorth.dish.ui.common
 
+import android.os.Build
 import com.tinkernorth.dish.composer.PlayState
 import com.tinkernorth.dish.source.notification.NotificationAccess
 import com.tinkernorth.dish.source.system.DishPresence
+import com.tinkernorth.dish.source.system.tileSupportFor
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -41,6 +43,17 @@ class NotificationsOfferTest {
     @Test
     fun `with nothing playing nothing is offered`() {
         assertFalse(notificationsOfferIsDue(playing(), NotificationAccess.OFF_FOR_DISH, answered = false))
+    }
+
+    @Test
+    fun `the offer's picture shows the tile's button on a phone whose notification carries it`() {
+        assertTrue(previewShowsTheTileButton(tileSupportFor(Build.VERSION_CODES.S, hasPictureInPicture = true)))
+        assertTrue(previewShowsTheTileButton(tileSupportFor(Build.VERSION_CODES.O, hasPictureInPicture = true)))
+    }
+
+    @Test
+    fun `the offer's picture leaves the tile's button out where the notification has none`() {
+        assertFalse(previewShowsTheTileButton(tileSupportFor(Build.VERSION_CODES.S, hasPictureInPicture = false)))
     }
 
     private companion object {

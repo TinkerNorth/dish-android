@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+package com.tinkernorth.dish.composer
+
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
+
+internal val STREAMING_BUTTON_ACTIONS =
+    listOf(StreamingService.ACTION_STOP_ALL, StreamingService.ACTION_TOGGLE_MIC, StreamingService.ACTION_NOTICE_DISMISSED)
+
+// A button's intent: a broadcast to Dish's own package, which reaches only a process that is up and
+// never starts the service.
+internal fun streamingButtonIntent(
+    context: Context,
+    action: String,
+    requestCode: Int,
+): PendingIntent =
+    PendingIntent.getBroadcast(
+        context,
+        requestCode,
+        Intent(action).setPackage(context.packageName),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+/**
+ * What the notification's and the tile's buttons do, answered in one place: their broadcasts land
+ * here, and the service hands over the same actions when an older build's notification still sends
+ * them to it.
+ */
+@Singleton
+class StreamingActions
+    @Inject
+    constructor(
+        @param:ApplicationContext private val context: Context,
+        private val stop: StreamingStop,
+        private val micIndicator: MicIndicatorCoordinator,
+        private val service: StreamingServiceHandle,
+    ) {
+        private val buttons = Buttons()
+
+        // At process start, on the main thread, where the receiver then runs.
+        fun install() {
+            val filter = IntentFilter()
+            STREAMING_BUTTON_ACTIONS.forEach(filter::addAction)
+            ContextCompat.registerReceiver(context, buttons, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        }
+
+        internal fun handle(command: StreamingCommand) =
+            when (command) {
+                StreamingCommand.STOP_ALL -> stop.stopEverything()
+                // The same all-armed-slots toggle the in-app chip lands, so the shade works outside
+                // the app; the plan change flows back and repaints every microphone surface.
+                StreamingCommand.TOGGLE_MIC -> micIndicator.toggleAll()
+                // Nothing stops and nothing is posted: the service only remembers what it said, so it
+                // does not post the same thing back at the person who swiped it away.
+                StreamingCommand.NOTE_DISMISSAL -> service.noteDismissal()
+                StreamingCommand.REASSERT -> Unit
+            }
+
+        private inner class Buttons : BroadcastReceiver() {
+            override fun onReceive(
+                context: Context,
+                intent: Intent,
+            ) = handle(streamingCommandFor(intent.action))
+        }
+    }

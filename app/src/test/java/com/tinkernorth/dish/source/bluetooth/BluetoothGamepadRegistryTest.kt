@@ -276,6 +276,49 @@ class BluetoothGamepadRegistryTest {
         assertTrue(fake.calls.any { it is FakeHidProxyClient.Call.UnregisterAndRelease })
     }
 
+    // The person's disconnect (Stop, or Disconnect on the Connections screen): nothing brings the
+    // session back before its next start, so no pad waits for it in between.
+    @Test
+    fun `a person's disconnect stops the session and says it is closed by them`() {
+        driveToConnected("bt-pending-1", "AA:BB", "Xbox")
+
+        registry.disconnect("bt:AA:BB")
+
+        assertNull(registry.states.value["bt:AA:BB"])
+        assertTrue(fake.calls.any { it is FakeHidProxyClient.Call.UnregisterAndRelease })
+        assertEquals(setOf("bt:AA:BB"), registry.closedByThePerson.value)
+    }
+
+    @Test
+    fun `starting the session again opens it`() {
+        driveToConnected("bt-pending-1", "AA:BB", "Xbox")
+        registry.disconnect("bt:AA:BB")
+
+        registry.start("bt:AA:BB", GamepadProfile.XBOX)
+
+        assertEquals(emptySet<String>(), registry.closedByThePerson.value)
+    }
+
+    @Test
+    fun `a stop Dish makes itself closes nothing`() {
+        driveToConnected("bt-pending-1", "AA:BB", "Xbox")
+
+        registry.stop("bt:AA:BB")
+
+        assertEquals(emptySet<String>(), registry.closedByThePerson.value)
+    }
+
+    @Test
+    fun `disconnecting every session closes each one the registry tracks`() {
+        driveToConnected("bt-pending-1", "AA:BB", "Xbox")
+
+        registry.disconnectAll()
+
+        assertTrue(registry.states.value.isEmpty())
+        assertTrue(fake.calls.any { it is FakeHidProxyClient.Call.UnregisterAndRelease })
+        assertEquals(setOf("bt:AA:BB"), registry.closedByThePerson.value)
+    }
+
     @Test
     fun `framework release clears the active slot flags`() {
         driveToConnected("bt-pending-1", "AA:BB", "Xbox")

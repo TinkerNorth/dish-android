@@ -151,7 +151,7 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
         }
 
         override fun onDisconnect(id: String) {
-            btRegistry.stop(id)
+            btRegistry.disconnect(id)
         }
 
         override fun onRepair(id: String) {

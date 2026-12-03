@@ -29,7 +29,7 @@ class StreamingServiceController
     ) : AbstractController<StreamingServiceController.Input>(scope) {
         data class Input(
             val work: Int,
-            val serviceLive: Boolean,
+            val life: ServiceLife,
         )
 
         private var lastWork = 0
@@ -37,7 +37,7 @@ class StreamingServiceController
 
         override fun upstream(): Flow<Input> =
             combine(wakeState.streamingSlotCount, usbGamepadManager.controllersByUnit, liveness.state) { slots, controllers, life ->
-                Input(slots + controllers.directClaimCount(), serviceLive = life == ServiceLife.LIVE)
+                Input(slots + controllers.directClaimCount(), life)
             }
 
         override fun onStarting() {
@@ -45,12 +45,18 @@ class StreamingServiceController
             startPending = false
         }
 
+        // A start is pending until the service is seen up, or gone again: one whose own foreground
+        // start was refused never comes up, and the next rising work asks for it again.
         override fun apply(value: Input) {
             val rising = value.work > 0 && lastWork <= 0
             lastWork = value.work
-            if (value.serviceLive) {
-                startPending = false
-                return
+            when (value.life) {
+                ServiceLife.LIVE -> {
+                    startPending = false
+                    return
+                }
+                ServiceLife.GONE -> startPending = false
+                ServiceLife.STARTING -> Unit
             }
             if (rising && !startPending) startService()
         }

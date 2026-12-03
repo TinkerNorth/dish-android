@@ -181,9 +181,9 @@ class StreamingNoticeTest {
     }
 
     @Test
-    fun `the dismissal is a command of its own that neither stops nor promotes`() {
+    fun `the dismissal is a command of its own that never promotes the service`() {
         assertEquals(StreamingCommand.NOTE_DISMISSAL, streamingCommandFor(StreamingService.ACTION_NOTICE_DISMISSED))
-        assertEquals(listOf(ServiceStep.REMEMBER_DISMISSAL), serviceStepsFor(StreamingCommand.NOTE_DISMISSAL))
+        assertEquals(ServiceAnswer.HAND_TO_THE_BUTTONS, serviceAnswerFor(StreamingCommand.NOTE_DISMISSAL))
     }
 
     @Test

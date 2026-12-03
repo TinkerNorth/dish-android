@@ -114,15 +114,3 @@ internal fun offersTheTileFromTheNotification(
     away: AwayPlay,
     tile: TileSupport,
 ): Boolean = away.carriesOn && tile.canFloat
-
-internal data class SessionsToStop(
-    val satelliteIds: List<String>,
-    val bluetoothIds: List<String>,
-)
-
-internal fun sessionsToStop(summaries: List<ConnectionSummary>): SessionsToStop {
-    val connected = summaries.filter { it.live == LinkState.Connected }
-    val satelliteIds = connected.filter { it.kind == ConnectionKind.SATELLITE }.map { it.id }
-    val bluetoothIds = connected.filter { it.kind == ConnectionKind.BLUETOOTH }.map { it.id }
-    return SessionsToStop(satelliteIds, bluetoothIds)
-}

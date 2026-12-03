@@ -158,27 +158,15 @@ private fun serviceButton(
     context: Context,
     iconRes: Int,
     titleRes: Int,
-    serviceAction: String,
+    action: String,
     requestCode: Int,
 ): NotificationCompat.Action.Builder =
     NotificationCompat.Action
-        .Builder(iconRes, context.getString(titleRes), askTheService(context, serviceAction, requestCode))
+        .Builder(iconRes, context.getString(titleRes), streamingButtonIntent(context, action, requestCode))
         .setShowsUserInterface(false)
 
-private fun askTheService(
-    context: Context,
-    serviceAction: String,
-    requestCode: Int,
-): PendingIntent =
-    PendingIntent.getService(
-        context,
-        requestCode,
-        Intent(context, StreamingService::class.java).setAction(serviceAction),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-    )
-
 private fun tellTheServiceItWasSwiped(context: Context): PendingIntent =
-    askTheService(context, StreamingService.ACTION_NOTICE_DISMISSED, DISMISSED_REQUEST)
+    streamingButtonIntent(context, StreamingService.ACTION_NOTICE_DISMISSED, DISMISSED_REQUEST)
 
 // Opens the main screen and asks it to shrink to the tile at once, so background play is back in
 // front of Android without the person's own app being covered. The main screen is brought to the
