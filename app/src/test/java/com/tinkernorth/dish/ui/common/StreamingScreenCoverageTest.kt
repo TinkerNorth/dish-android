@@ -3,6 +3,7 @@
 package com.tinkernorth.dish.ui.common
 
 import com.tinkernorth.dish.ui.main.BaseInputOverlayActivity
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -22,6 +23,10 @@ class StreamingScreenCoverageTest {
         )
 
     private val exemptLayouts = setOf("activity_native_unavailable.xml")
+
+    private companion object {
+        const val MAIN_ACTIVITY = "com.tinkernorth.dish.ui.main.MainActivity"
+    }
 
     @Test
     fun `every manifest activity hosts gamepad streaming`() {
@@ -66,12 +71,52 @@ class StreamingScreenCoverageTest {
         assertTrue(hasOverlayIncludes(File(mainDir, "res/layout/screen_scaffold.xml")))
     }
 
+    // A screen floats as a tile through the same shared scaffolding, so the manifest's answer and
+    // the class's must be one: an activity Android may shrink without a tile to show would shrink
+    // its whole screen, and one with a tile Android may not shrink would promise what it cannot do.
+    @Test
+    fun `a screen supports picture-in-picture exactly when it can float as a tile`() {
+        val mismatched =
+            manifestActivityTags()
+                .filterNot { (name, tag) -> declaresPictureInPicture(tag) == floatsAsTile(name) }
+                .map { (name, _) -> name }
+        assertTrue("manifest and screen disagree about the tile: $mismatched", mismatched.isEmpty())
+    }
+
+    @Test
+    fun `the input overlays and the native fallback never float`() {
+        assertFalse(floatsAsTile("com.tinkernorth.dish.ui.main.GamepadOverlayActivity"))
+        assertFalse(floatsAsTile("com.tinkernorth.dish.ui.main.TouchpadOverlayActivity"))
+        assertFalse(floatsAsTile("com.tinkernorth.dish.ui.main.MouseOverlayActivity"))
+        assertFalse(floatsAsTile("com.tinkernorth.dish.ui.main.NativeUnavailableActivity"))
+        assertTrue(floatsAsTile("com.tinkernorth.dish.ui.main.MainActivity"))
+        assertTrue(floatsAsTile("com.tinkernorth.dish.ui.settings.SettingsActivity"))
+    }
+
+    private fun floatsAsTile(activityName: String): Boolean {
+        if (activityName == MAIN_ACTIVITY) return true
+        val cls = Class.forName(activityName, false, javaClass.classLoader)
+        val isAnInputOverlay = BaseInputOverlayActivity::class.java.isAssignableFrom(cls)
+        return BaseGamepadHostActivity::class.java.isAssignableFrom(cls) && !isAnInputOverlay
+    }
+
+    private fun declaresPictureInPicture(activityTag: String): Boolean = activityTag.contains("android:supportsPictureInPicture=\"true\"")
+
     private fun hasOverlayIncludes(file: File): Boolean {
         val xml = file.readText()
         return xml.contains("@layout/overlay_low_power") &&
             xml.contains("@layout/overlay_low_power_chip") &&
-            xml.contains("@layout/overlay_mic_chip")
+            xml.contains("@layout/overlay_mic_chip") &&
+            xml.contains("@layout/overlay_stream_tile")
     }
+
+    private fun manifestActivityTags(): List<Pair<String, String>> =
+        Regex("""<activity[^>]*android:name="([^"]+)"[^>]*>""")
+            .findAll(File(mainDir, "AndroidManifest.xml").readText())
+            .map { m -> qualified(m.groupValues[1]) to m.value }
+            .toList()
+
+    private fun qualified(name: String): String = if (name.startsWith(".")) "com.tinkernorth.dish$name" else name
 
     private fun manifestActivities(): List<String> =
         Regex("""<activity[^>]*android:name="([^"]+)"""")

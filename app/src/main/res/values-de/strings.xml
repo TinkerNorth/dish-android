@@ -370,11 +370,45 @@
     <string name="streaming_channel_name">Streaming-Sitzung</string>
     <string name="streaming_channel_description">Hält Dish aktiv, während ein Controller streamt.</string>
     <string name="streaming_notification_title">Dish · Streamt</string>
+    <string name="streaming_notification_title_reconnecting">Dish · Verbindet erneut</string>
+    <string name="streaming_notification_title_paused">Dish · Pausiert</string>
+    <string name="streaming_notification_title_stopped">Dish · Gestoppt</string>
+    <string name="streaming_chip_waiting">Wartet</string>
     <plurals name="streaming_notification_body">
         <item quantity="one">%1$d Controller streamt an %2$s</item>
         <item quantity="other">%1$d Controller streamen an %2$s</item>
     </plurals>
-    <string name="streaming_notification_body_usb_hold">USB-Controller im Direktmodus gehalten</string>
+    <string name="streaming_notification_body_usb_hold">Controller pausiert. Öffne Dish, um weiterzuspielen.</string>
+    <plurals name="streaming_notification_body_background">
+        <item quantity="one">%1$d Controller streamt im Hintergrund an %2$s</item>
+        <item quantity="other">%1$d Controller streamen im Hintergrund an %2$s</item>
+    </plurals>
+    <string name="streaming_notification_body_reconnecting">Wartet darauf, dass %1$s sich wieder verbindet</string>
+    <plurals name="streaming_notification_body_idle_stopped">
+        <item quantity="one">Nach %1$d Minute ohne Eingabe gestoppt. Öffne Dish, um weiterzuspielen.</item>
+        <item quantity="other">Nach %1$d Minuten ohne Eingabe gestoppt. Öffne Dish, um weiterzuspielen.</item>
+    </plurals>
+    <string name="streaming_notification_float">Schwebendes Fenster</string>
+    <string name="leave_still_streaming">Dish streamt im Hintergrund weiter.</string>
+    <string name="leave_still_streaming_slower">Dish streamt weiter. Antworten vom PC können im Hintergrund langsamer sein.</string>
+    <string name="leave_some_paused">Controller im Direkt-Modus streamen weiter. Die anderen pausieren.</string>
+    <string name="leave_paused">Dish hat deine Controller pausiert. Öffne Dish, um weiterzuspielen.</string>
+    <string name="leave_channel_name">Dish verlassen</string>
+    <string name="leave_channel_description">Sagt, was deine Controller tun, wenn Dish den Bildschirm verlässt, falls Android die kurze Meldung nicht gezeigt hat.</string>
+    <string name="stopped_in_background_title">Dish wurde im Hintergrund gestoppt</string>
+    <string name="stopped_in_background_body_android">Android hat Dish beim Streamen geschlossen. Wenn du Dish in den App-Einstellungen die Akkunutzung ohne Einschränkung erlaubst, passiert das meist nicht mehr.</string>
+    <string name="stopped_in_background_body_memory">Android hat Dish beim Streamen geschlossen, um Speicher freizugeben.</string>
+    <string name="stopped_in_background_body_unknown">Dish wurde geschlossen, während es im Hintergrund streamte.</string>
+    <string name="stopped_in_background_action">App-Einstellungen</string>
+    <plurals name="away_title">
+        <item quantity="one">Dish hat %1$d Minute im Hintergrund gestreamt</item>
+        <item quantity="other">Dish hat %1$d Minuten im Hintergrund gestreamt</item>
+    </plurals>
+    <string name="away_checks">Vom PC beantwortete Verbindungsprüfungen: %1$d von %2$d.</string>
+    <plurals name="away_drops">
+        <item quantity="one">Die Verbindung ist %1$d Mal abgebrochen.</item>
+        <item quantity="other">Die Verbindung ist %1$d Mal abgebrochen.</item>
+    </plurals>
     <string name="streaming_notification_stop">Stoppen</string>
 
     <!-- Fallback-Bildschirm, wenn das native Laden fehlschlägt. -->
@@ -393,6 +427,21 @@
     </plurals>
     <string name="low_power_streaming_hint">STREAMING · APP OFFEN LASSEN</string>
     <string name="low_power_dim_body">Streaming läuft im gedimmten Modus weiter. Dish nicht schließen.</string>
+    <string name="low_power_hint_tap_to_float">STREAMING · TIPPEN ZUM VERKLEINERN</string>
+    <string name="low_power_hint_go_home_to_float">STREAMING · STARTBILDSCHIRM VERKLEINERT DISH</string>
+    <string name="low_power_hint_keeps_playing">STREAMING · LÄUFT OHNE BILDSCHIRM WEITER</string>
+    <string name="low_power_hint_direct_keeps_playing">STREAMING · DIREKT-CONTROLLER LAUFEN WEITER</string>
+    <string name="tile_streaming">Streamt</string>
+    <string name="tile_waiting_for_the_link">Verbindet erneut</string>
+    <string name="tile_nothing_to_stream">Nichts streamt</string>
+    <string name="tile_waiting_detail">Wartet auf %1$s</string>
+    <plurals name="tile_paused">
+        <item quantity="one">%1$d Controller pausiert · Dish öffnen</item>
+        <item quantity="other">%1$d Controller pausiert · Dish öffnen</item>
+    </plurals>
+    <string name="tile_float_desc">Dish zu einem schwebenden Fenster verkleinern</string>
+    <string name="tile_refused_title">Dish konnte nicht zum schwebenden Fenster verkleinert werden</string>
+    <string name="tile_refused_body">Android hat es gerade nicht zugelassen. Prüfe in den Android-Einstellungen, ob Bild im Bild für Dish erlaubt ist.</string>
     <!-- Datenschutzerklärung-Link (in den Einstellungen) und gemeinsame Fehlermeldung. -->
     <string name="menu_privacy_policy">Datenschutzerklärung</string>
     <string name="error_open_url">Browser konnte nicht geöffnet werden</string>
@@ -408,6 +457,21 @@
     <string name="settings_appearance_system">System</string>
     <string name="settings_appearance_light">Hell</string>
     <string name="settings_appearance_dark">Dunkel</string>
+    <string name="settings_section_leave">WENN DU DISH VERLÄSST</string>
+    <string name="settings_leave_title">Dish verlassen</string>
+    <string name="settings_leave_body">Lege fest, was deine Controller tun, wenn Dish nicht die App auf dem Bildschirm ist.</string>
+    <string name="settings_leave_pause">Pausieren</string>
+    <string name="settings_leave_tile">Schwebendes Fenster</string>
+    <string name="settings_leave_background">Hintergrund</string>
+    <string name="settings_leave_pause_detail">Controller pausieren, bis du Dish wieder öffnest.</string>
+    <string name="settings_leave_tile_detail">Dish verkleinert sich zu einem kleinen Fenster, wenn du es verlässt. Controller im Direkt-Modus streamen weiter und der Bildschirm bleibt an. Andere Controller pausieren, bis Dish wieder im Vollbild ist.</string>
+    <string name="settings_leave_tile_detail_by_hand">Tippe auf die Streaming-Anzeige, um Dish vor dem Verlassen zu einem kleinen Fenster zu verkleinern. Controller im Direkt-Modus streamen weiter und der Bildschirm bleibt an. Andere Controller pausieren, bis Dish wieder im Vollbild ist.</string>
+    <string name="settings_leave_notifications_off">Benachrichtigungen sind für Dish aus, daher kann es weder zeigen, dass es weiter streamt, noch die Stoppen-Taste anbieten. Tippe, um sie einzuschalten.</string>
+    <string name="settings_leave_streaming_notice_off">Die Streaming-Benachrichtigung von Dish ist in den Android-Einstellungen ausgeschaltet, daher kann Dish weder zeigen, dass es weiter streamt, noch die Stoppen-Taste anbieten. Tippe, um sie einzuschalten.</string>
+    <plurals name="settings_leave_background_detail">
+        <item quantity="one">Controller im Direkt-Modus streamen weiter, wenn Dish nicht auf dem Bildschirm ist oder der Bildschirm aus ist, und stoppen nach %1$d Minute ohne Eingabe. Antworten vom PC können langsamer sein. Andere Controller pausieren, bis du Dish wieder öffnest.</item>
+        <item quantity="other">Controller im Direkt-Modus streamen weiter, wenn Dish nicht auf dem Bildschirm ist oder der Bildschirm aus ist, und stoppen nach %1$d Minuten ohne Eingabe. Antworten vom PC können langsamer sein. Andere Controller pausieren, bis du Dish wieder öffnest.</item>
+    </plurals>
     <string name="settings_crash_reporting_title">Absturzberichte teilen</string>
     <string name="settings_crash_reporting_body">Teile anonymisierte Absturzprotokolle und Stack-Traces mit TinkerNorth, um Bugs zu beheben. Spielgeschehen und Controller-Eingaben sind nicht enthalten.</string>
     <string name="settings_section_updates">UPDATES</string>

@@ -27,7 +27,8 @@ Framework controller events (Bluetooth pads, USB Standard) enter
 through the focused Activity's dispatch overrides. EVERY screen hosts
 them: standard screens extend `BaseGamepadHostActivity` (ui/common),
 which owns the `GamepadActivityHost` plumbing (dispatch forwarding,
-focus-loss release, keep-screen-on, the low-power dim);
+the focus-loss release of the pads the window feeds, keep-screen-on,
+the low-power dim);
 `MainActivity` wires the same host itself on top of `GameActivity`,
 and only `NativeUnavailableActivity` is exempt.
 `StreamingScreenCoverageTest` enforces this against the manifest.
@@ -39,7 +40,9 @@ pad of its own while a controller is paired to it,
 Bluetooth LE is a Direct pad too (`source/bluetooth/SteamBleManager.kt`):
 a GATT client of the app's own hands each notification to native in
 one JNI call (`SteamBleNative.processBleReport`), which decodes and sends
-it on that binder thread as a poller does a URB. Events get
+it on that binder thread as a poller does a URB. That is why a Direct
+pad, and only a Direct pad, can keep playing with no screen of Dish in
+front (see "Where Dish is, and what keeps playing"). Events get
 normalised on the JVM, cross into the native layer via the `core.jni`
 objects (`PhysicalSlotNative`, `SlotReportNative`), and the native side runs the encoder + `sendto` on
 the same thread the event arrived on. Discovery, motion, battery, and
@@ -60,6 +63,116 @@ routes, the catalog) **doesn't** go through JNI: TLS lives on the JVM
 (`SatelliteHttpClient`) so the NDK build doesn't need OpenSSL. The JNI
 layer carries only the encrypted UDP streams plus the enriched
 heartbeat ack and the close-notify.
+
+## Where Dish is, and what keeps playing
+
+Android hands a framework pad's events, and the on-screen pad's touches,
+to the focused window only. A Direct pad is read by its own poller. So
+what can play depends on where Dish is, and three small sources say so:
+
+- `source/system/PresenceSource` is where Dish is: `ON_SCREEN`, a
+  picture-in-picture `TILE` (visible, never focused), or `OFF_SCREEN`.
+  It follows the process lifecycle for "a screen is visible", and the
+  screen in front tells it whether it is a tile.
+- `source/store/LeaveBehaviorStore` is what the person chose for leaving:
+  `PAUSE` (the default, and what Dish always did), `TILE`, `BACKGROUND`.
+- `composer/PlayComposer` folds those with the bindings, the links and
+  the pads into one `PlayState`: the slots `playing`, those
+  `waitingForTheWindow` and those `waitingForTheLink`. `slotNeedsTheWindow`
+  (`hotpath/input/WindowFedPads.kt`) is the one rule for which is which.
+
+**Two lifecycles.** `ProcessLifecycleOwner` is STARTED while a screen is
+visible. `composer/StreamingLifecycle` is STARTED while streaming runs:
+whenever a screen is visible and, off screen, for as long as background
+play carries on (`streamingRunAfter`, a reducer). It carries on past the
+moment of leaving only for a pad that is playing, afterwards also for one
+whose link dropped, and it never starts off screen, since Android refuses
+a foreground service started from there. It carries on only while that
+service is up or on its way (`StreamingServiceLiveness`): without it
+Android may stop Dish at any moment and nothing would say so, so a
+service that is gone, a tap on its Stop button included, ends background
+play. A service counts from the moment it is asked for, since Android
+lets a start made on screen complete after Dish has left it, and stops
+counting if that start is refused. The service in
+turn stays up while a pad of a running stream waits for its link, since
+a link re-keys the moment a controller is first bound. `DishApplication` registers on
+it what a Direct pad needs to keep playing (the slot binder, the wake and
+Wi-Fi locks, the topology converge, the pad battery, the service
+controller) and leaves on the process lifecycle what needs a screen by
+Android's rules or only makes sense with one (the audio engines, the
+framework pads' motion, the foreground reconnect, the Bluetooth
+observers). A new process-wide observer has to pick one of the two.
+
+**Letting go.** A slot sends its neutral before it lets go of its
+controller (`SlotTable::unbind` and `clearAll`, inside the cold write),
+so a pause never leaves an input held on the host. While Dish has no
+screen in front the binder and the reachability map let go of the pads
+the window feeds and keep a Direct one bound, and losing window focus
+releases only the pads the window feeds.
+
+**The tile.** `ui/common/StreamTileController`, installed beside the
+gamepad host on every screen but the input overlays, tells Android the
+tile's shape, its menu and whether leaving floats it (API 31), and paints
+`overlay_stream_tile` in place of the shrunk screen. A tile is visible,
+so nothing in the streaming code changes for it. It also owns the docked
+streaming pill's words (`streamingPillFor`) and its tap.
+
+**Feedback and limits.** `StreamingLifecycle.leaves` emits one `Leave`
+per departure; `source/notification/LeaveAnnouncer` turns it into a
+toast, with a notification in its place where Android says the toast did
+not show (API 30). `composer/IdleStopController` stops
+background play after `IDLE_STOP_MINUTES` with nothing sent
+(`source/connection/SentInputReader` reads the tallies each transport
+already keeps), and `source/system/BackgroundPlayLedger` notices a
+process that died mid-play and tells the next launch.
+
+**The notification.** It is the one thing of Dish's a person sees while
+Dish is off screen, so what it says is decided in one tested place and
+drawn in another. `composer/StreamingNotice.kt` decides: the state the
+title and the words share, the buttons (the stop always last), the time
+since Dish left, and whether to ask Android 16 for a live notification,
+which only background play does. `composer/StreamingNotification.kt`
+draws it. Four rules keep it honest:
+
+- Nothing is said that is not so. The microphone plan
+  (`source/audio/MicCapturePlan.kt`) takes "a screen of Dish is visible"
+  as one of its facts, so nothing off screen is called a live microphone.
+- A notification a person swiped away is not posted back at them
+  (`postsAfterDismissal`): the service is told of the swipe and stays
+  quiet until the state changes.
+- Play that ends by itself says so. With no claimed pad left the service
+  goes and `source/notification/StoppedNotice` leaves a line behind,
+  taken down when a screen of Dish is next in front.
+- Android's two switches are both read
+  (`source/notification/NotificationAccessSource`): the one for all of
+  Dish and the one for the streaming channel. Settings says which is
+  off, and the service posts again the moment either comes back on.
+
+`source/notification/NotificationChannels` declares every channel at
+process start and on a change of language, since Android keeps a
+channel's words as they were when it was made. A tap on any of Dish's
+notifications brings Dish back as it was left (`OpenDish.kt`): it sends
+what a launcher sends, since Android brings a task back as it stands
+only for an intent equal to the one that started it. The Floating tile
+button's ask is answered once. An intent Android hands the main screen
+again, when it recreates the screen or a person reopens the task from
+the recent apps, floats nothing (`isReplayed`).
+
+**Counted, not predicted.** What the background costs differs by phone,
+so `composer/AwayMeter` counts it where it happens: the minutes a trip
+away lasted, how many heartbeat checks the PC answered
+(`source/connection/HeartbeatReader`, over tallies the native session
+keeps anyway) and how often the connection dropped. The main screen says
+it once on return. Reply times are not in it: Dish times a reply only
+while latency profiling is on.
+
+**On a device.** `LeavingDishIntegrationTest` and
+`StreamingNotificationIntegrationTest` run all of this through the real
+application against the fake satellite, with Android's own home action
+and picture-in-picture, and read the notification back from Android. An
+emulator has no USB port, so the Direct pad is one the registry is told
+of, and its reports enter its slot through the native key entry
+(`DirectPadDeviceTest`).
 
 ## Top-level packages
 

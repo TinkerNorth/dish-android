@@ -15,6 +15,7 @@ import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.lights.FrameworkLightGateway
 import com.tinkernorth.dish.source.lights.LightSource
+import com.tinkernorth.dish.source.system.PresenceSource
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -95,6 +96,7 @@ class PhysicalSlotBindingObserverLifecycleTest {
     private val lights = mockk<FrameworkLightGateway>(relaxed = true)
     private val native = mockk<PhysicalInputNative>(relaxed = true)
     private val owner = mockk<LifecycleOwner>()
+    private val onScreen = PresenceSource().also { it.onStart(owner) }
     private val collectors = CollectorThreads()
     private val executor: ExecutorService = Executors.newSingleThreadExecutor(collectors)
 
@@ -130,6 +132,7 @@ class PhysicalSlotBindingObserverLifecycleTest {
             moonlight = moonlight,
             frameworkLights = lights,
             native = native,
+            presence = onScreen,
             scope = scope,
         )
 

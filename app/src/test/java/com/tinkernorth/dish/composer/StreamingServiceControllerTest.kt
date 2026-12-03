@@ -80,6 +80,33 @@ class StreamingServiceControllerTest {
         }
 
     @Test
+    fun `asking for the service says it is on its way`() =
+        runTest(scope.testScheduler) {
+            val context = mockk<Context>(relaxed = true)
+            start(context)
+
+            slots.value = 1
+            settle()
+
+            assertEquals(ServiceLife.STARTING, liveness.state.value)
+        }
+
+    @Test
+    fun `a refused start says the service is gone, not on its way`() =
+        runTest(scope.testScheduler) {
+            val context =
+                mockk<Context>(relaxed = true) {
+                    every { startService(any()) } throws IllegalStateException("fgs refused")
+                }
+            start(context)
+
+            slots.value = 1
+            settle()
+
+            assertEquals(ServiceLife.GONE, liveness.state.value)
+        }
+
+    @Test
     fun `a direct claim alone starts the service`() =
         runTest(scope.testScheduler) {
             val context = mockk<Context>(relaxed = true)
@@ -256,7 +283,7 @@ class StreamingServiceControllerTest {
                 val context =
                     mockk<Context>(relaxed = true) {
                         every { startService(any()) } answers {
-                            if (liveness.state.value) startsWhileLive += step
+                            if (liveness.state.value == ServiceLife.LIVE) startsWhileLive += step
                             null
                         }
                     }

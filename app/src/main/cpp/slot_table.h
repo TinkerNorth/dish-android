@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 
 #include "bridge_connection_ids.h"
 #include "gamepad_input.h"
@@ -130,12 +131,11 @@ class SlotTable {
     void prewarmDevice(int32_t deviceId);
     void resetAndPublish(int32_t deviceId);
     void forgetDevice(int32_t deviceId);
-    // Each device is reset and sent on its own.
-    void releaseAll();
 
     void bindSatellite(int32_t deviceId, int sessionHandle, int controllerIndex);
     void bindBridge(int32_t deviceId, dish_bridge::BridgeConnectionId connectionId, SlotKind kind,
                     int controllerIndex);
+    // A slot that holds an input sends its neutral before it lets go of its controller.
     void unbind(int32_t deviceId);
     void clearAll();
 
@@ -152,14 +152,14 @@ class SlotTable {
     size_t formatDeviceState(int32_t deviceId, char* buf, size_t cap);
     uint64_t frameworkEventCount(int32_t deviceId);
 
-    // The id a bridge report's connection number names while a slot is bound with it; null once
-    // the bind it came from is gone.
+    // The id a bridge report's connection number names, from its bind until the slot is bound
+    // again or freed; null after that.
     dish_bridge::BridgeConnectionId bridgeConnectionId(uint32_t connection);
 
   private:
     int find(int32_t deviceId) const;
     int findOrTake(int32_t deviceId);
-    void unbindLocked(size_t index);
+    void letGo(size_t index, std::unique_lock<TrackedMutex>& lock);
     void freeSlot(size_t index);
     uint32_t nextBridgeConnection();
 

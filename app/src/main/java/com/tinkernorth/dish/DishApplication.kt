@@ -4,18 +4,22 @@ package com.tinkernorth.dish
 
 import android.app.Application
 import android.content.pm.ApplicationInfo
+import android.content.res.Configuration
 import android.os.StrictMode
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.tinkernorth.dish.bench.HotPathBenchController
+import com.tinkernorth.dish.composer.AwayMeter
 import com.tinkernorth.dish.composer.CatalogPrewarmer
 import com.tinkernorth.dish.composer.CrashReportingController
 import com.tinkernorth.dish.composer.DiagnosticsLogRecorder
 import com.tinkernorth.dish.composer.HostCapabilitiesProbe
+import com.tinkernorth.dish.composer.IdleStopController
 import com.tinkernorth.dish.composer.LinkHistoryRecorder
 import com.tinkernorth.dish.composer.MoonlightBindingRestoreController
 import com.tinkernorth.dish.composer.MoonlightSessionController
 import com.tinkernorth.dish.composer.SlotTopologyController
+import com.tinkernorth.dish.composer.StreamingLifecycle
 import com.tinkernorth.dish.composer.StreamingServiceController
 import com.tinkernorth.dish.composer.TrackpadPickGateway
 import com.tinkernorth.dish.composer.WakeStateController
@@ -36,18 +40,24 @@ import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
 import com.tinkernorth.dish.source.bluetooth.SteamBleManager
 import com.tinkernorth.dish.source.controllerdb.ControllerDbUpdater
 import com.tinkernorth.dish.source.inputrate.InputRateStore
+import com.tinkernorth.dish.source.notification.LeaveAnnouncer
+import com.tinkernorth.dish.source.notification.NotificationAccessSource
+import com.tinkernorth.dish.source.notification.NotificationChannels
+import com.tinkernorth.dish.source.notification.StoppedNotice
 import com.tinkernorth.dish.source.sensor.PhysicalBatterySource
 import com.tinkernorth.dish.source.sensor.PhysicalMotionSource
 import com.tinkernorth.dish.source.sensor.VirtualBatterySource
 import com.tinkernorth.dish.source.store.LatencyProfilingStore
 import com.tinkernorth.dish.source.store.MicMuteStore
 import com.tinkernorth.dish.source.store.ThemePreferenceStore
+import com.tinkernorth.dish.source.system.BackgroundPlayLedger
 import com.tinkernorth.dish.source.system.BluetoothAdapterStateObserver
 import com.tinkernorth.dish.source.system.BluetoothBondMonitor
 import com.tinkernorth.dish.source.system.BluetoothPermissionStateObserver
 import com.tinkernorth.dish.source.system.ConnectionForegroundObserver
 import com.tinkernorth.dish.source.system.MicPermissionGate
 import com.tinkernorth.dish.source.system.NetworkStateObserver
+import com.tinkernorth.dish.source.system.PresenceSource
 import com.tinkernorth.dish.source.update.UpdateNotices
 import com.tinkernorth.dish.source.usb.PollRateSampler
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
@@ -138,6 +148,24 @@ class DishApplication : Application() {
 
     @Inject lateinit var controllerDbUpdater: ControllerDbUpdater
 
+    @Inject lateinit var presenceSource: PresenceSource
+
+    @Inject lateinit var streamingLifecycle: StreamingLifecycle
+
+    @Inject lateinit var idleStopController: IdleStopController
+
+    @Inject lateinit var backgroundPlayLedger: BackgroundPlayLedger
+
+    @Inject lateinit var leaveAnnouncer: LeaveAnnouncer
+
+    @Inject lateinit var awayMeter: AwayMeter
+
+    @Inject lateinit var notificationChannels: NotificationChannels
+
+    @Inject lateinit var notificationAccess: NotificationAccessSource
+
+    @Inject lateinit var stoppedNotice: StoppedNotice
+
     // Exposed so StreamingService (framework-owned lifecycle) can reuse the Hilt singleton scope.
     @Inject lateinit var processScope: CoroutineScope
 
@@ -148,10 +176,21 @@ class DishApplication : Application() {
         installNativeBacked()
     }
 
+    // A change of language is a change of configuration: the channels' names follow it.
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        notificationChannels.declare()
+    }
+
     private fun installProcessWideDefaults() {
         // AppCompatDelegate default night mode is process-wide; apply here before any Activity
         // inflates so the first frame already matches the user's pick.
         themePreferenceStore.applyPersistedMode()
+        // Before anything can post: the channels, and whether Android shows what goes on them.
+        notificationChannels.declare()
+        notificationAccess.install()
+        ProcessLifecycleOwner.get().lifecycle.addObserver(notificationAccess)
+        ProcessLifecycleOwner.get().lifecycle.addObserver(stoppedNotice)
         // Must install before the native-load try so the opt-in applies even when load fails.
         ProcessLifecycleOwner.get().lifecycle.addObserver(crashReportingController)
         // The GitHub build's release check runs only while the app is on screen; the Play build
@@ -219,51 +258,68 @@ class DishApplication : Application() {
             .penaltyLog()
             .build()
 
+    // Two lifecycles: [screens] is STARTED while a screen of Dish is visible (a tile counts), and
+    // [streaming] while streaming runs, which outlives the screens for a Direct pad once the person
+    // chose background play. What a Direct pad needs to keep playing follows streaming; what only
+    // makes sense with a screen, or needs one by Android's rules, follows the screens.
     private fun installNativeBackedObservers() {
-        val lifecycle = ProcessLifecycleOwner.get().lifecycle
-        installSessionObservers(lifecycle)
-        installInputSources(lifecycle)
-        installAudioEngines(lifecycle)
+        val screens = ProcessLifecycleOwner.get().lifecycle
+        screens.addObserver(presenceSource)
+        streamingLifecycle.install()
+        backgroundPlayLedger.install()
+        val streaming = streamingLifecycle.lifecycle
+        installSessionObservers(screens, streaming)
+        installInputSources(screens, streaming)
+        installAudioEngines(screens)
         installNativeBridges()
-        lifecycle.addObserver(networkStateObserver)
-        lifecycle.addObserver(streamingServiceController)
+        screens.addObserver(networkStateObserver)
+        streaming.addObserver(streamingServiceController)
+        idleStopController.install()
+        leaveAnnouncer.install()
+        awayMeter.install()
     }
 
-    private fun installSessionObservers(lifecycle: Lifecycle) {
-        lifecycle.addObserver(connectionForegroundObserver)
-        lifecycle.addObserver(slotTopologyController)
-        lifecycle.addObserver(moonlightSessionController)
-        lifecycle.addObserver(moonlightBindingRestoreController)
+    private fun installSessionObservers(
+        screens: Lifecycle,
+        streaming: Lifecycle,
+    ) {
+        screens.addObserver(connectionForegroundObserver)
+        streaming.addObserver(slotTopologyController)
+        screens.addObserver(moonlightSessionController)
+        screens.addObserver(moonlightBindingRestoreController)
     }
 
     // The installs here are process-scoped so bindings survive the MainActivity →
     // GamepadOverlayActivity handoff, and so the capability model is composed whether or not a
     // screen is up.
-    private fun installInputSources(lifecycle: Lifecycle) {
+    private fun installInputSources(
+        screens: Lifecycle,
+        streaming: Lifecycle,
+    ) {
         physicalGamepadRegistry.install()
         usbGamepadManager.install()
         steamBleManager.install()
         pollRateSampler.install()
         inputRateStore.install()
         padAudioRouteResolver.install()
-        lifecycle.addObserver(physicalSlotBindingObserver)
-        lifecycle.addObserver(physicalBatterySource)
-        lifecycle.addObserver(virtualBatterySource)
-        lifecycle.addObserver(physicalMotionSource)
-        lifecycle.addObserver(wakeStateController)
-        lifecycle.addObserver(bluetoothBondMonitor)
-        lifecycle.addObserver(bluetoothAdapterStateObserver)
-        lifecycle.addObserver(bluetoothPermissionStateObserver)
+        streaming.addObserver(physicalSlotBindingObserver)
+        streaming.addObserver(physicalBatterySource)
+        screens.addObserver(virtualBatterySource)
+        screens.addObserver(physicalMotionSource)
+        streaming.addObserver(wakeStateController)
+        screens.addObserver(bluetoothBondMonitor)
+        screens.addObserver(bluetoothAdapterStateObserver)
+        screens.addObserver(bluetoothPermissionStateObserver)
     }
 
-    // Both engines are process-STARTED like every other streaming source: leaving the app tears
-    // down the foreground service and with it the session, so a microphone that outlived the
-    // foreground would have nowhere to send. Capture registers after the permission gate so the
-    // first plan it sees already carries a re-read grant.
-    private fun installAudioEngines(lifecycle: Lifecycle) {
-        lifecycle.addObserver(micPermissionGate)
-        lifecycle.addObserver(micEngine)
-        lifecycle.addObserver(speakerEngine)
+    // Both engines follow the screens, not streaming: Android lets a microphone start only while
+    // Dish is visible, and from Android 17 holds controller sound to the same rule. A tile is
+    // visible, so both work there. Capture registers after the permission gate so the first plan
+    // it sees already carries a re-read grant.
+    private fun installAudioEngines(screens: Lifecycle) {
+        screens.addObserver(micPermissionGate)
+        screens.addObserver(micEngine)
+        screens.addObserver(speakerEngine)
     }
 
     private fun installNativeBridges() {

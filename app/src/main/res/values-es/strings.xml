@@ -374,12 +374,50 @@
     <string name="streaming_channel_name">Sesión de transmisión</string>
     <string name="streaming_channel_description">Mantiene Dish activo mientras un mando transmite.</string>
     <string name="streaming_notification_title">Dish · Transmitiendo</string>
+    <string name="streaming_notification_title_reconnecting">Dish · Reconectando</string>
+    <string name="streaming_notification_title_paused">Dish · En pausa</string>
+    <string name="streaming_notification_title_stopped">Dish · Detenido</string>
+    <string name="streaming_chip_waiting">Espera</string>
     <plurals name="streaming_notification_body">
         <item quantity="one">%1$d mando transmite a %2$s</item>
         <item quantity="many">%1$d mandos transmiten a %2$s</item>
         <item quantity="other">%1$d mandos transmiten a %2$s</item>
     </plurals>
-    <string name="streaming_notification_body_usb_hold">Mando USB retenido en modo directo</string>
+    <string name="streaming_notification_body_usb_hold">Mandos en pausa. Abre Dish para seguir jugando.</string>
+    <plurals name="streaming_notification_body_background">
+        <item quantity="one">%1$d mando transmite a %2$s en segundo plano</item>
+        <item quantity="many">%1$d mandos transmiten a %2$s en segundo plano</item>
+        <item quantity="other">%1$d mandos transmiten a %2$s en segundo plano</item>
+    </plurals>
+    <string name="streaming_notification_body_reconnecting">Esperando a que %1$s se reconecte</string>
+    <plurals name="streaming_notification_body_idle_stopped">
+        <item quantity="one">Detenido tras %1$d minuto sin actividad. Abre Dish para seguir jugando.</item>
+        <item quantity="many">Detenido tras %1$d minutos sin actividad. Abre Dish para seguir jugando.</item>
+        <item quantity="other">Detenido tras %1$d minutos sin actividad. Abre Dish para seguir jugando.</item>
+    </plurals>
+    <string name="streaming_notification_float">Ventana flotante</string>
+    <string name="leave_still_streaming">Dish sigue transmitiendo en segundo plano.</string>
+    <string name="leave_still_streaming_slower">Dish sigue transmitiendo. Las respuestas del PC pueden ser más lentas en segundo plano.</string>
+    <string name="leave_some_paused">Los mandos en modo Directo siguen transmitiendo. Los demás se han pausado.</string>
+    <string name="leave_paused">Dish ha pausado tus mandos. Abre Dish para seguir jugando.</string>
+    <string name="leave_channel_name">Salir de Dish</string>
+    <string name="leave_channel_description">Dice qué hacen tus mandos cuando Dish sale de la pantalla, si Android no mostró el mensaje breve.</string>
+    <string name="stopped_in_background_title">Dish se detuvo en segundo plano</string>
+    <string name="stopped_in_background_body_android">Android cerró Dish mientras transmitía. Permitir que Dish use la batería sin restricciones, en los ajustes de la app, suele evitarlo.</string>
+    <string name="stopped_in_background_body_memory">Android cerró Dish para liberar memoria mientras transmitía.</string>
+    <string name="stopped_in_background_body_unknown">Dish se cerró mientras transmitía en segundo plano.</string>
+    <string name="stopped_in_background_action">Ajustes de la app</string>
+    <plurals name="away_title">
+        <item quantity="one">Dish transmitió en segundo plano durante %1$d minuto</item>
+        <item quantity="many">Dish transmitió en segundo plano durante %1$d minutos</item>
+        <item quantity="other">Dish transmitió en segundo plano durante %1$d minutos</item>
+    </plurals>
+    <string name="away_checks">Comprobaciones de conexión que respondió el PC: %1$d de %2$d.</string>
+    <plurals name="away_drops">
+        <item quantity="one">La conexión se cortó %1$d vez.</item>
+        <item quantity="many">La conexión se cortó %1$d veces.</item>
+        <item quantity="other">La conexión se cortó %1$d veces.</item>
+    </plurals>
     <string name="streaming_notification_stop">Detener</string>
 
     <!-- Pantalla de respaldo cuando falla la carga nativa. -->
@@ -399,6 +437,22 @@
     </plurals>
     <string name="low_power_streaming_hint">TRANSMITIENDO · MANTÉN LA APP ABIERTA</string>
     <string name="low_power_dim_body">La transmisión sigue con la pantalla atenuada. No cierres Dish.</string>
+    <string name="low_power_hint_tap_to_float">TRANSMITIENDO · TOCA PARA FLOTAR</string>
+    <string name="low_power_hint_go_home_to_float">TRANSMITIENDO · VE A INICIO PARA FLOTAR</string>
+    <string name="low_power_hint_keeps_playing">TRANSMITIENDO · SIGUE FUERA DE PANTALLA</string>
+    <string name="low_power_hint_direct_keeps_playing">TRANSMITIENDO · LOS MANDOS DIRECTOS SIGUEN</string>
+    <string name="tile_streaming">Transmitiendo</string>
+    <string name="tile_waiting_for_the_link">Reconectando</string>
+    <string name="tile_nothing_to_stream">Nada transmite</string>
+    <string name="tile_waiting_detail">Esperando a %1$s</string>
+    <plurals name="tile_paused">
+        <item quantity="one">%1$d mando en pausa · abre Dish</item>
+        <item quantity="many">%1$d mandos en pausa · abre Dish</item>
+        <item quantity="other">%1$d mandos en pausa · abre Dish</item>
+    </plurals>
+    <string name="tile_float_desc">Reducir Dish a una ventana flotante</string>
+    <string name="tile_refused_title">Dish no pudo reducirse a una ventana flotante</string>
+    <string name="tile_refused_body">Android no lo ha permitido en este momento. Comprueba en los ajustes de Android que la imagen en imagen está permitida para Dish.</string>
     <!-- Enlace a la Política de privacidad (en Ajustes) y mensaje de error compartido. -->
     <string name="menu_privacy_policy">Política de privacidad</string>
     <string name="error_open_url">No se pudo abrir el navegador</string>
@@ -414,6 +468,22 @@
     <string name="settings_appearance_system">Sistema</string>
     <string name="settings_appearance_light">Claro</string>
     <string name="settings_appearance_dark">Oscuro</string>
+    <string name="settings_section_leave">AL SALIR DE DISH</string>
+    <string name="settings_leave_title">Salir de Dish</string>
+    <string name="settings_leave_body">Elige qué hacen tus mandos cuando Dish no es la app en pantalla.</string>
+    <string name="settings_leave_pause">Pausar</string>
+    <string name="settings_leave_tile">Ventana flotante</string>
+    <string name="settings_leave_background">Segundo plano</string>
+    <string name="settings_leave_pause_detail">Los mandos se pausan hasta que vuelvas a abrir Dish.</string>
+    <string name="settings_leave_tile_detail">Dish se reduce a una ventana pequeña cuando sales. Los mandos en modo Directo siguen transmitiendo y la pantalla permanece encendida. Los demás mandos se pausan hasta que Dish vuelva a pantalla completa.</string>
+    <string name="settings_leave_tile_detail_by_hand">Toca el indicador de transmisión para reducir Dish a una ventana pequeña antes de salir. Los mandos en modo Directo siguen transmitiendo y la pantalla permanece encendida. Los demás mandos se pausan hasta que Dish vuelva a pantalla completa.</string>
+    <string name="settings_leave_notifications_off">Las notificaciones de Dish están desactivadas, así que no puede mostrar que sigue transmitiendo ni ofrecer su botón Detener. Toca para activarlas.</string>
+    <string name="settings_leave_streaming_notice_off">La notificación de transmisión de Dish está desactivada en los ajustes de Android, así que Dish no puede mostrar que sigue transmitiendo ni ofrecer su botón Detener. Toca para activarla.</string>
+    <plurals name="settings_leave_background_detail">
+        <item quantity="one">Los mandos en modo Directo siguen transmitiendo cuando Dish no está en pantalla o la pantalla está apagada, y se detienen tras %1$d minuto sin actividad. Las respuestas del PC pueden ser más lentas. Los demás mandos se pausan hasta que vuelvas a abrir Dish.</item>
+        <item quantity="many">Los mandos en modo Directo siguen transmitiendo cuando Dish no está en pantalla o la pantalla está apagada, y se detienen tras %1$d minutos sin actividad. Las respuestas del PC pueden ser más lentas. Los demás mandos se pausan hasta que vuelvas a abrir Dish.</item>
+        <item quantity="other">Los mandos en modo Directo siguen transmitiendo cuando Dish no está en pantalla o la pantalla está apagada, y se detienen tras %1$d minutos sin actividad. Las respuestas del PC pueden ser más lentas. Los demás mandos se pausan hasta que vuelvas a abrir Dish.</item>
+    </plurals>
     <string name="settings_crash_reporting_title">Compartir informes de fallos</string>
     <string name="settings_crash_reporting_body">Comparte registros de fallos anonimizados y rastreos de pila con TinkerNorth para ayudar a corregir errores. No se incluyen partidas ni entradas del mando.</string>
     <string name="settings_section_updates">ACTUALIZACIONES</string>

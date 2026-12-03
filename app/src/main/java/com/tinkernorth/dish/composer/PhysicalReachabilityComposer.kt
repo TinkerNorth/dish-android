@@ -4,11 +4,14 @@ package com.tinkernorth.dish.composer
 
 import com.tinkernorth.dish.architecture.abstracts.AbstractComposer
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
+import com.tinkernorth.dish.hotpath.input.isSyntheticId
 import com.tinkernorth.dish.source.connection.SatelliteConnection
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.TelemetrySink
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnection
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
+import com.tinkernorth.dish.source.system.DishPresence
+import com.tinkernorth.dish.source.system.PresenceSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -26,10 +29,18 @@ class PhysicalReachabilityComposer
         private val hub: ConnectionCoordinator,
         private val satellite: SatelliteConnectionManager,
         private val moonlight: MoonlightConnectionManager,
+        private val presence: PresenceSource,
         scope: CoroutineScope,
     ) : AbstractComposer<Map<String, TelemetrySink>>(scope, emptyMap()) {
         override fun upstream(): Flow<Map<String, TelemetrySink>> =
-            reachableSlots(registry.devices, hub.bindings, hub.connections, satellite.connections, moonlight.connections)
+            reachableSlots(
+                registry.devices,
+                hub.bindings,
+                hub.connections,
+                satellite.connections,
+                moonlight.connections,
+                presence.state,
+            )
     }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -39,6 +50,7 @@ internal fun reachableSlots(
     summaries: Flow<List<ConnectionSummary>>,
     connections: Flow<Map<String, SatelliteConnection>>,
     moonlightConnections: Flow<Map<String, MoonlightConnection>> = flowOf(emptyMap()),
+    presence: Flow<DishPresence> = flowOf(DishPresence.ON_SCREEN),
 ): Flow<Map<String, TelemetrySink>> =
     combine(connections, moonlightConnections, ::Pair).flatMapLatest { (satConns, moonConns) ->
         // Outer maps only re-emit on add/remove; fold each slot/pad table so
@@ -47,10 +59,17 @@ internal fun reachableSlots(
             satConns.values.map { it.slots } + moonConns.values.map { it.pads }
         val innerTrigger: Flow<Unit> =
             if (innerFlows.isEmpty()) flowOf(Unit) else combine(innerFlows) { }
-        combine(devices, bindings, summaries, innerTrigger) { devs, binds, summ, _ ->
-            reachableSinks(devs.keys, binds, summ, satConns, moonConns)
+        combine(devices, bindings, summaries, presence, innerTrigger) { devs, binds, summ, where, _ ->
+            reachableSinks(padsAbleToReport(devs.keys, where), binds, summ, satConns, moonConns)
         }
     }
+
+// A pad the window feeds is quiet while Dish has no screen in front, so nothing of it (motion,
+// battery, its touch surface) is sent on its behalf either.
+internal fun padsAbleToReport(
+    deviceIds: Set<Int>,
+    presence: DishPresence,
+): Set<Int> = if (presence == DishPresence.ON_SCREEN) deviceIds else deviceIds.filterTo(mutableSetOf(), ::isSyntheticId)
 
 internal fun reachableSinks(
     deviceIds: Set<Int>,

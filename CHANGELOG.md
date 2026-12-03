@@ -21,6 +21,68 @@ lockstep, and do not share a version number.
 
 ## [Unreleased]
 
+### Added
+
+- **A controller in Direct mode can keep playing when you leave Dish.** Settings has
+  a new choice, *When you leave Dish*: *Pause* (the default, and how Dish has always
+  worked), *Floating tile*, or *Background*. With *Floating tile* Dish shrinks to a
+  small picture-in-picture window that shows what is streaming, and the screen stays
+  on; from Android 12 it shrinks by itself when you go home, and on Android 8 to 11 a
+  tap on the streaming pill does it. With *Background* the controller keeps streaming
+  with another app in front or the screen off, and stops by itself after 15 minutes
+  without input. A controller on Standard, a Bluetooth controller and the on-screen
+  controller still need Dish on screen and pause until it is back, because Android
+  delivers their input only to the app in front. Not yet measured on real phones:
+  with Dish in the background or the screen off, replies from the PC (rumble) may come
+  later than they do with Dish on screen.
+- **Dish tells you what your controllers are doing when you leave it.** A short
+  message says whether they are still streaming or paused, and the notification says
+  the same for as long as it lasts, with a button for the floating tile and one to
+  stop. While Dish streams in the background the notification counts the time since
+  you left, and on Android 16 and newer it is a live notification: Dish's icon and
+  that timer sit in the status bar, or "Waiting" while the connection is down. You
+  can switch the live part off for Dish in Android's settings.
+- **If background play stops by itself after 15 minutes without input, a notification
+  stays to say so** until you swipe it away or open Dish.
+- **If Android closes Dish while it streams in the background, Dish says so the next
+  time you open it,** with the way to the battery setting where that usually decides
+  it. When Android closed it to free memory it says that instead, and when you
+  stopped it yourself it says nothing.
+- **Dish counts what happened while it streamed in the background.** After a minute
+  or more away, the main screen says once how long it streamed, how many of its
+  connection checks your PC answered, and how many times the connection dropped.
+
+### Fixed
+
+- **Dish asks for the notification permission when you choose Floating tile or
+  Background.** On Android 13 and newer it had never asked, so its streaming
+  notification, with its Stop button, stayed hidden unless you had turned
+  notifications on by hand in Android's settings. With the default, Pause, it still
+  does not ask.
+- **The notification's title says what state Dish is in.** It read "Streaming" even
+  while the text under it said the controllers were paused or waiting for the PC.
+- **A tap on the notification brings Dish back where you left it.** From any screen
+  but the main one it used to lay a second main screen over the one you were on.
+- **A notification you swipe away stays away** until Dish has something new to say,
+  where it used to come back at the next change.
+- **Nothing is called a live microphone while Dish is off screen.** Android stops
+  the microphone there, and the notification could still say "Mic live".
+- **Settings notices when only the streaming notification is switched off,** not just
+  when all of Dish's notifications are, and takes you to the right switch.
+- **The names of Dish's notification categories follow a change of the phone's
+  language.**
+- **A held button is let go when a controller pauses.** A controller in Direct mode
+  that was holding a button or a stick when you left Dish could stay held on the PC
+  until you came back. The PC now sees it released.
+- **Pulling down the notification shade no longer drops a Direct controller's
+  input.** A controller in Direct mode does not need Dish's window, so it is left
+  alone when the window loses focus; before, what it held was let go for a moment.
+- **A link that falters for a moment no longer drops the streaming notification and
+  the hold on the CPU,** which came back only when the link steadied. While a
+  controller waits for its PC, the notification stays and says it is waiting. Before,
+  the notification could also vanish for good right after a controller was first bound,
+  until Dish was next opened.
+
 ### Changed
 
 - **The README says where Dish for iOS is.** Its first release, 1.1.0, is an unsigned

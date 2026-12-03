@@ -3,9 +3,7 @@
 package com.tinkernorth.dish.composer
 
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -19,7 +17,8 @@ import androidx.core.app.NotificationCompat
 import com.tinkernorth.dish.DishApplication
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
-import com.tinkernorth.dish.ui.main.MainActivity
+import com.tinkernorth.dish.source.notification.MOONLIGHT_CHANNEL
+import com.tinkernorth.dish.source.notification.openDishAsItWasLeft
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.launchIn
@@ -46,11 +45,10 @@ class MoonlightSessionService : Service() {
 
     private var observerJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
-    private var wifiLock: WifiManager.WifiLock? = null
+    private var wifiLocks: List<WifiManager.WifiLock> = emptyList()
 
     override fun onCreate() {
         super.onCreate()
-        ensureChannel()
         if (!startForegroundInitial()) return
         acquireLocks()
         observerJob =
@@ -86,14 +84,6 @@ class MoonlightSessionService : Service() {
         nm.notify(NOTIFICATION_ID, build(hostIds))
     }
 
-    private fun openAppIntent(): PendingIntent =
-        PendingIntent.getActivity(
-            this,
-            0,
-            Intent(this, MainActivity::class.java).apply { addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP) },
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-
     private fun bodyFor(hostIds: Set<String>): String {
         val primary = hostIds.firstOrNull()
         val label = primary?.let { hub.summary(it)?.label }
@@ -107,10 +97,10 @@ class MoonlightSessionService : Service() {
     }
 
     private fun build(hostIds: Set<String>): Notification {
-        val openIntent = openAppIntent()
+        val openIntent = openDishAsItWasLeft(this, OPEN_REQUEST)
         val body = bodyFor(hostIds)
         return NotificationCompat
-            .Builder(this, CHANNEL_ID)
+            .Builder(this, MOONLIGHT_CHANNEL)
             .setSmallIcon(R.drawable.ic_dish_connected)
             .setContentTitle(getString(R.string.ml_service_title))
             .setContentText(body)
@@ -119,6 +109,7 @@ class MoonlightSessionService : Service() {
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
     }
 
@@ -146,35 +137,19 @@ class MoonlightSessionService : Service() {
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG)
                 .apply { acquire(WAKE_LOCK_TIMEOUT_MS) }
         val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-        wifiLock = wifi.createWifiLock(wifiLockMode(Build.VERSION.SDK_INT), WIFI_LOCK_TAG).apply { acquire() }
+        wifiLocks = wifiLockModes(Build.VERSION.SDK_INT).map { mode -> wifi.createWifiLock(mode, WIFI_LOCK_TAG).apply { acquire() } }
     }
 
     private fun releaseLocks() {
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
-        wifiLock?.let { if (it.isHeld) it.release() }
-        wifiLock = null
-    }
-
-    private fun ensureChannel() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (nm.getNotificationChannel(CHANNEL_ID) != null) return
-        val channel =
-            NotificationChannel(
-                CHANNEL_ID,
-                getString(R.string.ml_service_channel_name),
-                NotificationManager.IMPORTANCE_LOW,
-            ).apply {
-                description = getString(R.string.ml_service_channel_description)
-                setShowBadge(false)
-            }
-        nm.createNotificationChannel(channel)
+        wifiLocks.forEach { if (it.isHeld) it.release() }
+        wifiLocks = emptyList()
     }
 
     companion object {
-        private const val CHANNEL_ID = "dish.moonlight"
         private const val NOTIFICATION_ID = 0x1D16
+        private const val OPEN_REQUEST = 7
         private const val TAG = "MoonlightSessionService"
         private const val WAKE_LOCK_TAG = "Dish::MoonlightSession"
         private const val WIFI_LOCK_TAG = "Dish::MoonlightWifi"

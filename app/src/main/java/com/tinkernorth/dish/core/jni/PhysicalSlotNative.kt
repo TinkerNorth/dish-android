@@ -50,7 +50,7 @@ object PhysicalSlotNative {
         quirk: Int,
     )
 
-    external fun releaseAllPhysicalReports()
+    external fun releasePhysicalReport(deviceId: Int)
 
     external fun processGamepadKeyEvent(
         deviceId: Int,

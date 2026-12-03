@@ -149,6 +149,82 @@
             </com.google.android.material.card.MaterialCardView>
 
             <include
+                android:id="@+id/sectionLeave"
+                layout="@layout/section_header"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/section_header_gap_above"
+                android:layout_marginBottom="@dimen/section_header_gap_below" />
+
+            <com.google.android.material.card.MaterialCardView
+                style="@style/Widget.Dish.Card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="@dimen/card_padding">
+
+                    <include
+                        android:id="@+id/cardRowLeave"
+                        layout="@layout/card_row_icon_label_value"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content" />
+
+                    <com.google.android.material.chip.ChipGroup
+                        android:id="@+id/chipGroupLeave"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/spacing_lg"
+                        app:chipSpacingHorizontal="@dimen/chip_margin_end"
+                        app:selectionRequired="true"
+                        app:singleSelection="true">
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipLeavePause"
+                            style="@style/Widget.Dish.Chip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/settings_leave_pause" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipLeaveTile"
+                            style="@style/Widget.Dish.Chip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/settings_leave_tile" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipLeaveBackground"
+                            style="@style/Widget.Dish.Chip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/settings_leave_background" />
+                    </com.google.android.material.chip.ChipGroup>
+
+                    <TextView
+                        android:id="@+id/tvLeaveDetail"
+                        style="@style/TextAppearance.Dish.Body"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/spacing_lg" />
+
+                    <TextView
+                        android:id="@+id/tvLeaveNotificationsOff"
+                        style="@style/TextAppearance.Dish.Body"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/spacing_lg"
+                        android:background="?attr/selectableItemBackground"
+                        android:text="@string/settings_leave_notifications_off"
+                        android:textColor="@color/colorWarning"
+                        android:visibility="gone" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <include
                 android:id="@+id/sectionDiagnostics"
                 layout="@layout/section_header"
                 android:layout_width="match_parent"

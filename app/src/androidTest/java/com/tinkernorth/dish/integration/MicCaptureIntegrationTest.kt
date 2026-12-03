@@ -20,6 +20,7 @@ import com.tinkernorth.dish.source.connection.SatelliteSessionState
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.store.MicMuteStore
 import com.tinkernorth.dish.source.system.MicPermissionGate
+import com.tinkernorth.dish.source.system.PresenceSource
 import com.tinkernorth.dish.ui.main.VIRTUAL_SLOT_ID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -164,6 +165,7 @@ class MicCaptureIntegrationTest {
                 AppSingletons.capabilityComposer,
                 MicPermissionGate(context),
                 MicMuteStore(),
+                PresenceSource(),
                 engineScope,
             )
         // No pad endpoints in this suite: the phone's own microphone is what a virtual pad uses,

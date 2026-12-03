@@ -371,12 +371,50 @@
     <string name="streaming_channel_name">Sesija strimanja</string>
     <string name="streaming_channel_description">Drži Dish aktivnim dok kontroler strima.</string>
     <string name="streaming_notification_title">Dish · Striming</string>
+    <string name="streaming_notification_title_reconnecting">Dish · Ponovno povezivanje</string>
+    <string name="streaming_notification_title_paused">Dish · Pauzirano</string>
+    <string name="streaming_notification_title_stopped">Dish · Zaustavljeno</string>
+    <string name="streaming_chip_waiting">Čekam</string>
     <plurals name="streaming_notification_body">
         <item quantity="one">%1$d kontroler strima na %2$s</item>
         <item quantity="few">%1$d kontrolera strimaju na %2$s</item>
         <item quantity="other">%1$d kontrolera strima na %2$s</item>
     </plurals>
-    <string name="streaming_notification_body_usb_hold">USB kontroler zadržan u brzom načinu</string>
+    <string name="streaming_notification_body_usb_hold">Kontroleri su pauzirani. Otvorite Dish da nastavite igrati.</string>
+    <plurals name="streaming_notification_body_background">
+        <item quantity="one">%1$d kontroler strima na %2$s u pozadini</item>
+        <item quantity="few">%1$d kontrolera strimaju na %2$s u pozadini</item>
+        <item quantity="other">%1$d kontrolera strima na %2$s u pozadini</item>
+    </plurals>
+    <string name="streaming_notification_body_reconnecting">Čeka se da se %1$s ponovo poveže</string>
+    <plurals name="streaming_notification_body_idle_stopped">
+        <item quantity="one">Zaustavljeno nakon %1$d minute bez unosa. Otvorite Dish da nastavite igrati.</item>
+        <item quantity="few">Zaustavljeno nakon %1$d minute bez unosa. Otvorite Dish da nastavite igrati.</item>
+        <item quantity="other">Zaustavljeno nakon %1$d minuta bez unosa. Otvorite Dish da nastavite igrati.</item>
+    </plurals>
+    <string name="streaming_notification_float">Plutajući prozor</string>
+    <string name="leave_still_streaming">Dish i dalje strima u pozadini.</string>
+    <string name="leave_still_streaming_slower">Dish i dalje strima. Odgovori s PC-a mogu biti sporiji u pozadini.</string>
+    <string name="leave_some_paused">Kontroleri u Brzom načinu i dalje strimaju. Ostali su pauzirani.</string>
+    <string name="leave_paused">Dish je pauzirao kontrolere. Otvorite Dish da nastavite igrati.</string>
+    <string name="leave_channel_name">Napuštanje Disha</string>
+    <string name="leave_channel_description">Govori šta kontroleri rade kada Dish napusti ekran, ako Android nije prikazao kratku poruku.</string>
+    <string name="stopped_in_background_title">Dish je zaustavljen u pozadini</string>
+    <string name="stopped_in_background_body_android">Android je zatvorio Dish dok je strimao. Ako u postavkama aplikacije dopustite Dishu da koristi bateriju bez ograničenja, to obično više neće biti slučaj.</string>
+    <string name="stopped_in_background_body_memory">Android je zatvorio Dish da oslobodi memoriju dok je strimao.</string>
+    <string name="stopped_in_background_body_unknown">Dish se zatvorio dok je strimao u pozadini.</string>
+    <string name="stopped_in_background_action">Postavke aplikacije</string>
+    <plurals name="away_title">
+        <item quantity="one">Dish je strimao u pozadini %1$d minutu</item>
+        <item quantity="few">Dish je strimao u pozadini %1$d minute</item>
+        <item quantity="other">Dish je strimao u pozadini %1$d minuta</item>
+    </plurals>
+    <string name="away_checks">Provjere veze na koje je PC odgovorio: %1$d od %2$d.</string>
+    <plurals name="away_drops">
+        <item quantity="one">Veza je prekinuta %1$d put.</item>
+        <item quantity="few">Veza je prekinuta %1$d puta.</item>
+        <item quantity="other">Veza je prekinuta %1$d puta.</item>
+    </plurals>
     <string name="streaming_notification_stop">Zaustavi</string>
 
     <!-- Rezervni ekran kada nativno učitavanje ne uspije. -->
@@ -398,6 +436,22 @@
     </plurals>
     <string name="low_power_streaming_hint">STRIMING · NE ZATVARAJTE APLIKACIJU</string>
     <string name="low_power_dim_body">Striming se nastavlja dok je ekran zatamnjen. Ne zatvarajte Dish.</string>
+    <string name="low_power_hint_tap_to_float">STRIMING · DODIRNITE ZA PLUTAJUĆI PROZOR</string>
+    <string name="low_power_hint_go_home_to_float">STRIMING · POČETNI EKRAN GA SMANJUJE</string>
+    <string name="low_power_hint_keeps_playing">STRIMING · NASTAVLJA I VAN EKRANA</string>
+    <string name="low_power_hint_direct_keeps_playing">STRIMING · BRZI KONTROLERI NASTAVLJAJU</string>
+    <string name="tile_streaming">Striming</string>
+    <string name="tile_waiting_for_the_link">Ponovno povezivanje</string>
+    <string name="tile_nothing_to_stream">Ništa ne strima</string>
+    <string name="tile_waiting_detail">Čeka se %1$s</string>
+    <plurals name="tile_paused">
+        <item quantity="one">%1$d kontroler pauziran · otvorite Dish</item>
+        <item quantity="few">%1$d kontrolera pauzirana · otvorite Dish</item>
+        <item quantity="other">%1$d kontrolera pauzirano · otvorite Dish</item>
+    </plurals>
+    <string name="tile_float_desc">Smanji Dish u plutajući prozor</string>
+    <string name="tile_refused_title">Dish se nije mogao smanjiti u plutajući prozor</string>
+    <string name="tile_refused_body">Android to trenutno nije dozvolio. Provjerite je li slika u slici dozvoljena za Dish u postavkama Androida.</string>
     <!-- Link na politiku privatnosti (u Postavkama) i zajednička poruka greške. -->
     <string name="menu_privacy_policy">Politika privatnosti</string>
     <string name="error_open_url">Nije moguće otvoriti preglednik</string>
@@ -413,6 +467,22 @@
     <string name="settings_appearance_system">Sustav</string>
     <string name="settings_appearance_light">Svijetlo</string>
     <string name="settings_appearance_dark">Tamno</string>
+    <string name="settings_section_leave">KADA NAPUSTITE DISH</string>
+    <string name="settings_leave_title">Napuštanje Disha</string>
+    <string name="settings_leave_body">Odaberite šta kontroleri rade kada Dish nije aplikacija na ekranu.</string>
+    <string name="settings_leave_pause">Pauza</string>
+    <string name="settings_leave_tile">Plutajući prozor</string>
+    <string name="settings_leave_background">Pozadina</string>
+    <string name="settings_leave_pause_detail">Kontroleri pauziraju dok ponovo ne otvorite Dish.</string>
+    <string name="settings_leave_tile_detail">Dish se smanji u mali prozor kada ga napustite. Kontroleri u Brzom načinu nastavljaju striming, a ekran ostaje uključen. Ostali kontroleri pauziraju dok Dish ponovo ne bude preko cijelog ekrana.</string>
+    <string name="settings_leave_tile_detail_by_hand">Dodirnite oznaku striminga da smanjite Dish u mali prozor prije nego što ga napustite. Kontroleri u Brzom načinu nastavljaju striming, a ekran ostaje uključen. Ostali kontroleri pauziraju dok Dish ponovo ne bude preko cijelog ekrana.</string>
+    <string name="settings_leave_notifications_off">Obavijesti su isključene za Dish, pa ne može pokazati da i dalje strima niti ponuditi dugme Zaustavi. Dodirnite da ih uključite.</string>
+    <string name="settings_leave_streaming_notice_off">Dishova obavijest o strimanju je isključena u postavkama Androida, pa Dish ne može pokazati da i dalje strima niti ponuditi dugme Zaustavi. Dodirnite da je uključite.</string>
+    <plurals name="settings_leave_background_detail">
+        <item quantity="one">Kontroleri u Brzom načinu nastavljaju striming kada Dish nije na ekranu ili je ekran ugašen, a staju nakon %1$d minute bez unosa. Odgovori s PC-a mogu biti sporiji. Ostali kontroleri pauziraju dok ponovo ne otvorite Dish.</item>
+        <item quantity="few">Kontroleri u Brzom načinu nastavljaju striming kada Dish nije na ekranu ili je ekran ugašen, a staju nakon %1$d minute bez unosa. Odgovori s PC-a mogu biti sporiji. Ostali kontroleri pauziraju dok ponovo ne otvorite Dish.</item>
+        <item quantity="other">Kontroleri u Brzom načinu nastavljaju striming kada Dish nije na ekranu ili je ekran ugašen, a staju nakon %1$d minuta bez unosa. Odgovori s PC-a mogu biti sporiji. Ostali kontroleri pauziraju dok ponovo ne otvorite Dish.</item>
+    </plurals>
     <string name="settings_crash_reporting_title">Podijeli izvještaje o padovima</string>
     <string name="settings_crash_reporting_body">Podijelite anonimne dnevnike padova i stack trace s TinkerNorthom kako biste pomogli u ispravljanju grešaka. Igra ni unos kontrolera nisu uključeni.</string>
     <string name="settings_section_updates">AŽURIRANJA</string>

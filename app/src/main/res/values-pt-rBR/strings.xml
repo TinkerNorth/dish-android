@@ -374,12 +374,50 @@
     <string name="streaming_channel_name">Sessão de transmissão</string>
     <string name="streaming_channel_description">Mantém o Dish ativo enquanto um controle transmite.</string>
     <string name="streaming_notification_title">Dish · Transmitindo</string>
+    <string name="streaming_notification_title_reconnecting">Dish · Reconectando</string>
+    <string name="streaming_notification_title_paused">Dish · Pausado</string>
+    <string name="streaming_notification_title_stopped">Dish · Parado</string>
+    <string name="streaming_chip_waiting">Espera</string>
     <plurals name="streaming_notification_body">
         <item quantity="one">%1$d controle transmitindo para %2$s</item>
         <item quantity="many">%1$d controles transmitindo para %2$s</item>
         <item quantity="other">%1$d controles transmitindo para %2$s</item>
     </plurals>
-    <string name="streaming_notification_body_usb_hold">Controle USB mantido no modo direto</string>
+    <string name="streaming_notification_body_usb_hold">Controles pausados. Abra o Dish para continuar jogando.</string>
+    <plurals name="streaming_notification_body_background">
+        <item quantity="one">%1$d controle transmitindo para %2$s em segundo plano</item>
+        <item quantity="many">%1$d controles transmitindo para %2$s em segundo plano</item>
+        <item quantity="other">%1$d controles transmitindo para %2$s em segundo plano</item>
+    </plurals>
+    <string name="streaming_notification_body_reconnecting">Aguardando %1$s reconectar</string>
+    <plurals name="streaming_notification_body_idle_stopped">
+        <item quantity="one">Parado após %1$d minuto sem atividade. Abra o Dish para voltar a jogar.</item>
+        <item quantity="many">Parado após %1$d minutos sem atividade. Abra o Dish para voltar a jogar.</item>
+        <item quantity="other">Parado após %1$d minutos sem atividade. Abra o Dish para voltar a jogar.</item>
+    </plurals>
+    <string name="streaming_notification_float">Janela flutuante</string>
+    <string name="leave_still_streaming">O Dish continua transmitindo em segundo plano.</string>
+    <string name="leave_still_streaming_slower">O Dish continua transmitindo. As respostas do PC podem ficar mais lentas em segundo plano.</string>
+    <string name="leave_some_paused">Os controles no modo Direto continuam transmitindo. Os outros foram pausados.</string>
+    <string name="leave_paused">O Dish pausou seus controles. Abra o Dish para voltar a jogar.</string>
+    <string name="leave_channel_name">Sair do Dish</string>
+    <string name="leave_channel_description">Diz o que seus controles fazem quando o Dish sai da tela, se o Android não mostrou a mensagem curta.</string>
+    <string name="stopped_in_background_title">O Dish parou em segundo plano</string>
+    <string name="stopped_in_background_body_android">O Android fechou o Dish enquanto ele transmitia. Permitir que o Dish use a bateria sem restrições, nas configurações do app, costuma evitar isso.</string>
+    <string name="stopped_in_background_body_memory">O Android fechou o Dish para liberar memória enquanto ele transmitia.</string>
+    <string name="stopped_in_background_body_unknown">O Dish fechou enquanto transmitia em segundo plano.</string>
+    <string name="stopped_in_background_action">Configurações do app</string>
+    <plurals name="away_title">
+        <item quantity="one">O Dish transmitiu em segundo plano por %1$d minuto</item>
+        <item quantity="many">O Dish transmitiu em segundo plano por %1$d minutos</item>
+        <item quantity="other">O Dish transmitiu em segundo plano por %1$d minutos</item>
+    </plurals>
+    <string name="away_checks">Verificações de conexão respondidas pelo PC: %1$d de %2$d.</string>
+    <plurals name="away_drops">
+        <item quantity="one">A conexão caiu %1$d vez.</item>
+        <item quantity="many">A conexão caiu %1$d vezes.</item>
+        <item quantity="other">A conexão caiu %1$d vezes.</item>
+    </plurals>
     <string name="streaming_notification_stop">Parar</string>
 
     <!-- Tela de fallback quando o carregamento nativo falha. -->
@@ -399,6 +437,22 @@
     </plurals>
     <string name="low_power_streaming_hint">TRANSMITINDO · MANTENHA O APP ABERTO</string>
     <string name="low_power_dim_body">A transmissão continua com a tela esmaecida. Não feche o Dish.</string>
+    <string name="low_power_hint_tap_to_float">TRANSMITINDO · TOQUE PARA FLUTUAR</string>
+    <string name="low_power_hint_go_home_to_float">TRANSMITINDO · VÁ PARA O INÍCIO PARA FLUTUAR</string>
+    <string name="low_power_hint_keeps_playing">TRANSMITINDO · CONTINUA FORA DA TELA</string>
+    <string name="low_power_hint_direct_keeps_playing">TRANSMITINDO · CONTROLES DIRETOS CONTINUAM</string>
+    <string name="tile_streaming">Transmitindo</string>
+    <string name="tile_waiting_for_the_link">Reconectando</string>
+    <string name="tile_nothing_to_stream">Nada transmitindo</string>
+    <string name="tile_waiting_detail">Aguardando %1$s</string>
+    <plurals name="tile_paused">
+        <item quantity="one">%1$d controle pausado · abra o Dish</item>
+        <item quantity="many">%1$d controles pausados · abra o Dish</item>
+        <item quantity="other">%1$d controles pausados · abra o Dish</item>
+    </plurals>
+    <string name="tile_float_desc">Reduzir o Dish a uma janela flutuante</string>
+    <string name="tile_refused_title">O Dish não pôde se reduzir a uma janela flutuante</string>
+    <string name="tile_refused_body">O Android não permitiu isso agora. Verifique nas configurações do Android se o picture-in-picture está permitido para o Dish.</string>
     <!-- Link da Política de Privacidade (em Configurações) e mensagem de erro compartilhada. -->
     <string name="menu_privacy_policy">Política de privacidade</string>
     <string name="error_open_url">Não foi possível abrir o navegador</string>
@@ -414,6 +468,22 @@
     <string name="settings_appearance_system">Sistema</string>
     <string name="settings_appearance_light">Claro</string>
     <string name="settings_appearance_dark">Escuro</string>
+    <string name="settings_section_leave">AO SAIR DO DISH</string>
+    <string name="settings_leave_title">Sair do Dish</string>
+    <string name="settings_leave_body">Escolha o que seus controles fazem quando o Dish não é o app na tela.</string>
+    <string name="settings_leave_pause">Pausar</string>
+    <string name="settings_leave_tile">Janela flutuante</string>
+    <string name="settings_leave_background">Segundo plano</string>
+    <string name="settings_leave_pause_detail">Os controles pausam até você abrir o Dish de novo.</string>
+    <string name="settings_leave_tile_detail">O Dish se reduz a uma janela pequena quando você sai. Os controles no modo Direto continuam transmitindo e a tela permanece ligada. Os outros controles pausam até o Dish voltar à tela cheia.</string>
+    <string name="settings_leave_tile_detail_by_hand">Toque no indicador de transmissão para reduzir o Dish a uma janela pequena antes de sair. Os controles no modo Direto continuam transmitindo e a tela permanece ligada. Os outros controles pausam até o Dish voltar à tela cheia.</string>
+    <string name="settings_leave_notifications_off">As notificações do Dish estão desativadas, então ele não pode mostrar que continua transmitindo nem oferecer o botão Parar. Toque para ativá-las.</string>
+    <string name="settings_leave_streaming_notice_off">A notificação de transmissão do Dish está desativada nas configurações do Android, então o Dish não pode mostrar que continua transmitindo nem oferecer o botão Parar. Toque para ativá-la.</string>
+    <plurals name="settings_leave_background_detail">
+        <item quantity="one">Os controles no modo Direto continuam transmitindo quando o Dish não está na tela ou a tela está desligada, e param após %1$d minuto sem atividade. As respostas do PC podem ficar mais lentas. Os outros controles pausam até você abrir o Dish de novo.</item>
+        <item quantity="many">Os controles no modo Direto continuam transmitindo quando o Dish não está na tela ou a tela está desligada, e param após %1$d minutos sem atividade. As respostas do PC podem ficar mais lentas. Os outros controles pausam até você abrir o Dish de novo.</item>
+        <item quantity="other">Os controles no modo Direto continuam transmitindo quando o Dish não está na tela ou a tela está desligada, e param após %1$d minutos sem atividade. As respostas do PC podem ficar mais lentas. Os outros controles pausam até você abrir o Dish de novo.</item>
+    </plurals>
     <string name="settings_crash_reporting_title">Compartilhar relatórios de falhas</string>
     <string name="settings_crash_reporting_body">Compartilhe logs de falhas anonimizados e stack traces com a TinkerNorth para ajudar a corrigir bugs. Nenhum jogo ou entrada de controle é incluído.</string>
     <string name="settings_section_updates">ATUALIZAÇÕES</string>

@@ -2,8 +2,11 @@
 
 package com.tinkernorth.dish.ui.main
 
+import android.content.Intent
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -20,11 +23,13 @@ import androidx.recyclerview.widget.ConcatAdapter
 import com.google.androidgamesdk.GameActivity
 import com.tinkernorth.dish.DishApplication
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.composer.AwayMeter
+import com.tinkernorth.dish.composer.AwayNumbers
 import com.tinkernorth.dish.composer.CapabilityComposer
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.MicIndicatorCoordinator
 import com.tinkernorth.dish.composer.PhysicalReachabilityComposer
-import com.tinkernorth.dish.composer.WakeStateController
+import com.tinkernorth.dish.composer.PlayComposer
 import com.tinkernorth.dish.core.model.DishNotification
 import com.tinkernorth.dish.databinding.ActivityMainBinding
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
@@ -34,19 +39,25 @@ import com.tinkernorth.dish.source.inputrate.FrameworkInputTimingStore
 import com.tinkernorth.dish.source.lowpower.LowPowerSignal
 import com.tinkernorth.dish.source.notification.DishNotifications
 import com.tinkernorth.dish.source.store.OnboardingPreferenceStore
+import com.tinkernorth.dish.source.system.BackgroundPlayLedger
 import com.tinkernorth.dish.source.system.PERMISSION
+import com.tinkernorth.dish.source.system.StoppedInBackground
 import com.tinkernorth.dish.source.system.isGranted
 import com.tinkernorth.dish.source.update.UpdateNotices
 import com.tinkernorth.dish.source.usb.PathChoice
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
 import com.tinkernorth.dish.ui.common.DishNavigator
 import com.tinkernorth.dish.ui.common.DishSpinnerDrawable
+import com.tinkernorth.dish.ui.common.StreamTileController
+import com.tinkernorth.dish.ui.common.StreamTiles
 import com.tinkernorth.dish.ui.common.applyDishActivityTransitions
 import com.tinkernorth.dish.ui.common.applyDishSystemBars
 import com.tinkernorth.dish.ui.common.attachGamepadHost
 import com.tinkernorth.dish.ui.common.connectionErrorWords
+import com.tinkernorth.dish.ui.common.dropReplayedFloatRequest
 import com.tinkernorth.dish.ui.common.observeWhileStarted
 import com.tinkernorth.dish.ui.common.openExternalLink
+import com.tinkernorth.dish.ui.common.takeFloatRequest
 import com.tinkernorth.dish.ui.donate.attachDonatePill
 import com.tinkernorth.dish.ui.donate.wireDonateButton
 import com.tinkernorth.dish.ui.update.attachUpdatePill
@@ -66,8 +77,6 @@ class MainActivity :
 
     @Inject lateinit var hub: ConnectionCoordinator
 
-    @Inject lateinit var wakeState: WakeStateController
-
     @Inject lateinit var gamepadRegistry: PhysicalGamepadRegistry
 
     @Inject lateinit var usbGamepadManager: UsbGamepadManager
@@ -84,11 +93,21 @@ class MainActivity :
 
     @Inject lateinit var capabilityComposer: CapabilityComposer
 
+    @Inject lateinit var play: PlayComposer
+
+    @Inject lateinit var streamTiles: StreamTiles
+
+    @Inject lateinit var backgroundPlayLedger: BackgroundPlayLedger
+
+    @Inject lateinit var awayMeter: AwayMeter
+
     @Inject lateinit var onboarding: OnboardingPreferenceStore
 
     @Inject lateinit var updateNotices: UpdateNotices
 
     private lateinit var gamepadHost: GamepadActivityHost
+
+    private lateinit var streamTile: StreamTileController
 
     private val nav by lazy { DishNavigator(this) }
 
@@ -136,6 +155,7 @@ class MainActivity :
         val splash = installSplashScreen()
         splash.setKeepOnScreenCondition { splashHoldUntilFirstRender }
         super.onCreate(savedInstanceState)
+        dropReplayedFloatRequest(intent, isRecreated = savedInstanceState != null)
         if (redirectedAwayFromTheDashboard()) return
         installDashboard()
     }
@@ -162,6 +182,7 @@ class MainActivity :
         setContentView(binding.root)
         applyPaneLayout(resources.configuration)
         gamepadHost = attachHost()
+        streamTile = streamTiles.attach(this, binding.root)
         applyDishSystemBars(binding.root)
         applyDishActivityTransitions()
         attachDonatePill()
@@ -177,7 +198,7 @@ class MainActivity :
     private fun attachHost() =
         attachGamepadHost(
             binding.root,
-            wakeState,
+            play,
             gamepadRegistry,
             notifications,
             lowPowerSignal,
@@ -198,6 +219,18 @@ class MainActivity :
             usbGamepadManager.reconcileForeground()
             ensureLocalNetworkForReconnect()
         }
+        floatIfAsked()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }
+
+    // The streaming notification's tile button opens this screen with the ask on its intent.
+    private fun floatIfAsked() {
+        if (!::streamTile.isInitialized || !takeFloatRequest(intent)) return
+        streamTile.floatOnceDrawn()
     }
 
     // The reconnect observer runs off an Activity and can't prompt; ask here or Android 17 fails it silently.
@@ -272,9 +305,51 @@ class MainActivity :
 
     private fun observeViewModel() {
         observeWhileStarted(viewModel.uiState) { updateUI(it) }
+        observeWhileStarted(backgroundPlayLedger.state) { tellOfAStopInTheBackground(it) }
+        observeWhileStarted(awayMeter.state) { tellOfTheTimeAway(it) }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.events.collect { handleEvent(it) } }
         }
+    }
+
+    // A process that died while Dish was streaming in the background is told once, on the next
+    // screen a person sees, with the way to the settings that usually decide it.
+    private fun tellOfAStopInTheBackground(stopped: StoppedInBackground?) {
+        if (stopped == null) return
+        notifications.warn(
+            glyph = R.drawable.ic_satellite_off,
+            title = getString(R.string.stopped_in_background_title),
+            body = getString(stoppedInBackgroundBodyFor(stopped)),
+            action = appSettingsAction().takeIf { offersAppSettingsFor(stopped) },
+            key = "stopped-in-background",
+        )
+        backgroundPlayLedger.acknowledge()
+    }
+
+    // What Dish counted while it streamed off screen, told once when a person is back.
+    private fun tellOfTheTimeAway(numbers: AwayNumbers?) {
+        if (numbers == null) return
+        notifications.info(
+            glyph = R.drawable.ic_satellite_connected,
+            title = resources.getQuantityString(R.plurals.away_title, numbers.minutes, numbers.minutes),
+            body = awayLinesFor(numbers).joinToString(separator = "\n", transform = ::awayLineText).ifEmpty { null },
+            key = "away-numbers",
+            durationMs = DishNotification.DURATION_LONG,
+        )
+        awayMeter.acknowledge()
+    }
+
+    private fun awayLineText(line: AwayLine): String =
+        when (line) {
+            is AwayLine.Checks -> getString(R.string.away_checks, line.answered, line.sent)
+            is AwayLine.Drops -> resources.getQuantityString(R.plurals.away_drops, line.count, line.count)
+        }
+
+    private fun appSettingsAction(): DishNotification.Action =
+        DishNotification.Action(getString(R.string.stopped_in_background_action), ::openDishInSystemSettings)
+
+    private fun openDishInSystemSettings() {
+        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
     }
 
     private fun updateUI(s: MainUiState) {

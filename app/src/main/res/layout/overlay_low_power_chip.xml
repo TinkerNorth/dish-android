@@ -17,6 +17,7 @@
         android:paddingHorizontal="@dimen/spacing_5xl"
         android:paddingVertical="@dimen/spacing_lg"
         android:alpha="0.85"
+        android:foreground="?attr/selectableItemBackground"
         android:visibility="gone">
 
         <ImageView
@@ -28,10 +29,21 @@
             android:layout_marginEnd="@dimen/spacing_md" />
 
         <TextView
+            android:id="@+id/tvStreamingHint"
             style="@style/TextAppearance.Dish.Label.Accent"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/low_power_streaming_hint" />
+
+        <ImageView
+            android:id="@+id/ivFloatTile"
+            android:layout_width="@dimen/icon_card_glyph"
+            android:layout_height="@dimen/icon_card_glyph"
+            android:layout_marginStart="@dimen/spacing_md"
+            android:src="@drawable/ic_float_tile"
+            android:importantForAccessibility="no"
+            android:visibility="gone"
+            app:tint="@color/colorPrimary" />
     </LinearLayout>
 
     <LinearLayout

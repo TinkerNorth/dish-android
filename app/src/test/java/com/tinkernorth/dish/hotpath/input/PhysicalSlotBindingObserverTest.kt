@@ -62,6 +62,7 @@ class PhysicalSlotBindingObserverTest {
         btConnectedIds: Set<String> = emptySet(),
         moonlightLiveIds: Set<String> = emptySet(),
         moonlightPadNumbers: Map<String, Int> = emptyMap(),
+        windowOpen: Boolean = true,
     ) = reconcileSlots(
         present,
         lastBound,
@@ -71,6 +72,7 @@ class PhysicalSlotBindingObserverTest {
         btConnectedIds,
         moonlightLiveIds,
         moonlightPadNumbers,
+        windowOpen,
     )
 
     @Test
@@ -404,6 +406,68 @@ class PhysicalSlotBindingObserverTest {
     }
 
     @Test
+    fun `with no screen in front a pad the window feeds is let go and keeps its hub binding`() {
+        val ops =
+            reconcile(
+                present = setOf(5),
+                lastBound = setOf(5),
+                bindings = mapOf("5" to "sat:a"),
+                summaries = listOf(satSummary("sat:a")),
+                slotInfo = mapOf("sat:a" to SatelliteSlotSnapshot(handle = 9, slots = mapOf("5" to slot(0)))),
+                windowOpen = false,
+            )
+
+        assertEquals(listOf<BindOp>(BindOp.Unbind(5)), ops)
+    }
+
+    @Test
+    fun `with no screen in front a Direct pad stays bound`() {
+        val ops =
+            reconcile(
+                present = setOf(DIRECT_PAD),
+                lastBound = setOf(DIRECT_PAD),
+                bindings = mapOf(DIRECT_PAD.toString() to "sat:a"),
+                summaries = listOf(satSummary("sat:a")),
+                slotInfo =
+                    mapOf("sat:a" to SatelliteSlotSnapshot(handle = 9, slots = mapOf(DIRECT_PAD.toString() to slot(0)))),
+                windowOpen = false,
+            )
+
+        assertEquals(
+            listOf<BindOp>(BindOp.BindSatellite(deviceId = DIRECT_PAD, connectionId = "sat:a", handle = 9, controllerIndex = 0)),
+            ops,
+        )
+    }
+
+    @Test
+    fun `with no screen in front each pad is judged on its own`() {
+        val ops =
+            reconcile(
+                present = setOf(5, DIRECT_PAD),
+                lastBound = setOf(5, DIRECT_PAD),
+                bindings = mapOf("5" to "sat:a", DIRECT_PAD.toString() to "sat:a"),
+                summaries = listOf(satSummary("sat:a")),
+                slotInfo =
+                    mapOf(
+                        "sat:a" to
+                            SatelliteSlotSnapshot(
+                                handle = 9,
+                                slots = mapOf("5" to slot(0), DIRECT_PAD.toString() to slot(1)),
+                            ),
+                    ),
+                windowOpen = false,
+            )
+
+        assertEquals(
+            setOf(
+                BindOp.Unbind(5),
+                BindOp.BindSatellite(deviceId = DIRECT_PAD, connectionId = "sat:a", handle = 9, controllerIndex = 1),
+            ),
+            ops.toSet(),
+        )
+    }
+
+    @Test
     fun `a bound present device is not swept`() {
         val ops =
             reconcile(
@@ -414,5 +478,9 @@ class PhysicalSlotBindingObserverTest {
                 slotInfo = mapOf("sat:a" to SatelliteSlotSnapshot(handle = 9, slots = mapOf("5" to slot(0)))),
             )
         assertEquals(listOf(BindOp.BindSatellite(deviceId = 5, connectionId = "sat:a", handle = 9, controllerIndex = 0)), ops)
+    }
+
+    private companion object {
+        const val DIRECT_PAD = -1000
     }
 }

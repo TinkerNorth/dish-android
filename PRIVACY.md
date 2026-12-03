@@ -79,8 +79,12 @@ The following data never leaves your phone except to your own
 | Moonlight client identity: an RSA key pair with a self-signed certificate, plus a random client id | The private key in the Android Keystore, where it cannot be exported; the certificate and id in app-private storage | Proving to a Moonlight host that this is the phone it paired with. Sent only to Moonlight hosts you pair with, never to us. |
 | Last per-slot controller binding (slot → satellite/BT host) | Same SharedPreferences | Restoring your last setup on launch. |
 | Per-slot battery readings (transient) | In-memory only | Showing the battery indicator on the controller card. |
-| Your phone's battery level and charging state | In-memory only | Read from Android's battery status broadcast (`ACTION_BATTERY_CHANGED`) every 30 seconds while Dish is on screen; while it is, Dish also listens to that broadcast so a change in charging state is reported at once. Sent in a controller's battery report to the satellite or Moonlight host that controller is bound to, under the rule in section 2.2. |
+| Your phone's battery level and charging state | In-memory only | Read from Android's battery status broadcast (`ACTION_BATTERY_CHANGED`) every 30 seconds while Dish is on screen, or streaming in the background if you chose that (below); while it is, Dish also listens to that broadcast so a change in charging state is reported at once. Sent in a controller's battery report to the satellite or Moonlight host that controller is bound to, under the rule in section 2.2. |
 | Gamepad input events (button presses, sticks, gyroscope) | In-memory only | Forwarded over encrypted UDP to the satellite you paired with, or over Bluetooth HID. Not logged or stored. |
+| What leaving Dish should do: *Pause*, *Floating tile* or *Background* | App-private SharedPreferences (`user_preferences.xml`) | Deciding whether controllers in Direct mode keep streaming when Dish is not the app on screen. *Pause* is the default. Included in cloud backup. |
+| A marker that Dish is streaming in the background, with the time that began | An app-private file in Android's no-backup directory | It exists only while Dish streams off screen. If the app's process dies in that time, the next launch finds the marker, tells you, and removes it. Never backed up, never sent anywhere. |
+| What Dish counted while it streamed in the background: the minutes, how many connection checks the host answered, how many times the connection dropped | In-memory only | Shown once on the main screen when you are back, then dropped. Not written to storage, not sent anywhere. |
+| Why and when Android last closed the app's process, as Android itself records it | In-memory only | On Android 11 and later, read once at launch and only after such a marker was found, to tell a crash or your own stop from Android closing Dish. Not written to storage, not sent anywhere. |
 | Per-slot Microphone / Controller sound switches | App-private SharedPreferences (`user_preferences.xml`) | Remembering which controllers you gave a microphone or a speaker. The microphone switch defaults to off. |
 | Per-slot Steam Controller trackpad pick (Right stick, Touchpad, Mouse or Off) | App-private SharedPreferences (`trackpad_pick_preferences.xml`) | Remembering what each Steam Controller's trackpads do. A slot with no pick takes its model's default. Included in cloud backup and device transfer. |
 | The names and device types of the Bluetooth devices paired with your phone, and the addresses of the Steam Controllers among them | In-memory only | Finding Steam Controllers paired over Bluetooth (below). Each name is checked and dropped; only a Steam Controller's address is kept, until the controller disconnects, Bluetooth goes off or the Bluetooth permission is withdrawn. |
@@ -91,6 +95,19 @@ The following data never leaves your phone except to your own
 | The file of your last support report: your words and everything section 2.7 lists | App-private cache (`cache/diagnostics/`) | Written when you tap *Continue in mail app*, so your mail app can attach it. It stays until you start your next report, which replaces it, or until Android clears the app's cache; to remove it sooner, tap *Clear cache* in Dish's storage page in Android's settings. The app never sends it anywhere itself. |
 | Controller test answers ("Did it work?") and a controller capture you asked for | In-memory only, for the run | Shown in the inspector and carried in a support report's file only if you send one (section 2.7). |
 | Update preferences (GitHub build only): the *Check for updates automatically* switch, the one version you skipped, and when the last check ran | App-private SharedPreferences (`user_preferences.xml`) | Deciding whether and when to ask GitHub for a newer release (section 2.5). Included in cloud backup, like the crash-reporting choice. |
+
+**When Dish is not on screen.** By default a controller stops sending input
+the moment Dish leaves the screen, and what it held is let go. Under
+*Settings*, *When you leave Dish*, you can choose otherwise. With *Floating
+tile* Dish shrinks to a small picture-in-picture window, which keeps it
+visible, and a controller in Direct mode keeps streaming. With *Background*
+a controller in Direct mode keeps streaming while another app is in front or
+the screen is off, to the same host as before and under the same encryption,
+until 15 minutes pass with no input, when it stops by itself. Either way the
+ongoing notification says so and carries a Stop button, and the controller
+microphone and controller sound work only while Dish is visible, the tile
+included. Controllers that are not in Direct mode pause until Dish is back:
+Android delivers their input only to the app in front.
 
 **Steam Controllers paired over Bluetooth.** While Dish is running, with
 Bluetooth on and the Bluetooth permission granted, it lists the devices
@@ -401,11 +418,12 @@ We use what you send only to look into the problem you wrote to us about.
 | `BLUETOOTH_CONNECT` (API 31+) | Pairing with a Bluetooth host (PC, console, set-top box) and presenting as a HID gamepad, or connecting a Bluetooth game controller. It also lets Dish look through the devices paired with your phone for a Steam Controller and connect to it (section 2.1). | Runtime, when you add a Bluetooth host or controller. When a Steam Controller paired over Bluetooth is waiting on it, the main screen says so and *Connections* asks for it. |
 | `BLUETOOTH_SCAN` (API 31+) | Discovering nearby Bluetooth hosts and controllers so you can pair them. Declared with `neverForLocation`: we do not derive your location from Bluetooth results and collect no scan data. | Runtime, when you scan for a Bluetooth host or controller. |
 | `BLUETOOTH`, `BLUETOOTH_ADMIN` (API ≤ 30 only) | Legacy Bluetooth equivalent for Android ≤ 11. Those versions report nearby devices only to an app holding a location permission, which Dish does not request, so there Dish lists paired devices only and you pair a new one in the system Bluetooth settings. | Install-time. |
-| `POST_NOTIFICATIONS` (API 33+) | Showing the ongoing-session notification while a controller is streaming, plus actionable error banners. | Runtime, on first launch on Android 13+. Declining still lets the app run; the notification just isn't visible. |
+| `POST_NOTIFICATIONS` (API 33+) | Showing the ongoing-session notification while a controller is streaming, the short pop-up that says what your controllers are doing when Dish leaves the screen (only if Android did not show the brief message), plus actionable error banners. | Runtime, on Android 13 and later, when you choose *Floating tile* or *Background* under *When you leave Dish*. Dish asks at no other time, so with the default, *Pause*, its notifications show only if you allow them in Android's settings. Declining still lets the app run; the notification just isn't visible, and the setting says so. |
+| `POST_PROMOTED_NOTIFICATIONS` (Android 16 and later) | Letting the ongoing-session notification be shown as a live notification, with Dish's icon and a timer in the status bar, while Dish streams in the background. It shows nothing the notification does not. | Install-time. You can switch live notifications off for Dish in Android's settings. |
 | `RECORD_AUDIO` | Acting as the emulated controller's own microphone, so voice chat on your PC hears you through the pad. | Runtime, only when you switch Microphone on for a controller or start the inspector's microphone test. Declining leaves everything else working; the row says it needs permission and never pretends to capture. |
-| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CONNECTED_DEVICE` | Keeping the streaming session alive when you background the app. | Install-time. |
-| `FOREGROUND_SERVICE_MICROPHONE` | Letting that same session keep the controller microphone working while the app is backgrounded. The microphone service type is claimed only while a controller with the Microphone switch on is streaming, never by default. | Install-time. |
-| `WAKE_LOCK` | Keeping the CPU awake while a controller is bound, so input latency stays low. | Install-time. |
+| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CONNECTED_DEVICE` | Showing the ongoing notification while a controller streams, keeping a controller claimed in Direct mode until it can be handed back, and, only if you chose *Background* under *When you leave Dish*, keeping controllers in Direct mode streaming while Dish is not on screen. With the default, *Pause*, input stops when you leave the app. | Install-time. |
+| `FOREGROUND_SERVICE_MICROPHONE` | Telling Android that the streaming session carries a microphone while a controller's Microphone switch is on. Dish captures only while one of its screens is visible, the floating tile included, and stops when it is off screen. The microphone service type is claimed only while a controller with the Microphone switch on is streaming, never by default. | Install-time. |
+| `WAKE_LOCK` | Keeping the CPU awake while a controller is streaming, so input latency stays low. If you chose *Background*, that includes the time the screen is off. It is released when streaming stops, which in the background is at the latest 15 minutes after the last input. | Install-time. |
 | `VIBRATE` | Routing in-game rumble from the satellite to the phone's vibration motor. | Install-time. |
 
 We do **not** request: location, contacts, camera, calendar, SMS, call log,
@@ -459,6 +477,10 @@ or comparable laws in other jurisdictions.
   main screen, then flip *Check for controller updates automatically* off.
   Off means no request for the controller list leaves the phone, and *Check
   now* is disabled; the app keeps the copy it has.
+- **Streaming when Dish is not on screen:** off until you choose it. Tap the
+  gear icon on the main screen and pick *Floating tile* or *Background*
+  under *When you leave Dish*; *Pause* puts it back. While it runs, the
+  notification's Stop button ends it at once.
 - **Reporting a problem:** only ever sent by you, from your own mail app,
   after you have seen what the file holds.
 - **Controller microphone opt-out:** it is off until you switch it on, per

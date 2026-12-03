@@ -373,12 +373,50 @@
     <string name="streaming_channel_name">Session de diffusion</string>
     <string name="streaming_channel_description">Maintient Dish actif pendant qu\'une manette diffuse.</string>
     <string name="streaming_notification_title">Dish · Diffusion</string>
+    <string name="streaming_notification_title_reconnecting">Dish · Reconnexion</string>
+    <string name="streaming_notification_title_paused">Dish · En pause</string>
+    <string name="streaming_notification_title_stopped">Dish · Arrêté</string>
+    <string name="streaming_chip_waiting">Attente</string>
     <plurals name="streaming_notification_body">
         <item quantity="one">%1$d manette diffuse vers %2$s</item>
         <item quantity="many">%1$d manettes diffusent vers %2$s</item>
         <item quantity="other">%1$d manettes diffusent vers %2$s</item>
     </plurals>
-    <string name="streaming_notification_body_usb_hold">Manette USB maintenue en mode direct</string>
+    <string name="streaming_notification_body_usb_hold">Manettes en pause. Ouvrez Dish pour reprendre.</string>
+    <plurals name="streaming_notification_body_background">
+        <item quantity="one">%1$d manette diffuse vers %2$s en arrière-plan</item>
+        <item quantity="many">%1$d manettes diffusent vers %2$s en arrière-plan</item>
+        <item quantity="other">%1$d manettes diffusent vers %2$s en arrière-plan</item>
+    </plurals>
+    <string name="streaming_notification_body_reconnecting">En attente de la reconnexion de %1$s</string>
+    <plurals name="streaming_notification_body_idle_stopped">
+        <item quantity="one">Arrêté après %1$d minute sans activité. Ouvrez Dish pour reprendre.</item>
+        <item quantity="many">Arrêté après %1$d minutes sans activité. Ouvrez Dish pour reprendre.</item>
+        <item quantity="other">Arrêté après %1$d minutes sans activité. Ouvrez Dish pour reprendre.</item>
+    </plurals>
+    <string name="streaming_notification_float">Fenêtre flottante</string>
+    <string name="leave_still_streaming">Dish continue de diffuser en arrière-plan.</string>
+    <string name="leave_still_streaming_slower">Dish continue de diffuser. Les réponses du PC peuvent être plus lentes en arrière-plan.</string>
+    <string name="leave_some_paused">Les manettes en mode Direct continuent de diffuser. Les autres sont en pause.</string>
+    <string name="leave_paused">Dish a mis vos manettes en pause. Ouvrez Dish pour reprendre.</string>
+    <string name="leave_channel_name">Quitter Dish</string>
+    <string name="leave_channel_description">Indique ce que font vos manettes quand Dish quitte l\'écran, si Android n\'a pas affiché le message bref.</string>
+    <string name="stopped_in_background_title">Dish s\'est arrêté en arrière-plan</string>
+    <string name="stopped_in_background_body_android">Android a fermé Dish pendant la diffusion. Autoriser Dish à utiliser la batterie sans restriction, dans les réglages de l\'appli, l\'évite en général.</string>
+    <string name="stopped_in_background_body_memory">Android a fermé Dish pour libérer de la mémoire pendant la diffusion.</string>
+    <string name="stopped_in_background_body_unknown">Dish s\'est fermé pendant qu\'il diffusait en arrière-plan.</string>
+    <string name="stopped_in_background_action">Réglages de l\'appli</string>
+    <plurals name="away_title">
+        <item quantity="one">Dish a diffusé en arrière-plan pendant %1$d minute</item>
+        <item quantity="many">Dish a diffusé en arrière-plan pendant %1$d minutes</item>
+        <item quantity="other">Dish a diffusé en arrière-plan pendant %1$d minutes</item>
+    </plurals>
+    <string name="away_checks">Vérifications de connexion auxquelles le PC a répondu : %1$d sur %2$d.</string>
+    <plurals name="away_drops">
+        <item quantity="one">La connexion a été coupée %1$d fois.</item>
+        <item quantity="many">La connexion a été coupée %1$d fois.</item>
+        <item quantity="other">La connexion a été coupée %1$d fois.</item>
+    </plurals>
     <string name="streaming_notification_stop">Arrêter</string>
 
     <!-- Écran de repli quand le chargement natif échoue. -->
@@ -398,6 +436,22 @@
     </plurals>
     <string name="low_power_streaming_hint">DIFFUSION · GARDEZ L\'APPLI OUVERTE</string>
     <string name="low_power_dim_body">La diffusion continue à l\'écran tamisé. Ne fermez pas Dish.</string>
+    <string name="low_power_hint_tap_to_float">DIFFUSION · TOUCHEZ POUR RÉDUIRE</string>
+    <string name="low_power_hint_go_home_to_float">DIFFUSION · L\'ACCUEIL RÉDUIT DISH</string>
+    <string name="low_power_hint_keeps_playing">DIFFUSION · CONTINUE HORS ÉCRAN</string>
+    <string name="low_power_hint_direct_keeps_playing">DIFFUSION · LES MANETTES DIRECT CONTINUENT</string>
+    <string name="tile_streaming">Diffusion en cours</string>
+    <string name="tile_waiting_for_the_link">Reconnexion</string>
+    <string name="tile_nothing_to_stream">Rien ne diffuse</string>
+    <string name="tile_waiting_detail">En attente de %1$s</string>
+    <plurals name="tile_paused">
+        <item quantity="one">%1$d manette en pause · ouvrez Dish</item>
+        <item quantity="many">%1$d manettes en pause · ouvrez Dish</item>
+        <item quantity="other">%1$d manettes en pause · ouvrez Dish</item>
+    </plurals>
+    <string name="tile_float_desc">Réduire Dish en fenêtre flottante</string>
+    <string name="tile_refused_title">Dish n\'a pas pu se réduire en fenêtre flottante</string>
+    <string name="tile_refused_body">Android ne l\'a pas autorisé pour le moment. Vérifiez dans les réglages d\'Android que le Picture-in-picture est autorisé pour Dish.</string>
     <!-- Lien Politique de confidentialité (dans Paramètres) et message d\'erreur partagé. -->
     <string name="menu_privacy_policy">Politique de confidentialité</string>
     <string name="error_open_url">Impossible d\'ouvrir le navigateur</string>
@@ -413,6 +467,22 @@
     <string name="settings_appearance_system">Système</string>
     <string name="settings_appearance_light">Clair</string>
     <string name="settings_appearance_dark">Sombre</string>
+    <string name="settings_section_leave">QUAND VOUS QUITTEZ DISH</string>
+    <string name="settings_leave_title">Quitter Dish</string>
+    <string name="settings_leave_body">Choisissez ce que font vos manettes quand Dish n\'est pas l\'appli à l\'écran.</string>
+    <string name="settings_leave_pause">Pause</string>
+    <string name="settings_leave_tile">Fenêtre flottante</string>
+    <string name="settings_leave_background">Arrière-plan</string>
+    <string name="settings_leave_pause_detail">Les manettes se mettent en pause jusqu\'à ce que vous rouvriez Dish.</string>
+    <string name="settings_leave_tile_detail">Dish se réduit en petite fenêtre quand vous le quittez. Les manettes en mode Direct continuent de diffuser et l\'écran reste allumé. Les autres manettes se mettent en pause jusqu\'au retour de Dish en plein écran.</string>
+    <string name="settings_leave_tile_detail_by_hand">Touchez l\'indicateur de diffusion pour réduire Dish en petite fenêtre avant de le quitter. Les manettes en mode Direct continuent de diffuser et l\'écran reste allumé. Les autres manettes se mettent en pause jusqu\'au retour de Dish en plein écran.</string>
+    <string name="settings_leave_notifications_off">Les notifications de Dish sont désactivées : il ne peut ni montrer qu\'il diffuse encore ni proposer son bouton Arrêter. Touchez pour les activer.</string>
+    <string name="settings_leave_streaming_notice_off">La notification de diffusion de Dish est désactivée dans les réglages d\'Android : Dish ne peut ni montrer qu\'il diffuse encore ni proposer son bouton Arrêter. Touchez pour l\'activer.</string>
+    <plurals name="settings_leave_background_detail">
+        <item quantity="one">Les manettes en mode Direct continuent de diffuser quand Dish n\'est pas à l\'écran ou que l\'écran est éteint, et s\'arrêtent après %1$d minute sans activité. Les réponses du PC peuvent être plus lentes. Les autres manettes se mettent en pause jusqu\'à ce que vous rouvriez Dish.</item>
+        <item quantity="many">Les manettes en mode Direct continuent de diffuser quand Dish n\'est pas à l\'écran ou que l\'écran est éteint, et s\'arrêtent après %1$d minutes sans activité. Les réponses du PC peuvent être plus lentes. Les autres manettes se mettent en pause jusqu\'à ce que vous rouvriez Dish.</item>
+        <item quantity="other">Les manettes en mode Direct continuent de diffuser quand Dish n\'est pas à l\'écran ou que l\'écran est éteint, et s\'arrêtent après %1$d minutes sans activité. Les réponses du PC peuvent être plus lentes. Les autres manettes se mettent en pause jusqu\'à ce que vous rouvriez Dish.</item>
+    </plurals>
     <string name="settings_crash_reporting_title">Partager les rapports de plantage</string>
     <string name="settings_crash_reporting_body">Partagez avec TinkerNorth des journaux de plantage anonymisés et des traces de pile pour aider à corriger les bugs. Aucune partie ni entrée de manette n\'est incluse.</string>
     <string name="settings_section_updates">MISES À JOUR</string>

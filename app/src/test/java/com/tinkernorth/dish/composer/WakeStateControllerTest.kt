@@ -9,11 +9,12 @@ import android.os.PowerManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import com.tinkernorth.dish.source.store.LeaveBehavior
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -35,16 +36,14 @@ class WakeStateControllerTest {
     private lateinit var wakeLock: PowerManager.WakeLock
     private lateinit var wifiManager: WifiManager
     private lateinit var wifiLock: WifiManager.WifiLock
-    private lateinit var hub: ConnectionCoordinator
+    private lateinit var play: PlayComposerHarness
     private lateinit var scope: TestScope
 
-    private val bindingsFlow = MutableStateFlow<Map<String, String>>(emptyMap())
-    private val connectionsFlow = MutableStateFlow<List<ConnectionSummary>>(emptyList())
+    private val bindingsFlow get() = play.bindings
+    private val connectionsFlow get() = play.connections
 
     @Before
     fun setUp() {
-        bindingsFlow.value = emptyMap()
-        connectionsFlow.value = emptyList()
         wakeLock =
             mockk(relaxed = true) {
                 every { isHeld } returns true
@@ -66,16 +65,17 @@ class WakeStateControllerTest {
                 every { getSystemService(Context.POWER_SERVICE) } returns powerManager
                 every { getSystemService(Context.WIFI_SERVICE) } returns wifiManager
             }
-        hub =
-            mockk(relaxed = true) {
-                every { bindings } returns bindingsFlow
-                every { connections } returns connectionsFlow
-            }
         scope = TestScope(StandardTestDispatcher())
+        play = PlayComposerHarness(scope, padIds = setOf(PAD))
+        play.comeOnScreen()
     }
 
-    private fun buildAndStart(): Pair<WakeStateController, TestOwner> {
-        val controller = WakeStateController(context, WakeStateComposer(hub, scope), scope)
+    // The renewal never ends on its own, so it runs in the scope runTest cancels when the test
+    // body is done: left in any other, runTest would advance through renewals for ever.
+    private fun controllerIn(renewals: CoroutineScope) = WakeStateController(context, WakeStateComposer(play.composer, scope), renewals)
+
+    private fun TestScope.buildAndStart(): Pair<WakeStateController, TestOwner> {
+        val controller = controllerIn(backgroundScope)
         val owner = TestOwner()
         owner.registry.addObserver(controller)
         owner.registry.currentState = Lifecycle.State.STARTED
@@ -97,7 +97,7 @@ class WakeStateControllerTest {
 
     @Test
     fun `before ON_START both flows hold their initial defaults`() {
-        val controller = WakeStateController(context, WakeStateComposer(hub, scope), scope)
+        val controller = controllerIn(scope.backgroundScope)
         assertEquals(0, controller.streamingSlotCount.value)
         assertFalse(controller.shouldKeepScreenOn.value)
     }
@@ -352,15 +352,127 @@ class WakeStateControllerTest {
         }
 
     @Test
-    fun `wifiLockMode falls back to high-perf below Q`() {
+    fun `below Q the high-performance lock is the only full lock there is`() {
         // 3 is the platform's WIFI_MODE_FULL_HIGH_PERF, pinned as a literal so the legacy branch is
         // checked against the value the OS defines, not against its own constant.
         assertEquals(3, WIFI_MODE_FULL_HIGH_PERF_LEGACY)
-        assertEquals(WIFI_MODE_FULL_HIGH_PERF_LEGACY, wifiLockMode(Build.VERSION_CODES.P))
+        assertEquals(listOf(WIFI_MODE_FULL_HIGH_PERF_LEGACY), wifiLockModes(Build.VERSION_CODES.P))
     }
 
     @Test
-    fun `wifiLockMode picks low latency from Q`() {
-        assertEquals(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, wifiLockMode(Build.VERSION_CODES.Q))
+    fun `from Q to Tiramisu low latency is held with high performance for the screen off`() {
+        val both = listOf(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, WIFI_MODE_FULL_HIGH_PERF_LEGACY)
+
+        assertEquals(both, wifiLockModes(Build.VERSION_CODES.Q))
+        assertEquals(both, wifiLockModes(Build.VERSION_CODES.TIRAMISU))
+    }
+
+    @Test
+    fun `from Upside Down Cake low latency is the one lock, the other folded into it`() {
+        assertEquals(listOf(WifiManager.WIFI_MODE_FULL_LOW_LATENCY), wifiLockModes(Build.VERSION_CODES.UPSIDE_DOWN_CAKE))
+    }
+
+    @Test
+    fun `the wake lock is not reference counted, so a renewal replaces its timeout`() =
+        runTest(scope.testScheduler) {
+            buildAndStart()
+            startStreaming()
+
+            verify(exactly = 1) { wakeLock.setReferenceCounted(false) }
+            verify(exactly = 1) { wakeLock.acquire(WAKE_LOCK_TIMEOUT_MS) }
+        }
+
+    @Test
+    fun `a held wake lock is renewed inside its timeout for as long as it is needed`() =
+        runTest(scope.testScheduler) {
+            buildAndStart()
+            startStreaming()
+
+            scope.testScheduler.advanceTimeBy(WAKE_LOCK_RENEW_MS)
+            scope.testScheduler.runCurrent()
+            verify(exactly = 2) { wakeLock.acquire(WAKE_LOCK_TIMEOUT_MS) }
+
+            scope.testScheduler.advanceTimeBy(WAKE_LOCK_RENEW_MS)
+            scope.testScheduler.runCurrent()
+            verify(exactly = 3) { wakeLock.acquire(WAKE_LOCK_TIMEOUT_MS) }
+        }
+
+    @Test
+    fun `the renewal lands before the timeout would let the lock go`() {
+        assertTrue(WAKE_LOCK_RENEW_MS < WAKE_LOCK_TIMEOUT_MS)
+    }
+
+    @Test
+    fun `a released wake lock is renewed no more`() =
+        runTest(scope.testScheduler) {
+            buildAndStart()
+            startStreaming()
+            connectionsFlow.value = listOf(summary("s:1", LinkState.Saved))
+            scope.testScheduler.runCurrent()
+
+            scope.testScheduler.advanceTimeBy(WAKE_LOCK_RENEW_MS * 3)
+            scope.testScheduler.runCurrent()
+
+            verify(exactly = 1) { wakeLock.acquire(any<Long>()) }
+        }
+
+    @Test
+    fun `ON_STOP ends the renewal with the lock`() =
+        runTest(scope.testScheduler) {
+            val (_, owner) = buildAndStart()
+            startStreaming()
+
+            owner.registry.currentState = Lifecycle.State.CREATED
+            scope.testScheduler.advanceTimeBy(WAKE_LOCK_RENEW_MS * 3)
+            scope.testScheduler.runCurrent()
+
+            verify(exactly = 1) { wakeLock.acquire(any<Long>()) }
+        }
+
+    @Test
+    fun `with background play chosen a Direct pad holds the locks but not the screen`() =
+        runTest(scope.testScheduler) {
+            val (controller, _) = buildAndStart()
+            play.plugIn(setOf(DIRECT_PAD))
+            play.choose(LeaveBehavior.BACKGROUND)
+
+            connectionsFlow.value = listOf(summary("s:1", LinkState.Connected))
+            bindingsFlow.value = mapOf(DIRECT_PAD.toString() to "s:1")
+            scope.testScheduler.runCurrent()
+
+            assertEquals(1, controller.streamingSlotCount.value)
+            assertFalse(controller.shouldKeepScreenOn.value)
+            verify(exactly = 1) { wakeLock.acquire(any<Long>()) }
+            verify(exactly = 1) { wifiLock.acquire() }
+        }
+
+    @Test
+    fun `off screen a Direct pad whose link dropped keeps the locks for the reconnect`() =
+        runTest(scope.testScheduler) {
+            val (controller, _) = buildAndStart()
+            play.plugIn(setOf(DIRECT_PAD))
+            play.choose(LeaveBehavior.BACKGROUND)
+            connectionsFlow.value = listOf(summary("s:1", LinkState.Connected))
+            bindingsFlow.value = mapOf(DIRECT_PAD.toString() to "s:1")
+            play.leaveTheScreen()
+            scope.testScheduler.runCurrent()
+
+            connectionsFlow.value = listOf(summary("s:1", LinkState.Saved))
+            scope.testScheduler.runCurrent()
+
+            assertEquals(0, controller.streamingSlotCount.value)
+            verify(exactly = 0) { wakeLock.release() }
+            verify(exactly = 0) { wifiLock.release() }
+        }
+
+    private fun startStreaming() {
+        connectionsFlow.value = listOf(summary("s:1", LinkState.Connected))
+        bindingsFlow.value = mapOf("virtual" to "s:1")
+        scope.testScheduler.runCurrent()
+    }
+
+    private companion object {
+        const val PAD = 5
+        const val DIRECT_PAD = -1000
     }
 }

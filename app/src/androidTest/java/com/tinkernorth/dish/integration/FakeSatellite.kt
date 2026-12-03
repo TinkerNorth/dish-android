@@ -79,6 +79,9 @@ class FakeSatellite(
     val udpOpcodes = CopyOnWriteArrayList<Int>()
     val touchpadPayloads = CopyOnWriteArrayList<ByteArray>()
 
+    /** The buttons word of every MSG_GAMEPAD_DATA report the client sent, oldest first. */
+    val gamepadButtons = CopyOnWriteArrayList<Int>()
+
     /**
      * One MSG_MIC_AUDIO frame the client sent, split at the wire's 3-byte header
      * (contract §Controller audio). A frame whose layout does not hold never
@@ -569,12 +572,21 @@ class FakeSatellite(
         val opcode = ((inner[0].toInt() and 0xFF) shl 8) or (inner[1].toInt() and 0xFF)
         udpOpcodes += opcode
         if (opcode == OP_TOUCHPAD && inner.size > 4) touchpadPayloads += inner.copyOfRange(4, inner.size)
+        if (opcode == OP_GAMEPAD && inner.size >= GAMEPAD_BUTTONS_END) gamepadButtons += buttonsOf(inner)
         if (opcode == OP_MIC_AUDIO) acceptMicAudio(inner)
         lastClientAddress = packet.socketAddress
         if (opcode == OP_HEARTBEAT) {
             heartbeatCount += 1
             sendHeartbeatAck()
         }
+    }
+
+    // MSG_GAMEPAD_DATA inner: the 4-byte header, ctrlIdx, then the XUSB report, which opens with
+    // wButtons (u16 little-endian).
+    private fun buttonsOf(inner: ByteArray): Int {
+        val low = inner[GAMEPAD_BUTTONS_END - 2].toInt() and 0xFF
+        val high = inner[GAMEPAD_BUTTONS_END - 1].toInt() and 0xFF
+        return low or (high shl 8)
     }
 
     /**
@@ -666,6 +678,8 @@ class FakeSatellite(
         const val PROTOCOL_VERSION = 4
         const val PROTOCOL_VERSION_MIN = 1
 
+        const val OP_GAMEPAD = 0x0001
+        const val GAMEPAD_BUTTONS_END = 7
         const val OP_HEARTBEAT = 0x0002
         const val OP_HEARTBEAT_ACK = 0x0003
         const val OP_TOUCHPAD = 0x000C

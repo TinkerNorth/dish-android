@@ -18,7 +18,7 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.CapabilityComposer
 import com.tinkernorth.dish.composer.MicIndicatorCoordinator
 import com.tinkernorth.dish.composer.PhysicalReachabilityComposer
-import com.tinkernorth.dish.composer.WakeStateController
+import com.tinkernorth.dish.composer.PlayComposer
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.overlay.GamepadActivityHost
 import com.tinkernorth.dish.source.inputrate.FrameworkInputTimingStore
@@ -37,7 +37,7 @@ fun AppCompatActivity.setupDishToolbar(toolbar: Toolbar) {
 // floating tap target over a full-screen control surface would steal pad touches).
 fun AppCompatActivity.attachGamepadHost(
     rootView: View,
-    wakeState: WakeStateController,
+    play: PlayComposer,
     gamepadRegistry: PhysicalGamepadRegistry,
     notifications: DishNotifications,
     lowPowerSignal: LowPowerSignal,
@@ -46,7 +46,7 @@ fun AppCompatActivity.attachGamepadHost(
     reachability: PhysicalReachabilityComposer,
     capabilities: CapabilityComposer,
 ): GamepadActivityHost =
-    GamepadActivityHost(this, rootView, wakeState, gamepadRegistry, lowPowerSignal, inputTiming, reachability, capabilities).also {
+    GamepadActivityHost(this, rootView, play, gamepadRegistry, lowPowerSignal, inputTiming, reachability, capabilities).also {
         it.install(notifications)
         if (micIndicator != null) MicChipController(this, rootView, micIndicator).install()
     }

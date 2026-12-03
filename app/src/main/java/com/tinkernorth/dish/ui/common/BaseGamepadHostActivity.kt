@@ -12,7 +12,7 @@ import androidx.viewbinding.ViewBinding
 import com.tinkernorth.dish.composer.CapabilityComposer
 import com.tinkernorth.dish.composer.MicIndicatorCoordinator
 import com.tinkernorth.dish.composer.PhysicalReachabilityComposer
-import com.tinkernorth.dish.composer.WakeStateController
+import com.tinkernorth.dish.composer.PlayComposer
 import com.tinkernorth.dish.databinding.ScreenScaffoldBinding
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.overlay.GamepadActivityHost
@@ -25,8 +25,6 @@ import javax.inject.Inject
 // and @layout/overlay_low_power_chip; setScaffoldContent provides them via
 // @layout/screen_scaffold so standard screens carry no chrome of their own.
 abstract class BaseGamepadHostActivity : AppCompatActivity() {
-    @Inject lateinit var wakeState: WakeStateController
-
     @Inject lateinit var gamepadRegistry: PhysicalGamepadRegistry
 
     @Inject lateinit var notifications: DishNotifications
@@ -41,6 +39,10 @@ abstract class BaseGamepadHostActivity : AppCompatActivity() {
 
     @Inject lateinit var capabilityComposer: CapabilityComposer
 
+    @Inject lateinit var play: PlayComposer
+
+    @Inject lateinit var streamTiles: StreamTiles
+
     private var gamepadHost: GamepadActivityHost? = null
 
     // The app-wide mic chip rides the same scaffolding as the low-power chrome, so a hot (or
@@ -51,11 +53,15 @@ abstract class BaseGamepadHostActivity : AppCompatActivity() {
 
     protected open val holdsScreenAwake: Boolean get() = false
 
+    // Whether this screen can shrink to the picture-in-picture tile. The manifest declares the
+    // same answer per activity; StreamingScreenCoverageTest holds the two equal.
+    protected open val floatsAsTile: Boolean get() = true
+
     protected fun installGamepadHost(rootView: View) {
         gamepadHost =
             attachGamepadHost(
                 rootView,
-                wakeState,
+                play,
                 gamepadRegistry,
                 notifications,
                 lowPowerSignal,
@@ -64,6 +70,7 @@ abstract class BaseGamepadHostActivity : AppCompatActivity() {
                 reachability,
                 capabilityComposer,
             ).also { it.setScreenHold(holdsScreenAwake) }
+        if (floatsAsTile) streamTiles.attach(this, rootView)
     }
 
     protected fun openExternalUrl(url: String) = openExternalLink(url, notifications)

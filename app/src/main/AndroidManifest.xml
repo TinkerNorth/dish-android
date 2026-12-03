@@ -25,6 +25,10 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Android 16: lets the streaming notification be shown as a live one, with a chip in the
+         status bar, while Dish streams in the background. Granted at install; a person can
+         switch it off for Dish in Android's settings. -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
     <uses-permission android:name="android.permission.VIBRATE" />
 
@@ -66,6 +70,7 @@
             android:name=".ui.main.MainActivity"
             android:exported="true"
             android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
             android:theme="@style/Theme.App.Starting"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|navigation">
             <intent-filter>
@@ -107,6 +112,7 @@
             android:name=".ui.connections.ConnectionsActivity"
             android:exported="false"
             android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
             android:theme="@style/Theme.Dish"
             android:configChanges="keyboardHidden"
             android:parentActivityName=".ui.main.MainActivity"
@@ -116,6 +122,7 @@
             android:name=".ui.donate.DonateActivity"
             android:exported="false"
             android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
             android:theme="@style/Theme.Dish"
             android:configChanges="keyboardHidden"
             android:parentActivityName=".ui.main.MainActivity"
@@ -125,6 +132,7 @@
             android:name=".ui.settings.SettingsActivity"
             android:exported="false"
             android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
             android:theme="@style/Theme.Dish"
             android:configChanges="keyboardHidden"
             android:parentActivityName=".ui.main.MainActivity"
@@ -134,6 +142,7 @@
             android:name=".ui.diagnostics.DiagnosticsActivity"
             android:exported="false"
             android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
             android:theme="@style/Theme.Dish"
             android:configChanges="keyboardHidden"
             android:parentActivityName=".ui.settings.SettingsActivity"
@@ -143,6 +152,7 @@
             android:name=".ui.diagnostics.SupportReportActivity"
             android:exported="false"
             android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
             android:theme="@style/Theme.Dish"
             android:configChanges="keyboardHidden"
             android:windowSoftInputMode="adjustResize"
@@ -153,6 +163,7 @@
             android:name=".ui.diagnostics.InputInspectorActivity"
             android:exported="false"
             android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
             android:theme="@style/Theme.Dish"
             android:configChanges="keyboardHidden"
             android:parentActivityName=".ui.diagnostics.DiagnosticsActivity"
@@ -162,6 +173,7 @@
             android:name=".ui.diagnostics.HostInspectorActivity"
             android:exported="false"
             android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
             android:theme="@style/Theme.Dish"
             android:configChanges="keyboardHidden"
             android:parentActivityName=".ui.diagnostics.DiagnosticsActivity"
@@ -171,6 +183,7 @@
             android:name=".ui.diagnostics.BindingInspectorActivity"
             android:exported="false"
             android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
             android:theme="@style/Theme.Dish"
             android:configChanges="keyboardHidden"
             android:parentActivityName=".ui.diagnostics.DiagnosticsActivity"
@@ -180,6 +193,7 @@
             android:name=".ui.settings.LicensesActivity"
             android:exported="false"
             android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
             android:theme="@style/Theme.Dish"
             android:configChanges="keyboardHidden"
             android:parentActivityName=".ui.settings.SettingsActivity"
@@ -189,6 +203,7 @@
             android:name=".ui.main.ConfigureBindingsActivity"
             android:exported="false"
             android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
             android:theme="@style/Theme.Dish"
             android:configChanges="keyboardHidden"
             android:parentActivityName=".ui.main.MainActivity"
@@ -198,6 +213,7 @@
             android:name=".ui.setup.SetupInputActivity"
             android:exported="false"
             android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
             android:theme="@style/Theme.Dish"
             android:configChanges="keyboardHidden"
             tools:targetApi="p" />
@@ -206,6 +222,7 @@
             android:name=".ui.setup.SetupUsbActivity"
             android:exported="false"
             android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
             android:theme="@style/Theme.Dish"
             android:configChanges="keyboardHidden"
             android:parentActivityName=".ui.setup.SetupInputActivity"
@@ -215,6 +232,7 @@
             android:name=".ui.setup.SetupBluetoothControllerActivity"
             android:exported="false"
             android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
             android:theme="@style/Theme.Dish"
             android:configChanges="keyboardHidden"
             android:parentActivityName=".ui.setup.SetupInputActivity"
@@ -224,6 +242,7 @@
             android:name=".ui.setup.SetupConnectionActivity"
             android:exported="false"
             android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
             android:theme="@style/Theme.Dish"
             android:configChanges="keyboardHidden"
             android:parentActivityName=".ui.setup.SetupInputActivity"
@@ -233,6 +252,7 @@
             android:name=".ui.setup.SetupBluetoothHostActivity"
             android:exported="false"
             android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
             android:theme="@style/Theme.Dish"
             android:configChanges="keyboardHidden"
             android:parentActivityName=".ui.setup.SetupConnectionActivity"
@@ -242,6 +262,7 @@
             android:name=".ui.setup.SetupConfigureActivity"
             android:exported="false"
             android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
             android:theme="@style/Theme.Dish"
             android:configChanges="keyboardHidden"
             android:parentActivityName=".ui.setup.SetupConnectionActivity"
@@ -251,6 +272,7 @@
             android:name=".ui.onboarding.HelpActivity"
             android:exported="false"
             android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
             android:theme="@style/Theme.Dish"
             android:configChanges="keyboardHidden"
             android:parentActivityName=".ui.settings.SettingsActivity"

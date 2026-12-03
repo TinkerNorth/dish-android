@@ -9,7 +9,9 @@ import com.tinkernorth.dish.source.audio.MicCapturePlan
 import com.tinkernorth.dish.source.audio.MicSlotInput
 import com.tinkernorth.dish.source.audio.micCapturePlanFor
 import com.tinkernorth.dish.source.store.MicMuteStore
+import com.tinkernorth.dish.source.system.DishPresence
 import com.tinkernorth.dish.source.system.MicPermissionGate
+import com.tinkernorth.dish.source.system.PresenceSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -18,12 +20,12 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * The four moving facts behind the microphone, folded into one plan: what is bound and streaming,
+ * The five moving facts behind the microphone, folded into one plan: what is bound and streaming,
  * what the capability model says a slot's emulated pad carries and the user switched on, whether
- * RECORD_AUDIO is granted, and what is muted.
+ * RECORD_AUDIO is granted, whether a screen of Dish is visible, and what is muted.
  *
  * They are combined here rather than watched separately by the capture engine because they are one
- * decision. Any of the four going false has to stop the microphone, and four independent
+ * decision. Any of the five going false has to stop the microphone, and five independent
  * collectors would each have a window where they disagreed. [MicCapturePolicy] holds the rule
  * itself, with nothing reactive in it.
  *
@@ -38,6 +40,7 @@ class MicCaptureComposer
         private val capabilities: CapabilityComposer,
         private val micPermission: MicPermissionGate,
         private val micMute: MicMuteStore,
+        private val presence: PresenceSource,
         scope: CoroutineScope,
     ) : AbstractComposer<MicCapturePlan>(scope, MicCapturePlan.IDLE) {
         override fun upstream(): Flow<MicCapturePlan> =
@@ -48,9 +51,22 @@ class MicCaptureComposer
                 micPermission.state,
                 micMute.state,
             ) { bindings, summaries, caps, granted, muted ->
-                micCapturePlanFor(micSlotInputsFor(bindings, summaries, caps, muted), permissionGranted = granted)
-            }.distinctUntilChanged()
+                MicFacts(micSlotInputsFor(bindings, summaries, caps, muted), granted)
+            }.combine(presence.state, ::planWhere)
+                .distinctUntilChanged()
+
+        private fun planWhere(
+            facts: MicFacts,
+            where: DishPresence,
+        ): MicCapturePlan =
+            micCapturePlanFor(facts.slots, permissionGranted = facts.granted, dishIsVisible = where != DishPresence.OFF_SCREEN)
     }
+
+// What the plan is made of, apart from where Dish is.
+private data class MicFacts(
+    val slots: List<MicSlotInput>,
+    val granted: Boolean,
+)
 
 private fun micSlotInputsFor(
     bindings: Map<String, String>,

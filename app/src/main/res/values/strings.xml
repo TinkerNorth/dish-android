@@ -426,6 +426,10 @@
     <string name="streaming_channel_name">Streaming session</string>
     <string name="streaming_channel_description">Keeps Dish running while a controller is streaming.</string>
     <string name="streaming_notification_title">Dish · Streaming</string>
+    <string name="streaming_notification_title_reconnecting">Dish · Reconnecting</string>
+    <string name="streaming_notification_title_paused">Dish · Paused</string>
+    <string name="streaming_notification_title_stopped">Dish · Stopped</string>
+    <string name="streaming_chip_waiting">Waiting</string>
     <!-- Both quantities take the same args (count, hostLabel) so the caller
          can use a single getQuantityString. When no connected host is known
          the caller passes a localised fallback (satellite_fallback_name). -->
@@ -433,8 +437,39 @@
         <item quantity="one">%1$d controller streaming to %2$s</item>
         <item quantity="other">%1$d controllers streaming to %2$s</item>
     </plurals>
-    <!-- Body while nothing is streaming but a USB controller is still claimed in Direct mode. -->
-    <string name="streaming_notification_body_usb_hold">USB controller held in Direct mode</string>
+    <!-- Body while nothing is streaming but a USB controller is still claimed in Direct mode:
+         its pad is paused until Dish is opened again. -->
+    <string name="streaming_notification_body_usb_hold">Controllers paused. Open Dish to keep playing.</string>
+    <plurals name="streaming_notification_body_background">
+        <item quantity="one">%1$d controller streaming to %2$s in the background</item>
+        <item quantity="other">%1$d controllers streaming to %2$s in the background</item>
+    </plurals>
+    <string name="streaming_notification_body_reconnecting">Waiting for %1$s to reconnect</string>
+    <plurals name="streaming_notification_body_idle_stopped">
+        <item quantity="one">Stopped after %1$d minute without input. Open Dish to play again.</item>
+        <item quantity="other">Stopped after %1$d minutes without input. Open Dish to play again.</item>
+    </plurals>
+    <string name="streaming_notification_float">Floating tile</string>
+    <string name="leave_still_streaming">Dish is still streaming in the background.</string>
+    <string name="leave_still_streaming_slower">Dish is still streaming. Replies from the PC may be slower in the background.</string>
+    <string name="leave_some_paused">Controllers in Direct mode are still streaming. The others paused.</string>
+    <string name="leave_paused">Dish paused your controllers. Open Dish to play again.</string>
+    <string name="leave_channel_name">Leaving Dish</string>
+    <string name="leave_channel_description">Says what your controllers are doing when Dish leaves the screen, if Android did not show the short message.</string>
+    <string name="stopped_in_background_title">Dish stopped in the background</string>
+    <string name="stopped_in_background_body_android">Android closed Dish while it was streaming. Letting Dish use the battery without limits, in its app settings, usually prevents this.</string>
+    <string name="stopped_in_background_body_memory">Android closed Dish to free memory while it was streaming.</string>
+    <string name="stopped_in_background_body_unknown">Dish closed while it was streaming in the background.</string>
+    <string name="stopped_in_background_action">App settings</string>
+    <plurals name="away_title">
+        <item quantity="one">Dish streamed in the background for %1$d minute</item>
+        <item quantity="other">Dish streamed in the background for %1$d minutes</item>
+    </plurals>
+    <string name="away_checks">Connection checks the PC answered: %1$d of %2$d.</string>
+    <plurals name="away_drops">
+        <item quantity="one">The connection dropped %1$d time.</item>
+        <item quantity="other">The connection dropped %1$d times.</item>
+    </plurals>
     <string name="streaming_notification_stop">Stop</string>
 
     <!-- Native-load fatal fallback. -->
@@ -453,6 +488,21 @@
     </plurals>
     <string name="low_power_streaming_hint">STREAMING · KEEP APP OPEN</string>
     <string name="low_power_dim_body">Streaming continues while dimmed. Don\'t close Dish.</string>
+    <string name="low_power_hint_tap_to_float">STREAMING · TAP TO FLOAT</string>
+    <string name="low_power_hint_go_home_to_float">STREAMING · GO HOME TO FLOAT</string>
+    <string name="low_power_hint_keeps_playing">STREAMING · KEEPS GOING OFF SCREEN</string>
+    <string name="low_power_hint_direct_keeps_playing">STREAMING · DIRECT PADS KEEP GOING</string>
+    <string name="tile_streaming">Streaming</string>
+    <string name="tile_waiting_for_the_link">Reconnecting</string>
+    <string name="tile_nothing_to_stream">Nothing is streaming</string>
+    <string name="tile_waiting_detail">Waiting for %1$s</string>
+    <plurals name="tile_paused">
+        <item quantity="one">%1$d controller paused · open Dish</item>
+        <item quantity="other">%1$d controllers paused · open Dish</item>
+    </plurals>
+    <string name="tile_float_desc">Shrink Dish to a floating tile</string>
+    <string name="tile_refused_title">Dish could not shrink to a floating tile</string>
+    <string name="tile_refused_body">Android would not allow it just now. Check that picture-in-picture is allowed for Dish in Android\'s settings.</string>
     <!-- Numeric placeholders rendered before the runtime value lands. Kept as
          resources (translatable=false) so layout previews and lint pass, but
          the runtime always overwrites them. -->
@@ -477,6 +527,21 @@
     <string name="settings_appearance_system">System</string>
     <string name="settings_appearance_light">Light</string>
     <string name="settings_appearance_dark">Dark</string>
+    <string name="settings_section_leave">WHEN YOU LEAVE DISH</string>
+    <string name="settings_leave_title">Leaving Dish</string>
+    <string name="settings_leave_body">Choose what your controllers do when Dish is not the app on screen.</string>
+    <string name="settings_leave_pause">Pause</string>
+    <string name="settings_leave_tile">Floating tile</string>
+    <string name="settings_leave_background">Background</string>
+    <string name="settings_leave_pause_detail">Controllers pause until you open Dish again.</string>
+    <string name="settings_leave_tile_detail">Dish shrinks to a small tile when you leave it. Controllers in Direct mode keep streaming and the screen stays on. Other controllers pause until Dish is full screen again.</string>
+    <string name="settings_leave_tile_detail_by_hand">Tap the streaming pill to shrink Dish to a small tile before you leave. Controllers in Direct mode keep streaming and the screen stays on. Other controllers pause until Dish is full screen again.</string>
+    <string name="settings_leave_notifications_off">Notifications are off for Dish, so it cannot show that it is still streaming or offer its Stop button. Tap to turn them on.</string>
+    <string name="settings_leave_streaming_notice_off">Dish\'s streaming notification is switched off in Android\'s settings, so Dish cannot show that it is still streaming or offer its Stop button. Tap to switch it on.</string>
+    <plurals name="settings_leave_background_detail">
+        <item quantity="one">Controllers in Direct mode keep streaming when Dish is off screen or the screen is off, and stop after %1$d minute without input. Replies from the PC may be slower. Other controllers pause until you open Dish again.</item>
+        <item quantity="other">Controllers in Direct mode keep streaming when Dish is off screen or the screen is off, and stop after %1$d minutes without input. Replies from the PC may be slower. Other controllers pause until you open Dish again.</item>
+    </plurals>
     <string name="settings_crash_reporting_title">Share crash reports</string>
     <string name="settings_crash_reporting_body">Share anonymized crash logs and stack traces with TinkerNorth to help fix bugs. No gameplay or controller input is included.</string>
     <string name="settings_section_updates">UPDATES</string>

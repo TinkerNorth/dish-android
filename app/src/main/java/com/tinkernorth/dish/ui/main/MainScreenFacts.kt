@@ -3,7 +3,11 @@
 
 package com.tinkernorth.dish.ui.main
 
+import androidx.annotation.StringRes
+import com.tinkernorth.dish.R
+import com.tinkernorth.dish.composer.AwayNumbers
 import com.tinkernorth.dish.composer.ConnectionSummary
+import com.tinkernorth.dish.source.system.StoppedInBackground
 
 // The one line under the connections heading. Unstable links are still streaming, so they
 // count as online here just as on the connections screen; the plural selects on the total.
@@ -44,3 +48,36 @@ internal fun dashboardRedirect(
         !welcomeCompleted -> DashboardRedirect.SETUP
         else -> null
     }
+
+// One line of what the main screen says of a trip away, under how long it lasted.
+internal sealed interface AwayLine {
+    data class Checks(
+        val answered: Long,
+        val sent: Long,
+    ) : AwayLine
+
+    data class Drops(
+        val count: Int,
+    ) : AwayLine
+}
+
+// Only what was counted is said: a host with no checks of Dish's own is not said to have answered
+// none, and a connection that was not seen to drop is not said to have held.
+internal fun awayLinesFor(numbers: AwayNumbers): List<AwayLine> {
+    val checks = AwayLine.Checks(numbers.checksAnswered, numbers.checksSent).takeIf { numbers.checksSent > 0 }
+    val drops = AwayLine.Drops(numbers.drops).takeIf { numbers.drops > 0 }
+    return listOfNotNull(checks, drops)
+}
+
+// What the main screen says after a process that died while Dish was streaming in the background.
+@StringRes
+internal fun stoppedInBackgroundBodyFor(stopped: StoppedInBackground): Int =
+    when (stopped) {
+        StoppedInBackground.BY_ANDROID -> R.string.stopped_in_background_body_android
+        StoppedInBackground.FOR_MEMORY -> R.string.stopped_in_background_body_memory
+        StoppedInBackground.CAUSE_UNKNOWN -> R.string.stopped_in_background_body_unknown
+    }
+
+// The way to Dish's page in Android's settings is offered only where a setting there is the usual
+// cause: nothing on that page would have kept a process Android closed for memory.
+internal fun offersAppSettingsFor(stopped: StoppedInBackground): Boolean = stopped == StoppedInBackground.BY_ANDROID

@@ -6,7 +6,7 @@ current code first.
 
 - **Open** (work nobody has done): items 6 and 11.
 - **Implemented, needs hardware** (the code is written and tested against fixtures, but no one has run
-  it on the device): items 1, 2, 7, 8, 9, 10 and 12.
+  it on the device): items 1, 2, 7, 8, 9, 10, 12 and 13.
 - **Done**: items 3, 4 and 5.
 
 ---
@@ -563,6 +563,80 @@ on-screen pad, whose skin the bench never borrows. These pieces are shaped this 
 triggers and mic lamp, each test shows its pattern and then the pad shows the game's state again;
 the haptics test buzzes the grips with the two notes; a framework DualSense on Bluetooth gets its
 game color back after the light bar test.
+
+---
+
+### 13. Direct pads keep playing off screen (implemented, needs hardware)
+
+**Status:** Implemented and tested on the JVM, on the host and on an emulator.
+`TilePresenceIntegrationTest` (Android 17 and 15) holds the facts the tile is built on: a floated
+screen stays started, loses window focus, keeps foreground importance. `LeavingDishIntegrationTest`
+(Android 17) runs the whole feature through the real application against the fake satellite: with
+*Background* chosen a press made after going home reaches the satellite and its answers keep being
+counted; with *Pause* the held button is released there and nothing more is sent; a tap on the pill
+floats Dish; going home floats it by itself when the tile is the choice; opening another screen of
+Dish floats nothing; closing the tile releases what the pad held; Stop on the notification ends
+background play. The pad in those tests is one the
+registry is told of, since an emulator has no USB host port, and its reports enter the slot through
+the native key entry. So no poller has streamed through this, on any phone, and Android never stops
+or throttles a process under instrumentation, which is the very thing left to find out.
+`docs/ARCHITECTURE.md`, "Where Dish is, and what keeps playing", is the map.
+
+**Unverified and worth checking first:**
+- That input keeps reaching the host with another app in front, with the screen off, and after the
+  phone has sat still long enough to enter Doze. Android's source keeps the network and a partial
+  wake lock for a process at foreground-service state (`PowerManagerService`,
+  `NetworkPolicyManager`); its documentation does not say so.
+- What it costs. Nothing here is measured. Android applies the low-latency Wi-Fi lock only with the
+  screen on and the app at foreground importance (`WifiLockManager`), which a tile keeps and a
+  service alone does not; from API 29 to 33 the high-performance lock held beside it should cover
+  the rest, and from API 34 nothing does. The leave message says "may be slower" from API 34 for that
+  reason and for no measured one.
+- That the phone maker's battery manager leaves the service alone. `BackgroundPlayLedger` only
+  notices afterwards.
+- That the tile holds the screen on (it sets the same window flag a full screen does), and what the
+  tile looks like at its smallest on a small phone.
+- That a toast shows over the next app on each Android version, and that the fallback notification
+  appears where it does not.
+- The idle stop against a pad with stick drift past the dead zone, which never stops sending.
+- The live notification on phones that are not Pixels. It was seen on the Android 17 emulator
+  (Dish's icon and the timer beside the clock, the notification at the top of the shade); phone
+  makers may add their own rules for which notifications they promote.
+- What a stop from Android's own list of active apps leaves on the PC. Android ends the whole
+  process there without telling it, so Dish cannot release a held button; the PC lets go only when
+  Satellite times the session out. Dish's own Stop button releases at once.
+
+**How to measure:** the hot-path bench (`tools/bench/README.md`) runs from a broadcast, so it works
+with Dish off screen. Take the USB-read-to-send percentiles, the heartbeat round trip with its
+missed replies, and the pad's report rate in four states: Dish on screen, another app in front,
+screen off, and Doze forced over wireless adb (`adb shell dumpsys deviceidle force-idle`; the USB
+port is taken by the pad).
+
+In the app itself, the main screen says once, after a trip away of a minute or more, how long Dish
+streamed off screen, how many of its heartbeat checks the PC answered and how often the connection
+dropped (`AwayMeter`). Those are counts Dish keeps at all times. Reply times are not among them:
+a reply is timed only while latency profiling is on (Diagnostics), by design, so the cost in
+milliseconds is the bench's to give. With profiling on, Diagnostics shows the last two minutes'
+round trip, which right after a return is the end of the time away.
+
+**Deliberately absent:**
+- The microphone and controller sound off screen. Android lets a microphone start only while the
+  app is visible, and Android 17 holds background audio to the same rule; both work in the tile.
+- Background play for a pad the window feeds. Android delivers its events to the focused window
+  only; an overlay window that holds focus, or an accessibility service, would be the ways round.
+- Floating on leave below API 31. `onUserLeaveHint` also fires when a screen opens another, so
+  there the tile is a tap on the pill.
+
+**Where:** `composer/PlayComposer.kt`, `composer/StreamingLifecycle.kt`,
+`composer/IdleStop.kt`, `composer/WakeStateController.kt`, `composer/StreamingService.kt`,
+`ui/common/StreamTileController.kt`, `source/notification/LeaveAnnouncer.kt`,
+`source/system/BackgroundPlayLedger.kt`, `app/src/main/cpp/slot_table.cpp` (`letGo`).
+
+**Acceptance:** With *Background* chosen, a Direct pad plays a game for an hour with the phone's
+screen off, the PC sees every input and no input held after the pad is put down, rumble arrives,
+and the stream ends by itself fifteen minutes after the last input. With *Floating tile* chosen,
+going home shrinks Dish to the tile, the pad keeps playing, and closing the tile releases whatever
+it held.
 
 ---
 
