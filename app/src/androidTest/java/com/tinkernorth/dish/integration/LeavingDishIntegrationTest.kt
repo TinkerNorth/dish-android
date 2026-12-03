@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.integration
 
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -16,9 +17,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.system.DishPresence
+import com.tinkernorth.dish.ui.main.BaseInputOverlayActivity
 import com.tinkernorth.dish.ui.main.MainActivity
+import com.tinkernorth.dish.ui.main.MouseOverlayActivity
 import com.tinkernorth.dish.ui.settings.SettingsActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -42,13 +46,13 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
         return isOldEnough && context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
     }
 
-    private fun ActivityScenario<MainActivity>.isATile(): Boolean {
+    private fun <A : Activity> ActivityScenario<A>.isATile(): Boolean {
         val tile = AtomicBoolean()
         onActivity { tile.set(it.isInPictureInPictureMode) }
         return tile.get()
     }
 
-    private fun ActivityScenario<MainActivity>.tapThePill() {
+    private fun <A : Activity> ActivityScenario<A>.tapThePill() {
         val offered = AtomicBoolean()
         onActivity { activity ->
             val pill = activity.findViewById<View>(R.id.llStreamingHint)
@@ -58,7 +62,7 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
         assertTrue("the streaming pill should offer the tile while a Direct pad plays", offered.get())
     }
 
-    private fun ActivityScenario<MainActivity>.tileStatus(): String {
+    private fun <A : Activity> ActivityScenario<A>.tileStatus(): String {
         val status = AtomicReference("")
         onActivity { status.set(it.findViewById<TextView>(R.id.tvTileStatus).text.toString()) }
         return status.get()
@@ -202,6 +206,30 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
             )
             assertEquals(context.getString(R.string.tile_streaming), scenario.tileStatus())
             scenario.onActivity(::assertTheTilesDotsAreItsOwn)
+        }
+    }
+
+    // The input overlays float like every other screen: their own touch controls stop in a tile,
+    // the Direct pad playing behind them does not.
+    @Test
+    fun fromTheMouseScreenThePillFloatsItAndTheDirectPadPlaysOn() {
+        assumeTrue("this device has no picture-in-picture", canFloat())
+        val satellite = aDirectPadBoundToASatellite()
+        val mouse =
+            Intent(context, MouseOverlayActivity::class.java)
+                .putExtra(BaseInputOverlayActivity.EXTRA_CONNECTION_ID, satelliteConnectionIdFor(satellite.server()))
+        ActivityScenario.launch<MouseOverlayActivity>(mouse).use { scenario ->
+            assertTrue("the pad should play while the mouse screen is in front", await(condition = ::isPlaying))
+
+            scenario.tapThePill()
+
+            assertTrue("a tap on the mouse screen's streaming pill should float it", await { scenario.isATile() })
+            assertTrue("Dish should read as a tile", await { presence() == DishPresence.TILE })
+            assertTrue(
+                "a press made while the mouse screen is a tile should reach the satellite",
+                satellite.comesToSeeHeld(KeyEvent.KEYCODE_BUTTON_B, XUSB_B),
+            )
+            assertEquals(context.getString(R.string.tile_streaming), scenario.tileStatus())
         }
     }
 

@@ -91,6 +91,7 @@
             android:name=".ui.main.GamepadOverlayActivity"
             android:exported="false"
             android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
             android:theme="@style/Theme.Dish.Overlay.Surface"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
 
@@ -98,6 +99,7 @@
             android:name=".ui.main.TouchpadOverlayActivity"
             android:exported="false"
             android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
             android:theme="@style/Theme.Dish.Overlay"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
 
@@ -105,6 +107,7 @@
             android:name=".ui.main.MouseOverlayActivity"
             android:exported="false"
             android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
             android:theme="@style/Theme.Dish.Overlay"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
 

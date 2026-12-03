@@ -53,10 +53,6 @@ abstract class BaseGamepadHostActivity : AppCompatActivity() {
 
     protected open val holdsScreenAwake: Boolean get() = false
 
-    // Whether this screen can shrink to the picture-in-picture tile. The manifest declares the
-    // same answer per activity; StreamingScreenCoverageTest holds the two equal.
-    protected open val floatsAsTile: Boolean get() = true
-
     protected fun installGamepadHost(rootView: View) {
         gamepadHost =
             attachGamepadHost(
@@ -70,7 +66,7 @@ abstract class BaseGamepadHostActivity : AppCompatActivity() {
                 reachability,
                 capabilityComposer,
             ).also { it.setScreenHold(holdsScreenAwake) }
-        if (floatsAsTile) streamTiles.attach(this, rootView)
+        streamTiles.attach(this, rootView)
     }
 
     protected fun openExternalUrl(url: String) = openExternalLink(url, notifications)

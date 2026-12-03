@@ -128,7 +128,7 @@ internal fun dropReplayedFloatRequest(
  * whether leaving Dish floats it), paints the status light the tile shows in place of the
  * shrunk screen, reports to [PresenceSource] whether this screen is a tile, and owns the docked
  * streaming pill's words and its tap, which floats the tile on any phone that has
- * picture-in-picture. Installed by `attachGamepadHost` on every screen but the input overlays.
+ * picture-in-picture. Installed beside the gamepad host on every screen, the input overlays too.
  */
 class StreamTileController internal constructor(
     private val activity: AppCompatActivity,
