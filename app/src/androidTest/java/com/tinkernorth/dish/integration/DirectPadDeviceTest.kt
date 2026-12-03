@@ -54,10 +54,14 @@ abstract class DirectPadDeviceTest {
     protected val context get() = instrumentation.targetContext
     private var fake: FakeSatellite? = null
 
+    // Revoking a runtime permission ends the app's process, which is the test's too, so a test
+    // that needs notifications off starts without the grant instead of taking it back.
+    protected open val startsWithNotificationsAllowed: Boolean get() = true
+
     @Before
     fun setUp() {
         AppSingletons.resetConnections()
-        allowNotifications()
+        if (startsWithNotificationsAllowed) allowNotifications()
     }
 
     @After

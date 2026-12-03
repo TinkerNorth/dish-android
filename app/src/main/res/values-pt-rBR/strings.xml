@@ -437,7 +437,7 @@
     </plurals>
     <string name="low_power_streaming_hint">TRANSMITINDO · MANTENHA O APP ABERTO</string>
     <string name="low_power_dim_body">A transmissão continua com a tela esmaecida. Não feche o Dish.</string>
-    <string name="low_power_hint_tap_to_float">TRANSMITINDO · TOQUE PARA FLUTUAR</string>
+    <string name="low_power_hint_leaving_pauses">TRANSMITINDO · PAUSA AO SAIR</string>
     <string name="low_power_hint_go_home_to_float">TRANSMITINDO · VÁ PARA O INÍCIO PARA FLUTUAR</string>
     <string name="low_power_hint_keeps_playing">TRANSMITINDO · CONTINUA FORA DA TELA</string>
     <string name="low_power_hint_direct_keeps_playing">TRANSMITINDO · CONTROLES DIRETOS CONTINUAM</string>
@@ -450,7 +450,6 @@
         <item quantity="many">%1$d controles pausados · abra o Dish</item>
         <item quantity="other">%1$d controles pausados · abra o Dish</item>
     </plurals>
-    <string name="tile_float_desc">Reduzir o Dish a uma janela flutuante</string>
     <string name="tile_refused_title">O Dish não pôde se reduzir a uma janela flutuante</string>
     <string name="tile_refused_body">O Android não permitiu isso agora. Verifique nas configurações do Android se o picture-in-picture está permitido para o Dish.</string>
     <!-- Link da Política de Privacidade (em Configurações) e mensagem de erro compartilhada. -->
@@ -477,8 +476,21 @@
     <string name="settings_leave_pause_detail">Os controles pausam até você abrir o Dish de novo.</string>
     <string name="settings_leave_tile_detail">O Dish se reduz a uma janela pequena quando você sai. Os controles no modo Direto continuam transmitindo e a tela permanece ligada. Os outros controles pausam até o Dish voltar à tela cheia.</string>
     <string name="settings_leave_tile_detail_by_hand">Toque no indicador de transmissão para reduzir o Dish a uma janela pequena antes de sair. Os controles no modo Direto continuam transmitindo e a tela permanece ligada. Os outros controles pausam até o Dish voltar à tela cheia.</string>
-    <string name="settings_leave_notifications_off">As notificações do Dish estão desativadas, então ele não pode mostrar que continua transmitindo nem oferecer o botão Parar. Toque para ativá-las.</string>
-    <string name="settings_leave_streaming_notice_off">A notificação de transmissão do Dish está desativada nas configurações do Android, então o Dish não pode mostrar que continua transmitindo nem oferecer o botão Parar. Toque para ativá-la.</string>
+    <string name="settings_section_notifications">NOTIFICAÇÕES</string>
+    <string name="settings_notifications_title">Notificações</string>
+    <string name="settings_notifications_body">Enquanto um controle joga em segundo plano, o Dish mostra o que está sendo transmitido, há quanto tempo e o botão Parar.</string>
+    <string name="settings_notifications_on">Ativadas. O Dish mostra a notificação de transmissão.</string>
+    <string name="settings_notifications_off">Desativadas. O Dish não pode mostrar que continua transmitindo.</string>
+    <string name="settings_notifications_streaming_off">A notificação de transmissão do Dish está desativada nas configurações do Android.</string>
+    <string name="settings_notifications_turn_on">Ativar</string>
+    <string name="settings_notifications_turn_on_in_android">Ativar nas configurações do Android</string>
+    <string name="settings_notifications_manage">Configurações do Android</string>
+    <string name="notifications_offer_title">Veja o Dish enquanto ele joga em segundo plano</string>
+    <string name="notifications_offer_body">Com as notificações ativadas, o Dish mostra um cartão enquanto seu controle joga em segundo plano: o que está sendo transmitido, há quanto tempo e o botão Parar.</string>
+    <string name="notifications_offer_turn_on">Ativar notificações</string>
+    <string name="notifications_offer_not_now">Agora não</string>
+    <string name="notifications_offer_preview_desc">Uma imagem da notificação de transmissão do Dish: o que está sendo transmitido e o botão Parar.</string>
+    <string name="notifications_later">Você pode ativar as notificações quando quiser em Configurações.</string>
     <plurals name="settings_leave_background_detail">
         <item quantity="one">Os controles no modo Direto continuam transmitindo quando o Dish não está na tela ou a tela está desligada, e param após %1$d minuto sem atividade. As respostas do PC podem ficar mais lentas. Os outros controles pausam até você abrir o Dish de novo.</item>
         <item quantity="many">Os controles no modo Direto continuam transmitindo quando o Dish não está na tela ou a tela está desligada, e param após %1$d minutos sem atividade. As respostas do PC podem ficar mais lentas. Os outros controles pausam até você abrir o Dish de novo.</item>

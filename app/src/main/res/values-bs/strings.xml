@@ -436,7 +436,7 @@
     </plurals>
     <string name="low_power_streaming_hint">STRIMING · NE ZATVARAJTE APLIKACIJU</string>
     <string name="low_power_dim_body">Striming se nastavlja dok je ekran zatamnjen. Ne zatvarajte Dish.</string>
-    <string name="low_power_hint_tap_to_float">STRIMING · DODIRNITE ZA PLUTAJUĆI PROZOR</string>
+    <string name="low_power_hint_leaving_pauses">STRIMING · PAUZIRA KAD IZAĐETE</string>
     <string name="low_power_hint_go_home_to_float">STRIMING · POČETNI EKRAN GA SMANJUJE</string>
     <string name="low_power_hint_keeps_playing">STRIMING · NASTAVLJA I VAN EKRANA</string>
     <string name="low_power_hint_direct_keeps_playing">STRIMING · BRZI KONTROLERI NASTAVLJAJU</string>
@@ -449,7 +449,6 @@
         <item quantity="few">%1$d kontrolera pauzirana · otvorite Dish</item>
         <item quantity="other">%1$d kontrolera pauzirano · otvorite Dish</item>
     </plurals>
-    <string name="tile_float_desc">Smanji Dish u plutajući prozor</string>
     <string name="tile_refused_title">Dish se nije mogao smanjiti u plutajući prozor</string>
     <string name="tile_refused_body">Android to trenutno nije dozvolio. Provjerite je li slika u slici dozvoljena za Dish u postavkama Androida.</string>
     <!-- Link na politiku privatnosti (u Postavkama) i zajednička poruka greške. -->
@@ -476,8 +475,21 @@
     <string name="settings_leave_pause_detail">Kontroleri pauziraju dok ponovo ne otvorite Dish.</string>
     <string name="settings_leave_tile_detail">Dish se smanji u mali prozor kada ga napustite. Kontroleri u Brzom načinu nastavljaju striming, a ekran ostaje uključen. Ostali kontroleri pauziraju dok Dish ponovo ne bude preko cijelog ekrana.</string>
     <string name="settings_leave_tile_detail_by_hand">Dodirnite oznaku striminga da smanjite Dish u mali prozor prije nego što ga napustite. Kontroleri u Brzom načinu nastavljaju striming, a ekran ostaje uključen. Ostali kontroleri pauziraju dok Dish ponovo ne bude preko cijelog ekrana.</string>
-    <string name="settings_leave_notifications_off">Obavijesti su isključene za Dish, pa ne može pokazati da i dalje strima niti ponuditi dugme Zaustavi. Dodirnite da ih uključite.</string>
-    <string name="settings_leave_streaming_notice_off">Dishova obavijest o strimanju je isključena u postavkama Androida, pa Dish ne može pokazati da i dalje strima niti ponuditi dugme Zaustavi. Dodirnite da je uključite.</string>
+    <string name="settings_section_notifications">OBAVIJESTI</string>
+    <string name="settings_notifications_title">Obavijesti</string>
+    <string name="settings_notifications_body">Dok kontroler igra u pozadini, Dish pokazuje šta se strima, koliko dugo, i dugme Zaustavi.</string>
+    <string name="settings_notifications_on">Uključene. Dish pokazuje svoju obavijest o strimanju.</string>
+    <string name="settings_notifications_off">Isključene. Dish ne može pokazati da i dalje strima.</string>
+    <string name="settings_notifications_streaming_off">Dishova obavijest o strimanju je isključena u postavkama Androida.</string>
+    <string name="settings_notifications_turn_on">Uključi</string>
+    <string name="settings_notifications_turn_on_in_android">Uključi u postavkama Androida</string>
+    <string name="settings_notifications_manage">Postavke Androida</string>
+    <string name="notifications_offer_title">Pratite Dish dok igra u pozadini</string>
+    <string name="notifications_offer_body">Uz uključene obavijesti, Dish pokazuje karticu dok vaš kontroler igra u pozadini: šta se strima, koliko dugo, i dugme Zaustavi.</string>
+    <string name="notifications_offer_turn_on">Uključi obavijesti</string>
+    <string name="notifications_offer_not_now">Ne sada</string>
+    <string name="notifications_offer_preview_desc">Slika Dishove obavijesti o strimanju: šta se strima, i dugme Zaustavi.</string>
+    <string name="notifications_later">Obavijesti možete uključiti bilo kada u Podešavanjima.</string>
     <plurals name="settings_leave_background_detail">
         <item quantity="one">Kontroleri u Brzom načinu nastavljaju striming kada Dish nije na ekranu ili je ekran ugašen, a staju nakon %1$d minute bez unosa. Odgovori s PC-a mogu biti sporiji. Ostali kontroleri pauziraju dok ponovo ne otvorite Dish.</item>
         <item quantity="few">Kontroleri u Brzom načinu nastavljaju striming kada Dish nije na ekranu ili je ekran ugašen, a staju nakon %1$d minute bez unosa. Odgovori s PC-a mogu biti sporiji. Ostali kontroleri pauziraju dok ponovo ne otvorite Dish.</item>

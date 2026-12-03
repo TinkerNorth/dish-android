@@ -51,9 +51,6 @@ import javax.inject.Inject
 import kotlin.math.max
 
 abstract class BaseInputOverlayActivity : BaseGamepadHostActivity() {
-    // Its controls are touches, and Android delivers none into a tile.
-    override val floatsAsTile: Boolean get() = false
-
     @Inject lateinit var hub: ConnectionCoordinator
 
     @Inject lateinit var satellite: SatelliteConnectionManager

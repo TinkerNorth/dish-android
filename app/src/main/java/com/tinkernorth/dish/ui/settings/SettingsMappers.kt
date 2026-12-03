@@ -8,8 +8,6 @@ import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.IDLE_STOP_MINUTES
-import com.tinkernorth.dish.source.notification.NotificationAccess
-import com.tinkernorth.dish.source.notification.hasNotificationPrompt
 import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.store.ThemeMode
 import com.tinkernorth.dish.source.system.TileSupport
@@ -92,36 +90,6 @@ internal fun leaveDetailFor(
 @StringRes
 private fun tileDetailFor(tile: TileSupport): Int =
     if (tile.floatsOnLeave) R.string.settings_leave_tile_detail else R.string.settings_leave_tile_detail_by_hand
-
-// The ongoing notification is how Dish shows it is still streaming off screen, and where its Stop
-// button lives. Android also blocks a background toast while notifications are off, so with them
-// off a behavior that carries on would do so with nothing to show for it. The warning says which
-// of Android's two switches is off, since each is turned on in a different place.
-internal enum class LeaveWarning { NONE, NOTIFICATIONS_OFF, STREAMING_NOTICE_OFF }
-
-internal fun leaveWarningFor(
-    behavior: LeaveBehavior,
-    access: NotificationAccess,
-): LeaveWarning {
-    if (behavior == LeaveBehavior.PAUSE) return LeaveWarning.NONE
-    return when (access) {
-        NotificationAccess.ALLOWED -> LeaveWarning.NONE
-        NotificationAccess.OFF_FOR_DISH -> LeaveWarning.NOTIFICATIONS_OFF
-        NotificationAccess.OFF_FOR_STREAMING -> LeaveWarning.STREAMING_NOTICE_OFF
-    }
-}
-
-// Android 13 put notifications behind a permission an app has only by asking. The moment a person
-// chooses a behavior that carries on is when its notification starts to matter, so that is when
-// Dish asks. A channel a person switched off is theirs to switch back on: no prompt reaches it.
-internal fun asksForNotifications(
-    behavior: LeaveBehavior,
-    access: NotificationAccess,
-    sdkInt: Int,
-): Boolean {
-    val isHiddenForAllOfDish = leaveWarningFor(behavior, access) == LeaveWarning.NOTIFICATIONS_OFF
-    return isHiddenForAllOfDish && hasNotificationPrompt(sdkInt)
-}
 
 internal fun hostOf(url: String): String =
     url

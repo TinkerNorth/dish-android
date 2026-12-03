@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Streaming hint + pre-dim countdown chip. View IDs preserved for
-     LowPowerManager. -->
+<!-- Streaming pill + pre-dim countdown chip. View IDs preserved for
+     LowPowerManager. The pill says what going home does; while a Direct pad
+     plays its second row offers the two ways to leave it playing, each a
+     button of its own, so the words between them pass touches through to the
+     screen below. -->
 <merge xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
@@ -12,38 +15,48 @@
         android:layout_marginTop="@dimen/spacing_2xl"
         android:layout_marginBottom="@dimen/spacing_2xl"
         android:background="@drawable/bg_pill"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
+        android:orientation="vertical"
+        android:gravity="center_horizontal"
         android:paddingHorizontal="@dimen/spacing_5xl"
-        android:paddingVertical="@dimen/spacing_lg"
+        android:paddingVertical="@dimen/spacing_sm"
         android:alpha="0.85"
-        android:foreground="?attr/selectableItemBackground"
         android:visibility="gone">
-
-        <ImageView
-            android:layout_width="@dimen/icon_card_glyph"
-            android:layout_height="@dimen/icon_card_glyph"
-            android:src="@drawable/ic_overlay_link"
-            app:tint="@color/colorPrimary"
-            android:importantForAccessibility="no"
-            android:layout_marginEnd="@dimen/spacing_md" />
 
         <TextView
             android:id="@+id/tvStreamingHint"
             style="@style/TextAppearance.Dish.Label.Accent"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="@string/low_power_streaming_hint" />
+            android:drawablePadding="@dimen/spacing_md"
+            android:gravity="center_vertical"
+            android:text="@string/low_power_streaming_hint"
+            app:drawableStartCompat="@drawable/ic_overlay_link_glyph"
+            app:drawableTint="@color/colorPrimary" />
 
-        <ImageView
-            android:id="@+id/ivFloatTile"
-            android:layout_width="@dimen/icon_card_glyph"
-            android:layout_height="@dimen/icon_card_glyph"
-            android:layout_marginStart="@dimen/spacing_md"
-            android:src="@drawable/ic_float_tile"
-            android:importantForAccessibility="no"
-            android:visibility="gone"
-            app:tint="@color/colorPrimary" />
+        <LinearLayout
+            android:id="@+id/llPillActions"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnPillFloat"
+                style="@style/Widget.Dish.Button.Text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/streaming_notification_float"
+                app:icon="@drawable/ic_float_tile" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnPillBackground"
+                style="@style/Widget.Dish.Button.Text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/spacing_md"
+                android:text="@string/settings_leave_background"
+                app:icon="@drawable/ic_background" />
+        </LinearLayout>
     </LinearLayout>
 
     <LinearLayout

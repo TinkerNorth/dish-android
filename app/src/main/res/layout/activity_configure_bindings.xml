@@ -50,6 +50,8 @@
         <androidx.core.widget.NestedScrollView
             android:layout_width="match_parent"
             android:layout_height="0dp"
+            android:clipToPadding="false"
+            android:paddingBottom="@dimen/low_power_chip_scroll_clearance"
             android:layout_weight="1"
             android:paddingHorizontal="@dimen/spacing_5xl"
             android:paddingVertical="@dimen/spacing_3xl">

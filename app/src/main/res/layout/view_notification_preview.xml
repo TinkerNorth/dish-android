@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A picture of the streaming notification while Dish plays in the background,
+     drawn from the notification's own strings: Android's header (Dish's glyph
+     and name), the title, the words with the PC's name set in code, and its two
+     buttons. A screen reader hears the one description, not a list of buttons
+     it cannot press. -->
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    style="@style/Widget.Dish.Card"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:contentDescription="@string/notifications_offer_preview_desc"
+    android:importantForAccessibility="yes">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:importantForAccessibility="noHideDescendants"
+        android:orientation="vertical"
+        android:padding="@dimen/card_padding">
+
+        <TextView
+            style="@style/TextAppearance.Dish.Label.Plain"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:drawablePadding="@dimen/spacing_md"
+            android:gravity="center_vertical"
+            android:text="@string/app_name"
+            app:drawableStartCompat="@drawable/ic_dish_connected_glyph"
+            app:drawableTint="@color/colorPrimary" />
+
+        <TextView
+            style="@style/TextAppearance.Dish.BodyLarge.Bold"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/spacing_md"
+            android:text="@string/streaming_notification_title" />
+
+        <TextView
+            android:id="@+id/tvPreviewBody"
+            style="@style/TextAppearance.Dish.Body"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/spacing_lg"
+            android:orientation="horizontal">
+
+            <TextView
+                style="@style/TextAppearance.Dish.Label.Accent"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/streaming_notification_float" />
+
+            <TextView
+                style="@style/TextAppearance.Dish.Label.Accent"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/spacing_4xl"
+                android:text="@string/streaming_notification_stop" />
+        </LinearLayout>
+    </LinearLayout>
+</com.google.android.material.card.MaterialCardView>

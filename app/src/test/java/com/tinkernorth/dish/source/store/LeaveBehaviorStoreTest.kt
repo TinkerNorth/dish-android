@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.source.store
 
+import com.tinkernorth.dish.composer.PlayState
 import com.tinkernorth.dish.repository.mapBackedPrefs
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -16,13 +17,23 @@ class LeaveBehaviorStoreTest {
     }
 
     @Test
-    fun `nothing stored pauses the controllers, as Dish always has`() {
-        assertEquals(LeaveBehavior.PAUSE, leaveBehaviorFromStorage(null))
+    fun `nothing stored keeps a Direct controller playing in the background`() {
+        assertEquals(LeaveBehavior.BACKGROUND, leaveBehaviorFromStorage(null))
     }
 
     @Test
-    fun `an unknown storage value pauses the controllers`() {
-        assertEquals(LeaveBehavior.PAUSE, leaveBehaviorFromStorage("teleport"))
+    fun `an unknown storage value reads as the default`() {
+        assertEquals(LeaveBehavior.BACKGROUND, leaveBehaviorFromStorage("teleport"))
+    }
+
+    @Test
+    fun `a pause someone chose stays a pause`() {
+        assertEquals(LeaveBehavior.PAUSE, leaveBehaviorFromStorage("pause"))
+    }
+
+    @Test
+    fun `the play state starts from the same default the store reads`() {
+        assertEquals(leaveBehaviorFromStorage(null), PlayState().leaveBehavior)
     }
 
     @Test

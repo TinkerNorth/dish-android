@@ -16,16 +16,16 @@ class StreamingScreenCoverageTest {
             .flatMap { sequenceOf(File(it, "src/main"), File(it, "app/src/main")) }
             .first { File(it, "AndroidManifest.xml").exists() }
 
-    private val exemptActivities =
-        setOf(
-            "com.tinkernorth.dish.ui.main.NativeUnavailableActivity",
-            "com.tinkernorth.dish.ui.main.MainActivity",
-        )
+    private val exemptActivities = setOf(NATIVE_FALLBACK, MAIN_ACTIVITY)
 
     private val exemptLayouts = setOf("activity_native_unavailable.xml")
 
     private companion object {
         const val MAIN_ACTIVITY = "com.tinkernorth.dish.ui.main.MainActivity"
+        const val NATIVE_FALLBACK = "com.tinkernorth.dish.ui.main.NativeUnavailableActivity"
+        const val GAMEPAD_OVERLAY = "com.tinkernorth.dish.ui.main.GamepadOverlayActivity"
+        const val TOUCHPAD_OVERLAY = "com.tinkernorth.dish.ui.main.TouchpadOverlayActivity"
+        const val MOUSE_OVERLAY = "com.tinkernorth.dish.ui.main.MouseOverlayActivity"
     }
 
     @Test
@@ -71,34 +71,66 @@ class StreamingScreenCoverageTest {
         assertTrue(hasOverlayIncludes(File(mainDir, "res/layout/screen_scaffold.xml")))
     }
 
-    // A screen floats as a tile through the same shared scaffolding, so the manifest's answer and
-    // the class's must be one: an activity Android may shrink without a tile to show would shrink
-    // its whole screen, and one with a tile Android may not shrink would promise what it cannot do.
+    // The streaming pill floats over the bottom of every screen while a pad streams. A screen's
+    // scrolling content leaves room for it at its end, drawn under the pill rather than clipped, so
+    // nothing can be left behind it.
     @Test
-    fun `a screen supports picture-in-picture exactly when it can float as a tile`() {
-        val mismatched =
+    fun `every scrolling screen leaves room at its end for the streaming pill`() {
+        val crowded =
+            File(mainDir, "res")
+                .listFiles { dir -> dir.name.startsWith("layout") }
+                .orEmpty()
+                .flatMap { dir -> dir.listFiles { f -> f.name.startsWith("activity_") }.orEmpty().map { dir.name to it } }
+                .flatMap { (dirName, layout) -> scrollContainersIn(layout.readText()).map { "$dirName/${layout.name}" to it } }
+                .filterNot { (_, container) -> leavesRoomForThePill(container) }
+                .map { (where, _) -> where }
+        assertTrue("scrolling screens that let the streaming pill cover their end: $crowded", crowded.isEmpty())
+    }
+
+    private fun scrollContainersIn(xml: String): List<String> =
+        Regex("""<(?:androidx\.core\.widget\.NestedScrollView|ScrollView|androidx\.recyclerview\.widget\.RecyclerView)\b[^>]*>""")
+            .findAll(xml.replace(Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL), ""))
+            .map { it.value }
+            .toList()
+
+    private fun leavesRoomForThePill(container: String): Boolean {
+        val paddsItsEnd = container.contains("android:paddingBottom=\"@dimen/low_power_chip_scroll_clearance\"")
+        val drawsUnderThePill = container.contains("android:clipToPadding=\"false\"")
+        return paddsItsEnd && drawsUnderThePill
+    }
+
+    // Every screen a Direct pad can play behind carries the tile, the input overlays included:
+    // their touch controls stop in a tile, the Direct pad does not.
+    @Test
+    fun `every screen that hosts gamepad streaming may shrink to the tile`() {
+        val cannotFloat =
             manifestActivityTags()
-                .filterNot { (name, tag) -> declaresPictureInPicture(tag) == floatsAsTile(name) }
+                .filter { (name, _) -> streams(name) }
+                .filterNot { (_, tag) -> declaresPictureInPicture(tag) }
                 .map { (name, _) -> name }
-        assertTrue("manifest and screen disagree about the tile: $mismatched", mismatched.isEmpty())
+        assertTrue("screens Android may not shrink to the tile: $cannotFloat", cannotFloat.isEmpty())
     }
 
     @Test
-    fun `the input overlays and the native fallback never float`() {
-        assertFalse(floatsAsTile("com.tinkernorth.dish.ui.main.GamepadOverlayActivity"))
-        assertFalse(floatsAsTile("com.tinkernorth.dish.ui.main.TouchpadOverlayActivity"))
-        assertFalse(floatsAsTile("com.tinkernorth.dish.ui.main.MouseOverlayActivity"))
-        assertFalse(floatsAsTile("com.tinkernorth.dish.ui.main.NativeUnavailableActivity"))
-        assertTrue(floatsAsTile("com.tinkernorth.dish.ui.main.MainActivity"))
-        assertTrue(floatsAsTile("com.tinkernorth.dish.ui.settings.SettingsActivity"))
+    fun `the input overlays may shrink to the tile like any other screen`() {
+        val overlays = setOf(GAMEPAD_OVERLAY, TOUCHPAD_OVERLAY, MOUSE_OVERLAY)
+        val tags = manifestActivityTags().toMap()
+
+        for (overlay in overlays) {
+            assertTrue("$overlay may not float", declaresPictureInPicture(checkNotNull(tags[overlay])))
+        }
     }
 
-    private fun floatsAsTile(activityName: String): Boolean {
-        if (activityName == MAIN_ACTIVITY) return true
-        val cls = Class.forName(activityName, false, javaClass.classLoader)
-        val isAnInputOverlay = BaseInputOverlayActivity::class.java.isAssignableFrom(cls)
-        return BaseGamepadHostActivity::class.java.isAssignableFrom(cls) && !isAnInputOverlay
+    // Android would shrink the whole fallback screen, with no tile to show in its place.
+    @Test
+    fun `the native fallback never floats`() {
+        val tags = manifestActivityTags().toMap()
+
+        assertFalse(declaresPictureInPicture(checkNotNull(tags[NATIVE_FALLBACK])))
     }
+
+    private fun streams(activityName: String): Boolean =
+        activityName == MAIN_ACTIVITY || hostsGamepad(Class.forName(activityName, false, javaClass.classLoader))
 
     private fun declaresPictureInPicture(activityTag: String): Boolean = activityTag.contains("android:supportsPictureInPicture=\"true\"")
 

@@ -573,9 +573,11 @@ game color back after the light bar test.
 screen stays started, loses window focus, keeps foreground importance. `LeavingDishIntegrationTest`
 (Android 17) runs the whole feature through the real application against the fake satellite: with
 *Background* chosen a press made after going home reaches the satellite and its answers keep being
-counted; with *Pause* the held button is released there and nothing more is sent; a tap on the pill
-floats Dish; going home floats it by itself when the tile is the choice; opening another screen of
-Dish floats nothing; closing the tile releases what the pad held; Stop on the notification ends
+counted; with *Pause* the held button is released there and nothing more is sent; the pill's
+Floating tile button floats Dish, from the mouse screen too, and its Background button keeps the pad
+playing behind another app whatever was chosen; going home floats it by itself when the tile is the choice; opening another screen of
+Dish floats nothing; closing the tile releases what the pad held with *Pause* chosen and leaves it playing with
+*Background*; with no choice saved, going home keeps it playing; Stop on the notification ends
 background play. The pad in those tests is one the
 registry is told of, since an emulator has no USB host port, and its reports enter the slot through
 the native key entry. So no poller has streamed through this, on any phone, and Android never stops
@@ -625,7 +627,7 @@ round trip, which right after a return is the end of the time away.
 - Background play for a pad the window feeds. Android delivers its events to the focused window
   only; an overlay window that holds focus, or an accessibility service, would be the ways round.
 - Floating on leave below API 31. `onUserLeaveHint` also fires when a screen opens another, so
-  there the tile is a tap on the pill.
+  there the tile is the pill's Floating tile button.
 
 **Where:** `composer/PlayComposer.kt`, `composer/StreamingLifecycle.kt`,
 `composer/IdleStop.kt`, `composer/WakeStateController.kt`, `composer/StreamingService.kt`,

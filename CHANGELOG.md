@@ -23,14 +23,16 @@ lockstep, and do not share a version number.
 
 ### Added
 
-- **A controller in Direct mode can keep playing when you leave Dish.** Settings has
-  a new choice, *When you leave Dish*: *Pause* (the default, and how Dish has always
-  worked), *Floating tile*, or *Background*. With *Floating tile* Dish shrinks to a
-  small picture-in-picture window that shows what is streaming, and the screen stays
-  on; from Android 12 it shrinks by itself when you go home, and on Android 8 to 11 a
-  tap on the streaming pill does it. With *Background* the controller keeps streaming
-  with another app in front or the screen off, and stops by itself after 15 minutes
-  without input. A controller on Standard, a Bluetooth controller and the on-screen
+- **A controller in Direct mode keeps playing when you leave Dish.** Settings has a
+  new choice, *When you leave Dish*: *Background*, the default, *Floating tile*, or
+  *Pause*, which is how Dish used to work. With *Background* the controller keeps
+  streaming with another app in front or the screen off, and stops by itself after 15
+  minutes without input. With *Floating tile* Dish shrinks to a small
+  picture-in-picture window that shows what is streaming, and the screen stays on;
+  from Android 12 it shrinks by itself when you go home. Whatever you chose, the
+  streaming pill has a *Floating tile* button and a *Background* button for the time
+  you leave by it, on every screen, the mouse, touchpad and on-screen controller
+  screens included. A controller on Standard, a Bluetooth controller and the on-screen
   controller still need Dish on screen and pause until it is back, because Android
   delivers their input only to the app in front. Not yet measured on real phones:
   with Dish in the background or the screen off, replies from the PC (rumble) may come
@@ -42,6 +44,11 @@ lockstep, and do not share a version number.
   you left, and on Android 16 and newer it is a live notification: Dish's icon and
   that timer sit in the status bar, or "Waiting" while the connection is down. You
   can switch the live part off for Dish in Android's settings.
+- **Dish offers its notifications the first time a controller in Direct mode plays.**
+  It shows a picture of the notification you would get, with what is streaming and
+  its Stop button, and lets you bring up Android's prompt or not. Say no and it tells
+  you where to turn them on later: Settings has a *Notifications* card of its own,
+  apart from *When you leave Dish*.
 - **If background play stops by itself after 15 minutes without input, a notification
   stays to say so** until you swipe it away or open Dish.
 - **If Android closes Dish while it streams in the background, Dish says so the next
@@ -54,11 +61,14 @@ lockstep, and do not share a version number.
 
 ### Fixed
 
-- **Dish asks for the notification permission when you choose Floating tile or
-  Background.** On Android 13 and newer it had never asked, so its streaming
-  notification, with its Stop button, stayed hidden unless you had turned
-  notifications on by hand in Android's settings. With the default, Pause, it still
-  does not ask.
+- **Dish asks for the notification permission.** On Android 13 and newer it had never
+  asked, so its streaming notification, with its Stop button, stayed hidden unless you
+  had turned notifications on by hand in Android's settings. It asks once, when your
+  first controller in Direct mode plays, and Settings' *Notifications* card asks again
+  whenever you like.
+- **The floating tile's Stop button no longer looks like Android's close button.** It
+  wore the same X, right beside Android's own, though one closes the tile and the
+  other ends every stream.
 - **The notification's title says what state Dish is in.** It read "Streaming" even
   while the text under it said the controllers were paused or waiting for the PC.
 - **A tap on the notification brings Dish back where you left it.** From any screen

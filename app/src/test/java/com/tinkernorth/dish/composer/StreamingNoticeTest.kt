@@ -186,6 +186,22 @@ class StreamingNoticeTest {
         assertEquals(listOf(ServiceStep.REMEMBER_DISMISSAL), serviceStepsFor(StreamingCommand.NOTE_DISMISSAL))
     }
 
+    @Test
+    fun `the Stop button wears the stop glyph the tile's Stop does, not a close`() {
+        assertEquals(R.drawable.ic_stop, noticeActionGlyphFor(NoticeAction.STOP))
+    }
+
+    @Test
+    fun `the Floating tile button wears the tile glyph`() {
+        assertEquals(R.drawable.ic_float_tile, noticeActionGlyphFor(NoticeAction.FLOAT))
+    }
+
+    @Test
+    fun `the microphone buttons show what a tap does to it`() {
+        assertEquals(R.drawable.ic_mic_off, noticeActionGlyphFor(NoticeAction.MUTE_MIC))
+        assertEquals(R.drawable.ic_mic, noticeActionGlyphFor(NoticeAction.UNMUTE_MIC))
+    }
+
     private companion object {
         const val LEFT_AT = 1_700_000_000_000L
         const val A_WHILE = 60_000L

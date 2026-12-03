@@ -92,9 +92,43 @@ class StreamingLifecycleTest {
     @Test
     fun `leaving stops what follows it when leaving pauses the controllers`() {
         installed()
+        play.choose(LeaveBehavior.PAUSE)
         play.comeOnScreen()
         settle()
 
+        play.leaveTheScreen()
+        settle()
+
+        assertEquals(listOf(STARTED, STOPPED), follower.seen)
+    }
+
+    @Test
+    fun `with Pause chosen a Background tap keeps a Direct pad playing past leaving`() {
+        installed()
+        play.choose(LeaveBehavior.PAUSE)
+        play.comeOnScreen()
+        settle()
+
+        play.tapBackground()
+        play.leaveTheScreen()
+        settle()
+
+        assertEquals(listOf(STARTED), follower.seen)
+        assertEquals(StreamingRun(running = true, presence = DishPresence.OFF_SCREEN), streaming.run.value)
+    }
+
+    @Test
+    fun `after a Background tap's departure, the next leaving does what was chosen again`() {
+        installed()
+        play.choose(LeaveBehavior.PAUSE)
+        play.comeOnScreen()
+        settle()
+        play.tapBackground()
+        play.leaveTheScreen()
+        settle()
+
+        play.comeOnScreen()
+        settle()
         play.leaveTheScreen()
         settle()
 

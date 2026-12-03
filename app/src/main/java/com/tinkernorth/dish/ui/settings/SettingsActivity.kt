@@ -2,27 +2,22 @@
 
 package com.tinkernorth.dish.ui.settings
 
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import android.text.TextUtils
 import android.view.View
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.isVisible
 import com.tinkernorth.dish.BuildConfig
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.databinding.ActivitySettingsBinding
 import com.tinkernorth.dish.source.controllerdb.ControllerDbStatus
 import com.tinkernorth.dish.source.controllerdb.ControllerDbUpdater
-import com.tinkernorth.dish.source.notification.NOTIFICATIONS_PERMISSION
 import com.tinkernorth.dish.source.notification.NotificationAccessSource
-import com.tinkernorth.dish.source.notification.STREAMING_CHANNEL
 import com.tinkernorth.dish.source.store.CrashReportingStore
 import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.store.LeaveBehaviorStore
+import com.tinkernorth.dish.source.store.NotificationAskStore
 import com.tinkernorth.dish.source.store.ThemeMode
 import com.tinkernorth.dish.source.store.ThemePreferenceStore
 import com.tinkernorth.dish.source.system.TileSupport
@@ -32,6 +27,8 @@ import com.tinkernorth.dish.source.update.UpdateNoticeStatus
 import com.tinkernorth.dish.source.update.UpdateNotices
 import com.tinkernorth.dish.ui.common.BaseGamepadHostActivity
 import com.tinkernorth.dish.ui.common.DishNavigator
+import com.tinkernorth.dish.ui.common.NotificationsAsk
+import com.tinkernorth.dish.ui.common.NotificationsAsks
 import com.tinkernorth.dish.ui.common.controllerDbCheckNowEnabled
 import com.tinkernorth.dish.ui.common.controllerDbStatusText
 import com.tinkernorth.dish.ui.common.observeWhileStarted
@@ -40,6 +37,7 @@ import com.tinkernorth.dish.ui.donate.attachDonatePill
 import com.tinkernorth.dish.ui.donate.bindDonateSettingsCard
 import com.tinkernorth.dish.ui.update.updateStatusLine
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.flow.combine
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -52,19 +50,21 @@ class SettingsActivity : BaseGamepadHostActivity() {
 
     @Inject lateinit var notificationAccess: NotificationAccessSource
 
+    @Inject lateinit var notificationAsks: NotificationAskStore
+
+    @Inject lateinit var notificationsAsks: NotificationsAsks
+
     @Inject lateinit var updateNotices: UpdateNotices
 
     @Inject lateinit var controllerDbUpdater: ControllerDbUpdater
 
     private lateinit var binding: ActivitySettingsBinding
+    private lateinit var notificationsAsk: NotificationsAsk
     private val nav by lazy { DishNavigator(this) }
-
-    // Whatever the answer, the warning under the picker follows what Android now says.
-    private val notificationsPrompt =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> notificationAccess.refresh() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        notificationsAsk = notificationsAsks.register(this)
         binding = setScaffoldContent(ActivitySettingsBinding::inflate)
         setupDishToolbar(binding.toolbar)
         attachDonatePill()
@@ -73,6 +73,7 @@ class SettingsActivity : BaseGamepadHostActivity() {
         bindSetupSection()
         bindAppearanceSection()
         bindLeaveSection()
+        bindNotificationsSection()
         bindDiagnosticsSection()
         bindAboutSection()
         bindDonateSettingsCard()
@@ -86,6 +87,7 @@ class SettingsActivity : BaseGamepadHostActivity() {
         binding.sectionSetup.labelSection.setText(R.string.settings_section_setup)
         binding.sectionAppearance.labelSection.setText(R.string.settings_section_appearance)
         binding.sectionLeave.labelSection.setText(R.string.settings_section_leave)
+        binding.sectionNotifications.labelSection.setText(R.string.settings_section_notifications)
         binding.sectionDiagnostics.labelSection.setText(R.string.settings_section_diagnostics)
         binding.sectionAbout.labelSection.setText(R.string.settings_section_about)
     }
@@ -126,8 +128,24 @@ class SettingsActivity : BaseGamepadHostActivity() {
         binding.chipLeaveTile.visibility = if (tileSupport().canFloat) View.VISIBLE else View.GONE
         showLeaveBehavior(chosenLeaveBehavior())
         binding.chipGroupLeave.setOnCheckedStateChangeListener { _, checkedIds -> onLeaveChipsChanged(checkedIds) }
-        binding.tvLeaveNotificationsOff.setOnClickListener { openTheSwitchThatIsOff() }
-        observeWhileStarted(notificationAccess.state) { access -> showLeaveWarning(leaveWarningFor(chosenLeaveBehavior(), access)) }
+    }
+
+    private fun bindNotificationsSection() {
+        val row = binding.cardNotifications.cardRowNotifications
+        row.cardRowIcon.setImageResource(R.drawable.ic_notifications)
+        row.cardRowTitle.setText(R.string.settings_notifications_title)
+        row.cardRowSubtitle.setText(R.string.settings_notifications_body)
+        binding.cardNotifications.btnNotifications.setOnClickListener { notificationsAsk.turnOn() }
+        observeWhileStarted(combine(notificationAccess.state, notificationAsks.state, ::Pair)) { showNotifications() }
+    }
+
+    // Android's answer to a refused prompt shows only in whether it still offers a rationale, so the
+    // card is read again whenever the screen comes back as well as when a switch moves.
+    private fun showNotifications() {
+        val row = notificationsRowFor(notificationAccess.state.value, notificationsAsk.routeNow())
+        val card = binding.cardNotifications
+        card.tvNotificationsState.setText(row.stateRes)
+        card.btnNotifications.setText(row.actionRes)
     }
 
     // The way back from Android's settings: what a person switched there is read at once, not
@@ -135,36 +153,10 @@ class SettingsActivity : BaseGamepadHostActivity() {
     override fun onResume() {
         super.onResume()
         notificationAccess.refresh()
+        showNotifications()
     }
 
     private fun chosenLeaveBehavior(): LeaveBehavior = leaveBehaviorShown(leaveBehaviorStore.state.value, tileSupport())
-
-    private fun leaveWarningNow(): LeaveWarning = leaveWarningFor(chosenLeaveBehavior(), notificationAccess.state.value)
-
-    // Each of Android's two switches is turned on in a different place.
-    private fun openTheSwitchThatIsOff() =
-        when (leaveWarningNow()) {
-            LeaveWarning.NONE -> Unit
-            LeaveWarning.NOTIFICATIONS_OFF -> startActivity(dishsNotificationSettings())
-            LeaveWarning.STREAMING_NOTICE_OFF -> startActivity(streamingChannelSettings())
-        }
-
-    private fun dishsNotificationSettings(): Intent =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-        } else {
-            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
-        }
-
-    // A channel exists only from Android 8, which is also the first Android that can switch one off.
-    private fun streamingChannelSettings(): Intent =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-                .putExtra(Settings.EXTRA_CHANNEL_ID, STREAMING_CHANNEL)
-        } else {
-            dishsNotificationSettings()
-        }
 
     private fun tileSupport(): TileSupport =
         tileSupportFor(Build.VERSION.SDK_INT, packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE))
@@ -172,16 +164,6 @@ class SettingsActivity : BaseGamepadHostActivity() {
     private fun showLeaveBehavior(behavior: LeaveBehavior) {
         binding.chipGroupLeave.check(chipForLeaveBehavior(behavior))
         binding.tvLeaveDetail.text = leaveDetailText(leaveDetailFor(behavior, tileSupport()))
-        showLeaveWarning(leaveWarningFor(behavior, notificationAccess.state.value))
-    }
-
-    private fun showLeaveWarning(warning: LeaveWarning) {
-        binding.tvLeaveNotificationsOff.isVisible = warning != LeaveWarning.NONE
-        when (warning) {
-            LeaveWarning.NONE -> Unit
-            LeaveWarning.NOTIFICATIONS_OFF -> binding.tvLeaveNotificationsOff.setText(R.string.settings_leave_notifications_off)
-            LeaveWarning.STREAMING_NOTICE_OFF -> binding.tvLeaveNotificationsOff.setText(R.string.settings_leave_streaming_notice_off)
-        }
     }
 
     private fun leaveDetailText(detail: LeaveDetail): String =
@@ -196,14 +178,6 @@ class SettingsActivity : BaseGamepadHostActivity() {
         if (alreadyShown) return
         leaveBehaviorStore.setBehavior(behavior)
         showLeaveBehavior(behavior)
-        askForNotificationsIfOff(behavior)
-    }
-
-    // Once Android will not show its prompt any more, this does nothing and the warning's tap is
-    // the way.
-    private fun askForNotificationsIfOff(behavior: LeaveBehavior) {
-        val asks = asksForNotifications(behavior, notificationAccess.state.value, Build.VERSION.SDK_INT)
-        if (asks) notificationsPrompt.launch(NOTIFICATIONS_PERMISSION)
     }
 
     private fun bindDiagnosticsSection() {

@@ -68,17 +68,25 @@ heartbeat ack and the close-notify.
 
 Android hands a framework pad's events, and the on-screen pad's touches,
 to the focused window only. A Direct pad is read by its own poller. So
-what can play depends on where Dish is, and three small sources say so:
+what can play depends on where Dish is, and four small sources say so:
 
 - `source/system/PresenceSource` is where Dish is: `ON_SCREEN`, a
   picture-in-picture `TILE` (visible, never focused), or `OFF_SCREEN`.
   It follows the process lifecycle for "a screen is visible", and the
   screen in front tells it whether it is a tile.
 - `source/store/LeaveBehaviorStore` is what the person chose for leaving:
-  `PAUSE` (the default, and what Dish always did), `TILE`, `BACKGROUND`.
+  `BACKGROUND` (the default), `TILE`, or `PAUSE`, which is what Dish used
+  to do. A choice someone made reads back as made; anything else is the
+  default.
+- `source/system/BackgroundAskSource` counts taps on the streaming pill's
+  Background button. A tap makes the departure it starts keep playing,
+  whatever was chosen, and holds until a screen of Dish is seen again
+  (`composer/Departure.kt`).
 - `composer/PlayComposer` folds those with the bindings, the links and
   the pads into one `PlayState`: the slots `playing`, those
-  `waitingForTheWindow` and those `waitingForTheLink`. `slotNeedsTheWindow`
+  `waitingForTheWindow` and those `waitingForTheLink`. Where Dish is and
+  what leaving does are folded in one step (`whereaboutsAfter`), so an ask
+  never ends while Dish still reads as away. `slotNeedsTheWindow`
   (`hotpath/input/WindowFedPads.kt`) is the one rule for which is which.
 
 **Two lifecycles.** `ProcessLifecycleOwner` is STARTED while a screen is
@@ -111,11 +119,15 @@ the window feeds and keep a Direct one bound, and losing window focus
 releases only the pads the window feeds.
 
 **The tile.** `ui/common/StreamTileController`, installed beside the
-gamepad host on every screen but the input overlays, tells Android the
+gamepad host on every screen, the input overlays included (their own
+touch controls stop in a tile; a Direct pad does not), tells Android the
 tile's shape, its menu and whether leaving floats it (API 31), and paints
 `overlay_stream_tile` in place of the shrunk screen. A tile is visible,
 so nothing in the streaming code changes for it. It also owns the docked
-streaming pill's words (`streamingPillFor`) and its tap.
+streaming pill's words (`streamingPillFor`) and its two buttons: Floating
+tile, and Background, which asks `BackgroundAskSource` and then steps
+Dish back (`moveTaskToBack`). The tile's Stop wears `ic_stop`, never the
+X that Android's own menu shows beside it for closing the tile.
 
 **Feedback and limits.** `StreamingLifecycle.leaves` emits one `Leave`
 per departure; `source/notification/LeaveAnnouncer` turns it into a
@@ -145,8 +157,27 @@ draws it. Four rules keep it honest:
   taken down when a screen of Dish is next in front.
 - Android's two switches are both read
   (`source/notification/NotificationAccessSource`): the one for all of
-  Dish and the one for the streaming channel. Settings says which is
-  off, and the service posts again the moment either comes back on.
+  Dish and the one for the streaming channel. Settings' Notifications
+  card says which is off, and the service posts again the moment either
+  comes back on.
+
+**Asking for notifications.** From Android 13 an app has them only by
+asking, and a foreground service runs without them, its notification
+hidden. Dish asks in two places, both apart from the leave choice, which
+asks for nothing. `ui/common/NotificationsOffer` makes one offer, the
+first time a Direct pad plays while the notification would be hidden
+(`notificationsOfferIsDue`), on whatever screen is in front: a
+`DialogFragment`, so a rotation keeps it, with a picture of the
+notification drawn from the notification's own strings
+(`view_notification_preview`). Declined, it says where to turn them on
+later: Settings' Notifications card. Both turn them on through
+`ui/common/NotificationsAsk`, which takes the way Android still allows
+(`notificationsRouteFor`): its prompt while Android will show it, else
+Dish's notification settings, or the streaming channel's when only that
+is off. Android stops showing the prompt after a second refusal and
+answers by itself; `source/store/NotificationAskStore` remembers that it
+was shown, in a file every backup leaves out, since another phone has
+not been asked.
 
 `source/notification/NotificationChannels` declares every channel at
 process start and on a change of language, since Android keeps a

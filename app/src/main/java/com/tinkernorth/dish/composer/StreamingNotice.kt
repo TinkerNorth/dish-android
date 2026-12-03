@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.composer
 
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.source.audio.MicIndicatorState
@@ -94,3 +95,14 @@ internal fun postsAfterDismissal(
 // service stays and its own notification says so.
 internal fun leavesAStoppedNotice(snapshot: StreamingSnapshot): Boolean =
     snapshot.away == AwayPlay.IDLE_STOPPED && snapshot.directClaims == 0
+
+// The glyph each button wears where Android shows one. Stop is never an X: the tile's menu already
+// has Android's own close beside it.
+@DrawableRes
+internal fun noticeActionGlyphFor(action: NoticeAction): Int =
+    when (action) {
+        NoticeAction.MUTE_MIC -> R.drawable.ic_mic_off
+        NoticeAction.UNMUTE_MIC -> R.drawable.ic_mic
+        NoticeAction.FLOAT -> R.drawable.ic_float_tile
+        NoticeAction.STOP -> R.drawable.ic_stop
+    }

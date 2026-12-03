@@ -4,21 +4,28 @@
 package com.tinkernorth.dish.integration
 
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.TextView
+import androidx.annotation.IdRes
 import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
+import com.tinkernorth.dish.source.notification.dishAsItWasLeft
 import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.system.DishPresence
+import com.tinkernorth.dish.ui.main.BaseInputOverlayActivity
 import com.tinkernorth.dish.ui.main.MainActivity
+import com.tinkernorth.dish.ui.main.MouseOverlayActivity
 import com.tinkernorth.dish.ui.settings.SettingsActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -42,23 +49,35 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
         return isOldEnough && context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
     }
 
-    private fun ActivityScenario<MainActivity>.isATile(): Boolean {
+    private fun <A : Activity> ActivityScenario<A>.isATile(): Boolean {
         val tile = AtomicBoolean()
         onActivity { tile.set(it.isInPictureInPictureMode) }
         return tile.get()
     }
 
-    private fun ActivityScenario<MainActivity>.tapThePill() {
+    private fun <A : Activity> ActivityScenario<A>.tapOnThePill(
+        @IdRes button: Int,
+    ) {
         val offered = AtomicBoolean()
         onActivity { activity ->
-            val pill = activity.findViewById<View>(R.id.llStreamingHint)
-            offered.set(pill.isClickable)
-            pill.performClick()
+            val tap = activity.findViewById<View>(button)
+            offered.set(tap.isShown)
+            tap.performClick()
         }
-        assertTrue("the streaming pill should offer the tile while a Direct pad plays", offered.get())
+        assertTrue("the streaming pill should offer this while a Direct pad plays", offered.get())
     }
 
-    private fun ActivityScenario<MainActivity>.tileStatus(): String {
+    private fun <A : Activity> ActivityScenario<A>.tapThePill() = tapOnThePill(R.id.btnPillFloat)
+
+    private fun <A : Activity> ActivityScenario<A>.tapBackgroundOnThePill() = tapOnThePill(R.id.btnPillBackground)
+
+    // The way a person comes back: Dish's icon, which resumes the task as it was left.
+    private fun comeBackToDish() {
+        context.startActivity(dishAsItWasLeft(context))
+        assertTrue("Dish should be back on screen", await { presence() == DishPresence.ON_SCREEN })
+    }
+
+    private fun <A : Activity> ActivityScenario<A>.tileStatus(): String {
         val status = AtomicReference("")
         onActivity { status.set(it.findViewById<TextView>(R.id.tvTileStatus).text.toString()) }
         return status.get()
@@ -129,7 +148,10 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
             stopButton()?.actionIntent?.send()
 
             assertTrue("background play should end with the service", await { !isStreaming() })
-            assertTrue("the streaming notification should go", await { streamingNotification() == null })
+            assertTrue(
+                "the streaming notification should go; it still reads: ${streamingNotificationText()}",
+                await { streamingNotification() == null },
+            )
             assertTrue("no mark is left for play that was stopped", await { !markerFile().exists() })
             val reportsBefore = satellite.gamepadButtons.size
             key(KeyEvent.KEYCODE_BUTTON_B, KeyEvent.ACTION_DOWN)
@@ -161,6 +183,7 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
 
     @Test
     fun withPauseChosenLeavingReleasesWhatADirectPadHeldAndSendsNothingMore() {
+        choose(LeaveBehavior.PAUSE)
         val satellite = aDirectPadBoundToASatellite()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             assertTrue("the pad should play while Dish is on screen", await(condition = ::isPlaying))
@@ -205,6 +228,61 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
         }
     }
 
+    // Scrolling screens leave low_power_chip_scroll_clearance at their end for the pill; with both
+    // its rows showing, the pill and its margin must fit in it.
+    @Test
+    fun withADirectPadPlayingTheStreamingPillFitsTheRoomScreensLeaveForIt() {
+        aDirectPadBoundToASatellite()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            assertTrue(await(condition = ::isPlaying))
+            assertTrue("the pill should show its buttons", await { scenario.pillShowsItsButtons() })
+
+            val (pillNeeds, roomLeft) = scenario.pillAgainstItsRoom()
+
+            assertTrue("the pill needs ${pillNeeds}px, screens leave ${roomLeft}px", pillNeeds <= roomLeft)
+        }
+    }
+
+    private fun <A : Activity> ActivityScenario<A>.pillShowsItsButtons(): Boolean {
+        val shown = AtomicBoolean()
+        onActivity { shown.set(it.findViewById<View>(R.id.llPillActions).isShown) }
+        return shown.get()
+    }
+
+    private fun <A : Activity> ActivityScenario<A>.pillAgainstItsRoom(): Pair<Int, Int> {
+        val measured = AtomicReference(0 to 0)
+        onActivity { activity ->
+            val pill = activity.findViewById<View>(R.id.llStreamingHint)
+            val margin = (pill.layoutParams as ViewGroup.MarginLayoutParams).bottomMargin
+            measured.set(pill.height + margin to activity.resources.getDimensionPixelSize(R.dimen.low_power_chip_scroll_clearance))
+        }
+        return measured.get()
+    }
+
+    // The input overlays float like every other screen: their own touch controls stop in a tile,
+    // the Direct pad playing behind them does not.
+    @Test
+    fun fromTheMouseScreenThePillFloatsItAndTheDirectPadPlaysOn() {
+        assumeTrue("this device has no picture-in-picture", canFloat())
+        val satellite = aDirectPadBoundToASatellite()
+        val mouse =
+            Intent(context, MouseOverlayActivity::class.java)
+                .putExtra(BaseInputOverlayActivity.EXTRA_CONNECTION_ID, satelliteConnectionIdFor(satellite.server()))
+        ActivityScenario.launch<MouseOverlayActivity>(mouse).use { scenario ->
+            assertTrue("the pad should play while the mouse screen is in front", await(condition = ::isPlaying))
+
+            scenario.tapThePill()
+
+            assertTrue("a tap on the mouse screen's streaming pill should float it", await { scenario.isATile() })
+            assertTrue("Dish should read as a tile", await { presence() == DishPresence.TILE })
+            assertTrue(
+                "a press made while the mouse screen is a tile should reach the satellite",
+                satellite.comesToSeeHeld(KeyEvent.KEYCODE_BUTTON_B, XUSB_B),
+            )
+            assertEquals(context.getString(R.string.tile_streaming), scenario.tileStatus())
+        }
+    }
+
     // Every status dot is drawn from one drawable whose colour Android shares between the views
     // that have not made it their own: the tile's green must not follow into a dot drawn later.
     private fun assertTheTilesDotsAreItsOwn(activity: Activity) {
@@ -221,8 +299,9 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
     }
 
     @Test
-    fun closingTheTileReleasesWhatTheDirectPadHeld() {
+    fun withPauseChosenClosingTheTileReleasesWhatTheDirectPadHeld() {
         assumeTrue("this device has no picture-in-picture", canFloat())
+        choose(LeaveBehavior.PAUSE)
         val satellite = aDirectPadBoundToASatellite()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             assertTrue(await(condition = ::isPlaying))
@@ -234,6 +313,88 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
             scenario.onActivity(Activity::finish)
 
             assertTrue("Dish should read as off screen", await { presence() == DishPresence.OFF_SCREEN })
+            assertTrue(
+                "the button the pad held should be released on the satellite",
+                await { satellite.gamepadButtons.lastOrNull() == NEUTRAL },
+            )
+        }
+    }
+
+    // Android's own close on the tile closes the window, as Home leaves the screen: with background
+    // play chosen the pad plays on. Ending play is the Stop button's.
+    @Test
+    fun withBackgroundChosenClosingTheTileLeavesTheDirectPadPlaying() {
+        assumeTrue("this device has no picture-in-picture", canFloat())
+        choose(LeaveBehavior.BACKGROUND)
+        val satellite = aDirectPadBoundToASatellite()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            assertTrue(await(condition = ::isPlaying))
+            scenario.tapThePill()
+            assertTrue(await { scenario.isATile() })
+
+            scenario.onActivity(Activity::finish)
+
+            assertTrue("Dish should read as off screen", await { presence() == DishPresence.OFF_SCREEN })
+            assertTrue("streaming should carry on", isStreaming())
+            assertTrue(
+                "a press made after the tile closed should reach the satellite",
+                satellite.comesToSeeHeld(KeyEvent.KEYCODE_BUTTON_B, XUSB_B),
+            )
+        }
+    }
+
+    @Test
+    fun withNothingChosenGoingHomeKeepsADirectPadPlaying() {
+        val satellite = aDirectPadBoundToASatellite()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            assertTrue("the pad should play while Dish is on screen", await(condition = ::isPlaying))
+
+            goHome()
+
+            assertTrue("Dish should read as off screen", await { presence() == DishPresence.OFF_SCREEN })
+            assertTrue("streaming should carry on", isStreaming())
+            assertTrue(
+                "a press made after going home should reach the satellite",
+                satellite.comesToSeeHeld(KeyEvent.KEYCODE_BUTTON_B, XUSB_B),
+            )
+        }
+    }
+
+    @Test
+    fun withPauseChosenThePillsBackgroundButtonLeavesTheDirectPadPlaying() {
+        choose(LeaveBehavior.PAUSE)
+        val satellite = aDirectPadBoundToASatellite()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            assertTrue("the pad should play while Dish is on screen", await(condition = ::isPlaying))
+
+            scenario.tapBackgroundOnThePill()
+
+            assertTrue("Dish should step into the background", await { presence() == DishPresence.OFF_SCREEN })
+            assertFalse("the background is not the tile", scenario.isATile())
+            assertTrue("streaming should carry on", isStreaming())
+            assertTrue(
+                "a press made in the background should reach the satellite",
+                satellite.comesToSeeHeld(KeyEvent.KEYCODE_BUTTON_B, XUSB_B),
+            )
+        }
+    }
+
+    @Test
+    fun afterTheBackgroundButtonsTripGoingHomeDoesWhatWasChosenAgain() {
+        choose(LeaveBehavior.PAUSE)
+        val satellite = aDirectPadBoundToASatellite()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            assertTrue(await(condition = ::isPlaying))
+            scenario.tapBackgroundOnThePill()
+            assertTrue(await { presence() == DishPresence.OFF_SCREEN })
+            comeBackToDish()
+            assertTrue("the pad should play again on screen", await(condition = ::isPlaying))
+            assertTrue(satellite.comesToSeeHeld(KeyEvent.KEYCODE_BUTTON_A, XUSB_A))
+
+            goHome()
+
+            assertTrue("Dish should read as off screen", await { presence() == DishPresence.OFF_SCREEN })
+            assertTrue("streaming should stop, as Pause says", await { !isStreaming() })
             assertTrue(
                 "the button the pad held should be released on the satellite",
                 await { satellite.gamepadButtons.lastOrNull() == NEUTRAL },
