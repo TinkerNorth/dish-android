@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Small "X" used as the notification-action icon on the foreground-service
-     notification. NotificationCompat.Action.Builder requires a non-zero
-     icon id; on API 24+ the OS doesn't visually render this icon (only the
-     label), but the field is still mandatory in the builder contract. -->
+<!-- Small "X" that closes what it sits on: the dismiss button of the donate and
+     update pills. Stopping a stream wears ic_stop instead. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"

@@ -415,7 +415,7 @@ internal fun tileActionLookFor(action: TileAction): TileActionLook =
         TileAction.UNMUTE_MIC ->
             TileActionLook(R.drawable.ic_mic, R.string.mic_action_unmute, StreamingService.ACTION_TOGGLE_MIC, MIC_REQUEST)
         TileAction.STOP ->
-            TileActionLook(R.drawable.ic_close, R.string.streaming_notification_stop, StreamingService.ACTION_STOP_ALL, STOP_REQUEST)
+            TileActionLook(R.drawable.ic_stop, R.string.streaming_notification_stop, StreamingService.ACTION_STOP_ALL, STOP_REQUEST)
     }
 
 private const val STOP_REQUEST = 1
