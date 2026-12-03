@@ -14,6 +14,8 @@ import javax.inject.Singleton
 // What happens to the controllers when Dish stops being the screen in front.
 enum class LeaveBehavior { PAUSE, TILE, BACKGROUND }
 
+internal val DEFAULT_LEAVE_BEHAVIOR: LeaveBehavior = LeaveBehavior.BACKGROUND
+
 // Storage values are user-facing through cloud-backup of user_preferences.xml; renaming
 // is a schema migration. Add new values, do not rename existing ones.
 private const val STORAGE_PAUSE = "pause"
@@ -29,9 +31,10 @@ internal fun LeaveBehavior.toStorageValue(): String =
 
 internal fun leaveBehaviorFromStorage(value: String?): LeaveBehavior =
     when (value) {
+        STORAGE_PAUSE -> LeaveBehavior.PAUSE
         STORAGE_TILE -> LeaveBehavior.TILE
         STORAGE_BACKGROUND -> LeaveBehavior.BACKGROUND
-        else -> LeaveBehavior.PAUSE
+        else -> DEFAULT_LEAVE_BEHAVIOR
     }
 
 @Singleton

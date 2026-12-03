@@ -6,6 +6,7 @@ package com.tinkernorth.dish.composer
 import com.tinkernorth.dish.architecture.abstracts.AbstractComposer
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.input.slotNeedsTheWindow
+import com.tinkernorth.dish.source.store.DEFAULT_LEAVE_BEHAVIOR
 import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.store.LeaveBehaviorStore
 import com.tinkernorth.dish.source.system.DishPresence
@@ -21,7 +22,7 @@ import javax.inject.Singleton
 // What the bound pads can do where Dish is now. A slot is in at most one of the three sets.
 data class PlayState(
     val presence: DishPresence = DishPresence.OFF_SCREEN,
-    val leaveBehavior: LeaveBehavior = LeaveBehavior.PAUSE,
+    val leaveBehavior: LeaveBehavior = DEFAULT_LEAVE_BEHAVIOR,
     // Sending input: the link streams and the pad can report here.
     val playing: Set<String> = emptySet(),
     // The link streams, but the pad needs a window with focus and Dish has none.

@@ -92,6 +92,7 @@ class StreamingLifecycleTest {
     @Test
     fun `leaving stops what follows it when leaving pauses the controllers`() {
         installed()
+        play.choose(LeaveBehavior.PAUSE)
         play.comeOnScreen()
         settle()
 
