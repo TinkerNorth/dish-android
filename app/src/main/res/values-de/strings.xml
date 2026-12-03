@@ -427,7 +427,7 @@
     </plurals>
     <string name="low_power_streaming_hint">STREAMING · APP OFFEN LASSEN</string>
     <string name="low_power_dim_body">Streaming läuft im gedimmten Modus weiter. Dish nicht schließen.</string>
-    <string name="low_power_hint_tap_to_float">STREAMING · TIPPEN ZUM VERKLEINERN</string>
+    <string name="low_power_hint_leaving_pauses">STREAMING · PAUSIERT BEIM VERLASSEN</string>
     <string name="low_power_hint_go_home_to_float">STREAMING · STARTBILDSCHIRM VERKLEINERT DISH</string>
     <string name="low_power_hint_keeps_playing">STREAMING · LÄUFT OHNE BILDSCHIRM WEITER</string>
     <string name="low_power_hint_direct_keeps_playing">STREAMING · DIREKT-CONTROLLER LAUFEN WEITER</string>
@@ -439,7 +439,6 @@
         <item quantity="one">%1$d Controller pausiert · Dish öffnen</item>
         <item quantity="other">%1$d Controller pausiert · Dish öffnen</item>
     </plurals>
-    <string name="tile_float_desc">Dish zu einem schwebenden Fenster verkleinern</string>
     <string name="tile_refused_title">Dish konnte nicht zum schwebenden Fenster verkleinert werden</string>
     <string name="tile_refused_body">Android hat es gerade nicht zugelassen. Prüfe in den Android-Einstellungen, ob Bild im Bild für Dish erlaubt ist.</string>
     <!-- Datenschutzerklärung-Link (in den Einstellungen) und gemeinsame Fehlermeldung. -->

@@ -25,6 +25,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.PictureInPictureModeChangedInfo
 import androidx.core.content.ContextCompat
 import androidx.core.util.Consumer
+import androidx.core.view.isVisible
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -42,6 +43,7 @@ import com.tinkernorth.dish.source.audio.MicIndicatorState
 import com.tinkernorth.dish.source.connection.SentInputReader
 import com.tinkernorth.dish.source.connection.hasSentInputSince
 import com.tinkernorth.dish.source.notification.DishNotifications
+import com.tinkernorth.dish.source.system.BackgroundAskSource
 import com.tinkernorth.dish.source.system.DishPresence
 import com.tinkernorth.dish.source.system.PresenceSource
 import com.tinkernorth.dish.source.system.tileSupportFor
@@ -86,12 +88,14 @@ class StreamTiles
         private val mic: MicIndicatorCoordinator,
         private val sentInput: SentInputReader,
         private val notifications: DishNotifications,
+        private val backgroundAsks: BackgroundAskSource,
     ) {
         fun attach(
             activity: AppCompatActivity,
             rootView: View,
         ): StreamTileController =
-            StreamTileController(activity, rootView, play, presence, hub, mic, sentInput, notifications).also { it.install() }
+            StreamTileController(activity, rootView, play, presence, hub, mic, sentInput, notifications, backgroundAsks)
+                .also { it.install() }
     }
 
 // On the intent that opens the main screen: shrink to the tile as soon as the screen is up. The
@@ -127,8 +131,9 @@ internal fun dropReplayedFloatRequest(
  * Dish as a picture-in-picture tile. It tells Android what the tile is (its shape, its menu,
  * whether leaving Dish floats it), paints the status light the tile shows in place of the
  * shrunk screen, reports to [PresenceSource] whether this screen is a tile, and owns the docked
- * streaming pill's words and its tap, which floats the tile on any phone that has
- * picture-in-picture. Installed beside the gamepad host on every screen, the input overlays too.
+ * streaming pill's words and its two buttons: Floating tile, on any phone that has
+ * picture-in-picture, and Background. Installed beside the gamepad host on every screen, the
+ * input overlays too.
  */
 class StreamTileController internal constructor(
     private val activity: AppCompatActivity,
@@ -139,6 +144,7 @@ class StreamTileController internal constructor(
     private val mic: MicIndicatorCoordinator,
     private val sentInput: SentInputReader,
     private val notifications: DishNotifications,
+    private val backgroundAsks: BackgroundAskSource,
 ) : DefaultLifecycleObserver {
     private val tile = OverlayStreamTileBinding.bind(root)
     private val pill = OverlayLowPowerChipBinding.bind(root)
@@ -159,7 +165,8 @@ class StreamTileController internal constructor(
         activity.lifecycle.addObserver(this)
         activity.addOnPictureInPictureModeChangedListener(tileChanges)
         root.addOnLayoutChangeListener(rootResized)
-        pill.llStreamingHint.setOnClickListener { float() }
+        pill.btnPillFloat.setOnClickListener { float() }
+        pill.btnPillBackground.setOnClickListener { keepPlayingInTheBackground() }
         whileStarted { paints().collect(::paint) }
         whileStarted { plans().collect(::tellAndroid) }
         whileStarted { pills().collect(::showPill) }
@@ -239,16 +246,21 @@ class StreamTileController internal constructor(
 
     private fun showPill(shown: StreamingPill) {
         pill.tvStreamingHint.setText(streamingHintTextFor(shown.hint))
-        pill.ivFloatTile.visibility = if (shown.offersTheTile) View.VISIBLE else View.GONE
-        pill.llStreamingHint.isClickable = shown.offersTheTile
-        pill.llStreamingHint.contentDescription =
-            if (shown.offersTheTile) activity.getString(R.string.tile_float_desc) else null
+        pill.btnPillFloat.isVisible = shown.offersTheTile
+        pill.btnPillBackground.isVisible = shown.offersBackground
+        pill.llPillActions.isVisible = shown.offersTheTile || shown.offersBackground
     }
 
     private fun tellAndroid(next: TilePlan) {
         plan = next
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !support.canFloat) return
         activity.setPictureInPictureParams(paramsFor(next))
+    }
+
+    // The tap is counted before Dish steps back, so the departure it starts already keeps playing.
+    private fun keepPlayingInTheBackground() {
+        backgroundAsks.ask()
+        activity.moveTaskToBack(true)
     }
 
     // Android throws at a request to float a screen it has already stopped, so one is not asked.

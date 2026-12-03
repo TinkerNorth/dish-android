@@ -437,7 +437,7 @@
     </plurals>
     <string name="low_power_streaming_hint">TRANSMITINDO · MANTENHA O APP ABERTO</string>
     <string name="low_power_dim_body">A transmissão continua com a tela esmaecida. Não feche o Dish.</string>
-    <string name="low_power_hint_tap_to_float">TRANSMITINDO · TOQUE PARA FLUTUAR</string>
+    <string name="low_power_hint_leaving_pauses">TRANSMITINDO · PAUSA AO SAIR</string>
     <string name="low_power_hint_go_home_to_float">TRANSMITINDO · VÁ PARA O INÍCIO PARA FLUTUAR</string>
     <string name="low_power_hint_keeps_playing">TRANSMITINDO · CONTINUA FORA DA TELA</string>
     <string name="low_power_hint_direct_keeps_playing">TRANSMITINDO · CONTROLES DIRETOS CONTINUAM</string>
@@ -450,7 +450,6 @@
         <item quantity="many">%1$d controles pausados · abra o Dish</item>
         <item quantity="other">%1$d controles pausados · abra o Dish</item>
     </plurals>
-    <string name="tile_float_desc">Reduzir o Dish a uma janela flutuante</string>
     <string name="tile_refused_title">O Dish não pôde se reduzir a uma janela flutuante</string>
     <string name="tile_refused_body">O Android não permitiu isso agora. Verifique nas configurações do Android se o picture-in-picture está permitido para o Dish.</string>
     <!-- Link da Política de Privacidade (em Configurações) e mensagem de erro compartilhada. -->

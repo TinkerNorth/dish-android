@@ -436,7 +436,7 @@
     </plurals>
     <string name="low_power_streaming_hint">DIFFUSION · GARDEZ L\'APPLI OUVERTE</string>
     <string name="low_power_dim_body">La diffusion continue à l\'écran tamisé. Ne fermez pas Dish.</string>
-    <string name="low_power_hint_tap_to_float">DIFFUSION · TOUCHEZ POUR RÉDUIRE</string>
+    <string name="low_power_hint_leaving_pauses">DIFFUSION · PAUSE EN QUITTANT</string>
     <string name="low_power_hint_go_home_to_float">DIFFUSION · L\'ACCUEIL RÉDUIT DISH</string>
     <string name="low_power_hint_keeps_playing">DIFFUSION · CONTINUE HORS ÉCRAN</string>
     <string name="low_power_hint_direct_keeps_playing">DIFFUSION · LES MANETTES DIRECT CONTINUENT</string>
@@ -449,7 +449,6 @@
         <item quantity="many">%1$d manettes en pause · ouvrez Dish</item>
         <item quantity="other">%1$d manettes en pause · ouvrez Dish</item>
     </plurals>
-    <string name="tile_float_desc">Réduire Dish en fenêtre flottante</string>
     <string name="tile_refused_title">Dish n\'a pas pu se réduire en fenêtre flottante</string>
     <string name="tile_refused_body">Android ne l\'a pas autorisé pour le moment. Vérifiez dans les réglages d\'Android que le Picture-in-picture est autorisé pour Dish.</string>
     <!-- Lien Politique de confidentialité (dans Paramètres) et message d\'erreur partagé. -->

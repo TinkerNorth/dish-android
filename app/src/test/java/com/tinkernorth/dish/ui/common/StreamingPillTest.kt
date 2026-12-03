@@ -25,63 +25,70 @@ class StreamingPillTest {
     fun `a pad that needs the window keeps the app open, as before`() {
         val pill = streamingPillFor(play(LeaveBehavior.PAUSE, setOf(FRAMEWORK_SLOT)), floats)
 
-        assertEquals(StreamingPill(StreamingHint.KEEP_APP_OPEN, offersTheTile = false), pill)
+        assertEquals(StreamingPill(StreamingHint.KEEP_APP_OPEN, offersTheTile = false, offersBackground = false), pill)
     }
 
     @Test
-    fun `a Direct pad can be floated by a tap whatever leaving does`() {
+    fun `a Direct pad offers the tile and the background whatever leaving does`() {
         val pill = streamingPillFor(play(LeaveBehavior.PAUSE, setOf(DIRECT_SLOT)), floats)
 
-        assertEquals(StreamingPill(StreamingHint.TAP_TO_FLOAT, offersTheTile = true), pill)
+        assertEquals(StreamingPill(StreamingHint.LEAVING_PAUSES, offersTheTile = true, offersBackground = true), pill)
     }
 
     @Test
-    fun `on a phone with no picture-in-picture a Direct pad keeps the app open`() {
+    fun `on a phone with no picture-in-picture a Direct pad still offers the background`() {
         val pill = streamingPillFor(play(LeaveBehavior.PAUSE, setOf(DIRECT_SLOT)), noTile)
 
-        assertEquals(StreamingPill(StreamingHint.KEEP_APP_OPEN, offersTheTile = false), pill)
+        assertEquals(StreamingPill(StreamingHint.LEAVING_PAUSES, offersTheTile = false, offersBackground = true), pill)
     }
 
     @Test
     fun `with the tile chosen going home floats it, where Android floats on leave`() {
         val pill = streamingPillFor(play(LeaveBehavior.TILE, setOf(DIRECT_SLOT)), floats)
 
-        assertEquals(StreamingPill(StreamingHint.GO_HOME_TO_FLOAT, offersTheTile = true), pill)
+        assertEquals(StreamingPill(StreamingHint.GO_HOME_TO_FLOAT, offersTheTile = true, offersBackground = true), pill)
     }
 
     @Test
-    fun `with the tile chosen on an older Android the tile is a tap away`() {
+    fun `with the tile chosen on an older Android going home pauses and the tile is a tap away`() {
         val pill = streamingPillFor(play(LeaveBehavior.TILE, setOf(DIRECT_SLOT)), floatsByHandOnly)
 
-        assertEquals(StreamingPill(StreamingHint.TAP_TO_FLOAT, offersTheTile = true), pill)
+        assertEquals(StreamingPill(StreamingHint.LEAVING_PAUSES, offersTheTile = true, offersBackground = true), pill)
     }
 
     @Test
-    fun `with the tile chosen and no Direct pad there is no tile to promise`() {
+    fun `a tile chosen on another phone pauses on one with no picture-in-picture`() {
+        val pill = streamingPillFor(play(LeaveBehavior.TILE, setOf(DIRECT_SLOT)), noTile)
+
+        assertEquals(StreamingPill(StreamingHint.LEAVING_PAUSES, offersTheTile = false, offersBackground = true), pill)
+    }
+
+    @Test
+    fun `with the tile chosen and no Direct pad there is nothing to offer`() {
         val pill = streamingPillFor(play(LeaveBehavior.TILE, setOf(FRAMEWORK_SLOT)), floats)
 
-        assertEquals(StreamingPill(StreamingHint.KEEP_APP_OPEN, offersTheTile = false), pill)
+        assertEquals(StreamingPill(StreamingHint.KEEP_APP_OPEN, offersTheTile = false, offersBackground = false), pill)
     }
 
     @Test
     fun `with background play chosen and only Direct pads it keeps playing off screen`() {
         val pill = streamingPillFor(play(LeaveBehavior.BACKGROUND, setOf(DIRECT_SLOT)), floats)
 
-        assertEquals(StreamingPill(StreamingHint.KEEPS_PLAYING, offersTheTile = true), pill)
+        assertEquals(StreamingPill(StreamingHint.KEEPS_PLAYING, offersTheTile = true, offersBackground = true), pill)
     }
 
     @Test
     fun `with background play chosen and a mix it says which pads keep playing`() {
         val pill = streamingPillFor(play(LeaveBehavior.BACKGROUND, setOf(DIRECT_SLOT, FRAMEWORK_SLOT)), floats)
 
-        assertEquals(StreamingPill(StreamingHint.DIRECT_KEEPS_PLAYING, offersTheTile = true), pill)
+        assertEquals(StreamingPill(StreamingHint.DIRECT_KEEPS_PLAYING, offersTheTile = true, offersBackground = true), pill)
     }
 
     @Test
     fun `with background play chosen and no Direct pad the app stays open`() {
         val pill = streamingPillFor(play(LeaveBehavior.BACKGROUND, setOf(FRAMEWORK_SLOT)), floats)
 
-        assertEquals(StreamingPill(StreamingHint.KEEP_APP_OPEN, offersTheTile = false), pill)
+        assertEquals(StreamingPill(StreamingHint.KEEP_APP_OPEN, offersTheTile = false, offersBackground = false), pill)
     }
 
     @Test

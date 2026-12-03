@@ -8,6 +8,7 @@ import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.repository.mapBackedPrefs
 import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.store.LeaveBehaviorStore
+import com.tinkernorth.dish.source.system.BackgroundAskSource
 import com.tinkernorth.dish.source.system.PresenceSource
 import io.mockk.every
 import io.mockk.mockk
@@ -27,6 +28,7 @@ internal class PlayComposerHarness(
     val pads = MutableStateFlow(padsOf(padIds))
     val presence = PresenceSource()
     val leaveBehavior = LeaveBehaviorStore(mapBackedPrefs().first)
+    private val backgroundAsks = BackgroundAskSource()
     private val screens = mockk<LifecycleOwner>()
     private val hub =
         mockk<ConnectionCoordinator> {
@@ -35,13 +37,15 @@ internal class PlayComposerHarness(
         }
     private val registry = mockk<PhysicalGamepadRegistry> { every { devices } returns pads }
 
-    val composer = PlayComposer(hub, registry, presence, leaveBehavior, scope)
+    val composer = PlayComposer(hub, registry, presence, leaveBehavior, backgroundAsks, scope)
 
     fun comeOnScreen() = presence.onStart(screens)
 
     fun leaveTheScreen() = presence.onStop(screens)
 
     fun choose(behavior: LeaveBehavior) = leaveBehavior.setBehavior(behavior)
+
+    fun tapBackground() = backgroundAsks.ask()
 
     fun plugIn(padIds: Set<Int>) {
         pads.value = padsOf(padIds)
