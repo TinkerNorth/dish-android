@@ -202,19 +202,37 @@ class StreamingServiceDecisionsTest {
         assertEquals(StreamingBodyKind.STREAMING, streamingBodyKind(streamingSlots = 1, waitingSlots = 0))
     }
 
+    // A link that is faltering or on its way back would otherwise come back after Stop.
     @Test
-    fun `stop-all picks only the connected satellite and bluetooth links`() {
+    fun `stop-all closes every satellite and bluetooth link that is up or on its way back`() {
         val summaries =
             listOf(
                 summary("sat-live", ConnectionKind.SATELLITE, LinkState.Connected),
+                summary("sat-faltering", ConnectionKind.SATELLITE, LinkState.Unstable),
                 summary("sat-linking", ConnectionKind.SATELLITE, LinkState.Connecting),
                 summary("bt-live", ConnectionKind.BLUETOOTH, LinkState.Connected),
-                summary("bt-saved", ConnectionKind.BLUETOOTH, LinkState.Saved),
+                summary("bt-acquiring", ConnectionKind.BLUETOOTH, LinkState.Connecting),
             )
         assertEquals(
-            SessionsToStop(satelliteIds = listOf("sat-live"), bluetoothIds = listOf("bt-live")),
+            SessionsToStop(
+                satelliteIds = listOf("sat-live", "sat-faltering", "sat-linking"),
+                bluetoothIds = listOf("bt-live", "bt-acquiring"),
+            ),
             sessionsToStop(summaries),
         )
+    }
+
+    @Test
+    fun `stop-all leaves a link that is not up alone`() {
+        val summaries =
+            listOf(
+                summary("sat-found", ConnectionKind.SATELLITE, LinkState.Found),
+                summary("sat-saved", ConnectionKind.SATELLITE, LinkState.Saved),
+                summary("sat-ready", ConnectionKind.SATELLITE, LinkState.Ready),
+                summary("sat-stale", ConnectionKind.SATELLITE, LinkState.Stale),
+                summary("bt-saved", ConnectionKind.BLUETOOTH, LinkState.Saved),
+            )
+        assertEquals(SessionsToStop(satelliteIds = emptyList(), bluetoothIds = emptyList()), sessionsToStop(summaries))
     }
 
     @Test

@@ -52,12 +52,13 @@ internal fun satelliteLinkState(
     }
 
 // The satellite side folded into one value: live connections, what discovery currently sees,
-// what the store remembers, and which remembered ids have gone stale.
+// what the store remembers, which remembered ids have gone stale, and which the person closed.
 private data class SatelliteWorld(
     val connections: Map<String, SatelliteConnection>,
     val discoveredIds: Set<String>,
     val remembered: List<RememberedSatellite>,
     val staleIds: Set<String>,
+    val closedIds: Set<String>,
 )
 
 // The Bluetooth side: live slot states, remembered hosts, and the stale ones among them.
@@ -119,8 +120,9 @@ class ConnectionsComposer
                 satellite.discoveredServers,
                 store.rememberedSatellitesFlow,
                 satellite.staleSatelliteIds,
-            ) { connections, discovered, remembered, stale ->
-                SatelliteWorld(connections, discoveredIdSet(discovered), remembered, stale)
+                satellite.closedByThePerson,
+            ) { connections, discovered, remembered, stale, closed ->
+                SatelliteWorld(connections, discoveredIdSet(discovered), remembered, stale, closed)
             }
 
         private val bluetoothWorld: Flow<BluetoothWorld> =
@@ -155,6 +157,7 @@ class ConnectionsComposer
                     slots,
                     satellites.discoveredIds,
                     isStale = id in satellites.staleIds,
+                    isClosedByThePerson = id in satellites.closedIds,
                 )?.let(result::add)
             }
 
@@ -186,6 +189,7 @@ class ConnectionsComposer
             slots: SlotWorld,
             discoveredIds: Set<String>,
             isStale: Boolean,
+            isClosedByThePerson: Boolean,
         ): ConnectionSummary? {
             val server = conn?.server?.value ?: remembered?.toDiscovered() ?: return null
             val live = satelliteLinkState(conn?.state?.value, isStale = isStale, isDiscovered = id in discoveredIds)
@@ -201,6 +205,7 @@ class ConnectionsComposer
                 live = live,
                 boundSlotIds = bound,
                 satelliteControllerTypes = buildSlotTypes(id, bound, slots.types),
+                closedByThePerson = isClosedByThePerson,
             )
         }
 

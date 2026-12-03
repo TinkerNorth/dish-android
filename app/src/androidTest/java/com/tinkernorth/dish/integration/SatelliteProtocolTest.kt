@@ -49,10 +49,8 @@ class SatelliteProtocolTest {
     private fun pairAndGoLive(satellite: FakeSatellite): DiscoveredServer {
         val server = satellite.server()
         manager.pairWithPin(server, "1234")
-        assertTrue(
-            "session should reach Live, was ${stateOf(server)}",
-            await { stateOf(server) == SatelliteSessionState.Live },
-        )
+        val live = await { stateOf(server) == SatelliteSessionState.Live }
+        assertTrue("session should reach Live, was ${stateOf(server)}", live)
         return server
     }
 

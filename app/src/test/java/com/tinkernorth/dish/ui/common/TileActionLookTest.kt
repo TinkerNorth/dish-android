@@ -16,6 +16,6 @@ class TileActionLookTest {
 
     @Test
     fun `the tile's Stop ends every stream`() {
-        assertEquals(StreamingService.ACTION_STOP_ALL, tileActionLookFor(TileAction.STOP).serviceAction)
+        assertEquals(StreamingService.ACTION_STOP_ALL, tileActionLookFor(TileAction.STOP).action)
     }
 }

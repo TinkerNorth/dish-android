@@ -16,11 +16,10 @@ import androidx.annotation.StringRes
 import androidx.core.app.ServiceCompat
 import com.tinkernorth.dish.DishApplication
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.di.MainDispatcher
 import com.tinkernorth.dish.source.audio.MicCapturePlan
 import com.tinkernorth.dish.source.audio.MicIndicatorState
 import com.tinkernorth.dish.source.audio.micIndicatorStateOf
-import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
-import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.notification.NotificationAccessSource
 import com.tinkernorth.dish.source.notification.StoppedNotice
 import com.tinkernorth.dish.source.system.TileSupport
@@ -30,11 +29,13 @@ import com.tinkernorth.dish.source.usb.UsbGamepadManager
 import com.tinkernorth.dish.source.usb.UsbUnitKey
 import com.tinkernorth.dish.source.usb.directClaimCount
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.plus
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -45,15 +46,9 @@ class StreamingService : Service() {
 
     @Inject lateinit var hub: ConnectionCoordinator
 
-    @Inject lateinit var satellite: SatelliteConnectionManager
-
-    @Inject lateinit var btRegistry: BluetoothGamepadRegistry
-
     @Inject lateinit var usbGamepadManager: UsbGamepadManager
 
     @Inject lateinit var micCapture: MicCaptureComposer
-
-    @Inject lateinit var micIndicator: MicIndicatorCoordinator
 
     @Inject lateinit var liveness: StreamingServiceLiveness
 
@@ -63,36 +58,49 @@ class StreamingService : Service() {
 
     @Inject lateinit var stoppedNotice: StoppedNotice
 
-    private var observerJob: Job? = null
+    @Inject lateinit var actions: StreamingActions
 
-    // The three below are written by the snapshot observer, which runs on the process scope, and
-    // by a start command, which arrives on the main thread.
+    @Inject lateinit var handle: StreamingServiceHandle
+
+    @Inject @MainDispatcher
+    lateinit var main: CoroutineDispatcher
+
+    // What the service watches, its snapshot observer: ended when it goes quiet, even when that
+    // happens inside the observer's first look, before the launch has returned.
+    private val watching = Job()
+
+    // Everything below is read and written on the main thread, the snapshot observer included, so
+    // a stop and a post can never cross.
+
+    private var phase = ServicePhase.STARTING
 
     // The microphone type bit we last actually asserted. The service type only changes through
     // another startForeground call, so this is what tells us when one is due.
-    @Volatile private var micTypeHeld = false
+    private var micTypeHeld = false
 
     // When background play began, for the notification's timer; null while there is none.
-    @Volatile private var awaySinceMs: Long? = null
+    private var awaySinceMs: Long? = null
 
     // What the notification said when a person swiped it away; null while it has not been.
-    @Volatile private var swipedAwaySaying: StreamingBodyKind? = null
+    private var swipedAwaySaying: StreamingBodyKind? = null
 
+    // Into the foreground before anything else on the main thread can reach this service: Stop
+    // must never find it still owing Android the foreground start the controller asked for, since
+    // Android crashes an app whose service ends before it answers one.
     override fun onCreate() {
         super.onCreate()
-        liveness.markLive()
-        // Refused foreground start: the service is already stopping, so don't wire observers that
-        // would notify for a service that never entered the foreground.
-        if (!startForegroundInitial()) return
-        observerJob = observeServiceSnapshot()
+        handle.attach(this)
+        enterTheForeground()
     }
 
     // Held Direct claims keep the service up on their own: nothing streams once streaming has
     // stopped, but a claimed pad still needs this process alive for its eventual device-side
-    // restore. Collected in the process scope so a background unplug or release still reaches the
-    // stopSelf in refresh. A notification Android would not show is posted again the moment a
-    // person allows it: nothing else would put it in the shade until the stream next changed.
-    private fun observeServiceSnapshot(): Job =
+    // restore. Collected on the main thread for as long as the service is in the foreground, not
+    // while a screen is up, so a background unplug or release still reaches the stop in refresh;
+    // the process scope lends it only its error handling. A notification Android would not show
+    // is posted again the moment a person allows it: nothing else would put it in the shade until
+    // the stream next changed.
+    private fun observeServiceSnapshot() {
         combine(
             play.state,
             streaming.run,
@@ -102,7 +110,8 @@ class StreamingService : Service() {
             ::snapshotOf,
         ).combine(notificationAccess.state) { snapshot, _ -> snapshot }
             .onEach(::refresh)
-            .launchIn(processScope())
+            .launchIn(processScope() + main + watching)
+    }
 
     private fun snapshotOf(
         state: PlayState,
@@ -131,8 +140,8 @@ class StreamingService : Service() {
         )
 
     override fun onDestroy() {
-        observerJob?.cancel()
-        observerJob = null
+        handle.detach(this)
+        watching.cancel()
         liveness.markGone()
         super.onDestroy()
     }
@@ -144,29 +153,45 @@ class StreamingService : Service() {
         flags: Int,
         startId: Int,
     ): Int {
-        for (step in serviceStepsFor(streamingCommandFor(intent?.action))) {
-            when (step) {
-                ServiceStep.STOP_SESSIONS -> stopAllSessions()
-                ServiceStep.RELEASE_DIRECT -> usbGamepadManager.releaseAllDirect()
-                ServiceStep.STOP_SELF -> stopSelf()
-                ServiceStep.TOGGLE_MIC -> micIndicator.toggleAll()
-                ServiceStep.PROMOTE -> startForegroundInitial()
-                ServiceStep.REMEMBER_DISMISSAL -> swipedAwaySaying = noticeFor(snapshotNow()).kind
-            }
+        val command = streamingCommandFor(intent?.action)
+        when (serviceAnswerFor(command)) {
+            ServiceAnswer.PROMOTE -> reassert()
+            ServiceAnswer.HAND_TO_THE_BUTTONS -> actions.handle(command)
         }
         // START_NOT_STICKY: tightly coupled to process state; an OS-respawned bare service helps nobody.
         return START_NOT_STICKY
     }
 
-    private fun stopAllSessions() {
-        val sessions = sessionsToStop(hub.connections.value)
-        sessions.satelliteIds.forEach(satellite::disconnect)
-        sessions.bluetoothIds.forEach(btRegistry::stop)
+    // A refused declaration has already ended the service.
+    private fun enterTheForeground() {
+        if (!declare(snapshotNow())) return
+        phase = servicePhaseAfter(phase, ServiceEvent.PROMOTED)
+        liveness.markLive()
+        observeServiceSnapshot()
     }
 
-    private fun startForegroundInitial(): Boolean = declare(snapshotNow())
+    // The controller's start, answered again while the service is in the foreground, as every
+    // startForegroundService is owed; a stopping service has nothing left to declare.
+    private fun reassert() {
+        if (postsIn(phase)) declare(snapshotNow())
+    }
+
+    // Stop's first step for the service, and its own end: nothing is posted after this, and the
+    // notification goes now, on purpose, not whenever Android tears the service down.
+    internal fun quiet() {
+        phase = servicePhaseAfter(phase, ServiceEvent.STOP)
+        watching.cancel()
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+    }
+
+    internal fun letGo() = stopSelf()
+
+    internal fun noteDismissal() {
+        if (postsIn(phase)) swipedAwaySaying = noticeFor(snapshotNow()).kind
+    }
 
     private fun refresh(snapshot: StreamingSnapshot) {
+        if (!postsIn(phase)) return
         when (refreshActionFor(snapshot, micTypeHeld)) {
             RefreshAction.STOP -> stopSayingWhy(snapshot)
             RefreshAction.REDECLARE -> declare(snapshot)
@@ -174,10 +199,16 @@ class StreamingService : Service() {
         }
     }
 
-    // Declaring the foreground state shows the notification whatever was swiped before.
+    // Declaring the foreground state shows the notification whatever was swiped before. A refused
+    // declaration ends the service the way Stop does, so nothing it posted before outlives it.
     private fun declare(snapshot: StreamingSnapshot): Boolean {
         swipedAwaySaying = null
-        return startInForeground(notificationFor(snapshot), snapshot.micArmed)
+        val declared = startInForeground(notificationFor(snapshot), snapshot.micArmed)
+        if (!declared) {
+            quiet()
+            letGo()
+        }
+        return declared
     }
 
     private fun postUnlessSwipedAway(snapshot: StreamingSnapshot) {
@@ -190,7 +221,8 @@ class StreamingService : Service() {
 
     private fun stopSayingWhy(snapshot: StreamingSnapshot) {
         if (leavesAStoppedNotice(snapshot)) stoppedNotice.post()
-        stopSelf()
+        quiet()
+        letGo()
     }
 
     private fun notificationFor(snapshot: StreamingSnapshot): Notification = streamingNotification(this, snapshot, noticeFor(snapshot))
@@ -223,10 +255,10 @@ class StreamingService : Service() {
             declareFirstGranted(notification, foregroundDeclarationsFor(micArmed))
             true
         } catch (e: IllegalStateException) {
-            // A background-initiated FGS start can be refused on Android 12+; stop instead of crashing.
+            // A background-initiated FGS start can be refused on Android 12+; the service ends
+            // instead of crashing.
             Log.w(TAG, "foreground start refused: ${e.message}")
             crashReporting.recordNonFatal(e)
-            stopSelf()
             false
         }
 
@@ -288,26 +320,14 @@ internal fun streamingCommandFor(action: String?): StreamingCommand =
         else -> StreamingCommand.REASSERT
     }
 
-internal enum class ServiceStep {
-    STOP_SESSIONS,
-    RELEASE_DIRECT,
-    STOP_SELF,
-    TOGGLE_MIC,
-    PROMOTE,
-    REMEMBER_DISMISSAL,
-}
+// What the service does with a start: the controller's plain start asks it into the foreground; a
+// button's action, from an older build's notification, goes where the buttons' broadcasts go.
+internal enum class ServiceAnswer { PROMOTE, HAND_TO_THE_BUTTONS }
 
-internal fun serviceStepsFor(command: StreamingCommand): List<ServiceStep> =
+internal fun serviceAnswerFor(command: StreamingCommand): ServiceAnswer =
     when (command) {
-        StreamingCommand.STOP_ALL -> listOf(ServiceStep.STOP_SESSIONS, ServiceStep.RELEASE_DIRECT, ServiceStep.STOP_SELF)
-        // The notification's mute action, so the shade works outside the app: the same
-        // all-armed-slots toggle the in-app chip lands. The plan change flows back through
-        // the observer, which repaints this notification (and every other mic surface).
-        StreamingCommand.TOGGLE_MIC -> listOf(ServiceStep.TOGGLE_MIC)
-        // A person swiped the notification away. Nothing stops and nothing is posted: the service
-        // only remembers what it said, so it does not post the same thing back at them.
-        StreamingCommand.NOTE_DISMISSAL -> listOf(ServiceStep.REMEMBER_DISMISSAL)
-        StreamingCommand.REASSERT -> listOf(ServiceStep.PROMOTE)
+        StreamingCommand.REASSERT -> ServiceAnswer.PROMOTE
+        StreamingCommand.STOP_ALL, StreamingCommand.TOGGLE_MIC, StreamingCommand.NOTE_DISMISSAL -> ServiceAnswer.HAND_TO_THE_BUTTONS
     }
 
 /**

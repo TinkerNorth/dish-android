@@ -19,6 +19,7 @@ import com.tinkernorth.dish.composer.LinkHistoryRecorder
 import com.tinkernorth.dish.composer.MoonlightBindingRestoreController
 import com.tinkernorth.dish.composer.MoonlightSessionController
 import com.tinkernorth.dish.composer.SlotTopologyController
+import com.tinkernorth.dish.composer.StreamingActions
 import com.tinkernorth.dish.composer.StreamingLifecycle
 import com.tinkernorth.dish.composer.StreamingServiceController
 import com.tinkernorth.dish.composer.TrackpadPickGateway
@@ -164,6 +165,8 @@ class DishApplication : Application() {
 
     @Inject lateinit var notificationAccess: NotificationAccessSource
 
+    @Inject lateinit var streamingActions: StreamingActions
+
     @Inject lateinit var stoppedNotice: StoppedNotice
 
     // Exposed so StreamingService (framework-owned lifecycle) can reuse the Hilt singleton scope.
@@ -266,6 +269,8 @@ class DishApplication : Application() {
         val screens = ProcessLifecycleOwner.get().lifecycle
         screens.addObserver(presenceSource)
         streamingLifecycle.install()
+        // After the lifecycle a Stop ends, before any notification or tile can offer a button.
+        streamingActions.install()
         backgroundPlayLedger.install()
         val streaming = streamingLifecycle.lifecycle
         installSessionObservers(screens, streaming)

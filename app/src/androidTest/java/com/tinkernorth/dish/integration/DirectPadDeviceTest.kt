@@ -16,6 +16,7 @@ import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.CONTROLLER_TYPE_XBOX
+import com.tinkernorth.dish.composer.STREAMING_NOTIFICATION_ID
 import com.tinkernorth.dish.composer.ServiceLife
 import com.tinkernorth.dish.core.jni.PhysicalSlotNative
 import com.tinkernorth.dish.source.connection.SatelliteSessionState
@@ -194,6 +195,13 @@ abstract class DirectPadDeviceTest {
             ?.extras
             ?.getCharSequence(Notification.EXTRA_TEXT)
             ?.toString()
+
+    // The streaming notification by its id, whether or not Android still marks it as the service's:
+    // a person sees a leftover either way.
+    protected fun streamingNotificationById(): Notification? {
+        val notifications = context.getSystemService(NotificationManager::class.java)
+        return notifications.activeNotifications.firstOrNull { it.id == STREAMING_NOTIFICATION_ID }?.notification
+    }
 
     // The notification's own Stop button, as a tap on it in the shade would send it.
     protected fun stopButton(): Notification.Action? {

@@ -157,4 +157,55 @@ class SatelliteConnectionManagerUserDisconnectTest : SatelliteConnectionManagerF
             scope.testScheduler.runCurrent()
             every { controllerRepo.getSessionCloseReason(any()) } returns -1
         }
+
+    // What the play model reads: a satellite the user disconnected is closed by them, so no pad waits
+    // for it; one the manager ended itself is not.
+    @Test
+    fun `a user disconnect tells the app the satellite is closed by the person`() =
+        runMgrTest { mgr, _ ->
+            stubLiveSession()
+            connectLive(mgr)
+
+            mgr.disconnect(serverId)
+
+            assertEquals(setOf(serverId), mgr.closedByThePerson.value)
+        }
+
+    @Test
+    fun `asking for the satellite again opens it`() =
+        runMgrTest { mgr, _ ->
+            stubLiveSession()
+            connectLive(mgr)
+            mgr.disconnect(serverId)
+
+            mgr.connect(server, ConnectIntent.USER_INITIATED)
+            scope.testScheduler.runCurrent()
+
+            assertEquals(emptySet<String>(), mgr.closedByThePerson.value)
+        }
+
+    @Test
+    fun `forgetting a satellite the user disconnected leaves nothing closed`() =
+        runMgrTest { mgr, _ ->
+            stubLiveSession()
+            connectLive(mgr)
+            mgr.disconnect(serverId)
+
+            mgr.forget(serverId)
+
+            assertEquals(emptySet<String>(), mgr.closedByThePerson.value)
+        }
+
+    @Test
+    fun `a session the manager ends itself closes nothing`() =
+        runMgrTest { mgr, _ ->
+            stubLiveSession()
+            connectLive(mgr)
+
+            every { controllerRepo.isConnectionAlive(any()) } returns false
+            scope.testScheduler.advanceTimeBy(PAST_DEATH_MS)
+            scope.testScheduler.runCurrent()
+
+            assertEquals(emptySet<String>(), mgr.closedByThePerson.value)
+        }
 }

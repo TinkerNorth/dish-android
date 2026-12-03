@@ -68,6 +68,7 @@ class SetupConnectionViewModelTest {
         every { satellite.discoveredServers } returns discovered
         every { satellite.connections } returns connections
         every { satellite.staleSatelliteIds } returns stale
+        every { satellite.closedByThePerson } returns MutableStateFlow(emptySet())
         every { satellite.isScanning } returns scanning
         every { satellite.events } returns events
         every { hub.connections } returns summaries

@@ -247,8 +247,10 @@ class SatelliteConnectionManager
         // auto reconnect, a reappearing host, a silent retry) leaves them down until the user connects
         // one again or forgets it. A teardown the manager makes itself marks nothing. In memory only,
         // for this process. Added and checked under transitionLock, so a user disconnect lands wholly
-        // before or after a silent connect's check.
-        private val userDisconnected: MutableSet<String> = ConcurrentHashMap.newKeySet()
+        // before or after a silent connect's check. Published so the play model knows no pad waits
+        // for such a link.
+        private val _closedByThePerson = MutableStateFlow<Set<String>>(emptySet())
+        val closedByThePerson: StateFlow<Set<String>> = _closedByThePerson.asStateFlow()
 
         // Single-flight reconcile guard per id: heartbeat ticks fire every
         // second, the reconcile round-trip can take longer.
@@ -460,7 +462,7 @@ class SatelliteConnectionManager
             intent: ConnectIntent,
         ): Int? =
             synchronized(transitionLock) {
-                val isHeldDownByTheUser = intent != ConnectIntent.USER_INITIATED && conn.id in userDisconnected
+                val isHeldDownByTheUser = intent != ConnectIntent.USER_INITIATED && conn.id in _closedByThePerson.value
                 if (isHeldDownByTheUser) return null
                 if (conn.state.value != SatelliteSessionState.Idle) {
                     conn.updateServer(server)
@@ -577,7 +579,7 @@ class SatelliteConnectionManager
             val id = satelliteConnectionIdFor(server)
             if (intent == ConnectIntent.USER_INITIATED) {
                 retryAttempts.remove(id)
-                userDisconnected.remove(id)
+                _closedByThePerson.update { closed -> closed - id }
             }
             // Atomic find-or-create: prevents two concurrent first-time connects allocating duplicates.
             val conn = findOrCreate(id, server)
@@ -640,7 +642,7 @@ class SatelliteConnectionManager
             if (refusedAsIpv6(server, ConnectIntent.USER_INITIATED)) return
             val id = satelliteConnectionIdFor(server)
             retryAttempts.remove(id)
-            userDisconnected.remove(id)
+            _closedByThePerson.update { closed -> closed - id }
             // Atomic find-or-create (as in connect): concurrent PIN submits must not
             // allocate duplicates, and a submit must not stack on a live session.
             val conn = findOrCreate(id, server)
@@ -684,7 +686,7 @@ class SatelliteConnectionManager
             if (refusedAsIpv6(server, ConnectIntent.USER_INITIATED)) return
             val id = satelliteConnectionIdFor(server)
             retryAttempts.remove(id)
-            userDisconnected.remove(id)
+            _closedByThePerson.update { closed -> closed - id }
             val conn = findOrCreate(id, server)
             // A re-issued request supersedes any prior poll for this id, so two polls can't race to
             // openSession on the same satellite. The new poll is registered in the same locked step
@@ -1279,7 +1281,7 @@ class SatelliteConnectionManager
         // The user's disconnect: it also holds the satellite down against the app's own reconnects.
         fun disconnect(id: String) {
             synchronized(transitionLock) {
-                userDisconnected += id
+                _closedByThePerson.update { closed -> closed + id }
                 disconnectAt(id)
             }
         }
@@ -1354,7 +1356,7 @@ class SatelliteConnectionManager
                 }
             }
             disconnect(id)
-            userDisconnected.remove(id)
+            _closedByThePerson.update { closed -> closed - id }
             store.forgetSatellite(id)
             clearStale(id)
             retryAttempts.remove(id)

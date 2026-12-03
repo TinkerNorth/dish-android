@@ -77,6 +77,7 @@ class ConnectionCoordinatorTest {
         every { satellite.connections } returns satConnsFlow
         every { satellite.discoveredServers } returns discoveredFlow
         every { satellite.staleSatelliteIds } returns staleSatFlow
+        every { satellite.closedByThePerson } returns MutableStateFlow(emptySet())
         every { bt.states } returns btStatesFlow
         every { bt.staleBtIds } returns staleBtFlow
         // The composer derives from the observable flows; the hub still reads remembered() directly,

@@ -29,10 +29,11 @@ class PlayStateTest {
         bindings: Map<String, String> = EVERY_PAD_BOUND,
         deviceIds: Set<Int> = setOf(DIRECT_PAD, FRAMEWORK_PAD),
         leaveBehavior: LeaveBehavior = LeaveBehavior.PAUSE,
+        closedByThePerson: Boolean = false,
     ): PlayState =
         playStateFor(
             bindings = bindings,
-            summaries = listOf(link(PC, live)),
+            summaries = listOf(link(PC, live).copy(closedByThePerson = closedByThePerson)),
             deviceIds = deviceIds,
             presence = presence,
             leaveBehavior = leaveBehavior,
@@ -45,6 +46,30 @@ class PlayStateTest {
         assertEquals(setOf(DIRECT_SLOT, FRAMEWORK_SLOT, ON_SCREEN_SLOT), state.playing)
         assertEquals(emptySet<String>(), state.waitingForTheWindow)
         assertEquals(emptySet<String>(), state.waitingForTheLink)
+    }
+
+    // Nothing brings back a link the person closed (Stop, or Disconnect on the Connections screen)
+    // until they connect it again, so a pad bound to it is not waiting for anything.
+    @Test
+    fun `off screen a pad bound to a link the person closed waits for nothing`() {
+        val state = play(DishPresence.OFF_SCREEN, live = LinkState.Ready, closedByThePerson = true)
+
+        assertEquals(emptySet<String>(), state.waitingForTheLink)
+        assertEquals(emptySet<String>(), state.playing)
+    }
+
+    @Test
+    fun `on screen a pad bound to a link the person closed waits for nothing either`() {
+        val state = play(DishPresence.ON_SCREEN, live = LinkState.Saved, closedByThePerson = true)
+
+        assertEquals(emptySet<String>(), state.waitingForTheLink)
+    }
+
+    @Test
+    fun `a link that dropped by itself is still one to wait for`() {
+        val state = play(DishPresence.OFF_SCREEN, live = LinkState.Ready)
+
+        assertEquals(setOf(DIRECT_SLOT), state.waitingForTheLink)
     }
 
     @Test

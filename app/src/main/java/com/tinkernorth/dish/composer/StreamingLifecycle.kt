@@ -83,6 +83,9 @@ private fun keepsRunningOffScreen(
 internal fun streamingRunStoppedForIdle(before: StreamingRun): StreamingRun =
     if (before.presence == DishPresence.OFF_SCREEN) before.copy(running = false, idle = true) else before
 
+internal fun streamingRunStoppedByThePerson(before: StreamingRun): StreamingRun =
+    if (before.presence == DishPresence.OFF_SCREEN) before.copy(running = false) else before
+
 // Dish going from somewhere a person can see it to nowhere: what was playing just before, what
 // still can, and whether streaming carries on.
 data class Leave(
@@ -144,6 +147,10 @@ class StreamingLifecycle
         fun stopForIdle() {
             scope.launch(main) { settle(streamingRunStoppedForIdle(_run.value)) }
         }
+
+        // Stop, on the main thread: settled before it returns, so what follows streaming lets go
+        // of the pads and the locks before any link is closed.
+        fun stopByThePerson() = settle(streamingRunStoppedByThePerson(_run.value))
 
         private suspend fun follow(seen: Pair<PlayState, ServiceLife>) {
             val (state, service) = seen

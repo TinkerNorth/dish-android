@@ -19,6 +19,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.composer.ServiceLife
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.notification.dishAsItWasLeft
 import com.tinkernorth.dish.source.store.LeaveBehavior
@@ -27,12 +28,16 @@ import com.tinkernorth.dish.ui.main.BaseInputOverlayActivity
 import com.tinkernorth.dish.ui.main.MainActivity
 import com.tinkernorth.dish.ui.main.MouseOverlayActivity
 import com.tinkernorth.dish.ui.settings.SettingsActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
@@ -148,15 +153,92 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
             stopButton()?.actionIntent?.send()
 
             assertTrue("background play should end with the service", await { !isStreaming() })
-            assertTrue(
-                "the streaming notification should go; it still reads: ${streamingNotificationText()}",
-                await { streamingNotification() == null },
-            )
+            val notificationWent = await { streamingNotificationById() == null }
+            assertTrue("the streaming notification should go; it still reads: ${streamingNotificationText()}", notificationWent)
             assertTrue("no mark is left for play that was stopped", await { !markerFile().exists() })
             val reportsBefore = satellite.gamepadButtons.size
             key(KeyEvent.KEYCODE_BUTTON_B, KeyEvent.ACTION_DOWN)
             Thread.sleep(QUIET_MS)
             assertEquals("a pad that was stopped sends nothing", reportsBefore, satellite.gamepadButtons.size)
+        }
+    }
+
+    // Stop closes the link and nothing reconnects a link the person closed, so no pad is left
+    // waiting for it and nothing in between reads as reconnecting.
+    @Test
+    fun afterAStopWhileAwayNoPadWaitsForTheLinkItClosed() {
+        aDirectPadBoundToASatellite()
+        choose(LeaveBehavior.BACKGROUND)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            assertTrue(await(condition = ::isPlaying))
+            goHome()
+            assertTrue(await { presence() == DishPresence.OFF_SCREEN })
+            assertTrue("the notification should carry a Stop button", await { stopButton() != null })
+
+            stopButton()?.actionIntent?.send()
+
+            assertTrue("background play should end", await { !isStreaming() })
+            val nobodyWaits =
+                await {
+                    AppSingletons.play.state.value.waitingForTheLink
+                        .isEmpty()
+                }
+            assertTrue(
+                "no pad should wait for a link Stop closed; waiting: ${AppSingletons.play.state.value.waitingForTheLink}",
+                nobodyWaits,
+            )
+        }
+    }
+
+    @Test
+    fun aStopWhileDishIsATileLeavesTheTileSayingNothingIsStreaming() {
+        assumeTrue("this device has no picture-in-picture", canFloat())
+        choose(LeaveBehavior.BACKGROUND)
+        aDirectPadBoundToASatellite()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            assertTrue(await(condition = ::isPlaying))
+            scenario.tapThePill()
+            assertTrue(await { scenario.isATile() })
+            assertTrue("the notification should carry a Stop button", await { stopButton() != null })
+
+            stopButton()?.actionIntent?.send()
+
+            val nothing = context.getString(R.string.tile_nothing_to_stream)
+            val saysNothing = await { scenario.tileStatus() == nothing }
+            assertTrue(
+                "the tile should say nothing is streaming; it says ${scenario.tileStatus()}, " +
+                    "play ${AppSingletons.play.state.value}, links ${AppSingletons.hub.connections.value.map { it.live }}",
+                saysNothing,
+            )
+        }
+    }
+
+    // A Stop on a notification a person still sees after its service ended must not start the
+    // service again, which would put a fresh notification in front of them.
+    @Test
+    fun aStopOnAServiceThatHasEndedDoesNotStartItAgain() {
+        aDirectPadBoundToASatellite()
+        choose(LeaveBehavior.BACKGROUND)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            assertTrue(await(condition = ::isPlaying))
+            goHome()
+            assertTrue(await { presence() == DishPresence.OFF_SCREEN })
+            assertTrue("the notification should carry a Stop button", await { stopButton() != null })
+            val stop = checkNotNull(stopButton()).actionIntent
+            stop.send()
+            assertTrue("the first Stop should end the service", await { AppSingletons.serviceLiveness.state.value == ServiceLife.GONE })
+
+            val seen = Collections.synchronizedSet(mutableSetOf<ServiceLife>())
+            val watch = CoroutineScope(Dispatchers.Unconfined).launch { AppSingletons.serviceLiveness.state.collect(seen::add) }
+            try {
+                stop.send()
+                Thread.sleep(QUIET_MS)
+            } finally {
+                watch.cancel()
+            }
+
+            assertEquals("a Stop on an ended service started it: $seen", setOf(ServiceLife.GONE), seen.toSet())
+            assertEquals("nothing should be posted", null, streamingNotificationById())
         }
     }
 

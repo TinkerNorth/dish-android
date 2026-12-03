@@ -38,6 +38,9 @@ data class ConnectionSummary(
     val boundSlotIds: List<String>,
     val btProfile: String? = null,
     val satelliteControllerTypes: Map<String, Int> = emptyMap(),
+    // The person closed this link (Stop, or Disconnect): nothing reconnects it until they connect it
+    // again, so no pad bound to it is waiting for it.
+    val closedByThePerson: Boolean = false,
 )
 
 @Singleton
