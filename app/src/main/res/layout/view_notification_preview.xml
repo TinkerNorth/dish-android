@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- A picture of the streaming notification while Dish plays in the background,
      drawn from the notification's own strings: Android's header (Dish's glyph
-     and name), the title, the words with the PC's name set in code, and its two
-     buttons. A screen reader hears the one description, not a list of buttons
-     it cannot press. -->
+     and name), the title, the words with the PC's name set in code, and its
+     buttons: Floating tile, shown in code only on a phone whose notification
+     has it, and Stop. A screen reader hears the one description, not a list of
+     buttons it cannot press. -->
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     style="@style/Widget.Dish.Card"
@@ -49,16 +50,17 @@
             android:orientation="horizontal">
 
             <TextView
+                android:id="@+id/tvPreviewFloat"
                 style="@style/TextAppearance.Dish.Label.Accent"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginEnd="@dimen/spacing_4xl"
                 android:text="@string/streaming_notification_float" />
 
             <TextView
                 style="@style/TextAppearance.Dish.Label.Accent"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="@dimen/spacing_4xl"
                 android:text="@string/streaming_notification_stop" />
         </LinearLayout>
     </LinearLayout>
