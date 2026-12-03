@@ -7,7 +7,6 @@ import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import androidx.annotation.DrawableRes
 import androidx.core.app.NotificationCompat
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.source.notification.STREAMING_CHANNEL
@@ -153,15 +152,6 @@ private fun buttonFor(
                 StreamingService.ACTION_STOP_ALL,
                 STOP_REQUEST,
             ).build()
-    }
-
-@DrawableRes
-internal fun noticeActionGlyphFor(action: NoticeAction): Int =
-    when (action) {
-        NoticeAction.MUTE_MIC -> R.drawable.ic_mic_off
-        NoticeAction.UNMUTE_MIC -> R.drawable.ic_mic
-        NoticeAction.FLOAT -> R.drawable.ic_float_tile
-        NoticeAction.STOP -> R.drawable.ic_stop
     }
 
 private fun serviceButton(

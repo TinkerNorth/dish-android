@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ic_overlay_link at the card-glyph size, for a TextView's compound drawable, which Android draws at
+     the drawable's own size: the streaming pill's link. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:width="@dimen/icon_card_glyph"
+        android:height="@dimen/icon_card_glyph"
+        android:drawable="@drawable/ic_overlay_link" />
+</layer-list>

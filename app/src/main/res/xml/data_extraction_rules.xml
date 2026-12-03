@@ -5,12 +5,19 @@
     so we exclude the whole file from cloud backup and device transfer rather
     than risk the keys leaving the device. Users will re-pair on a new device,
     which is the right answer for credential material.
+
+    NotificationAskStore's file says what Android on this phone was asked about
+    notifications. Restored onto another phone it would claim Android there had
+    been asked, and Dish would send a person to Android's settings instead of
+    showing its prompt.
 -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="connection_store.xml" />
+        <exclude domain="sharedpref" path="notification_asks.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="connection_store.xml" />
+        <exclude domain="sharedpref" path="notification_asks.xml" />
     </device-transfer>
 </data-extraction-rules>

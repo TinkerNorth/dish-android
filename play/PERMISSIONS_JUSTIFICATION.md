@@ -32,11 +32,11 @@ These are the user-facing explanations for the Play Console "Sensitive Permissio
 
 **Why we declare it**: We surface a sticky session notification while a controller is actively streaming, plus actionable error banners (satellite disconnected mid-game, discoverability expired, etc.). Declining is graceful: the app runs normally, just without the visible notification.
 
-**When it is requested**: at runtime, when the user chooses *Floating tile* or *Background* under Settings, *When you leave Dish*. In those two modes the notification is the one place that shows the session is still streaming off screen and carries its Stop button. It is requested at no other time.
+**When it is requested**: at runtime, in two places. Once, the first time a controller in Direct mode streams while Dish's notifications are off: Dish first explains, with a picture of the notification, that it is the one place that shows the session still streaming off screen and carries its Stop button, and Android's prompt comes up only if the user chooses to turn notifications on. And whenever the user taps the button on Settings' *Notifications* card. It is requested at no other time; choosing what leaving Dish does asks for nothing.
 
 ## POST_PROMOTED_NOTIFICATIONS (API 36+)
 
-**Why we declare it**: While a controller keeps streaming with Dish off screen, which happens only when the user chose *Background* under *When you leave Dish*, the session notification asks to be shown as a live notification: a chip in the status bar with Dish's icon and the time since the user left, or "Waiting" while the connection to the host is down. The activity is ongoing, started by the user, and has a start and an end; the notification stops asking the moment Dish is back on screen or the session ends. It is never used for anything else, and the user can switch live notifications off for Dish in Android's settings.
+**Why we declare it**: While a controller keeps streaming with Dish off screen, which happens with *Background* under *When you leave Dish* (the default) or after the user taps the streaming pill's *Background* button, the session notification asks to be shown as a live notification: a chip in the status bar with Dish's icon and the time since the user left, or "Waiting" while the connection to the host is down. The activity is ongoing, started by the user, and has a start and an end; the notification stops asking the moment Dish is back on screen or the session ends. It is never used for anything else, and the user can switch live notifications off for Dish in Android's settings.
 
 ## WAKE_LOCK
 

@@ -48,6 +48,7 @@ import com.tinkernorth.dish.source.usb.PathChoice
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
 import com.tinkernorth.dish.ui.common.DishNavigator
 import com.tinkernorth.dish.ui.common.DishSpinnerDrawable
+import com.tinkernorth.dish.ui.common.NotificationsOffers
 import com.tinkernorth.dish.ui.common.StreamTileController
 import com.tinkernorth.dish.ui.common.StreamTiles
 import com.tinkernorth.dish.ui.common.applyDishActivityTransitions
@@ -96,6 +97,8 @@ class MainActivity :
     @Inject lateinit var play: PlayComposer
 
     @Inject lateinit var streamTiles: StreamTiles
+
+    @Inject lateinit var notificationsOffers: NotificationsOffers
 
     @Inject lateinit var backgroundPlayLedger: BackgroundPlayLedger
 
@@ -183,6 +186,7 @@ class MainActivity :
         applyPaneLayout(resources.configuration)
         gamepadHost = attachHost()
         streamTile = streamTiles.attach(this, binding.root)
+        notificationsOffers.attach(this)
         applyDishSystemBars(binding.root)
         applyDishActivityTransitions()
         attachDonatePill()

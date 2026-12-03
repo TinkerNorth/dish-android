@@ -10,6 +10,9 @@ import io.mockk.verify
 // come back only under the file names and keys the build that wrote them used.
 internal const val USER_PREFERENCES_FILE = "user_preferences"
 
+// What Dish asked this phone about notifications: kept out of every backup.
+internal const val NOTIFICATION_ASKS_FILE = "notification_asks"
+
 // A store reads and writes its one file and no other.
 internal fun verifyOnlyPrefsFile(
     context: Context,

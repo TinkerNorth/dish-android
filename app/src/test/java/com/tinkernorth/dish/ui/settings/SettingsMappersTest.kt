@@ -9,10 +9,9 @@ import com.tinkernorth.dish.source.notification.NotificationAccess
 import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.store.ThemeMode
 import com.tinkernorth.dish.source.system.TileSupport
+import com.tinkernorth.dish.ui.common.NotificationsRoute
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingsMappersTest {
@@ -87,51 +86,45 @@ class SettingsMappersTest {
     }
 
     @Test
-    fun `with notifications off for Dish a behavior that carries on warns that Dish cannot say so`() {
-        assertEquals(LeaveWarning.NOTIFICATIONS_OFF, leaveWarningFor(LeaveBehavior.BACKGROUND, NotificationAccess.OFF_FOR_DISH))
-        assertEquals(LeaveWarning.NOTIFICATIONS_OFF, leaveWarningFor(LeaveBehavior.TILE, NotificationAccess.OFF_FOR_DISH))
+    fun `with notifications allowed the card says so and leads to Android's settings for them`() {
+        assertEquals(
+            NotificationsRow(R.string.settings_notifications_on, R.string.settings_notifications_manage),
+            notificationsRowFor(NotificationAccess.ALLOWED, NotificationsRoute.DISH_SETTINGS),
+        )
     }
 
     @Test
-    fun `with only the streaming notification switched off the warning names that one`() {
-        assertEquals(LeaveWarning.STREAMING_NOTICE_OFF, leaveWarningFor(LeaveBehavior.BACKGROUND, NotificationAccess.OFF_FOR_STREAMING))
-        assertEquals(LeaveWarning.STREAMING_NOTICE_OFF, leaveWarningFor(LeaveBehavior.TILE, NotificationAccess.OFF_FOR_STREAMING))
+    fun `with notifications off and Android still prompting the button turns them on`() {
+        assertEquals(
+            NotificationsRow(R.string.settings_notifications_off, R.string.settings_notifications_turn_on),
+            notificationsRowFor(NotificationAccess.OFF_FOR_DISH, NotificationsRoute.PROMPT),
+        )
     }
 
     @Test
-    fun `pausing needs no notification, so it never warns`() {
-        for (access in NotificationAccess.entries) {
-            assertEquals(access.name, LeaveWarning.NONE, leaveWarningFor(LeaveBehavior.PAUSE, access))
-        }
+    fun `once Android stops prompting the button says it goes to Android's settings`() {
+        assertEquals(
+            NotificationsRow(R.string.settings_notifications_off, R.string.settings_notifications_turn_on_in_android),
+            notificationsRowFor(NotificationAccess.OFF_FOR_DISH, NotificationsRoute.DISH_SETTINGS),
+        )
     }
 
     @Test
-    fun `with the notification allowed nothing warns`() {
-        for (behavior in LeaveBehavior.entries) {
-            assertEquals(behavior.name, LeaveWarning.NONE, leaveWarningFor(behavior, NotificationAccess.ALLOWED))
-        }
+    fun `a streaming notification switched off is named, and switched on in Android's settings`() {
+        assertEquals(
+            NotificationsRow(R.string.settings_notifications_streaming_off, R.string.settings_notifications_turn_on_in_android),
+            notificationsRowFor(NotificationAccess.OFF_FOR_STREAMING, NotificationsRoute.CHANNEL_SETTINGS),
+        )
     }
 
     @Test
-    fun `choosing a behavior that carries on asks for notifications where Android has a prompt and Dish is switched off`() {
-        assertTrue(asksForNotifications(LeaveBehavior.BACKGROUND, NotificationAccess.OFF_FOR_DISH, sdkInt = 33))
-        assertTrue(asksForNotifications(LeaveBehavior.TILE, NotificationAccess.OFF_FOR_DISH, sdkInt = 37))
-    }
+    fun `each state of notifications has words of its own`() {
+        val states =
+            NotificationAccess.entries
+                .map { access -> notificationsRowFor(access, NotificationsRoute.PROMPT).stateRes }
+                .toSet()
 
-    @Test
-    fun `an Android without the prompt is never asked`() {
-        assertFalse(asksForNotifications(LeaveBehavior.BACKGROUND, NotificationAccess.OFF_FOR_DISH, sdkInt = 32))
-    }
-
-    @Test
-    fun `a channel a person switched off is theirs to switch on, so no prompt is raised for it`() {
-        assertFalse(asksForNotifications(LeaveBehavior.BACKGROUND, NotificationAccess.OFF_FOR_STREAMING, sdkInt = 37))
-    }
-
-    @Test
-    fun `pausing, or notifications already allowed, asks for nothing`() {
-        assertFalse(asksForNotifications(LeaveBehavior.PAUSE, NotificationAccess.OFF_FOR_DISH, sdkInt = 37))
-        assertFalse(asksForNotifications(LeaveBehavior.BACKGROUND, NotificationAccess.ALLOWED, sdkInt = 37))
+        assertEquals(NotificationAccess.entries.size, states.size)
     }
 
     @Test

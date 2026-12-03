@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ic_dish_connected at the card-glyph size, for a TextView's compound drawable, which Android draws at
+     the drawable's own size: Dish's glyph in the picture of its notification. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:width="@dimen/icon_card_glyph"
+        android:height="@dimen/icon_card_glyph"
+        android:drawable="@drawable/ic_dish_connected" />
+</layer-list>

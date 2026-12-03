@@ -22,27 +22,16 @@
         android:alpha="0.85"
         android:visibility="gone">
 
-        <LinearLayout
+        <TextView
+            android:id="@+id/tvStreamingHint"
+            style="@style/TextAppearance.Dish.Label.Accent"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical">
-
-            <ImageView
-                android:layout_width="@dimen/icon_card_glyph"
-                android:layout_height="@dimen/icon_card_glyph"
-                android:src="@drawable/ic_overlay_link"
-                app:tint="@color/colorPrimary"
-                android:importantForAccessibility="no"
-                android:layout_marginEnd="@dimen/spacing_md" />
-
-            <TextView
-                android:id="@+id/tvStreamingHint"
-                style="@style/TextAppearance.Dish.Label.Accent"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/low_power_streaming_hint" />
-        </LinearLayout>
+            android:drawablePadding="@dimen/spacing_md"
+            android:gravity="center_vertical"
+            android:text="@string/low_power_streaming_hint"
+            app:drawableStartCompat="@drawable/ic_overlay_link_glyph"
+            app:drawableTint="@color/colorPrimary" />
 
         <LinearLayout
             android:id="@+id/llPillActions"

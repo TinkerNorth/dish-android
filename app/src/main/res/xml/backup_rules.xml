@@ -2,8 +2,10 @@
 <!--
     Legacy auto-backup rules (API < 31; superseded by data_extraction_rules.xml
     on newer devices). Same policy: keep the satellite shared keys off cloud
-    backup by excluding the whole ConnectionStore SharedPrefs file.
+    backup by excluding the whole ConnectionStore SharedPrefs file, and keep
+    what this phone was asked about notifications on this phone.
 -->
 <full-backup-content>
     <exclude domain="sharedpref" path="connection_store.xml" />
+    <exclude domain="sharedpref" path="notification_asks.xml" />
 </full-backup-content>

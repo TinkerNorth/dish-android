@@ -43,6 +43,8 @@ abstract class BaseGamepadHostActivity : AppCompatActivity() {
 
     @Inject lateinit var streamTiles: StreamTiles
 
+    @Inject lateinit var notificationsOffers: NotificationsOffers
+
     private var gamepadHost: GamepadActivityHost? = null
 
     // The app-wide mic chip rides the same scaffolding as the low-power chrome, so a hot (or
@@ -67,6 +69,7 @@ abstract class BaseGamepadHostActivity : AppCompatActivity() {
                 capabilityComposer,
             ).also { it.setScreenHold(holdsScreenAwake) }
         streamTiles.attach(this, rootView)
+        notificationsOffers.attach(this)
     }
 
     protected fun openExternalUrl(url: String) = openExternalLink(url, notifications)
