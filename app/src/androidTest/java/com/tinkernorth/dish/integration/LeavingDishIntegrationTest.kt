@@ -10,6 +10,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.TextView
 import androidx.annotation.IdRes
 import androidx.core.content.ContextCompat
@@ -225,6 +226,37 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
             assertEquals(context.getString(R.string.tile_streaming), scenario.tileStatus())
             scenario.onActivity(::assertTheTilesDotsAreItsOwn)
         }
+    }
+
+    // Scrolling screens leave low_power_chip_scroll_clearance at their end for the pill; with both
+    // its rows showing, the pill and its margin must fit in it.
+    @Test
+    fun withADirectPadPlayingTheStreamingPillFitsTheRoomScreensLeaveForIt() {
+        aDirectPadBoundToASatellite()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            assertTrue(await(condition = ::isPlaying))
+            assertTrue("the pill should show its buttons", await { scenario.pillShowsItsButtons() })
+
+            val (pillNeeds, roomLeft) = scenario.pillAgainstItsRoom()
+
+            assertTrue("the pill needs ${pillNeeds}px, screens leave ${roomLeft}px", pillNeeds <= roomLeft)
+        }
+    }
+
+    private fun <A : Activity> ActivityScenario<A>.pillShowsItsButtons(): Boolean {
+        val shown = AtomicBoolean()
+        onActivity { shown.set(it.findViewById<View>(R.id.llPillActions).isShown) }
+        return shown.get()
+    }
+
+    private fun <A : Activity> ActivityScenario<A>.pillAgainstItsRoom(): Pair<Int, Int> {
+        val measured = AtomicReference(0 to 0)
+        onActivity { activity ->
+            val pill = activity.findViewById<View>(R.id.llStreamingHint)
+            val margin = (pill.layoutParams as ViewGroup.MarginLayoutParams).bottomMargin
+            measured.set(pill.height + margin to activity.resources.getDimensionPixelSize(R.dimen.low_power_chip_scroll_clearance))
+        }
+        return measured.get()
     }
 
     // The input overlays float like every other screen: their own touch controls stop in a tile,

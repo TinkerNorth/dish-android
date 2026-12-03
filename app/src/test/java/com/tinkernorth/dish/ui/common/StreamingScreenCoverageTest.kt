@@ -71,6 +71,34 @@ class StreamingScreenCoverageTest {
         assertTrue(hasOverlayIncludes(File(mainDir, "res/layout/screen_scaffold.xml")))
     }
 
+    // The streaming pill floats over the bottom of every screen while a pad streams. A screen's
+    // scrolling content leaves room for it at its end, drawn under the pill rather than clipped, so
+    // nothing can be left behind it.
+    @Test
+    fun `every scrolling screen leaves room at its end for the streaming pill`() {
+        val crowded =
+            File(mainDir, "res")
+                .listFiles { dir -> dir.name.startsWith("layout") }
+                .orEmpty()
+                .flatMap { dir -> dir.listFiles { f -> f.name.startsWith("activity_") }.orEmpty().map { dir.name to it } }
+                .flatMap { (dirName, layout) -> scrollContainersIn(layout.readText()).map { "$dirName/${layout.name}" to it } }
+                .filterNot { (_, container) -> leavesRoomForThePill(container) }
+                .map { (where, _) -> where }
+        assertTrue("scrolling screens that let the streaming pill cover their end: $crowded", crowded.isEmpty())
+    }
+
+    private fun scrollContainersIn(xml: String): List<String> =
+        Regex("""<(?:androidx\.core\.widget\.NestedScrollView|ScrollView|androidx\.recyclerview\.widget\.RecyclerView)\b[^>]*>""")
+            .findAll(xml.replace(Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL), ""))
+            .map { it.value }
+            .toList()
+
+    private fun leavesRoomForThePill(container: String): Boolean {
+        val paddsItsEnd = container.contains("android:paddingBottom=\"@dimen/low_power_chip_scroll_clearance\"")
+        val drawsUnderThePill = container.contains("android:clipToPadding=\"false\"")
+        return paddsItsEnd && drawsUnderThePill
+    }
+
     // Every screen a Direct pad can play behind carries the tile, the input overlays included:
     // their touch controls stop in a tile, the Direct pad does not.
     @Test

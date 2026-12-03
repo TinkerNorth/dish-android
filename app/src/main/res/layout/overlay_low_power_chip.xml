@@ -18,7 +18,7 @@
         android:orientation="vertical"
         android:gravity="center_horizontal"
         android:paddingHorizontal="@dimen/spacing_5xl"
-        android:paddingVertical="@dimen/spacing_lg"
+        android:paddingVertical="@dimen/spacing_sm"
         android:alpha="0.85"
         android:visibility="gone">
 
@@ -37,7 +37,6 @@
             android:id="@+id/llPillActions"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/spacing_xs"
             android:orientation="horizontal"
             android:visibility="gone">
 
