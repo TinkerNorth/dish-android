@@ -4,10 +4,12 @@
 package com.tinkernorth.dish.integration
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -39,6 +41,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -480,6 +483,80 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
             assertTrue(
                 "the button the pad held should be released on the satellite",
                 await { satellite.gamepadButtons.lastOrNull() == NEUTRAL },
+            )
+        }
+    }
+
+    // Android refuses to move a pinned app back, so the tap asks nothing of a departure that never
+    // happened, and the next departure does what was chosen.
+    @Test
+    fun aBackgroundTapAndroidRefusesLeavesTheNextDepartureToTheChoice() {
+        choose(LeaveBehavior.PAUSE)
+        aDirectPadBoundToASatellite()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            assertTrue("the pad should play while Dish is on screen", await(condition = ::isPlaying))
+            scenario.pin()
+            try {
+                scenario.tapBackgroundOnThePill()
+                Thread.sleep(QUIET_MS)
+                assertEquals("a pinned Dish stays on screen", DishPresence.ON_SCREEN, presence())
+                assertEquals(LeaveBehavior.PAUSE, AppSingletons.play.state.value.leaveBehavior)
+            } finally {
+                unpin()
+            }
+
+            goHome()
+
+            assertTrue("Dish should read as off screen", await { presence() == DishPresence.OFF_SCREEN })
+            val stopped = await { !isStreaming() }
+            assertTrue("streaming should stop, as Pause says", stopped)
+        }
+    }
+
+    private fun <A : Activity> ActivityScenario<A>.pin() {
+        val task = AtomicInteger()
+        onActivity { task.set(it.taskId) }
+        val said = shell("am task lock ${task.get()}")
+        val pinned = await { lockTaskState() != ActivityManager.LOCK_TASK_MODE_NONE }
+        assertTrue("Dish should be pinned; the shell said \"$said\"", pinned)
+    }
+
+    private fun unpin() {
+        val said = shell("am task lock stop")
+        val unpinned = await { lockTaskState() == ActivityManager.LOCK_TASK_MODE_NONE }
+        assertTrue("Dish should be unpinned; the shell said \"$said\"", unpinned)
+    }
+
+    private fun lockTaskState(): Int = context.getSystemService(ActivityManager::class.java).lockTaskModeState
+
+    // Read to its end, so the command has finished when this returns.
+    private fun shell(command: String): String {
+        val output = instrumentation.uiAutomation.executeShellCommand(command)
+        return ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes().decodeToString().trim() }
+    }
+
+    // Android still has the tile set to float on leaving when the tap moves Dish back: the plan that
+    // turns it off follows the ask a moment later.
+    @Test
+    fun withTheTileChosenThePillsBackgroundButtonStepsIntoTheBackgroundNotATile() {
+        assumeTrue("Android floats an app on leaving from API 31", Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+        assumeTrue("this device has no picture-in-picture", canFloat())
+        choose(LeaveBehavior.TILE)
+        val satellite = aDirectPadBoundToASatellite()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            assertTrue("the pad should play while Dish is on screen", await(condition = ::isPlaying))
+
+            scenario.tapBackgroundOnThePill()
+
+            val stepped = await { presence() == DishPresence.OFF_SCREEN }
+            assertTrue("Dish should step into the background, but reads ${presence()}", stepped)
+            Thread.sleep(QUIET_MS)
+            assertFalse("the background is not the tile", scenario.isATile())
+            assertEquals(DishPresence.OFF_SCREEN, presence())
+            assertTrue("streaming should carry on", isStreaming())
+            assertTrue(
+                "a press made in the background should reach the satellite",
+                satellite.comesToSeeHeld(KeyEvent.KEYCODE_BUTTON_B, XUSB_B),
             )
         }
     }

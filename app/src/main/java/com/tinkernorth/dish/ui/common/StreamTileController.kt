@@ -257,10 +257,11 @@ class StreamTileController internal constructor(
         activity.setPictureInPictureParams(paramsFor(next))
     }
 
-    // The tap is counted before Dish steps back, so the departure it starts already keeps playing.
+    // The tap counts only for a departure Android lets happen: a pinned Dish is not moved back. It
+    // is counted before Dish stops, which Android does only after this returns, so the departure
+    // it starts already keeps playing.
     private fun keepPlayingInTheBackground() {
-        backgroundAsks.ask()
-        activity.moveTaskToBack(true)
+        if (activity.moveTaskToBack(true)) backgroundAsks.ask()
     }
 
     // Android throws at a request to float a screen it has already stopped, so one is not asked.
