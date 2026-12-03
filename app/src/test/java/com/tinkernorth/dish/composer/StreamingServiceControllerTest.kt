@@ -241,6 +241,23 @@ class StreamingServiceControllerTest {
             verify(exactly = 2) { context.startService(any()) }
         }
 
+    // The service's own foreground start can be refused in onCreate: it goes from on its way to gone
+    // without ever coming up.
+    @Test
+    fun `a service whose start was refused before it came up is started again when work rises`() =
+        runTest(scope.testScheduler) {
+            val context = mockk<Context>(relaxed = true)
+            start(context)
+            slots.value = 1
+            settle()
+            serviceGoesAway()
+            slots.value = 0
+            settle()
+            slots.value = 1
+            settle()
+            verify(exactly = 2) { context.startService(any()) }
+        }
+
     @Test
     fun `a service that stopped itself under held work waits for work to rise again`() =
         runTest(scope.testScheduler) {
