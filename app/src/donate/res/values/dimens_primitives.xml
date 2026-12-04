@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    PRIMITIVE TOKENS only the donate screens use, named as on the main scale
+    (`size_N` is N dp). Only the flavours that take tips build these screens.
+-->
+<resources>
+    <dimen name="size_56">56dp</dimen>
+</resources>

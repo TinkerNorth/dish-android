@@ -39,13 +39,13 @@ names.
 
 | File | Role |
 |---|---|
-| `values/colors_primitives.xml` | shared raw palette (cyan, navy, slate, paper, severity) |
+| `values/colors_primitives.xml` | shared raw palette (cyan, navy, slate, paper, cloud, severity, and the low-power dim's ink and ash) |
 | `values/colors.xml` | **light-mode** semantic → primitive mapping |
 | `values-night/colors.xml` | **dark-mode** override (only the slots that differ from light) |
 
 Tokens not overridden in `values-night/` fall back to `values/`, so
-mode-neutral roles (severity, scrim, alpha-derived outlines) live only in
-the light file. The cyan brand primary is restated in both for one-place
+mode-neutral roles (severity, scrim, alpha-derived outlines, the low-power
+dim's pair) live only in the light file. The cyan brand primary is restated in both for one-place
 lookup.
 
 The user's choice in **Settings → Appearance** (System / Light / Dark) is
@@ -58,9 +58,9 @@ way a device-wide uiMode change does.
 
 | Token | Light | Dark | Role |
 |---|---|---|---|
-| `colorBackground` | `paper_75` | `navy_900` | app + window background |
-| `colorSurface` | `paper_50` | `navy_800` | cards, dialogs |
-| `colorSurfaceDim` | `paper_100` | `navy_700` | empty-state surfaces |
+| `colorBackground` | `cloud_200` | `navy_900` | app + window background |
+| `colorSurface` | `cloud_50` | `navy_800` | cards, dialogs |
+| `colorSurfaceDim` | `cloud_400` | `navy_700` | empty-state surfaces |
 | `colorOnSurface` | `navy_900` | `paper_50` | primary text |
 | `colorOnPrimary` | `navy_900` | `navy_900` | text on cyan fills |
 | `colorPrimary` | `signal_cyan_500` | (same) | brand accent |
@@ -69,14 +69,19 @@ way a device-wide uiMode change does.
 | `colorOutline` | `signal_cyan_300` | (same) | component borders (cyan @ ~18% alpha) |
 | `colorCardStroke` | `signal_cyan_200` | (same) | card stroke (cyan @ ~12% alpha) |
 | `colorIconContainerFill` | `signal_cyan_100` | (same) | subtle fills (cyan @ ~6%) |
-| `colorSuccess` / `colorError` / `colorWarning` | severity primitives | (same) | status |
-| `colorOverlayScrim` | `ink_900_a80` | (same) | low-power dim |
+| `colorSuccess` | `green_500` | (same) | status: success |
+| `colorError` | `red_500` | (same) | status: error |
+| `colorWarning` | `amber_500` | (same) | status: warning |
+| `colorOverlayScrim` | `ink_900_a80` | (same) | modal scrims (`Widget.Dish.Scrim`) |
+| `colorLowPowerBackground` | `ink_900` | (same) | the low-power dim's background: black, so an OLED panel switches those pixels off |
+| `colorLowPowerText` | `ash_500` | (same) | the low-power dim's words: a warm grey, lighting blue (the subpixel that wears fastest) no more than red or green |
 
 The full primitive palette (including the M3 container family, surface
 hierarchy, tertiary, and inverse slots) lives in
 `colors_primitives.xml`. Callsites should never reference primitives
 directly; route through a semantic name and add one if the slot you
-need doesn't exist.
+need doesn't exist. `DocumentationAgreesWithCodeTest` holds every row of
+the table above to `colors.xml` and `values-night/colors.xml`.
 
 **M3 attr surface.** `Theme.Dish` pins the full M3 container hierarchy
 (`colorSurfaceContainer*`, `colorPrimaryContainer`, `colorTertiary`,
@@ -113,11 +118,18 @@ text/icon view (the recipe is a one-line `<selector>` in `res/color/`).
 
 **Primitives** (value-encoded dp/sp):
 
-- dp scale: `size_1, _2, _3, _4, _6, _8, _10, _11, _12, _14, _16, _18, _20,
-  _22, _24, _28, _32, _36, _40, _56, _64, _280` (literal dp value in name).
-  `0dp` is intentionally NOT here: it is reserved as the idiomatic Android
-  "weight-distributed child" sentinel.
-- sp scale: `text_10` through `text_24`, plus `text_64` (hero clock).
+- dp scale: `size_1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _14, _15,
+  _16, _18, _20, _22, _24, _28, _32, _36, _40, _80, _96, _140, _160, _280,
+  _600` (literal dp value in name). `0dp` is intentionally NOT here: it is
+  reserved as the idiomatic Android "weight-distributed child" sentinel.
+- sp scale: `text_10, _11, _12, _13, _14, _15, _18, _22, _24, _48` (`text_48`
+  is the low-power clock).
+- donate dp scale: `size_56`, in `src/donate/res/values/dimens_primitives.xml`:
+  the sizes only the donate screens use. Only the flavours that take tips build
+  those screens, so the Amazon build carries no size it never uses.
+
+`DocumentationAgreesWithCodeTest` holds the three lists to the two
+`dimens_primitives.xml` files.
 
 **Semantic** (grouped by section in `dimens.xml`):
 
@@ -131,7 +143,8 @@ text/icon view (the recipe is a one-line `<selector>` in `res/color/`).
 | chip | `chip_padding_horizontal/_vertical`, `chip_margin_end` |
 | dialog / overlay | `dialog_inline_max_width` |
 | notification | `notification_rail_width`, `notification_elevation`, `notification_padding_horizontal/_vertical`, `notification_text_leading_indent`, `notification_text_title/_body/_action` |
-| text sizes (role-named sp) | `text_caption` (10) → `text_hero` (64); see `text_appearance.xml` for the canonical mapping into TextAppearance styles |
+| low power | `low_power_chip_scroll_clearance`, `low_power_dim_body_max_width`, `low_power_drift_step` (how far the dim's words move at each step), `low_power_drift_margin` (how far they keep from the edges, past the bars and any cutout) |
+| text sizes (role-named sp) | `text_caption` (10) → `text_hero` (48); see `text_appearance.xml` for the canonical mapping into TextAppearance styles |
 
 ### Elevation → `values/elevations.xml`
 
@@ -209,7 +222,7 @@ line spacing).
 Letter-spacing canon (single source of truth, do not drift):
 - `0.02`: Body / BodySmall / BodyLarge and their variants (Body.Mono,
   BodyLarge.Bold), the low end of the M3 body tracking range.
-- `0.04`: Hero (giant numerals).
+- `0.04`: Hero (the low-power clock).
 - `0.06`: Label.Tight (compact status tag beside a value).
 - `0.12`: Label / Label.Accent / Display.Large (eyebrows + brand wordmark).
 - `0.18`: Caption (small mono micro-eyebrow / footer).
@@ -238,10 +251,14 @@ the M3 base sets `letterSpacing=0` (no tracking) and `textAllCaps=false`
 | `Title.Large` | 18sp | on-surface | sans-serif | bold | none | none |
 | `Display` | 22sp | primary | monospace | bold | none | none |
 | `Display.Large` | 24sp | primary | sans-serif | bold | 0.12 | none |
-| `Hero` | 64sp | primary | monospace | bold | 0.04 | none |
+| `Hero` | 48sp | low-power text | sans-serif-light | normal | 0.04 | none |
 
 Every style has `parent=""` so the attribute list is fully enumerated: no
 surprise inheritance from Material/AppCompat text-appearance defaults.
+`DocumentationAgreesWithCodeTest` holds the table to `text_appearance.xml`.
+
+`Hero` is the low-power dim's clock: a light face in the dim's warm grey,
+because thin strokes light few pixels on a panel that is otherwise off.
 
 ---
 
@@ -302,6 +319,7 @@ wires `materialButtonStyle = Widget.Dish.Button` as the global default):
 | `Widget.Dish.Toolbar` | `Widget.Material3.Toolbar` | `colorBackground` bg, `colorOnSurface` title, `ic_chevron_left` nav icon, action-bar height | both Activity toolbars (Settings + Connections) |
 | `Widget.Dish.StatusDot.Small` | `""` | `icon_dot` size + `dot_circle` background | small status indicators |
 | `Widget.Dish.StatusDot.Large` | `""` | `icon_dot_lg` size + `dot_circle` background | slot-card / row status indicators |
+| `Widget.Dish.LowPower` | `""` | `match_parent` both ways, `colorLowPowerBackground` fill, `gone` by default; takes no taps, because the gamepad host swallows the gesture that wakes the screen | the low-power dim's root (`overlay_low_power.xml`) |
 | `Widget.Dish.EmptyStateText` | `""` | base: `match_parent` width, `TextAppearance.Dish.BodySmall` | never used directly; pick a variant |
 | `Widget.Dish.EmptyStateText.Section` | `Widget.Dish.EmptyStateText` | + `spacing_xl` vertical padding | `tvSatelliteEmpty` + `tvBtEmpty` in `activity_connections.xml` (standalone empty-state row inside a section, no surrounding card) |
 | `Widget.Dish.Switch` | `Widget.Material3.CompoundButton.MaterialSwitch` | hides side labels (`textOn`/`textOff` empty, `showText=false`); thumb + track colors come from the Material theme | every `com.google.android.material.materialswitch.MaterialSwitch` in the app (M3 widget class, different from the M2 `SwitchMaterial` the codebase used pre-migration) |
@@ -324,11 +342,20 @@ inner ids; include sites reach those ids through View Binding (e.g.
 | `binding_pill.xml` | `binding_section_destination.xml`, `setup_host_row.xml`, `setup_review_card.xml`, and `section_header.xml`, which includes it | one `TextView` (`tvPillText`, `Widget.Dish.Pill.Label`): a label, sometimes with a glyph as a compound drawable, on a toned background | the tone, which the code sets per state |
 | `card_row_icon_label_value.xml` | Settings Crash card, Settings Privacy card (2) | leading 36dp `bg_icon_container` FrameLayout hosting `cardRowIcon` (Icon.Card) + vertical title/subtitle column (`cardRowTitle` = Title, `cardRowSubtitle` = Body) | the `MaterialCardView` wrapper, the outer row's `gravity` (top vs center_vertical), the trailing affordance (Switch vs chevron) |
 | `item_connection_empty.xml` | the Satellite, Bluetooth and Moonlight list adapters' empty row | single `TextView` in `Widget.Dish.EmptyStateText.Section` | the text, which the adapter sets |
-| `overlay_stream_tile.xml` | every layout that carries `overlay_low_power` (`StreamingScreenCoverageTest` holds them equal) | what a screen shows while it is a picture-in-picture tile: a status dot and line, the controller count and host, how many controllers wait for the window, the microphone glyph and the sent-input mark | every word and colour, which `StreamTileController` paints; nothing in it is a control, since Android delivers no touch into a tile |
-| `overlay_low_power_chip.xml` | every layout that carries `overlay_low_power` | the docked streaming pill (`llStreamingHint`): its words with the link glyph as a compound drawable (`tvStreamingHint`), and under them, while a Direct pad plays, `llPillActions`: a `Floating tile` and a `Background` button (`Widget.Dish.Button.Text`, `ic_float_tile` / `ic_background`); the pill itself is no tap target, so touches beside the buttons reach the screen below; and the pre-dim countdown chip | the words and which buttons show, which `StreamTileController` sets from `streamingPillFor` |
+| `overlay_stream_tile.xml` | every screen's layout (`StreamingScreenCoverageTest` holds each to carry it beside the low-power and mic chips) | what a screen shows while it is a picture-in-picture tile: a status dot and line, the controller count and host, how many controllers wait for the window, the microphone glyph and the sent-input mark | every word and colour, which `StreamTileController` paints; nothing in it is a control, since Android delivers no touch into a tile |
+| `overlay_low_power_chip.xml` | every screen's layout | the docked streaming pill (`llStreamingHint`): its words with the link glyph as a compound drawable (`tvStreamingHint`), and under them, while a Direct pad plays, `llPillActions`: a `Floating tile` and a `Background` button (`Widget.Dish.Button.Text`, `ic_float_tile` / `ic_background`); the pill itself is no tap target, so touches beside the buttons reach the screen below; and the pre-dim countdown chip | the words and which buttons show, which `StreamTileController` sets from `streamingPillFor` |
 | `view_notification_preview.xml` | `dialog_notifications_offer.xml` (the notifications offer) | a `MaterialCardView` picture of the streaming notification while Dish plays in the background: Android's header (Dish's glyph and name), the title, the words (`tvPreviewBody`, set with the PC's name) and its two buttons as labels, all from the notification's own strings; one content description for a screen reader | real buttons: it is a picture |
 | `settings_notifications_card.xml` | Settings, both `activity_settings` layouts | the NOTIFICATIONS card: a `card_row_icon_label_value` row, the state line (`tvNotificationsState`) and one tonal button (`btnNotifications`) | the words, which `notificationsRowFor` picks |
-| `view_donate_pill.xml`, `view_update_pill.xml` | the main and Connections screens (donate), the main screen (update) | one `MaterialCardView` pill with a badge glyph and a label; the update pill docks above the donate pill with the same silhouette and the primary colour in place of the donation pulse | the text and the taps, which `DonatePill.kt` and `UpdatePill.kt` wire |
+| `view_donate_pill.xml`, `view_update_pill.xml` | the main and Connections screens (donate), the main screen (update) | one `MaterialCardView` pill with a badge glyph and a label; the update pill docks above the donate pill with the same silhouette and the primary colour in place of the donation pulse | the text and the taps, which `DonatePill.kt` and `UpdatePill.kt` wire; the donate heart is a `DonateHeartView`, which beats only while it can be seen |
+
+`overlay_low_power.xml`, the low-power dim, is no include: `LowPowerDim`
+lays it over the window's content on every screen, so it covers the strips
+the system bars draw in, and `StreamingScreenCoverageTest` holds every
+screen's layout free of it. While it shows, everything else the window's
+content holds is `INVISIBLE`, the floating donate pill included. It is black from edge to edge; its words (the
+clock, what streams where, and for the first seconds how to wake it) sit in
+one block that steps two pixels at a time along a path that crosses the
+whole screen (`LowPowerDrift.kt`), so no pixel stays lit for long.
 
 `section_header.xml` is single-layout with code-driven content: `<include>`
 overrides only support root-level `android:id`/layout_*/`android:visibility`,
@@ -429,8 +456,8 @@ Three extension functions on `AppCompatActivity`, all in
 | Symbol | Use |
 |---|---|
 | `fun setupDishToolbar(toolbar: Toolbar)` | Installs `toolbar` as the support action bar and wires its navigation icon to `finish()`. Toolbar should already carry `style="@style/Widget.Dish.Toolbar"` from its layout. Call after `setContentView`. |
-| `fun attachGamepadHost(rootView, play, gamepadRegistry, notifications): GamepadActivityHost` | Constructs + installs the gamepad host against `rootView`. Assign the returned host to a `lateinit var` on the activity so its lifecycle dispatches (`onStop`, `dispatchKeyEvent`, etc.) can reach it. Call after `setContentView`. |
-| `fun applyDishSystemBars(root: View)` | Switches the activity into edge-to-edge mode (`enableEdgeToEdge()`) and applies `WindowInsetsCompat.Type.systemBars()` as padding on `root` (typically the binding root). Replaces the deprecated `fitsSystemWindows="true"` layout flag and is required for `targetSdk` ≥ 35. Skipped by the immersive Gamepad / Touchpad overlays, which handle their own bars via `hideSystemBars()`. |
+| `fun attachGamepadHost(rootView, play, gamepadRegistry, notifications, lowPowerDims, micIndicator, inputTiming, reachability, capabilities): GamepadActivityHost` | Constructs + installs the gamepad host against `rootView`, lays the low-power dim over the window (`LowPowerDims`) and, given a `micIndicator`, installs the mic chip. Assign the returned host to a `lateinit var` on the activity so its lifecycle dispatches (`onStop`, `dispatchKeyEvent`, etc.) can reach it. Call after `setContentView`. |
+| `fun applyDishSystemBars(root: View)` | Switches the activity into edge-to-edge mode (`enableEdgeToEdge()`) and applies the room the system bars take, shown or not (`getInsetsIgnoringVisibility(systemBars())`), as padding on `root` (typically the binding root), so a screen stays where it is while the low-power dim hides the bars. Replaces the deprecated `fitsSystemWindows="true"` layout flag and is required for `targetSdk` ≥ 35. Skipped by the immersive Gamepad / Touchpad overlays, which handle their own bars via `hideSystemBars()`. |
 | `fun applyDishActivityTransitions()` | Installs Dish's fade-through transition for both OPEN and CLOSE directions. On API 34+ uses `overrideActivityTransition`; on API 24-33 falls back to the deprecated `overridePendingTransition` (OPEN only; pre-34 CLOSE is platform default). Skipped by the input overlays (they prioritise zero-latency display). |
 
 The input overlays (`GamepadOverlayActivity` + `TouchpadOverlayActivity`)
@@ -555,8 +582,8 @@ A new TextView in the app:
   inline `colorMuted`.
 - **`scaffold_toolbar_scroll.xml`**. An earlier spec offered this as a
   deferred composite shared between Settings and Connections. Their bodies
-  have diverged enough (Connections has an inter-section divider + a
-  low-power overlay include, Settings doesn't; their NestedScrollView
+  have diverged enough (Connections has an inter-section divider + the
+  low-power chip's include, Settings doesn't; their NestedScrollView
   paddings differ) that the composite would either bloat with conditional
   flags or strip out the screen-specific geometry. The two toolbars already
   share `Widget.Dish.Toolbar`; that's the shared part. The rest is
@@ -591,6 +618,7 @@ computed against the WCAG 2.1 relative-luminance formula. Targets:
 | `colorError` (red_500) | `colorBackground` (navy_900) | **5.21 : 1** | AA |
 | `colorError` (red_500) | `colorSurface` (navy_800) | **4.94 : 1** | AA (margin: 0.44) |
 | `colorWarning` (amber_500) | `colorBackground` (navy_900) | **9.27 : 1** | AAA |
+| `colorLowPowerText` (ash_500) | `colorLowPowerBackground` (ink_900) | **6.12 : 1** | AA |
 
 **Notable history**: filled-button text previously used `colorOnSurface`
 (paper_50, white) on `colorPrimaryDark` (cyan_700). That pair is **3.02:1**,
@@ -651,6 +679,7 @@ deeper), the error red can drop below AA. Compute before adopting.
 | TextAppearance styles | `app/src/main/res/values/text_appearance.xml` |
 | Widget styles (non-button) | `app/src/main/res/values/styles_widgets.xml` |
 | Button styles + themes | `app/src/main/res/values/themes.xml` (+ `values-night/themes.xml` for dark-mode overrides) |
+| Low-power dim | `app/src/main/java/com/tinkernorth/dish/ui/common/LowPowerDim.kt` (`LowPowerDims` lays it over every screen), `LowPowerDrift.kt` (where its words go), `LowPowerFace.kt` (what they say), `app/src/main/res/layout/overlay_low_power.xml` |
 | Layout composites | `app/src/main/res/layout/section_header.xml`, `binding_pill.xml`, `card_row_icon_label_value.xml`, `item_connection_empty.xml`, `overlay_stream_tile.xml`, `overlay_low_power_chip.xml`, `view_notification_preview.xml`, `settings_notifications_card.xml` |
 | Activity extensions | `app/src/main/java/com/tinkernorth/dish/ui/common/ActivityExtensions.kt` |
 | Activity transitions | `app/src/main/res/anim/fade_through_enter.xml`, `fade_through_exit.xml` |
@@ -746,7 +775,8 @@ Gradle task names carry the flavor: `assembleGithubDebug`,
 ## Naming
 
 - Layout files: `activity_*` for a full-screen root (CoordinatorLayout,
-  carries the low-power overlays) or a scaffold content layout inflated via
+  carries the streaming overlays: the low-power chip, the mic chip and the
+  stream tile) or a scaffold content layout inflated via
   `setScaffoldContent`; `content-free` composites use their role
   (`section_*`, `view_*`, `overlay_*`, `dialog_*`, feature-prefixed rows).
 - View ids: semantic names for containers and composites (`cardSupport`,

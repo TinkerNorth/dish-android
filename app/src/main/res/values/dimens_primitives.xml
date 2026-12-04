@@ -16,6 +16,10 @@
       - Vector drawable intrinsic `width`/`height` (those are canvas sizes
         on the source artwork, not layout dimensions: they get scaled at
         every callsite to whatever the ImageView width is).
+      - A size only the donate screens use. Only the flavours that take tips
+        build those screens, so their sizes live in
+        `src/donate/res/values/dimens_primitives.xml`, and the Amazon build
+        carries no size it never uses.
 -->
 <resources>
     <!-- ===== dp scale ===== -->
@@ -42,7 +46,6 @@
     <dimen name="size_32">32dp</dimen>
     <dimen name="size_36">36dp</dimen>
     <dimen name="size_40">40dp</dimen>
-    <dimen name="size_56">56dp</dimen>
     <dimen name="size_80">80dp</dimen>
     <dimen name="size_96">96dp</dimen>
     <dimen name="size_140">140dp</dimen>
@@ -60,5 +63,5 @@
     <dimen name="text_18">18sp</dimen>
     <dimen name="text_22">22sp</dimen>
     <dimen name="text_24">24sp</dimen>
-    <dimen name="text_64">64sp</dimen>
+    <dimen name="text_48">48sp</dimen>
 </resources>

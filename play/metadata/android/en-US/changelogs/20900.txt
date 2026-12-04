@@ -1,0 +1,6 @@
+Dish 2.9.0: a controller in Direct mode keeps playing when you leave Dish.
+
+• Settings, Leaving Dish: Background (the default), Floating tile or Pause. Other controllers pause until you come back.
+• A notification says what is streaming and has a Stop button. On Android 16 and newer it is a live notification.
+• The dimmed screen is black from edge to edge, kind to OLED screens.
+• Stop ends play at once, plus many smaller fixes.

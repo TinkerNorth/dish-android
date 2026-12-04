@@ -423,19 +423,11 @@
 
     <!-- Sloj režima niske potrošnje (overlay_low_power.xml + LowPowerManager). -->
     <string name="low_power_in">UŠTEDA ZA</string>
-    <string name="low_power">UŠTEDA ENERGIJE</string>
     <string name="low_power_seconds_suffix">s</string>
-    <string name="low_power_status_idle">Neaktivan</string>
     <string name="low_power_tap_to_wake">DODIRNITE ZA BUĐENJE</string>
-    <!-- Bosanski koristi one/few/other plural oblike. Koristimo srednji rod
-         „Vezano" koji izbjegava potrebu za rodnim/brojnim slaganjem. -->
-    <plurals name="low_power_status_bound">
-        <item quantity="one">Vezano · %1$d kontroler</item>
-        <item quantity="few">Vezano · %1$d kontrolera</item>
-        <item quantity="other">Vezano · %1$d kontrolera</item>
-    </plurals>
     <string name="low_power_streaming_hint">STRIMING · NE ZATVARAJTE APLIKACIJU</string>
     <string name="low_power_dim_body">Striming se nastavlja dok je ekran zatamnjen. Ne zatvarajte Dish.</string>
+    <string name="low_power_dim_best_dimmed">Za najstabilniji striming ostavite Dish ovako, sa zatamnjenim ekranom. Striming radi i u pozadini, ali može biti manje pouzdan.</string>
     <string name="low_power_hint_leaving_pauses">STRIMING · PAUZIRA KAD IZAĐETE</string>
     <string name="low_power_hint_go_home_to_float">STRIMING · POČETNI EKRAN GA SMANJUJE</string>
     <string name="low_power_hint_keeps_playing">STRIMING · NASTAVLJA I VAN EKRANA</string>

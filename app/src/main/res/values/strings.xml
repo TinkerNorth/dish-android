@@ -476,18 +476,14 @@
     <string name="fatal_native_title">This build won\'t run on your device</string>
     <string name="fatal_native_body">The Dish native library couldn\'t load. Reinstall Dish from where you got it, or contact support.</string>
 
-    <!-- Low-power overlay (overlay_low_power.xml + LowPowerManager). -->
+    <!-- Low power: the countdown chip and streaming pill (overlay_low_power_chip.xml +
+         LowPowerManager) and the dim (overlay_low_power.xml + LowPowerDim). -->
     <string name="low_power_in">LOW POWER IN</string>
-    <string name="low_power">LOW POWER</string>
     <string name="low_power_seconds_suffix">s</string>
-    <string name="low_power_status_idle">Idle</string>
     <string name="low_power_tap_to_wake">TAP TO WAKE</string>
-    <plurals name="low_power_status_bound">
-        <item quantity="one">Bound · %1$d controller</item>
-        <item quantity="other">Bound · %1$d controllers</item>
-    </plurals>
     <string name="low_power_streaming_hint">STREAMING · KEEP APP OPEN</string>
     <string name="low_power_dim_body">Streaming continues while dimmed. Don\'t close Dish.</string>
+    <string name="low_power_dim_best_dimmed">For the steadiest stream, leave Dish dimmed like this. Streaming in the background works too, but may be less reliable.</string>
     <string name="low_power_hint_leaving_pauses">STREAMING · PAUSES WHEN YOU LEAVE</string>
     <string name="low_power_hint_go_home_to_float">STREAMING · GO HOME TO FLOAT</string>
     <string name="low_power_hint_keeps_playing">STREAMING · KEEPS GOING OFF SCREEN</string>
@@ -506,7 +502,6 @@
          resources (translatable=false) so layout previews and lint pass, but
          the runtime always overwrites them. -->
     <string name="low_power_countdown_placeholder" translatable="false">5</string>
-    <string name="low_power_clock_placeholder" translatable="false">00:00</string>
 
     <!-- Connections screen overflow menu. -->
     <string name="menu_privacy_policy">Privacy policy</string>

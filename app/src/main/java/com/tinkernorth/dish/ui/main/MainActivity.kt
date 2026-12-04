@@ -36,7 +36,6 @@ import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.overlay.GamepadActivityHost
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.inputrate.FrameworkInputTimingStore
-import com.tinkernorth.dish.source.lowpower.LowPowerSignal
 import com.tinkernorth.dish.source.notification.DishNotifications
 import com.tinkernorth.dish.source.store.OnboardingPreferenceStore
 import com.tinkernorth.dish.source.system.BackgroundPlayLedger
@@ -48,6 +47,7 @@ import com.tinkernorth.dish.source.usb.PathChoice
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
 import com.tinkernorth.dish.ui.common.DishNavigator
 import com.tinkernorth.dish.ui.common.DishSpinnerDrawable
+import com.tinkernorth.dish.ui.common.LowPowerDims
 import com.tinkernorth.dish.ui.common.NotificationsOffers
 import com.tinkernorth.dish.ui.common.StreamTileController
 import com.tinkernorth.dish.ui.common.StreamTiles
@@ -84,7 +84,7 @@ class MainActivity :
 
     @Inject lateinit var notifications: DishNotifications
 
-    @Inject lateinit var lowPowerSignal: LowPowerSignal
+    @Inject lateinit var lowPowerDims: LowPowerDims
 
     @Inject lateinit var micIndicator: MicIndicatorCoordinator
 
@@ -205,7 +205,7 @@ class MainActivity :
             play,
             gamepadRegistry,
             notifications,
-            lowPowerSignal,
+            lowPowerDims,
             micIndicator,
             inputTiming,
             reachability,

@@ -28,7 +28,7 @@
             android:layout_height="@dimen/donate_heart_badge_size"
             android:background="@drawable/bg_pulse_badge">
 
-            <ImageView
+            <com.tinkernorth.dish.ui.donate.DonateHeartView
                 android:id="@+id/donatePillHeart"
                 android:layout_width="@dimen/donate_heart_size"
                 android:layout_height="@dimen/donate_heart_size"

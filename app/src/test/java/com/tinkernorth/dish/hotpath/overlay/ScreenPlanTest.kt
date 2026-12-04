@@ -31,10 +31,10 @@ class ScreenPlanTest {
     }
 
     @Test
-    fun `with background play and only Direct pads the screen is let go but the pads still stream`() {
+    fun `with background play chosen a Direct pad on screen still holds the screen on and lets it dim`() {
         val plan = screenPlanFor(play(DishPresence.ON_SCREEN, LeaveBehavior.BACKGROUND), screenHeld = false)
 
-        assertEquals(ScreenPlan(keepsScreenOn = false, dims = false, streaming = true), plan)
+        assertEquals(ScreenPlan(keepsScreenOn = true, dims = true, streaming = true), plan)
     }
 
     @Test

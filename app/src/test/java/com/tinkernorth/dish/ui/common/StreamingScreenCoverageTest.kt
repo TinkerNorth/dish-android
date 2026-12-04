@@ -26,6 +26,7 @@ class StreamingScreenCoverageTest {
         const val GAMEPAD_OVERLAY = "com.tinkernorth.dish.ui.main.GamepadOverlayActivity"
         const val TOUCHPAD_OVERLAY = "com.tinkernorth.dish.ui.main.TouchpadOverlayActivity"
         const val MOUSE_OVERLAY = "com.tinkernorth.dish.ui.main.MouseOverlayActivity"
+        val DIM_INCLUDE = Regex("@layout/overlay_low_power\"")
     }
 
     @Test
@@ -53,23 +54,43 @@ class StreamingScreenCoverageTest {
     // carries the include for uniformity and suppresses the binding, since its pad already
     // renders the mute pill).
     @Test
-    fun `every full-screen activity layout includes the low power overlays`() {
+    fun `every full-screen activity layout includes the streaming overlays`() {
         val missing =
-            File(mainDir, "res")
-                .listFiles { dir -> dir.name.startsWith("layout") }
-                .orEmpty()
-                .flatMap { dir -> dir.listFiles { f -> f.name.startsWith("activity_") }.orEmpty().map { dir.name to it } }
-                .filterNot { (_, layout) -> layout.name in exemptLayouts }
-                .filter { (_, layout) -> layout.readText().contains("CoordinatorLayout") }
+            fullScreenLayouts()
                 .filterNot { (_, layout) -> hasOverlayIncludes(layout) }
                 .map { (dirName, layout) -> "$dirName/${layout.name}" }
-        assertTrue("full-screen activity layouts without the low-power overlays: $missing", missing.isEmpty())
+        assertTrue("full-screen activity layouts without the streaming overlays: $missing", missing.isEmpty())
     }
 
     @Test
-    fun `the screen scaffold carries the low power overlays`() {
+    fun `the screen scaffold carries the streaming overlays`() {
         assertTrue(hasOverlayIncludes(File(mainDir, "res/layout/screen_scaffold.xml")))
     }
+
+    // The dim is laid over the whole window from above every screen, the strips under the
+    // system bars included, so a screen's own layout never carries it.
+    @Test
+    fun `no screen's layout carries the dim`() {
+        val carrying =
+            (fullScreenLayouts() + ("layout" to File(mainDir, "res/layout/screen_scaffold.xml")))
+                .filter { (_, layout) -> DIM_INCLUDE.containsMatchIn(layout.readText()) }
+                .map { (dirName, layout) -> "$dirName/${layout.name}" }
+        assertTrue("layouts that carry the dim themselves: $carrying", carrying.isEmpty())
+    }
+
+    @Test
+    fun `the dim's include is told apart from the chip's, whose name starts the same`() {
+        assertTrue(DIM_INCLUDE.containsMatchIn("""layout="@layout/overlay_low_power" />"""))
+        assertFalse(DIM_INCLUDE.containsMatchIn("""layout="@layout/overlay_low_power_chip" />"""))
+    }
+
+    private fun fullScreenLayouts(): List<Pair<String, File>> =
+        File(mainDir, "res")
+            .listFiles { dir -> dir.name.startsWith("layout") }
+            .orEmpty()
+            .flatMap { dir -> dir.listFiles { f -> f.name.startsWith("activity_") }.orEmpty().map { dir.name to it } }
+            .filterNot { (_, layout) -> layout.name in exemptLayouts }
+            .filter { (_, layout) -> layout.readText().contains("CoordinatorLayout") }
 
     // The streaming pill floats over the bottom of every screen while a pad streams. A screen's
     // scrolling content leaves room for it at its end, drawn under the pill rather than clipped, so
@@ -136,8 +157,7 @@ class StreamingScreenCoverageTest {
 
     private fun hasOverlayIncludes(file: File): Boolean {
         val xml = file.readText()
-        return xml.contains("@layout/overlay_low_power") &&
-            xml.contains("@layout/overlay_low_power_chip") &&
+        return xml.contains("@layout/overlay_low_power_chip") &&
             xml.contains("@layout/overlay_mic_chip") &&
             xml.contains("@layout/overlay_stream_tile")
     }

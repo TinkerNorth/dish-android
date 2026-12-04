@@ -9,7 +9,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
-import android.os.ParcelFileDescriptor
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -550,12 +549,6 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
     }
 
     private fun lockTaskState(): Int = context.getSystemService(ActivityManager::class.java).lockTaskModeState
-
-    // Read to its end, so the command has finished when this returns.
-    private fun shell(command: String): String {
-        val output = instrumentation.uiAutomation.executeShellCommand(command)
-        return ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes().decodeToString().trim() }
-    }
 
     // Android still has the tile set to float on leaving when the tap moves Dish back: the plan that
     // turns it off follows the ask a moment later.

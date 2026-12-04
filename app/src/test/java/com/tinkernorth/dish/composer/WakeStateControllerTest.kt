@@ -430,7 +430,7 @@ class WakeStateControllerTest {
         }
 
     @Test
-    fun `with background play chosen a Direct pad holds the locks but not the screen`() =
+    fun `with background play chosen a Direct pad on screen holds the locks and the screen`() =
         runTest(scope.testScheduler) {
             val (controller, _) = buildAndStart()
             play.plugIn(setOf(DIRECT_PAD))
@@ -441,7 +441,7 @@ class WakeStateControllerTest {
             scope.testScheduler.runCurrent()
 
             assertEquals(1, controller.streamingSlotCount.value)
-            assertFalse(controller.shouldKeepScreenOn.value)
+            assertTrue(controller.shouldKeepScreenOn.value)
             verify(exactly = 1) { wakeLock.acquire(any<Long>()) }
             verify(exactly = 1) { wifiLock.acquire() }
         }

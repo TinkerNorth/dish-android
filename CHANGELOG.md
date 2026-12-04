@@ -21,14 +21,17 @@ lockstep, and do not share a version number.
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-04
+
 ### Added
 
 - **A controller in Direct mode keeps playing when you leave Dish.** Settings has a
-  new choice, *When you leave Dish*: *Background*, the default, *Floating tile*, or
+  new choice, *Leaving Dish*: *Background*, the default, *Floating tile*, or
   *Pause*, which is how Dish used to work. With *Background* the controller keeps
   streaming with another app in front or the screen off, and stops by itself after 15
-  minutes without input. With *Floating tile* Dish shrinks to a small
-  picture-in-picture window that shows what is streaming, and the screen stays on;
+  minutes without input. Left on screen, Dish keeps the screen on and dims it,
+  as before. With *Floating tile* Dish shrinks to a small picture-in-picture
+  window that shows what is streaming, and the screen stays on;
   from Android 12 it shrinks by itself when you go home. Whatever you chose, the
   streaming pill has a *Floating tile* button and a *Background* button for the time
   you leave by it, on every screen, the mouse, touchpad and on-screen controller
@@ -48,7 +51,7 @@ lockstep, and do not share a version number.
   It shows a picture of the notification you would get, with what is streaming and
   its Stop button, and lets you bring up Android's prompt or not. Say no and it tells
   you where to turn them on later: Settings has a *Notifications* card of its own,
-  apart from *When you leave Dish*.
+  apart from *Leaving Dish*.
 - **If background play stops by itself after 15 minutes without input, a notification
   stays to say so** until you swipe it away or open Dish.
 - **If Android closes Dish while it streams in the background, Dish says so the next
@@ -105,9 +108,22 @@ lockstep, and do not share a version number.
   controller waits for its PC, the notification stays and says it is waiting. Before,
   the notification could also vanish for good right after a controller was first bound,
   until Dish was next opened.
+- **The donate pill's heart rests while nobody can see it.** On older versions of
+  Android it kept beating with Dish in the background, busy with a heart nobody saw.
+  It rests beneath the dimmed screen too.
 
 ### Changed
 
+- **The dimmed screen is kind to OLED screens.** When Dish dims the screen, it now
+  goes black from edge to edge, the status and navigation bars included. A small
+  clock and a line saying what streams where move slowly across it, so the screen
+  never keeps one picture lit long enough to burn it in. How to wake it shows for
+  the first seconds only. While a controller plays that pauses when you leave Dish,
+  such as the on-screen controller or one on Standard, the dim also says not to
+  close Dish. When every controller that plays could carry on in the background, it
+  says instead that the stream is steadiest with Dish left dimmed, and may be less
+  reliable in the background. Either note stays for as long as the dim lasts. A tap
+  brings everything back as it was.
 - **The README says where Dish for iOS is.** Its first release, 1.1.0, is an unsigned
   IPA on GitHub and is not on the App Store yet; the table of apps said "Not yet
   released". The table of supported versions in `SECURITY.md` names the releases of

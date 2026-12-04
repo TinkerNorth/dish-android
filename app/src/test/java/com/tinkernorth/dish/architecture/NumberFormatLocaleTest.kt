@@ -138,8 +138,8 @@ class NumberFormatLocaleTest {
     private companion object {
         const val MOST_FILES_A_BROKEN_SCAN_FINDS = 100
 
-        // Nine %d formats name Locale.ROOT or Locale.getDefault(); the tenth, in SteamBleModel, is hex.
-        const val NUMBER_FORMATS_NAMING_A_LOCALE = 9
+        // Eight %d formats name Locale.ROOT or Locale.getDefault(); the ninth, in SteamBleModel, is hex.
+        const val NUMBER_FORMATS_NAMING_A_LOCALE = 8
     }
 }
 

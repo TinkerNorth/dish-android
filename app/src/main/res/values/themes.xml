@@ -140,8 +140,8 @@
              colorScrim is NOT pinned: Material 1.14 doesn't expose it as
              a theme attr (the M3 spec adds it, the library hasn't shipped
              it yet). The existing `colorOverlayScrim` resource backs the
-             only scrim consumer today (low-power HUD); revisit when the
-             attr arrives in Material 1.15+. -->
+             app's scrims (Widget.Dish.Scrim); revisit when the attr
+             arrives in Material 1.15+. -->
         <item name="colorSurfaceInverse">@color/colorSurfaceInverse</item>
         <item name="colorOnSurfaceInverse">@color/colorOnSurfaceInverse</item>
         <item name="colorPrimaryInverse">@color/colorPrimaryInverse</item>

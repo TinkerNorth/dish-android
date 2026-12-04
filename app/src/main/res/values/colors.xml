@@ -24,8 +24,8 @@
         both day and night files so M3 defaults never compute off-brand
         tones from the platform tonal palette.
       - Dish-specific roles (`colorMuted`, `colorCardStroke`,
-        `colorOverlayScrim`, `colorIconContainerFill`): named for the
-        visual intent at the callsite.
+        `colorOverlayScrim`, `colorIconContainerFill`, the low-power
+        pair): named for the visual intent at the callsite.
 
     Light-mode design rationale:
       - Surfaces use the cool-tinted `cloud_*` ramp (faint blue-grey)
@@ -168,13 +168,20 @@
     <color name="colorWarning">@color/amber_500</color>
 
     <!-- ===== Scrim =====
-         Full-screen dim overlay (e.g. low-power mode): black @ ~80% alpha
-         in BOTH modes. The scrim's job is to communicate "the screen
-         is intentionally dimmed", which reads identically on light and
-         dark page surfaces. Distinct from M3's `colorScrim` (which is
-         opaque and consumer-tinted); this token carries the dim already
-         so the low-power HUD can apply it as a single background. -->
+         Full-bleed modal scrim (the link guard, the bindings blocker and
+         apply sheets, the controller card's edge state): black @ ~80%
+         alpha in BOTH modes, so what is behind reads as set aside on light
+         and dark page surfaces alike. Distinct from M3's `colorScrim`
+         (which is opaque and consumer-tinted); this token carries the
+         alpha already so a scrim applies it as a single background. -->
     <color name="colorOverlayScrim">@color/ink_900_a80</color>
+
+    <!-- ===== Low-power dim =====
+         Black behind, warm grey words, in BOTH modes: the dim is for an
+         idle screen, and on an OLED panel black is switched off whatever
+         the theme. LowPowerColorsTest holds both to that. -->
+    <color name="colorLowPowerBackground">@color/ink_900</color>
+    <color name="colorLowPowerText">@color/ash_500</color>
 
     <!-- ===== Touchpad surface =====
          The on-screen touchpad's outline (signal cyan @ ~71% alpha) and finger

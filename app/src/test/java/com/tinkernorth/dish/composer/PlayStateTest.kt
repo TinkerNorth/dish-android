@@ -39,6 +39,12 @@ class PlayStateTest {
             leaveBehavior = leaveBehavior,
         )
 
+    private fun holdsTheScreenForEveryPadOnScreen(leaveBehavior: LeaveBehavior): Boolean =
+        holdsTheScreenOn(play(DishPresence.ON_SCREEN, leaveBehavior = leaveBehavior))
+
+    private fun holdsTheScreenForADirectPadOnScreen(leaveBehavior: LeaveBehavior): Boolean =
+        holdsTheScreenOn(play(DishPresence.ON_SCREEN, bindings = mapOf(DIRECT_SLOT to PC), leaveBehavior = leaveBehavior))
+
     @Test
     fun `on screen every bound pad on a streaming link plays`() {
         val state = play(DishPresence.ON_SCREEN)
@@ -141,6 +147,11 @@ class PlayStateTest {
     }
 
     @Test
+    fun `the pads that play through the window are the ones leaving Dish would pause`() {
+        assertEquals(setOf(FRAMEWORK_SLOT, ON_SCREEN_SLOT), play(DishPresence.ON_SCREEN).playingThroughTheWindow)
+    }
+
+    @Test
     fun `the host named for some slots is the lowest slot's, so the name holds still`() {
         val bindings = mapOf("-1001" to FORGOTTEN_PC, "-1000" to PC)
 
@@ -162,25 +173,17 @@ class PlayStateTest {
     }
 
     @Test
-    fun `a pad playing on screen holds the screen on`() {
-        assertTrue(holdsTheScreenOn(play(DishPresence.ON_SCREEN)))
+    fun `a pad playing on screen holds the screen on, whatever leaving does`() {
+        val held = LeaveBehavior.entries.associateWith(::holdsTheScreenForEveryPadOnScreen)
+
+        assertEquals(EVERY_CHOICE_HOLDS, held)
     }
 
     @Test
-    fun `with background play chosen and only Direct pads playing the screen may sleep`() {
-        val state =
-            play(
-                DishPresence.ON_SCREEN,
-                bindings = mapOf(DIRECT_SLOT to PC),
-                leaveBehavior = LeaveBehavior.BACKGROUND,
-            )
+    fun `a Direct pad playing on screen holds the screen on, whatever leaving does, so the dim takes over`() {
+        val held = LeaveBehavior.entries.associateWith(::holdsTheScreenForADirectPadOnScreen)
 
-        assertFalse(holdsTheScreenOn(state))
-    }
-
-    @Test
-    fun `with background play chosen a pad the window feeds still holds the screen on`() {
-        assertTrue(holdsTheScreenOn(play(DishPresence.ON_SCREEN, leaveBehavior = LeaveBehavior.BACKGROUND)))
+        assertEquals(EVERY_CHOICE_HOLDS, held)
     }
 
     @Test
@@ -229,5 +232,6 @@ class PlayStateTest {
         const val FRAMEWORK_SLOT = "7"
         const val ON_SCREEN_SLOT = "virtual"
         val EVERY_PAD_BOUND = mapOf(DIRECT_SLOT to PC, FRAMEWORK_SLOT to PC, ON_SCREEN_SLOT to PC)
+        val EVERY_CHOICE_HOLDS = LeaveBehavior.entries.associateWith { true }
     }
 }

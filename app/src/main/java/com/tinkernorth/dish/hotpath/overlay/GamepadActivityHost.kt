@@ -20,30 +20,27 @@ import com.tinkernorth.dish.composer.CapabilityComposer
 import com.tinkernorth.dish.composer.PhysicalReachabilityComposer
 import com.tinkernorth.dish.composer.PlayComposer
 import com.tinkernorth.dish.core.jni.PhysicalSlotNative
-import com.tinkernorth.dish.databinding.OverlayLowPowerBinding
 import com.tinkernorth.dish.databinding.OverlayLowPowerChipBinding
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.input.windowFedPadIds
 import com.tinkernorth.dish.source.inputrate.FrameworkInputTimingStore
 import com.tinkernorth.dish.source.lowpower.LowPowerManager
-import com.tinkernorth.dish.source.lowpower.LowPowerSignal
 import com.tinkernorth.dish.source.notification.DishNotifications
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 
-// rootView must include @layout/overlay_low_power; the host binds it to wire up the dim-screen views.
+// rootView must include @layout/overlay_low_power_chip; the host binds it for the pre-dim countdown
+// and the streaming pill. The dim itself is LowPowerDim's, which reads [lowPower].
 class GamepadActivityHost(
     private val activity: AppCompatActivity,
     private val rootView: View,
     private val play: PlayComposer,
     private val gamepadRegistry: PhysicalGamepadRegistry,
-    private val lowPowerSignal: LowPowerSignal,
     private val inputTiming: FrameworkInputTimingStore,
     reachability: PhysicalReachabilityComposer,
     capabilities: CapabilityComposer,
@@ -64,7 +61,6 @@ class GamepadActivityHost(
     private var dims = false
 
     init {
-        val overlay = OverlayLowPowerBinding.bind(rootView)
         val chip = OverlayLowPowerChipBinding.bind(rootView)
         countdownBannerView = chip.llCountdownBanner
         lowPowerManager =
@@ -73,50 +69,24 @@ class GamepadActivityHost(
                     LowPowerManager.Views(
                         llCountdownBanner = chip.llCountdownBanner,
                         tvCountdownSeconds = chip.tvCountdownSeconds,
-                        flLowPowerOverlay = overlay.flLowPowerOverlay,
-                        tvLowPowerTime = overlay.tvLowPowerTime,
-                        tvLowPowerStatus = overlay.tvLowPowerStatus,
                         llStreamingHint = chip.llStreamingHint,
-                        tvLowPowerDimBody = overlay.tvLowPowerDimBody,
                     )
-                activeControllerCount = { play.state.value.playing.size }
             }
     }
+
+    val lowPower: StateFlow<LowPowerManager.State> get() = lowPowerManager.state
 
     fun install(notifications: DishNotifications? = null) {
         padTouchpad.install()
         activity.lifecycle.addObserver(padTouchpad)
-        observeLowPower()
         observeScreenHold()
-        observeStreamingSlots()
         if (notifications != null) attachNotifications(notifications)
-    }
-
-    private fun observeLowPower() {
-        lowPowerManager.state
-            .onEach(::applyLowPowerState)
-            .launchIn(activity.lifecycleScope)
-    }
-
-    private fun applyLowPowerState(state: LowPowerManager.State) {
-        lowPowerSignal.setActive(state == LowPowerManager.State.ACTIVE)
     }
 
     private fun observeScreenHold() {
         activity.lifecycleScope.launch {
             activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 combine(play.state, screenHold, ::screenPlanFor).collect(::applyScreenPlan)
-            }
-        }
-    }
-
-    private fun observeStreamingSlots() {
-        activity.lifecycleScope.launch {
-            activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                play.state
-                    .map { it.playing.size }
-                    .distinctUntilChanged()
-                    .collect { lowPowerManager.refreshStatus() }
             }
         }
     }

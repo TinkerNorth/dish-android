@@ -1,6 +1,6 @@
 # Dish for Android: Privacy Policy
 
-**Effective date:** 2026-11-22.
+**Effective date:** 2026-12-04.
 **Hosted copy:** [`https://dish.tinkernorth.com/privacy/dish-android/`](https://dish.tinkernorth.com/privacy/dish-android/).
 The hosted copy at that URL is the canonical version; this file mirrors it
 in-repo so the code and the policy ship together. Google Play points at the
@@ -97,18 +97,21 @@ The following data never leaves your phone except to your own
 | Controller test answers ("Did it work?") and a controller capture you asked for | In-memory only, for the run | Shown in the inspector and carried in a support report's file only if you send one (section 2.7). |
 | Update preferences (GitHub build only): the *Check for updates automatically* switch, the one version you skipped, and when the last check ran | App-private SharedPreferences (`user_preferences.xml`) | Deciding whether and when to ask GitHub for a newer release (section 2.5). Included in cloud backup, like the crash-reporting choice. |
 
-**When Dish is not on screen.** By default a controller stops sending input
-the moment Dish leaves the screen, and what it held is let go. Under
-*Settings*, *When you leave Dish*, you can choose otherwise. With *Floating
-tile* Dish shrinks to a small picture-in-picture window, which keeps it
-visible, and a controller in Direct mode keeps streaming. With *Background*
-a controller in Direct mode keeps streaming while another app is in front or
-the screen is off, to the same host as before and under the same encryption,
-until 15 minutes pass with no input, when it stops by itself. Either way the
-ongoing notification says so and carries a Stop button, and the controller
-microphone and controller sound work only while Dish is visible, the tile
-included. Controllers that are not in Direct mode pause until Dish is back:
-Android delivers their input only to the app in front.
+**When Dish is not on screen.** What a controller in Direct mode does when
+Dish leaves the screen is chosen under *Settings*, *Leaving Dish*. With
+*Background*, the default, it keeps streaming while another app is in front
+or the screen is off, to the same host as before and under the same
+encryption, until 15 minutes pass with no input, when it stops by itself.
+The streaming pill's *Background* button does the same for the one time you
+leave by it, whatever you chose. With *Floating tile* Dish shrinks to a
+small picture-in-picture window, which keeps it visible, and a controller in
+Direct mode keeps streaming. With *Pause* a controller stops sending input
+the moment Dish leaves the screen, and what it held is let go. With
+*Background* or *Floating tile* the ongoing notification says so and carries
+a Stop button, and the controller microphone and controller sound work only
+while Dish is visible, the tile included. Controllers that are not in Direct
+mode pause until Dish is back: Android delivers their input only to the app
+in front.
 
 **Steam Controllers paired over Bluetooth.** While Dish is running, with
 Bluetooth on and the Bluetooth permission granted, it lists the devices
@@ -422,7 +425,7 @@ We use what you send only to look into the problem you wrote to us about.
 | `POST_NOTIFICATIONS` (API 33+) | Showing the ongoing-session notification while a controller is streaming, the short pop-up that says what your controllers are doing when Dish leaves the screen (only if Android did not show the brief message), plus actionable error banners. | Runtime, on Android 13 and later: once, the first time a controller in Direct mode plays while the notification is hidden, and only after you choose to turn notifications on in Dish's own explanation; and whenever you tap the button on Settings' *Notifications* card. Declining still lets the app run; the notification just isn't visible, and the card says so. |
 | `POST_PROMOTED_NOTIFICATIONS` (Android 16 and later) | Letting the ongoing-session notification be shown as a live notification, with Dish's icon and a timer in the status bar, while Dish streams in the background. It shows nothing the notification does not. | Install-time. You can switch live notifications off for Dish in Android's settings. |
 | `RECORD_AUDIO` | Acting as the emulated controller's own microphone, so voice chat on your PC hears you through the pad. | Runtime, only when you switch Microphone on for a controller or start the inspector's microphone test. Declining leaves everything else working; the row says it needs permission and never pretends to capture. |
-| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CONNECTED_DEVICE` | Showing the ongoing notification while a controller streams, keeping a controller claimed in Direct mode until it can be handed back, and, only if you chose *Background* under *When you leave Dish*, keeping controllers in Direct mode streaming while Dish is not on screen. With the default, *Pause*, input stops when you leave the app. | Install-time. |
+| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CONNECTED_DEVICE` | Showing the ongoing notification while a controller streams, keeping a controller claimed in Direct mode until it can be handed back, and keeping controllers in Direct mode streaming while Dish is not on screen: with *Background* under *Leaving Dish*, the default, or for the one time you leave by the streaming pill's *Background* button. With *Pause*, input stops when you leave the app. | Install-time. |
 | `FOREGROUND_SERVICE_MICROPHONE` | Telling Android that the streaming session carries a microphone while a controller's Microphone switch is on. Dish captures only while one of its screens is visible, the floating tile included, and stops when it is off screen. The microphone service type is claimed only while a controller with the Microphone switch on is streaming, never by default. | Install-time. |
 | `WAKE_LOCK` | Keeping the CPU awake while a controller is streaming, so input latency stays low. If you chose *Background*, that includes the time the screen is off. It is released when streaming stops, which in the background is at the latest 15 minutes after the last input. | Install-time. |
 | `VIBRATE` | Routing in-game rumble from the satellite to the phone's vibration motor. | Install-time. |
@@ -478,9 +481,10 @@ or comparable laws in other jurisdictions.
   main screen, then flip *Check for controller updates automatically* off.
   Off means no request for the controller list leaves the phone, and *Check
   now* is disabled; the app keeps the copy it has.
-- **Streaming when Dish is not on screen:** off until you choose it. Tap the
-  gear icon on the main screen and pick *Floating tile* or *Background*
-  under *When you leave Dish*; *Pause* puts it back. While it runs, the
+- **Streaming when Dish is not on screen:** on by default for a controller
+  in Direct mode. To turn it off, tap the gear icon on the main screen and
+  pick *Pause* under *Leaving Dish*; Dish then streams off screen only when
+  you tap the streaming pill's *Background* button. While it runs, the
   notification's Stop button ends it at once.
 - **Reporting a problem:** only ever sent by you, from your own mail app,
   after you have seen what the file holds.

@@ -368,15 +368,24 @@
         <item name="android:scaleType">fitCenter</item>
     </style>
 
-    <!-- Full-bleed modal scrim: the link guard, the low-power dim, the bindings blocker and
-         apply sheets, and the controller card's edge state all dim what is behind them with
-         the same translucent fill and swallow taps while they are up. -->
+    <!-- Full-bleed modal scrim: the link guard, the bindings blocker and apply sheets, and the
+         controller card's edge state all dim what is behind them with the same translucent
+         fill and swallow taps while they are up. -->
     <style name="Widget.Dish.Scrim" parent="">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">match_parent</item>
         <item name="android:background">@color/colorOverlayScrim</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
+        <item name="android:visibility">gone</item>
+    </style>
+
+    <!-- The low-power dim (overlay_low_power): opaque black over the whole window. A tap on it
+         reaches the gamepad host, which wakes the screen, so the dim takes no taps itself. -->
+    <style name="Widget.Dish.LowPower" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:background">@color/colorLowPowerBackground</item>
         <item name="android:visibility">gone</item>
     </style>
 

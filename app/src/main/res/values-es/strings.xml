@@ -426,17 +426,11 @@
 
     <!-- Superposición de modo de ahorro de energía. -->
     <string name="low_power_in">AHORRO EN</string>
-    <string name="low_power">AHORRO DE ENERGÍA</string>
     <string name="low_power_seconds_suffix">s</string>
-    <string name="low_power_status_idle">Inactivo</string>
     <string name="low_power_tap_to_wake">TOCA PARA DESPERTAR</string>
-    <plurals name="low_power_status_bound">
-        <item quantity="one">Enlazado · %1$d mando</item>
-        <item quantity="many">Enlazados · %1$d mandos</item>
-        <item quantity="other">Enlazados · %1$d mandos</item>
-    </plurals>
     <string name="low_power_streaming_hint">TRANSMITIENDO · MANTÉN LA APP ABIERTA</string>
     <string name="low_power_dim_body">La transmisión sigue con la pantalla atenuada. No cierres Dish.</string>
+    <string name="low_power_dim_best_dimmed">Para una transmisión más estable, deja Dish así, con la pantalla atenuada. Transmitir en segundo plano también funciona, pero puede ser menos fiable.</string>
     <string name="low_power_hint_leaving_pauses">TRANSMITIENDO · SE PAUSA AL SALIR</string>
     <string name="low_power_hint_go_home_to_float">TRANSMITIENDO · VE A INICIO PARA FLOTAR</string>
     <string name="low_power_hint_keeps_playing">TRANSMITIENDO · SIGUE FUERA DE PANTALLA</string>

@@ -1,0 +1,6 @@
+Dish 2.9.0: un mando en modo Directo sigue transmitiendo cuando sales de Dish.
+
+• Ajustes, Salir de Dish: Segundo plano (predeterminado), Ventana flotante o Pausar. Los demás mandos se pausan hasta que vuelvas.
+• Una notificación dice qué se transmite y tiene un botón Detener. En Android 16 y posteriores es una notificación en vivo.
+• La pantalla atenuada es negra de borde a borde y cuida las pantallas OLED.
+• Detener termina la transmisión al instante, y muchas correcciones más.

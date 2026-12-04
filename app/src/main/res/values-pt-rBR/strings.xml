@@ -426,17 +426,11 @@
 
     <!-- Superposição do modo de baixa potência. -->
     <string name="low_power_in">ECONOMIA EM</string>
-    <string name="low_power">MODO ECONOMIA</string>
     <string name="low_power_seconds_suffix">s</string>
-    <string name="low_power_status_idle">Ocioso</string>
     <string name="low_power_tap_to_wake">TOQUE PARA ACORDAR</string>
-    <plurals name="low_power_status_bound">
-        <item quantity="one">Vinculado · %1$d controle</item>
-        <item quantity="many">Vinculados · %1$d controles</item>
-        <item quantity="other">Vinculados · %1$d controles</item>
-    </plurals>
     <string name="low_power_streaming_hint">TRANSMITINDO · MANTENHA O APP ABERTO</string>
     <string name="low_power_dim_body">A transmissão continua com a tela esmaecida. Não feche o Dish.</string>
+    <string name="low_power_dim_best_dimmed">Para uma transmissão mais estável, deixe o Dish assim, com a tela esmaecida. Transmitir em segundo plano também funciona, mas pode ser menos confiável.</string>
     <string name="low_power_hint_leaving_pauses">TRANSMITINDO · PAUSA AO SAIR</string>
     <string name="low_power_hint_go_home_to_float">TRANSMITINDO · VÁ PARA O INÍCIO PARA FLUTUAR</string>
     <string name="low_power_hint_keeps_playing">TRANSMITINDO · CONTINUA FORA DA TELA</string>

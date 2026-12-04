@@ -3,6 +3,7 @@
 package com.tinkernorth.dish.integration
 
 import android.content.Context
+import android.os.ParcelFileDescriptor
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tinkernorth.dish.composer.CapabilityComposer
@@ -158,6 +159,12 @@ internal fun await(
         Thread.sleep(100)
     }
     return condition()
+}
+
+// Read to its end, so the command has finished when this returns.
+internal fun shell(command: String): String {
+    val output = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
+    return ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes().decodeToString().trim() }
 }
 
 internal fun Any.fieldValue(name: String): Any {
