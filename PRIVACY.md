@@ -500,10 +500,14 @@ or comparable laws in other jurisdictions.
   switch. Revoking the microphone permission in system settings stops it
   too, and the binding screen goes back to saying it needs permission.
 - **Forget a satellite or host:** *Connections → Forget* deletes the
-  stored shared key (for a Moonlight host, its entry and pinned
-  certificate) from `connection_store.xml`. There is no server-side record
-  to delete because there is no TinkerNorth server. A Moonlight host keeps
-  its own list of paired clients, which you clear in that host's settings.
+  satellite's entry, its shared key and its pinned certificate (for a
+  Moonlight host, its entry and pinned certificate) from
+  `connection_store.xml`, and asks the satellite to drop its pairing with
+  this phone. Until Dish closes, it keeps in memory which certificate the
+  forgotten satellite had, so the requests already on their way reach that
+  computer and no other. There is no server-side record to delete because
+  there is no TinkerNorth server. A Moonlight host keeps its own list of
+  paired clients, which you clear in that host's settings.
 - **Wipe everything:** Uninstall the app. All app-private storage,
   including paired keys, the Moonlight identity in the Keystore and the
   crash-reporting preference, is removed by Android.
