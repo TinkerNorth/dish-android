@@ -7,6 +7,7 @@ import android.app.Activity
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import androidx.test.core.app.ActivityScenario
@@ -28,6 +29,7 @@ import com.tinkernorth.dish.ui.main.PadArrangeActivity
 import com.tinkernorth.dish.ui.main.PadArrangeViewModel
 import com.tinkernorth.dish.ui.settings.SettingsActivity
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -40,8 +42,9 @@ import kotlin.math.abs
 /**
  * The on-screen pad's arranger (#225), end to end on a device: a finger in the arranger moves and
  * hides a control and the pad then plays that way, the arranger's tools stay buttons and a drag
- * stays kept when its window changes shape, the pad's own menu hides its title bar and Settings
- * brings it back, and Settings opens the arranger on the style the pad last played as.
+ * stays kept when its window changes shape, the arranger and the pad keep the whole screen through
+ * a menu or a dialog, the pad's own menu hides its title bar and Settings brings it back, and
+ * Settings opens the arranger on the style the pad last played as.
  */
 @RunWith(AndroidJUnit4::class)
 class PadArrangeIntegrationTest {
@@ -166,6 +169,35 @@ class PadArrangeIntegrationTest {
         }
     }
 
+    // Below Android 11 the window that has the focus decides the system bars, and when it shows
+    // them the system takes the full-screen flags off every window, the arranger's among them. A
+    // menu's popup takes the focus, so once the menu closes the arranger must give the pad its whole
+    // frame back, or a control dragged then lands where the pad does not put it.
+    @Test
+    fun theArrangerKeepsThePadsFrameThroughItsMenu() {
+        ActivityScenario.launch<PadArrangeActivity>(arrangerIntent(GamepadSkin.Xbox360)).use { scenario ->
+            val framed = settledLayout(scenario)
+
+            scenario.onActivity { arrangerToolbar(it).showOverflowMenu() }
+            awayAndBack(scenario) { scenario.onActivity { arrangerToolbar(it).hideOverflowMenu() } }
+
+            assertEquals("the arranger should lay the pad out as before its menu opened", framed, settledLayout(scenario))
+        }
+    }
+
+    // The same for the pad and a dialog, as its connection details open in.
+    @Test
+    fun thePadKeepsItsFrameThroughADialog() {
+        ActivityScenario.launch<GamepadOverlayActivity>(overlayIntent(GamepadSkin.Xbox360)).use { scenario ->
+            val framed = settledLayout(scenario)
+
+            scenario.onActivity { toolbar(it).menu.performIdentifierAction(R.id.action_connection_info, 0) }
+            awayAndBack(scenario) { instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK) }
+
+            assertEquals("the pad should lay itself out as before the dialog opened", framed, settledLayout(scenario))
+        }
+    }
+
     @Test
     fun thePadsMenuHidesItsTitleBarAndSettingsBringsItBack() {
         ActivityScenario.launch<GamepadOverlayActivity>(overlayIntent(GamepadSkin.Xbox360)).use { scenario ->
@@ -230,6 +262,21 @@ class PadArrangeIntegrationTest {
         activity: Activity,
         id: Int,
     ): Boolean = toolbar(activity).menu.findItem(id) != null
+
+    // Waits for another window to take the focus from the scenario's, then for the screen to go
+    // still under it, the system's bars come with it; [close] shuts that window, and the focus must
+    // come back.
+    private fun <A : Activity> awayAndBack(
+        scenario: ActivityScenario<A>,
+        close: () -> Unit,
+    ) {
+        assertTrue("another window should take the focus", await { !scenario.readNow(::hasFocus) })
+        instrumentation.uiAutomation.waitForIdle(QUIET_MS, QUIET_TIMEOUT_MS)
+        close()
+        assertTrue("the focus should come back once that window closes", await { scenario.readNow(::hasFocus) })
+    }
+
+    private fun hasFocus(activity: Activity): Boolean = activity.window.decorView.hasWindowFocus()
 
     private fun keptCentreOf(control: PadControl): Boolean =
         arrangements
@@ -346,5 +393,10 @@ class PadArrangeIntegrationTest {
         val TOOLS = listOf(R.id.action_smaller, R.id.action_larger, R.id.action_toggle_hidden)
         const val STEP_MS = 16L
         const val SETTLE_MS = 200L
+
+        // How long the screen stays still once another window's bars have come with it, and how long
+        // a test gives it to.
+        const val QUIET_MS = 500L
+        const val QUIET_TIMEOUT_MS = 5_000L
     }
 }

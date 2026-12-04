@@ -15,9 +15,8 @@ import com.tinkernorth.dish.databinding.ActivityPadArrangeBinding
 import com.tinkernorth.dish.ui.common.BaseGamepadHostActivity
 import com.tinkernorth.dish.ui.common.GamepadSkin
 import com.tinkernorth.dish.ui.common.GamepadTouchView
-import com.tinkernorth.dish.ui.common.hideSystemBarsImmersively
 import com.tinkernorth.dish.ui.common.installFoldAwareContent
-import com.tinkernorth.dish.ui.common.installMirroredInsets
+import com.tinkernorth.dish.ui.common.installImmersiveFrame
 import com.tinkernorth.dish.ui.common.observeWhileStarted
 import com.tinkernorth.dish.ui.common.setupDishToolbar
 import dagger.hilt.android.AndroidEntryPoint
@@ -41,8 +40,7 @@ class PadArrangeActivity : BaseGamepadHostActivity() {
         setContentView(binding.root)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         installGamepadHost(binding.root)
-        hideSystemBarsImmersively()
-        installMirroredInsets(binding.root)
+        installImmersiveFrame(binding.root)
         installFoldAwareContent(binding.root)
         setupDishToolbar(binding.arrangeToolbar)
         binding.arrangeToolbar.setTitle(R.string.pad_arrange_title)

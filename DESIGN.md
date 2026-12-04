@@ -470,13 +470,16 @@ the `lateinit gamepadHost` field, the dispatch overrides and the edge-burst
 resend loop are a bigger interface than these three pieces centralise.
 
 The full-screen frame itself is in `ui/common/ImmersiveFrame.kt`:
-`hideSystemBarsImmersively()` hides the bars until a swipe shows them for a
-moment, `installMirroredInsets(root)` pads the wider of the left and right
-insets onto both sides so a cutout does not push the surface off centre, and
+`installImmersiveFrame(root)` hides the bars until a swipe shows them for a
+moment and pads the wider of the left and right insets onto both sides so a
+cutout does not push the surface off centre, and
 `installFoldAwareContent(root)` keeps `overlayContentFrame` clear of a
-half-folded phone's hinge. `BaseInputOverlayActivity` and `PadArrangeActivity`
-both call these, in the overlay theme, so a control sits in the arranger
-exactly where it sits on the pad.
+half-folded phone's hinge. Below Android 11 a menu's popup or a dialog that
+takes the focus makes the system take the full-screen flags off every window,
+so there the frame hides the bars again whenever its insets change.
+`BaseInputOverlayActivity` and `PadArrangeActivity` both call these, in the
+overlay theme, so a control sits in the arranger exactly where it sits on the
+pad.
 
 ---
 

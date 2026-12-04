@@ -57,6 +57,12 @@ lockstep, and do not share a version number.
   paired again, Dish refused that read without telling you, so what only that read
   reports, the controller microphone and speaker among it, was not offered for that
   computer again. The copy is gone, and Dish deletes the ones earlier versions kept.
+- **On Android 10 and older, the on-screen controller keeps the whole screen.** Opening
+  its connection or motion details brought the status and navigation bars back, and they
+  stayed once the details closed, so the controls moved into the room the bars left. The
+  touchpad and the mouse did the same. The bars now go again when the details close, and
+  when the menu of the controller or of *Arrange controls* closes, so a control sits where
+  you arranged it.
 
 ## [2.9.0] - 2026-12-04
 

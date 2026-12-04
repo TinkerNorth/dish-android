@@ -26,9 +26,8 @@ import com.tinkernorth.dish.source.system.NetworkStateObserver
 import com.tinkernorth.dish.ui.common.BaseGamepadHostActivity
 import com.tinkernorth.dish.ui.common.ResendPacer
 import com.tinkernorth.dish.ui.common.connectionErrorWords
-import com.tinkernorth.dish.ui.common.hideSystemBarsImmersively
 import com.tinkernorth.dish.ui.common.installFoldAwareContent
-import com.tinkernorth.dish.ui.common.installMirroredInsets
+import com.tinkernorth.dish.ui.common.installImmersiveFrame
 import com.tinkernorth.dish.ui.common.resendDeadlineFor
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.android.asCoroutineDispatcher
@@ -93,8 +92,7 @@ abstract class BaseInputOverlayActivity : BaseGamepadHostActivity() {
     protected fun installBaseScaffolding() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         installGamepadHost(rootView())
-        hideSystemBarsImmersively()
-        installMirroredInsets(rootView())
+        installImmersiveFrame(rootView())
 
         connectionId = intent.getStringExtra(EXTRA_CONNECTION_ID).orEmpty()
 
