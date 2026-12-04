@@ -37,7 +37,7 @@ class ConnectionStoreFlowTest {
         store.rememberSatellite(discovered("10.0.0.1", "Box", "abc"))
         assertEquals(listOf("satellite:mid:abc"), store.rememberedSatellitesFlow.value.map { it.id })
 
-        store.forgetSatellite("satellite:mid:abc")
+        store.forgetSatellite("satellite:mid:abc", reachedAt = null)
         assertEquals(emptyList<RememberedSatellite>(), store.rememberedSatellitesFlow.value)
     }
 

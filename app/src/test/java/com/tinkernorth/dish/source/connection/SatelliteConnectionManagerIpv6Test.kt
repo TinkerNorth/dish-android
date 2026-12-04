@@ -29,13 +29,13 @@ class SatelliteConnectionManagerIpv6Test : SatelliteConnectionManagerFixture() {
     private fun stubEverythingAnswers() {
         stubLiveSession()
         every { store.satelliteSharedKey(any()) } returns "aa".repeat(32)
-        coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), any(), any(), any()) } returns ok(PAIRED)
+        coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), any(), any()) } returns ok(PAIRED)
     }
 
     private fun assertNothingDialled() {
-        coVerify(exactly = 0) { discoveryRepo.pair(any(), any(), any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { discoveryRepo.pair(any(), any(), any(), any(), any(), any(), any()) }
         coVerify(exactly = 0) { discoveryRepo.putSession(any(), any(), any(), any(), any(), any(), any(), any()) }
-        coVerify(exactly = 0) { discoveryRepo.pairStatus(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { discoveryRepo.pairStatus(any(), any(), any()) }
         verify(exactly = 0) { controllerRepo.openSocket(any(), any()) }
     }
 

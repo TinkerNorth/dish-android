@@ -222,38 +222,67 @@ internal class GamepadGestureRecognizer {
         NONE,
     }
 
-    // First match wins. The mic-mute pill is checked before the three centre circles, not just
-    // before the trackpad: the pill hangs directly below the home button, and on a short screen
-    // the layout clamps it up into the home pickup halo. The halo is a forgiveness zone around
-    // an invisible boundary; the pill is a drawn rect, so a finger inside it means the pill,
-    // always.
     private fun regionAt(
         x: Float,
         y: Float,
         l: GamepadLayout,
     ): Region {
-        val pickup = PICKUP_RADIUS_FACTOR
-        val centerPickup = CENTER_BTN_PICKUP_FACTOR
-        val tp = l.trackpadRect
-        return when {
-            hypot(x - l.leftStickCx, y - l.leftStickCy) < l.stickRadius * pickup -> Region.LEFT_STICK
-            hypot(x - l.rightStickCx, y - l.rightStickCy) < l.stickRadius * pickup -> Region.RIGHT_STICK
-            hypot(x - l.l3StickCx, y - l.l3StickCy) < l.l3StickRadius * pickup -> Region.L3
-            hypot(x - l.r3StickCx, y - l.r3StickCy) < l.l3StickRadius * pickup -> Region.R3
-            l.ltRect.contains(x, y) -> Region.LT
-            l.rtRect.contains(x, y) -> Region.RT
-            l.lbRect.contains(x, y) -> Region.LB
-            l.rbRect.contains(x, y) -> Region.RB
-            l.dpadRect.contains(x, y) -> Region.DPAD
-            l.abxyRect.contains(x, y) -> Region.ABXY
-            l.micMuteRect?.contains(x, y) == true -> Region.MIC_MUTE
-            hypot(x - l.selectCx, y - l.centerBtnCy) < l.smallBtnRadius * centerPickup -> Region.SELECT
-            hypot(x - l.startCx, y - l.centerBtnCy) < l.smallBtnRadius * centerPickup -> Region.START
-            hypot(x - l.homeCx, y - l.homeCy) < l.smallBtnRadius * centerPickup -> Region.HOME
-            tp != null && trackpadMode != GamepadTouchView.TrackpadMode.NONE && tp.contains(x, y) -> Region.TRACKPAD
-            else -> Region.NONE
-        }
+        val under = HIT_ORDER.firstOrNull { control -> l.shows(control) && isUnder(control, x, y, l) }
+        return under?.let(::regionOf) ?: Region.NONE
     }
+
+    private fun isUnder(
+        control: PadControl,
+        x: Float,
+        y: Float,
+        l: GamepadLayout,
+    ): Boolean =
+        when (control) {
+            PadControl.LEFT_STICK -> l.leftStick.reaches(x, y, PICKUP_RADIUS_FACTOR)
+            PadControl.RIGHT_STICK -> l.rightStick.reaches(x, y, PICKUP_RADIUS_FACTOR)
+            PadControl.L3 -> l.l3Stick.reaches(x, y, PICKUP_RADIUS_FACTOR)
+            PadControl.R3 -> l.r3Stick.reaches(x, y, PICKUP_RADIUS_FACTOR)
+            PadControl.LT -> l.ltRect.contains(x, y)
+            PadControl.RT -> l.rtRect.contains(x, y)
+            PadControl.LB -> l.lbRect.contains(x, y)
+            PadControl.RB -> l.rbRect.contains(x, y)
+            PadControl.DPAD -> l.dpadRect.contains(x, y)
+            PadControl.FACE_BUTTONS -> l.abxyRect.contains(x, y)
+            PadControl.MIC_MUTE -> l.micMuteRect?.contains(x, y) == true
+            PadControl.SELECT -> l.select.reaches(x, y, CENTER_BTN_PICKUP_FACTOR)
+            PadControl.START -> l.start.reaches(x, y, CENTER_BTN_PICKUP_FACTOR)
+            PadControl.HOME -> l.home.reaches(x, y, CENTER_BTN_PICKUP_FACTOR)
+            PadControl.TRACKPAD -> trackpadTakes(x, y, l)
+        }
+
+    private fun trackpadTakes(
+        x: Float,
+        y: Float,
+        l: GamepadLayout,
+    ): Boolean {
+        val isLive = trackpadMode != GamepadTouchView.TrackpadMode.NONE
+        val isOnIt = l.trackpadRect?.contains(x, y) == true
+        return isLive && isOnIt
+    }
+
+    private fun regionOf(control: PadControl): Region =
+        when (control) {
+            PadControl.LEFT_STICK -> Region.LEFT_STICK
+            PadControl.RIGHT_STICK -> Region.RIGHT_STICK
+            PadControl.L3 -> Region.L3
+            PadControl.R3 -> Region.R3
+            PadControl.LT -> Region.LT
+            PadControl.RT -> Region.RT
+            PadControl.LB -> Region.LB
+            PadControl.RB -> Region.RB
+            PadControl.DPAD -> Region.DPAD
+            PadControl.FACE_BUTTONS -> Region.ABXY
+            PadControl.MIC_MUTE -> Region.MIC_MUTE
+            PadControl.SELECT -> Region.SELECT
+            PadControl.START -> Region.START
+            PadControl.HOME -> Region.HOME
+            PadControl.TRACKPAD -> Region.TRACKPAD
+        }
 
     private fun handlePointerDown(
         event: MotionEvent,
@@ -368,28 +397,28 @@ internal class GamepadGestureRecognizer {
         eventTimeMs: Long,
     ) {
         if (pid == leftStickPointerId) {
-            val r = computeStickAxes((x - l.leftStickCx) / l.stickRadius, (y - l.leftStickCy) / l.stickRadius)
+            val r = stickAxesAt(x, y, l.leftStick)
             leftStickDx = r.dx
             leftStickDy = r.dy
             state.leftX = r.axisX
             state.leftY = r.axisY
         }
         if (pid == rightStickPointerId) {
-            val r = computeStickAxes((x - l.rightStickCx) / l.stickRadius, (y - l.rightStickCy) / l.stickRadius)
+            val r = stickAxesAt(x, y, l.rightStick)
             rightStickDx = r.dx
             rightStickDy = r.dy
             state.rightX = r.axisX
             state.rightY = r.axisY
         }
         if (pid == l3StickPointerId) {
-            val r = computeStickAxes((x - l.l3StickCx) / l.l3StickRadius, (y - l.l3StickCy) / l.l3StickRadius)
+            val r = stickAxesAt(x, y, l.l3Stick)
             l3StickDx = r.dx
             l3StickDy = r.dy
             state.leftX = r.axisX
             state.leftY = r.axisY
         }
         if (pid == r3StickPointerId) {
-            val r = computeStickAxes((x - l.r3StickCx) / l.l3StickRadius, (y - l.r3StickCy) / l.l3StickRadius)
+            val r = stickAxesAt(x, y, l.r3Stick)
             r3StickDx = r.dx
             r3StickDy = r.dy
             state.rightX = r.axisX
@@ -645,11 +674,46 @@ internal class GamepadGestureRecognizer {
     companion object {
         private const val INVALID_POINTER = -1
 
+        // First match wins. The mic-mute pill is checked before the three centre circles, not just
+        // before the trackpad: the pill hangs directly below the home button, and on a short screen
+        // the layout clamps it up into the home pickup halo. The halo is a forgiveness zone around
+        // an invisible boundary; the pill is a drawn rect, so a finger inside it means the pill,
+        // always.
+        private val HIT_ORDER: List<PadControl> =
+            listOf(
+                PadControl.LEFT_STICK,
+                PadControl.RIGHT_STICK,
+                PadControl.L3,
+                PadControl.R3,
+                PadControl.LT,
+                PadControl.RT,
+                PadControl.LB,
+                PadControl.RB,
+                PadControl.DPAD,
+                PadControl.FACE_BUTTONS,
+                PadControl.MIC_MUTE,
+                PadControl.SELECT,
+                PadControl.START,
+                PadControl.HOME,
+                PadControl.TRACKPAD,
+            )
+
         // The buttons no pointer owns, dropped together by any lift the tracked regions do not claim.
         private const val UNTRACKED_BUTTONS =
             GamepadTouchView.BTN_SELECT or GamepadTouchView.BTN_START or
                 GamepadTouchView.BTN_HOME or GamepadTouchView.BTN_MIC_MUTE
     }
+}
+
+// A finger at (x, y) on [stick], as the stick's own deflection.
+private fun stickAxesAt(
+    x: Float,
+    y: Float,
+    stick: Circle,
+): StickAxes {
+    val fromCentreX = (x - stick.cx) / stick.radius
+    val fromCentreY = (y - stick.cy) / stick.radius
+    return computeStickAxes(fromCentreX, fromCentreY)
 }
 
 // Analog trigger rail value for a finger at [y]: the top TRIGGER_FULL_ZONE_FRACTION

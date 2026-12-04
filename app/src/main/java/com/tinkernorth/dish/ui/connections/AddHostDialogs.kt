@@ -107,7 +107,8 @@ private fun manualServerFor(typed: TypedSatellite): DiscoveredServer =
         source = DiscoverySource.MANUAL,
     )
 
-internal fun ConnectionsActivity.showAddMoonlightDialog() {
+/** Shows the dialog and hands it back, so the field it keeps open can be read. */
+internal fun ConnectionsActivity.showAddMoonlightDialog(): AlertDialog {
     val view = layoutInflater.inflate(R.layout.dialog_add_moonlight, null)
     val layout = view.findViewById<TextInputLayout>(R.id.tilMoonlightHost)
     val input = view.findViewById<TextInputEditText>(R.id.etMoonlightHost)
@@ -125,22 +126,22 @@ internal fun ConnectionsActivity.showAddMoonlightDialog() {
         }
     }
     dialog.show()
+    return dialog
 }
 
-/** Answers whether the dialog may close: a blank address keeps it open, marked. */
+/** Answers whether the dialog may close: an address it cannot use keeps it open, marked. */
 private fun ConnectionsActivity.addTypedMoonlightHost(
     input: TextInputEditText,
     layout: TextInputLayout,
-): Boolean {
-    val address =
-        input.text
-            ?.toString()
-            ?.trim()
-            .orEmpty()
-    if (address.isEmpty()) {
-        layout.error = getString(R.string.add_moonlight_error_host)
-        return false
+): Boolean =
+    when (val result = parseTypedMoonlightHost(input.text?.toString())) {
+        is TypedMoonlightResult.Rejected -> {
+            layout.error = getString(moonlightAddressErrorRes(result.problem))
+            false
+        }
+        is TypedMoonlightResult.Accepted -> {
+            layout.error = null
+            moonlight.addManualHost(result.typed.address, result.typed.httpPort)
+            true
+        }
     }
-    moonlight.addManualHost(address)
-    return true
-}

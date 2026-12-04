@@ -176,6 +176,9 @@
     <string name="action_add_moonlight_host">Add Moonlight host</string>
     <string name="add_moonlight_host_hint">Host IP or name</string>
     <string name="add_moonlight_error_host">Enter the host address</string>
+    <string name="add_moonlight_host_helper">If the host uses a port other than 47989, add it after a colon: 192.168.1.20:48000</string>
+    <string name="add_moonlight_error_port">After the colon, enter a port from 1 to 65535</string>
+    <string name="add_moonlight_error_ipv6">Use the host\'s IPv4 address (such as 192.168.1.20) or its name. An IPv6 address does not work here.</string>
 
     <!-- Moonlight binding flow. Pairing is host-level trust checked only when we
          ask, so these never claim a live link; the session lives in the binding
@@ -1159,4 +1162,46 @@
     <string name="diagnostics_controller_db_active">Version in use</string>
     <string name="diagnostics_controller_db_last_check">Last check</string>
     <string name="diagnostics_controller_db_title">Controller database</string>
+    <!-- The on-screen pad's arranger (#225), its entries in the pad's menu, and its Settings
+         section. Control names stay skin-neutral; style names are brands and not translated. -->
+    <string name="pad_arrange_title">Arrange controls</string>
+    <string name="pad_arrange_subtitle_pick">%1$s · Tap a control to pick it</string>
+    <string name="pad_arrange_subtitle_hidden">%1$s · Hidden</string>
+    <string name="pad_arrange_action_smaller">Smaller</string>
+    <string name="pad_arrange_action_larger">Larger</string>
+    <string name="pad_arrange_action_hide">Hide</string>
+    <string name="pad_arrange_action_show">Show</string>
+    <string name="pad_arrange_action_style">Controller style</string>
+    <string name="pad_arrange_action_reset">Reset this style</string>
+    <string name="pad_arrange_reset_title">Reset the %1$s layout?</string>
+    <string name="pad_arrange_reset_body">Every control goes back to where this style puts it, at its own size, and hidden ones show again.</string>
+    <string name="pad_arrange_reset_confirm">Reset</string>
+    <string name="overlay_action_hide_title_bar">Hide title bar</string>
+    <string name="overlay_title_bar_hidden_title">Title bar hidden</string>
+    <string name="overlay_title_bar_hidden_body">To show it again, open Settings, then On-screen controller.</string>
+    <string name="settings_section_pad">ON-SCREEN CONTROLLER</string>
+    <string name="settings_pad_title_bar_title">Title bar</string>
+    <string name="settings_pad_title_bar_body">Shows the name, readouts and menu above the controls. Turn it off to give the controls that room.</string>
+    <string name="settings_pad_arrange_body">Move, resize or hide each control, style by style.</string>
+    <string name="pad_control_left_stick">Left stick</string>
+    <string name="pad_control_right_stick">Right stick</string>
+    <string name="pad_control_left_stick_click">Left stick click</string>
+    <string name="pad_control_right_stick_click">Right stick click</string>
+    <string name="pad_control_dpad">D-pad</string>
+    <string name="pad_control_face_buttons">Face buttons</string>
+    <string name="pad_control_left_shoulder">Left shoulder</string>
+    <string name="pad_control_right_shoulder">Right shoulder</string>
+    <string name="pad_control_left_trigger">Left trigger</string>
+    <string name="pad_control_right_trigger">Right trigger</string>
+    <string name="pad_control_select">Select</string>
+    <string name="pad_control_start">Start</string>
+    <string name="pad_control_home">Home button</string>
+    <string name="pad_control_touchpad">Touchpad</string>
+    <string name="pad_control_mic_mute">Mute button</string>
+    <string name="pad_arrange_subtitle_size" translatable="false">%1$s · %2$s</string>
+    <string name="pad_skin_xbox" translatable="false">Xbox</string>
+    <string name="pad_skin_xbox_360" translatable="false">Xbox 360</string>
+    <string name="pad_skin_playstation" translatable="false">PlayStation</string>
+    <string name="pad_skin_dualsense" translatable="false">DualSense</string>
+    <string name="pad_skin_switch" translatable="false">Switch Pro</string>
 </resources>

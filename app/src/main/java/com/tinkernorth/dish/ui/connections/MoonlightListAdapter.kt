@@ -113,8 +113,8 @@ class MoonlightListAdapter(
         private fun bindDiscovered(row: MoonlightRow.Discovered) {
             val h = row.host
             b.paintConnection(
-                h.name.ifEmpty { h.address },
-                ctx.getString(R.string.moonlight_row_detail, h.address),
+                h.name.ifEmpty { h.endpoint },
+                ctx.getString(R.string.moonlight_row_detail, h.endpoint),
                 ctx.getString(R.string.ml_trust_not_paired),
                 ConnectionKind.MOONLIGHT,
                 LinkState.Found,

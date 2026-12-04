@@ -566,7 +566,7 @@ class ConfigureBindingsViewModel
                 else -> MoonlightApps.Ready(probe.apps.map { MoonlightAppUi(it.id, it.title.ifEmpty { it.id }) })
             }
 
-        fun moonlightAddress(hostId: String): String = moonlight.rememberedHost(hostId)?.address.orEmpty()
+        fun moonlightEndpoint(hostId: String): String = moonlight.rememberedHost(hostId)?.endpoint.orEmpty()
 
         /** Persist the app this session will start; the next binding on the host inherits it. */
         fun selectMoonlightApp(app: MoonlightAppUi) {

@@ -3,6 +3,8 @@
 
 package com.tinkernorth.dish.composer
 
+import android.content.Context
+import com.tinkernorth.dish.R
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.core.net.moonlight.RememberedMoonlight
 import com.tinkernorth.dish.core.net.moonlight.moonlightHostIdFor
@@ -61,9 +63,15 @@ class ConnectionsComposerMoonlightTest {
             every { remembered } returns rememberedHosts
         }
 
+    // The row detail is the one string here that carries data, so it is answered with what it holds.
+    private val context =
+        mockk<Context>(relaxed = true) {
+            every { getString(R.string.moonlight_row_detail, *anyVararg()) } answers { detailOf(args) }
+        }
+
     private val composer =
         ConnectionsComposer(
-            context = mockk(relaxed = true),
+            context = context,
             satellite = satellite,
             bt = bt,
             moonlight = moonlight,
@@ -117,6 +125,25 @@ class ConnectionsComposerMoonlightTest {
     fun `a nameless discovered host is labelled by its address`() {
         discoveredHosts.value = listOf(MoonlightHost(name = "", address = ADDRESS, uniqueId = UID))
         assertEquals(ADDRESS, moonlightRow().label)
+    }
+
+    @Test
+    fun `a nameless discovered host on another port is labelled by its address and port`() {
+        discoveredHosts.value = listOf(MoonlightHost(name = "", address = ADDRESS, httpPort = MOVED_PORT))
+        assertEquals("$ADDRESS:$MOVED_PORT", moonlightRow().label)
+    }
+
+    @Test
+    fun `a host on the default port is detailed by its address alone`() {
+        rememberedHosts.value = listOf(REMEMBERED)
+        assertEquals(ADDRESS, moonlightRow().detail)
+    }
+
+    @Test
+    fun `a host on another port is detailed by its address and port`() {
+        val moved = MoonlightHost(name = NAME, address = ADDRESS, httpPort = MOVED_PORT)
+        discoveredHosts.value = listOf(moved)
+        assertEquals("$ADDRESS:$MOVED_PORT", moonlightRow().detail)
     }
 
     @Test
@@ -177,13 +204,19 @@ class ConnectionsComposerMoonlightTest {
     }
 
     private companion object {
+        const val MOVED_PORT = 48000
         const val UID = "abc"
         const val ADDRESS = "10.0.0.5"
         const val NAME = "Desk PC"
         const val SLOT = "slot-A"
-        val ID = moonlightHostIdFor(ADDRESS)
+        val ID = moonlightHostIdFor(ADDRESS, MoonlightHost.DEFAULT_HTTP_PORT)
         val REMEMBERED = RememberedMoonlight(id = ID, name = NAME, address = ADDRESS, uniqueId = UID)
         val DISCOVERED = MoonlightHost(name = "desk-pc.local", address = ADDRESS, uniqueId = UID)
         val RENAMED = MoonlightHost(name = "Renamed PC", address = ADDRESS, uniqueId = UID)
     }
+}
+
+private fun detailOf(args: List<Any?>): String {
+    val formatArgs = args[1] as Array<*>
+    return formatArgs.single().toString()
 }

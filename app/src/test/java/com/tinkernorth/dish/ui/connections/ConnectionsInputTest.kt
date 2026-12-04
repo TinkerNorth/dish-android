@@ -134,6 +134,94 @@ class ConnectionsInputTest {
     }
 
     @Test
+    fun `a typed Moonlight host with no port is on the default port, trimmed`() {
+        val result = parseTypedMoonlightHost(" 192.168.1.100 ")
+        assertEquals(TypedMoonlightResult.Accepted(TypedMoonlightHost("192.168.1.100", DEFAULT_PORT)), result)
+    }
+
+    @Test
+    fun `a typed Moonlight host with a port is on that port`() {
+        val result = parseTypedMoonlightHost("192.168.1.100:48000")
+        assertEquals(TypedMoonlightResult.Accepted(TypedMoonlightHost("192.168.1.100", OTHER_PORT)), result)
+    }
+
+    @Test
+    fun `a host name keeps its name beside its port`() {
+        val result = parseTypedMoonlightHost("gaming-pc.local:48010")
+        assertEquals(TypedMoonlightResult.Accepted(TypedMoonlightHost("gaming-pc.local", NAMED_HOST_PORT)), result)
+    }
+
+    @Test
+    fun `spaces around the colon are not part of the host or the port`() {
+        val result = parseTypedMoonlightHost(" pc : 48000 ")
+        assertEquals(TypedMoonlightResult.Accepted(TypedMoonlightHost("pc", OTHER_PORT)), result)
+    }
+
+    @Test
+    fun `both ends of the port range are accepted after a host`() {
+        assertEquals(
+            TypedMoonlightResult.Accepted(TypedMoonlightHost("pc", 1)),
+            parseTypedMoonlightHost("pc:1"),
+        )
+        assertEquals(
+            TypedMoonlightResult.Accepted(TypedMoonlightHost("pc", MAX_PORT)),
+            parseTypedMoonlightHost("pc:65535"),
+        )
+    }
+
+    @Test
+    fun `a blank or missing Moonlight host is rejected as missing`() {
+        val missing = TypedMoonlightResult.Rejected(MoonlightAddressProblem.HOST_MISSING)
+        assertEquals(missing, parseTypedMoonlightHost("   "))
+        assertEquals(missing, parseTypedMoonlightHost(null))
+    }
+
+    @Test
+    fun `a port with nothing before the colon is rejected as a missing host`() {
+        val result = parseTypedMoonlightHost(":48000")
+        assertEquals(TypedMoonlightResult.Rejected(MoonlightAddressProblem.HOST_MISSING), result)
+    }
+
+    @Test
+    fun `a colon with no port after it is rejected as a bad port`() {
+        val result = parseTypedMoonlightHost("pc:")
+        assertEquals(TypedMoonlightResult.Rejected(MoonlightAddressProblem.PORT_INVALID), result)
+    }
+
+    @Test
+    fun `a port that is not a number is rejected as a bad port`() {
+        val result = parseTypedMoonlightHost("pc:sunshine")
+        assertEquals(TypedMoonlightResult.Rejected(MoonlightAddressProblem.PORT_INVALID), result)
+    }
+
+    @Test
+    fun `a port of zero or above the range is rejected as a bad port`() {
+        val badPort = TypedMoonlightResult.Rejected(MoonlightAddressProblem.PORT_INVALID)
+        assertEquals(badPort, parseTypedMoonlightHost("pc:0"))
+        assertEquals(badPort, parseTypedMoonlightHost("pc:65536"))
+    }
+
+    @Test
+    fun `an IPv6 Moonlight host is rejected as one`() {
+        val result = parseTypedMoonlightHost(" fd00::5 ")
+        assertEquals(TypedMoonlightResult.Rejected(MoonlightAddressProblem.IPV6), result)
+    }
+
+    @Test
+    fun `a bracketed IPv6 Moonlight host with a port is rejected as IPv6`() {
+        val result = parseTypedMoonlightHost("[fe80::1]:47989")
+        assertEquals(TypedMoonlightResult.Rejected(MoonlightAddressProblem.IPV6), result)
+    }
+
+    // Only an IPv6 address has more than one colon, so one that is not a valid address is still
+    // an attempt at one, and a port tacked on without brackets is the usual way it goes wrong.
+    @Test
+    fun `an address with more than one colon is rejected as IPv6`() {
+        val result = parseTypedMoonlightHost("fe80::1:47989")
+        assertEquals(TypedMoonlightResult.Rejected(MoonlightAddressProblem.IPV6), result)
+    }
+
+    @Test
     fun `an empty pin is refused`() {
         assertFalse(isValidPin(""))
         assertFalse(isValidPin(null))
@@ -142,5 +230,12 @@ class ConnectionsInputTest {
     @Test
     fun `a typed pin is accepted`() {
         assertTrue(isValidPin("1234"))
+    }
+
+    private companion object {
+        const val DEFAULT_PORT = 47989
+        const val OTHER_PORT = 48000
+        const val NAMED_HOST_PORT = 48010
+        const val MAX_PORT = 65535
     }
 }

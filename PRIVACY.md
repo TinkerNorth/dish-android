@@ -88,6 +88,8 @@ The following data never leaves your phone except to your own
 | Why and when Android last closed the app's process, as Android itself records it | In-memory only | On Android 11 and later, read once at launch and only after such a marker was found, to tell a crash or your own stop from Android closing Dish. Not written to storage, not sent anywhere. |
 | Per-slot Microphone / Controller sound switches | App-private SharedPreferences (`user_preferences.xml`) | Remembering which controllers you gave a microphone or a speaker. The microphone switch defaults to off. |
 | Per-slot Steam Controller trackpad pick (Right stick, Touchpad, Mouse or Off) | App-private SharedPreferences (`trackpad_pick_preferences.xml`) | Remembering what each Steam Controller's trackpads do. A slot with no pick takes its model's default. Included in cloud backup and device transfer. |
+| How you arranged the on-screen controller for each controller style: where each control sits, how big it is and whether it is hidden | App-private SharedPreferences (`pad_arrangements.xml`) | Drawing the on-screen controller the way you arranged it. A style you never arranged, or reset, keeps its own layout. Included in cloud backup and device transfer. |
+| Whether the on-screen controller shows its title bar, and the controller style it last played as | App-private SharedPreferences (`user_preferences.xml`) | Showing or hiding the bar above the on-screen controller, and opening *Arrange controls* from Settings on the style you last played with. Included in cloud backup. |
 | The names and device types of the Bluetooth devices paired with your phone, and the addresses of the Steam Controllers among them | In-memory only | Finding Steam Controllers paired over Bluetooth (below). Each name is checked and dropped; only a Steam Controller's address is kept, until the controller disconnects, Bluetooth goes off or the Bluetooth permission is withdrawn. |
 | Microphone audio, while the controller microphone is on and unmuted | In-memory only, one 20 ms window at a time | Encoded and forwarded over the same encrypted UDP session to the satellite you paired with. Never written to storage, never logged, never sent to TinkerNorth. |
 | Microphone level, during the controller inspector's microphone test | In-memory only, for up to eight seconds | Measured to draw a level meter, then dropped. Never encoded, never written to storage, never sent anywhere. |
@@ -177,14 +179,16 @@ section 2.2, and nowhere else.
   Apollo or Wolf host, speaking the Moonlight (GameStream) protocol instead
   of the satellite one. Hosts are found over mDNS (`_nvstream._tcp`) or
   added by address. Pairing follows that protocol: a few HTTP requests to
-  the host on port 47989, which the protocol fixes as plain HTTP because no
-  shared secret exists yet. The PIN never travels over the wire; both sides
+  the host on its HTTP port, 47989 unless the host advertises another or you
+  type one after its address, which the protocol fixes as plain HTTP because
+  no shared secret exists yet. The PIN never travels over the wire; both sides
   derive a key from it and prove they hold it. From then on every call is
-  mutual TLS on port 47984 with the phone's client certificate, and the
-  host's certificate is pinned so a swapped host is refused. To open a
-  controller session the app launches or resumes an app on the host, then
-  sends your controller input, motion, touchpad and battery over the
-  protocol's encrypted (AES-GCM) control channel. The host also streams its
+  mutual TLS on the HTTPS port the host names (47984 by default) with the
+  phone's client certificate, and the host's certificate is pinned so a
+  swapped host is refused. To open a controller session the app launches or
+  resumes an app on the host, then sends your controller input, motion,
+  touchpad and battery over the protocol's encrypted (AES-GCM) control
+  channel. The host also streams its
   screen and audio at the lowest settings it allows, because the protocol
   needs a stream to hold the session open; Dish discards those packets
   without decoding them and never stores or shows them. The host learns the
@@ -496,10 +500,14 @@ or comparable laws in other jurisdictions.
   switch. Revoking the microphone permission in system settings stops it
   too, and the binding screen goes back to saying it needs permission.
 - **Forget a satellite or host:** *Connections → Forget* deletes the
-  stored shared key (for a Moonlight host, its entry and pinned
-  certificate) from `connection_store.xml`. There is no server-side record
-  to delete because there is no TinkerNorth server. A Moonlight host keeps
-  its own list of paired clients, which you clear in that host's settings.
+  satellite's entry, its shared key and its pinned certificate (for a
+  Moonlight host, its entry and pinned certificate) from
+  `connection_store.xml`, and asks the satellite to drop its pairing with
+  this phone. Until Dish closes, it keeps in memory which certificate the
+  forgotten satellite had, so the requests already on their way reach that
+  computer and no other. There is no server-side record to delete because
+  there is no TinkerNorth server. A Moonlight host keeps its own list of
+  paired clients, which you clear in that host's settings.
 - **Wipe everything:** Uninstall the app. All app-private storage,
   including paired keys, the Moonlight identity in the Keystore and the
   crash-reporting preference, is removed by Android.

@@ -59,7 +59,7 @@ class RequestDeadlineTest {
     private fun stalledRequest(
         client: SatelliteHttpClient,
         port: Int,
-    ) = client.getConnectionDiagnostics("127.0.0.1", port, "conn", "device", "proof", "satellite:stall", STALL_DEADLINE_MS)
+    ) = client.getConnectionDiagnostics("127.0.0.1", port, "conn", "device", "proof", STALL_DEADLINE_MS)
 
     private companion object {
         const val STALL_DEADLINE_MS = 600

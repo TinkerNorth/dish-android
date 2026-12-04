@@ -2,7 +2,6 @@ plugins {
     alias(libs.plugins.android.test)
     alias(libs.plugins.androidx.baselineprofile)
     alias(libs.plugins.ktlint)
-    alias(libs.plugins.detekt)
 }
 
 android {
@@ -49,19 +48,10 @@ android {
     }
 }
 
-// The same style and static-analysis gates :app runs, so this module cannot drift.
+// The same style gate :app runs, so this module cannot drift. detekt reads it from the root build script.
 ktlint {
     android.set(true)
     verbose.set(true)
-}
-
-detekt {
-    config.setFrom(files("../app/detekt.yml"))
-    buildUponDefaultConfig = true
-    allRules = false
-    // The plugin reads src/main and src/test unless told otherwise, and registers no per-variant task
-    // under AGP's built-in Kotlin; every source set's Kotlin is named here (scripts/detekt_sources_test.py).
-    source.setFrom(fileTree("src") { include("*/java/**/*.kt", "*/kotlin/**/*.kt") })
 }
 
 baselineProfile {

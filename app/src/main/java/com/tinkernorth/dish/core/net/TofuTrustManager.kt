@@ -5,8 +5,8 @@ package com.tinkernorth.dish.core.net
 import android.util.Log
 import com.tinkernorth.dish.repository.SatellitePinRepository
 import com.tinkernorth.dish.repository.TofuVerdict
+import com.tinkernorth.dish.repository.Unpinned
 import com.tinkernorth.dish.repository.sha256FingerprintHex
-import com.tinkernorth.dish.repository.tofuVerdict
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import javax.net.ssl.SSLSession
@@ -24,6 +24,10 @@ import javax.net.ssl.X509TrustManager
  * attacker already on-path at pairing time can still impersonate). Both gateways document
  * this at their pairing entry points.
  *
+ * A host that holds no pin is trusted as [unpinned] says. Whatever it says, a handshake that began
+ * before its host's pin was dropped pins nothing, so a request on its way when its host was
+ * forgotten cannot pin it again.
+ *
  * Marker on the class: lint's CustomX509TrustManager reports every X509TrustManager written in
  * source, whatever it checks, because the platform trust store is the safer place for a trust
  * decision. That store needs the certificate in hand before the first handshake, and a
@@ -35,6 +39,7 @@ import javax.net.ssl.X509TrustManager
 internal class TofuTrustManager(
     private val hostId: String,
     private val pins: SatellitePinRepository,
+    private val unpinned: Unpinned,
     private val onMismatch: () -> Unit = {},
 ) : X509TrustManager {
     // Only ever the client side of a handshake; a peer asking this side to vouch for a
@@ -48,22 +53,27 @@ internal class TofuTrustManager(
     // the handshake, and after one that was refused.
     private var accepted: String? = null
 
+    // How many times the host's pin had been dropped when this connection was set up: a drop after
+    // that, a Forget while the request was on its way, leaves this handshake nothing to pin.
+    private val dropsAtStart = pins.drops(hostId)
+
     override fun checkServerTrusted(
         chain: Array<out X509Certificate>?,
         authType: String?,
     ) {
         val leaf = chain?.firstOrNull() ?: throw CertificateException("the host presented no certificate")
         val presented = sha256FingerprintHex(leaf.encoded)
-        when (tofuVerdict(pins.pinnedFingerprint(hostId), presented)) {
-            TofuVerdict.TRUST_FIRST_USE -> {
-                pins.pin(hostId, presented)
-                Log.i(TAG, "pinned a certificate on first use")
-            }
+        when (pins.settle(hostId, presented, unpinned, dropsAtStart)) {
+            TofuVerdict.TRUST_FIRST_USE -> Log.i(TAG, "pinned a certificate on first use")
             TofuVerdict.MATCH -> Unit
             TofuVerdict.MISMATCH -> {
                 Log.e(TAG, "cert pin MISMATCH, aborting (possible MITM)")
                 onMismatch()
                 throw CertificateException("cert pin mismatch")
+            }
+            TofuVerdict.FORGOTTEN -> {
+                Log.w(TAG, "the host was forgotten; trusting nothing it presents")
+                throw CertificateException("host forgotten")
             }
         }
         accepted = presented

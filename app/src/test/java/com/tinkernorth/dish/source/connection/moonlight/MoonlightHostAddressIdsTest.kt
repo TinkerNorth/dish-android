@@ -215,8 +215,36 @@ class MoonlightHostAddressIdsTest {
         assertEquals(mapOf(ADDRESS_ID to "aa11"), pinned)
     }
 
+    // A record carries the port it was reached on, and since two instances on one machine are two
+    // hosts, a record on another port is filed under its address and that port.
+    @Test
+    fun `a host on another port filed under its address alone is refiled under its port, pin and all`() {
+        remember(byAddress.copy(httpPort = MOVED_PORT, paired = true))
+        pinned[ADDRESS_ID] = "cc33"
+
+        startTheApp()
+
+        assertEquals(listOf(MOVED_ID), rows.keys.toList())
+        assertTrue(rows.getValue(MOVED_ID).paired)
+        assertEquals(mapOf(MOVED_ID to "cc33"), pinned)
+    }
+
+    @Test
+    fun `a host on another port already filed under its port is left as it is`() {
+        remember(byAddress.copy(id = MOVED_ID, httpPort = MOVED_PORT, paired = true))
+        pinned[MOVED_ID] = "cc33"
+
+        startTheApp()
+
+        verify(exactly = 0) { store.put(any<RememberedMoonlight>()) }
+        verify(exactly = 0) { store.remove(any<String>()) }
+        assertEquals(mapOf(MOVED_ID to "cc33"), pinned)
+    }
+
     private companion object {
         const val ADDRESS = "192.168.68.98"
+        const val MOVED_PORT = 48000
+        const val MOVED_ID = "moonlight:$ADDRESS:$MOVED_PORT"
         const val UNIQUE_ID = "host-1"
         const val OTHER_UNIQUE_ID = "host-2"
         const val ADDRESS_ID = "moonlight:$ADDRESS"

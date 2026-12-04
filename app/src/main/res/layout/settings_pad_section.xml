@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings' ON-SCREEN CONTROLLER section: the pad's title bar switch, which is
+     also the way back once the pad's own menu has hidden the bar, then the row
+     that opens the arranger on the style the pad last played as. One include in
+     both activity_settings layouts, which keeps each under lint's view budget. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <include
+        android:id="@+id/sectionPad"
+        layout="@layout/section_header"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/section_header_gap_above"
+        android:layout_marginBottom="@dimen/section_header_gap_below" />
+
+    <com.google.android.material.card.MaterialCardView
+        style="@style/Widget.Dish.Card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <LinearLayout
+            style="@style/Widget.Dish.Card.RowContainer"
+            android:gravity="top">
+
+            <include
+                android:id="@+id/cardRowPadTitleBar"
+                layout="@layout/card_row_icon_label_value"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/switchPadTitleBar"
+                style="@style/Widget.Dish.Switch"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/spacing_xl"
+                android:layout_marginTop="@dimen/size_2"
+                android:contentDescription="@string/settings_pad_title_bar_title" />
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/cardPadArrange"
+        style="@style/Widget.Dish.Card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/card_margin_bottom"
+        android:clickable="true"
+        android:focusable="true"
+        android:foreground="?attr/selectableItemBackground">
+
+        <LinearLayout
+            style="@style/Widget.Dish.Card.RowContainer"
+            android:gravity="center_vertical">
+
+            <include
+                android:id="@+id/cardRowPadArrange"
+                layout="@layout/card_row_icon_label_value"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1" />
+
+            <ImageView
+                android:layout_width="@dimen/icon_card_glyph"
+                android:layout_height="@dimen/icon_card_glyph"
+                android:layout_marginStart="@dimen/spacing_xl"
+                android:src="@drawable/ic_chevron_right"
+                android:importantForAccessibility="no" />
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+</LinearLayout>

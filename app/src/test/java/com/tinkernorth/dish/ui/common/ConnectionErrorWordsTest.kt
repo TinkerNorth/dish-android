@@ -3,6 +3,7 @@
 package com.tinkernorth.dish.ui.common
 
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.source.connection.ConnectionError
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightError
 import com.tinkernorth.dish.ui.main.StringLookup
@@ -17,6 +18,7 @@ private const val SERVER = "Living room PC"
 private const val REASON = "no free pad"
 private const val FAILURES = "#0: backendUnavailable"
 private const val ADDRESS = "192.168.1.20"
+private const val MOVED_PORT = 48000
 
 private val EVERY_CONNECTION_ERROR: List<ConnectionError> =
     listOf(
@@ -38,7 +40,7 @@ private val EVERY_CONNECTION_ERROR: List<ConnectionError> =
 
 private val EVERY_MOONLIGHT_ERROR: List<MoonlightError> =
     listOf(
-        MoonlightError.NoHostAnswered(ADDRESS),
+        MoonlightError.NoHostAnswered(ADDRESS, MoonlightHost.DEFAULT_HTTP_PORT),
         MoonlightError.NoAppsAvailable(SERVER),
         MoonlightError.AppRemoved(SERVER, "Steam"),
     )
@@ -170,7 +172,15 @@ class ConnectionErrorWordsTest {
     fun `an address no Moonlight host answered names the address`() {
         assertEquals(
             Lookup(R.string.ml_error_no_host_answered, listOf(ADDRESS)),
-            lookupOf { moonlightErrorText(MoonlightError.NoHostAnswered(ADDRESS), it) },
+            lookupOf { moonlightErrorText(MoonlightError.NoHostAnswered(ADDRESS, MoonlightHost.DEFAULT_HTTP_PORT), it) },
+        )
+    }
+
+    @Test
+    fun `a port no Moonlight host answered on is named with its address`() {
+        assertEquals(
+            Lookup(R.string.ml_error_no_host_answered, listOf("$ADDRESS:$MOVED_PORT")),
+            lookupOf { moonlightErrorText(MoonlightError.NoHostAnswered(ADDRESS, MOVED_PORT), it) },
         )
     }
 

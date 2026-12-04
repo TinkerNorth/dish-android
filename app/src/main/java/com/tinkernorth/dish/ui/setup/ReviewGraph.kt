@@ -68,7 +68,7 @@ internal data class ReviewInput(
     val hostLabel: String,
     val hostCompat: DishProtocolCompat,
     val padTypeLabel: String,
-    val moonlightAddress: String,
+    val moonlightEndpoint: String,
 )
 
 // Routing is derived, not picked, and the two pointer surfaces coexist, so the summary shows

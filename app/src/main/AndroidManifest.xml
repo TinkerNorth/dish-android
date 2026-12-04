@@ -95,6 +95,19 @@
             android:theme="@style/Theme.Dish.Overlay.Surface"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
 
+        <!-- The pad's arranger is framed exactly as the gamepad overlay is, so it carries the
+             overlay's theme and tile. Unlike the overlay, which keeps a game's touches alive, it
+             is an editor and is made again when its window changes shape, as every editor is:
+             a toolbar settles how many actions are buttons when its menu forms, and a screen
+             made again forms its menu for the shape it has. -->
+        <activity
+            android:name=".ui.main.PadArrangeActivity"
+            android:exported="false"
+            android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
+            android:theme="@style/Theme.Dish.Overlay.Surface"
+            android:configChanges="keyboardHidden" />
+
         <activity
             android:name=".ui.main.TouchpadOverlayActivity"
             android:exported="false"

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    PAD ARRANGER: the on-screen gamepad laid out exactly as the gamepad
+    overlay lays it out (same toolbar, same content frame, same pad
+    padding), so a control sits here where it sits while playing. A
+    finger picks and drags a control instead of pressing it; the toolbar
+    sizes, hides and shows the picked one.
+-->
+<androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <com.google.android.material.appbar.MaterialToolbar
+            android:id="@+id/arrangeToolbar"
+            style="@style/Widget.Dish.Toolbar"
+            android:layout_width="match_parent" />
+
+        <FrameLayout
+            android:id="@+id/overlayContentFrame"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:paddingBottom="@dimen/spacing_6xl">
+
+            <com.tinkernorth.dish.ui.common.GamepadTouchView
+                android:id="@+id/gamepadTouchView"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:paddingHorizontal="@dimen/spacing_2xl"
+                android:paddingTop="@dimen/spacing_lg"
+                android:paddingBottom="@dimen/spacing_2xl" />
+        </FrameLayout>
+    </LinearLayout>
+
+    <include layout="@layout/overlay_low_power_chip" />
+
+    <include layout="@layout/overlay_mic_chip" />
+
+    <include layout="@layout/overlay_stream_tile" />
+</androidx.coordinatorlayout.widget.CoordinatorLayout>

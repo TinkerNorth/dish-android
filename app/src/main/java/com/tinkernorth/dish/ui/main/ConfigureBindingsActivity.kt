@@ -628,7 +628,7 @@ class ConfigureBindingsActivity : BaseGamepadHostActivity() {
     private fun destinationSublabel(host: BindingHost): String =
         when (host.kind) {
             ConnectionKind.BLUETOOTH -> getString(R.string.setup_cfg_dest_bluetooth)
-            ConnectionKind.MOONLIGHT -> getString(R.string.ml_dest_sublabel, viewModel.moonlightAddress(host.id))
+            ConnectionKind.MOONLIGHT -> getString(R.string.ml_dest_sublabel, viewModel.moonlightEndpoint(host.id))
             ConnectionKind.SATELLITE -> getString(R.string.setup_cfg_dest_satellite)
         }
 

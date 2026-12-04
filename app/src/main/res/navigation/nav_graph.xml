@@ -163,10 +163,24 @@
         <argument
             android:name="extra_connection_id"
             app:argType="string" />
+        <!-- GamepadSkin.name; matches GamepadOverlayActivity.EXTRA_GAMEPAD_SKIN. -->
         <argument
-            android:name="extra_use_ps_layout"
-            app:argType="boolean"
-            android:defaultValue="false" />
+            android:name="extra_gamepad_skin"
+            app:argType="string" />
+    </activity>
+
+    <!-- The on-screen pad's arranger. With no skin it opens on the style the pad last played
+         as (LastPadSkinStore), which is how Settings opens it. -->
+    <activity
+        android:id="@+id/padArrangeActivity"
+        android:name="com.tinkernorth.dish.ui.main.PadArrangeActivity"
+        android:label="@string/pad_arrange_title">
+
+        <argument
+            android:name="extra_gamepad_skin"
+            app:argType="string"
+            app:nullable="true"
+            android:defaultValue="@null" />
     </activity>
 
     <activity

@@ -53,9 +53,6 @@ class DiscoveryGateway
                 }
             }
 
-        // satelliteId is an optional trailing param (constant "" default, resolved to the host
-        // in-body) so existing positional callers stay source-compatible. The cert pin protects
-        // "the box at this address", which is the right key for TLS pinning on a CA-less LAN.
         suspend fun pair(
             ip: String,
             port: Int,
@@ -63,7 +60,6 @@ class DiscoveryGateway
             deviceName: String,
             pin: String,
             clientPin: String = "",
-            satelliteId: String = "",
             protocolVersion: Int = DISH_PROTOCOL_CURRENT,
         ): HttpReply =
             withContext(ioDispatcher) {
@@ -73,7 +69,6 @@ class DiscoveryGateway
                     deviceId,
                     deviceName,
                     pin,
-                    pinId(satelliteId, ip),
                     clientPin,
                     protocolVersion,
                 )
@@ -83,10 +78,9 @@ class DiscoveryGateway
             ip: String,
             port: Int,
             deviceId: String,
-            satelliteId: String = "",
         ): HttpReply =
             withContext(ioDispatcher) {
-                http.pairStatus(ip, port, deviceId, pinId(satelliteId, ip))
+                http.pairStatus(ip, port, deviceId)
             }
 
         suspend fun putSession(
@@ -98,7 +92,6 @@ class DiscoveryGateway
             descriptorsJson: String,
             requestMouseControl: Boolean,
             protocolVersion: Int = DISH_PROTOCOL_CURRENT,
-            satelliteId: String = "",
         ): HttpReply =
             withContext(ioDispatcher) {
                 http.putSession(
@@ -110,7 +103,6 @@ class DiscoveryGateway
                     descriptorsJson,
                     requestMouseControl,
                     protocolVersion,
-                    pinId(satelliteId, ip),
                 )
             }
 
@@ -120,10 +112,9 @@ class DiscoveryGateway
             connectionId: String,
             deviceId: String,
             hmacProof: String,
-            satelliteId: String = "",
         ): HttpReply =
             withContext(ioDispatcher) {
-                http.getSession(ip, port, connectionId, deviceId, hmacProof, pinId(satelliteId, ip))
+                http.getSession(ip, port, connectionId, deviceId, hmacProof)
             }
 
         suspend fun putController(
@@ -134,7 +125,6 @@ class DiscoveryGateway
             deviceId: String,
             hmacProof: String,
             descriptorJson: String,
-            satelliteId: String = "",
         ): HttpReply =
             withContext(ioDispatcher) {
                 http.putController(
@@ -145,7 +135,6 @@ class DiscoveryGateway
                     deviceId,
                     hmacProof,
                     descriptorJson,
-                    pinId(satelliteId, ip),
                 )
             }
 
@@ -156,7 +145,6 @@ class DiscoveryGateway
             ctrlIdx: Int,
             deviceId: String,
             hmacProof: String,
-            satelliteId: String = "",
         ): HttpReply =
             withContext(ioDispatcher) {
                 http.deleteController(
@@ -166,7 +154,6 @@ class DiscoveryGateway
                     ctrlIdx,
                     deviceId,
                     hmacProof,
-                    pinId(satelliteId, ip),
                 )
             }
 
@@ -176,10 +163,9 @@ class DiscoveryGateway
             connectionId: String,
             deviceId: String,
             hmacProof: String,
-            satelliteId: String = "",
         ): HttpReply =
             withContext(ioDispatcher) {
-                http.disconnect(ip, port, connectionId, deviceId, hmacProof, pinId(satelliteId, ip))
+                http.disconnect(ip, port, connectionId, deviceId, hmacProof)
             }
 
         suspend fun unpair(
@@ -187,10 +173,9 @@ class DiscoveryGateway
             port: Int,
             deviceId: String,
             hmacProof: String,
-            satelliteId: String = "",
         ): HttpReply =
             withContext(ioDispatcher) {
-                http.unpair(ip, port, deviceId, hmacProof, pinId(satelliteId, ip))
+                http.unpair(ip, port, deviceId, hmacProof)
             }
 
         suspend fun catalog(
@@ -198,19 +183,17 @@ class DiscoveryGateway
             port: Int,
             acceptLanguage: String,
             etag: String?,
-            satelliteId: String = "",
         ): HttpReply =
             withContext(ioDispatcher) {
-                http.getCatalog(ip, port, acceptLanguage, etag, pinId(satelliteId, ip))
+                http.getCatalog(ip, port, acceptLanguage, etag)
             }
 
         suspend fun serverCapabilities(
             ip: String,
             port: Int,
-            satelliteId: String = "",
         ): HttpReply =
             withContext(ioDispatcher) {
-                http.getServerCapabilities(ip, port, pinId(satelliteId, ip))
+                http.getServerCapabilities(ip, port)
             }
 
         suspend fun connectionDiagnostics(
@@ -220,21 +203,15 @@ class DiscoveryGateway
             deviceId: String,
             hmacProof: String,
             timeoutMs: Int,
-            satelliteId: String = "",
         ): HttpReply =
             withContext(ioDispatcher) {
-                http.getConnectionDiagnostics(ip, port, connectionId, deviceId, hmacProof, pinId(satelliteId, ip), timeoutMs)
+                http.getConnectionDiagnostics(ip, port, connectionId, deviceId, hmacProof, timeoutMs)
             }
 
         private companion object {
             const val TAG = "DiscoveryGateway"
         }
     }
-
-internal fun pinId(
-    satelliteId: String,
-    ip: String,
-): String = satelliteId.ifEmpty { ip }
 
 internal fun mergeDiscovered(
     broadcast: List<DiscoveredServer>,

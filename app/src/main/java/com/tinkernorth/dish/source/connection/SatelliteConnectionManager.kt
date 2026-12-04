@@ -1343,21 +1343,21 @@ class SatelliteConnectionManager
         fun forget(id: String) {
             // Self-unpair BEFORE dropping the key (the proof needs it): the
             // satellite closes any live session and drops its trust row, so a
-            // forgotten dish can't keep a paired ghost server-side.
+            // forgotten dish can't keep a paired ghost server-side. The unpair, like
+            // the session release below, may handshake after the pin is dropped: it
+            // then trusts the certificate the satellite had and pins nothing
+            // (Unpinned.LAST_PIN), so the satellite stays forgotten.
             val conn = _connections.value[id]
             val proof = credentialsFor(id)?.proof
             if (conn != null && proof != null) {
                 val srv = conn.server.value
                 scope.launch(ioDispatcher) {
                     replyOrNull { discoveryRepo.unpair(srv.ip, srv.httpPort, deviceId, proof) }
-                    // The unpair's own handshake pins the satellite again when the forget below has
-                    // already dropped the pin: a forgotten satellite keeps none.
-                    store.satellitePins.forget(srv.ip)
                 }
             }
             disconnect(id)
             _closedByThePerson.update { closed -> closed - id }
-            store.forgetSatellite(id)
+            store.forgetSatellite(id, reachedAt = conn?.server?.value?.ip)
             clearStale(id)
             retryAttempts.remove(id)
             negotiatedProtocol.remove(id)

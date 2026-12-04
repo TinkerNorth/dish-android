@@ -87,7 +87,7 @@ class SatelliteConnectionManagerUserDisconnectTest : SatelliteConnectionManagerF
             coEvery {
                 discoveryRepo.putSession(any(), any(), any(), any(), any(), any(), any(), any())
             } returns unreachable()
-            coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), any(), any(), any()) } returns unreachable()
+            coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), any(), any()) } returns unreachable()
             askAgain(mgr)
             scope.testScheduler.runCurrent()
             assertEquals(SatelliteSessionState.Idle, stateOf(mgr))

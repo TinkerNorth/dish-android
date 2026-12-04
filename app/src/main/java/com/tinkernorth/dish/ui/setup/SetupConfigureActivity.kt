@@ -370,7 +370,7 @@ class SetupConfigureActivity : BaseGamepadHostActivity() {
             hostLabel = state.selectedHost?.label.orEmpty(),
             hostCompat = state.draft?.hostId?.let { state.hostCompat[it] } ?: DishProtocolCompat.UNKNOWN,
             padTypeLabel = padTypeLabelFor(state),
-            moonlightAddress = viewModel.moonlightAddress(state.draft?.hostId.orEmpty()),
+            moonlightEndpoint = viewModel.moonlightEndpoint(state.draft?.hostId.orEmpty()),
         )
 
     // The Moonlight type table is the host emulator's, resolved here so Auto names the type it

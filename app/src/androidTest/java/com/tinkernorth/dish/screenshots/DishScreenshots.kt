@@ -91,7 +91,7 @@ class DishScreenshots {
 
     private fun resetAll() {
         pushFlow(satellite, "_connections", emptyMap<String, SatelliteConnection>())
-        store.remembered().forEach { store.forgetSatellite(it.id) }
+        store.remembered().forEach { store.forgetSatellite(it.id, reachedAt = null) }
         store.rememberedBt().forEach { store.forgetBt(it.id) }
         bindingStore.state.value.keys
             .toList()

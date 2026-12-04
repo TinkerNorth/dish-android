@@ -27,23 +27,14 @@ class GamepadGestureRecognizerTest {
             rbRect = box(FAR, FAR, FAR + 1, FAR + 1),
             ltRect = box(FAR, FAR, FAR + 1, FAR + 1),
             rtRect = box(FAR, FAR, FAR + 1, FAR + 1),
-            leftStickCx = FAR,
-            leftStickCy = FAR,
-            rightStickCx = FAR,
-            rightStickCy = FAR,
-            l3StickCx = FAR,
-            l3StickCy = FAR,
-            r3StickCx = FAR,
-            r3StickCy = FAR,
-            stickRadius = 1f,
-            l3StickRadius = 1f,
+            leftStick = Circle(FAR, FAR, 1f),
+            rightStick = Circle(FAR, FAR, 1f),
+            l3Stick = Circle(FAR, FAR, 1f),
+            r3Stick = Circle(FAR, FAR, 1f),
             btnRadius = 10f,
-            smallBtnRadius = 1f,
-            selectCx = FAR,
-            startCx = FAR,
-            homeCx = FAR,
-            homeCy = FAR,
-            centerBtnCy = FAR,
+            select = Circle(FAR, FAR, 1f),
+            start = Circle(FAR, FAR, 1f),
+            home = Circle(FAR, FAR, 1f),
         )
 
     // Trackpad zone spanning x 400..600, y 0..100: centre maps to a (0,0) wire frame.
@@ -534,7 +525,7 @@ class GamepadGestureRecognizerTest {
 
     @Test
     fun `a trackpad lift never drops held centre buttons`() {
-        val withSelect = trackpadLayout.copy(selectCx = 700f, centerBtnCy = 50f, smallBtnRadius = 10f)
+        val withSelect = trackpadLayout.copy(select = Circle(700f, 50f, 10f))
         recognizer.trackpadMode = GamepadTouchView.TrackpadMode.TOUCH
         recognizer.onTouchEvent(event(MotionEvent.ACTION_DOWN, x = 700f, y = 50f, pid = POINTER_0), withSelect)
         assertEquals(GamepadTouchView.BTN_SELECT, recognizer.state.buttons and GamepadTouchView.BTN_SELECT)
@@ -588,15 +579,10 @@ class GamepadGestureRecognizerTest {
     @Test
     fun `at clamped geometry a press inside the pill wins over the home pickup halo`() {
         // A short screen clamps the pill up until it overlaps the home button's pickup circle
-        // (smallBtnRadius x 1.5). The pill is a drawn rect and the halo is forgiveness around an
+        // (its radius x 1.5). The pill is a drawn rect and the halo is forgiveness around an
         // invisible boundary, so a finger inside the rect means the pill, always; testing home
         // first turned mute presses into PS-button presses and made the pill feel dead.
-        val clamped =
-            muteLayout.copy(
-                homeCx = 750f,
-                homeCy = 690f,
-                smallBtnRadius = 20f,
-            )
+        val clamped = muteLayout.copy(home = Circle(750f, 690f, 20f))
         // (750,705) is 15px from the home centre, well inside its 30px halo, AND inside the pill.
         recognizer.onTouchEvent(event(MotionEvent.ACTION_DOWN, x = 750f, y = 705f), clamped)
         assertEquals(GamepadTouchView.BTN_MIC_MUTE, recognizer.state.buttons and GamepadTouchView.BTN_MIC_MUTE)
@@ -660,16 +646,10 @@ class GamepadGestureRecognizerTest {
     // and (1200,600): each pickup halo clear of every other zone in [layout].
     private val stickLayout get() =
         layout.copy(
-            leftStickCx = 300f,
-            leftStickCy = 600f,
-            rightStickCx = 1500f,
-            rightStickCy = 600f,
-            stickRadius = 50f,
-            l3StickCx = 600f,
-            l3StickCy = 600f,
-            r3StickCx = 1200f,
-            r3StickCy = 600f,
-            l3StickRadius = 20f,
+            leftStick = Circle(300f, 600f, 50f),
+            rightStick = Circle(1500f, 600f, 50f),
+            l3Stick = Circle(600f, 600f, 20f),
+            r3Stick = Circle(1200f, 600f, 20f),
         )
 
     @Test
@@ -759,7 +739,7 @@ class GamepadGestureRecognizerTest {
 
     // Select at (700,50), start at (800,50), home at (750,120), each with a 15px pickup halo.
     private val centreLayout get() =
-        layout.copy(selectCx = 700f, startCx = 800f, homeCx = 750f, homeCy = 120f, centerBtnCy = 50f, smallBtnRadius = 10f)
+        layout.copy(select = Circle(700f, 50f, 10f), start = Circle(800f, 50f, 10f), home = Circle(750f, 120f, 10f))
 
     @Test
     fun `an untracked pointer lift releases every centre button`() {
@@ -788,7 +768,7 @@ class GamepadGestureRecognizerTest {
 
     @Test
     fun `a centre button lift leaves both held stick clicks alone`() {
-        val clicksAndCentre = stickLayout.copy(selectCx = 700f, centerBtnCy = 50f, smallBtnRadius = 10f)
+        val clicksAndCentre = stickLayout.copy(select = Circle(700f, 50f, 10f))
         recognizer.onTouchEvent(event(MotionEvent.ACTION_DOWN, x = 600f, y = 600f, pid = POINTER_0), clicksAndCentre)
         recognizer.onTouchEvent(event(MotionEvent.ACTION_POINTER_DOWN, x = 1200f, y = 600f, pid = POINTER_1), clicksAndCentre)
         recognizer.onTouchEvent(event(MotionEvent.ACTION_POINTER_DOWN, x = 700f, y = 50f, pid = POINTER_2), clicksAndCentre)
@@ -798,6 +778,96 @@ class GamepadGestureRecognizerTest {
         assertEquals(0, recognizer.state.buttons and GamepadTouchView.BTN_SELECT)
         assertEquals(GamepadTouchView.BTN_LS, recognizer.state.buttons and GamepadTouchView.BTN_LS)
         assertEquals(GamepadTouchView.BTN_RS, recognizer.state.buttons and GamepadTouchView.BTN_RS)
+    }
+
+    // ── hidden controls (#225) ────────────────────────────────────────────
+
+    @Test
+    fun `a hidden stick under a finger is not picked up`() {
+        val hidden = stickLayout.copy(hidden = setOf(PadControl.LEFT_STICK))
+
+        recognizer.onTouchEvent(event(MotionEvent.ACTION_DOWN, x = 300f, y = 600f), hidden)
+        recognizer.onTouchEvent(event(MotionEvent.ACTION_MOVE, x = 350f, y = 600f), hidden)
+
+        assertEquals(0, recognizer.state.leftX.toInt())
+        assertEquals(0f, recognizer.leftStickDx, 0f)
+    }
+
+    @Test
+    fun `a hidden stick click under a finger presses nothing`() {
+        val hidden = stickLayout.copy(hidden = setOf(PadControl.L3))
+
+        recognizer.onTouchEvent(event(MotionEvent.ACTION_DOWN, x = 600f, y = 600f), hidden)
+
+        assertEquals(0, recognizer.state.buttons)
+    }
+
+    @Test
+    fun `hidden face buttons under a finger press nothing`() {
+        val hidden = layout.copy(hidden = setOf(PadControl.FACE_BUTTONS))
+
+        recognizer.onTouchEvent(event(MotionEvent.ACTION_DOWN, x = 1000f, y = 1015f), hidden)
+
+        assertEquals(0, recognizer.state.buttons and ABXY_MASK)
+    }
+
+    @Test
+    fun `a hidden d-pad under a finger points nowhere`() {
+        val hidden = layout.copy(hidden = setOf(PadControl.DPAD))
+
+        recognizer.onTouchEvent(event(MotionEvent.ACTION_DOWN, x = 150f, y = 210f), hidden)
+
+        assertEquals(GamepadTouchView.HAT_NONE, recognizer.state.hatSwitch)
+    }
+
+    @Test
+    fun `a hidden trigger under a finger is not pulled`() {
+        val hidden = layout.copy(ltRect = box(0f, 100f, 52f, 500f), hidden = setOf(PadControl.LT))
+
+        recognizer.onTouchEvent(event(MotionEvent.ACTION_DOWN, x = 26f, y = 150f), hidden)
+
+        assertEquals(0, recognizer.state.leftTrigger)
+    }
+
+    @Test
+    fun `a hidden shoulder under a finger presses nothing`() {
+        val hidden = shoulderLayout.copy(hidden = setOf(PadControl.LB))
+
+        recognizer.onTouchEvent(event(MotionEvent.ACTION_DOWN, x = 100f, y = 28f), hidden)
+
+        assertEquals(0, recognizer.state.buttons and SHOULDER_MASK)
+    }
+
+    @Test
+    fun `hidden centre buttons under a finger press nothing`() {
+        val hidden = centreLayout.copy(hidden = setOf(PadControl.SELECT, PadControl.START, PadControl.HOME))
+
+        recognizer.onTouchEvent(event(MotionEvent.ACTION_DOWN, x = 700f, y = 50f, pid = POINTER_0), hidden)
+        recognizer.onTouchEvent(event(MotionEvent.ACTION_POINTER_DOWN, x = 800f, y = 50f, pid = POINTER_1), hidden)
+        recognizer.onTouchEvent(event(MotionEvent.ACTION_POINTER_DOWN, x = 750f, y = 120f, pid = POINTER_2), hidden)
+
+        assertEquals(0, recognizer.state.buttons)
+    }
+
+    @Test
+    fun `a hidden mic mute leaves the finger to the home button under it`() {
+        val clamped = muteLayout.copy(home = Circle(750f, 690f, 20f), hidden = setOf(PadControl.MIC_MUTE))
+
+        recognizer.onTouchEvent(event(MotionEvent.ACTION_DOWN, x = 750f, y = 705f), clamped)
+
+        assertEquals(0, recognizer.state.buttons and GamepadTouchView.BTN_MIC_MUTE)
+        assertEquals(GamepadTouchView.BTN_HOME, recognizer.state.buttons and GamepadTouchView.BTN_HOME)
+    }
+
+    @Test
+    fun `a hidden trackpad under a finger takes no touch`() {
+        recognizer.trackpadMode = GamepadTouchView.TrackpadMode.TOUCH
+        val hidden = trackpadLayout.copy(hidden = setOf(PadControl.TRACKPAD))
+
+        recognizer.onTouchEvent(event(MotionEvent.ACTION_DOWN, x = 500f, y = 50f), hidden)
+
+        assertFalse(recognizer.consumeTrackpadDirty())
+        assertFalse(recognizer.trackpadState.anyFingerDown())
     }
 
     private companion object {

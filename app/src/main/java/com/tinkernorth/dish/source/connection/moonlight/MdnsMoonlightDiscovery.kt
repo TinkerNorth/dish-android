@@ -84,7 +84,7 @@ class MdnsMoonlightDiscovery
         ): MoonlightHost? = resolveNsdService(nsd, info)?.let(::toHost)
 
         private fun toHost(info: NsdServiceInfo): MoonlightHost? =
-            mdnsServiceToHost(info.serviceName.orEmpty(), hostAddress(info), info.attributes.orEmpty())
+            mdnsServiceToHost(info.serviceName.orEmpty(), hostAddress(info), info.port, info.attributes.orEmpty())
 
         private companion object {
             const val TAG = "MdnsMoonlightDiscovery"
@@ -99,6 +99,7 @@ class MdnsMoonlightDiscovery
 internal fun mdnsServiceToHost(
     serviceName: String,
     hostAddress: String?,
+    port: Int,
     txt: Map<String, ByteArray?>,
 ): MoonlightHost? {
     val ip = hostAddress ?: return null
@@ -106,6 +107,16 @@ internal fun mdnsServiceToHost(
     return MoonlightHost(
         name = serviceName.ifEmpty { ip },
         address = ip,
+        httpPort = advertisedPortOr(port),
         uniqueId = uniqueId,
     )
 }
+
+// A service that resolved without a usable port still names a host, which is then asked on the default.
+private fun advertisedPortOr(port: Int): Int {
+    val isAPort = port in MIN_PORT..MAX_PORT
+    return if (isAPort) port else MoonlightHost.DEFAULT_HTTP_PORT
+}
+
+private const val MIN_PORT = 1
+private const val MAX_PORT = 65535

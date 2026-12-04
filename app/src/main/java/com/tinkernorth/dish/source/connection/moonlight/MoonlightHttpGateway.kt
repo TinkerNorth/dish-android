@@ -8,6 +8,7 @@ import com.tinkernorth.dish.core.net.TofuTrustManager
 import com.tinkernorth.dish.core.net.moonlight.MoonlightIdentity
 import com.tinkernorth.dish.core.net.moonlight.MoonlightIdentityKeyManager
 import com.tinkernorth.dish.repository.SatellitePinRepository
+import com.tinkernorth.dish.repository.Unpinned
 import com.tinkernorth.dish.repository.sha256FingerprintHex
 import java.net.Socket
 import java.security.KeyStore
@@ -121,7 +122,7 @@ class MoonlightHttpGateway
             hostId: String,
         ): Reply =
             MoonlightHttp11Client(HTTPS_TIMEOUT_MS, HTTPS_TIMEOUT_MS) { socket, host, port ->
-                openTls(socket, host, port, arrayOf(TofuTrustManager(hostId, pins)))
+                openTls(socket, host, port, arrayOf(TofuTrustManager(hostId, pins, Unpinned.FIRST_USE)))
             }.get(urlString, line = line)
 
         /**

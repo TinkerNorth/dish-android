@@ -15,7 +15,7 @@ These are the store screenshots, taken from the app with made-up PCs and control
 
 ## Download
 
-Dish for Android 2.9.0 is the current release. Every link below always points at the newest one.
+Dish for Android 2.10.0 is the current release. Every link below always points at the newest one.
 
 Most phones, tablets and handhelds: install [Dish from Google Play](https://play.google.com/store/apps/details?id=com.tinkernorth.dish). Google Play keeps it up to date. A new version can reach Google Play a little after GitHub, while Google reviews it.
 
@@ -39,7 +39,7 @@ All files and older versions are on the [releases page](https://github.com/Tinke
 1. Install Satellite on the PC you play on and start it. Its dashboard shows a 4-digit PIN under Device Pairing, with a new one every five minutes. If you stream with Moonlight from Sunshine, Apollo or Wolf instead, that host is all the PC needs.
 2. Install Dish on your device. It has to be on the same local network as the PC. The first time it opens, Set up Dish asks how you want to play (Wired controller, Bluetooth controller or On-screen gamepad) and how input reaches your PC (Satellite over Wi-Fi, Moonlight hosts or Bluetooth host), and walks you through the rest.
 3. Pair them. On the main screen, tap Manage beside Connections, then Scan; one scan finds Satellites and Moonlight hosts. Tap your PC and type the PIN Satellite shows. If you'd rather, Dish can show its own PIN instead (Accept on satellite), and you accept the request on the dashboard only if the two PINs match. A Moonlight host works the other way round: Dish shows a PIN and you type it into the host's Moonlight or Sunshine page. Either way you only pair once.
-4. Play. Each controller has a card on the main screen. Its Destination is the PC it goes to, and Emulate as is the controller your games see: Xbox, PlayStation, DualSense, Switch Pro or DualSense Edge, whichever that PC offers. For the on-screen controller, tap Open Gamepad.
+4. Play. Each controller has a card on the main screen. Its Destination is the PC it goes to, and Emulate as is the controller your games see: Xbox, PlayStation, DualSense, Switch Pro or DualSense Edge, whichever that PC offers. For the on-screen controller, tap Open Gamepad; Arrange controls, in its menu or in Settings, moves, resizes or hides each control, and the title bar above the controls can be hidden to give them more room.
 
 ## What it does
 
@@ -65,7 +65,7 @@ Android 7.0 or newer, on 64-bit or 32-bit ARM or on x86_64, which includes the 3
 
 Network access comes with the install, and on Android 17 and newer Android also asks you the first time Dish reaches a host on your local network. It asks for Bluetooth when you add a Bluetooth controller or host, for notifications on Android 13 and newer only when you turn them on, from the offer Dish makes once when a controller in Direct mode first plays or from Settings' Notifications card, so it can show that it is still streaming and offer its Stop button, and for the microphone only when you switch a controller's Microphone on or start the inspector's microphone test. It does not ask for location, contacts, the camera or your files.
 
-Network: the device and the PC on the same local network. Satellite takes input on UDP 9876 and pairs on TCP 9443, and Dish finds it over mDNS. A Moonlight host pairs on port 47989 and then uses port 47984.
+Network: the device and the PC on the same local network. Satellite takes input on UDP 9876 and pairs on TCP 9443, and Dish finds it over mDNS. A Moonlight host pairs on port 47989 and then uses port 47984, unless it is set to other ports: a host found by a scan is asked on the port it advertises, one you add by address on the port you give after it, such as `192.168.1.20:48000`, and either one then on the port it names itself.
 
 Android 6 and older are not supported.
 

@@ -4,6 +4,7 @@ package com.tinkernorth.dish.ui.common
 
 import androidx.annotation.StringRes
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.core.net.moonlight.moonlightEndpoint
 import com.tinkernorth.dish.source.connection.ConnectionError
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightError
 import com.tinkernorth.dish.ui.main.StringLookup
@@ -66,7 +67,8 @@ internal fun moonlightErrorText(
     strings: StringLookup,
 ): String =
     when (error) {
-        is MoonlightError.NoHostAnswered -> strings.format(R.string.ml_error_no_host_answered, error.address)
+        is MoonlightError.NoHostAnswered ->
+            strings.format(R.string.ml_error_no_host_answered, moonlightEndpoint(error.address, error.httpPort))
         is MoonlightError.NoAppsAvailable -> strings.format(R.string.ml_error_no_apps, error.hostName)
         is MoonlightError.AppRemoved -> strings.format(R.string.ml_error_app_removed, error.appName, error.hostName)
     }

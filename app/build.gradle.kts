@@ -10,7 +10,6 @@ plugins {
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
     alias(libs.plugins.ktlint)
-    alias(libs.plugins.detekt)
     alias(libs.plugins.androidx.baselineprofile)
 }
 
@@ -266,6 +265,15 @@ android {
     }
 }
 
+// Every lint analysis runs after every Hilt compilation in the same build. One analysis of the GitHub
+// unit tests failed on the Play build's generated Hilt component, missing because Play's Hilt
+// compilation was writing it again at that moment. No lint model names that file, and with it made
+// unreadable and no Hilt compiling, every lint analysis tried passed, so which reads it is not known.
+// The order adds no task to a build: it only holds lint back while Hilt compiles.
+tasks.named { it.startsWith("lintAnalyze") || it.startsWith("lintVitalAnalyze") }.configureEach {
+    mustRunAfter(tasks.named { it.startsWith("hiltJavaCompile") })
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.core.splashscreen)
@@ -314,15 +322,6 @@ dependencies {
 ktlint {
     android.set(true)
     verbose.set(true)
-}
-
-detekt {
-    config.setFrom(files("detekt.yml"))
-    buildUponDefaultConfig = true
-    allRules = false
-    // The plugin reads src/main and src/test unless told otherwise, and registers no per-variant task
-    // under AGP's built-in Kotlin; every source set's Kotlin is named here (scripts/detekt_sources_test.py).
-    source.setFrom(fileTree("src") { include("*/java/**/*.kt", "*/kotlin/**/*.kt") })
 }
 
 // Host-built native unit tests bypass AGP NDK because AGP only cross-compiles for Android targets.

@@ -40,28 +40,86 @@ internal data class GamepadLayout(
     val rbRect: Box,
     val ltRect: Box,
     val rtRect: Box,
-    val leftStickCx: Float,
-    val leftStickCy: Float,
-    val rightStickCx: Float,
-    val rightStickCy: Float,
-    val l3StickCx: Float,
-    val l3StickCy: Float,
-    val r3StickCx: Float,
-    val r3StickCy: Float,
-    val stickRadius: Float,
-    val l3StickRadius: Float,
+    val leftStick: Circle,
+    val rightStick: Circle,
+    val l3Stick: Circle,
+    val r3Stick: Circle,
     val btnRadius: Float,
-    val smallBtnRadius: Float,
-    val selectCx: Float,
-    val startCx: Float,
-    val homeCx: Float,
-    val homeCy: Float,
-    val centerBtnCy: Float,
+    val select: Circle,
+    val start: Circle,
+    val home: Circle,
     val trackpadRect: Box? = null,
     // Null for every skin but the DualSense: the mic-mute button only exists on that pad, and
     // only that identity carries WBUTTON_MIC_MUTE into the emulated pad's input report.
     val micMuteRect: Box? = null,
-)
+    // Drawn only while the pad is being arranged, and never under a finger in play.
+    val hidden: Set<PadControl> = emptySet(),
+) {
+    fun shows(control: PadControl): Boolean = control !in hidden
+}
+
+// The order GamepadTouchView draws the controls in, so the last one is on top.
+internal val PAD_DRAW_ORDER: List<PadControl> =
+    listOf(
+        PadControl.DPAD,
+        PadControl.FACE_BUTTONS,
+        PadControl.LEFT_STICK,
+        PadControl.RIGHT_STICK,
+        PadControl.L3,
+        PadControl.R3,
+        PadControl.TRACKPAD,
+        PadControl.SELECT,
+        PadControl.START,
+        PadControl.HOME,
+        PadControl.LB,
+        PadControl.RB,
+        PadControl.LT,
+        PadControl.RT,
+        PadControl.MIC_MUTE,
+    )
+
+// The view less its system bars, its cutout and a cushion: where every control is kept.
+internal fun padSafeArea(
+    width: Int,
+    height: Int,
+    density: Float,
+    safeInsets: EdgeInsets,
+): Box {
+    val cushion = SAFE_AREA_CUSHION_DP * density
+    return Box(
+        left = safeInsets.left + cushion,
+        top = safeInsets.top + cushion,
+        right = width - safeInsets.right - cushion,
+        bottom = height - safeInsets.bottom - cushion,
+    )
+}
+
+internal fun GamepadLayout.shapeOf(control: PadControl): PadShape? =
+    when (control) {
+        PadControl.LEFT_STICK -> leftStick
+        PadControl.RIGHT_STICK -> rightStick
+        PadControl.L3 -> l3Stick
+        PadControl.R3 -> r3Stick
+        PadControl.DPAD -> dpadRect
+        PadControl.FACE_BUTTONS -> abxyRect
+        PadControl.LB -> lbRect
+        PadControl.RB -> rbRect
+        PadControl.LT -> ltRect
+        PadControl.RT -> rtRect
+        PadControl.SELECT -> select
+        PadControl.START -> start
+        PadControl.HOME -> home
+        PadControl.TRACKPAD -> trackpadRect
+        PadControl.MIC_MUTE -> micMuteRect
+    }
+
+internal fun GamepadLayout.boundsOf(control: PadControl): Box? = shapeOf(control)?.bounds
+
+// Hidden controls included, so an arranger can find one to show again.
+internal fun GamepadLayout.controlAt(
+    x: Float,
+    y: Float,
+): PadControl? = PAD_DRAW_ORDER.lastOrNull { control -> shapeOf(control)?.holds(x, y) == true }
 
 internal fun computeGamepadLayout(
     width: Int,
@@ -70,14 +128,15 @@ internal fun computeGamepadLayout(
     safeInsets: EdgeInsets,
     skin: GamepadSkin,
     trackpad: Boolean = false,
+    arrangement: PadArrangement = PadArrangement(),
 ): GamepadLayout {
     // Only the PlayStation family flips the d-pad above the left stick; Switch keeps the Xbox arrangement.
     val psLayout = skin == GamepadSkin.PlayStation || skin == GamepadSkin.DualSense
-    val cushion = SAFE_AREA_CUSHION_DP * density
-    val safeTop = safeInsets.top + cushion
-    val safeLeft = safeInsets.left + cushion
-    val safeRight = width - safeInsets.right - cushion
-    val safeBottom = height - safeInsets.bottom - cushion
+    val safe = padSafeArea(width, height, density, safeInsets)
+    val safeTop = safe.top
+    val safeLeft = safe.left
+    val safeRight = safe.right
+    val safeBottom = safe.bottom
 
     val sbH = SHOULDER_BAND_HEIGHT_DP * density
     val sbCornerInset = (safeRight - safeLeft) * SHOULDER_CORNER_INSET_FRACTION
@@ -137,44 +196,34 @@ internal fun computeGamepadLayout(
             micMute = skin.hasMicMute,
         )
 
-    return GamepadLayout(
-        dpadRect = dpadRect,
-        abxyRect = abxyRect,
-        lbRect = lbRect,
-        rbRect = rbRect,
-        ltRect = ltRect,
-        rtRect = rtRect,
-        leftStickCx = leftStickCx,
-        leftStickCy = leftStickCy,
-        rightStickCx = rightStickCx,
-        rightStickCy = rightStickCy,
-        l3StickCx = l3StickCx,
-        l3StickCy = l3StickCy,
-        r3StickCx = r3StickCx,
-        r3StickCy = r3StickCy,
-        stickRadius = stickRadius,
-        l3StickRadius = l3StickRadius,
-        btnRadius = btnRadius,
-        smallBtnRadius = centre.smallBtnRadius,
-        selectCx = centre.selectCx,
-        startCx = centre.startCx,
-        homeCx = centre.homeCx,
-        homeCy = centre.homeCy,
-        centerBtnCy = centre.centerBtnCy,
-        trackpadRect = centre.trackpadRect,
-        micMuteRect = centre.micMuteRect,
-    )
+    val skinLayout =
+        GamepadLayout(
+            dpadRect = dpadRect,
+            abxyRect = abxyRect,
+            lbRect = lbRect,
+            rbRect = rbRect,
+            ltRect = ltRect,
+            rtRect = rtRect,
+            leftStick = Circle(leftStickCx, leftStickCy, stickRadius),
+            rightStick = Circle(rightStickCx, rightStickCy, stickRadius),
+            l3Stick = Circle(l3StickCx, l3StickCy, l3StickRadius),
+            r3Stick = Circle(r3StickCx, r3StickCy, l3StickRadius),
+            btnRadius = btnRadius,
+            select = centre.select,
+            start = centre.start,
+            home = centre.home,
+            trackpadRect = centre.trackpadRect,
+            micMuteRect = centre.micMuteRect,
+        )
+    return skinLayout.arrangedBy(arrangement, safe)
 }
 
 // The controls between the two stick/cluster columns: the trackpad (PlayStation skins only),
 // the select/start pair flanking it, the home button and the mic-mute pill below.
 private class CentreCluster(
-    val smallBtnRadius: Float,
-    val selectCx: Float,
-    val startCx: Float,
-    val homeCx: Float,
-    val homeCy: Float,
-    val centerBtnCy: Float,
+    val select: Circle,
+    val start: Circle,
+    val home: Circle,
     val trackpadRect: Box?,
     val micMuteRect: Box?,
 )
@@ -227,12 +276,9 @@ private fun computeCentreCluster(
             null
         }
     return CentreCluster(
-        smallBtnRadius = smallBtnRadius,
-        selectCx = selectCx,
-        startCx = startCx,
-        homeCx = centerCx,
-        homeCy = homeCy,
-        centerBtnCy = centerBtnCy,
+        select = Circle(selectCx, centerBtnCy, smallBtnRadius),
+        start = Circle(startCx, centerBtnCy, smallBtnRadius),
+        home = Circle(centerCx, homeCy, smallBtnRadius),
         trackpadRect = trackpadRect,
         micMuteRect = micMuteRect,
     )

@@ -76,6 +76,9 @@ class FakeSatellite(
     val sessionPuts = CopyOnWriteArrayList<JSONObject>()
     val reconcileGets = CopyOnWriteArrayList<String>()
     val unpairCalls = CopyOnWriteArrayList<String>()
+
+    /** The connection id of every DELETE /api/connections/{id} the client sent, oldest first. */
+    val connectionReleases = CopyOnWriteArrayList<String>()
     val udpOpcodes = CopyOnWriteArrayList<Int>()
     val touchpadPayloads = CopyOnWriteArrayList<ByteArray>()
 
@@ -342,9 +345,14 @@ class FakeSatellite(
             method == "GET" -> reconcile(headers, plainPath.removePrefix(CONNECTION_PREFIX))
             method == "PUT" && isAController -> putController(headers, plainPath, body)
             method == "DELETE" && isAController -> deleteController(headers, plainPath)
-            method == "DELETE" -> "200 OK" to """{"ok":true}"""
+            method == "DELETE" -> releaseConnection(plainPath)
             else -> NOT_FOUND
         }
+    }
+
+    private fun releaseConnection(plainPath: String): Pair<String, String> {
+        connectionReleases += plainPath.removePrefix(CONNECTION_PREFIX)
+        return "200 OK" to """{"ok":true}"""
     }
 
     private fun catalog(headers: Map<String, String>): Pair<String, String> {

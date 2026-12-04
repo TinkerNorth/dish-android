@@ -21,6 +21,51 @@ lockstep, and do not share a version number.
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-04
+
+### Added
+
+- **A Moonlight host on another port can be added.** Under *Add Moonlight host*,
+  type the port after the address and a colon, such as `192.168.1.20:48000`;
+  without one Dish asks on 47989, Sunshine's default, as before. A host found by a
+  scan is asked on the port it advertises, and the HTTPS port is the one the host
+  names itself, so a Sunshine whose port setting moved pairs and plays. Two hosts
+  at one address on different ports are two hosts. (#266)
+- **The on-screen controller can be arranged.** *Arrange controls*, in the
+  on-screen controller's menu or under *Settings* → *On-screen controller*, shows
+  the controls of one controller style: drag a control to move it, or tap it,
+  then make it *Larger* or *Smaller* (from half to twice its own size, as far as
+  the screen allows) or *Hide* it. The on-screen controller plays as arranged.
+  Each style keeps its own arrangement, and *Reset this style* puts one back.
+  (#225)
+- **The on-screen controller's title bar can be hidden.** *Hide title bar* in its
+  menu gives the controls the room the name, readouts and menu took; the *Title
+  bar* switch under *Settings* → *On-screen controller* brings it back. (#225)
+
+### Fixed
+
+- **Forgetting a Satellite lets you pair again at its address.** When a Satellite's
+  identity changes, Dish tells you to forget it and pair again, and that could fail with
+  the same warning. The goodbye Dish sends the Satellite you forget, or a request already
+  on its way to it, made Dish trust its old certificate again, and a pairing that had
+  failed, on a wrong PIN for one, left a certificate trusted that *Forget* did not remove.
+  Now nothing Dish sends after *Forget* trusts anything new, *Forget* removes what a
+  failed pairing trusted, and the goodbye reaches only the Satellite you forgot: before, if
+  another computer answered at that address, it got the goodbye, with the proof of your
+  pairing.
+- **A reinstalled Satellite's controller microphone and speaker come back.** Dish kept a
+  second copy of each Satellite's certificate for one read, the one where the Satellite
+  says what it offers, and *Forget* never removed it. Once Satellite was reinstalled and
+  paired again, Dish refused that read without telling you, so what only that read
+  reports, the controller microphone and speaker among it, was not offered for that
+  computer again. The copy is gone, and Dish deletes the ones earlier versions kept.
+- **On Android 10 and older, the on-screen controller keeps the whole screen.** Opening
+  its connection or motion details brought the status and navigation bars back, and they
+  stayed once the details closed, so the controls moved into the room the bars left. The
+  touchpad and the mouse did the same. The bars now go again when the details close, and
+  when the menu of the controller or of *Arrange controls* closes, so a control sits where
+  you arranged it.
+
 ## [2.9.0] - 2026-12-04
 
 ### Added

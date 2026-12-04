@@ -300,8 +300,8 @@ class ConnectionsComposer
                 ConnectionSummary(
                     id = id,
                     kind = ConnectionKind.MOONLIGHT,
-                    label = host.name.ifEmpty { host.address },
-                    detail = context.getString(R.string.moonlight_row_detail, host.address),
+                    label = host.name.ifEmpty { host.endpoint },
+                    detail = context.getString(R.string.moonlight_row_detail, host.endpoint),
                     live = live,
                     boundSlotIds = bound,
                     satelliteControllerTypes = buildSlotTypes(id, bound, types),

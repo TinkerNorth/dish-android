@@ -1,0 +1,6 @@
+Dish 2.10.0: rasporedite kontroler na ekranu na svoj način.
+
+• Rasporedi kontrole: prevucite kontrolu da je pomjerite ili je dodirnite za Veće, Manje ili Sakrij. Svaki stil čuva svoj raspored.
+• Sakrij naslovnu traku daje kontrolama prostor koji su zauzimali naziv i meni.
+• Dodaj Moonlight host prihvata port nakon adrese, npr. 192.168.1.20:48000.
+• Nakon Zaboravi, satelit čiji se identitet promijenio ponovo se uparuje, uz manje ispravke.

@@ -23,6 +23,9 @@ class OverlayCutoutModeTest {
     @Test
     fun mouse_overlay_window_uses_the_themed_cutout_mode() = assertCutoutMode(MouseOverlayActivity::class.java)
 
+    @Test
+    fun pad_arranger_window_uses_the_themed_cutout_mode() = assertCutoutMode(PadArrangeActivity::class.java)
+
     private fun assertCutoutMode(activity: Class<out Activity>) {
         assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
         val expected =

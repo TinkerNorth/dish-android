@@ -1,0 +1,6 @@
+Dish 2.10.0 : disposez la manette à l’écran comme vous le voulez.
+
+• Disposer les commandes : déplacez une commande, ou touchez-la pour Plus grand, Plus petit ou Masquer. Chaque style garde sa disposition.
+• Masquer la barre de titre donne aux commandes la place du nom et du menu.
+• Ajouter un hôte Moonlight accepte un port après l’adresse, par exemple 192.168.1.20:48000.
+• Après Oublier, un satellite dont l’identité a changé s’appaire à nouveau, et d’autres corrections.

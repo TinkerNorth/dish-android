@@ -134,6 +134,9 @@
     <string name="action_add_moonlight_host">Moonlight-Host hinzufügen</string>
     <string name="add_moonlight_host_hint">Host-IP oder -Name</string>
     <string name="add_moonlight_error_host">Host-Adresse eingeben</string>
+    <string name="add_moonlight_host_helper">Nutzt der Host einen anderen Port als 47989, hänge ihn mit Doppelpunkt an: 192.168.1.20:48000</string>
+    <string name="add_moonlight_error_port">Nach dem Doppelpunkt einen Port von 1 bis 65535 eingeben</string>
+    <string name="add_moonlight_error_ipv6">Verwende die IPv4-Adresse des Hosts (etwa 192.168.1.20) oder seinen Namen. Eine IPv6-Adresse funktioniert hier nicht.</string>
 
     <!-- Moonlight-Verknüpfungsablauf. Die Kopplung ist gemerktes Vertrauen, das nur
          auf Nachfrage geprüft wird, also behauptet hier nichts eine Live-Verbindung;
@@ -1020,4 +1023,38 @@
     <string name="diagnostics_controller_db_active">Verwendete Version</string>
     <string name="diagnostics_controller_db_last_check">Letzte Prüfung</string>
     <string name="diagnostics_controller_db_title">Controller-Datenbank</string>
+    <string name="pad_arrange_title">Steuerelemente anordnen</string>
+    <string name="pad_arrange_subtitle_pick">%1$s · Tippe ein Element an, um es auszuwählen</string>
+    <string name="pad_arrange_subtitle_hidden">%1$s · Ausgeblendet</string>
+    <string name="pad_arrange_action_smaller">Kleiner</string>
+    <string name="pad_arrange_action_larger">Größer</string>
+    <string name="pad_arrange_action_hide">Ausblenden</string>
+    <string name="pad_arrange_action_show">Einblenden</string>
+    <string name="pad_arrange_action_style">Controller-Stil</string>
+    <string name="pad_arrange_action_reset">Diesen Stil zurücksetzen</string>
+    <string name="pad_arrange_reset_title">Layout für %1$s zurücksetzen?</string>
+    <string name="pad_arrange_reset_body">Jedes Element kehrt an die Stelle zurück, an die dieser Stil es setzt, in seiner eigenen Größe, und ausgeblendete erscheinen wieder.</string>
+    <string name="pad_arrange_reset_confirm">Zurücksetzen</string>
+    <string name="overlay_action_hide_title_bar">Titelleiste ausblenden</string>
+    <string name="overlay_title_bar_hidden_title">Titelleiste ausgeblendet</string>
+    <string name="overlay_title_bar_hidden_body">Um sie wieder einzublenden, öffne die Einstellungen und dann Controller auf dem Bildschirm.</string>
+    <string name="settings_section_pad">CONTROLLER AUF DEM BILDSCHIRM</string>
+    <string name="settings_pad_title_bar_title">Titelleiste</string>
+    <string name="settings_pad_title_bar_body">Zeigt Namen, Anzeigen und Menü über den Steuerelementen. Schalte sie aus, um den Steuerelementen diesen Platz zu geben.</string>
+    <string name="settings_pad_arrange_body">Verschiebe, skaliere oder verstecke jedes Element, Stil für Stil.</string>
+    <string name="pad_control_left_stick">Linker Stick</string>
+    <string name="pad_control_right_stick">Rechter Stick</string>
+    <string name="pad_control_left_stick_click">Klick linker Stick</string>
+    <string name="pad_control_right_stick_click">Klick rechter Stick</string>
+    <string name="pad_control_dpad">Steuerkreuz</string>
+    <string name="pad_control_face_buttons">Aktionstasten</string>
+    <string name="pad_control_left_shoulder">Linke Schultertaste</string>
+    <string name="pad_control_right_shoulder">Rechte Schultertaste</string>
+    <string name="pad_control_left_trigger">Linker Trigger</string>
+    <string name="pad_control_right_trigger">Rechter Trigger</string>
+    <string name="pad_control_select">Select</string>
+    <string name="pad_control_start">Start</string>
+    <string name="pad_control_home">Home-Taste</string>
+    <string name="pad_control_touchpad">Touchpad</string>
+    <string name="pad_control_mic_mute">Stummtaste</string>
 </resources>

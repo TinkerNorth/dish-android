@@ -68,6 +68,11 @@ jobs:
       - name: Dependency locks are current (app/gradle.lockfile)
         run: scripts/check-dependency-locks.sh
 
+      - name: No deprecated Gradle API in the build
+        # Configures every project afresh and fails on any Gradle deprecation
+        # (app/src/test/PARITY.md, "Build tool warnings that are not ours to fix").
+        run: ./gradlew --warning-mode fail --no-configuration-cache help
+
       - name: ktlint check
         run: ./gradlew ktlintCheck
 
@@ -217,7 +222,9 @@ jobs:
         # Same emulator path the screenshots workflow uses (google_apis, KVM):
         # a known-good CI image for this app's GameActivity. Scoped to the
         # integration package. The pixel6Api34 managed device stays for local
-        # runs (scripts/ci-local.sh --with-gmd).
+        # runs (scripts/ci-local.sh --with-gmd). Android's error dialogs are
+        # hidden first, and one the boot put up is dismissed, or it takes the
+        # tests' taps (scripts/ci_system_dialogs.sh).
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 35
@@ -226,9 +233,9 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
-          script: >-
-            ./gradlew :app:connectedGithubDebugAndroidTest
-            -Pandroid.testInstrumentationRunnerArguments.package=com.tinkernorth.dish.integration
+          script: |
+            bash scripts/ci_system_dialogs.sh
+            ./gradlew :app:connectedGithubDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.package=com.tinkernorth.dish.integration
 
       - name: Upload instrumented test results
         if: always()
@@ -318,6 +325,7 @@ jobs:
         run: python3 scripts/check_test_apk_manifest.py app/build/outputs/apk/androidTest/amazon/debug/app-amazon-debug-androidTest.apk
 
       - name: Run integration tests through ARM translation
+        # Android's error dialogs are hidden first, as on the API 35 lane.
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 28
@@ -327,6 +335,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
           script: |
+            bash scripts/ci_system_dialogs.sh
             bash scripts/ci_arm_translation_proof.sh app/build/outputs/apk/amazon/debug/app-amazon-debug.apk
             ./gradlew :app:connectedAmazonDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.package=com.tinkernorth.dish.integration
 

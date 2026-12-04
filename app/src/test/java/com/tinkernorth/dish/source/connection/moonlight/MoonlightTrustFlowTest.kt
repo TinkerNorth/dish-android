@@ -374,7 +374,7 @@ class MoonlightTrustFlowTest {
     @Test
     fun `a manually added host outlives a scan that does not find it`() =
         runTest(dispatcher) {
-            manager.addManualHost("192.168.68.98")
+            manager.addManualHost("192.168.68.98", MoonlightHost.DEFAULT_HTTP_PORT)
             dispatcher.scheduler.advanceUntilIdle()
             val id =
                 manager.discovered.value
@@ -408,7 +408,7 @@ class MoonlightTrustFlowTest {
     @Test
     fun `a manually added host is remembered without claiming a pairing`() =
         runTest(dispatcher) {
-            manager.addManualHost("192.168.68.98")
+            manager.addManualHost("192.168.68.98", MoonlightHost.DEFAULT_HTTP_PORT)
             dispatcher.scheduler.advanceUntilIdle()
 
             val record = rows.values.single()
@@ -426,7 +426,7 @@ class MoonlightTrustFlowTest {
             manager.startDiscovery()
             dispatcher.scheduler.advanceUntilIdle()
 
-            manager.addManualHost(host.address)
+            manager.addManualHost(host.address, host.httpPort)
             dispatcher.scheduler.advanceUntilIdle()
 
             assertEquals(listOf(host.id), manager.discovered.value.map { it.id })
@@ -436,7 +436,7 @@ class MoonlightTrustFlowTest {
     @Test
     fun `a host added by its address and then found by a scan is one host`() =
         runTest(dispatcher) {
-            manager.addManualHost(host.address)
+            manager.addManualHost(host.address, host.httpPort)
             dispatcher.scheduler.advanceUntilIdle()
 
             coEvery { discovery.discover(any()) } returns listOf(host)
@@ -456,7 +456,7 @@ class MoonlightTrustFlowTest {
             dispatcher.scheduler.advanceUntilIdle()
             assertEquals("", rows.getValue(host.id).uniqueId)
 
-            manager.addManualHost(host.address)
+            manager.addManualHost(host.address, host.httpPort)
             dispatcher.scheduler.advanceUntilIdle()
 
             assertEquals("host-1", rows.getValue(host.id).uniqueId)
@@ -470,10 +470,11 @@ class MoonlightTrustFlowTest {
             val collector = launch { manager.events.toList(seen) }
             dispatcher.scheduler.runCurrent()
 
-            manager.addManualHost("192.168.68.5")
+            manager.addManualHost("192.168.68.5", MoonlightHost.DEFAULT_HTTP_PORT)
             dispatcher.scheduler.advanceUntilIdle()
 
-            assertTrue(MoonlightConnectionEvent.Error(MoonlightError.NoHostAnswered("192.168.68.5")) in seen)
+            val noHost = MoonlightError.NoHostAnswered("192.168.68.5", MoonlightHost.DEFAULT_HTTP_PORT)
+            assertTrue(MoonlightConnectionEvent.Error(noHost) in seen)
             assertTrue(rows.isEmpty())
             collector.cancel()
         }
