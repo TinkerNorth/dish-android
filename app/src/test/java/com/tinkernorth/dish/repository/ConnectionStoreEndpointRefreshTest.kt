@@ -183,11 +183,50 @@ class ConnectionStoreEndpointRefreshTest {
         store.setSatelliteSharedKey("satellite:mid:m1", "aa".repeat(32))
         store.satellitePins.pin("10.0.0.5", "fp-original")
 
-        store.forgetSatellite("satellite:mid:m1")
+        store.forgetSatellite("satellite:mid:m1", reachedAt = null)
 
         assertNull(store.satellitePins.pinnedFingerprint("10.0.0.5"))
         assertNull(store.satelliteSharedKey("satellite:mid:m1"))
         assertEquals(0, store.remembered().size)
+    }
+
+    @Test
+    fun `forget drops the pin a pairing that failed left where it reached the satellite`() {
+        val store = newStore()
+        store.satellitePins.pin("10.0.0.7", "fp-met")
+        store.satellitePins.pin("10.0.0.8", "fp-other")
+
+        store.forgetSatellite("satellite:mid:m7", reachedAt = "10.0.0.7")
+
+        assertNull(store.satellitePins.pinnedFingerprint("10.0.0.7"))
+        assertEquals("fp-other", store.satellitePins.pinnedFingerprint("10.0.0.8"))
+    }
+
+    @Test
+    fun `forget drops the pins at the remembered address and at the one this run reached`() {
+        val store = newStore()
+        store.rememberSatellite(server(machineId = "m1", ip = "10.0.0.5"))
+        store.satellitePins.pin("10.0.0.5", "fp-remembered")
+        store.satellitePins.pin("10.0.0.6", "fp-reached")
+
+        store.forgetSatellite("satellite:mid:m1", reachedAt = "10.0.0.6")
+
+        assertNull(store.satellitePins.pinnedFingerprint("10.0.0.5"))
+        assertNull(store.satellitePins.pinnedFingerprint("10.0.0.6"))
+        assertEquals(0, store.remembered().size)
+    }
+
+    @Test
+    fun `forget at the remembered address drops it once, so the goodbye still knows the certificate`() {
+        val store = newStore()
+        store.rememberSatellite(server(machineId = "m1", ip = "10.0.0.5"))
+        store.satellitePins.pin("10.0.0.5", "fp-original")
+
+        store.forgetSatellite("satellite:mid:m1", reachedAt = "10.0.0.5")
+
+        assertEquals(1, store.satellitePins.drops("10.0.0.5"))
+        val goodbye = store.satellitePins.settle("10.0.0.5", "fp-original", Unpinned.LAST_PIN, dropsAtStart = 1)
+        assertEquals(TofuVerdict.MATCH, goodbye)
     }
 
     @Test
@@ -196,7 +235,7 @@ class ConnectionStoreEndpointRefreshTest {
         store.rememberSatellite(server(machineId = "m1", ip = "10.0.0.5"))
         store.satellitePins.pin("10.0.0.5", "fp-original")
 
-        store.forgetSatellite("satellite:mid:other")
+        store.forgetSatellite("satellite:mid:other", reachedAt = null)
 
         assertEquals("fp-original", store.satellitePins.pinnedFingerprint("10.0.0.5"))
         assertEquals(1, store.remembered().size)

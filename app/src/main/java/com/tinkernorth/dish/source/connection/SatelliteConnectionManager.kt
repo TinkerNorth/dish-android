@@ -1357,7 +1357,7 @@ class SatelliteConnectionManager
             }
             disconnect(id)
             _closedByThePerson.update { closed -> closed - id }
-            store.forgetSatellite(id)
+            store.forgetSatellite(id, reachedAt = conn?.server?.value?.ip)
             clearStale(id)
             retryAttempts.remove(id)
             negotiatedProtocol.remove(id)

@@ -111,8 +111,13 @@ class ConnectionStore
             satellitePins.forget(oldIp)
         }
 
-        fun forgetSatellite(id: String) {
-            satellites.get(id)?.ip?.let(satellitePins::forget)
+        // [reachedAt] is the address this run reached the satellite at, where its pin is too when it
+        // was never remembered: a pairing that failed pinned the certificate it met and left no row.
+        fun forgetSatellite(
+            id: String,
+            reachedAt: String?,
+        ) {
+            setOfNotNull(satellites.get(id)?.ip, reachedAt).forEach(satellitePins::forget)
             // Key first: a crash between removes leaves a re-pairable satellite, not an orphan key.
             satelliteKeys.remove(id)
             satellites.remove(id)

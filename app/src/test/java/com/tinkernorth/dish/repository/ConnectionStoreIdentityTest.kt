@@ -52,7 +52,7 @@ class ConnectionStoreIdentityTest {
         store.setSatelliteSharedKey("satellite:mid:m1", "aa".repeat(32))
         assertEquals("aa".repeat(32), store.satelliteSharedKey("satellite:mid:m1"))
 
-        store.forgetSatellite("satellite:mid:m1")
+        store.forgetSatellite("satellite:mid:m1", reachedAt = null)
 
         assertNull(store.satelliteSharedKey("satellite:mid:m1"))
         assertEquals(0, store.remembered().size)

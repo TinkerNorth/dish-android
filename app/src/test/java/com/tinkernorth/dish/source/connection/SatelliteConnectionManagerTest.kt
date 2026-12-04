@@ -425,8 +425,20 @@ class SatelliteConnectionManagerTest : SatelliteConnectionManagerFixture() {
             scope.testScheduler.advanceUntilIdle()
 
             coVerify { discoveryRepo.unpair(any(), any(), "test-device-id", any()) }
-            verify { store.forgetSatellite(serverId) }
+            verify { store.forgetSatellite(serverId, server.ip) }
             assertNull(mgr.connections.value[serverId])
+        }
+
+    @Test
+    fun `forget drops the pin where the pairing reached a satellite it never remembered`() =
+        runMgrTest { mgr, _ ->
+            coEvery { discoveryRepo.pair(any(), any(), any(), any(), any()) } returns ok("""{"ok":false,"error":"bad PIN"}""")
+            mgr.pairWithPin(server, "9999")
+            scope.testScheduler.advanceUntilIdle()
+
+            mgr.forget(serverId)
+
+            verify { store.forgetSatellite(serverId, server.ip) }
         }
 
     @Test

@@ -47,6 +47,8 @@ class SatelliteProtocolTest {
 
     private fun stateOf(server: DiscoveredServer): SatelliteSessionState? = manager.get(satelliteConnectionIdFor(server))?.state?.value
 
+    private fun pinnedAt(server: DiscoveredServer): String? = AppSingletons.store.satellitePins.pinnedFingerprint(server.ip)
+
     private fun pairAndGoLive(satellite: FakeSatellite): DiscoveredServer {
         val server = satellite.server()
         manager.pairWithPin(server, "1234")
@@ -188,15 +190,31 @@ class SatelliteProtocolTest {
         val satellite = startFake()
         val server = pairAndGoLive(satellite)
         val id = satelliteConnectionIdFor(server)
-        val pins = AppSingletons.store.satellitePins
 
         manager.forget(id)
         val saidGoodbye = await { satellite.unpairCalls.isNotEmpty() && satellite.connectionReleases.isNotEmpty() }
         assertTrue("the Forget should unpair and release the session", saidGoodbye)
-        val pinnedAgain = await(timeoutMs = QUIET_MS) { pins.pinnedFingerprint(server.ip) != null }
+        val pinnedAgain = await(timeoutMs = QUIET_MS) { pinnedAt(server) != null }
         assertFalse("nothing the Forget sent may pin the satellite again", pinnedAgain)
         // A request that comes after the Forget, as one already on its way does.
         runBlocking { AppSingletons.catalogRepo.catalogFor(server, id) }
+        satellite.close()
+
+        val replacement = FakeSatellite().also { extraFake = it }
+        pairAndGoLive(replacement)
+    }
+
+    // A pairing that failed, on a wrong PIN for one, pinned the certificate it met and left no
+    // remembered satellite to find it by: Forget on its row frees the address all the same.
+    @Test
+    fun forget_leavesTheAddressToTheNextPairing_whereAPairingFailedBefore() {
+        val satellite = startFake()
+        val server = satellite.server()
+        manager.pairWithPin(server, "9999")
+        val refused = await { stateOf(server) == SatelliteSessionState.Idle && pinnedAt(server) != null }
+        assertTrue("the refused pairing should leave the certificate it met pinned", refused)
+
+        manager.forget(satelliteConnectionIdFor(server))
         satellite.close()
 
         val replacement = FakeSatellite().also { extraFake = it }
