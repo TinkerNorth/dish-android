@@ -11,33 +11,14 @@ adb shell wm size "${CAPTURE_SIZE}"
 adb shell wm density "${CAPTURE_DENSITY}"
 adb shell cmd uimode night yes
 adb shell settings put secure immersive_mode_confirmations confirmed
-# A CI emulator's launcher can ANR while the harness runs, and Android draws
-# its "isn't responding" dialog over whatever is in front, which on the 2.2.0
-# release was four whole legs of captures. Hide ANR and crash dialogs
-# system-wide; the crash-log check below still fails the leg on any crash in
-# the app's own processes, so nothing is papered over.
-adb shell settings put global hide_error_dialogs 1
-
-# The window titles Android gives its system error dialogs. A launcher that
-# stops responding during boot has its dialog up before the setting above can
-# take effect (the 2.2.0 re-run still lost a leg to it), so anything already
-# showing is dismissed by stopping its process (the home app restarts on its
-# own), and a dialog still up after a locale's capture fails the leg: the
-# crash check below only knows the app's own processes.
-error_dialogs() {
-  adb shell dumpsys window windows | grep -oE "Application (Not Responding|Error): [A-Za-z0-9_.]+" | sort -u || true
-}
-dismiss_error_dialogs() {
-  local found line pkg
-  found="$(error_dialogs)"
-  [ -n "$found" ] || return 0
-  while IFS= read -r line; do
-    pkg="${line##*: }"
-    echo "dismissing '${line}' by stopping ${pkg}"
-    adb shell am force-stop "$pkg"
-  done <<< "$found"
-  sleep 5
-}
+# Android's error dialogs would be in the screenshots: they are hidden from
+# now on and any already up is dismissed (scripts/ci_system_dialogs.sh says
+# why), each locale dismisses them again, and a dialog still up after a
+# locale's capture fails the leg, since the crash check below only knows the
+# app's own processes.
+# shellcheck source=scripts/ci_system_dialogs.sh
+source "$(dirname "$0")/ci_system_dialogs.sh"
+hide_error_dialogs
 dismiss_error_dialogs
 
 adb install -r -g app/build/outputs/apk/play/debug/app-play-debug.apk

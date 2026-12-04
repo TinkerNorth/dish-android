@@ -450,7 +450,9 @@ Build + style:
   after the debug build) and `scripts/check_sodium_ti_mode.py`
   (libsodium's 128-bit arithmetic on the 64-bit ABIs only).
 - `android-ci.yml`, "Integration tests (emulator)": `connectedGithubDebugAndroidTest`
-  over the `integration` package on an API 35 emulator. Before it,
+  over the `integration` package on an API 35 emulator, after
+  `scripts/ci_system_dialogs.sh` has hidden Android's error dialogs and dismissed
+  one the boot put up, whose window would take the tests' taps. Before it,
   `scripts/check_test_apk_manifest.py` fails a test APK whose manifest declares a
   provider the test process cannot load (the API 28 job runs it on its APK too);
   `app/src/androidTest/AndroidManifest.xml` says why the manifest merger's warning
@@ -465,7 +467,8 @@ Build + style:
 - `android-ci.yml`, "Integration tests (API 28, armeabi-v7a through ARM
   translation)": `connectedAmazonDebugAndroidTest` over the `integration` package
   on an API 28 x86 emulator, which runs the amazon APK's `armeabi-v7a` library
-  through ARM translation. First, `scripts/ci_arm_translation_proof.sh` fails
+  through ARM translation. First `scripts/ci_system_dialogs.sh` runs, as on the API
+  35 job, then `scripts/ci_arm_translation_proof.sh` fails
   unless the device ABI list names `armeabi-v7a` and no 64-bit ABI, a native
   bridge is set, the install has `primaryCpuAbi=armeabi-v7a`, the running app
   maps a translator and the ARM guest `liblog.so` and `libandroid.so`, and its
