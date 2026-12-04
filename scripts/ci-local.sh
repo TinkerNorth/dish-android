@@ -8,7 +8,7 @@
 #
 #   scripts/ci-local.sh                      every gate that needs no device
 #   scripts/ci-local.sh --quick              the fast gates: format, metadata, translations, script
-#                                            tests, ktlint, detekt, JVM unit tests
+#                                            tests, Gradle deprecations, ktlint, detekt, JVM unit tests
 #   scripts/ci-local.sh --with-instrumented  also run the integration tests on the attached
 #                                            device or emulator (start one with
 #                                            `-read-only -dns-server 8.8.8.8,1.1.1.1`)
@@ -110,6 +110,9 @@ PATH="$(dirname "$SECURITY_PYTHON"):$PATH" python3 scripts/security-allowlist.py
 
 step "Dependency locks are current"
 scripts/check-dependency-locks.sh
+
+step "No deprecated Gradle API in the build"
+"${GRADLE[@]}" --warning-mode fail --no-configuration-cache help
 
 step "ktlint"
 "${GRADLE[@]}" ktlintCheck

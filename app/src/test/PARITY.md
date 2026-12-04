@@ -36,7 +36,7 @@
 | The Amazon Appstore channel | built by `release.yml` and not uploaded: the `AMAZON_APPSTORE_*` secrets and variable are not set, so nothing publishes there (CONTRIBUTING, "The channels today") |
 | What Google Play signs with | the bundle is uploaded signed with the release key, but the key Play signs delivered APKs with is in the Play Console (App integrity) and not readable from here, so whether the Play build installs over the GitHub APK is unconfirmed |
 | Locking the Gradle plugin classpath | only the shipped runtime classpaths are locked (`app/gradle.lockfile`); build plugins are not scanned for vulnerabilities |
-| detekt's type-resolution rules | the plain `detekt` task analyses without a classpath, so the 31 rules that are active by default and marked `@RequiresTypeResolution` in the 1.23.8 rule sources (`UnreachableCode`, `UnsafeCast`, `IgnoredReturnValue`, `RedundantSuspendModifier`, `UnnecessarySafeCall`, `VarCouldBeVal` and the rest) do not run. Under AGP's built-in Kotlin the 1.23.8 plugin registers no `detekt<Variant>` task (it waits for `kotlin-android`), and a task given the `playDebug` classpath and `jvmTarget = "17"` by hand is not sound: its embedded Kotlin 2.0 compiler reads metadata up to 2.1.0, and everything this build compiles against is newer (`kotlin.Unit` 2.4.0, kotlinx-coroutines 2.2.0). Measured on 2026-11-29: 7,962 "compiled with an incompatible version of Kotlin" errors, then 399 findings, 334 `UnreachableCode` and 44 `RedundantSuspendModifier` among them, both false in the cases read (the body of a `scope.launch` in `TipJarSource`, a `suspend fun` in `PlayBillingGateway` that awaits the billing client). Upstream: https://github.com/detekt/detekt/issues/8865 (no 1.x release planned) and https://github.com/detekt/detekt/issues/8320 (built-in Kotlin, in the 2.0 line); 2.0 (`dev.detekt`) is still a pre-release and https://github.com/detekt/detekt/issues/9402 (generated classes under built-in Kotlin) is open. The default-locale number format that broke the pairing PIN is not among them: `ImplicitDefaultLocale` needs no type resolution and reads only `String.format(...)`, and `NumberFormatLocaleTest` holds it |
+| detekt's type-resolution rules | `./gradlew detekt` runs detekt without a classpath, so the 31 rules that are active by default and marked `@RequiresTypeResolution` in the 1.23.8 rule sources (`UnreachableCode`, `UnsafeCast`, `IgnoredReturnValue`, `RedundantSuspendModifier`, `UnnecessarySafeCall`, `VarCouldBeVal` and the rest) do not run. Under AGP's built-in Kotlin the 1.23.8 Gradle plugin, which this build no longer uses, registered no `detekt<Variant>` task (it waits for `kotlin-android`), and detekt given the `playDebug` classpath and `jvmTarget = "17"` by hand is not sound: its embedded Kotlin 2.0 compiler reads metadata up to 2.1.0, and everything this build compiles against is newer (`kotlin.Unit` 2.4.0, kotlinx-coroutines 2.2.0). Measured on 2026-11-29: 7,962 "compiled with an incompatible version of Kotlin" errors, then 399 findings, 334 `UnreachableCode` and 44 `RedundantSuspendModifier` among them, both false in the cases read (the body of a `scope.launch` in `TipJarSource`, a `suspend fun` in `PlayBillingGateway` that awaits the billing client). Upstream: https://github.com/detekt/detekt/issues/8865 (no 1.x release planned) and https://github.com/detekt/detekt/issues/8320 (built-in Kotlin, in the 2.0 line); 2.0 (`dev.detekt`) is still a pre-release and https://github.com/detekt/detekt/issues/9402 (generated classes under built-in Kotlin) is open. The default-locale number format that broke the pairing PIN is not among them: `ImplicitDefaultLocale` needs no type resolution and reads only `String.format(...)`, and `NumberFormatLocaleTest` holds it |
 | `play/` documents against the Console | `CONTENT_RATING.md`, `DATA_SAFETY.md`, `PERMISSIONS_JUSTIFICATION.md` and `REVIEWER_NOTES.md` mirror what is declared by hand in the Play Console; each change to them needs the same change there |
 
 ## 3. Suppressions
@@ -72,17 +72,20 @@ Fixed in this wave, each proven by the lint run that used to need it: `Bluetooth
 
 ## 4. Build tool warnings that are not ours to fix
 
-`./gradlew --warning-mode all help` prints two notices, both from the detekt Gradle plugin 1.23.8
-(`io.gitlab.arturbosch.detekt`), which is the latest stable release; the only newer line is
-`dev.detekt` 2.0.0-alpha.6, a pre-release.
+`./gradlew --warning-mode fail --no-configuration-cache help` passes: no build script or plugin
+of this build calls a Gradle API that Gradle has deprecated. CI's "Build, test, lint, format" job
+runs it, so a change that brings one in fails. Until 2.10.0 that command failed on two notices,
+both from the detekt Gradle plugin 1.23.8 (`io.gitlab.arturbosch.detekt`), detekt's latest stable
+release (the only newer line, `dev.detekt` 2.0, is still a pre-release). detekt now runs from its
+command-line tool (CONTRIBUTING.md, "What detekt reads"), and the notices went with the plugin:
 
 | Notice | From | Upstream |
 |---|---|---|
 | `ReportingExtension.file(String)` is deprecated, removed in Gradle 10 | `DetektPlugin.apply` | https://github.com/detekt/detekt/issues/8452 (closed 2025-08-31; the 1.23.x plugin still makes the call) |
 | `Configuration.setVisible(boolean)` is deprecated, removed in Gradle 11 | `DetektPlugin.configurePluginDependencies` | https://github.com/detekt/detekt/issues/9558 (closed 2026-08-07, three days after 2.0.0-alpha.6; the 1.23.x plugin still makes the call) |
 
-Neither is in this repository's build scripts, so there is nothing to move to a replacement API here;
-the fix is detekt 2.0 when it is stable, and `gradle/libs.versions.toml` moves to it then.
+When detekt 2.0 is stable, its Gradle plugin is the candidate to replace the command-line task,
+once that command passes with it.
 
 Three more lines appear in a build log and are no statement about this code:
 

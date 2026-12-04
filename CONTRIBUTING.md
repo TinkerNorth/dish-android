@@ -25,8 +25,9 @@ scripts/ci-local.sh
 
 `scripts/ci-local.sh` runs what the build job of `android-ci.yml` runs, through
 the same scripts: the pinned clang-format over the JNI, the Play metadata and
-translation checks, the release script tests, root-level `ktlintCheck` and
-`detekt`, the three flavours' lint and unit tests, the C++ host tests, the
+translation checks, the release script tests, the check that no build script or
+plugin calls a deprecated Gradle API, root-level `ktlintCheck` and `detekt`, the
+three flavours' lint and unit tests, the C++ host tests, the
 three debug APKs with their ABI check, and the unsigned minified release builds
 (the GitHub APK, the Play APK and bundle, the Amazon APK) with the ABI check and
 `scripts/check_jni_keeps.py`. A green run there is a green "Build, test, lint,
@@ -44,7 +45,7 @@ in `app/build.gradle.kts` and `baselineprofile/build.gradle.kts`; there is no
 
 | Flag | Effect |
 |---|---|
-| `--quick` | the fast gates only: format, metadata, translations, script tests, ktlint, detekt, JVM unit tests |
+| `--quick` | the fast gates only: format, metadata, translations, script tests, Gradle deprecations, ktlint, detekt, JVM unit tests |
 | `--with-instrumented` | also run the `integration` package on the attached device or emulator. Start an emulator with `-read-only -dns-server 8.8.8.8,1.1.1.1` so it reaches the network |
 | `--with-gmd` | also run it on the `pixel6Api34` managed device |
 | `--with-armv7` | off Linux, also run the 32-bit ARM host tests under qemu in the container; qemu is too slow on a laptop for the bench's 1 ms pacing, so this is for a machine you can leave alone |
@@ -169,11 +170,15 @@ is within reach; do not add to the list.
 
 ### What detekt reads
 
-`./gradlew detekt` reads the Kotlin of every source set of both modules: each module's
-`detekt { }` block names `src/*/java` and `src/*/kotlin` itself, because the plugin's default is
-`src/main` and `src/test` only and, under AGP's built-in Kotlin, it registers no per-variant task
-that would read a flavor's directories. `scripts/detekt_sources_test.py` fails a directory with
-Kotlin in it that detekt does not read, so a new flavor or source set lands inside the gate.
+`./gradlew detekt` reads the Kotlin of every source set of both modules. It is a task of the root
+build script that runs detekt's command-line tool, the way detekt documents for a build without its
+Gradle plugin ([Run detekt using Gradle Task](https://detekt.dev/docs/gettingstarted/gradletask)),
+over the whole `src` directory of each module, with `app/detekt.yml` over detekt's defaults; any
+finding fails it, and its reports are in `build/reports/detekt`. The Gradle plugin is not used: its
+1.23.8 release calls two Gradle APIs that Gradle 10 and 11 remove (`app/src/test/PARITY.md`, "Build
+tool warnings that are not ours to fix"). `scripts/detekt_sources_test.py` fails a module of `settings.gradle.kts` that the
+task does not read whole and Kotlin a module keeps outside its `src`, so a new module, flavor or
+source set lands inside the gate.
 
 The flavor test source sets (`src/testGithub`, `src/testPlay`, `src/testDonate`,
 `src/androidTestAmazon` and the rest) are test code to detekt as `src/test` is: every rule its
@@ -181,7 +186,7 @@ default config exempts tests from takes the `testSources` list in `app/detekt.ym
 that default list plus `**/src/test*/**` and `**/src/androidTest*/**`. Nothing under `src/main`
 or a flavor's own directory matches it.
 
-detekt's type-resolution rules do not run: the plain task has no classpath, and detekt 1.23.8
+detekt's type-resolution rules do not run: the task gives detekt no classpath, and detekt 1.23.8
 cannot read the metadata Kotlin 2.4 writes (`app/src/test/PARITY.md`, "Deferred").
 
 A number formatted through the phone's locale is written in its language's digits, which is how
@@ -438,7 +443,8 @@ Build + style:
   (the pinned clang-format over `app/src/main/cpp/`), `scripts/check_play_metadata.py`,
   `scripts/check-translations.py`, the release script tests (`python3 -m
   unittest discover -s scripts -p '*_test.py' -t scripts`), `./gradlew
-  ktlintCheck`, `./gradlew detekt` (every source set of both modules; see "What detekt reads"), `./gradlew lintGithubDebug lintPlayDebug
+  --warning-mode fail --no-configuration-cache help` (no build script or plugin calls
+  a deprecated Gradle API), `./gradlew ktlintCheck`, `./gradlew detekt` (every source set of both modules; see "What detekt reads"), `./gradlew lintGithubDebug lintPlayDebug
   lintAmazonDebug`, `./gradlew testGithubDebugUnitTest testPlayDebugUnitTest
   testAmazonDebugUnitTest`, `./gradlew :app:nativeTest`, then
   `scripts/check-builds.sh debug` (the three debug APKs, uploaded as a CI

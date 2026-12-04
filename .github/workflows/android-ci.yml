@@ -68,6 +68,11 @@ jobs:
       - name: Dependency locks are current (app/gradle.lockfile)
         run: scripts/check-dependency-locks.sh
 
+      - name: No deprecated Gradle API in the build
+        # Configures every project afresh and fails on any Gradle deprecation
+        # (app/src/test/PARITY.md, "Build tool warnings that are not ours to fix").
+        run: ./gradlew --warning-mode fail --no-configuration-cache help
+
       - name: ktlint check
         run: ./gradlew ktlintCheck
 
