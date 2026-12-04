@@ -24,7 +24,7 @@ lockstep, and do not share a version number.
 ### Added
 
 - **A controller in Direct mode keeps playing when you leave Dish.** Settings has a
-  new choice, *When you leave Dish*: *Background*, the default, *Floating tile*, or
+  new choice, *Leaving Dish*: *Background*, the default, *Floating tile*, or
   *Pause*, which is how Dish used to work. With *Background* the controller keeps
   streaming with another app in front or the screen off, and stops by itself after 15
   minutes without input. Left on screen, Dish keeps the screen on and dims it,
@@ -49,7 +49,7 @@ lockstep, and do not share a version number.
   It shows a picture of the notification you would get, with what is streaming and
   its Stop button, and lets you bring up Android's prompt or not. Say no and it tells
   you where to turn them on later: Settings has a *Notifications* card of its own,
-  apart from *When you leave Dish*.
+  apart from *Leaving Dish*.
 - **If background play stops by itself after 15 minutes without input, a notification
   stays to say so** until you swipe it away or open Dish.
 - **If Android closes Dish while it streams in the background, Dish says so the next
