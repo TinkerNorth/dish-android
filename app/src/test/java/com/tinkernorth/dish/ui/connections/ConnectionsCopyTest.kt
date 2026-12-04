@@ -30,6 +30,13 @@ class ConnectionsCopyTest {
     }
 
     @Test
+    fun `each problem with a typed Moonlight address is worded for itself`() {
+        assertEquals(R.string.add_moonlight_error_host, moonlightAddressErrorRes(MoonlightAddressProblem.HOST_MISSING))
+        assertEquals(R.string.add_moonlight_error_port, moonlightAddressErrorRes(MoonlightAddressProblem.PORT_INVALID))
+        assertEquals(R.string.add_moonlight_error_ipv6, moonlightAddressErrorRes(MoonlightAddressProblem.IPV6))
+    }
+
+    @Test
     fun `wifi needs no network banner`() {
         assertNull(networkBannerFor(NetworkState.WIFI))
     }

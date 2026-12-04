@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Add a Moonlight host by address. The sibling of dialog_add_satellite.xml and
-     deliberately the same shape: one field, the same styles, the same paddings.
-     Only the address is asked for, because the HTTP and HTTPS ports come back
-     from the host's own /serverinfo rather than being guessed here. -->
+     deliberately the same shape: the same styles, the same paddings. One field takes
+     the host and, after a colon, the HTTP port it listens on, the form every Moonlight
+     client takes; the HTTPS port comes back from the host's own /serverinfo. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -16,7 +17,8 @@
         style="@style/Widget.Dish.TextInputLayout"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:hint="@string/add_moonlight_host_hint">
+        android:hint="@string/add_moonlight_host_hint"
+        app:helperText="@string/add_moonlight_host_helper">
 
         <com.google.android.material.textfield.TextInputEditText
             android:id="@+id/etMoonlightHost"

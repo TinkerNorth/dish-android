@@ -104,7 +104,7 @@ private fun moonlightDestinationNodes(
             kind = R.string.binding_label_destination,
             icon = R.drawable.ic_pc_monitor,
             name = input.hostLabel,
-            sublabel = strings.format(R.string.ml_dest_sublabel, input.moonlightAddress),
+            sublabel = strings.format(R.string.ml_dest_sublabel, input.moonlightEndpoint),
             sends = emptyList(),
             gets = if (model.mouseMode) listOf(MOUSE_FLOW) else emptyList(),
         ),

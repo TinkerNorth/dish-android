@@ -21,6 +21,15 @@ lockstep, and do not share a version number.
 
 ## [Unreleased]
 
+### Added
+
+- **A Moonlight host on another port can be added.** Under *Add Moonlight host*,
+  type the port after the address and a colon, such as `192.168.1.20:48000`;
+  without one Dish asks on 47989, Sunshine's default, as before. A host found by a
+  scan is asked on the port it advertises, and the HTTPS port is the one the host
+  names itself, so a Sunshine whose port setting moved pairs and plays. Two hosts
+  at one address on different ports are two hosts. (#266)
+
 ## [2.9.0] - 2026-12-04
 
 ### Added

@@ -15,8 +15,9 @@ import kotlinx.serialization.Serializable
 data class MoonlightHost(
     val name: String,
     val address: String,
-    // 47989 (HTTP) and 47984 (HTTPS) are the documented defaults; both are read
-    // from /serverinfo when known and never assumed elsewhere.
+    // 47989 (HTTP) and 47984 (HTTPS) are the documented defaults. The HTTP port is the
+    // one the host was reached on, typed or advertised; the HTTPS port is the one its
+    // /serverinfo names.
     val httpPort: Int = DEFAULT_HTTP_PORT,
     val httpsPort: Int = DEFAULT_HTTPS_PORT,
     // The uniqueid the host answered /serverinfo with, empty until it has been asked: the witness
@@ -24,7 +25,9 @@ data class MoonlightHost(
     val uniqueId: String = "",
     val manual: Boolean = false,
 ) {
-    val id: String get() = moonlightHostIdFor(address)
+    val id: String get() = moonlightHostIdFor(address, httpPort)
+
+    val endpoint: String get() = moonlightEndpoint(address, httpPort)
 
     companion object {
         const val DEFAULT_HTTP_PORT = 47989
@@ -33,9 +36,21 @@ data class MoonlightHost(
     }
 }
 
-// The address, and never the uniqueid: a scan meets a host before it has been asked who it is and
-// a typed address meets it after, so an id built from the answer named one host twice.
-internal fun moonlightHostIdFor(address: String): String = "${MoonlightHost.ID_PREFIX}$address"
+// The address and port, and never the uniqueid: a scan meets a host before it has been asked who it
+// is and a typed address meets it after, so an id built from the answer named one host twice.
+internal fun moonlightHostIdFor(
+    address: String,
+    httpPort: Int,
+): String = "${MoonlightHost.ID_PREFIX}${moonlightEndpoint(address, httpPort)}"
+
+/** Where a host is reached, as a person types it: the port only when it is not the default. */
+fun moonlightEndpoint(
+    address: String,
+    httpPort: Int,
+): String {
+    val onTheDefaultPort = httpPort == MoonlightHost.DEFAULT_HTTP_PORT
+    return if (onTheDefaultPort) address else "$address:$httpPort"
+}
 
 @Serializable
 data class RememberedMoonlight(
@@ -57,6 +72,8 @@ data class RememberedMoonlight(
     // before this field existed was written by a completed pairing.
     val paired: Boolean = true,
 ) {
+    val endpoint: String get() = moonlightEndpoint(address, httpPort)
+
     fun toHost(): MoonlightHost =
         MoonlightHost(
             name = name,

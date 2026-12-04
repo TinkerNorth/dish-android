@@ -54,7 +54,7 @@ class ReviewGraphTest {
         hostLabel = "Living Room",
         hostCompat = hostCompat,
         padTypeLabel = "Xbox 360",
-        moonlightAddress = "10.0.0.7",
+        moonlightEndpoint = "10.0.0.7",
     )
 
     @Test

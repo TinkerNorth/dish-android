@@ -136,6 +136,9 @@
     <string name="action_add_moonlight_host">Añadir host Moonlight</string>
     <string name="add_moonlight_host_hint">IP o nombre del host</string>
     <string name="add_moonlight_error_host">Introduce la dirección del host</string>
+    <string name="add_moonlight_host_helper">Si el host usa un puerto distinto de 47989, añádelo tras dos puntos: 192.168.1.20:48000</string>
+    <string name="add_moonlight_error_port">Tras los dos puntos, introduce un puerto del 1 al 65535</string>
+    <string name="add_moonlight_error_ipv6">Usa la dirección IPv4 del host (por ejemplo, 192.168.1.20) o su nombre. Una dirección IPv6 no funciona aquí.</string>
 
     <!-- Flujo de vinculación de Moonlight. El emparejamiento es confianza recordada
          que solo se comprueba cuando preguntamos, así que aquí nada afirma un enlace

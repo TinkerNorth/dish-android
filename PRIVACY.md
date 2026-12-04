@@ -177,14 +177,16 @@ section 2.2, and nowhere else.
   Apollo or Wolf host, speaking the Moonlight (GameStream) protocol instead
   of the satellite one. Hosts are found over mDNS (`_nvstream._tcp`) or
   added by address. Pairing follows that protocol: a few HTTP requests to
-  the host on port 47989, which the protocol fixes as plain HTTP because no
-  shared secret exists yet. The PIN never travels over the wire; both sides
+  the host on its HTTP port, 47989 unless the host advertises another or you
+  type one after its address, which the protocol fixes as plain HTTP because
+  no shared secret exists yet. The PIN never travels over the wire; both sides
   derive a key from it and prove they hold it. From then on every call is
-  mutual TLS on port 47984 with the phone's client certificate, and the
-  host's certificate is pinned so a swapped host is refused. To open a
-  controller session the app launches or resumes an app on the host, then
-  sends your controller input, motion, touchpad and battery over the
-  protocol's encrypted (AES-GCM) control channel. The host also streams its
+  mutual TLS on the HTTPS port the host names (47984 by default) with the
+  phone's client certificate, and the host's certificate is pinned so a
+  swapped host is refused. To open a controller session the app launches or
+  resumes an app on the host, then sends your controller input, motion,
+  touchpad and battery over the protocol's encrypted (AES-GCM) control
+  channel. The host also streams its
   screen and audio at the lowest settings it allows, because the protocol
   needs a stream to hold the session open; Dish discards those packets
   without decoding them and never stores or shows them. The host learns the

@@ -21,6 +21,46 @@ class MoonlightHostModelsTest {
         assertEquals(scanned.id, typed.id)
     }
 
+    // Sunshine moves all of its ports with its port setting, so two instances on one machine are
+    // two hosts at one address. A host on the default port keeps the id every earlier version
+    // filed it under.
+    @Test
+    fun `a host on the default port is filed under its address alone`() {
+        assertEquals("moonlight:192.168.1.5", moonlightHostIdFor("192.168.1.5", MoonlightHost.DEFAULT_HTTP_PORT))
+    }
+
+    @Test
+    fun `a host on another port is filed under its address and that port`() {
+        assertEquals("moonlight:192.168.1.5:48000", moonlightHostIdFor("192.168.1.5", MOVED_PORT))
+    }
+
+    @Test
+    fun `a host's id follows its port`() {
+        val moved = MoonlightHost(name = "Den", address = "192.168.1.5", httpPort = MOVED_PORT)
+        assertEquals("moonlight:192.168.1.5:48000", moved.id)
+    }
+
+    @Test
+    fun `a host is shown by its address alone on the default port and with its port otherwise`() {
+        assertEquals("192.168.1.5", moonlightEndpoint("192.168.1.5", MoonlightHost.DEFAULT_HTTP_PORT))
+        assertEquals("192.168.1.5:48000", moonlightEndpoint("192.168.1.5", MOVED_PORT))
+    }
+
+    @Test
+    fun `a host and its record show the same endpoint`() {
+        val record = RememberedMoonlight(id = "moonlight:10.0.0.9:48000", name = "PC", address = "10.0.0.9", httpPort = MOVED_PORT)
+        assertEquals("10.0.0.9:48000", record.endpoint)
+        assertEquals(record.endpoint, record.toHost().endpoint)
+    }
+
+    @Test
+    fun `a remembered host on another port round-trips to a host with that port and id`() {
+        val record = RememberedMoonlight(id = "moonlight:10.0.0.9:48000", name = "PC", address = "10.0.0.9", httpPort = MOVED_PORT)
+        val host = record.toHost()
+        assertEquals(MOVED_PORT, host.httpPort)
+        assertEquals(record.id, host.id)
+    }
+
     @Test
     fun `remembered host round-trips to a host`() {
         val remembered =
@@ -104,6 +144,7 @@ class MoonlightHostModelsTest {
     }
 
     private companion object {
+        const val MOVED_PORT = 48000
         val FILED = RememberedMoonlight(id = "moonlight:10.0.0.9", name = "PC", address = "10.0.0.9")
         val REFILED = FILED.copy(name = "Gaming PC", uniqueId = "abc")
     }

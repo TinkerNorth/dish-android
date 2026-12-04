@@ -135,6 +135,9 @@
     <string name="action_add_moonlight_host">Ajouter un hôte Moonlight</string>
     <string name="add_moonlight_host_hint">IP ou nom de l\'hôte</string>
     <string name="add_moonlight_error_host">Saisissez l\'adresse de l\'hôte</string>
+    <string name="add_moonlight_host_helper">Si l\'hôte utilise un autre port que 47989, ajoutez-le après deux-points : 192.168.1.20:48000</string>
+    <string name="add_moonlight_error_port">Après les deux-points, saisissez un port de 1 à 65535</string>
+    <string name="add_moonlight_error_ipv6">Utilisez l\'adresse IPv4 de l\'hôte (par exemple 192.168.1.20) ou son nom. Une adresse IPv6 ne fonctionne pas ici.</string>
 
     <!-- Flux de liaison Moonlight. Un appairage est une confiance mémorisée vérifiée
          seulement quand nous la demandons, donc rien ici ne prétend à un lien en

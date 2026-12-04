@@ -176,6 +176,9 @@
     <string name="action_add_moonlight_host">Add Moonlight host</string>
     <string name="add_moonlight_host_hint">Host IP or name</string>
     <string name="add_moonlight_error_host">Enter the host address</string>
+    <string name="add_moonlight_host_helper">If the host uses a port other than 47989, add it after a colon: 192.168.1.20:48000</string>
+    <string name="add_moonlight_error_port">After the colon, enter a port from 1 to 65535</string>
+    <string name="add_moonlight_error_ipv6">Use the host\'s IPv4 address (such as 192.168.1.20) or its name. An IPv6 address does not work here.</string>
 
     <!-- Moonlight binding flow. Pairing is host-level trust checked only when we
          ask, so these never claim a live link; the session lives in the binding

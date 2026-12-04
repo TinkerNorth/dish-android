@@ -87,6 +87,14 @@ internal fun secondsLeft(
 }
 
 @StringRes
+internal fun moonlightAddressErrorRes(problem: MoonlightAddressProblem): Int =
+    when (problem) {
+        MoonlightAddressProblem.HOST_MISSING -> R.string.add_moonlight_error_host
+        MoonlightAddressProblem.PORT_INVALID -> R.string.add_moonlight_error_port
+        MoonlightAddressProblem.IPV6 -> R.string.add_moonlight_error_ipv6
+    }
+
+@StringRes
 internal fun pairSubtitleRes(serverName: String): Int =
     if (serverName.isNotEmpty()) R.string.pair_dialog_subtitle_named else R.string.pair_dialog_subtitle
 

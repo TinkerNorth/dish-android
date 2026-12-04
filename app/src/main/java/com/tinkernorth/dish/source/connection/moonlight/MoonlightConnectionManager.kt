@@ -142,6 +142,7 @@ sealed class MoonlightConnectionEvent {
 sealed interface MoonlightError {
     data class NoHostAnswered(
         val address: String,
+        val httpPort: Int,
     ) : MoonlightError
 
     data class NoAppsAvailable(
@@ -212,19 +213,24 @@ private fun hostSaid(reply: MoonlightHttpGateway.Reply): String {
 
 // A host that answers with no hostname is shown by the address that was typed, which is
 // the only name the user has for it.
+// The HTTP port is the one that answered. ExternalPort names the port a router forwards from outside,
+// which says nothing about the one this network reaches the host on.
 private fun manualHostFrom(
     address: String,
+    httpPort: Int,
     info: ServerInfo,
 ) = MoonlightHost(
     name = info.hostname.ifEmpty { address },
     address = address,
-    httpPort = externalPortOr(info),
+    httpPort = httpPort,
     httpsPort = info.httpsPort ?: MoonlightHost.DEFAULT_HTTPS_PORT,
     uniqueId = info.uniqueId,
     manual = true,
 )
 
-private fun externalPortOr(info: ServerInfo): Int = info.externalPort ?: MoonlightHost.DEFAULT_HTTP_PORT
+// A scan learns only the HTTP port, from the service it found; the HTTPS port is the one the host
+// names when asked over HTTP.
+private fun MoonlightHost.withHttpsPortFrom(info: ServerInfo?): MoonlightHost = copy(httpsPort = info?.httpsPort ?: httpsPort)
 
 // The /launch response carries sessionUrl0 = rtsp://ip:port; pull the port.
 private fun parseRtspPort(xml: String): Int? =
@@ -323,7 +329,7 @@ class MoonlightConnectionManager
         // at start-up, before any binding exists to point at the old name.
         private fun fileHostsUnderTheirAddresses() {
             for (record in store.all()) {
-                val addressId = moonlightHostIdFor(record.address)
+                val addressId = moonlightHostIdFor(record.address, record.httpPort)
                 if (record.id == addressId) continue
                 Log.i(TAG, "filing ${record.id} under $addressId")
                 val filed = store.get(addressId)
@@ -360,16 +366,19 @@ class MoonlightConnectionManager
         }
 
         /** Probe a manually typed address and add it if it answers /serverinfo. */
-        fun addManualHost(address: String) {
+        fun addManualHost(
+            address: String,
+            httpPort: Int,
+        ) {
             scope.launch(ioDispatcher) {
-                val info = probeServerInfo(address)
+                val info = probeServerInfo(address, httpPort)
                 if (info == null) {
-                    Log.w(TAG, "manual add: nothing answered /serverinfo at $address")
-                    _events.emit(MoonlightConnectionEvent.Error(MoonlightError.NoHostAnswered(address)))
+                    Log.w(TAG, "manual add: nothing answered /serverinfo at $address:$httpPort")
+                    _events.emit(MoonlightConnectionEvent.Error(MoonlightError.NoHostAnswered(address, httpPort)))
                     return@launch
                 }
-                val host = manualHostFrom(address, info)
-                Log.i(TAG, "manual add: a host at $address as ${host.id}")
+                val host = manualHostFrom(address, httpPort, info)
+                Log.i(TAG, "manual add: a host at $address:$httpPort as ${host.id}")
                 _discovered.mergeHost(host)
                 // Typing an address is durable interest, so the host outlives the discovery list
                 // it would otherwise be the only copy of.
@@ -393,10 +402,12 @@ class MoonlightConnectionManager
         private fun plainServerInfo(host: MoonlightHost): ServerInfo? =
             serverInfoIn(gateway.getHttp(serverInfoHttp(host.address, host.httpPort, deviceId)))
 
-        // Plain HTTP on the default port: a host that has never been paired will not talk HTTPS
-        // to this client yet, and the ports it really listens on come back in the answer.
-        private suspend fun probeServerInfo(address: String): ServerInfo? =
-            serverInfoIn(gateway.getHttp(serverInfoHttp(address, MoonlightHost.DEFAULT_HTTP_PORT, deviceId)))
+        // Plain HTTP on the port the host was typed with: a host that has never been paired will not
+        // talk HTTPS to this client yet, and the HTTPS port it listens on comes back in the answer.
+        private suspend fun probeServerInfo(
+            address: String,
+            httpPort: Int,
+        ): ServerInfo? = serverInfoIn(gateway.getHttp(serverInfoHttp(address, httpPort, deviceId)))
 
         private fun MutableStateFlow<List<MoonlightHost>>.mergeHost(host: MoonlightHost) {
             value = value.filterNot { it.id == host.id } + host
@@ -436,7 +447,7 @@ class MoonlightConnectionManager
                     Log.i(TAG, "${host.address} answers as another machine than the one remembered there: host replaced")
                     return@withContext MoonlightProbe(trust = MoonlightTrustState.REPLACED)
                 }
-                probeOverMutualTls(host, holdsAPairing = record != null, epoch)
+                probeOverMutualTls(host.withHttpsPortFrom(plain), holdsAPairing = record != null, epoch)
             }
 
         // The half of [probe] only a paired device is answered on, and the only proof a pairing still
@@ -706,10 +717,10 @@ class MoonlightConnectionManager
             host: MoonlightHost,
             line: CallLine,
         ): MoonlightHost {
-            val answer = gateway.getHttpOn(line, serverInfoHttp(host.address, host.httpPort, deviceId))
-            val answered = serverInfoIn(answer)?.uniqueId.orEmpty()
+            val answer = serverInfoIn(gateway.getHttpOn(line, serverInfoHttp(host.address, host.httpPort, deviceId)))
+            val answered = answer?.uniqueId.orEmpty()
             val remembered = store.get(host.id)?.uniqueId.orEmpty()
-            return host.copy(uniqueId = answered.ifEmpty { remembered })
+            return host.withHttpsPortFrom(answer).copy(uniqueId = answered.ifEmpty { remembered })
         }
 
         private fun fetchAppList(host: MoonlightHost): List<MoonlightApp> {
