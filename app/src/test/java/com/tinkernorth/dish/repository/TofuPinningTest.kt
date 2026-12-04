@@ -32,6 +32,48 @@ class TofuPinningTest {
         assertEquals(TofuVerdict.MISMATCH, tofuVerdict(stored = "", presented = "aabb"))
     }
 
+    // ── After drops of the host's pin in this process ─────────────────────────────────────────
+
+    @Test
+    fun `a host with a pin answers to it alone, whatever was dropped and whatever the handshake trusts`() {
+        for (unpinned in Unpinned.entries) {
+            assertEquals(TofuVerdict.MATCH, tofuVerdict("aa", DroppedPins(2, "bb"), "aa", unpinned, dropsAtStart = 0))
+            assertEquals(TofuVerdict.MISMATCH, tofuVerdict("aa", DroppedPins(2, "bb"), "bb", unpinned, dropsAtStart = 0))
+        }
+    }
+
+    @Test
+    fun `with no pin and no drop, every handshake trusts on first use`() {
+        for (unpinned in Unpinned.entries) {
+            assertEquals(TofuVerdict.TRUST_FIRST_USE, tofuVerdict(null, null, "aa", unpinned, dropsAtStart = 0))
+        }
+    }
+
+    @Test
+    fun `first use after a drop pins only for a handshake that began after it`() {
+        val dropped = DroppedPins(count = 1, last = "aa")
+
+        assertEquals(TofuVerdict.TRUST_FIRST_USE, tofuVerdict(null, dropped, "bb", Unpinned.FIRST_USE, dropsAtStart = 1))
+        assertEquals(TofuVerdict.FORGOTTEN, tofuVerdict(null, dropped, "aa", Unpinned.FIRST_USE, dropsAtStart = 0))
+    }
+
+    @Test
+    fun `the last pin after a drop is the dropped certificate alone, whenever the handshake began`() {
+        val dropped = DroppedPins(count = 1, last = "aa")
+
+        for (dropsAtStart in 0..1) {
+            assertEquals(TofuVerdict.MATCH, tofuVerdict(null, dropped, "AA", Unpinned.LAST_PIN, dropsAtStart))
+            assertEquals(TofuVerdict.MISMATCH, tofuVerdict(null, dropped, "bb", Unpinned.LAST_PIN, dropsAtStart))
+        }
+    }
+
+    @Test
+    fun `the last pin after a drop that found none is nothing at all`() {
+        val dropped = DroppedPins(count = 1, last = null)
+
+        assertEquals(TofuVerdict.FORGOTTEN, tofuVerdict(null, dropped, "aa", Unpinned.LAST_PIN, dropsAtStart = 1))
+    }
+
     @Test
     fun `sha256 of empty array matches the known vector`() {
         assertEquals(

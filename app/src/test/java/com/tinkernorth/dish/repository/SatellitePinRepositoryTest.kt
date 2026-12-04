@@ -46,6 +46,40 @@ class SatellitePinRepositoryTest {
     }
 
     @Test
+    fun `forget counts its drops and keeps what the latest one took, for this process only`() {
+        val (ctx, store) = mapBackedPrefs()
+        val repo = SatellitePinRepository(ctx)
+        repo.pin("10.0.0.1", "AA")
+
+        repo.forget("10.0.0.1")
+        assertEquals(1, repo.drops("10.0.0.1"))
+        assertEquals(TofuVerdict.MATCH, repo.settle("10.0.0.1", "AA", Unpinned.LAST_PIN, dropsAtStart = 1))
+
+        repo.forget("10.0.0.1")
+        assertEquals(2, repo.drops("10.0.0.1"))
+        assertEquals(0, repo.drops("10.0.0.2"))
+        // The second drop found no pin, so nothing is left to trust.
+        assertEquals(TofuVerdict.FORGOTTEN, repo.settle("10.0.0.1", "AA", Unpinned.LAST_PIN, dropsAtStart = 2))
+        assertEquals(0, SatellitePinRepository(mapBackedPrefs(store).first).drops("10.0.0.1"))
+    }
+
+    @Test
+    fun `settle writes the pin a first use earns, and nothing else`() {
+        val (ctx, _) = mapBackedPrefs()
+        val repo = SatellitePinRepository(ctx)
+
+        assertEquals(TofuVerdict.TRUST_FIRST_USE, repo.settle("10.0.0.1", "AA", Unpinned.FIRST_USE, dropsAtStart = 0))
+        assertEquals("AA", repo.pinnedFingerprint("10.0.0.1"))
+        assertEquals(TofuVerdict.MISMATCH, repo.settle("10.0.0.1", "BB", Unpinned.FIRST_USE, dropsAtStart = 0))
+        assertEquals("AA", repo.pinnedFingerprint("10.0.0.1"))
+
+        repo.forget("10.0.0.1")
+        assertEquals(TofuVerdict.FORGOTTEN, repo.settle("10.0.0.1", "AA", Unpinned.FIRST_USE, dropsAtStart = 0))
+        assertEquals(TofuVerdict.MATCH, repo.settle("10.0.0.1", "AA", Unpinned.LAST_PIN, dropsAtStart = 0))
+        assertNull(repo.pinnedFingerprint("10.0.0.1"))
+    }
+
+    @Test
     fun `distinct satellites keep isolated pins`() {
         val (ctx, _) = mapBackedPrefs()
         val repo = SatellitePinRepository(ctx)

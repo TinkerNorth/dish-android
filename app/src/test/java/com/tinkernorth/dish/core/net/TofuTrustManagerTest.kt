@@ -4,7 +4,9 @@ package com.tinkernorth.dish.core.net
 
 import android.util.Log
 import com.tinkernorth.dish.repository.SatellitePinRepository
+import com.tinkernorth.dish.repository.Unpinned
 import com.tinkernorth.dish.repository.mapBackedPrefs
+import com.tinkernorth.dish.repository.sha256FingerprintHex
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -13,6 +15,7 @@ import io.mockk.verify
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -34,6 +37,7 @@ class TofuTrustManagerTest {
         mockkStatic(Log::class)
         every { Log.i(any<String>(), any<String>()) } returns 0
         every { Log.e(any<String>(), any<String>()) } returns 0
+        every { Log.w(any<String>(), any<String>()) } returns 0
     }
 
     @After
@@ -49,11 +53,13 @@ class TofuTrustManagerTest {
 
     private fun pinRepo(): SatellitePinRepository = SatellitePinRepository(mapBackedPrefs().first)
 
+    private fun fingerprintOf(der: ByteArray): String = sha256FingerprintHex(der)
+
     @Test
     fun `first contact pins the presented cert and accepts`() {
         val pins = pinRepo()
 
-        TofuTrustManager(sat, pins).checkServerTrusted(chainWith(byteArrayOf(1, 2, 3)), "ECDHE_ECDSA")
+        TofuTrustManager(sat, pins, Unpinned.FIRST_USE).checkServerTrusted(chainWith(byteArrayOf(1, 2, 3)), "ECDHE_ECDSA")
 
         assertEquals(
             "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
@@ -64,7 +70,7 @@ class TofuTrustManagerTest {
     @Test
     fun `same cert on a later contact matches and accepts without re-pinning`() {
         val pins = pinRepo()
-        val manager = TofuTrustManager(sat, pins)
+        val manager = TofuTrustManager(sat, pins, Unpinned.FIRST_USE)
         manager.checkServerTrusted(chainWith(byteArrayOf(1, 2, 3)), "ECDHE_ECDSA")
         val firstPin = pins.pinnedFingerprint(sat)
 
@@ -76,7 +82,7 @@ class TofuTrustManagerTest {
     @Test
     fun `a different cert after pinning fails the handshake and the pin is left intact`() {
         val pins = pinRepo()
-        val manager = TofuTrustManager(sat, pins)
+        val manager = TofuTrustManager(sat, pins, Unpinned.FIRST_USE)
         manager.checkServerTrusted(chainWith(byteArrayOf(1, 2, 3)), "ECDHE_ECDSA")
         val firstPin = pins.pinnedFingerprint(sat)
 
@@ -89,17 +95,17 @@ class TofuTrustManagerTest {
     @Test
     fun `an empty chain is rejected`() {
         assertThrows(CertificateException::class.java) {
-            TofuTrustManager(sat, pinRepo()).checkServerTrusted(emptyArray(), "ECDHE_ECDSA")
+            TofuTrustManager(sat, pinRepo(), Unpinned.FIRST_USE).checkServerTrusted(emptyArray(), "ECDHE_ECDSA")
         }
         assertThrows(CertificateException::class.java) {
-            TofuTrustManager(sat, pinRepo()).checkServerTrusted(null, "ECDHE_ECDSA")
+            TofuTrustManager(sat, pinRepo(), Unpinned.FIRST_USE).checkServerTrusted(null, "ECDHE_ECDSA")
         }
     }
 
     @Test
     fun `a client certificate is never vouched for`() {
         assertThrows(CertificateException::class.java) {
-            TofuTrustManager(sat, pinRepo()).checkClientTrusted(chainWith(byteArrayOf(1, 2, 3)), "RSA")
+            TofuTrustManager(sat, pinRepo(), Unpinned.FIRST_USE).checkClientTrusted(chainWith(byteArrayOf(1, 2, 3)), "RSA")
         }
     }
 
@@ -107,7 +113,7 @@ class TofuTrustManagerTest {
     fun `a mismatch reports through the onMismatch callback`() {
         val pins = pinRepo()
         var mismatches = 0
-        val manager = TofuTrustManager(sat, pins, onMismatch = { mismatches++ })
+        val manager = TofuTrustManager(sat, pins, Unpinned.FIRST_USE, onMismatch = { mismatches++ })
         manager.checkServerTrusted(chainWith(byteArrayOf(1, 2, 3)), "ECDHE_ECDSA")
 
         assertThrows(CertificateException::class.java) {
@@ -121,7 +127,7 @@ class TofuTrustManagerTest {
     fun `first use and match never invoke onMismatch`() {
         val pins = pinRepo()
         var mismatches = 0
-        val manager = TofuTrustManager(sat, pins, onMismatch = { mismatches++ })
+        val manager = TofuTrustManager(sat, pins, Unpinned.FIRST_USE, onMismatch = { mismatches++ })
 
         manager.checkServerTrusted(chainWith(byteArrayOf(1, 2, 3)), "ECDHE_ECDSA")
         manager.checkServerTrusted(chainWith(byteArrayOf(1, 2, 3)), "ECDHE_ECDSA")
@@ -132,20 +138,132 @@ class TofuTrustManagerTest {
     @Test
     fun `a missing certificate does not count as a pin mismatch`() {
         var mismatches = 0
+        val manager = TofuTrustManager(sat, pinRepo(), Unpinned.FIRST_USE, onMismatch = { mismatches++ })
 
         assertThrows(CertificateException::class.java) {
-            TofuTrustManager(sat, pinRepo(), onMismatch = { mismatches++ }).checkServerTrusted(emptyArray(), "ECDHE_ECDSA")
+            manager.checkServerTrusted(emptyArray(), "ECDHE_ECDSA")
         }
 
         assertEquals(0, mismatches)
     }
 
     @Test
+    fun `a handshake that began before its host was forgotten pins nothing`() {
+        // A request already on its way when the person forgot the satellite: its handshake comes
+        // after the Forget dropped the pin, and the pin must stay dropped.
+        val pins = pinRepo()
+        val manager = TofuTrustManager(sat, pins, Unpinned.FIRST_USE)
+        pins.forget(sat)
+
+        assertThrows(CertificateException::class.java) {
+            manager.checkServerTrusted(chainWith(byteArrayOf(1, 2, 3)), "ECDHE_ECDSA")
+        }
+
+        assertNull(pins.pinnedFingerprint(sat))
+        assertFalse(manager.accepted(sessionWith(byteArrayOf(1, 2, 3))))
+    }
+
+    @Test
+    fun `a pairing that begins after its host was forgotten pins the certificate presented`() {
+        val pins = pinRepo()
+        pins.pin(sat, fingerprintOf(byteArrayOf(1, 2, 3)))
+        pins.forget(sat)
+
+        TofuTrustManager(sat, pins, Unpinned.FIRST_USE).checkServerTrusted(chainWith(byteArrayOf(4, 5, 6)), "ECDHE_ECDSA")
+
+        assertEquals(fingerprintOf(byteArrayOf(4, 5, 6)), pins.pinnedFingerprint(sat))
+    }
+
+    // ── Everything a satellite gets but pairing: Unpinned.LAST_PIN ───────────────────────────
+
+    @Test
+    fun `after a forget, a request trusts the certificate its host had and pins nothing`() {
+        val pins = pinRepo()
+        pins.pin(sat, fingerprintOf(byteArrayOf(1, 2, 3)))
+        pins.forget(sat)
+        val manager = TofuTrustManager(sat, pins, Unpinned.LAST_PIN)
+
+        manager.checkServerTrusted(chainWith(byteArrayOf(1, 2, 3)), "ECDHE_ECDSA")
+
+        assertTrue(manager.accepted(sessionWith(byteArrayOf(1, 2, 3))))
+        assertNull(pins.pinnedFingerprint(sat))
+    }
+
+    @Test
+    fun `a request on its way when its host was forgotten still reaches that host, and pins nothing`() {
+        val pins = pinRepo()
+        pins.pin(sat, fingerprintOf(byteArrayOf(1, 2, 3)))
+        val manager = TofuTrustManager(sat, pins, Unpinned.LAST_PIN)
+        pins.forget(sat)
+
+        manager.checkServerTrusted(chainWith(byteArrayOf(1, 2, 3)), "ECDHE_ECDSA")
+
+        assertTrue(manager.accepted(sessionWith(byteArrayOf(1, 2, 3))))
+        assertNull(pins.pinnedFingerprint(sat))
+    }
+
+    @Test
+    fun `after a forget, a request refuses any other certificate and reports the mismatch`() {
+        val pins = pinRepo()
+        pins.pin(sat, fingerprintOf(byteArrayOf(1, 2, 3)))
+        pins.forget(sat)
+        var mismatches = 0
+        val manager = TofuTrustManager(sat, pins, Unpinned.LAST_PIN, onMismatch = { mismatches++ })
+
+        assertThrows(CertificateException::class.java) {
+            manager.checkServerTrusted(chainWith(byteArrayOf(9, 9, 9)), "ECDHE_ECDSA")
+        }
+
+        assertEquals(1, mismatches)
+        assertFalse(manager.accepted(sessionWith(byteArrayOf(9, 9, 9))))
+        assertNull(pins.pinnedFingerprint(sat))
+    }
+
+    @Test
+    fun `after a forget of a host that held no pin, a request trusts nothing`() {
+        val pins = pinRepo()
+        pins.forget(sat)
+        var mismatches = 0
+        val manager = TofuTrustManager(sat, pins, Unpinned.LAST_PIN, onMismatch = { mismatches++ })
+
+        assertThrows(CertificateException::class.java) {
+            manager.checkServerTrusted(chainWith(byteArrayOf(1, 2, 3)), "ECDHE_ECDSA")
+        }
+
+        assertEquals("nothing was trusted, so nothing mismatched", 0, mismatches)
+        assertNull(pins.pinnedFingerprint(sat))
+    }
+
+    @Test
+    fun `a request to a host never forgotten and never pinned pins on first use`() {
+        // A satellite paired before Dish pinned certificates holds a key and no pin.
+        val pins = pinRepo()
+
+        TofuTrustManager(sat, pins, Unpinned.LAST_PIN).checkServerTrusted(chainWith(byteArrayOf(1, 2, 3)), "ECDHE_ECDSA")
+
+        assertEquals(fingerprintOf(byteArrayOf(1, 2, 3)), pins.pinnedFingerprint(sat))
+    }
+
+    @Test
+    fun `a request answers to its host's pin, not to what a forget dropped before it`() {
+        // Forgotten, then paired again with a new certificate: the new pin rules.
+        val pins = pinRepo()
+        pins.pin(sat, fingerprintOf(byteArrayOf(1, 2, 3)))
+        pins.forget(sat)
+        pins.pin(sat, fingerprintOf(byteArrayOf(4, 5, 6)))
+
+        TofuTrustManager(sat, pins, Unpinned.LAST_PIN).checkServerTrusted(chainWith(byteArrayOf(4, 5, 6)), "ECDHE_ECDSA")
+        assertThrows(CertificateException::class.java) {
+            TofuTrustManager(sat, pins, Unpinned.LAST_PIN).checkServerTrusted(chainWith(byteArrayOf(1, 2, 3)), "ECDHE_ECDSA")
+        }
+    }
+
+    @Test
     fun `pins are keyed per host id`() {
         val pins = pinRepo()
-        TofuTrustManager("a", pins).checkServerTrusted(chainWith(byteArrayOf(1, 2, 3)), "ECDHE_ECDSA")
+        TofuTrustManager("a", pins, Unpinned.FIRST_USE).checkServerTrusted(chainWith(byteArrayOf(1, 2, 3)), "ECDHE_ECDSA")
         // Same cert presented for a different id is still a first-use pin, not a cross-id match.
-        TofuTrustManager("b", pins).checkServerTrusted(chainWith(byteArrayOf(4, 5, 6)), "ECDHE_ECDSA")
+        TofuTrustManager("b", pins, Unpinned.FIRST_USE).checkServerTrusted(chainWith(byteArrayOf(4, 5, 6)), "ECDHE_ECDSA")
 
         // Both were first-use accepts on different ids: no mismatch was logged.
         verify(exactly = 0) { Log.e(any<String>(), any<String>()) }
@@ -165,7 +283,7 @@ class TofuTrustManagerTest {
 
     @Test
     fun `the verifier holds the session to the certificate the handshake accepted`() {
-        val manager = TofuTrustManager(sat, pinRepo())
+        val manager = TofuTrustManager(sat, pinRepo(), Unpinned.FIRST_USE)
         manager.checkServerTrusted(chainWith(byteArrayOf(1, 2, 3)), "ECDHE_ECDSA")
 
         assertTrue(manager.accepted(sessionWith(byteArrayOf(1, 2, 3))))
@@ -178,7 +296,7 @@ class TofuTrustManagerTest {
         // the store again and refuse the session it had just pinned, so the unpair never reached
         // the satellite and the satellite kept a paired ghost row.
         val pins = pinRepo()
-        val manager = TofuTrustManager(sat, pins)
+        val manager = TofuTrustManager(sat, pins, Unpinned.FIRST_USE)
         manager.checkServerTrusted(chainWith(byteArrayOf(1, 2, 3)), "ECDHE_ECDSA")
 
         pins.forget(sat)
@@ -190,7 +308,7 @@ class TofuTrustManagerTest {
     fun `before a handshake, and after a refused one, the verifier accepts nothing`() {
         val pins = pinRepo()
         pins.pin(sat, "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81")
-        val manager = TofuTrustManager(sat, pins)
+        val manager = TofuTrustManager(sat, pins, Unpinned.FIRST_USE)
         assertFalse("nothing was accepted yet, pinned or not", manager.accepted(sessionWith(byteArrayOf(1, 2, 3))))
 
         assertThrows(CertificateException::class.java) {
@@ -203,7 +321,7 @@ class TofuTrustManagerTest {
 
     @Test
     fun `a session without peer certificates, or none at all, is never the accepted one`() {
-        val manager = TofuTrustManager(sat, pinRepo())
+        val manager = TofuTrustManager(sat, pinRepo(), Unpinned.FIRST_USE)
         manager.checkServerTrusted(chainWith(byteArrayOf(1, 2, 3)), "ECDHE_ECDSA")
         val bare = mockk<SSLSession>()
         every { bare.peerCertificates } returns emptyArray()

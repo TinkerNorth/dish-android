@@ -7,6 +7,7 @@ import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.net.DISH_PROTOCOL_CURRENT
 import com.tinkernorth.dish.source.connection.SatelliteSessionState
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -179,6 +180,29 @@ class SatelliteProtocolTest {
         assertTrue(manager.remembered().none { it.id == id })
     }
 
+    // Forget is how a person recovers from a satellite whose certificate changed, when it was
+    // reinstalled or another computer took its address: the next pairing there must not meet a
+    // pin, whatever Dish sent the forgotten satellite after the Forget.
+    @Test
+    fun forget_leavesTheAddressToTheNextPairing_whateverFollowsTheForget() {
+        val satellite = startFake()
+        val server = pairAndGoLive(satellite)
+        val id = satelliteConnectionIdFor(server)
+        val pins = AppSingletons.store.satellitePins
+
+        manager.forget(id)
+        val saidGoodbye = await { satellite.unpairCalls.isNotEmpty() && satellite.connectionReleases.isNotEmpty() }
+        assertTrue("the Forget should unpair and release the session", saidGoodbye)
+        val pinnedAgain = await(timeoutMs = QUIET_MS) { pins.pinnedFingerprint(server.ip) != null }
+        assertFalse("nothing the Forget sent may pin the satellite again", pinnedAgain)
+        // A request that comes after the Forget, as one already on its way does.
+        runBlocking { AppSingletons.catalogRepo.catalogFor(server, id) }
+        satellite.close()
+
+        val replacement = FakeSatellite().also { extraFake = it }
+        pairAndGoLive(replacement)
+    }
+
     @Test
     fun sessionCloseNotify_kicked_reEntersTheBoundedBackoff() {
         val satellite = startFake()
@@ -242,5 +266,11 @@ class SatelliteProtocolTest {
             0,
             put.optJSONArray("controllers")?.length() ?: 0,
         )
+    }
+
+    private companion object {
+        // How long a forgotten satellite's pin must stay dropped once the Forget's requests have
+        // reached it: they are answered within it.
+        const val QUIET_MS = 1_000L
     }
 }

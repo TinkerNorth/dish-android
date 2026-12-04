@@ -4,6 +4,7 @@ package com.tinkernorth.dish.core.net
 
 import android.util.Log
 import com.tinkernorth.dish.repository.SatellitePinRepository
+import com.tinkernorth.dish.repository.Unpinned
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
@@ -34,14 +35,18 @@ data class HttpReply(
     val unreachable: Boolean get() = status == 0 || body.isBlank()
 }
 
-// What one request adds to the defaults: extra headers, and a shorter timeout for a request a person
-// is waiting on.
+// What one request adds to the defaults: extra headers, a shorter timeout for a request a person
+// is waiting on, and what its handshake trusts when the satellite holds no pin.
 data class RequestOptions(
     val headers: Map<String, String> = emptyMap(),
     val timeoutMs: Int = DEFAULT_TIMEOUT_MS,
     // True when timeoutMs is the whole exchange's budget, connect and read together, rather than
     // the allowance each of the two gets on its own.
     val singleDeadline: Boolean = false,
+    // Only pairing pins a satellite a Forget dropped the pin of: everything else trusts the
+    // certificate it had then, so the Forget's own unpair, a session released on the way out and
+    // a read already on its way reach that computer and no other, and pin nothing.
+    val unpinned: Unpinned = Unpinned.LAST_PIN,
 )
 
 // One budget the connect and the read draw from. remainingMs never reaches zero, because a zero
@@ -260,6 +265,7 @@ class SatelliteHttpClient
             )
 
         // No X-Device-Id: /api/pair is the only client route that bypasses clientAuthorized.
+        // Pairing is trust on first use: it pins the satellite at the address.
         fun pair(
             ip: String,
             port: Int,
@@ -269,7 +275,7 @@ class SatelliteHttpClient
             clientPin: String = "",
             protocolVersion: Int = DISH_PROTOCOL_CURRENT,
         ): HttpReply =
-            request(
+            requestWithMeta(
                 method = "POST",
                 ip = ip,
                 port = port,
@@ -277,15 +283,17 @@ class SatelliteHttpClient
                 deviceId = null,
                 hmacProof = null,
                 body = pairBody(deviceId, deviceName, protocolVersion, pin, clientPin),
+                options = PAIRING,
             )
 
-        // Poll for the operator's accept/deny decision on a Path-B request.
+        // Poll for the operator's accept/deny decision on a Path-B request: part of the pairing, so it
+        // pins as the pairing does.
         fun pairStatus(
             ip: String,
             port: Int,
             deviceId: String,
         ): HttpReply =
-            request(
+            requestWithMeta(
                 method = "GET",
                 ip = ip,
                 port = port,
@@ -293,6 +301,7 @@ class SatelliteHttpClient
                 deviceId = null,
                 hmacProof = null,
                 body = null,
+                options = PAIRING,
             )
 
         private fun request(
@@ -324,7 +333,15 @@ class SatelliteHttpClient
             var pinMismatch = false
             val deadline = if (options.singleDeadline) RequestDeadline(options.timeoutMs) else null
             return try {
-                conn = openConnection(url, method, ip, onMismatch = { pinMismatch = true }, timeoutMs = options.timeoutMs)
+                conn =
+                    openConnection(
+                        url,
+                        method,
+                        ip,
+                        options.unpinned,
+                        onMismatch = { pinMismatch = true },
+                        timeoutMs = options.timeoutMs,
+                    )
                 conn.applyHeaders(deviceId, hmacProof, options.headers)
                 if (deadline != null) conn.holdToDeadline(deadline)
                 if (body != null) conn.writeBody(body)
@@ -354,10 +371,11 @@ class SatelliteHttpClient
             url: URL,
             method: String,
             address: String,
+            unpinned: Unpinned,
             onMismatch: () -> Unit,
             timeoutMs: Int = READ_TIMEOUT_MS,
         ): HttpsURLConnection {
-            val trust = TofuTrustManager(address, pins, onMismatch)
+            val trust = TofuTrustManager(address, pins, unpinned, onMismatch)
             return (url.openConnection() as HttpsURLConnection).apply {
                 sslSocketFactory = socketFactoryOver(trust)
                 hostnameVerifier = sessionVerifierOver(trust)
@@ -393,6 +411,7 @@ class SatelliteHttpClient
 
         private companion object {
             const val TAG = "SatelliteHttpClient"
+            val PAIRING = RequestOptions(unpinned = Unpinned.FIRST_USE)
             const val SCHEME = "https"
             const val TLS_CONTEXT = "TLS"
             const val CONNECT_TIMEOUT_MS = DEFAULT_TIMEOUT_MS

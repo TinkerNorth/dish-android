@@ -8,14 +8,13 @@ import com.tinkernorth.dish.core.net.moonlight.identityOf
 import com.tinkernorth.dish.core.net.moonlight.opaqueIdentityOf
 import com.tinkernorth.dish.core.net.moonlight.throwawayCertificate
 import com.tinkernorth.dish.repository.SatellitePinRepository
+import com.tinkernorth.dish.repository.mapBackedPrefs
 import com.tinkernorth.dish.repository.sha256FingerprintHex
-import io.mockk.every
-import io.mockk.mockk
-import io.mockk.slot
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.InetAddress
@@ -51,14 +50,7 @@ class MoonlightHttpGatewayTest {
 
     private val identity: MoonlightIdentity = identityOf(clientHeld)
 
-    private val pinned = mutableMapOf<String, String>()
-    private val pins =
-        mockk<SatellitePinRepository> {
-            every { pinnedFingerprint(any()) } answers { pinned[firstArg()] }
-            val id = slot<String>()
-            val fingerprint = slot<String>()
-            every { pin(capture(id), capture(fingerprint)) } answers { pinned[id.captured] = fingerprint.captured }
-        }
+    private val pins = SatellitePinRepository(mapBackedPrefs().first)
 
     private lateinit var host: TlsHost
 
@@ -145,13 +137,13 @@ class MoonlightHttpGatewayTest {
 
         gateway().getHttps("$base/serverinfo?uniqueid=abc", HOST_ID)
 
-        assertEquals(sha256FingerprintHex(hostHeld.certificate.encoded), pinned[HOST_ID])
+        assertEquals(sha256FingerprintHex(hostHeld.certificate.encoded), pins.pinnedFingerprint(HOST_ID))
     }
 
     @Test
     fun `keeps talking to a host whose certificate still matches its pin`() {
         val base = start()
-        pinned[HOST_ID] = sha256FingerprintHex(hostHeld.certificate.encoded)
+        pins.pin(HOST_ID, sha256FingerprintHex(hostHeld.certificate.encoded))
 
         assertEquals(200, gateway().getHttps("$base/serverinfo?uniqueid=abc", HOST_ID).status)
     }
@@ -159,7 +151,7 @@ class MoonlightHttpGatewayTest {
     @Test
     fun `refuses a host whose certificate does not match the pin, without sending the request`() {
         val base = start(impostorHeld)
-        pinned[HOST_ID] = sha256FingerprintHex(hostHeld.certificate.encoded)
+        pins.pin(HOST_ID, sha256FingerprintHex(hostHeld.certificate.encoded))
 
         val reply = gateway().getHttps("$base/serverinfo?uniqueid=abc", HOST_ID)
 
@@ -169,7 +161,7 @@ class MoonlightHttpGatewayTest {
         // so the host sees a connection; what it must never see is a request.
         assertTrue("a rejected host must never see the request", host.headOrNull().isNullOrEmpty())
         // The stored pin is the real host's; a mismatch must not overwrite it.
-        assertEquals(sha256FingerprintHex(hostHeld.certificate.encoded), pinned[HOST_ID])
+        assertEquals(sha256FingerprintHex(hostHeld.certificate.encoded), pins.pinnedFingerprint(HOST_ID))
     }
 
     // A pairing's fifth phase trusts the certificate its first four proved, and only that one.
@@ -180,7 +172,7 @@ class MoonlightHttpGatewayTest {
         val reply = gateway().getHttpsTrustingOn(CallLine(), "$base/pair?phrase=pairchallenge", hostHeld.certificate)
 
         assertEquals(200, reply.status)
-        assertTrue(pinned.isEmpty())
+        assertNull(pins.pinnedFingerprint(HOST_ID))
     }
 
     // Every Sunshine host names itself alike, so the name on a certificate proves nothing: the key does.
@@ -192,7 +184,7 @@ class MoonlightHttpGatewayTest {
 
         assertEquals(0, reply.status)
         assertTrue("a refused host must never see the request", host.headOrNull().isNullOrEmpty())
-        assertTrue(pinned.isEmpty())
+        assertNull(pins.pinnedFingerprint(HOST_ID))
     }
 
     // The pin of a host since rebuilt is what used to refuse the pairing that replaces it.
@@ -200,21 +192,21 @@ class MoonlightHttpGatewayTest {
     fun `a call trusting the certificate a pairing proved does not answer to the pin`() {
         val base = start()
         val oldPin = sha256FingerprintHex(impostorHeld.certificate.encoded)
-        pinned[HOST_ID] = oldPin
+        pins.pin(HOST_ID, oldPin)
 
         val reply = gateway().getHttpsTrustingOn(CallLine(), "$base/pair?phrase=pairchallenge", hostHeld.certificate)
 
         assertEquals(200, reply.status)
-        assertEquals(oldPin, pinned[HOST_ID])
+        assertEquals(oldPin, pins.pinnedFingerprint(HOST_ID))
     }
 
     @Test
     fun `pinning the certificate a pairing proved replaces the pin held`() {
-        pinned[HOST_ID] = sha256FingerprintHex(impostorHeld.certificate.encoded)
+        pins.pin(HOST_ID, sha256FingerprintHex(impostorHeld.certificate.encoded))
 
         gateway().pinProven(HOST_ID, hostHeld.certificate)
 
-        assertEquals(sha256FingerprintHex(hostHeld.certificate.encoded), pinned[HOST_ID])
+        assertEquals(sha256FingerprintHex(hostHeld.certificate.encoded), pins.pinnedFingerprint(HOST_ID))
     }
 
     /**

@@ -42,6 +42,13 @@ lockstep, and do not share a version number.
 
 ### Fixed
 
+- **Forgetting a Satellite lets you pair again at its address.** When a Satellite's
+  identity changes, Dish tells you to forget it and pair again, and that could fail with
+  the same warning: the goodbye Dish sends the Satellite you forget, or a request already
+  on its way to it, made Dish trust its old certificate again. Dish now sends those only to
+  the Satellite you forgot, and they leave nothing trusted behind. Before, if another
+  computer answered at that address, it got the goodbye, with the proof of your pairing,
+  instead of the Satellite you forgot.
 - **A reinstalled Satellite's controller microphone and speaker come back.** Dish kept a
   second copy of each Satellite's certificate for one read, the one where the Satellite
   says what it offers, and *Forget* never removed it. Once Satellite was reinstalled and

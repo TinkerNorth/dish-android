@@ -3,6 +3,7 @@
 package com.tinkernorth.dish.core.net
 
 import com.tinkernorth.dish.repository.SatellitePinRepository
+import com.tinkernorth.dish.repository.Unpinned
 import com.tinkernorth.dish.repository.mapBackedPrefs
 import com.tinkernorth.dish.repository.sha256FingerprintHex
 import io.mockk.every
@@ -41,7 +42,7 @@ class SatelliteHttpClientVerifierTest {
     private fun ignoreMismatch() = Unit
 
     private fun opened(pins: SatellitePinRepository): HttpsURLConnection =
-        SatelliteHttpClient(pins).openConnection(satelliteUrl, "GET", lanHost, ::ignoreMismatch)
+        SatelliteHttpClient(pins).openConnection(satelliteUrl, "GET", lanHost, Unpinned.LAST_PIN, ::ignoreMismatch)
 
     private fun installedVerifier(pins: SatellitePinRepository): HostnameVerifier = opened(pins).hostnameVerifier
 
