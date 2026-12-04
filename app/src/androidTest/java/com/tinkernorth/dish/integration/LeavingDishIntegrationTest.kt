@@ -62,16 +62,20 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
         return tile.get()
     }
 
+    // The pill offers these only while a Direct pad plays, and a pad stops playing for a moment
+    // whenever its session is put afresh, as binding it on the main screen can ask. So the tap waits
+    // for the offer, and lands in the same pass on the main thread that sees it.
     private fun <A : Activity> ActivityScenario<A>.tapOnThePill(
         @IdRes button: Int,
     ) {
-        val offered = AtomicBoolean()
-        onActivity { activity ->
-            val tap = activity.findViewById<View>(button)
-            offered.set(tap.isShown)
-            tap.performClick()
-        }
-        assertTrue("the streaming pill should offer this while a Direct pad plays", offered.get())
+        val tapped =
+            await {
+                readNow { activity ->
+                    val tap = activity.findViewById<View>(button)
+                    tap.isShown && tap.performClick()
+                }
+            }
+        assertTrue("the streaming pill should offer this while a Direct pad plays", tapped)
     }
 
     private fun <A : Activity> ActivityScenario<A>.tapThePill() = tapOnThePill(R.id.btnPillFloat)
