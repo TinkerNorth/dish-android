@@ -92,62 +92,16 @@
             </com.google.android.material.card.MaterialCardView>
 
             <include
-                android:id="@+id/sectionAppearance"
-                layout="@layout/section_header"
+                android:id="@+id/appearanceSection"
+                layout="@layout/settings_appearance_section"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/section_header_gap_above"
-                android:layout_marginBottom="@dimen/section_header_gap_below" />
+                android:layout_height="wrap_content" />
 
-            <com.google.android.material.card.MaterialCardView
-                style="@style/Widget.Dish.Card"
+            <include
+                android:id="@+id/padSection"
+                layout="@layout/settings_pad_section"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="@dimen/card_padding">
-
-                    <include
-                        android:id="@+id/cardRowAppearance"
-                        layout="@layout/card_row_icon_label_value"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content" />
-
-                    <com.google.android.material.chip.ChipGroup
-                        android:id="@+id/chipGroupTheme"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="@dimen/spacing_lg"
-                        app:chipSpacingHorizontal="@dimen/chip_margin_end"
-                        app:selectionRequired="true"
-                        app:singleSelection="true">
-
-                        <com.google.android.material.chip.Chip
-                            android:id="@+id/chipThemeSystem"
-                            style="@style/Widget.Dish.Chip"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/settings_appearance_system" />
-
-                        <com.google.android.material.chip.Chip
-                            android:id="@+id/chipThemeLight"
-                            style="@style/Widget.Dish.Chip"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/settings_appearance_light" />
-
-                        <com.google.android.material.chip.Chip
-                            android:id="@+id/chipThemeDark"
-                            style="@style/Widget.Dish.Chip"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/settings_appearance_dark" />
-                    </com.google.android.material.chip.ChipGroup>
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
+                android:layout_height="wrap_content" />
 
             <include
                 android:id="@+id/sectionLeave"

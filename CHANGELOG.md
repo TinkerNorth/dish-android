@@ -29,6 +29,16 @@ lockstep, and do not share a version number.
   scan is asked on the port it advertises, and the HTTPS port is the one the host
   names itself, so a Sunshine whose port setting moved pairs and plays. Two hosts
   at one address on different ports are two hosts. (#266)
+- **The on-screen controller can be arranged.** *Arrange controls*, in the
+  on-screen controller's menu or under *Settings* → *On-screen controller*, shows
+  the controls of one controller style: drag a control to move it, or tap it,
+  then make it *Larger* or *Smaller* (from half to twice its own size, as far as
+  the screen allows) or *Hide* it. The on-screen controller plays as arranged.
+  Each style keeps its own arrangement, and *Reset this style* puts one back.
+  (#225)
+- **The on-screen controller's title bar can be hidden.** *Hide title bar* in its
+  menu gives the controls the room the name, readouts and menu took; the *Title
+  bar* switch under *Settings* → *On-screen controller* brings it back. (#225)
 
 ## [2.9.0] - 2026-12-04
 

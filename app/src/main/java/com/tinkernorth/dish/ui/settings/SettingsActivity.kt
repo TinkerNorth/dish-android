@@ -18,6 +18,7 @@ import com.tinkernorth.dish.source.store.CrashReportingStore
 import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.store.LeaveBehaviorStore
 import com.tinkernorth.dish.source.store.NotificationAskStore
+import com.tinkernorth.dish.source.store.PadTitleBarStore
 import com.tinkernorth.dish.source.store.ThemeMode
 import com.tinkernorth.dish.source.store.ThemePreferenceStore
 import com.tinkernorth.dish.source.system.TileSupport
@@ -48,6 +49,8 @@ class SettingsActivity : BaseGamepadHostActivity() {
 
     @Inject lateinit var leaveBehaviorStore: LeaveBehaviorStore
 
+    @Inject lateinit var padTitleBar: PadTitleBarStore
+
     @Inject lateinit var notificationAccess: NotificationAccessSource
 
     @Inject lateinit var notificationAsks: NotificationAskStore
@@ -72,6 +75,7 @@ class SettingsActivity : BaseGamepadHostActivity() {
         bindSectionLabels()
         bindSetupSection()
         bindAppearanceSection()
+        bindPadSection()
         bindLeaveSection()
         bindNotificationsSection()
         bindDiagnosticsSection()
@@ -85,7 +89,6 @@ class SettingsActivity : BaseGamepadHostActivity() {
 
     private fun bindSectionLabels() {
         binding.sectionSetup.labelSection.setText(R.string.settings_section_setup)
-        binding.sectionAppearance.labelSection.setText(R.string.settings_section_appearance)
         binding.sectionLeave.labelSection.setText(R.string.settings_section_leave)
         binding.sectionNotifications.labelSection.setText(R.string.settings_section_notifications)
         binding.sectionDiagnostics.labelSection.setText(R.string.settings_section_diagnostics)
@@ -105,11 +108,13 @@ class SettingsActivity : BaseGamepadHostActivity() {
     }
 
     private fun bindAppearanceSection() {
-        binding.cardRowAppearance.cardRowIcon.setImageResource(R.drawable.ic_contrast)
-        binding.cardRowAppearance.cardRowTitle.setText(R.string.settings_appearance_title)
-        binding.cardRowAppearance.cardRowSubtitle.setText(R.string.settings_appearance_body)
+        val section = binding.appearanceSection
+        section.sectionAppearance.labelSection.setText(R.string.settings_section_appearance)
+        section.cardRowAppearance.cardRowIcon.setImageResource(R.drawable.ic_contrast)
+        section.cardRowAppearance.cardRowTitle.setText(R.string.settings_appearance_title)
+        section.cardRowAppearance.cardRowSubtitle.setText(R.string.settings_appearance_body)
         chooseChip(themePreferenceStore.state.value)
-        binding.chipGroupTheme.setOnCheckedStateChangeListener { _, checkedIds -> onThemeChipsChanged(checkedIds) }
+        section.chipGroupTheme.setOnCheckedStateChangeListener { _, checkedIds -> onThemeChipsChanged(checkedIds) }
     }
 
     private fun onThemeChipsChanged(checkedIds: List<Int>) {
@@ -119,6 +124,30 @@ class SettingsActivity : BaseGamepadHostActivity() {
         val alreadyChosen = mode == themePreferenceStore.state.value
         if (alreadyChosen) return
         themePreferenceStore.setMode(mode)
+    }
+
+    // The title bar switch is the way back once the pad's own menu has hidden the bar.
+    private fun bindPadSection() {
+        val section = binding.padSection
+        section.sectionPad.labelSection.setText(R.string.settings_section_pad)
+        section.cardRowPadTitleBar.cardRowIcon.setImageResource(R.drawable.ic_gamepad_virtual)
+        section.cardRowPadTitleBar.cardRowTitle.setText(R.string.settings_pad_title_bar_title)
+        section.cardRowPadTitleBar.cardRowSubtitle.setText(R.string.settings_pad_title_bar_body)
+        // Observe-then-bind, as the crash reporting switch does.
+        observeWhileStarted(padTitleBar.state) { shown -> showPadTitleBarShown(shown) }
+        section.switchPadTitleBar.setOnCheckedChangeListener { _, isChecked -> padTitleBar.setShown(isChecked) }
+
+        section.cardRowPadArrange.cardRowIcon.setImageResource(R.drawable.ic_tune)
+        section.cardRowPadArrange.cardRowTitle.setText(R.string.pad_arrange_title)
+        section.cardRowPadArrange.cardRowSubtitle.setText(R.string.settings_pad_arrange_body)
+        section.cardPadArrange.setOnClickListener { nav.toPadArrange() }
+    }
+
+    private fun showPadTitleBarShown(shown: Boolean) {
+        val switch = binding.padSection.switchPadTitleBar
+        val alreadyShowing = switch.isChecked == shown
+        if (alreadyShowing) return
+        switch.isChecked = shown
     }
 
     private fun bindLeaveSection() {
@@ -299,7 +328,7 @@ class SettingsActivity : BaseGamepadHostActivity() {
     }
 
     private fun chooseChip(mode: ThemeMode) {
-        binding.chipGroupTheme.check(chipForThemeMode(mode))
+        binding.appearanceSection.chipGroupTheme.check(chipForThemeMode(mode))
     }
 
     private fun formatVersion(): String = "${BuildConfig.VERSION_NAME} · build ${BuildConfig.VERSION_CODE}"

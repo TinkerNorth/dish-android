@@ -22,6 +22,7 @@ import com.tinkernorth.dish.ui.main.ConfigureBindingsActivity
 import com.tinkernorth.dish.ui.main.GamepadOverlayActivity
 import com.tinkernorth.dish.ui.main.MainActivity
 import com.tinkernorth.dish.ui.main.MouseOverlayActivity
+import com.tinkernorth.dish.ui.main.PadArrangeViewModel
 import com.tinkernorth.dish.ui.main.TouchpadOverlayActivity
 import com.tinkernorth.dish.ui.setup.EXTRA_CONNECTION_ID
 import com.tinkernorth.dish.ui.setup.EXTRA_INPUT_TYPE
@@ -239,6 +240,14 @@ class DishNavigator(
                 putString(GamepadOverlayActivity.EXTRA_CONNECTION_ID, connectionId)
                 putString(GamepadOverlayActivity.EXTRA_GAMEPAD_SKIN, skin.name)
             },
+        )
+    }
+
+    // With no skin the arranger opens on the style the on-screen pad last played as.
+    fun toPadArrange(skin: GamepadSkin? = null) {
+        go(
+            R.id.padArrangeActivity,
+            skin?.let { Bundle().apply { putString(PadArrangeViewModel.EXTRA_GAMEPAD_SKIN, it.name) } },
         )
     }
 

@@ -10,12 +10,13 @@
     Selectors in res/color/:
       - chip_dish_background.xml: flips on state_checked (MaterialChip bg).
       - chip_dish_text.xml:       flips on state_checked (chip label).
+      - icon_interactive.xml:     muted while disabled (the arranger's toolbar actions).
 
     When adding a new state-list color: create the selector in res/color/,
     add a one-line entry in the list above. Add a semantic alias here only
-    if the same value is reused across multiple selectors. Disabled-state
-    selectors (text_disabled / icon_interactive) are intentionally absent
-    until first needed. See DESIGN.md "When to add a new token".
+    if the same value is reused across multiple selectors. The
+    text_disabled selector is intentionally absent until first needed.
+    See DESIGN.md "When to add a new token".
 -->
 <resources>
 </resources>

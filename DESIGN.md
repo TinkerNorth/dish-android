@@ -107,12 +107,13 @@ values file holds the registry index + any state-list-only semantic aliases.
 | `chip_dish_background.xml` | flat chip fill → `state_checked` `colorPrimary` |
 | `type_card_background.xml` | `colorSurface` → `state_checked` `colorIconContainerFill` (the picked controller-type card) |
 | `type_card_stroke.xml` | `colorCardStroke` → `state_checked` `colorPrimary` |
+| `icon_interactive.xml` | `colorOnSurface` → `state_enabled="false"` `colorMuted` (the arranger's toolbar actions: *Smaller* at the smallest size, *Larger* where the control fills the pad) |
 | `icon_secondary.xml` | always `colorMuted` (selector-shaped for naming clarity) |
 
-Disabled-state selectors (`text_disabled.xml` / `icon_interactive.xml`) are
-intentionally absent: they were dropped in the an earlier cleanup. Add
-them back the first time a layout actually needs to toggle `isEnabled` on a
-text/icon view (the recipe is a one-line `<selector>` in `res/color/`).
+`icon_interactive.xml` came back with the pad's arranger, whose *Smaller*
+and *Larger* toggle `isEnabled`. `text_disabled.xml` stays absent: add it
+the first time a layout actually needs to toggle `isEnabled` on a text view
+(the recipe is a one-line `<selector>` in `res/color/`).
 
 ### Spacing / sizing → `values/dimens_primitives.xml` + `values/dimens.xml`
 
@@ -207,8 +208,8 @@ a curve other than the standard easing.
 | `fade_through_exit.xml` | OPEN/CLOSE exit half. Alpha 1 → 0 over the same duration and curve. |
 
 Wired into chrome activities via `applyDishActivityTransitions()`. See
-the Activity Scaffolding table below. The Gamepad / Touchpad overlays
-intentionally do NOT call this (immersive input surfaces prioritise
+the Activity Scaffolding table below. The input overlays and the pad's
+arranger intentionally do NOT call this (immersive input surfaces prioritise
 zero-latency display over a 250 ms fade).
 
 ### Typography → `values/text_appearance.xml`
@@ -392,8 +393,9 @@ private val nav by lazy { DishNavigator(this) }
 // ...
 nav.toConnections()
 nav.toConnectionsForPairing(connectionId)
-nav.toGamepad(connectionId = cid, usePsLayout = true)
+nav.toGamepad(connectionId = cid, skin = GamepadSkin.DualSense)
 nav.toTouchpad(connectionId = cid, slotId = slotId)
+nav.toPadArrange(skin = GamepadSkin.DualSense)
 ```
 
 | Destination | Activity | Args |
@@ -411,7 +413,8 @@ nav.toTouchpad(connectionId = cid, slotId = slotId)
 | `helpActivity` | `HelpActivity` | none |
 | `touchpadOverlayActivity` | `TouchpadOverlayActivity` | `extra_connection_id` |
 | `mouseOverlayActivity` | `MouseOverlayActivity` | `extra_connection_id` |
-| `gamepadOverlayActivity` | `GamepadOverlayActivity` | `extra_connection_id` |
+| `gamepadOverlayActivity` | `GamepadOverlayActivity` | `extra_connection_id`, `extra_gamepad_skin` |
+| `padArrangeActivity` | `PadArrangeActivity` | `extra_gamepad_skin` (nullable string; absent, the style the pad last played as) |
 | `diagnosticsActivity` | `DiagnosticsActivity` | none |
 | `supportReportActivity` | `SupportReportActivity` | `extra_question` |
 | `inputInspectorActivity` | `InputInspectorActivity` | `extra_slot_id` |
@@ -457,14 +460,23 @@ Three extension functions on `AppCompatActivity`, all in
 |---|---|
 | `fun setupDishToolbar(toolbar: Toolbar)` | Installs `toolbar` as the support action bar and wires its navigation icon to `finish()`. Toolbar should already carry `style="@style/Widget.Dish.Toolbar"` from its layout. Call after `setContentView`. |
 | `fun attachGamepadHost(rootView, play, gamepadRegistry, notifications, lowPowerDims, micIndicator, inputTiming, reachability, capabilities): GamepadActivityHost` | Constructs + installs the gamepad host against `rootView`, lays the low-power dim over the window (`LowPowerDims`) and, given a `micIndicator`, installs the mic chip. Assign the returned host to a `lateinit var` on the activity so its lifecycle dispatches (`onStop`, `dispatchKeyEvent`, etc.) can reach it. Call after `setContentView`. |
-| `fun applyDishSystemBars(root: View)` | Switches the activity into edge-to-edge mode (`enableEdgeToEdge()`) and applies the room the system bars take, shown or not (`getInsetsIgnoringVisibility(systemBars())`), as padding on `root` (typically the binding root), so a screen stays where it is while the low-power dim hides the bars. Replaces the deprecated `fitsSystemWindows="true"` layout flag and is required for `targetSdk` ≥ 35. Skipped by the immersive Gamepad / Touchpad overlays, which handle their own bars via `hideSystemBars()`. |
+| `fun applyDishSystemBars(root: View)` | Switches the activity into edge-to-edge mode (`enableEdgeToEdge()`) and applies the room the system bars take, shown or not (`getInsetsIgnoringVisibility(systemBars())`), as padding on `root` (typically the binding root), so a screen stays where it is while the low-power dim hides the bars. Replaces the deprecated `fitsSystemWindows="true"` layout flag and is required for `targetSdk` ≥ 35. Skipped by the immersive input overlays and the pad's arranger, which hide the bars and pad themselves with `ImmersiveFrame.kt` (below). |
 | `fun applyDishActivityTransitions()` | Installs Dish's fade-through transition for both OPEN and CLOSE directions. On API 34+ uses `overrideActivityTransition`; on API 24-33 falls back to the deprecated `overridePendingTransition` (OPEN only; pre-34 CLOSE is platform default). Skipped by the input overlays (they prioritise zero-latency display). |
 
-The input overlays (`GamepadOverlayActivity` + `TouchpadOverlayActivity`)
-deliberately go through `BaseInputOverlayActivity`'s inherited scaffolding,
-not these extensions: the immersive full-screen wiring (`hideSystemBars()`,
-the `lateinit gamepadHost` field, the dispatch overrides, the edge-burst
-resend loop) is a bigger interface than these three pieces centralise.
+The input overlays (`GamepadOverlayActivity`, `TouchpadOverlayActivity` and
+`MouseOverlayActivity`) deliberately go through `BaseInputOverlayActivity`'s
+inherited scaffolding, not these extensions: the immersive full-screen wiring,
+the `lateinit gamepadHost` field, the dispatch overrides and the edge-burst
+resend loop are a bigger interface than these three pieces centralise.
+
+The full-screen frame itself is in `ui/common/ImmersiveFrame.kt`:
+`hideSystemBarsImmersively()` hides the bars until a swipe shows them for a
+moment, `installMirroredInsets(root)` pads the wider of the left and right
+insets onto both sides so a cutout does not push the surface off centre, and
+`installFoldAwareContent(root)` keeps `overlayContentFrame` clear of a
+half-folded phone's hinge. `BaseInputOverlayActivity` and `PadArrangeActivity`
+both call these, in the overlay theme, so a control sits in the arranger
+exactly where it sits on the pad.
 
 ---
 

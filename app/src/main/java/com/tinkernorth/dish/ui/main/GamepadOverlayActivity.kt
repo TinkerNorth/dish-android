@@ -10,6 +10,7 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import androidx.core.view.MenuItemCompat
+import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -28,8 +29,13 @@ import com.tinkernorth.dish.source.sensor.MotionRateLimiter
 import com.tinkernorth.dish.source.sensor.MotionStreamState
 import com.tinkernorth.dish.source.sensor.PhoneBatterySource
 import com.tinkernorth.dish.source.sensor.PhoneMotionSource
+import com.tinkernorth.dish.source.store.LastPadSkinStore
 import com.tinkernorth.dish.source.store.MicMuteStore
+import com.tinkernorth.dish.source.store.PadArrangementStore
+import com.tinkernorth.dish.source.store.PadTitleBarStore
 import com.tinkernorth.dish.source.store.VirtualPadFeedback
+import com.tinkernorth.dish.ui.common.DishNavigator
+import com.tinkernorth.dish.ui.common.GamepadSkin
 import com.tinkernorth.dish.ui.common.GamepadTouchView
 import com.tinkernorth.dish.ui.common.ResendPacer
 import com.tinkernorth.dish.ui.common.TouchpadReportBuffer
@@ -58,7 +64,17 @@ class GamepadOverlayActivity :
 
     @Inject lateinit var micMute: MicMuteStore
 
+    @Inject lateinit var padArrangements: PadArrangementStore
+
+    @Inject lateinit var padTitleBar: PadTitleBarStore
+
+    @Inject lateinit var lastPadSkin: LastPadSkinStore
+
     private lateinit var binding: ActivityGamepadOverlayBinding
+
+    private val nav by lazy { DishNavigator(this) }
+
+    private val skin: GamepadSkin by lazy { gamepadSkinFromName(intent.getStringExtra(EXTRA_GAMEPAD_SKIN)) }
 
     override fun rootView(): View = binding.root
 
@@ -100,7 +116,8 @@ class GamepadOverlayActivity :
         installBaseScaffolding()
 
         binding.gamepadTouchView.listener = this
-        binding.gamepadTouchView.skin = gamepadSkinFromName(intent.getStringExtra(EXTRA_GAMEPAD_SKIN))
+        binding.gamepadTouchView.skin = skin
+        lastPadSkin.played(skin)
         setupDishToolbar(binding.overlayToolbar)
         binding.overlayToolbar.setTitle(R.string.overlay_title_gamepad)
         installRateReadout(
@@ -117,6 +134,28 @@ class GamepadOverlayActivity :
         observeMotionPaint()
         observeVirtualFeedback()
         observeMicMute()
+        observeArrangement()
+        observeTitleBar()
+    }
+
+    // As this style's controls were arranged, followed live so the arranger's changes show on return.
+    private fun observeArrangement() {
+        observeWhileStarted(padArrangements.arrangementOf(skin)) { arrangement ->
+            binding.gamepadTouchView.arrangement = arrangement
+        }
+    }
+
+    // Hidden, the title bar gives the pad its room; Settings brings it back.
+    private fun observeTitleBar() {
+        observeWhileStarted(padTitleBar.state) { shown -> binding.overlayToolbar.isVisible = shown }
+    }
+
+    private fun hideTitleBar() {
+        padTitleBar.setShown(false)
+        notifications.info(
+            title = getString(R.string.overlay_title_bar_hidden_title),
+            body = getString(R.string.overlay_title_bar_hidden_body),
+        )
     }
 
     private fun observeMotionPaint() {
@@ -288,6 +327,14 @@ class GamepadOverlayActivity :
             }
             R.id.action_motion_info -> {
                 showMotionDialog()
+                true
+            }
+            R.id.action_arrange_controls -> {
+                nav.toPadArrange(skin)
+                true
+            }
+            R.id.action_hide_title_bar -> {
+                hideTitleBar()
                 true
             }
             else -> super.onOptionsItemSelected(item)

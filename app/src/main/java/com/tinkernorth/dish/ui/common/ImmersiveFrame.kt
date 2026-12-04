@@ -14,8 +14,8 @@ import androidx.lifecycle.LifecycleOwner
 import com.tinkernorth.dish.R
 import kotlin.math.max
 
-// The input surfaces' full-screen frame: the system bars hidden, the side insets mirrored and the
-// content clear of a hinge.
+// The full-screen frame the input surfaces and the pad's arranger share, so a control sits in the
+// arranger exactly where it sits on the pad.
 
 // Sticky immersive on every API level: the platform insets controller from R, the
 // SYSTEM_UI_FLAG_IMMERSIVE_STICKY | FULLSCREEN | HIDE_NAVIGATION set below it.

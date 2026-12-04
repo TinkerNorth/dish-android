@@ -11,4 +11,12 @@
         android:icon="@drawable/ic_overlay_link"
         android:title="@string/overlay_action_connection"
         app:showAsAction="ifRoom" />
+    <item
+        android:id="@+id/action_arrange_controls"
+        android:title="@string/pad_arrange_title"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_hide_title_bar"
+        android:title="@string/overlay_action_hide_title_bar"
+        app:showAsAction="never" />
 </menu>

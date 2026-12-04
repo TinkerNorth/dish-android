@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The arranger's actions on the picked control, shown only while one is picked
+     (PadArrangeActivity.onPrepareOptionsMenu), then the style's own actions. -->
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item
+        android:id="@+id/action_smaller"
+        android:icon="@drawable/ic_remove"
+        android:title="@string/pad_arrange_action_smaller"
+        app:iconTint="@color/icon_interactive"
+        app:showAsAction="ifRoom" />
+    <item
+        android:id="@+id/action_larger"
+        android:icon="@drawable/ic_add"
+        android:title="@string/pad_arrange_action_larger"
+        app:iconTint="@color/icon_interactive"
+        app:showAsAction="ifRoom" />
+    <item
+        android:id="@+id/action_toggle_hidden"
+        android:icon="@drawable/ic_visibility_off"
+        android:title="@string/pad_arrange_action_hide"
+        app:iconTint="@color/icon_interactive"
+        app:showAsAction="ifRoom" />
+    <item
+        android:id="@+id/action_style"
+        android:title="@string/pad_arrange_action_style"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_reset"
+        android:title="@string/pad_arrange_action_reset"
+        app:showAsAction="never" />
+</menu>

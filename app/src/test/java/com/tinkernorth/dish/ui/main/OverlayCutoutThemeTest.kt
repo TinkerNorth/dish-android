@@ -25,14 +25,25 @@ class OverlayCutoutThemeTest {
         assertTrue("input overlays not on Theme.Dish.Overlay: $wrongTheme", wrongTheme.isEmpty())
     }
 
+    // The pad's arranger draws the pad full-screen as the gamepad overlay does, so it shares the
+    // overlay's window and cutout; no other screen does.
     @Test
-    fun `only input overlay activities use the overlay theme`() {
+    fun `only the input overlays and the pad's arranger use the overlay theme`() {
         val leaked =
             manifestActivities()
                 .filter { (_, theme) -> isOverlayTheme(theme) }
-                .filterNot { (name, _) -> isInputOverlay(name) }
+                .filterNot { (name, _) -> isInputOverlay(name) || name == PAD_ARRANGER }
                 .map { (name, _) -> name }
         assertTrue("non-overlay screens on Theme.Dish.Overlay: $leaked", leaked.isEmpty())
+    }
+
+    // A control sits in the arranger where it sits while playing only if both windows are framed
+    // alike, cutout and all.
+    @Test
+    fun `the pad's arranger is framed in the gamepad overlay's own theme`() {
+        val themes = manifestActivities().toMap()
+
+        assertEquals(themes[GAMEPAD_OVERLAY], themes[PAD_ARRANGER])
     }
 
     @Test
@@ -116,5 +127,7 @@ class OverlayCutoutThemeTest {
 
     private companion object {
         const val OVERLAY_THEME = "@style/Theme.Dish.Overlay"
+        const val GAMEPAD_OVERLAY = "com.tinkernorth.dish.ui.main.GamepadOverlayActivity"
+        const val PAD_ARRANGER = "com.tinkernorth.dish.ui.main.PadArrangeActivity"
     }
 }

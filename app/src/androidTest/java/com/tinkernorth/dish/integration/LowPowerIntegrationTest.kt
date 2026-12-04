@@ -26,6 +26,7 @@ import com.tinkernorth.dish.ui.settings.SettingsActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -37,11 +38,12 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class LowPowerIntegrationTest : DirectPadDeviceTest() {
+    @get:Rule val fullScreenNotice = FullScreenNoticeConfirmed()
+
     // The bars take a moment to slide away and the dim a frame to reach the panel, so the shots
     // start once the screen has gone dark, and then it has to stay dark while the words step on.
     @Test
     fun aDimmedScreenLightsNothingButItsWords() {
-        confirmTheFullScreenNotice()
         ActivityScenario.launch(DiagnosticsActivity::class.java).use { scenario ->
             assertTrue("the screen should dim", scenario.dims())
             assertTrue("the dim should take the status bar away", await { !scenario.showsTheStatusBar() })
@@ -214,13 +216,6 @@ class LowPowerIntegrationTest : DirectPadDeviceTest() {
     private val stayOpen get() = context.getString(R.string.low_power_dim_body)
 
     private val bestLeftDimmed get() = context.getString(R.string.low_power_dim_best_dimmed)
-
-    // Android lays a notice of its own over the first app that hides the navigation bar, a window
-    // the dim cannot cover, until someone confirms it; an emulator CI starts never has.
-    private fun confirmTheFullScreenNotice() {
-        val answer = shell("settings put secure immersive_mode_confirmations confirmed")
-        assertEquals("the setting should be taken without a word", "", answer)
-    }
 
     private fun whatPlays(): String {
         val play = AppSingletons.play.state.value
