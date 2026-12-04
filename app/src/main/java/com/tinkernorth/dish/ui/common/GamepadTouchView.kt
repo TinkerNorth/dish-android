@@ -22,6 +22,8 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.common.ABXY_BTN_DRAW_SIZE_FACTOR
 import com.tinkernorth.dish.ui.common.ABXY_BTN_SPACING_FACTOR
 import com.tinkernorth.dish.ui.common.CENTER_BTN_DRAW_SIZE_FACTOR
+import com.tinkernorth.dish.ui.common.GHOST_ALPHA
+import com.tinkernorth.dish.ui.common.GHOST_LAYER_MARGIN_DP
 import com.tinkernorth.dish.ui.common.HOME_DRAW_SIZE_FACTOR
 import com.tinkernorth.dish.ui.common.LIGHTBAR_BG_BLEND_FRACTION
 import com.tinkernorth.dish.ui.common.LIGHTBAR_STROKE_DP
@@ -34,6 +36,9 @@ import com.tinkernorth.dish.ui.common.PLAYER_LED_COUNT
 import com.tinkernorth.dish.ui.common.PLAYER_LED_GAP_DP
 import com.tinkernorth.dish.ui.common.PLAYER_LED_PITCH_DP
 import com.tinkernorth.dish.ui.common.PLAYER_LED_RADIUS_DP
+import com.tinkernorth.dish.ui.common.SELECTION_OUTLINE_CORNER_DP
+import com.tinkernorth.dish.ui.common.SELECTION_OUTLINE_GAP_DP
+import com.tinkernorth.dish.ui.common.SELECTION_OUTLINE_STROKE_DP
 import com.tinkernorth.dish.ui.common.STICK_DIR_LINE_WIDTH_FRACTION
 import com.tinkernorth.dish.ui.common.STICK_LABEL_BASELINE_FRACTION
 import com.tinkernorth.dish.ui.common.STICK_LABEL_SIZE_MULTI
@@ -90,6 +95,8 @@ class GamepadTouchView
         )
 
         companion object {
+            private const val NO_POINTER = -1
+
             const val BTN_A = 1 shl 0
             const val BTN_B = 1 shl 1
             const val BTN_X = 1 shl 2
@@ -130,11 +137,48 @@ class GamepadTouchView
 
         var skin = GamepadSkin.Xbox
             set(value) {
+                if (field == value) return
                 field = value
                 loadDrawables()
                 relayout()
                 invalidate()
             }
+
+        // How a person arranged this skin's controls; the skin's own layout until they do.
+        var arrangement: PadArrangement = PadArrangement()
+            set(value) {
+                if (field == value) return
+                field = value
+                relayout()
+                invalidate()
+            }
+
+        // In the arranger a finger moves controls instead of pressing them, hidden controls are
+        // drawn faintly so they can be picked and shown again, and the picked one is outlined.
+        var arranging: Boolean = false
+            set(value) {
+                if (field == value) return
+                field = value
+                invalidate()
+            }
+
+        var selected: PadControl? = null
+            set(value) {
+                if (field == value) return
+                field = value
+                invalidate()
+            }
+
+        internal var onArrangeTouch: ((ArrangeTouch) -> Unit)? = null
+
+        internal var onPadFrame: ((PadFrame) -> Unit)? = null
+            set(value) {
+                field = value
+                frame?.let { value?.invoke(it) }
+            }
+
+        // The layout as drawn.
+        internal val laidOut: GamepadLayout? get() = layout
 
         var trackpadMode = TrackpadMode.NONE
             set(value) {
@@ -304,6 +348,12 @@ class GamepadTouchView
                 color = ContextCompat.getColor(context, R.color.colorPrimary)
             }
 
+        private val paintSelection =
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                color = ContextCompat.getColor(context, R.color.colorPrimary)
+            }
+
         // Rail fill under the finger; same translucent primary the pressed
         // overlays use, clipped to the pill shape.
         private val paintTriggerFill =
@@ -354,6 +404,8 @@ class GamepadTouchView
 
         private var density = 1f
         private var layout: GamepadLayout? = null
+        private var frame: PadFrame? = null
+        private var arrangingPointerId = NO_POINTER
         private val recognizer = GamepadGestureRecognizer()
         private var trackpadClickFlash = false
 
@@ -498,7 +550,16 @@ class GamepadTouchView
             if (width <= 0 || height <= 0) return
             density = resources.displayMetrics.density
             recognizer.trackpadTapSlopPx = TRACKPAD_TAP_SLOP_DP * density
-            layout = computeGamepadLayout(width, height, density, safeInsets, skin, trackpadMode != TrackpadMode.NONE)
+            layout =
+                computeGamepadLayout(width, height, density, safeInsets, skin, trackpadMode != TrackpadMode.NONE, arrangement)
+            reportFrame()
+        }
+
+        private fun reportFrame() {
+            val next = PadFrame(width, height, density, safeInsets)
+            if (next == frame) return
+            frame = next
+            onPadFrame?.invoke(next)
         }
 
         private fun drawDrawable(
@@ -552,18 +613,79 @@ class GamepadTouchView
             l: GamepadLayout,
             s: GamepadState,
         ) {
-            drawDpad(canvas, l, s)
-            drawAbxy(canvas, l, s)
-            drawStick(canvas, l.leftStickCx, l.leftStickCy, recognizer.leftStickDx, recognizer.leftStickDy, l.stickRadius, "L")
-            drawStick(canvas, l.rightStickCx, l.rightStickCy, recognizer.rightStickDx, recognizer.rightStickDy, l.stickRadius, "R")
-            drawStick(canvas, l.l3StickCx, l.l3StickCy, recognizer.l3StickDx, recognizer.l3StickDy, l.l3StickRadius, "L3")
-            drawStick(canvas, l.r3StickCx, l.r3StickCy, recognizer.r3StickDx, recognizer.r3StickDy, l.l3StickRadius, "R3")
-            drawTrackpad(canvas, l, s)
-            drawCenterButtons(canvas, l, s)
-            drawShoulders(canvas, l, s)
-            drawTriggers(canvas, l, s)
+            for (control in PAD_DRAW_ORDER) drawPlaced(canvas, l, s, control)
             drawPlayerLeds(canvas, l)
-            drawMicMute(canvas, l, s)
+            if (arranging) drawSelection(canvas, l)
+        }
+
+        private fun drawPlaced(
+            canvas: Canvas,
+            l: GamepadLayout,
+            s: GamepadState,
+            control: PadControl,
+        ) {
+            val isShown = l.shows(control)
+            when {
+                isShown -> drawControl(canvas, l, s, control)
+                arranging -> drawGhost(canvas, l, s, control)
+            }
+        }
+
+        private fun drawControl(
+            c: Canvas,
+            l: GamepadLayout,
+            s: GamepadState,
+            control: PadControl,
+        ) {
+            when (control) {
+                PadControl.DPAD -> drawDpad(c, l, s)
+                PadControl.FACE_BUTTONS -> drawAbxy(c, l, s)
+                PadControl.LEFT_STICK -> drawStick(c, l.leftStick, recognizer.leftStickDx, recognizer.leftStickDy, "L")
+                PadControl.RIGHT_STICK -> drawStick(c, l.rightStick, recognizer.rightStickDx, recognizer.rightStickDy, "R")
+                PadControl.L3 -> drawStick(c, l.l3Stick, recognizer.l3StickDx, recognizer.l3StickDy, "L3")
+                PadControl.R3 -> drawStick(c, l.r3Stick, recognizer.r3StickDx, recognizer.r3StickDy, "R3")
+                PadControl.TRACKPAD -> drawTrackpad(c, l, s)
+                PadControl.SELECT -> drawCentreButton(c, icSelect, l.select, s.buttons and BTN_SELECT != 0)
+                PadControl.START -> drawCentreButton(c, icStart, l.start, s.buttons and BTN_START != 0)
+                PadControl.HOME -> drawHomeButton(c, l.home, s.buttons and BTN_HOME != 0)
+                PadControl.LB -> drawPillButton(c, l.lbRect, icLB, s.buttons and BTN_LB != 0)
+                PadControl.RB -> drawPillButton(c, l.rbRect, icRB, s.buttons and BTN_RB != 0)
+                PadControl.LT -> drawTrigger(c, l.ltRect, icLT, s.leftTrigger, leftTriggerEffect)
+                PadControl.RT -> drawTrigger(c, l.rtRect, icRT, s.rightTrigger, rightTriggerEffect)
+                PadControl.MIC_MUTE -> drawMicMute(c, l, s)
+            }
+        }
+
+        private fun drawGhost(
+            c: Canvas,
+            l: GamepadLayout,
+            s: GamepadState,
+            control: PadControl,
+        ) {
+            val bounds = l.boundsOf(control) ?: return
+            val margin = GHOST_LAYER_MARGIN_DP * density
+            val layer =
+                c.saveLayerAlpha(
+                    bounds.left - margin,
+                    bounds.top - margin,
+                    bounds.right + margin,
+                    bounds.bottom + margin,
+                    GHOST_ALPHA,
+                )
+            drawControl(c, l, s, control)
+            c.restoreToCount(layer)
+        }
+
+        private fun drawSelection(
+            c: Canvas,
+            l: GamepadLayout,
+        ) {
+            val control = selected ?: return
+            val bounds = l.boundsOf(control) ?: return
+            val gap = SELECTION_OUTLINE_GAP_DP * density
+            val ring = Box(bounds.left - gap, bounds.top - gap, bounds.right + gap, bounds.bottom + gap)
+            paintSelection.strokeWidth = SELECTION_OUTLINE_STROKE_DP * density
+            c.drawRoundBox(ring, SELECTION_OUTLINE_CORNER_DP * density, paintSelection)
         }
 
         // Two visual channels, deliberately decoupled. The pill's FACE (glyph + wash) is the
@@ -699,13 +821,14 @@ class GamepadTouchView
 
         private fun drawStick(
             c: Canvas,
-            cx: Float,
-            cy: Float,
+            stick: Circle,
             dx: Float,
             dy: Float,
-            radius: Float,
             label: String,
         ) {
+            val cx = stick.cx
+            val cy = stick.cy
+            val radius = stick.radius
             c.drawCircle(cx, cy, radius, paintStickBg)
             paintStickRing.strokeWidth = STICK_RING_STROKE_DP * density
             c.drawCircle(cx, cy, radius, paintStickRing)
@@ -730,15 +853,23 @@ class GamepadTouchView
             c.drawText(label, thumbCx, thumbCy + thumbR * STICK_LABEL_BASELINE_FRACTION, paintStickLabel)
         }
 
-        private fun drawCenterButtons(
+        private fun drawCentreButton(
             c: Canvas,
-            l: GamepadLayout,
-            s: GamepadState,
+            d: Drawable?,
+            button: Circle,
+            pressed: Boolean,
         ) {
-            val sz = l.smallBtnRadius * CENTER_BTN_DRAW_SIZE_FACTOR
-            drawIcon(c, icSelect, l.selectCx, l.centerBtnCy, sz, s.buttons and BTN_SELECT != 0)
-            drawIcon(c, icStart, l.startCx, l.centerBtnCy, sz, s.buttons and BTN_START != 0)
-            drawIcon(c, icHome, l.homeCx, l.homeCy, sz * HOME_DRAW_SIZE_FACTOR, s.buttons and BTN_HOME != 0)
+            val size = button.radius * CENTER_BTN_DRAW_SIZE_FACTOR
+            drawIcon(c, d, button.cx, button.cy, size, pressed)
+        }
+
+        private fun drawHomeButton(
+            c: Canvas,
+            button: Circle,
+            pressed: Boolean,
+        ) {
+            val size = button.radius * CENTER_BTN_DRAW_SIZE_FACTOR * HOME_DRAW_SIZE_FACTOR
+            drawIcon(c, icHome, button.cx, button.cy, size, pressed)
         }
 
         private fun drawTrackpad(
@@ -804,24 +935,15 @@ class GamepadTouchView
             d.draw(c)
         }
 
-        private fun drawShoulders(
+        private fun drawTrigger(
             c: Canvas,
-            l: GamepadLayout,
-            s: GamepadState,
+            rect: Box,
+            d: Drawable?,
+            value: Int,
+            effect: Boolean,
         ) {
-            drawPillButton(c, l.lbRect, icLB, s.buttons and BTN_LB != 0)
-            drawPillButton(c, l.rbRect, icRB, s.buttons and BTN_RB != 0)
-        }
-
-        private fun drawTriggers(
-            c: Canvas,
-            l: GamepadLayout,
-            s: GamepadState,
-        ) {
-            drawTriggerRail(c, l.ltRect, icLT, s.leftTrigger)
-            drawTriggerRail(c, l.rtRect, icRT, s.rightTrigger)
-            if (leftTriggerEffect) drawTriggerEffectRing(c, l.ltRect)
-            if (rightTriggerEffect) drawTriggerEffectRing(c, l.rtRect)
+            drawTriggerRail(c, rect, d, value)
+            if (effect) drawTriggerEffectRing(c, rect)
         }
 
         // Analog rail: a partial pull fills the rail from the bottom up to the
@@ -880,9 +1002,9 @@ class GamepadTouchView
                 if (tp != null) {
                     tp.bottom + PLAYER_LED_GAP_DP * density
                 } else {
-                    l.homeCy + l.smallBtnRadius + PLAYER_LED_GAP_DP * density
+                    l.home.cy + l.home.radius + PLAYER_LED_GAP_DP * density
                 }
-            val cx = tp?.centerX ?: l.homeCx
+            val cx = tp?.centerX ?: l.home.cx
             val radius = PLAYER_LED_RADIUS_DP * density
             val pitch = radius * 2f + PLAYER_LED_PITCH_DP * density
             val count = PLAYER_LED_COUNT
@@ -904,6 +1026,10 @@ class GamepadTouchView
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
             val l = layout ?: return false
+            if (arranging) {
+                arrangeWith(event)
+                return true
+            }
             requestUnbufferedOnFirstDown(event)
             recognizer.onTouchEvent(event, l) {
                 listener?.onGamepadStateChanged(recognizer.state)
@@ -917,6 +1043,39 @@ class GamepadTouchView
             }
             invalidate()
             return true
+        }
+
+        // The arranger follows one finger: the first down, until it lifts.
+        private fun arrangeWith(event: MotionEvent) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> startArranging(event)
+                MotionEvent.ACTION_MOVE -> dragArranging(event)
+                MotionEvent.ACTION_POINTER_UP -> liftArrangingPointer(event)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> endArranging()
+            }
+        }
+
+        private fun startArranging(event: MotionEvent) {
+            arrangingPointerId = event.getPointerId(0)
+            onArrangeTouch?.invoke(ArrangeTouch.Press(event.x, event.y))
+        }
+
+        private fun dragArranging(event: MotionEvent) {
+            val index = event.findPointerIndex(arrangingPointerId)
+            if (index < 0) return
+            onArrangeTouch?.invoke(ArrangeTouch.Drag(event.getX(index), event.getY(index)))
+        }
+
+        private fun liftArrangingPointer(event: MotionEvent) {
+            val isTheArrangingFinger = event.getPointerId(event.actionIndex) == arrangingPointerId
+            if (isTheArrangingFinger) endArranging()
+        }
+
+        private fun endArranging() {
+            if (arrangingPointerId == NO_POINTER) return
+            arrangingPointerId = NO_POINTER
+            onArrangeTouch?.invoke(ArrangeTouch.Release)
+            performClick()
         }
 
         // A trackpad tap is the one gesture on this surface that is a click: the host gets it as

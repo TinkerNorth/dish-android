@@ -23,7 +23,7 @@ class GamepadLayoutTest {
     fun `the PlayStation skins put the d-pad on the top row and the left stick below`() {
         for (skin in listOf(GamepadSkin.PlayStation, GamepadSkin.DualSense)) {
             val l = layoutFor(skin)
-            assertTrue("$skin", l.dpadRect.centerY < l.leftStickCy)
+            assertTrue("$skin", l.dpadRect.centerY < l.leftStick.cy)
         }
     }
 
@@ -31,7 +31,7 @@ class GamepadLayoutTest {
     fun `the Xbox and Switch skins keep the left stick on the top row`() {
         for (skin in listOf(GamepadSkin.Xbox, GamepadSkin.Xbox360, GamepadSkin.Switch)) {
             val l = layoutFor(skin)
-            assertTrue("$skin", l.leftStickCy < l.dpadRect.centerY)
+            assertTrue("$skin", l.leftStick.cy < l.dpadRect.centerY)
         }
     }
 
@@ -39,7 +39,7 @@ class GamepadLayoutTest {
     fun `the right stick sits below the face buttons on every skin`() {
         for (skin in GamepadSkin.entries) {
             val l = layoutFor(skin)
-            assertTrue("$skin", l.abxyRect.centerY < l.rightStickCy)
+            assertTrue("$skin", l.abxyRect.centerY < l.rightStick.cy)
         }
     }
 
@@ -57,33 +57,33 @@ class GamepadLayoutTest {
         val tp = l.trackpadRect ?: error("no trackpad")
         assertEquals(TRACKPAD_ASPECT, tp.width / tp.height, EPSILON)
         assertEquals(l.ltRect.top, tp.top, EPSILON)
-        assertEquals(l.homeCx, tp.centerX, EPSILON)
+        assertEquals(l.home.cx, tp.centerX, EPSILON)
     }
 
     @Test
     fun `select and start flank the trackpad when it exists`() {
         val l = layoutFor(GamepadSkin.PlayStation, trackpad = true)
         val tp = l.trackpadRect ?: error("no trackpad")
-        assertTrue(l.selectCx + l.smallBtnRadius < tp.left)
-        assertTrue(tp.right < l.startCx - l.smallBtnRadius)
+        assertTrue(l.select.cx + l.select.radius < tp.left)
+        assertTrue(tp.right < l.start.cx - l.start.radius)
     }
 
     @Test
     fun `select and start straddle the centre when there is no trackpad`() {
         val l = layoutFor(GamepadSkin.Xbox)
-        assertTrue(l.selectCx < l.homeCx)
-        assertTrue(l.homeCx < l.startCx)
-        assertEquals(l.homeCx - l.selectCx, l.startCx - l.homeCx, EPSILON)
+        assertTrue(l.select.cx < l.home.cx)
+        assertTrue(l.home.cx < l.start.cx)
+        assertEquals(l.home.cx - l.select.cx, l.start.cx - l.home.cx, EPSILON)
     }
 
     @Test
     fun `the home button drops below the trackpad, else hangs under the centre pair`() {
         val withTrackpad = layoutFor(GamepadSkin.PlayStation, trackpad = true)
         val tp = withTrackpad.trackpadRect ?: error("no trackpad")
-        assertTrue(tp.bottom < withTrackpad.homeCy - withTrackpad.smallBtnRadius)
+        assertTrue(tp.bottom < withTrackpad.home.cy - withTrackpad.home.radius)
 
         val without = layoutFor(GamepadSkin.Xbox)
-        assertTrue(without.centerBtnCy < without.homeCy)
+        assertTrue(without.select.cy < without.home.cy)
     }
 
     @Test
@@ -97,8 +97,8 @@ class GamepadLayoutTest {
     fun `the mic-mute rect hangs under the home button when the screen has room`() {
         val l = layoutFor(GamepadSkin.DualSense, trackpad = true, height = TALL_HEIGHT)
         val rect = l.micMuteRect ?: error("no mic-mute rect")
-        assertEquals(l.homeCy + l.smallBtnRadius + MIC_MUTE_GAP_DP * DENSITY, rect.top, EPSILON)
-        assertEquals(l.homeCx, rect.centerX, EPSILON)
+        assertEquals(l.home.cy + l.home.radius + MIC_MUTE_GAP_DP * DENSITY, rect.top, EPSILON)
+        assertEquals(l.home.cx, rect.centerX, EPSILON)
     }
 
     @Test
@@ -106,7 +106,7 @@ class GamepadLayoutTest {
         val l = layoutFor(GamepadSkin.DualSense, trackpad = true, height = SHORT_HEIGHT)
         val rect = l.micMuteRect ?: error("no mic-mute rect")
         assertEquals(l.ltRect.bottom, rect.bottom, EPSILON)
-        assertTrue(rect.top < l.homeCy + l.smallBtnRadius + MIC_MUTE_GAP_DP * DENSITY)
+        assertTrue(rect.top < l.home.cy + l.home.radius + MIC_MUTE_GAP_DP * DENSITY)
     }
 
     @Test
@@ -124,20 +124,198 @@ class GamepadLayoutTest {
     fun `the shoulders sit above the content band and clear of the centre`() {
         val l = layoutFor(GamepadSkin.Xbox)
         assertTrue(l.lbRect.bottom < l.ltRect.top)
-        assertTrue(l.lbRect.right < l.homeCx)
-        assertTrue(l.homeCx < l.rbRect.left)
-        assertEquals(l.homeCx - l.lbRect.right, l.rbRect.left - l.homeCx, EPSILON)
+        assertTrue(l.lbRect.right < l.home.cx)
+        assertTrue(l.home.cx < l.rbRect.left)
+        assertEquals(l.home.cx - l.lbRect.right, l.rbRect.left - l.home.cx, EPSILON)
     }
 
     @Test
     fun `the stick clicks sit beside their sticks, L3 outward and R3 inward`() {
         val l = layoutFor(GamepadSkin.Xbox)
-        val reach = l.stickRadius + l.l3StickRadius + L3_STICK_GAP_DP * DENSITY
-        assertEquals(l.leftStickCx + reach, l.l3StickCx, EPSILON)
-        assertEquals(l.rightStickCx - reach, l.r3StickCx, EPSILON)
-        assertEquals(l.leftStickCy, l.l3StickCy, EPSILON)
-        assertEquals(l.rightStickCy, l.r3StickCy, EPSILON)
-        assertEquals(l.stickRadius * L3_STICK_RADIUS_FRACTION, l.l3StickRadius, EPSILON)
+        val reach = l.leftStick.radius + l.l3Stick.radius + L3_STICK_GAP_DP * DENSITY
+        assertEquals(l.leftStick.cx + reach, l.l3Stick.cx, EPSILON)
+        assertEquals(l.rightStick.cx - reach, l.r3Stick.cx, EPSILON)
+        assertEquals(l.leftStick.cy, l.l3Stick.cy, EPSILON)
+        assertEquals(l.rightStick.cy, l.r3Stick.cy, EPSILON)
+        assertEquals(l.leftStick.radius * L3_STICK_RADIUS_FRACTION, l.l3Stick.radius, EPSILON)
+    }
+
+    // ── arranged by a person (#225) ─────────────────────────────────────
+
+    private val safe = padSafeArea(WIDTH, HEIGHT, DENSITY, NO_INSETS)
+
+    private fun skinOwn(skin: GamepadSkin = GamepadSkin.DualSense): GamepadLayout = layoutFor(skin, trackpad = true)
+
+    private fun arranged(
+        arrangement: PadArrangement,
+        skin: GamepadSkin = GamepadSkin.DualSense,
+    ): GamepadLayout = computeGamepadLayout(WIDTH, HEIGHT, DENSITY, NO_INSETS, skin, trackpad = true, arrangement = arrangement)
+
+    @Test
+    fun `the safe area is the view less its insets and the cushion`() {
+        val insets = EdgeInsets(left = 40, top = 30, right = 50, bottom = 20)
+        val cushion = SAFE_AREA_CUSHION_DP * DENSITY
+
+        val area = padSafeArea(WIDTH, HEIGHT, DENSITY, insets)
+
+        assertEquals(Box(40 + cushion, 30 + cushion, WIDTH - 50 - cushion, HEIGHT - 20 - cushion), area)
+    }
+
+    @Test
+    fun `an arrangement nobody changed lays the pad out as the skin does`() {
+        assertEquals(skinOwn(), arranged(PadArrangement()))
+    }
+
+    @Test
+    fun `a moved stick is centred at its share of the safe area and keeps its size`() {
+        val l = arranged(PadArrangement().withCentre(PadControl.LEFT_STICK, PadPoint(0.25f, 0.5f)))
+
+        assertEquals(safe.left + safe.width * 0.25f, l.leftStick.cx, EPSILON)
+        assertEquals(safe.top + safe.height * 0.5f, l.leftStick.cy, EPSILON)
+        assertEquals(skinOwn().leftStick.radius, l.leftStick.radius, EPSILON)
+    }
+
+    @Test
+    fun `a moved d-pad keeps its size`() {
+        val own = skinOwn().dpadRect
+
+        val l = arranged(PadArrangement().withCentre(PadControl.DPAD, PadPoint(0.5f, 0.5f)))
+
+        assertEquals(safe.centerX, l.dpadRect.centerX, EPSILON)
+        assertEquals(safe.centerY, l.dpadRect.centerY, EPSILON)
+        assertEquals(own.width, l.dpadRect.width, EPSILON)
+        assertEquals(own.height, l.dpadRect.height, EPSILON)
+    }
+
+    @Test
+    fun `a resized d-pad grows around its own centre`() {
+        val own = skinOwn().dpadRect
+
+        val l = arranged(PadArrangement().withSize(PadControl.DPAD, 120))
+
+        assertEquals(own.width * 1.2f, l.dpadRect.width, EPSILON)
+        assertEquals(own.centerX, l.dpadRect.centerX, EPSILON)
+        assertEquals(own.centerY, l.dpadRect.centerY, EPSILON)
+    }
+
+    @Test
+    fun `resized face buttons take their buttons along`() {
+        val own = skinOwn()
+
+        val l = arranged(PadArrangement().withSize(PadControl.FACE_BUTTONS, 120))
+
+        assertEquals(own.abxyRect.width * 1.2f, l.abxyRect.width, EPSILON)
+        assertEquals(own.btnRadius * 1.2f, l.btnRadius, EPSILON)
+    }
+
+    @Test
+    fun `a shrunk stick keeps its centre`() {
+        val own = skinOwn().rightStick
+
+        val l = arranged(PadArrangement().withSize(PadControl.RIGHT_STICK, 50))
+
+        assertEquals(own.radius * 0.5f, l.rightStick.radius, EPSILON)
+        assertEquals(own.cx, l.rightStick.cx, EPSILON)
+        assertEquals(own.cy, l.rightStick.cy, EPSILON)
+    }
+
+    @Test
+    fun `a control moved past an edge stays whole inside the safe area`() {
+        val l = arranged(PadArrangement().withCentre(PadControl.LEFT_STICK, PadPoint(0f, 0f)))
+
+        assertEquals(safe.left, l.leftStick.bounds.left, EPSILON)
+        assertEquals(safe.top, l.leftStick.bounds.top, EPSILON)
+    }
+
+    @Test
+    fun `a control grown past the safe area is held to the largest size that fits`() {
+        val l = arranged(PadArrangement().withSize(PadControl.LT, MAX_SIZE_PERCENT))
+
+        assertEquals(safe.height, l.ltRect.height, EPSILON)
+        assertTrue(l.ltRect.top >= safe.top - EPSILON)
+        assertTrue(l.ltRect.bottom <= safe.bottom + EPSILON)
+        assertTrue(l.ltRect.left >= safe.left - EPSILON)
+    }
+
+    @Test
+    fun `a grown stick near an edge is pushed back inside`() {
+        val l = arranged(PadArrangement().withSize(PadControl.RIGHT_STICK, 150))
+
+        assertEquals(skinOwn().rightStick.radius * 1.5f, l.rightStick.radius, EPSILON)
+        assertTrue(l.rightStick.bounds.bottom <= safe.bottom + EPSILON)
+    }
+
+    @Test
+    fun `every control the pad draws can be moved`() {
+        for (control in PadControl.entries) {
+            val l = arranged(PadArrangement().withCentre(control, PadPoint(0.5f, 0.5f)))
+
+            val bounds = l.boundsOf(control) ?: error("$control is not drawn")
+            assertEquals("$control", safe.centerX, bounds.centerX, EPSILON)
+            assertEquals("$control", safe.centerY, bounds.centerY, EPSILON)
+        }
+    }
+
+    @Test
+    fun `an arrangement adds no control the skin does not have`() {
+        val everything =
+            PadControl.entries.fold(PadArrangement()) { arrangement, control ->
+                arrangement.withCentre(control, PadPoint(0.5f, 0.5f))
+            }
+
+        val l = arranged(everything, skin = GamepadSkin.Xbox)
+
+        assertNull(l.trackpadRect)
+        assertNull(l.micMuteRect)
+        assertNull(l.boundsOf(PadControl.TRACKPAD))
+    }
+
+    @Test
+    fun `hidden controls are named on the layout`() {
+        val l = arranged(PadArrangement().withHidden(PadControl.HOME, hidden = true))
+
+        assertEquals(setOf(PadControl.HOME), l.hidden)
+    }
+
+    @Test
+    fun `the control under a finger is the one it is on`() {
+        val l = skinOwn(GamepadSkin.Xbox)
+
+        assertEquals(PadControl.LEFT_STICK, l.controlAt(l.leftStick.cx, l.leftStick.cy))
+        assertEquals(PadControl.DPAD, l.controlAt(l.dpadRect.centerX, l.dpadRect.centerY))
+        assertEquals(PadControl.LT, l.controlAt(l.ltRect.centerX, l.ltRect.centerY))
+    }
+
+    @Test
+    fun `a finger on bare pad is on no control`() {
+        val l = skinOwn(GamepadSkin.Xbox)
+
+        assertNull(l.controlAt(WIDTH / 2f, HEIGHT * 0.7f))
+    }
+
+    @Test
+    fun `a finger inside a stick's square but outside its circle is not on the stick`() {
+        val l = skinOwn(GamepadSkin.Xbox)
+        val corner = l.leftStick.bounds
+
+        assertNull(l.controlAt(corner.left + 1f, corner.top + 1f))
+    }
+
+    @Test
+    fun `where two controls overlap, the one drawn on top is the one under the finger`() {
+        val own = skinOwn(GamepadSkin.Xbox)
+        val onTheStick = PadPoint((own.leftStick.cx - safe.left) / safe.width, (own.leftStick.cy - safe.top) / safe.height)
+
+        val l = arranged(PadArrangement().withCentre(PadControl.SELECT, onTheStick), skin = GamepadSkin.Xbox)
+
+        assertEquals(PadControl.SELECT, l.controlAt(l.leftStick.cx, l.leftStick.cy))
+    }
+
+    @Test
+    fun `a hidden control can still be found under a finger`() {
+        val l = arranged(PadArrangement().withHidden(PadControl.DPAD, hidden = true))
+
+        assertEquals(PadControl.DPAD, l.controlAt(l.dpadRect.centerX, l.dpadRect.centerY))
     }
 
     private companion object {

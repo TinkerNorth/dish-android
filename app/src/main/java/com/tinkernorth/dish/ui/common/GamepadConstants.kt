@@ -147,3 +147,10 @@ const val MIC_MUTE_LAMP_ALPHA = 0xFF
 const val MIC_MUTE_PULSE_MIN_ALPHA = 0x40
 
 const val MIC_MUTE_PULSE_PERIOD_MS = 2000L
+
+// The arranger's marks: a hidden control drawn faintly, the picked one outlined.
+const val GHOST_ALPHA = 0x50
+const val GHOST_LAYER_MARGIN_DP = 4f
+const val SELECTION_OUTLINE_GAP_DP = 6f
+const val SELECTION_OUTLINE_STROKE_DP = 2.5f
+const val SELECTION_OUTLINE_CORNER_DP = 12f
