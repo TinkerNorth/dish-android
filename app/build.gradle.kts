@@ -266,6 +266,15 @@ android {
     }
 }
 
+// Every lint analysis runs after every Hilt compilation in the same build. One analysis of the GitHub
+// unit tests failed on the Play build's generated Hilt component, missing because Play's Hilt
+// compilation was writing it again at that moment. No lint model names that file, and with it made
+// unreadable and no Hilt compiling, every lint analysis tried passed, so which reads it is not known.
+// The order adds no task to a build: it only holds lint back while Hilt compiles.
+tasks.named { it.startsWith("lintAnalyze") || it.startsWith("lintVitalAnalyze") }.configureEach {
+    mustRunAfter(tasks.named { it.startsWith("hiltJavaCompile") })
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.core.splashscreen)
