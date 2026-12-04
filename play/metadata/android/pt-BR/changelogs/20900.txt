@@ -1,0 +1,6 @@
+Dish 2.9.0: um controle no modo Direto continua transmitindo quando você sai do Dish.
+
+• Configurações, Sair do Dish: Segundo plano (padrão), Janela flutuante ou Pausar. Os outros controles pausam até você voltar.
+• Uma notificação mostra o que está transmitindo, com um botão Parar. No Android 16 e mais recentes, é uma notificação ao vivo.
+• A tela esmaecida fica preta de ponta a ponta e poupa telas OLED.
+• Parar encerra a transmissão na hora, e muitas outras correções.

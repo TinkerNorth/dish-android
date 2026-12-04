@@ -1,0 +1,6 @@
+Dish 2.9.0: Ein Controller im Direkt-Modus streamt weiter, wenn du Dish verlässt.
+
+• Einstellungen, Dish verlassen: Hintergrund (Standard), Schwebendes Fenster oder Pausieren. Andere Controller pausieren, bis du zurückkommst.
+• Eine Benachrichtigung zeigt, was streamt, mit der Taste Stoppen, ab Android 16 als Live-Benachrichtigung.
+• Der gedimmte Bildschirm ist von Rand zu Rand schwarz und schont OLED-Displays.
+• Stoppen beendet das Streaming sofort, dazu viele kleinere Korrekturen.

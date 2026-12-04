@@ -1,0 +1,6 @@
+Dish 2.9.0 : une manette en mode Direct continue de diffuser quand vous quittez Dish.
+
+• Paramètres, Quitter Dish : Arrière-plan (par défaut), Fenêtre flottante ou Pause. Les autres manettes sont en pause jusqu’à votre retour.
+• Une notification indique ce qui est diffusé, avec un bouton Arrêter, et passe en direct sur Android 16 et plus.
+• L’écran tamisé est noir d’un bord à l’autre et ménage les écrans OLED.
+• Arrêter coupe la diffusion aussitôt, et bien d’autres corrections.

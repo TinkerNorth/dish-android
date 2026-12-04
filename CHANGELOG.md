@@ -21,6 +21,8 @@ lockstep, and do not share a version number.
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-04
+
 ### Added
 
 - **A controller in Direct mode keeps playing when you leave Dish.** Settings has a

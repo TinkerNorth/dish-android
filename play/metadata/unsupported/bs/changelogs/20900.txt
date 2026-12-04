@@ -1,0 +1,6 @@
+Dish 2.9.0: kontroler u Brzom načinu nastavlja strimati kada napustite Dish.
+
+• Postavke, Napuštanje Disha: Pozadina (zadano), Plutajući prozor ili Pauza. Ostali kontroleri se pauziraju dok se ne vratite.
+• Obavijest pokazuje šta se strima i ima dugme Zaustavi. Na Androidu 16 i novijim to je obavijest uživo.
+• Zatamnjeni ekran je crn od ruba do ruba i štedi OLED ekrane.
+• Zaustavi odmah prekida striming, uz mnoge manje ispravke.
