@@ -65,7 +65,7 @@ Android 7.0 or newer, on 64-bit or 32-bit ARM or on x86_64, which includes the 3
 
 Network access comes with the install, and on Android 17 and newer Android also asks you the first time Dish reaches a host on your local network. It asks for Bluetooth when you add a Bluetooth controller or host, for notifications on Android 13 and newer only when you turn them on, from the offer Dish makes once when a controller in Direct mode first plays or from Settings' Notifications card, so it can show that it is still streaming and offer its Stop button, and for the microphone only when you switch a controller's Microphone on or start the inspector's microphone test. It does not ask for location, contacts, the camera or your files.
 
-Network: the device and the PC on the same local network. Satellite takes input on UDP 9876 and pairs on TCP 9443, and Dish finds it over mDNS. A Moonlight host pairs on port 47989 and then uses port 47984.
+Network: the device and the PC on the same local network. Satellite takes input on UDP 9876 and pairs on TCP 9443, and Dish finds it over mDNS. A Moonlight host pairs on port 47989 and then uses port 47984, unless it is set to other ports: a host found by a scan is asked on the port it advertises, one you add by address on the port you give after it, such as `192.168.1.20:48000`, and either one then on the port it names itself.
 
 Android 6 and older are not supported.
 
