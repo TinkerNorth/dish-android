@@ -11,7 +11,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.ui.common.DRIFT_STEP_MS
 import com.tinkernorth.dish.ui.settings.SettingsActivity
 import org.junit.After
@@ -48,7 +47,6 @@ class DonatePillOutOfSightTest : DirectPadDeviceTest() {
 
     @Test
     fun theDimHidesTheFloatingDonatePillAndWakingBringsItBack() {
-        choose(LeaveBehavior.PAUSE)
         aDirectPadBoundToASatellite()
         ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
             assertTrue("the pad should play", await(condition = ::padPlays))
@@ -69,7 +67,6 @@ class DonatePillOutOfSightTest : DirectPadDeviceTest() {
 
     @Test
     fun theHeartRestsBeneathTheDimAndBeatsAgainOnWaking() {
-        choose(LeaveBehavior.PAUSE)
         aDirectPadBoundToASatellite()
         ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
             assertTrue("the pad should play", await(condition = ::padPlays))

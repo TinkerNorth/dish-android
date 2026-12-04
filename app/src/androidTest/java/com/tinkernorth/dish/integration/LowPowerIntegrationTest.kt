@@ -22,6 +22,7 @@ import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.ui.diagnostics.DiagnosticsActivity
 import com.tinkernorth.dish.ui.main.BaseInputOverlayActivity
 import com.tinkernorth.dish.ui.main.MouseOverlayActivity
+import com.tinkernorth.dish.ui.settings.SettingsActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -120,7 +121,6 @@ class LowPowerIntegrationTest : DirectPadDeviceTest() {
 
     @Test
     fun wakingAnInputScreenLeavesItsBarsHidden() {
-        choose(LeaveBehavior.PAUSE)
         val satellite = aDirectPadBoundToASatellite()
         val mouse =
             Intent(context, MouseOverlayActivity::class.java)
@@ -163,7 +163,57 @@ class LowPowerIntegrationTest : DirectPadDeviceTest() {
         }
     }
 
+    // A Direct pad plays on once someone leaves Dish, by the pill's Background button or by going
+    // elsewhere; left alone on screen, it is the dim that takes over, and it says why to leave it be.
+    @Test
+    fun aDirectPadLeftOnScreenDimsWithBackgroundChosenAndSaysItStreamsBestLeftDimmed() {
+        choose(LeaveBehavior.BACKGROUND)
+        aDirectPadBoundToASatellite()
+        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+            val plays = await(condition = ::padPlays)
+            assertTrue("the pad should play: ${whatPlays()}", plays)
+            assertTrue("the screen should dim while the pad plays on screen", scenario.dims())
+
+            val first = scenario.words()
+            assertTrue("$first should say how to wake it", tapToWake in first)
+            assertTrue("$first should say Dish streams best left dimmed", bestLeftDimmed in first)
+            assertFalse("$first should not ask to keep Dish open", stayOpen in first)
+
+            val hintsGoDark = await(HINTS_TIMEOUT_MS) { tapToWake !in scenario.words() }
+            assertTrue("the hint should go dark", hintsGoDark)
+            val later = scenario.words()
+            assertTrue("$later should still say Dish streams best left dimmed", bestLeftDimmed in later)
+            val lines = scenario.linesOfTheNote()
+            assertTrue("the note should leave no word alone on its last line: $lines", lines.last().contains(' '))
+        }
+    }
+
+    @Test
+    fun theOnScreenPadKeepsTheDimAskingToKeepDishOpen() {
+        theOnScreenPadBoundToASatellite()
+        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+            val plays = await(condition = ::onScreenPadPlays)
+            assertTrue("the on-screen pad should play: ${whatPlays()}", plays)
+            assertTrue("the screen should dim", scenario.dims())
+
+            val first = scenario.words()
+            assertTrue("$first should ask to keep Dish open", stayOpen in first)
+            assertFalse("$first should not offer the background", bestLeftDimmed in first)
+
+            val hintsGoDark = await(HINTS_TIMEOUT_MS) { tapToWake !in scenario.words() }
+            assertTrue("the hint should go dark", hintsGoDark)
+            val later = scenario.words()
+            assertTrue("$later should still ask to keep Dish open", stayOpen in later)
+            val lines = scenario.linesOfTheNote()
+            assertTrue("the note should leave no word alone on its last line: $lines", lines.last().contains(' '))
+        }
+    }
+
     private val tapToWake get() = context.getString(R.string.low_power_tap_to_wake)
+
+    private val stayOpen get() = context.getString(R.string.low_power_dim_body)
+
+    private val bestLeftDimmed get() = context.getString(R.string.low_power_dim_best_dimmed)
 
     // Android lays a notice of its own over the first app that hides the navigation bar, a window
     // the dim cannot cover, until someone confirms it; an emulator CI starts never has.
@@ -218,6 +268,14 @@ class LowPowerIntegrationTest : DirectPadDeviceTest() {
     }
 
     private fun <A : Activity> ActivityScenario<A>.words(): List<String> = read { wordsShownIn(it.findViewById(R.id.llLowPowerBlock)) }
+
+    private fun <A : Activity> ActivityScenario<A>.linesOfTheNote(): List<String> =
+        read { linesOf(it.findViewById(R.id.tvLowPowerDimBody)) }
+
+    private fun linesOf(text: TextView): List<String> {
+        val layout = text.layout
+        return (0 until layout.lineCount).map { text.text.substring(layout.getLineStart(it), layout.getLineEnd(it)).trim() }
+    }
 
     private fun wordsShownIn(view: View): List<String> =
         when {

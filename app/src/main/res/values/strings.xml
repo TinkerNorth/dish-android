@@ -483,6 +483,7 @@
     <string name="low_power_tap_to_wake">TAP TO WAKE</string>
     <string name="low_power_streaming_hint">STREAMING · KEEP APP OPEN</string>
     <string name="low_power_dim_body">Streaming continues while dimmed. Don\'t close Dish.</string>
+    <string name="low_power_dim_best_dimmed">For the steadiest stream, leave Dish dimmed like this. Streaming in the background works too, but may be less reliable.</string>
     <string name="low_power_hint_leaving_pauses">STREAMING · PAUSES WHEN YOU LEAVE</string>
     <string name="low_power_hint_go_home_to_float">STREAMING · GO HOME TO FLOAT</string>
     <string name="low_power_hint_keeps_playing">STREAMING · KEEPS GOING OFF SCREEN</string>

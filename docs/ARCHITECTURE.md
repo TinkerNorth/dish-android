@@ -61,8 +61,18 @@ the system bars draw in included. While it lasts the bars are hidden and
 everything else the window's content holds draws nothing: the screen,
 and anything floated beside it, such as the donate pill. Its words step
 across the screen so an OLED panel never holds one pixel lit for long,
-and waking gives the bars and all of it back as they were. `StreamingScreenCoverageTest`
-holds every layout free of it. `DishNotifications` routes each post to the attachment
+and waking gives the bars and all of it back as they were. It comes on
+a screen in front that holds the screen on, and on screen a pad that
+plays holds it whatever was chosen for leaving (`holdsTheScreenOn`): a
+Direct pad plays on off screen once someone leaves Dish, by the pill's
+Background button or by going elsewhere, and not because the screen was
+left alone. Under its words it says what leaving would cost
+(`lowPowerNoteFor`), for as long as it lasts: not to close Dish while a
+pad plays that needs Dish in front (`PlayState.playingThroughTheWindow`),
+and otherwise, while a Direct pad plays, which the pill offers to leave
+playing in the background, that Dish streams steadiest left dimmed.
+`StreamingScreenCoverageTest` holds every layout free of it.
+`DishNotifications` routes each post to the attachment
 whose owner most recently RESUMED, so a banner can never render on
 both sides of an activity transition.
 

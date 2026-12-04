@@ -24,6 +24,7 @@ import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.system.BackgroundPlayMarker
 import com.tinkernorth.dish.source.system.DishPresence
+import com.tinkernorth.dish.ui.main.VIRTUAL_SLOT_ID
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -82,6 +83,28 @@ abstract class DirectPadDeviceTest {
     }
 
     protected fun aDirectPadBoundToASatellite(): FakeSatellite {
+        val (satellite, id) = aLiveSatellite()
+        AppSingletons.registry.addUsbSynthetic(
+            deviceId = DIRECT_PAD,
+            name = "Direct pad",
+            hasGyro = false,
+            pollRateHz = 0,
+            vendorId = XBOX_VENDOR,
+            productId = XBOX_PAD,
+        )
+        assertTrue("the hub should take the binding", AppSingletons.hub.bind(DIRECT_SLOT, id, CONTROLLER_TYPE_XBOX))
+        return satellite
+    }
+
+    // The on-screen pad's slot is there whenever a screen of Dish is, and Android hands its touches
+    // to the window in front alone: the pad an emulator can play that stops if Dish is left.
+    protected fun theOnScreenPadBoundToASatellite(): FakeSatellite {
+        val (satellite, id) = aLiveSatellite()
+        assertTrue("the hub should take the binding", AppSingletons.hub.bind(VIRTUAL_SLOT_ID, id, CONTROLLER_TYPE_XBOX))
+        return satellite
+    }
+
+    private fun aLiveSatellite(): Pair<FakeSatellite, String> {
         val satellite = FakeSatellite().also { fake = it }
         val server = satellite.server()
         val id = satelliteConnectionIdFor(server)
@@ -95,16 +118,7 @@ abstract class DirectPadDeviceTest {
                     ?.value == SatelliteSessionState.Live
             },
         )
-        AppSingletons.registry.addUsbSynthetic(
-            deviceId = DIRECT_PAD,
-            name = "Direct pad",
-            hasGyro = false,
-            pollRateHz = 0,
-            vendorId = XBOX_VENDOR,
-            productId = XBOX_PAD,
-        )
-        assertTrue("the hub should take the binding", AppSingletons.hub.bind(DIRECT_SLOT, id, CONTROLLER_TYPE_XBOX))
-        return satellite
+        return satellite to id
     }
 
     protected fun choose(behavior: LeaveBehavior) = AppSingletons.leaveBehavior.setBehavior(behavior)
@@ -113,6 +127,8 @@ abstract class DirectPadDeviceTest {
 
     // The pad plays. A test that stays in Dish waits for this alone.
     protected fun padPlays(): Boolean = AppSingletons.play.state.value.playing == setOf(DIRECT_SLOT)
+
+    protected fun onScreenPadPlays(): Boolean = AppSingletons.play.state.value.playing == setOf(VIRTUAL_SLOT_ID)
 
     // The pad plays and the service that keeps it playing off screen is up. A test waits for both
     // before it leaves Dish: on a slow emulator the service comes up a moment after the stream.

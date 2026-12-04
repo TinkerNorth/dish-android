@@ -34,6 +34,7 @@ data class PlayState(
     val waitingForTheLink: Set<String> = emptySet(),
 ) {
     val playingWithoutTheWindow: Set<String> get() = playing.filterNotTo(mutableSetOf(), ::slotNeedsTheWindow)
+    val playingThroughTheWindow: Set<String> get() = playing.filterTo(mutableSetOf(), ::slotNeedsTheWindow)
 
     companion object {
         val Idle = PlayState()
@@ -91,16 +92,12 @@ internal fun hostLabelOf(
     return summaries.firstOrNull { it.id == connectionId }?.label
 }
 
-// With background play chosen and every playing pad a Direct one, nothing needs the screen: it
-// may time out and the pads keep playing.
-private fun theScreenMaySleep(play: PlayState): Boolean =
-    play.leaveBehavior == LeaveBehavior.BACKGROUND && play.playing.none(::slotNeedsTheWindow)
-
+// Whatever was chosen for leaving: a Direct pad plays on off screen once someone leaves Dish, and
+// until then the dim takes over a screen left alone, instead of the phone's own screen timeout.
 internal fun holdsTheScreenOn(play: PlayState): Boolean {
     if (play.playing.isEmpty()) return false
     return when (play.presence) {
-        DishPresence.ON_SCREEN -> !theScreenMaySleep(play)
-        DishPresence.TILE -> true
+        DishPresence.ON_SCREEN, DishPresence.TILE -> true
         DishPresence.OFF_SCREEN -> false
     }
 }

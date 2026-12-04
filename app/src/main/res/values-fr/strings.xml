@@ -429,6 +429,7 @@
     <string name="low_power_tap_to_wake">TOUCHEZ POUR RÉVEILLER</string>
     <string name="low_power_streaming_hint">DIFFUSION · GARDEZ L\'APPLI OUVERTE</string>
     <string name="low_power_dim_body">La diffusion continue à l\'écran tamisé. Ne fermez pas Dish.</string>
+    <string name="low_power_dim_best_dimmed">Pour une diffusion plus stable, laissez Dish ainsi, l\'écran tamisé. La diffusion en arrière-plan fonctionne aussi, mais peut être moins fiable.</string>
     <string name="low_power_hint_leaving_pauses">DIFFUSION · PAUSE EN QUITTANT</string>
     <string name="low_power_hint_go_home_to_float">DIFFUSION · L\'ACCUEIL RÉDUIT DISH</string>
     <string name="low_power_hint_keeps_playing">DIFFUSION · CONTINUE HORS ÉCRAN</string>

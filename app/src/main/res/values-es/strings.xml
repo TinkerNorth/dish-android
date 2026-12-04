@@ -430,6 +430,7 @@
     <string name="low_power_tap_to_wake">TOCA PARA DESPERTAR</string>
     <string name="low_power_streaming_hint">TRANSMITIENDO · MANTÉN LA APP ABIERTA</string>
     <string name="low_power_dim_body">La transmisión sigue con la pantalla atenuada. No cierres Dish.</string>
+    <string name="low_power_dim_best_dimmed">Para una transmisión más estable, deja Dish así, con la pantalla atenuada. Transmitir en segundo plano también funciona, pero puede ser menos fiable.</string>
     <string name="low_power_hint_leaving_pauses">TRANSMITIENDO · SE PAUSA AL SALIR</string>
     <string name="low_power_hint_go_home_to_float">TRANSMITIENDO · VE A INICIO PARA FLOTAR</string>
     <string name="low_power_hint_keeps_playing">TRANSMITIENDO · SIGUE FUERA DE PANTALLA</string>

@@ -421,6 +421,7 @@
     <string name="low_power_tap_to_wake">ZUM WECKEN TIPPEN</string>
     <string name="low_power_streaming_hint">STREAMING · APP OFFEN LASSEN</string>
     <string name="low_power_dim_body">Streaming läuft im gedimmten Modus weiter. Dish nicht schließen.</string>
+    <string name="low_power_dim_best_dimmed">Für das stabilste Streaming lass Dish so im gedimmten Modus. Streamen im Hintergrund geht auch, kann aber weniger zuverlässig sein.</string>
     <string name="low_power_hint_leaving_pauses">STREAMING · PAUSIERT BEIM VERLASSEN</string>
     <string name="low_power_hint_go_home_to_float">STREAMING · STARTBILDSCHIRM VERKLEINERT DISH</string>
     <string name="low_power_hint_keeps_playing">STREAMING · LÄUFT OHNE BILDSCHIRM WEITER</string>

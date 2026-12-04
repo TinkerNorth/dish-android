@@ -150,7 +150,7 @@ class LowPowerDim internal constructor(
     }
 
     private fun faces(): Flow<LowPowerFace> =
-        combine(tilePaintsOf(play, hub, mic), hintsShownFor(HINTS_SHOWN_MS), ::lowPowerFaceFor)
+        combine(tilePaintsOf(play, hub, mic), play.state, hintsShownFor(HINTS_SHOWN_MS), ::lowPowerFaceFor)
             .distinctUntilChanged()
 
     private fun paint(face: LowPowerFace) {
@@ -162,7 +162,8 @@ class LowPowerDim internal constructor(
         showText(dim.tvLowPowerPaused, tilePausedFor(tile, activity.resources))
         paintMicGlyph(dim.ivLowPowerMic, micChipPaintFor(face.tile.mic))
         dim.tvLowPowerTapToWake.isVisible = face.showsTapToWake
-        dim.tvLowPowerDimBody.isVisible = face.saysDishMustStayOpen
+        val note = face.note?.let(::lowPowerNoteTextFor)?.let(activity::getString)
+        showText(dim.tvLowPowerDimBody, note)
     }
 
     private suspend fun drift() {
