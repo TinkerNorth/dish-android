@@ -417,8 +417,8 @@ val generateControllerTablesForTests =
 tasks.withType<Test>().configureEach {
     dependsOn(generateControllerTablesForTests)
     systemProperty("dish.controllerTablesHeader", controllerTablesHeader.get().asFile.absolutePath)
-    // The documents and build files DocumentationAgreesWithCodeTest reads back, so a change to
-    // one of them re-runs the test instead of being served from the up-to-date check.
+    // The documents, build files and resource files DocumentationAgreesWithCodeTest reads back, so
+    // a change to one of them re-runs the test instead of being served from the up-to-date check.
     inputs
         .files(
             rootProject.layout.projectDirectory.files(
@@ -432,6 +432,11 @@ tasks.withType<Test>().configureEach {
                 "src/main/cpp/CMakeLists.txt",
                 "src/test/cpp/CMakeLists.txt",
                 "src/main/res/navigation/nav_graph.xml",
+                "src/main/res/values/text_appearance.xml",
+                "src/main/res/values/dimens.xml",
+                "src/main/res/values/dimens_primitives.xml",
+                "src/main/res/values/colors.xml",
+                "src/main/res/values-night/colors.xml",
             ),
         ).withPropertyName("documentedFacts")
         .withPathSensitivity(PathSensitivity.RELATIVE)

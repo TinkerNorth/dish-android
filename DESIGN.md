@@ -39,7 +39,7 @@ names.
 
 | File | Role |
 |---|---|
-| `values/colors_primitives.xml` | shared raw palette (cyan, navy, slate, paper, severity) |
+| `values/colors_primitives.xml` | shared raw palette (cyan, navy, slate, paper, cloud, severity) |
 | `values/colors.xml` | **light-mode** semantic → primitive mapping |
 | `values-night/colors.xml` | **dark-mode** override (only the slots that differ from light) |
 
@@ -58,9 +58,9 @@ way a device-wide uiMode change does.
 
 | Token | Light | Dark | Role |
 |---|---|---|---|
-| `colorBackground` | `paper_75` | `navy_900` | app + window background |
-| `colorSurface` | `paper_50` | `navy_800` | cards, dialogs |
-| `colorSurfaceDim` | `paper_100` | `navy_700` | empty-state surfaces |
+| `colorBackground` | `cloud_200` | `navy_900` | app + window background |
+| `colorSurface` | `cloud_50` | `navy_800` | cards, dialogs |
+| `colorSurfaceDim` | `cloud_400` | `navy_700` | empty-state surfaces |
 | `colorOnSurface` | `navy_900` | `paper_50` | primary text |
 | `colorOnPrimary` | `navy_900` | `navy_900` | text on cyan fills |
 | `colorPrimary` | `signal_cyan_500` | (same) | brand accent |
@@ -69,14 +69,17 @@ way a device-wide uiMode change does.
 | `colorOutline` | `signal_cyan_300` | (same) | component borders (cyan @ ~18% alpha) |
 | `colorCardStroke` | `signal_cyan_200` | (same) | card stroke (cyan @ ~12% alpha) |
 | `colorIconContainerFill` | `signal_cyan_100` | (same) | subtle fills (cyan @ ~6%) |
-| `colorSuccess` / `colorError` / `colorWarning` | severity primitives | (same) | status |
+| `colorSuccess` | `green_500` | (same) | status: success |
+| `colorError` | `red_500` | (same) | status: error |
+| `colorWarning` | `amber_500` | (same) | status: warning |
 | `colorOverlayScrim` | `ink_900_a80` | (same) | low-power dim |
 
 The full primitive palette (including the M3 container family, surface
 hierarchy, tertiary, and inverse slots) lives in
 `colors_primitives.xml`. Callsites should never reference primitives
 directly; route through a semantic name and add one if the slot you
-need doesn't exist.
+need doesn't exist. `DocumentationAgreesWithCodeTest` holds every row of
+the table above to `colors.xml` and `values-night/colors.xml`.
 
 **M3 attr surface.** `Theme.Dish` pins the full M3 container hierarchy
 (`colorSurfaceContainer*`, `colorPrimaryContainer`, `colorTertiary`,
@@ -113,11 +116,14 @@ text/icon view (the recipe is a one-line `<selector>` in `res/color/`).
 
 **Primitives** (value-encoded dp/sp):
 
-- dp scale: `size_1, _2, _3, _4, _6, _8, _10, _11, _12, _14, _16, _18, _20,
-  _22, _24, _28, _32, _36, _40, _56, _64, _280` (literal dp value in name).
-  `0dp` is intentionally NOT here: it is reserved as the idiomatic Android
-  "weight-distributed child" sentinel.
-- sp scale: `text_10` through `text_24`, plus `text_64` (hero clock).
+- dp scale: `size_1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _14, _15,
+  _16, _18, _20, _22, _24, _28, _32, _36, _40, _56, _80, _96, _140, _160, _280,
+  _600` (literal dp value in name). `0dp` is intentionally NOT here: it is
+  reserved as the idiomatic Android "weight-distributed child" sentinel.
+- sp scale: `text_10, _11, _12, _13, _14, _15, _18, _22, _24, _64` (`text_64`
+  is the hero clock).
+
+`DocumentationAgreesWithCodeTest` holds both lists to `dimens_primitives.xml`.
 
 **Semantic** (grouped by section in `dimens.xml`):
 
@@ -242,6 +248,7 @@ the M3 base sets `letterSpacing=0` (no tracking) and `textAllCaps=false`
 
 Every style has `parent=""` so the attribute list is fully enumerated: no
 surprise inheritance from Material/AppCompat text-appearance defaults.
+`DocumentationAgreesWithCodeTest` holds the table to `text_appearance.xml`.
 
 ---
 

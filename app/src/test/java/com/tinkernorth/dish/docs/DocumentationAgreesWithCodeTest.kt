@@ -11,8 +11,9 @@ import java.io.File
 
 // A document that repeats a fact the code owns goes stale the day the code moves. Each fact a
 // document repeats is read back here and compared with its owner: the protocol number, the
-// third-party versions the CMake files pin, the navigation destinations, and the README's
-// release, links and the blocks it shares word for word with the other five READMEs.
+// third-party versions the CMake files pin, the navigation destinations, the design document's
+// type and colour tables, and the README's release, links and the blocks it shares word for
+// word with the other five READMEs.
 class DocumentationAgreesWithCodeTest {
     private val repo: File =
         generateSequence(File(System.getProperty("user.dir") ?: ".").absoluteFile) { it.parentFile }
@@ -108,6 +109,110 @@ class DocumentationAgreesWithCodeTest {
     }
 
     @Test
+    fun `the design document's type table states what each text appearance declares`() {
+        val dimens = dimensIn(text(DIMENS) + text(DIMEN_PRIMITIVES))
+        val declared = typeDeclaredBy(text(TEXT_APPEARANCES), dimens)
+        val documented = typeLinesIn(text("DESIGN.md")).map(::typeRowOf)
+
+        assertTrue("the styles were read", declared.size >= FEWEST_TEXT_APPEARANCES)
+        assertEquals(declared, documented.toSet())
+    }
+
+    @Test
+    fun `every row of the design document's colour table maps its token as the colour files do`() {
+        val day = coloursIn(text(COLOURS))
+        val night = day + coloursIn(text(NIGHT_COLOURS))
+        val lines = colourLinesIn(text("DESIGN.md"))
+        val unreadable = lines.filter { colourRowOf(it) == null }
+        val rows = lines.mapNotNull(::colourRowOf)
+
+        assertTrue("every row names one token and its primitives: $unreadable", unreadable.isEmpty())
+        assertTrue("the table was read", rows.size >= FEWEST_DOCUMENTED_COLOURS)
+        for (row in rows) {
+            assertEquals("${row.token} by day", REFERENCE + row.day, day[row.token])
+            assertEquals("${row.token} by night", REFERENCE + row.night, night[row.token])
+        }
+    }
+
+    @Test
+    fun `the type readers take each style from the resources and each row from the document`() {
+        val styles =
+            """
+            <style name="TextAppearance.Dish.Hero" parent="">
+                <item name="android:textSize">@dimen/text_hero</item>
+                <item name="android:textColor">@color/colorLowPowerText</item>
+                <item name="android:fontFamily">sans-serif-light</item>
+                <item name="android:textStyle">normal</item>
+                <item name="android:letterSpacing">0.04</item>
+            </style>
+            <style name="TextAppearance.Dish.Title" parent="">
+                <item name="android:textSize">@dimen/text_15</item>
+                <item name="android:textColor">@color/colorOnSurface</item>
+                <item name="android:fontFamily">sans-serif-medium</item>
+                <item name="android:textStyle">normal</item>
+                <item name="android:lineSpacingMultiplier">1.3</item>
+            </style>
+            """.trimIndent()
+        val dimens =
+            """
+            <dimen name="text_hero">@dimen/text_48</dimen>
+            <dimen name="text_48">48sp</dimen>
+            <dimen name="text_15">15sp</dimen>
+            """.trimIndent()
+        val table =
+            """
+            | Style | size | color | family | weight | spacing | line × |
+            |---|---|---|---|---|---|---|
+            | `Hero` | 48sp | low-power text | sans-serif-light | normal | 0.04 | none |
+            | `Title` | 15sp | on-surface | sans-serif-medium | normal | none | 1.3 |
+            """.trimIndent()
+        val hero = TypeRow("Hero", "48sp", "colorLowPowerText", "sans-serif-light", "normal", "0.04", NONE)
+        val title = TypeRow("Title", "15sp", "colorOnSurface", "sans-serif-medium", "normal", NONE, "1.3")
+
+        assertEquals(setOf(hero, title), typeDeclaredBy(styles, dimensIn(dimens)))
+        assertEquals(listOf(hero, title), typeLinesIn(table).map(::typeRowOf))
+    }
+
+    @Test
+    fun `the colour reader takes a row's two primitives, the day's for a night that keeps it, and no shared row`() {
+        val table =
+            """
+            | Token | Light | Dark | Role |
+            |---|---|---|---|
+            | `colorMuted` | `slate_500` | `slate_300` | secondary text |
+            | `colorError` | `red_500` | (same) | status |
+            | `colorSuccess` / `colorError` | severity primitives | (same) | status |
+            """.trimIndent()
+        val muted = ColourRow("colorMuted", "slate_500", "slate_300")
+        val error = ColourRow("colorError", "red_500", "red_500")
+
+        assertEquals(listOf(muted, error, null), colourLinesIn(table).map(::colourRowOf))
+    }
+
+    @Test
+    fun `the design document lists every size and text size on the scale, and no other`() {
+        val declared = dimensIn(text(DIMEN_PRIMITIVES)).keys
+        val document = text("DESIGN.md")
+
+        assertEquals(declared.filter { it.startsWith(DP_PREFIX) }.toSet(), scaleListedIn(document, "dp").toSet())
+        assertEquals(declared.filter { it.startsWith(SP_PREFIX) }.toSet(), scaleListedIn(document, "sp").toSet())
+    }
+
+    @Test
+    fun `the scale reader takes each name of a list that runs over lines, and none for a scale the document lacks`() {
+        val document =
+            """
+            - dp scale: `size_1, _2,
+              _40` (literal dp value in name).
+            - sp scale: `text_10, _48` (`text_48` is the low-power clock).
+            """.trimIndent()
+
+        assertEquals(listOf("size_1", "size_2", "size_40"), scaleListedIn(document, "dp"))
+        assertEquals(listOf("text_10", "text_48"), scaleListedIn(document, "sp"))
+        assertEquals(emptyList<String>(), scaleListedIn(document, "donate dp"))
+    }
+
+    @Test
     fun `the README names the newest released version in the CHANGELOG`() {
         val released = newestReleasedIn(text("CHANGELOG.md"))
 
@@ -151,10 +256,130 @@ class DocumentationAgreesWithCodeTest {
         assertEquals(listOf("first\nblock", "second block"), sharedBlocksIn(fixture))
     }
 
+    private data class TypeRow(
+        val style: String,
+        val size: String,
+        val colour: String,
+        val family: String,
+        val weight: String,
+        val letterSpacing: String,
+        val lineSpacing: String,
+    )
+
+    private data class ColourRow(
+        val token: String,
+        val day: String,
+        val night: String,
+    )
+
     private companion object {
         const val FEWEST_DESTINATIONS = 15
         const val FEWEST_SHARED_BLOCKS = 7
+        const val FEWEST_TEXT_APPEARANCES = 15
+        const val FEWEST_DOCUMENTED_COLOURS = 10
         const val SHARED_BLOCKS = "app/src/test/resources/readme/shared-blocks.md"
+        const val TEXT_APPEARANCES = "app/src/main/res/values/text_appearance.xml"
+        const val DIMENS = "app/src/main/res/values/dimens.xml"
+        const val DIMEN_PRIMITIVES = "app/src/main/res/values/dimens_primitives.xml"
+        const val DP_PREFIX = "size_"
+        const val SP_PREFIX = "text_"
+        const val COLOURS = "app/src/main/res/values/colors.xml"
+        const val NIGHT_COLOURS = "app/src/main/res/values-night/colors.xml"
+        const val TYPE_HEADER = "| Style | size | color | family | weight | spacing | line × |"
+        const val COLOUR_HEADER = "| Token | Light | Dark | Role |"
+        const val STYLE_PREFIX = "TextAppearance.Dish."
+        const val DIMEN_REFERENCE = "@dimen/"
+        const val REFERENCE = "@color/"
+        const val NONE = "none"
+
+        fun tokenNamed(words: String): String =
+            "color" + words.split('-', ' ').joinToString("") { it.replaceFirstChar(Char::uppercaseChar) }
+
+        fun tableLinesAfter(
+            document: String,
+            header: String,
+        ): List<String> =
+            document
+                .substringAfter(header)
+                .lineSequence()
+                .drop(2)
+                .takeWhile { it.startsWith("|") }
+                .toList()
+
+        fun typeLinesIn(document: String): List<String> = tableLinesAfter(document, TYPE_HEADER)
+
+        fun scaleListedIn(
+            document: String,
+            scale: String,
+        ): List<String> {
+            val list = Regex("""^- ${Regex.escape(scale)} scale: `([^`]+)`""", RegexOption.MULTILINE)
+            val names =
+                list
+                    .find(document)
+                    ?.groupValues
+                    ?.get(1)
+                    ?.split(',')
+                    ?.map(String::trim)
+                    .orEmpty()
+            val prefix = names.firstOrNull()?.substringBefore('_').orEmpty()
+            return names.map { if (it.startsWith('_')) prefix + it else it }
+        }
+
+        fun typeRowOf(line: String): TypeRow? {
+            val cells = TYPE_ROW.find(line)?.groupValues ?: return null
+            return TypeRow(cells[1], cells[2], tokenNamed(cells[3]), cells[4], cells[5], cells[6], cells[7])
+        }
+
+        fun dimensIn(xml: String): Map<String, String> = DIMEN.findAll(xml).associate { it.groupValues[1] to it.groupValues[2] }
+
+        fun resolvedDimen(
+            value: String,
+            dimens: Map<String, String>,
+        ): String {
+            val named = value.removePrefix(DIMEN_REFERENCE)
+            val isAReference = named != value
+            return if (isAReference) resolvedDimen(checkNotNull(dimens[named]) { "no dimen named $named" }, dimens) else value
+        }
+
+        fun typeDeclaredBy(
+            xml: String,
+            dimens: Map<String, String>,
+        ): Set<TypeRow> =
+            STYLE
+                .findAll(xml)
+                .map { style ->
+                    val items = ITEM.findAll(style.groupValues[2]).associate { it.groupValues[1] to it.groupValues[2] }
+                    TypeRow(
+                        style = style.groupValues[1],
+                        size = resolvedDimen(items["textSize"] ?: NONE, dimens),
+                        colour = (items["textColor"] ?: NONE).removePrefix(REFERENCE),
+                        family = items["fontFamily"] ?: NONE,
+                        weight = items["textStyle"] ?: NONE,
+                        letterSpacing = items["letterSpacing"] ?: NONE,
+                        lineSpacing = items["lineSpacingMultiplier"] ?: NONE,
+                    )
+                }.toSet()
+
+        fun colourLinesIn(document: String): List<String> = tableLinesAfter(document, COLOUR_HEADER)
+
+        fun colourRowOf(line: String): ColourRow? {
+            val cells = COLOUR_ROW.find(line)?.groupValues ?: return null
+            val day = cells[2]
+            val night = cells[3].ifEmpty { day }
+            return ColourRow(cells[1], day, night)
+        }
+
+        fun coloursIn(xml: String): Map<String, String> = COLOUR.findAll(xml).associate { it.groupValues[1] to it.groupValues[2].trim() }
+
+        val STYLE = Regex("""<style name="${Regex.escape(STYLE_PREFIX)}([\w.]+)"[^>]*>(.*?)</style>""", RegexOption.DOT_MATCHES_ALL)
+        val ITEM = Regex("""<item name="android:(\w+)">([^<]*)</item>""")
+        val DIMEN = Regex("""<dimen name="(\w+)">\s*([^<\s]+)\s*</dimen>""")
+        val COLOUR = Regex("""<color name="(\w+)">([^<]+)</color>""")
+        val TYPE_ROW =
+            Regex(
+                """^\|\s*`([\w.]+)`\s*\|\s*(\d+sp)\s*\|\s*([\w -]+?)\s*\|\s*([\w-]+)\s*\|\s*(\w+)\s*\|\s*([\w.]+)\s*\|\s*([\w.]+)\s*\|$""",
+            )
+        val COLOUR_ROW = Regex("""^\|\s*`(color\w+)`\s*\|\s*`(\w+)`\s*\|\s*(?:`(\w+)`|\(same\))\s*\|[^|]*\|$""")
 
         fun newestReleasedIn(changelog: String): String? =
             Regex("""^## \[(\d+\.\d+\.\d+)]""", RegexOption.MULTILINE).find(changelog)?.groupValues?.get(1)
@@ -209,14 +434,9 @@ class DocumentationAgreesWithCodeTest {
                 .map { it.groupValues[1] }
                 .toSet()
 
-        fun destinationsDocumentedIn(document: String): Set<String> {
-            val table = document.substringAfter("| Destination | Activity | Args |")
-            return table
-                .lineSequence()
-                .drop(2)
-                .takeWhile { it.startsWith("|") }
+        fun destinationsDocumentedIn(document: String): Set<String> =
+            tableLinesAfter(document, "| Destination | Activity | Args |")
                 .mapNotNull { Regex("""^\|\s*`(\w+)`""").find(it)?.groupValues?.get(1) }
                 .toSet()
-        }
     }
 }
