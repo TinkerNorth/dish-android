@@ -52,7 +52,7 @@ class SatelliteCapabilitiesRepository
         ): ServerCapabilitiesDto? {
             val reply =
                 runCatching {
-                    gateway.serverCapabilities(server.ip, server.httpPort, satelliteId)
+                    gateway.serverCapabilities(server.ip, server.httpPort)
                 }.getOrNull() ?: return null
             if (reply.status != HttpURLConnection.HTTP_OK || reply.body.isBlank()) return null
             val caps =

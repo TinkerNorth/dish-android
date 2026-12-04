@@ -424,7 +424,7 @@ class SatelliteConnectionManagerTest : SatelliteConnectionManagerFixture() {
             mgr.forget(serverId)
             scope.testScheduler.advanceUntilIdle()
 
-            coVerify { discoveryRepo.unpair(any(), any(), "test-device-id", any(), any()) }
+            coVerify { discoveryRepo.unpair(any(), any(), "test-device-id", any()) }
             verify { store.forgetSatellite(serverId) }
             assertNull(mgr.connections.value[serverId])
         }
@@ -441,7 +441,7 @@ class SatelliteConnectionManagerTest : SatelliteConnectionManagerFixture() {
             var pinDrops = 0
             var dropsBeforeTheAnswer = -1
             every { store.satellitePins.forget(server.ip) } answers { pinDrops++ }
-            coEvery { discoveryRepo.unpair(any(), any(), any(), any(), any()) } answers {
+            coEvery { discoveryRepo.unpair(any(), any(), any(), any()) } answers {
                 dropsBeforeTheAnswer = pinDrops
                 ok("""{"ok":true}""")
             }
@@ -813,10 +813,10 @@ class SatelliteConnectionManagerTest : SatelliteConnectionManagerFixture() {
     fun `pair 409 with a speakable version retries once at that version`() =
         runMgrTest { mgr, events ->
             coEvery {
-                discoveryRepo.pair(any(), any(), any(), any(), any(), any(), any(), eq(DISH_PROTOCOL_CURRENT))
+                discoveryRepo.pair(any(), any(), any(), any(), any(), any(), eq(DISH_PROTOCOL_CURRENT))
             } returns reply(409, """{"error":"protocol version unsupported","supported":1}""")
             coEvery {
-                discoveryRepo.pair(any(), any(), any(), any(), any(), any(), any(), eq(1))
+                discoveryRepo.pair(any(), any(), any(), any(), any(), any(), eq(1))
             } returns ok("""{"ok":false,"error":"PIN required"}""")
 
             mgr.connect(server, ConnectIntent.USER_INITIATED)
@@ -827,7 +827,7 @@ class SatelliteConnectionManagerTest : SatelliteConnectionManagerFixture() {
                 events.any { it is ConnectionEvent.PairingRequired },
             )
             coVerify(exactly = 1) {
-                discoveryRepo.pair(any(), any(), any(), any(), any(), any(), any(), eq(1))
+                discoveryRepo.pair(any(), any(), any(), any(), any(), any(), eq(1))
             }
         }
 
@@ -835,10 +835,10 @@ class SatelliteConnectionManagerTest : SatelliteConnectionManagerFixture() {
     fun `pairWithPin 409 with a speakable version retries once at it with the same PIN`() =
         runMgrTest { mgr, events ->
             coEvery {
-                discoveryRepo.pair(any(), any(), any(), any(), "1234", any(), any(), eq(DISH_PROTOCOL_CURRENT))
+                discoveryRepo.pair(any(), any(), any(), any(), "1234", any(), eq(DISH_PROTOCOL_CURRENT))
             } returns reply(409, """{"error":"protocol version unsupported","supported":1}""")
             coEvery {
-                discoveryRepo.pair(any(), any(), any(), any(), "1234", any(), any(), eq(1))
+                discoveryRepo.pair(any(), any(), any(), any(), "1234", any(), eq(1))
             } returns ok("""{"ok":false,"error":"Invalid PIN"}""")
 
             mgr.pairWithPin(server, "1234")
@@ -849,7 +849,7 @@ class SatelliteConnectionManagerTest : SatelliteConnectionManagerFixture() {
                 events.any { it is ConnectionEvent.Error && it.error == ConnectionError.PairingRefused("Invalid PIN") },
             )
             coVerify(exactly = 1) {
-                discoveryRepo.pair(any(), any(), any(), any(), "1234", any(), any(), eq(1))
+                discoveryRepo.pair(any(), any(), any(), any(), "1234", any(), eq(1))
             }
         }
 
@@ -857,10 +857,10 @@ class SatelliteConnectionManagerTest : SatelliteConnectionManagerFixture() {
     fun `requestApproval 409 with a speakable version retries once at it with the same client PIN`() =
         runMgrTest { mgr, events ->
             coEvery {
-                discoveryRepo.pair(any(), any(), any(), any(), "", "4242", any(), eq(DISH_PROTOCOL_CURRENT))
+                discoveryRepo.pair(any(), any(), any(), any(), "", "4242", eq(DISH_PROTOCOL_CURRENT))
             } returns reply(409, """{"error":"protocol version unsupported","supported":1}""")
             coEvery {
-                discoveryRepo.pair(any(), any(), any(), any(), "", "4242", any(), eq(1))
+                discoveryRepo.pair(any(), any(), any(), any(), "", "4242", eq(1))
             } returns ok("""{"status":"pending"}""")
             var polls = 0
             coEvery { discoveryRepo.pairStatus(any(), any(), any()) } coAnswers {
@@ -875,7 +875,7 @@ class SatelliteConnectionManagerTest : SatelliteConnectionManagerFixture() {
             assertTrue("the downgraded retry should reach the approval poll, got $events", polls > 0)
             assertTrue(events.none { it is ConnectionEvent.Error })
             coVerify(exactly = 1) {
-                discoveryRepo.pair(any(), any(), any(), any(), "", "4242", any(), eq(1))
+                discoveryRepo.pair(any(), any(), any(), any(), "", "4242", eq(1))
             }
 
             mgr.disconnect(serverId)

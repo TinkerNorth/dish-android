@@ -40,6 +40,15 @@ lockstep, and do not share a version number.
   menu gives the controls the room the name, readouts and menu took; the *Title
   bar* switch under *Settings* → *On-screen controller* brings it back. (#225)
 
+### Fixed
+
+- **A reinstalled Satellite's controller microphone and speaker come back.** Dish kept a
+  second copy of each Satellite's certificate for one read, the one where the Satellite
+  says what it offers, and *Forget* never removed it. Once Satellite was reinstalled and
+  paired again, Dish refused that read without telling you, so what only that read
+  reports, the controller microphone and speaker among it, was not offered for that
+  computer again. The copy is gone, and Dish deletes the ones earlier versions kept.
+
 ## [2.9.0] - 2026-12-04
 
 ### Added

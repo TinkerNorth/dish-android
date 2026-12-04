@@ -42,7 +42,7 @@ class SatelliteCapabilitiesRepositoryTest {
     @Test
     fun `a host block seeds the host layer and the runtime store`() =
         runTest {
-            coEvery { gateway.serverCapabilities(any(), any(), any()) } returns
+            coEvery { gateway.serverCapabilities(any(), any()) } returns
                 HttpReply(200, body(motionAvailable = false, rumbleSupported = false), null)
 
             val caps = repo.refresh(server, "sat-1")
@@ -68,7 +68,7 @@ class SatelliteCapabilitiesRepositoryTest {
                     rumbleReturn = true,
                 )
             hostFeaturesStore.setFeatures("sat-1", fromCatalog)
-            coEvery { gateway.serverCapabilities(any(), any(), any()) } returns
+            coEvery { gateway.serverCapabilities(any(), any()) } returns
                 HttpReply(200, body(motionAvailable = true, rumbleSupported = true), null)
 
             repo.refresh(server, "sat-1")
@@ -83,7 +83,7 @@ class SatelliteCapabilitiesRepositoryTest {
         runTest {
             // Decouples the static seed (present) from the runtime read (down right now):
             // the headline item-5 scenario.
-            coEvery { gateway.serverCapabilities(any(), any(), any()) } returns
+            coEvery { gateway.serverCapabilities(any(), any()) } returns
                 HttpReply(200, body(motionAvailable = false, rumbleSupported = true), null)
 
             repo.refresh(server, "sat-1")
@@ -97,7 +97,7 @@ class SatelliteCapabilitiesRepositoryTest {
     @Test
     fun `the last capabilities fetched are kept for a support report`() =
         runTest {
-            coEvery { gateway.serverCapabilities(any(), any(), any()) } returns
+            coEvery { gateway.serverCapabilities(any(), any()) } returns
                 HttpReply(200, body(motionAvailable = true, rumbleSupported = true), null)
             assertNull(repo.lastFetched("sat-1"))
 
@@ -109,10 +109,10 @@ class SatelliteCapabilitiesRepositoryTest {
     @Test
     fun `a failed fetch keeps the capabilities fetched before it`() =
         runTest {
-            coEvery { gateway.serverCapabilities(any(), any(), any()) } returns
+            coEvery { gateway.serverCapabilities(any(), any()) } returns
                 HttpReply(200, body(motionAvailable = true, rumbleSupported = true), null)
             repo.refresh(server, "sat-1")
-            coEvery { gateway.serverCapabilities(any(), any(), any()) } returns HttpReply(404, "", null)
+            coEvery { gateway.serverCapabilities(any(), any()) } returns HttpReply(404, "", null)
 
             repo.refresh(server, "sat-1")
 
@@ -122,7 +122,7 @@ class SatelliteCapabilitiesRepositoryTest {
     @Test
     fun `a non-200 reply yields null and writes nothing`() =
         runTest {
-            coEvery { gateway.serverCapabilities(any(), any(), any()) } returns HttpReply(404, "", null)
+            coEvery { gateway.serverCapabilities(any(), any()) } returns HttpReply(404, "", null)
 
             assertNull(repo.refresh(server, "sat-1"))
             assertNull(hostFeaturesStore.featuresFor("sat-1"))
@@ -136,7 +136,7 @@ class SatelliteCapabilitiesRepositoryTest {
                 """{"protocolVersion":1,"serverVersion":"1.5.0","maxControllers":16,""" +
                     """"backend":{"id":"vigem","supported":true,"available":true,"errorCode":null},""" +
                     """"motion":{"available":true}}"""
-            coEvery { gateway.serverCapabilities(any(), any(), any()) } returns HttpReply(200, legacyBody, null)
+            coEvery { gateway.serverCapabilities(any(), any()) } returns HttpReply(200, legacyBody, null)
 
             repo.refresh(server, "sat-1")
 
@@ -147,7 +147,7 @@ class SatelliteCapabilitiesRepositoryTest {
     @Test
     fun `a transport failure yields null and writes nothing`() =
         runTest {
-            coEvery { gateway.serverCapabilities(any(), any(), any()) } throws RuntimeException("ECONNREFUSED")
+            coEvery { gateway.serverCapabilities(any(), any()) } throws RuntimeException("ECONNREFUSED")
 
             assertNull(repo.refresh(server, "sat-1"))
             assertNull(hostFeaturesStore.featuresFor("sat-1"))
@@ -157,7 +157,7 @@ class SatelliteCapabilitiesRepositoryTest {
     @Test
     fun `a malformed 200 body yields null and writes neither store`() =
         runTest {
-            coEvery { gateway.serverCapabilities(any(), any(), any()) } returns HttpReply(200, "not json", null)
+            coEvery { gateway.serverCapabilities(any(), any()) } returns HttpReply(200, "not json", null)
 
             assertNull(repo.refresh(server, "sat-1"))
             assertNull(hostFeaturesStore.featuresFor("sat-1"))
@@ -167,7 +167,7 @@ class SatelliteCapabilitiesRepositoryTest {
     @Test
     fun `an empty 200 body yields null and writes nothing`() =
         runTest {
-            coEvery { gateway.serverCapabilities(any(), any(), any()) } returns HttpReply(200, "", null)
+            coEvery { gateway.serverCapabilities(any(), any()) } returns HttpReply(200, "", null)
 
             assertNull(repo.refresh(server, "sat-1"))
             assertNull(hostFeaturesStore.featuresFor("sat-1"))
@@ -212,7 +212,7 @@ class SatelliteCapabilitiesRepositoryTest {
     @Test
     fun `the controllerAudio block lands both directions`() =
         runTest {
-            coEvery { gateway.serverCapabilities(any(), any(), any()) } returns
+            coEvery { gateway.serverCapabilities(any(), any()) } returns
                 HttpReply(200, bodyWithControllerAudio(enabled = true, mic = true, speaker = true), null)
 
             repo.refresh(server, "sat-1")
@@ -235,7 +235,7 @@ class SatelliteCapabilitiesRepositoryTest {
                     rumbleReturn = true,
                 )
             hostFeaturesStore.setFeatures("sat-1", fromCatalog)
-            coEvery { gateway.serverCapabilities(any(), any(), any()) } returns
+            coEvery { gateway.serverCapabilities(any(), any()) } returns
                 HttpReply(200, bodyWithControllerAudio(enabled = true, mic = true, speaker = true, hapticAudio = true), null)
 
             repo.refresh(server, "sat-1")
@@ -250,7 +250,7 @@ class SatelliteCapabilitiesRepositoryTest {
         runTest {
             // The two switches gate the WIRE, not the persona: the pad still has both
             // endpoints, so muting one direction must not take the other down with it.
-            coEvery { gateway.serverCapabilities(any(), any(), any()) } returns
+            coEvery { gateway.serverCapabilities(any(), any()) } returns
                 HttpReply(200, bodyWithControllerAudio(enabled = true, mic = false, speaker = true), null)
 
             repo.refresh(server, "sat-1")
@@ -263,7 +263,7 @@ class SatelliteCapabilitiesRepositoryTest {
     @Test
     fun `a host that switched the speaker off keeps its microphone`() =
         runTest {
-            coEvery { gateway.serverCapabilities(any(), any(), any()) } returns
+            coEvery { gateway.serverCapabilities(any(), any()) } returns
                 HttpReply(200, bodyWithControllerAudio(enabled = true, mic = true, speaker = false), null)
 
             repo.refresh(server, "sat-1")
@@ -278,7 +278,7 @@ class SatelliteCapabilitiesRepositoryTest {
         runTest {
             // The master switch is off while the direction switches and the backend all still
             // say yes: the block is the host's own verdict and outranks both.
-            coEvery { gateway.serverCapabilities(any(), any(), any()) } returns
+            coEvery { gateway.serverCapabilities(any(), any()) } returns
                 HttpReply(200, bodyWithControllerAudio(enabled = false, mic = true, speaker = true), null)
 
             repo.refresh(server, "sat-1")
@@ -304,7 +304,7 @@ class SatelliteCapabilitiesRepositoryTest {
                     """"keyboardControl":{"supported":false},""" +
                     """"rumble":{"supported":true,"available":true}},""" +
                     """"controllerAudio":{"enabled":true,"mic":true,"speaker":false,"headset":"future"}}"""
-            coEvery { gateway.serverCapabilities(any(), any(), any()) } returns HttpReply(200, futureBody, null)
+            coEvery { gateway.serverCapabilities(any(), any()) } returns HttpReply(200, futureBody, null)
 
             val caps = repo.refresh(server, "sat-1")
 
@@ -320,7 +320,7 @@ class SatelliteCapabilitiesRepositoryTest {
             // The satellite carries audio but predates the host block: the per-backend flag is
             // all there is, and it answers for both directions or the feature disappears on
             // every host older than the block.
-            coEvery { gateway.serverCapabilities(any(), any(), any()) } returns
+            coEvery { gateway.serverCapabilities(any(), any()) } returns
                 HttpReply(200, bodyWithBackends(available = true, audio = true), null)
 
             repo.refresh(server, "sat-1")
@@ -343,7 +343,7 @@ class SatelliteCapabilitiesRepositoryTest {
                     rumbleReturn = true,
                 )
             hostFeaturesStore.setFeatures("sat-1", fromCatalog)
-            coEvery { gateway.serverCapabilities(any(), any(), any()) } returns
+            coEvery { gateway.serverCapabilities(any(), any()) } returns
                 HttpReply(200, bodyWithControllerAudio(enabled = true, mic = true, speaker = false), null)
 
             repo.refresh(server, "sat-1")
@@ -357,7 +357,7 @@ class SatelliteCapabilitiesRepositoryTest {
     @Test
     fun `a host with controller audio switched off reports none`() =
         runTest {
-            coEvery { gateway.serverCapabilities(any(), any(), any()) } returns
+            coEvery { gateway.serverCapabilities(any(), any()) } returns
                 HttpReply(200, bodyWithBackends(available = true, audio = false), null)
 
             repo.refresh(server, "sat-1")
@@ -369,7 +369,7 @@ class SatelliteCapabilitiesRepositoryTest {
     @Test
     fun `an audio backend that cannot open its bus offers nothing`() =
         runTest {
-            coEvery { gateway.serverCapabilities(any(), any(), any()) } returns
+            coEvery { gateway.serverCapabilities(any(), any()) } returns
                 HttpReply(200, bodyWithBackends(available = false, audio = true), null)
 
             repo.refresh(server, "sat-1")
@@ -387,7 +387,7 @@ class SatelliteCapabilitiesRepositoryTest {
                 """{"protocolVersion":1,"serverVersion":"1.5.0","maxControllers":16,""" +
                     """"backend":{"id":"vigem","supported":true,"available":true,"errorCode":null},""" +
                     """"motion":{"available":true}}"""
-            coEvery { gateway.serverCapabilities(any(), any(), any()) } returns HttpReply(200, legacyBody, null)
+            coEvery { gateway.serverCapabilities(any(), any()) } returns HttpReply(200, legacyBody, null)
 
             repo.refresh(server, "sat-1")
 
@@ -405,7 +405,7 @@ class SatelliteCapabilitiesRepositoryTest {
                     """"mouseControl":{"supported":true,"available":true},""" +
                     """"keyboardControl":{"supported":false},""" +
                     """"rumble":{"supported":false,"available":false}}}"""
-            coEvery { gateway.serverCapabilities(any(), any(), any()) } returns HttpReply(200, noMotionBody, null)
+            coEvery { gateway.serverCapabilities(any(), any()) } returns HttpReply(200, noMotionBody, null)
 
             repo.refresh(server, "sat-1")
 

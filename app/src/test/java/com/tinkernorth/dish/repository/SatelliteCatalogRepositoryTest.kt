@@ -31,7 +31,7 @@ class SatelliteCatalogRepositoryTest {
     private val replies = ArrayDeque<HttpReply>()
 
     private fun stubGateway() {
-        coEvery { gateway.catalog(any(), any(), any(), anyNullable(), any()) } coAnswers {
+        coEvery { gateway.catalog(any(), any(), any(), anyNullable()) } coAnswers {
             receivedEtags += arg<String?>(3)
             replies.removeFirst()
         }
@@ -61,7 +61,7 @@ class SatelliteCatalogRepositoryTest {
             stubGateway()
             replies += HttpReply(200, catalogBody, null)
             repo.catalogFor(server, "sat-1")
-            coEvery { gateway.catalog(any(), any(), any(), anyNullable(), any()) } throws
+            coEvery { gateway.catalog(any(), any(), any(), anyNullable()) } throws
                 RuntimeException("ECONNREFUSED")
 
             val stale = repo.catalogFor(server, "sat-1")
@@ -87,7 +87,7 @@ class SatelliteCatalogRepositoryTest {
     @Test
     fun `a never-reachable satellite yields null, no cache to serve`() =
         runTest {
-            coEvery { gateway.catalog(any(), any(), any(), anyNullable(), any()) } throws
+            coEvery { gateway.catalog(any(), any(), any(), anyNullable()) } throws
                 RuntimeException("ECONNREFUSED")
 
             assertNull(repo.catalogFor(server, "sat-1"))
@@ -131,7 +131,7 @@ class SatelliteCatalogRepositoryTest {
     @Test
     fun `a transport failure does not publish`() =
         runTest {
-            coEvery { gateway.catalog(any(), any(), any(), anyNullable(), any()) } throws
+            coEvery { gateway.catalog(any(), any(), any(), anyNullable()) } throws
                 RuntimeException("ECONNREFUSED")
 
             repo.catalogFor(server, "sat-1")

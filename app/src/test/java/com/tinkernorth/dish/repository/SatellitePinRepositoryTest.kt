@@ -9,40 +9,40 @@ import org.junit.Test
 
 class SatellitePinRepositoryTest {
     @Test
-    fun `pin then read round-trips a fingerprint by satellite id`() {
+    fun `pin then read round-trips a fingerprint by address`() {
         val (ctx, _) = mapBackedPrefs()
         val repo = SatellitePinRepository(ctx)
-        repo.pin("satellite:mid:abc", "deadbeef")
-        assertEquals("deadbeef", repo.pinnedFingerprint("satellite:mid:abc"))
+        repo.pin("10.0.0.1", "deadbeef")
+        assertEquals("deadbeef", repo.pinnedFingerprint("10.0.0.1"))
     }
 
     @Test
-    fun `pinnedFingerprint for an unknown satellite is null`() {
+    fun `pinnedFingerprint for an unknown address is null`() {
         val (ctx, _) = mapBackedPrefs()
         val repo = SatellitePinRepository(ctx)
-        assertNull(repo.pinnedFingerprint("satellite:mid:nope"))
+        assertNull(repo.pinnedFingerprint("10.0.0.99"))
     }
 
     @Test
     fun `pins survive into a fresh repo over the same prefs`() {
         val (ctx, store) = mapBackedPrefs()
-        SatellitePinRepository(ctx).pin("satellite:mid:abc", "AABB")
+        SatellitePinRepository(ctx).pin("10.0.0.1", "AABB")
 
         val repo2 = SatellitePinRepository(mapBackedPrefs(store).first)
-        assertEquals("AABB", repo2.pinnedFingerprint("satellite:mid:abc"))
+        assertEquals("AABB", repo2.pinnedFingerprint("10.0.0.1"))
     }
 
     @Test
     fun `forget drops one pin and leaves the others`() {
         val (ctx, _) = mapBackedPrefs()
         val repo = SatellitePinRepository(ctx)
-        repo.pin("satellite:mid:a", "AA")
-        repo.pin("satellite:mid:b", "BB")
+        repo.pin("10.0.0.1", "AA")
+        repo.pin("10.0.0.2", "BB")
 
-        repo.forget("satellite:mid:a")
+        repo.forget("10.0.0.1")
 
-        assertNull(repo.pinnedFingerprint("satellite:mid:a"))
-        assertEquals("BB", repo.pinnedFingerprint("satellite:mid:b"))
+        assertNull(repo.pinnedFingerprint("10.0.0.1"))
+        assertEquals("BB", repo.pinnedFingerprint("10.0.0.2"))
     }
 
     @Test
@@ -57,13 +57,40 @@ class SatellitePinRepositoryTest {
     }
 
     @Test
+    fun `the pins an older version filed under a satellite's id are gone once the store opens, and only those`() {
+        // Until 2.10.0 a capabilities read filed a second pin under the satellite's id, which no
+        // Forget dropped. Nothing files one there now.
+        val (ctx, store) =
+            mapBackedPrefs(
+                mutableMapOf(
+                    "satellite_cert_pin:satellite:mid:abc" to "AA",
+                    "satellite_cert_pin:satellite:10.0.0.9:9876" to "BB",
+                    "satellite_cert_pin:10.0.0.1" to "CC",
+                    "satellite_cert_pin:moonlight:host-1" to "DD",
+                    "satellite_shared_key:satellite:mid:abc" to "sealed:00",
+                ),
+            )
+
+        assertEquals("CC", SatellitePinRepository(ctx).pinnedFingerprint("10.0.0.1"))
+
+        assertEquals(
+            setOf(
+                "satellite_cert_pin:10.0.0.1",
+                "satellite_cert_pin:moonlight:host-1",
+                "satellite_shared_key:satellite:mid:abc",
+            ),
+            store.keys,
+        )
+    }
+
+    @Test
     fun `pin does not leak into a sibling shared-key repo over the same prefs`() {
         // Both repos co-tenant the connection_store prefs file under different key prefixes.
         val (ctx, store) = mapBackedPrefs()
-        SatellitePinRepository(ctx).pin("satellite:mid:a", "CAFE")
+        SatellitePinRepository(ctx).pin("10.0.0.1", "CAFE")
 
         val keys = SatelliteSharedKeyRepository(mapBackedPrefs(store).first, ReversingSealer())
-        assertNull("cert pin must not surface as a shared key", keys.get("satellite:mid:a"))
-        assertNotNull(SatellitePinRepository(mapBackedPrefs(store).first).pinnedFingerprint("satellite:mid:a"))
+        assertNull("cert pin must not surface as a shared key", keys.get("10.0.0.1"))
+        assertNotNull(SatellitePinRepository(mapBackedPrefs(store).first).pinnedFingerprint("10.0.0.1"))
     }
 }

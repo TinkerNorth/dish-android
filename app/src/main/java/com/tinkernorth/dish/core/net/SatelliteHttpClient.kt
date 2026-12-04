@@ -73,7 +73,7 @@ class SatelliteHttpClient
     constructor(
         private val pins: SatellitePinRepository,
     ) {
-        // One context per request: the trust manager is bound to the satellite id it pins for.
+        // One context per request: the trust manager is bound to the address it pins for.
         private fun socketFactoryOver(trust: TofuTrustManager): SSLSocketFactory =
             SSLContext
                 .getInstance(TLS_CONTEXT)
@@ -96,7 +96,6 @@ class SatelliteHttpClient
             descriptorsJson: String,
             requestMouseControl: Boolean,
             protocolVersion: Int,
-            satelliteId: String,
         ): HttpReply =
             request(
                 method = "PUT",
@@ -106,7 +105,6 @@ class SatelliteHttpClient
                 deviceId = deviceId,
                 hmacProof = hmacProof,
                 body = sessionPutBody(deviceId, deviceName, protocolVersion, descriptorsJson, requestMouseControl),
-                satelliteId = satelliteId,
             )
 
         // GET /api/connections/{id}: the reconcile endpoint (applied state + epoch).
@@ -116,7 +114,6 @@ class SatelliteHttpClient
             connectionId: String,
             deviceId: String,
             hmacProof: String,
-            satelliteId: String,
         ): HttpReply =
             request(
                 method = "GET",
@@ -126,7 +123,6 @@ class SatelliteHttpClient
                 deviceId = deviceId,
                 hmacProof = hmacProof,
                 body = null,
-                satelliteId = satelliteId,
             )
 
         // PUT /api/connections/{id}/controllers/{idx}: single-slot descriptor
@@ -140,7 +136,6 @@ class SatelliteHttpClient
             deviceId: String,
             hmacProof: String,
             descriptorJson: String,
-            satelliteId: String,
         ): HttpReply =
             request(
                 method = "PUT",
@@ -150,7 +145,6 @@ class SatelliteHttpClient
                 deviceId = deviceId,
                 hmacProof = hmacProof,
                 body = descriptorJson,
-                satelliteId = satelliteId,
             )
 
         // DELETE .../controllers/{idx}: removes the SLOT only; the session lives on.
@@ -161,7 +155,6 @@ class SatelliteHttpClient
             ctrlIdx: Int,
             deviceId: String,
             hmacProof: String,
-            satelliteId: String,
         ): HttpReply =
             request(
                 method = "DELETE",
@@ -171,7 +164,6 @@ class SatelliteHttpClient
                 deviceId = deviceId,
                 hmacProof = hmacProof,
                 body = null,
-                satelliteId = satelliteId,
             )
 
         fun disconnect(
@@ -180,7 +172,6 @@ class SatelliteHttpClient
             connectionId: String,
             deviceId: String,
             hmacProof: String,
-            satelliteId: String,
         ): HttpReply =
             request(
                 method = "DELETE",
@@ -190,7 +181,6 @@ class SatelliteHttpClient
                 deviceId = deviceId,
                 hmacProof = hmacProof,
                 body = disconnectBody(deviceId),
-                satelliteId = satelliteId,
             )
 
         // DELETE /api/pair: self-unpair (forget on the dish also forgets us on
@@ -200,7 +190,6 @@ class SatelliteHttpClient
             port: Int,
             deviceId: String,
             hmacProof: String,
-            satelliteId: String,
         ): HttpReply =
             request(
                 method = "DELETE",
@@ -210,7 +199,6 @@ class SatelliteHttpClient
                 deviceId = deviceId,
                 hmacProof = hmacProof,
                 body = null,
-                satelliteId = satelliteId,
             )
 
         // GET /api/catalog: localized controller-type catalog. Unauthenticated by
@@ -222,7 +210,6 @@ class SatelliteHttpClient
             port: Int,
             acceptLanguage: String,
             etag: String?,
-            satelliteId: String,
         ): HttpReply =
             requestWithMeta(
                 method = "GET",
@@ -232,7 +219,6 @@ class SatelliteHttpClient
                 deviceId = null,
                 hmacProof = null,
                 body = null,
-                satelliteId = satelliteId,
                 options = RequestOptions(headers = catalogHeaders(acceptLanguage, etag)),
             )
 
@@ -241,7 +227,6 @@ class SatelliteHttpClient
         fun getServerCapabilities(
             ip: String,
             port: Int,
-            satelliteId: String,
         ): HttpReply =
             requestWithMeta(
                 method = "GET",
@@ -251,7 +236,6 @@ class SatelliteHttpClient
                 deviceId = null,
                 hmacProof = null,
                 body = null,
-                satelliteId = satelliteId,
             )
 
         // GET /api/connections/{id}/diagnostics (Satellite 2.3.0): this connection's snapshot, asked
@@ -262,7 +246,6 @@ class SatelliteHttpClient
             connectionId: String,
             deviceId: String,
             hmacProof: String,
-            satelliteId: String,
             timeoutMs: Int,
         ): HttpReply =
             requestWithMeta(
@@ -273,7 +256,6 @@ class SatelliteHttpClient
                 deviceId = deviceId,
                 hmacProof = hmacProof,
                 body = null,
-                satelliteId = satelliteId,
                 options = RequestOptions(timeoutMs = timeoutMs, singleDeadline = true),
             )
 
@@ -284,7 +266,6 @@ class SatelliteHttpClient
             deviceId: String,
             deviceName: String,
             pin: String,
-            satelliteId: String,
             clientPin: String = "",
             protocolVersion: Int = DISH_PROTOCOL_CURRENT,
         ): HttpReply =
@@ -296,7 +277,6 @@ class SatelliteHttpClient
                 deviceId = null,
                 hmacProof = null,
                 body = pairBody(deviceId, deviceName, protocolVersion, pin, clientPin),
-                satelliteId = satelliteId,
             )
 
         // Poll for the operator's accept/deny decision on a Path-B request.
@@ -304,7 +284,6 @@ class SatelliteHttpClient
             ip: String,
             port: Int,
             deviceId: String,
-            satelliteId: String,
         ): HttpReply =
             request(
                 method = "GET",
@@ -314,7 +293,6 @@ class SatelliteHttpClient
                 deviceId = null,
                 hmacProof = null,
                 body = null,
-                satelliteId = satelliteId,
             )
 
         private fun request(
@@ -325,8 +303,7 @@ class SatelliteHttpClient
             deviceId: String?,
             hmacProof: String?,
             body: String?,
-            satelliteId: String,
-        ): HttpReply = requestWithMeta(method, ip, port, path, deviceId, hmacProof, body, satelliteId)
+        ): HttpReply = requestWithMeta(method, ip, port, path, deviceId, hmacProof, body)
 
         // Never throws: transport failure surfaces as a JSON {error} body (status 0)
         // so callers' decode path stays uniform.
@@ -338,7 +315,6 @@ class SatelliteHttpClient
             deviceId: String?,
             hmacProof: String?,
             body: String?,
-            satelliteId: String,
             options: RequestOptions = RequestOptions(),
         ): HttpReply {
             val url = URL(SCHEME, ip, port, path)
@@ -348,7 +324,7 @@ class SatelliteHttpClient
             var pinMismatch = false
             val deadline = if (options.singleDeadline) RequestDeadline(options.timeoutMs) else null
             return try {
-                conn = openConnection(url, method, satelliteId, onMismatch = { pinMismatch = true }, timeoutMs = options.timeoutMs)
+                conn = openConnection(url, method, ip, onMismatch = { pinMismatch = true }, timeoutMs = options.timeoutMs)
                 conn.applyHeaders(deviceId, hmacProof, options.headers)
                 if (deadline != null) conn.holdToDeadline(deadline)
                 if (body != null) conn.writeBody(body)
@@ -371,14 +347,17 @@ class SatelliteHttpClient
             }
         }
 
+        // The pin is filed under the address the request goes to: on a LAN with no CA, the
+        // certificate vouches for the computer at that address, and the address is what a Forget
+        // drops and an address change moves.
         internal fun openConnection(
             url: URL,
             method: String,
-            satelliteId: String,
+            address: String,
             onMismatch: () -> Unit,
             timeoutMs: Int = READ_TIMEOUT_MS,
         ): HttpsURLConnection {
-            val trust = TofuTrustManager(satelliteId, pins, onMismatch)
+            val trust = TofuTrustManager(address, pins, onMismatch)
             return (url.openConnection() as HttpsURLConnection).apply {
                 sslSocketFactory = socketFactoryOver(trust)
                 hostnameVerifier = sessionVerifierOver(trust)

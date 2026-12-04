@@ -100,19 +100,6 @@ class DiscoveryGatewayTest {
     }
 
     @Test
-    fun pinIdFallsBackToHostWhenCallerPassesNoSatelliteId() {
-        assertEquals("10.0.0.7", pinId(satelliteId = "", ip = "10.0.0.7"))
-    }
-
-    @Test
-    fun pinIdPrefersExplicitSatelliteIdOverHost() {
-        assertEquals(
-            "satellite:mid:abc",
-            pinId(satelliteId = "satellite:mid:abc", ip = "10.0.0.7"),
-        )
-    }
-
-    @Test
     fun serverHeardOnBothPathsKeepsTheMdnsFields() {
         val fromBroadcast = DiscoveredServer(name = "Old name", ip = "10.0.0.9", udpPort = 9876, machineId = "mid-1")
         val fromMdns = DiscoveredServer(name = "New name", ip = "10.0.0.10", udpPort = 9877, machineId = "mid-1")

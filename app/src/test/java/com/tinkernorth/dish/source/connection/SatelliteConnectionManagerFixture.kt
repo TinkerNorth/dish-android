@@ -184,7 +184,7 @@ open class SatelliteConnectionManagerFixture {
     // The pair round trip answers only when the test opens its gate, with [body].
     protected fun gatedPair(body: String): CompletableDeferred<Unit> {
         val gate = CompletableDeferred<Unit>()
-        coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+        coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), any(), any()) } coAnswers {
             gate.await()
             ok(body)
         }

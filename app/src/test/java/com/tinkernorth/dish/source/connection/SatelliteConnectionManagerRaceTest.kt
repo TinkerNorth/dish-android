@@ -116,7 +116,7 @@ class SatelliteConnectionManagerRaceTest : SatelliteConnectionManagerFixture() {
     // meanwhile gets the cancellation back on return, as withContext does to the request under it.
     private fun pairAnsweredRegardless(body: String): CompletableDeferred<Unit> {
         val gate = CompletableDeferred<Unit>()
-        coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+        coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), any(), any()) } coAnswers {
             withContext(NonCancellable) { gate.await() }
             currentCoroutineContext().ensureActive()
             ok(body)
@@ -218,18 +218,18 @@ class SatelliteConnectionManagerRaceTest : SatelliteConnectionManagerFixture() {
         reissue.awaitReissued()
         assertEquals(SatelliteSessionState.Linking, stateOf(mgr))
         assertTrue("the first request's end is no failure of the second: $events", events.isEmpty())
-        coVerify(exactly = 1) { discoveryRepo.pair(any(), any(), any(), any(), any(), OTHER_CLIENT_PIN, any(), any()) }
+        coVerify(exactly = 1) { discoveryRepo.pair(any(), any(), any(), any(), any(), OTHER_CLIENT_PIN, any()) }
     }
 
     @Test
     fun `a re-issued approval request is not ended by the first one's pair failing just before it`() =
         runMgrTest { mgr, events ->
             val reissue = ReissueBeforeTheEndingStep(mgr)
-            coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), CLIENT_PIN, any(), any()) } answers {
+            coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), CLIENT_PIN, any()) } answers {
                 reissue.endingAnswerArrives()
                 unreachable()
             }
-            coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), OTHER_CLIENT_PIN, any(), any()) } returns ok(PENDING)
+            coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), OTHER_CLIENT_PIN, any()) } returns ok(PENDING)
 
             mgr.requestApproval(server, CLIENT_PIN)
             scope.testScheduler.runCurrent()
@@ -241,8 +241,8 @@ class SatelliteConnectionManagerRaceTest : SatelliteConnectionManagerFixture() {
     fun `a re-issued approval request is not ended by the first one's decline answering just before it`() =
         runMgrTest { mgr, events ->
             val reissue = ReissueBeforeTheEndingStep(mgr)
-            coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), any(), any(), any()) } returns ok(PENDING)
-            coEvery { discoveryRepo.pairStatus(any(), any(), any(), any()) } answers {
+            coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), any(), any()) } returns ok(PENDING)
+            coEvery { discoveryRepo.pairStatus(any(), any(), any()) } answers {
                 reissue.endingAnswerArrives()
                 ok(DECLINED)
             }
@@ -258,9 +258,9 @@ class SatelliteConnectionManagerRaceTest : SatelliteConnectionManagerFixture() {
     fun `a re-issued approval request is not timed out by the first one's last poll answering just before it`() =
         runMgrTest { mgr, events ->
             val reissue = ReissueBeforeTheEndingStep(mgr)
-            coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), any(), any(), any()) } returns ok(PENDING)
+            coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), any(), any()) } returns ok(PENDING)
             var polls = 0
-            coEvery { discoveryRepo.pairStatus(any(), any(), any(), any()) } answers {
+            coEvery { discoveryRepo.pairStatus(any(), any(), any()) } answers {
                 polls++
                 if (polls == APPROVAL_POLLS) reissue.endingAnswerArrives()
                 ok(PENDING)
@@ -281,8 +281,8 @@ class SatelliteConnectionManagerRaceTest : SatelliteConnectionManagerFixture() {
         runMgrTest { mgr, events ->
             stubLiveSession()
             val reissue = ReissueBeforeTheEndingStep(mgr)
-            coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), any(), any(), any()) } returns ok(PENDING)
-            coEvery { discoveryRepo.pairStatus(any(), any(), any(), any()) } answers {
+            coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), any(), any()) } returns ok(PENDING)
+            coEvery { discoveryRepo.pairStatus(any(), any(), any()) } answers {
                 reissue.endingAnswerArrives()
                 ok(APPROVED)
             }
@@ -328,7 +328,7 @@ class SatelliteConnectionManagerRaceTest : SatelliteConnectionManagerFixture() {
         runMgrTest { mgr, events ->
             val firstAnswered = CompletableDeferred<Unit>()
             var pairs = 0
-            coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+            coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), any(), any()) } coAnswers {
                 pairs++
                 if (pairs > 1) awaitCancellation()
                 withContext(NonCancellable) { firstAnswered.await() }
@@ -350,10 +350,10 @@ class SatelliteConnectionManagerRaceTest : SatelliteConnectionManagerFixture() {
     @Test
     fun `a re-issued approval request is not timed out by the last poll the first one had out`() =
         runMgrTest { mgr, events ->
-            coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), any(), any(), any()) } returns ok(PENDING)
+            coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), any(), any()) } returns ok(PENDING)
             val lastPollAnswered = CompletableDeferred<Unit>()
             var polls = 0
-            coEvery { discoveryRepo.pairStatus(any(), any(), any(), any()) } coAnswers {
+            coEvery { discoveryRepo.pairStatus(any(), any(), any()) } coAnswers {
                 polls++
                 if (polls == APPROVAL_POLLS) {
                     withContext(NonCancellable) { lastPollAnswered.await() }
@@ -399,7 +399,7 @@ class SatelliteConnectionManagerRaceTest : SatelliteConnectionManagerFixture() {
     fun `a PIN pair that a disconnect meets as it starts linking opens no session`() =
         runMgrTest { mgr, events ->
             stubLiveSession()
-            coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), any(), any(), any()) } returns ok(PAIRED)
+            coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), any(), any()) } returns ok(PAIRED)
             disconnectOnceLinking(mgr)
 
             mgr.pairWithPin(server, PIN)
@@ -415,8 +415,8 @@ class SatelliteConnectionManagerRaceTest : SatelliteConnectionManagerFixture() {
     fun `an approval request that a disconnect meets as it starts linking never polls`() =
         runMgrTest { mgr, events ->
             stubLiveSession()
-            coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), any(), any(), any()) } returns ok(PENDING)
-            coEvery { discoveryRepo.pairStatus(any(), any(), any(), any()) } returns ok(APPROVED)
+            coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), any(), any()) } returns ok(PENDING)
+            coEvery { discoveryRepo.pairStatus(any(), any(), any()) } returns ok(APPROVED)
             disconnectOnceLinking(mgr)
 
             mgr.requestApproval(server, CLIENT_PIN)
@@ -424,7 +424,7 @@ class SatelliteConnectionManagerRaceTest : SatelliteConnectionManagerFixture() {
             scope.testScheduler.runCurrent()
 
             assertEquals(SatelliteSessionState.Idle, stateOf(mgr))
-            coVerify(exactly = 0) { discoveryRepo.pairStatus(any(), any(), any(), any()) }
+            coVerify(exactly = 0) { discoveryRepo.pairStatus(any(), any(), any()) }
             coVerify(exactly = 0) { discoveryRepo.putSession(any(), any(), any(), any(), any(), any(), any(), any()) }
             assertNoBanner(events)
         }
@@ -464,7 +464,7 @@ class SatelliteConnectionManagerRaceTest : SatelliteConnectionManagerFixture() {
     @Test
     fun `an approval request whose pair fails after a disconnect raises no banner`() =
         runMgrTest { mgr, events ->
-            coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), any(), any(), any()) } returns unreachable()
+            coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), any(), any()) } returns unreachable()
             disconnectOnceLinking(mgr)
 
             mgr.requestApproval(server, CLIENT_PIN)
@@ -591,7 +591,7 @@ class SatelliteConnectionManagerRaceTest : SatelliteConnectionManagerFixture() {
         val olderProtocol = sessionGrantBody().replace(""""protocolVersion":2""", """"protocolVersion":1""")
         val (connectPut, pinPut) = gatedSessionPuts(sessionGrantBody(), olderProtocol)
         every { controllerRepo.openSocket(any(), any()) } returnsMany listOf(FIRST_SOCKET, SECOND_SOCKET)
-        coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), any(), any(), any()) } returns ok(PAIRED)
+        coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), any(), any()) } returns ok(PAIRED)
         mgr.connect(server, ConnectIntent.USER_INITIATED)
         scope.testScheduler.runCurrent()
         mgr.pairWithPin(server, PIN)

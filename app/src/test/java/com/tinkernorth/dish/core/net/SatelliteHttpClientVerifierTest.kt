@@ -24,7 +24,6 @@ import javax.net.ssl.SSLSession
 // openConnection installs, so a connection wired to anything weaker fails here. Opening a
 // connection does not touch the network; nothing here connects.
 class SatelliteHttpClientVerifierTest {
-    private val sat = "satellite:mid:test"
     private val pinnedDer = byteArrayOf(1, 2, 3)
     private val satelliteUrl = URI("https://192.0.2.1:47990/api/connections").toURL()
     private val lanHost = "192.0.2.1"
@@ -42,7 +41,7 @@ class SatelliteHttpClientVerifierTest {
     private fun ignoreMismatch() = Unit
 
     private fun opened(pins: SatellitePinRepository): HttpsURLConnection =
-        SatelliteHttpClient(pins).openConnection(satelliteUrl, "GET", sat, ::ignoreMismatch)
+        SatelliteHttpClient(pins).openConnection(satelliteUrl, "GET", lanHost, ::ignoreMismatch)
 
     private fun installedVerifier(pins: SatellitePinRepository): HostnameVerifier = opened(pins).hostnameVerifier
 
@@ -51,7 +50,7 @@ class SatelliteHttpClientVerifierTest {
         // A verifier that read the pin store would take the pinned certificate here. This one holds
         // the session to what its own handshake accepted, and no handshake has run.
         val pins = pinRepo()
-        pins.pin(sat, sha256FingerprintHex(pinnedDer))
+        pins.pin(lanHost, sha256FingerprintHex(pinnedDer))
 
         assertFalse(installedVerifier(pins).verify(lanHost, sessionWith(pinnedDer)))
     }
@@ -61,7 +60,7 @@ class SatelliteHttpClientVerifierTest {
         val pins = pinRepo()
 
         assertFalse(installedVerifier(pins).verify(lanHost, sessionWith(pinnedDer)))
-        assertNull(pins.pinnedFingerprint(sat))
+        assertNull(pins.pinnedFingerprint(lanHost))
     }
 
     @Test
