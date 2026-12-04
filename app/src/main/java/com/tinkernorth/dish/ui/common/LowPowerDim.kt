@@ -1,0 +1,224 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+package com.tinkernorth.dish.ui.common
+
+import android.graphics.drawable.GradientDrawable
+import android.view.View
+import android.view.ViewGroup
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.children
+import androidx.core.view.doOnLayout
+import androidx.core.view.isVisible
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.tinkernorth.dish.R
+import com.tinkernorth.dish.composer.ConnectionCoordinator
+import com.tinkernorth.dish.composer.MicIndicatorCoordinator
+import com.tinkernorth.dish.composer.PlayComposer
+import com.tinkernorth.dish.databinding.OverlayLowPowerBinding
+import com.tinkernorth.dish.source.lowpower.LowPowerManager
+import com.tinkernorth.dish.source.lowpower.LowPowerSignal
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.scan
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.coroutines.resume
+
+// What a screen needs to dim, gathered once so each screen asks for one thing.
+@Singleton
+class LowPowerDims
+    @Inject
+    constructor(
+        private val signal: LowPowerSignal,
+        private val play: PlayComposer,
+        private val hub: ConnectionCoordinator,
+        private val mic: MicIndicatorCoordinator,
+    ) {
+        fun attach(
+            activity: AppCompatActivity,
+            lowPower: StateFlow<LowPowerManager.State>,
+        ): LowPowerDim =
+            LowPowerDim(activity, lowPower, signal, play, hub, mic)
+                .also { it.install() }
+    }
+
+/**
+ * The dim: black over the whole window while a screen of Dish sits in low power, the strips the
+ * system bars draw in included, with the clock and what streams where in a block that steps across
+ * the screen. The bars go while it lasts and everything else the window's content holds stops
+ * drawing, the screen and anything floated beside it; waking gives them back as they were.
+ * Attached beside the gamepad host on every screen, over the screen's own layout, so no screen
+ * carries it.
+ */
+class LowPowerDim internal constructor(
+    private val activity: AppCompatActivity,
+    private val lowPower: StateFlow<LowPowerManager.State>,
+    private val signal: LowPowerSignal,
+    private val play: PlayComposer,
+    private val hub: ConnectionCoordinator,
+    private val mic: MicIndicatorCoordinator,
+) {
+    private val content = activity.findViewById<ViewGroup>(android.R.id.content)
+    private val dim = OverlayLowPowerBinding.inflate(activity.layoutInflater, content, true)
+
+    // Android shares one copy of the dot's shape between every status dot that has not asked for
+    // its own, so a colour set on the shared one would follow into the dots drawn after it.
+    private val dot = dim.vLowPowerDot.background.mutate() as GradientDrawable
+    private val insetsController = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+    private val step = activity.resources.getDimensionPixelSize(R.dimen.low_power_drift_step)
+    private val margin = activity.resources.getDimensionPixelSize(R.dimen.low_power_drift_margin)
+
+    internal fun install() {
+        ViewCompat.setOnApplyWindowInsetsListener(dim.root, ::keepClearOfTheEdges)
+        lowPower.onEach(::tellTheProcess).launchIn(activity.lifecycleScope)
+        activity.lifecycleScope.launch {
+            activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                lowPower.map(::isDim).distinctUntilChanged().collectLatest(::dimWhileOn)
+            }
+        }
+    }
+
+    private fun tellTheProcess(state: LowPowerManager.State) = signal.setActive(isDim(state))
+
+    private suspend fun dimWhileOn(isOn: Boolean) {
+        if (!isOn) return
+        val bars = barsAsTheyAre()
+        val beneath = whatIsBeneath()
+        hideTheScreen(beneath)
+        try {
+            coroutineScope {
+                launch { faces().collect(::paint) }
+                launch { drift() }
+            }
+        } finally {
+            giveTheScreenBack(bars, beneath)
+        }
+    }
+
+    private fun whatIsBeneath(): List<Beneath> =
+        content.children
+            .filter { it !== dim.root }
+            .map { Beneath(it, it.visibility) }
+            .toList()
+
+    // Read with the window's view, as a listener is handed them: below Android 11 the window's
+    // insets alone keep the bars' room whether they show or not.
+    private fun barsAsTheyAre(): Bars {
+        val decor = activity.window.decorView
+        val insets = decor.rootWindowInsets?.let { WindowInsetsCompat.toWindowInsetsCompat(it, decor) }
+        val areShown = insets?.isVisible(WindowInsetsCompat.Type.statusBars()) == true
+        return Bars(areShown, insetsController.systemBarsBehavior)
+    }
+
+    private fun hideTheScreen(beneath: List<Beneath>) {
+        dim.root.visibility = View.VISIBLE
+        beneath.forEach { it.view.visibility = View.INVISIBLE }
+        insetsController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        insetsController.hide(WindowInsetsCompat.Type.systemBars())
+    }
+
+    private fun giveTheScreenBack(
+        bars: Bars,
+        beneath: List<Beneath>,
+    ) {
+        insetsController.systemBarsBehavior = bars.behaviour
+        if (bars.areShown) insetsController.show(WindowInsetsCompat.Type.systemBars())
+        beneath.forEach { it.view.visibility = it.visibility }
+        dim.root.visibility = View.GONE
+        dim.llLowPowerBlock.translationX = 0f
+        dim.llLowPowerBlock.translationY = 0f
+    }
+
+    private fun faces(): Flow<LowPowerFace> =
+        combine(tilePaintsOf(play, hub, mic), hintsShownFor(HINTS_SHOWN_MS), ::lowPowerFaceFor)
+            .distinctUntilChanged()
+
+    private fun paint(face: LowPowerFace) {
+        val tile = face.tile.face
+        val status = tileStatusPaintFor(tile.status)
+        dot.setColor(ContextCompat.getColor(activity, status.dotColorRes))
+        dim.tvLowPowerStatus.setText(status.labelRes)
+        showText(dim.tvLowPowerDetail, tileDetailFor(tile, activity.resources))
+        showText(dim.tvLowPowerPaused, tilePausedFor(tile, activity.resources))
+        paintMicGlyph(dim.ivLowPowerMic, micChipPaintFor(face.tile.mic))
+        dim.tvLowPowerTapToWake.isVisible = face.showsTapToWake
+        dim.tvLowPowerDimBody.isVisible = face.saysDishMustStayOpen
+    }
+
+    private suspend fun drift() {
+        awaitLayoutOf(dim.root)
+        val start = driftStartIn(room(), firstLegAt(System.currentTimeMillis()))
+        steps().scan(start) { drift, _ -> driftAfter(drift, room(), step) }.collect(::place)
+    }
+
+    private fun room(): DriftRoom {
+        val frame = dim.root
+        val block = dim.llLowPowerBlock
+        val frameWidth = frame.width - frame.paddingLeft - frame.paddingRight
+        val frameHeight = frame.height - frame.paddingTop - frame.paddingBottom
+        return driftRoomFor(frameWidth, frameHeight, block.width, block.height)
+    }
+
+    private fun place(drift: Drift) {
+        val room = room()
+        dim.llLowPowerBlock.translationX = offsetFromTheMiddle(drift.at.x, room.width).toFloat()
+        dim.llLowPowerBlock.translationY = offsetFromTheMiddle(drift.at.y, room.height).toFloat()
+    }
+
+    private fun keepClearOfTheEdges(
+        view: View,
+        insets: WindowInsetsCompat,
+    ): WindowInsetsCompat {
+        val bars = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars())
+        val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+        val edges = Insets.max(bars, cutout)
+        view.setPadding(edges.left + margin, edges.top + margin, edges.right + margin, edges.bottom + margin)
+        return insets
+    }
+
+    private companion object {
+        const val HINTS_SHOWN_MS = 10_000L
+    }
+}
+
+private data class Bars(
+    val areShown: Boolean,
+    val behaviour: Int,
+)
+
+private data class Beneath(
+    val view: View,
+    val visibility: Int,
+)
+
+private fun isDim(state: LowPowerManager.State): Boolean = state == LowPowerManager.State.ACTIVE
+
+private fun steps(): Flow<Unit> =
+    flow {
+        while (true) {
+            delay(DRIFT_STEP_MS)
+            emit(Unit)
+        }
+    }
+
+private suspend fun awaitLayoutOf(view: View) = suspendCancellableCoroutine { laidOut -> view.doOnLayout { laidOut.resume(Unit) } }

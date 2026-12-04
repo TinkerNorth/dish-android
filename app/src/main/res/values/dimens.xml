@@ -152,7 +152,7 @@
     <dimen name="text_title_lg">@dimen/text_18</dimen>
     <dimen name="text_display">@dimen/text_22</dimen>
     <dimen name="text_display_lg">@dimen/text_24</dimen>
-    <dimen name="text_hero">@dimen/text_64</dimen>         <!-- pair-dialog PIN entry -->
+    <dimen name="text_hero">@dimen/text_48</dimen>         <!-- low-power clock -->
 
     <!-- ============================================================
          NOTIFICATION TEXT SIZES (one-offs in DishNotifications)
@@ -189,6 +189,10 @@
 
     <dimen name="low_power_chip_scroll_clearance">@dimen/size_96</dimen>
     <dimen name="low_power_dim_body_max_width">@dimen/size_280</dimen>
+    <!-- How far the dim's block moves at each step, on each axis. -->
+    <dimen name="low_power_drift_step">@dimen/size_2</dimen>
+    <!-- How far the dim's block keeps from the edges, past the bars and any cutout. -->
+    <dimen name="low_power_drift_margin">@dimen/spacing_6xl</dimen>
 
     <dimen name="config_section_gap">@dimen/spacing_5xl</dimen>
     <dimen name="config_section_header_gap">@dimen/spacing_lg</dimen>

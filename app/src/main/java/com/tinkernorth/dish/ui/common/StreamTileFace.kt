@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.ui.common
 
+import android.content.res.Resources
 import androidx.annotation.ColorRes
 import androidx.annotation.StringRes
 import com.tinkernorth.dish.R
@@ -65,6 +66,27 @@ internal fun tileStatusPaintFor(status: TileStatus): TileStatusPaint =
         TileStatus.WAITING_FOR_THE_LINK -> TileStatusPaint(R.string.tile_waiting_for_the_link, R.color.colorWarning)
         TileStatus.NOTHING_TO_PLAY -> TileStatusPaint(R.string.tile_nothing_to_stream, R.color.colorMuted)
     }
+
+// The words under the status: how many pads play and where, or the host a pad waits for.
+internal fun tileDetailFor(
+    face: TileFace,
+    resources: Resources,
+): String? {
+    val host = face.host ?: resources.getString(R.string.satellite_fallback_name)
+    return when (face.status) {
+        TileStatus.PLAYING -> resources.getQuantityString(R.plurals.streaming_notification_body, face.playing, face.playing, host)
+        TileStatus.WAITING_FOR_THE_LINK -> resources.getString(R.string.tile_waiting_detail, host)
+        TileStatus.NOTHING_TO_PLAY -> null
+    }
+}
+
+internal fun tilePausedFor(
+    face: TileFace,
+    resources: Resources,
+): String? {
+    if (face.paused == 0) return null
+    return resources.getQuantityString(R.plurals.tile_paused, face.paused, face.paused)
+}
 
 internal enum class TileAction { MUTE_MIC, UNMUTE_MIC, STOP }
 

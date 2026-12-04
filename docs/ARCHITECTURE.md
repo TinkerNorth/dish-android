@@ -28,7 +28,7 @@ through the focused Activity's dispatch overrides. EVERY screen hosts
 them: standard screens extend `BaseGamepadHostActivity` (ui/common),
 which owns the `GamepadActivityHost` plumbing (dispatch forwarding,
 the focus-loss release of the pads the window feeds, keep-screen-on,
-the low-power dim);
+the countdown to low power) and lays the low-power dim over the window;
 `MainActivity` wires the same host itself on top of `GameActivity`,
 and only `NativeUnavailableActivity` is exempt.
 `StreamingScreenCoverageTest` enforces this against the manifest.
@@ -51,10 +51,18 @@ touchpad take the same JNI path with their own opcodes.
 Standard screens carry no chrome of their own:
 `BaseGamepadHostActivity.setScaffoldContent` inflates the screen's
 content layout into `@layout/screen_scaffold`, which holds the
-coordinator root and the low-power overlays exactly once. Bespoke
-screens (main, connections, configure-bindings, the input overlays)
-keep their own coordinator roots and must carry the overlay includes
-themselves. `DishNotifications` routes each post to the attachment
+coordinator root and the streaming overlays (the low-power and mic
+chips and the stream tile) exactly once. Bespoke screens (main,
+connections, configure-bindings, the input overlays) keep their own
+coordinator roots and must carry those includes themselves. The
+low-power dim is no include: `LowPowerDim` (ui/common) lays it over the
+window's content on every screen, black from edge to edge, the strips
+the system bars draw in included. While it lasts the bars are hidden and
+everything else the window's content holds draws nothing: the screen,
+and anything floated beside it, such as the donate pill. Its words step
+across the screen so an OLED panel never holds one pixel lit for long,
+and waking gives the bars and all of it back as they were. `StreamingScreenCoverageTest`
+holds every layout free of it. `DishNotifications` routes each post to the attachment
 whose owner most recently RESUMED, so a banner can never render on
 both sides of an activity transition.
 

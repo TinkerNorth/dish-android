@@ -4,6 +4,7 @@ package com.tinkernorth.dish.ui.common
 
 import android.content.res.ColorStateList
 import android.view.View
+import android.widget.ImageView
 import androidx.annotation.ColorRes
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -61,6 +62,18 @@ internal fun micChipPaintFor(state: MicIndicatorState): MicChipPaint =
                 descriptionRes = R.string.mic_chip_muted_desc,
             )
     }
+
+// The microphone as a single glyph, where there is no room for the chip's words: in the tile and
+// in the dim.
+internal fun paintMicGlyph(
+    glyph: ImageView,
+    mic: MicChipPaint,
+) {
+    glyph.visibility = if (mic.visible) View.VISIBLE else View.GONE
+    glyph.setImageResource(mic.iconRes)
+    glyph.imageTintList = ContextCompat.getColorStateList(glyph.context, mic.tintRes)
+    glyph.contentDescription = glyph.context.getString(mic.labelRes)
+}
 
 /**
  * Binds the floating mic chip (`overlay_mic_chip`) a screen's root layout carries and keeps it

@@ -437,6 +437,7 @@ tasks.withType<Test>().configureEach {
                 "src/main/res/values/dimens_primitives.xml",
                 "src/main/res/values/colors.xml",
                 "src/main/res/values-night/colors.xml",
+                "src/donate/res/values/dimens_primitives.xml",
             ),
         ).withPropertyName("documentedFacts")
         .withPathSensitivity(PathSensitivity.RELATIVE)

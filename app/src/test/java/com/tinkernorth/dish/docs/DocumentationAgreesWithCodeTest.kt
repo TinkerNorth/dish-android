@@ -199,6 +199,13 @@ class DocumentationAgreesWithCodeTest {
     }
 
     @Test
+    fun `the design document lists the sizes only the donate screens use`() {
+        val declared = dimensIn(text(DONATE_DIMEN_PRIMITIVES)).keys
+
+        assertEquals(declared, scaleListedIn(text("DESIGN.md"), "donate dp").toSet())
+    }
+
+    @Test
     fun `the scale reader takes each name of a list that runs over lines, and none for a scale the document lacks`() {
         val document =
             """
@@ -281,6 +288,7 @@ class DocumentationAgreesWithCodeTest {
         const val TEXT_APPEARANCES = "app/src/main/res/values/text_appearance.xml"
         const val DIMENS = "app/src/main/res/values/dimens.xml"
         const val DIMEN_PRIMITIVES = "app/src/main/res/values/dimens_primitives.xml"
+        const val DONATE_DIMEN_PRIMITIVES = "app/src/donate/res/values/dimens_primitives.xml"
         const val DP_PREFIX = "size_"
         const val SP_PREFIX = "text_"
         const val COLOURS = "app/src/main/res/values/colors.xml"

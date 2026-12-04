@@ -426,15 +426,8 @@
 
     <!-- Superposição do modo de baixa potência. -->
     <string name="low_power_in">ECONOMIA EM</string>
-    <string name="low_power">MODO ECONOMIA</string>
     <string name="low_power_seconds_suffix">s</string>
-    <string name="low_power_status_idle">Ocioso</string>
     <string name="low_power_tap_to_wake">TOQUE PARA ACORDAR</string>
-    <plurals name="low_power_status_bound">
-        <item quantity="one">Vinculado · %1$d controle</item>
-        <item quantity="many">Vinculados · %1$d controles</item>
-        <item quantity="other">Vinculados · %1$d controles</item>
-    </plurals>
     <string name="low_power_streaming_hint">TRANSMITINDO · MANTENHA O APP ABERTO</string>
     <string name="low_power_dim_body">A transmissão continua com a tela esmaecida. Não feche o Dish.</string>
     <string name="low_power_hint_leaving_pauses">TRANSMITINDO · PAUSA AO SAIR</string>

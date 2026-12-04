@@ -105,9 +105,17 @@ lockstep, and do not share a version number.
   controller waits for its PC, the notification stays and says it is waiting. Before,
   the notification could also vanish for good right after a controller was first bound,
   until Dish was next opened.
+- **The donate pill's heart rests while nobody can see it.** On older versions of
+  Android it kept beating with Dish in the background, busy with a heart nobody saw.
+  It rests beneath the dimmed screen too.
 
 ### Changed
 
+- **The dimmed screen is kind to OLED screens.** When Dish dims the screen, it now
+  goes black from edge to edge, the status and navigation bars included. A small
+  clock and a line saying what streams where move slowly across it, so the screen
+  never keeps one picture lit long enough to burn it in. How to wake it shows for
+  the first seconds only, and a tap brings everything back as it was.
 - **The README says where Dish for iOS is.** Its first release, 1.1.0, is an unsigned
   IPA on GitHub and is not on the App Store yet; the table of apps said "Not yet
   released". The table of supported versions in `SECURITY.md` names the releases of

@@ -17,19 +17,18 @@ import com.tinkernorth.dish.databinding.ScreenScaffoldBinding
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.overlay.GamepadActivityHost
 import com.tinkernorth.dish.source.inputrate.FrameworkInputTimingStore
-import com.tinkernorth.dish.source.lowpower.LowPowerSignal
 import com.tinkernorth.dish.source.notification.DishNotifications
 import javax.inject.Inject
 
-// The rootView passed to installGamepadHost must include @layout/overlay_low_power
-// and @layout/overlay_low_power_chip; setScaffoldContent provides them via
-// @layout/screen_scaffold so standard screens carry no chrome of their own.
+// The rootView passed to installGamepadHost must include @layout/overlay_low_power_chip,
+// @layout/overlay_mic_chip and @layout/overlay_stream_tile; setScaffoldContent provides them
+// via @layout/screen_scaffold so standard screens carry no chrome of their own.
 abstract class BaseGamepadHostActivity : AppCompatActivity() {
     @Inject lateinit var gamepadRegistry: PhysicalGamepadRegistry
 
     @Inject lateinit var notifications: DishNotifications
 
-    @Inject lateinit var lowPowerSignal: LowPowerSignal
+    @Inject lateinit var lowPowerDims: LowPowerDims
 
     @Inject lateinit var micIndicator: MicIndicatorCoordinator
 
@@ -62,7 +61,7 @@ abstract class BaseGamepadHostActivity : AppCompatActivity() {
                 play,
                 gamepadRegistry,
                 notifications,
-                lowPowerSignal,
+                lowPowerDims,
                 if (showsMicChip) micIndicator else null,
                 inputTiming,
                 reachability,

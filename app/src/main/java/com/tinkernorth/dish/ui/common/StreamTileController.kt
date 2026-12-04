@@ -167,7 +167,7 @@ class StreamTileController internal constructor(
         root.addOnLayoutChangeListener(rootResized)
         pill.btnPillFloat.setOnClickListener { float() }
         pill.btnPillBackground.setOnClickListener { keepPlayingInTheBackground() }
-        whileStarted { paints().collect(::paint) }
+        whileStarted { tilePaintsOf(play, hub, mic).collect(::paint) }
         whileStarted { plans().collect(::tellAndroid) }
         whileStarted { pills().collect(::showPill) }
         whileStarted { presence.state.collectLatest(::pulseWhileATile) }
@@ -193,11 +193,6 @@ class StreamTileController internal constructor(
         tile.llStreamTile.visibility = if (isTile) View.VISIBLE else View.GONE
     }
 
-    private fun paints(): Flow<TilePaint> =
-        combine(play.state, hub.bindings, hub.connections, mic.state) { state, bindings, hosts, micState ->
-            TilePaint(tileFaceFor(state, bindings, hosts), micState)
-        }.distinctUntilChanged()
-
     private fun plans(): Flow<TilePlan> = combine(play.state, mic.state, ::tilePlanFor).distinctUntilChanged()
 
     private fun pills(): Flow<StreamingPill> = play.state.map { streamingPillFor(it, support) }.distinctUntilChanged()
@@ -205,43 +200,11 @@ class StreamTileController internal constructor(
     private fun paint(paint: TilePaint) {
         val face = paint.face
         val status = tileStatusPaintFor(face.status)
-        val host = face.host ?: activity.getString(R.string.satellite_fallback_name)
         dot.setColor(ContextCompat.getColor(activity, status.dotColorRes))
         tile.tvTileStatus.setText(status.labelRes)
-        showText(tile.tvTileDetail, detailFor(face, host))
-        showText(tile.tvTilePaused, pausedFor(face))
-        paintMic(micChipPaintFor(paint.mic))
-    }
-
-    private fun detailFor(
-        face: TileFace,
-        host: String,
-    ): String? =
-        when (face.status) {
-            TileStatus.PLAYING ->
-                activity.resources.getQuantityString(R.plurals.streaming_notification_body, face.playing, face.playing, host)
-            TileStatus.WAITING_FOR_THE_LINK -> activity.getString(R.string.tile_waiting_detail, host)
-            TileStatus.NOTHING_TO_PLAY -> null
-        }
-
-    private fun pausedFor(face: TileFace): String? {
-        if (face.paused == 0) return null
-        return activity.resources.getQuantityString(R.plurals.tile_paused, face.paused, face.paused)
-    }
-
-    private fun showText(
-        view: TextView,
-        text: String?,
-    ) {
-        view.text = text
-        view.visibility = if (text == null) View.GONE else View.VISIBLE
-    }
-
-    private fun paintMic(mic: MicChipPaint) {
-        tile.ivTileMic.visibility = if (mic.visible) View.VISIBLE else View.GONE
-        tile.ivTileMic.setImageResource(mic.iconRes)
-        tile.ivTileMic.imageTintList = ContextCompat.getColorStateList(activity, mic.tintRes)
-        tile.ivTileMic.contentDescription = activity.getString(mic.labelRes)
+        showText(tile.tvTileDetail, tileDetailFor(face, activity.resources))
+        showText(tile.tvTilePaused, tilePausedFor(face, activity.resources))
+        paintMicGlyph(tile.ivTileMic, micChipPaintFor(paint.mic))
     }
 
     private fun showPill(shown: StreamingPill) {
@@ -392,6 +355,24 @@ class StreamTileController internal constructor(
         const val TILE_HEIGHT = 100
         const val PULSE_LOOK_MS = 250L
     }
+}
+
+// The tile's face and the microphone beside it, as they change: the words the tile and the dim show.
+internal fun tilePaintsOf(
+    play: PlayComposer,
+    hub: ConnectionCoordinator,
+    mic: MicIndicatorCoordinator,
+): Flow<TilePaint> =
+    combine(play.state, hub.bindings, hub.connections, mic.state) { state, bindings, hosts, micState ->
+        TilePaint(tileFaceFor(state, bindings, hosts), micState)
+    }.distinctUntilChanged()
+
+internal fun showText(
+    view: TextView,
+    text: String?,
+) {
+    view.text = text
+    view.visibility = if (text == null) View.GONE else View.VISIBLE
 }
 
 // Whether a layout pass left a view somewhere else, or at another size.

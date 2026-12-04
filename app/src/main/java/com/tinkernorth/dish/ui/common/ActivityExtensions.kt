@@ -3,6 +3,7 @@
 package com.tinkernorth.dish.ui.common
 
 import android.app.Activity
+import android.content.Context
 import android.graphics.Color
 import android.os.Build
 import android.provider.Settings
@@ -22,7 +23,6 @@ import com.tinkernorth.dish.composer.PlayComposer
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.overlay.GamepadActivityHost
 import com.tinkernorth.dish.source.inputrate.FrameworkInputTimingStore
-import com.tinkernorth.dish.source.lowpower.LowPowerSignal
 import com.tinkernorth.dish.source.notification.DishNotifications
 import com.tinkernorth.dish.ui.donate.wireDonateButton
 
@@ -40,14 +40,15 @@ fun AppCompatActivity.attachGamepadHost(
     play: PlayComposer,
     gamepadRegistry: PhysicalGamepadRegistry,
     notifications: DishNotifications,
-    lowPowerSignal: LowPowerSignal,
+    lowPowerDims: LowPowerDims,
     micIndicator: MicIndicatorCoordinator?,
     inputTiming: FrameworkInputTimingStore,
     reachability: PhysicalReachabilityComposer,
     capabilities: CapabilityComposer,
 ): GamepadActivityHost =
-    GamepadActivityHost(this, rootView, play, gamepadRegistry, lowPowerSignal, inputTiming, reachability, capabilities).also {
+    GamepadActivityHost(this, rootView, play, gamepadRegistry, inputTiming, reachability, capabilities).also {
         it.install(notifications)
+        lowPowerDims.attach(this, it.lowPower)
         if (micIndicator != null) MicChipController(this, rootView, micIndicator).install()
     }
 
@@ -60,11 +61,12 @@ fun AppCompatActivity.applyDishSystemBars(root: View) {
     ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets -> padRootForSystemBars(v, insets) }
 }
 
+// The room the bars take whether they show or not, so a screen stays put while the dim hides them.
 private fun padRootForSystemBars(
     v: View,
     insets: WindowInsetsCompat,
 ): WindowInsetsCompat {
-    val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+    val bars = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars())
     v.updatePadding(bars.left, bars.top, bars.right, bars.bottom)
     return insets
 }
@@ -112,7 +114,7 @@ private fun Activity.overridePendingTransitionLegacy(
  * format (Settings.Global.getFloat throws SettingNotFoundException on a
  * missing key; older OS images sometimes do).
  */
-internal fun Activity.animationsDisabled(): Boolean =
+internal fun Context.animationsDisabled(): Boolean =
     try {
         Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE) == 0f
     } catch (_: Settings.SettingNotFoundException) {

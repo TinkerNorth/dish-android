@@ -425,15 +425,8 @@
 
     <!-- Superposition mode économie d\'énergie (overlay_low_power.xml + LowPowerManager). -->
     <string name="low_power_in">ÉCO DANS</string>
-    <string name="low_power">MODE ÉCO</string>
     <string name="low_power_seconds_suffix">s</string>
-    <string name="low_power_status_idle">Inactif</string>
     <string name="low_power_tap_to_wake">TOUCHEZ POUR RÉVEILLER</string>
-    <plurals name="low_power_status_bound">
-        <item quantity="one">Liée · %1$d manette</item>
-        <item quantity="many">Liées · %1$d manettes</item>
-        <item quantity="other">Liées · %1$d manettes</item>
-    </plurals>
     <string name="low_power_streaming_hint">DIFFUSION · GARDEZ L\'APPLI OUVERTE</string>
     <string name="low_power_dim_body">La diffusion continue à l\'écran tamisé. Ne fermez pas Dish.</string>
     <string name="low_power_hint_leaving_pauses">DIFFUSION · PAUSE EN QUITTANT</string>

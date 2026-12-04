@@ -1,80 +1,94 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Full-screen dim overlay for low-power mode (screen dimmed via window
-     brightness; this scrim + HUD float over everything and consume the
-     wake-tap). The streaming hint / pre-dim countdown chip lives in
-     overlay_low_power_chip, docked in each screen's content column so it
-     pushes content up instead of floating over it.
-     View IDs preserved so LowPowerManager.Views still binds. -->
-<merge xmlns:android="http://schemas.android.com/apk/res/android">
+<!-- The dim: black over the whole window, with the clock and what streams where in a block that
+     LowPowerDim steps across the screen. LowPowerDim lays it over the window's content on every
+     screen, so no screen's layout carries it. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/flLowPowerOverlay"
+    style="@style/Widget.Dish.LowPower">
 
-    <FrameLayout
-        android:id="@+id/flLowPowerOverlay"
-        style="@style/Widget.Dish.Scrim">
+    <LinearLayout
+        android:id="@+id/llLowPowerBlock"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:gravity="center_horizontal"
+        android:orientation="vertical">
+
+        <TextClock
+            android:id="@+id/tcLowPowerClock"
+            style="@style/TextAppearance.Dish.Hero"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content" />
 
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:orientation="vertical"
-            android:gravity="center_horizontal">
-
-            <TextView
-                style="@style/TextAppearance.Dish.Label.Accent"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/low_power"
-                android:textStyle="bold"
-                android:letterSpacing="0.32" />
+            android:layout_marginTop="@dimen/spacing_md"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
             <View
-                android:layout_width="@dimen/size_56"
-                android:layout_height="@dimen/divider_height"
-                android:layout_marginTop="@dimen/spacing_lg"
-                android:background="@color/colorOutline" />
-
-            <TextView
-                android:id="@+id/tvLowPowerTime"
-                style="@style/TextAppearance.Dish.Hero"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/spacing_2xl"
-                android:text="@string/low_power_clock_placeholder" />
-
-            <View
-                android:layout_width="@dimen/size_56"
-                android:layout_height="@dimen/divider_height"
-                android:layout_marginTop="@dimen/spacing_2xl"
-                android:background="@color/colorOutline" />
+                android:id="@+id/vLowPowerDot"
+                style="@style/Widget.Dish.StatusDot.Large"
+                android:layout_marginEnd="@dimen/spacing_md"
+                android:importantForAccessibility="no" />
 
             <TextView
                 android:id="@+id/tvLowPowerStatus"
-                style="@style/TextAppearance.Dish.Label"
+                style="@style/TextAppearance.Dish.Title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/spacing_2xl"
-                android:text="@string/low_power_status_idle" />
+                android:textColor="@color/colorLowPowerText" />
 
-            <TextView
-                android:id="@+id/tvLowPowerDimBody"
-                style="@style/TextAppearance.Dish.Body"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/spacing_lg"
-                android:maxWidth="@dimen/low_power_dim_body_max_width"
-                android:gravity="center_horizontal"
-                android:text="@string/low_power_dim_body" />
+            <ImageView
+                android:id="@+id/ivLowPowerMic"
+                android:layout_width="@dimen/icon_card_glyph"
+                android:layout_height="@dimen/icon_card_glyph"
+                android:layout_marginStart="@dimen/spacing_md"
+                android:contentDescription="@string/mic_state_live"
+                android:src="@drawable/ic_mic"
+                android:visibility="gone"
+                app:tint="@color/colorError" />
         </LinearLayout>
 
         <TextView
-            style="@style/TextAppearance.Dish.Caption"
+            android:id="@+id/tvLowPowerDetail"
+            style="@style/TextAppearance.Dish.BodySmall"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_gravity="bottom|center_horizontal"
-            android:layout_marginBottom="@dimen/size_32"
-            android:alpha="0.7"
-            android:background="@drawable/bg_pill"
-            android:paddingHorizontal="@dimen/spacing_4xl"
-            android:paddingVertical="@dimen/spacing_md"
-            android:text="@string/low_power_tap_to_wake" />
-    </FrameLayout>
-</merge>
+            android:layout_marginTop="@dimen/spacing_xs"
+            android:textColor="@color/colorLowPowerText"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/tvLowPowerPaused"
+            style="@style/TextAppearance.Dish.BodySmall"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="@color/colorLowPowerText"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/tvLowPowerTapToWake"
+            style="@style/TextAppearance.Dish.Label"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/spacing_2xl"
+            android:text="@string/low_power_tap_to_wake"
+            android:textColor="@color/colorLowPowerText"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/tvLowPowerDimBody"
+            style="@style/TextAppearance.Dish.BodySmall"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/spacing_md"
+            android:gravity="center_horizontal"
+            android:maxWidth="@dimen/low_power_dim_body_max_width"
+            android:text="@string/low_power_dim_body"
+            android:textColor="@color/colorLowPowerText"
+            android:visibility="gone" />
+    </LinearLayout>
+</FrameLayout>

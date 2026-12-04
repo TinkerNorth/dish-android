@@ -122,11 +122,17 @@
     <color name="amber_500">#FFF59E0B</color>
     <color name="amber_900">#FF3D2606</color>
 
-    <!-- ===== Scrim. =====
-         ink_900_a80 is the full-screen dim used in low-power mode
-         (black at ≈80% alpha). The opaque ink_900 sibling was dropped
-         when colorScrim couldn't be wired (Material 1.14 doesn't expose
-         the M3 scrim attr); re-introduce paired with colorScrim the
-         moment the library ships it. -->
+    <!-- ===== Ink: black. =====
+         ink_900 is pure black, the low-power dim's background: on an OLED
+         panel a black pixel is switched off. ink_900_a80 is its
+         translucent sibling (≈80% alpha), the scrim modal surfaces dim
+         what is behind them with. -->
+    <color name="ink_900">#FF000000</color>
     <color name="ink_900_a80">#CC000000</color>
+
+    <!-- ===== Ash: warm grey. =====
+         ash_500 is the low-power dim's text: a grey that leans warm, so
+         it lights the panel's blue subpixels, the ones that wear fastest,
+         no more than its red and green. -->
+    <color name="ash_500">#FF8F8A80</color>
 </resources>

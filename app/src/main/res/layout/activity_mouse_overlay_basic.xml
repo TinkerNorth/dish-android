@@ -87,7 +87,5 @@
 
     <include layout="@layout/overlay_mic_chip" />
 
-    <include layout="@layout/overlay_low_power" />
-
     <include layout="@layout/overlay_stream_tile" />
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

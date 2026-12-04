@@ -2,13 +2,10 @@
 
 package com.tinkernorth.dish.ui.donate
 
-import android.animation.ObjectAnimator
-import android.animation.PropertyValuesHolder
 import android.content.Context
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
@@ -19,11 +16,8 @@ import androidx.core.view.updateLayoutParams
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.ui.common.animationsDisabled
 import com.tinkernorth.dish.ui.common.slidePillIn
 import com.tinkernorth.dish.ui.common.slidePillOut
-
-private const val HEARTBEAT_SCALE = 1.12f
 
 fun AppCompatActivity.attachDonatePill() {
     val ask = donatePillAsk(TIP_OFFER, donatePillDismissed(this)) { it.isSupporter(this) } ?: return
@@ -74,7 +68,7 @@ private fun marginPillForSystemBars(
     insets: WindowInsetsCompat,
     baseGap: Int,
 ): WindowInsetsCompat {
-    val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+    val bars = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars())
     pill.updateLayoutParams<FrameLayout.LayoutParams> {
         marginEnd = baseGap + bars.right
         bottomMargin = baseGap + bars.bottom
@@ -112,41 +106,9 @@ private fun AppCompatActivity.wireDonatePill(
     pill.setOnClickListener { openDonateScreen() }
     pill.findViewById<View>(R.id.donatePillDismiss).setOnClickListener { dismissAndNotify(onDismiss) }
     slidePillIn(pill)
-    startHeartbeat(pill.findViewById(R.id.donatePillHeart))
 }
 
 private fun AppCompatActivity.dismissAndNotify(onDismiss: () -> Unit) {
     dismissDonatePill(this)
     onDismiss()
-}
-
-// An infinite animator on a detached view keeps a frame callback alive for nothing, so the
-// animation follows the view on and off screen.
-private class RunWhileAttached(
-    private val animator: ObjectAnimator,
-) : View.OnAttachStateChangeListener {
-    override fun onViewAttachedToWindow(v: View) = animator.start()
-
-    override fun onViewDetachedFromWindow(v: View) = animator.cancel()
-}
-
-private fun AppCompatActivity.heartbeatAnimator(heart: View): ObjectAnimator =
-    ObjectAnimator
-        .ofPropertyValuesHolder(
-            heart,
-            PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, HEARTBEAT_SCALE),
-            PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, HEARTBEAT_SCALE),
-        ).apply {
-            duration = resources.getInteger(R.integer.motion_duration_pulse).toLong()
-            repeatCount = ObjectAnimator.INFINITE
-            repeatMode = ObjectAnimator.REVERSE
-            interpolator = AccelerateDecelerateInterpolator()
-        }
-
-private fun AppCompatActivity.startHeartbeat(heart: View) {
-    if (animationsDisabled()) return
-    val animator = heartbeatAnimator(heart)
-    heart.addOnAttachStateChangeListener(RunWhileAttached(animator))
-    // A view already on screen never fires the attach callback, so it is started here.
-    if (heart.isAttachedToWindow) animator.start()
 }

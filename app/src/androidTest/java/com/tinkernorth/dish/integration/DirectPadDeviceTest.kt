@@ -111,12 +111,14 @@ abstract class DirectPadDeviceTest {
 
     protected fun presence(): DishPresence = AppSingletons.play.state.value.presence
 
+    // The pad plays. A test that stays in Dish waits for this alone.
+    protected fun padPlays(): Boolean = AppSingletons.play.state.value.playing == setOf(DIRECT_SLOT)
+
     // The pad plays and the service that keeps it playing off screen is up. A test waits for both
     // before it leaves Dish: on a slow emulator the service comes up a moment after the stream.
     protected fun isPlaying(): Boolean {
-        val plays = AppSingletons.play.state.value.playing == setOf(DIRECT_SLOT)
         val isServed = AppSingletons.serviceLiveness.state.value == ServiceLife.LIVE
-        return plays && isServed
+        return padPlays() && isServed
     }
 
     protected fun isStreaming(): Boolean = AppSingletons.streaming.run.value.running

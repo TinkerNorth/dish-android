@@ -45,8 +45,9 @@
       and the brand title voice already reads correctly tight at 15sp /
       18sp / 22sp.
 
-      All other spacing is callsite-specific override (overlay HUD treatments
-      in `overlay_low_power.xml` ride on top of the Label/Body styles).
+      All other spacing is callsite-specific override. The low-power dim
+      (`overlay_low_power.xml`) sets its warm-grey text colour on top of
+      the Title/BodySmall/Label styles at each callsite.
 
     Every style has `parent=""` so the canonical attribute list is fully
     enumerated here: no surprise inheritance from Material or AppCompat
@@ -223,13 +224,15 @@
     </style>
 
     <!-- ============================================================
-         HERO: low-power HUD clock (largest type in the app).
+         HERO: the low-power dim's clock (largest type in the app).
+         A light face in the dim's warm grey: thin strokes light few
+         pixels, and few lit pixels are what an idle OLED panel wants.
          ============================================================ -->
     <style name="TextAppearance.Dish.Hero" parent="">
         <item name="android:textSize">@dimen/text_hero</item>
-        <item name="android:textColor">@color/colorPrimary</item>
-        <item name="android:fontFamily">monospace</item>
-        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/colorLowPowerText</item>
+        <item name="android:fontFamily">sans-serif-light</item>
+        <item name="android:textStyle">normal</item>
         <item name="android:letterSpacing">0.04</item>
     </style>
 
