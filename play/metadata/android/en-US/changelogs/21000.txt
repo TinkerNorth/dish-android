@@ -1,0 +1,6 @@
+Dish 2.10.0: arrange the on-screen controller your way.
+
+• Arrange controls: drag a control to move it, or tap it for Larger, Smaller or Hide. Each style keeps its own arrangement.
+• Hide title bar gives the controls the room the name and menu took.
+• Add Moonlight host takes a port after the address, such as 192.168.1.20:48000.
+• After Forget, a satellite whose identity changed pairs again, plus smaller fixes.

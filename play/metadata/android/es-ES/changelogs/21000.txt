@@ -1,0 +1,6 @@
+Dish 2.10.0: organiza el mando en pantalla a tu manera.
+
+• Organizar controles: arrastra un control para moverlo, o tócalo para Más grande, Más pequeño u Ocultar. Cada estilo guarda su propia disposición.
+• Ocultar barra de título da a los controles el espacio del nombre y el menú.
+• Añadir host Moonlight acepta un puerto tras la dirección, como 192.168.1.20:48000.
+• Tras Olvidar, un satélite cuya identidad cambió vuelve a emparejarse, y más correcciones.

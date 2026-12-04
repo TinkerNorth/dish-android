@@ -21,6 +21,8 @@ lockstep, and do not share a version number.
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-04
+
 ### Added
 
 - **A Moonlight host on another port can be added.** Under *Add Moonlight host*,

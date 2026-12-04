@@ -1,0 +1,6 @@
+Dish 2.10.0: Ordne den Controller auf dem Bildschirm an, wie du willst.
+
+• Steuerelemente anordnen: Verschiebe ein Steuerelement oder tippe es an für Größer, Kleiner oder Ausblenden. Jeder Stil behält seine Anordnung.
+• Titelleiste ausblenden gibt den Steuerelementen den Platz von Name und Menü.
+• Moonlight-Host hinzufügen nimmt einen Port nach der Adresse an, etwa 192.168.1.20:48000.
+• Nach Entfernen lässt sich ein Satellit mit geänderter Identität wieder koppeln, dazu kleinere Korrekturen.
