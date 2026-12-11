@@ -10,20 +10,16 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.composer.ConnectionKind
-import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.databinding.RowConnectionBinding
-import com.tinkernorth.dish.ui.common.setLoading
-import com.tinkernorth.dish.ui.common.statusChipText
 
 interface BluetoothRowListener {
     fun onConnect(id: String)
 
-    fun onDisconnect(id: String)
+    fun onCancel(id: String)
 
     fun onRepair(id: String)
 
-    fun onSecondary(summary: ConnectionSummary)
+    fun onOpenMenu(ui: BtRowUi)
 }
 
 class BluetoothListAdapter(
@@ -65,43 +61,24 @@ class BluetoothListAdapter(
         private val b: RowConnectionBinding,
         private val listener: BluetoothRowListener,
     ) : RecyclerView.ViewHolder(b.root) {
-        private val ctx get() = b.root.context
-
         fun bind(ui: BtRowUi) {
-            val c = ui.summary
-            b.paintConnection(c.label, c.detail, statusChipText(ctx, c.live), ConnectionKind.BLUETOOTH, c.live)
-            bindPrimaryAction(ui)
-            bindSecondaryAction(ui)
+            b.bindPcCard(
+                model = mapBluetoothHostCard(ui),
+                onAction = { action -> dispatchAction(ui, action) },
+                onCardClick = { listener.onOpenMenu(ui) },
+            )
         }
 
-        private fun bindPrimaryAction(ui: BtRowUi) {
-            val c = ui.summary
-            when (primaryActionFor(c.live)) {
-                RowAction.DISCONNECT -> {
-                    b.btnRowAction.setLoading(false, "", ctx.getString(R.string.action_disconnect))
-                    b.btnRowAction.setOnClickListener { listener.onDisconnect(c.id) }
-                }
-                RowAction.CONNECTING -> {
-                    b.btnRowAction.setLoading(true, ui.connectingLabel.orEmpty(), ctx.getString(R.string.action_connect))
-                    b.btnRowAction.setOnClickListener(null)
-                }
-                RowAction.REPAIR -> {
-                    b.btnRowAction.setLoading(false, "", ctx.getString(R.string.action_repair_short))
-                    b.btnRowAction.setOnClickListener { listener.onRepair(c.id) }
-                }
-                RowAction.CONNECT -> {
-                    b.btnRowAction.setLoading(false, "", ctx.getString(R.string.action_connect))
-                    b.btnRowAction.setOnClickListener { listener.onConnect(c.id) }
-                }
+        private fun dispatchAction(
+            ui: BtRowUi,
+            action: PcActionKind,
+        ) {
+            when (action) {
+                PcActionKind.CONNECT, PcActionKind.RECONNECT, PcActionKind.PAIR -> listener.onConnect(ui.summary.id)
+                PcActionKind.CANCEL -> listener.onCancel(ui.summary.id)
+                PcActionKind.PAIR_AGAIN -> listener.onRepair(ui.summary.id)
+                PcActionKind.OPEN_MOUSE, PcActionKind.HOW_TO_UPDATE, PcActionKind.UPDATE_DISH -> Unit
             }
-        }
-
-        // Forget for a remembered host, Cancel for one this row is still trying to reach.
-        private fun bindSecondaryAction(ui: BtRowUi) {
-            b.btnRowSecondary.visibility = View.VISIBLE
-            b.btnRowSecondary.text =
-                ctx.getString(if (ui.secondaryIsForget) R.string.action_forget_short else R.string.action_cancel)
-            b.btnRowSecondary.setOnClickListener { listener.onSecondary(ui.summary) }
         }
     }
 

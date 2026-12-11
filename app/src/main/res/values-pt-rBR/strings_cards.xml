@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="card_conn_this_phone">Este telefone</string>
+    <string name="card_conn_bluetooth">Bluetooth</string>
+    <string name="card_conn_usb_direct">USB · Direto</string>
+    <string name="card_conn_usb_standard">USB · Padrão</string>
+    <string name="card_battery_full">Cheia</string>
+
+    <string name="card_status_streaming">Transmitindo</string>
+    <string name="card_status_connected">Conectado</string>
+    <string name="card_status_not_connected">Não conectado</string>
+    <string name="card_status_not_responding">Não responde</string>
+    <string name="card_status_checking_pc">Verificando o PC…</string>
+    <string name="card_status_layout_guessed">Layout estimado</string>
+    <string name="card_status_touchpad_needs_direct">O touchpad precisa do Direto</string>
+    <string name="card_status_motion_needs_direct">O movimento precisa do Direto</string>
+    <string name="card_status_rumble_needs_direct">A vibração precisa do Direto</string>
+    <plurals name="card_status_n_features_need_direct">
+        <item quantity="one">%1$d recurso precisa do Direto</item>
+        <item quantity="many">%1$d recursos precisam do Direto</item>
+        <item quantity="other">%1$d recursos precisam do Direto</item>
+    </plurals>
+    <string name="card_status_mic_needs_access">O microfone precisa de acesso</string>
+    <string name="card_status_motion_stopped">Movimento parado</string>
+    <string name="card_status_speaker_not_playing">O alto-falante não toca</string>
+    <string name="card_status_haptics_not_playing">O áudio háptico não toca</string>
+    <plurals name="card_status_n_problems">
+        <item quantity="one">%1$d problema</item>
+        <item quantity="many">%1$d problemas</item>
+        <item quantity="other">%1$d problemas</item>
+    </plurals>
+
+    <string name="card_fix_use_direct">Usar Direto</string>
+    <string name="card_fix_check_buttons">Testar botões</string>
+    <string name="card_fix_allow">Permitir</string>
+    <string name="card_fix_see_why">Ver motivo</string>
+    <string name="card_fix_see_all">Ver tudo</string>
+
+    <string name="card_label_sends_to">Envia para</string>
+    <string name="card_label_emulate_as">Emular como</string>
+    <string name="card_label_rates">Taxas</string>
+    <string name="card_value_not_set">Não definido</string>
+    <string name="card_value_not_streaming">Sem transmitir</string>
+    <string name="card_value_not_available">Indisponível</string>
+
+    <string name="card_sends_slot_of">Slot %1$d de %2$d</string>
+    <string name="card_sends_slot_of_held">Slot %1$d de %2$d, reservado</string>
+    <string name="card_sends_held">Reservado</string>
+    <string name="card_sends_applying">Aplicando…</string>
+    <string name="card_sends_waiting">Aguardando</string>
+    <string name="card_sends_no_free_slot">Sem slot livre</string>
+    <string name="card_sends_couldnt_bind">Não foi possível vincular</string>
+
+    <string name="card_action_bind">Vincular</string>
+    <string name="card_action_bind_elsewhere">Vincular em outro PC</string>
+    <string name="card_action_try_again">Tentar novamente</string>
+    <string name="card_action_open_gamepad">Abrir controle</string>
+    <string name="card_action_open_touchpad">Abrir touchpad</string>
+    <string name="card_action_open_mouse">Abrir mouse</string>
+
+    <string name="pc_kind_satellite">Satellite</string>
+    <string name="pc_kind_moonlight">Host Moonlight</string>
+    <string name="pc_kind_bluetooth">Host Bluetooth</string>
+
+    <string name="pc_status_found">Encontrado</string>
+    <string name="pc_status_ready">Pronto</string>
+    <string name="pc_status_connecting">Conectando…</string>
+    <string name="pc_status_online">Online</string>
+    <string name="pc_status_streaming">Transmitindo</string>
+    <string name="pc_status_stopped_responding">Parou de responder</string>
+    <string name="pc_status_offline">Offline</string>
+    <string name="pc_status_needs_pairing">Precisa parear</string>
+    <string name="pc_status_update_needed">Atualização necessária</string>
+    <string name="pc_status_update_ready">Atualização pronta</string>
+
+    <string name="pc_label_session">Sessão</string>
+    <string name="pc_label_pointer">Ponteiro</string>
+
+    <plurals name="pc_session_slots_free">
+        <item quantity="one">%1$d slot livre</item>
+        <item quantity="many">%1$d slots livres</item>
+        <item quantity="other">%1$d slots livres</item>
+    </plurals>
+    <string name="pc_session_n_of_m_one">%1$d de %2$d · %3$s</string>
+    <plurals name="pc_session_n_of_m_yours">
+        <item quantity="one">%1$d de %2$d · %3$d seu</item>
+        <item quantity="many">%1$d de %2$d · %3$d seus</item>
+        <item quantity="other">%1$d de %2$d · %3$d seus</item>
+    </plurals>
+    <string name="pc_session_bt_ready">Pronto para um controle</string>
+    <plurals name="pc_session_bt_one">
+        <item quantity="one">%1$d controle, como gamepad</item>
+        <item quantity="many">%1$d controles, como gamepads</item>
+        <item quantity="other">%1$d controles, como gamepads</item>
+    </plurals>
+    <string name="pc_session_not_paired">Ainda não pareado</string>
+    <string name="pc_session_paired_not_connected">Pareado, não conectado</string>
+    <string name="pc_session_reaching">Alcançando o PC</string>
+    <string name="pc_session_offline_detail">Em suspensão ou fora da rede</string>
+    <string name="pc_session_needs_pairing">O PC esqueceu este dispositivo</string>
+    <string name="pc_session_retrying">Tentando novamente · slots reservados</string>
+    <string name="pc_session_update_satellite">Atualização do Satellite necessária</string>
+    <string name="pc_session_update_dish">Atualização do Dish necessária</string>
+
+    <string name="pc_pointer_free">Livre</string>
+    <string name="pc_pointer_this_phone">Este telefone</string>
+    <plurals name="pc_pointer_sources">
+        <item quantity="one">%1$d fonte</item>
+        <item quantity="many">%1$d fontes</item>
+        <item quantity="other">%1$d fontes</item>
+    </plurals>
+    <string name="pc_pointer_mouse_off">O controle do mouse está desativado</string>
+
+    <string name="pc_action_pair">Parear</string>
+    <string name="pc_action_cancel">Cancelar</string>
+    <string name="pc_action_connect">Conectar</string>
+    <string name="pc_action_reconnect">Reconectar</string>
+    <string name="pc_action_pair_again">Parear novamente</string>
+    <string name="pc_action_how_to_update">Como atualizar</string>
+    <string name="pc_action_update_dish">Atualizar Dish</string>
+    <string name="pc_action_disabled_desc">%1$s, desativado, %2$s</string>
+
+    <string name="pc_menu_inspect">Inspecionar host</string>
+    <string name="pc_menu_disconnect">Desconectar</string>
+    <string name="pc_menu_quit_session">Encerrar sessão</string>
+    <string name="pc_menu_pair_again">Parear novamente</string>
+    <string name="pc_menu_forget">Esquecer</string>
+
+    <string name="card_empty_controllers_title">Nenhum controle ainda</string>
+
+    <string name="card_a11y_for_target">%1$s para %2$s</string>
+    <string name="card_a11y_rates_input">Entrada %1$s</string>
+    <string name="card_a11y_rates_motion">Movimento %1$s</string>
+</resources>

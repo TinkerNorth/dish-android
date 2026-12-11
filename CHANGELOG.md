@@ -21,6 +21,15 @@ lockstep, and do not share a version number.
 
 ## [Unreleased]
 
+### Changed
+
+- **Redesigned controller and PC cards.** Controller cards on the dashboard and
+  host cards under *Connections* now use a consistent five-part layout with a
+  fixed-slot status band, inline one-tap fix links for issues like features that
+  need Direct mode, clear *Sends to* / *Emulate as* / *Rates* and *Session* /
+  *Pointer* fact rows, unified tonal and filled action bars, and dynamic-type
+  sizing across large text scales.
+
 ## [2.10.0] - 2026-12-04
 
 ### Added

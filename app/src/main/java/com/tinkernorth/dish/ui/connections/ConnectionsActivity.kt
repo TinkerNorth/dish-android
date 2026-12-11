@@ -65,6 +65,7 @@ import com.tinkernorth.dish.source.system.evaluate
 import com.tinkernorth.dish.source.system.isGranted
 import com.tinkernorth.dish.ui.common.BaseGamepadHostActivity
 import com.tinkernorth.dish.ui.common.ConnectionErrorWords
+import com.tinkernorth.dish.ui.common.DishNavigator
 import com.tinkernorth.dish.ui.common.StaticViewAdapter
 import com.tinkernorth.dish.ui.common.appCloseRequestedText
 import com.tinkernorth.dish.ui.common.applyDishActivityTransitions
@@ -77,6 +78,7 @@ import com.tinkernorth.dish.ui.common.setLoading
 import com.tinkernorth.dish.ui.common.setupDishToolbar
 import com.tinkernorth.dish.ui.donate.attachDonatePill
 import com.tinkernorth.dish.ui.main.ContextStringLookup
+import com.tinkernorth.dish.ui.main.VIRTUAL_SLOT_ID
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -109,6 +111,7 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
 
     private lateinit var binding: ActivityConnectionsBinding
     private val viewModel: ConnectionsViewModel by viewModels()
+    private val nav by lazy { DishNavigator(this) }
 
     private lateinit var satelliteHeader: SectionHeaderAdapter
     private lateinit var bluetoothHeader: SectionHeaderAdapter
@@ -129,7 +132,7 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
             }
         }
 
-        override fun onDisconnect(id: String) {
+        override fun onCancel(id: String) {
             satellite.disconnect(id)
         }
 
@@ -138,8 +141,47 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
             satellitePairing.show(remembered.toDiscovered())
         }
 
-        override fun onForget(id: String) {
-            hub.forgetConnection(id)
+        override fun onOpenMouse(row: SatelliteRow.Known) {
+            val slotId = row.summary.boundSlotIds.firstOrNull()
+            if (slotId == null) {
+                notifications.info(
+                    glyph = R.drawable.ic_mouse,
+                    title = getString(R.string.notif_bind_first_title),
+                    key = "bind-first",
+                )
+                return
+            }
+            nav.toMouse(connectionId = row.summary.id, slotId = slotId)
+        }
+
+        override fun onHowToUpdate(row: SatelliteRow.Known) {
+            showProtocolUpdateDialog(
+                title = getString(R.string.conn_error_title_satellite_update_required, row.summary.label),
+                body = getString(R.string.conn_error_satellite_update_required),
+                onInspect = { nav.toHostInspector(row.summary.id, row.summary.label) },
+            )
+        }
+
+        override fun onUpdateDish(row: SatelliteRow.Known) {
+            showProtocolUpdateDialog(
+                title = getString(R.string.conn_error_title_app_update_required, row.summary.label),
+                body = getString(R.string.conn_error_app_update_required),
+                onInspect = { nav.toHostInspector(row.summary.id, row.summary.label) },
+            )
+        }
+
+        override fun onOpenMenu(row: SatelliteRow.Known) {
+            val summary = row.summary
+            showHostActionMenu(
+                summary.label,
+                satelliteMenuActions(
+                    row = row,
+                    onDisconnect = { satellite.disconnect(summary.id) },
+                    onRepair = { satelliteRowListener.onRepair(summary.id) },
+                    onInspect = { nav.toHostInspector(summary.id, summary.label) },
+                    onForget = { hub.forgetConnection(summary.id) },
+                ),
+            )
         }
     }
 
@@ -150,8 +192,8 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) btRegistry.tryAutoReconnect(id)
         }
 
-        override fun onDisconnect(id: String) {
-            btRegistry.disconnect(id)
+        override fun onCancel(id: String) {
+            btRegistry.stop(id)
         }
 
         override fun onRepair(id: String) {
@@ -159,13 +201,21 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
             openBluetoothDeviceDetails(entry.mac)
         }
 
-        override fun onSecondary(summary: ConnectionSummary) {
+        override fun onOpenMenu(ui: BtRowUi) {
+            val summary = ui.summary
             val remembered = store.rememberedBt().firstOrNull { it.id == summary.id }
-            if (remembered != null) {
-                confirmForgetBt(summary.id, remembered)
-            } else {
-                btRegistry.stop(summary.id)
-            }
+            showHostActionMenu(
+                summary.label,
+                bluetoothMenuActions(
+                    live = summary.live,
+                    remembered = remembered != null,
+                    onDisconnect = { btRegistry.disconnect(summary.id) },
+                    onRepair = { bluetoothRowListener.onRepair(summary.id) },
+                    onInspect = { nav.toHostInspector(summary.id, summary.label) },
+                    onForget = { remembered?.let { confirmForgetBt(summary.id, it) } },
+                    onCancel = { btRegistry.stop(summary.id) },
+                ),
+            )
         }
     }
 
@@ -192,8 +242,6 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
 
     private val satellitePairing = SatellitePairing()
 
-    // Nothing the user presses here may end in a shrug: a row whose button does nothing
-    // is indistinguishable from a broken app, and used to be exactly that.
     private inner class MoonlightRows : MoonlightRowListener {
         override fun onPairKnown(summary: ConnectionSummary) {
             val host = hostFor(summary.id)
@@ -208,17 +256,34 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
             viewModel.pairMoonlight(host)
         }
 
-        override fun onQuitSession(id: String) {
-            val host = hostFor(id)
-            if (host == null) {
-                reportMoonlightHostGone(id, id)
-                return
-            }
-            moonlight.quitHostApp(host)
+        override fun onOpenMouse(row: MoonlightRow.Known) {
+            val slotId = row.summary.boundSlotIds.firstOrNull() ?: VIRTUAL_SLOT_ID
+            nav.toMouse(connectionId = row.summary.id, slotId = slotId)
         }
 
-        override fun onForget(id: String) {
-            confirmForgetMoonlight(id)
+        override fun onCancel(id: String) {
+            viewModel.cancelMoonlightPairing()
+        }
+
+        override fun onOpenMenu(row: MoonlightRow.Known) {
+            val summary = row.summary
+            showHostActionMenu(
+                summary.label,
+                moonlightMenuActions(
+                    row = row,
+                    onQuitSession = {
+                        val host = hostFor(summary.id)
+                        if (host == null) {
+                            reportMoonlightHostGone(summary.label, summary.id)
+                        } else {
+                            moonlight.quitHostApp(host)
+                        }
+                    },
+                    onPairAgain = { moonlightRowListener.onPairKnown(summary) },
+                    onInspect = { nav.toHostInspector(summary.id, summary.label) },
+                    onForget = { confirmForgetMoonlight(summary.id) },
+                ),
+            )
         }
     }
 

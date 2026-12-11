@@ -59,36 +59,15 @@
     <!-- ===== Material surface + on-surface ===== -->
     <color name="colorBackground">@color/cloud_200</color>
     <color name="colorSurface">@color/cloud_50</color>
-    <!-- colorOnPrimary stays navy_900 in BOTH modes: the primary fill
-         (`colorPrimary` = signal_cyan_500) is bright cyan in both modes,
-         so dark text reads on it regardless of the underlying surface. -->
-    <color name="colorOnPrimary">@color/navy_900</color>
-    <color name="colorOnSurface">@color/navy_900</color>
+    <color name="colorOnPrimary">@color/cloud_50</color>
+    <color name="colorOnSurface">@color/ink_on_light</color>
 
-    <!-- ===== M3 surface + outline variants =====
-         `colorOutlineVariant` uses a quiet cloud lift (cloud_400) rather
-         than a cyan-alpha tint: that slot drives MaterialDivider, the
-         unselected MaterialSwitch track, dropdown menu separators, and
-         other structural dividers. Cyan on `colorOutline` (card strokes,
-         focus rings) is load-bearing; cyan on every quiet structural
-         element would bleed the accent everywhere. -->
+    <!-- ===== M3 surface + outline variants ===== -->
     <color name="colorSurfaceVariant">@color/cloud_400</color>
-    <color name="colorOnSurfaceVariant">@color/slate_500</color>
+    <color name="colorOnSurfaceVariant">@color/slate_600</color>
     <color name="colorOutlineVariant">@color/cloud_400</color>
 
-    <!-- ===== M3 surface container hierarchy =====
-         M3 light-mode spec ramps surface containers from the lightest
-         (Lowest = page surface) up through progressively darker tints
-         (Highest = most-elevated tier). The Dim/Bright pair is the
-         orthogonal axis: `colorSurfaceDim` is *darker* than surface in
-         light mode (it's the "recessed" companion); `colorSurfaceBright`
-         is the lightest tone (sits at white).
-
-         The legacy `colorSurfaceDim` token immediately below this block
-         is the Dish-specific "slightly lifted from surface" role: it
-         aliases `cloud_400` (the same tone as `colorSurfaceVariant`) so
-         empty-state surfaces and the touchpad-stick recessed background
-         still read as a single recessed tier in light mode. -->
+    <!-- ===== M3 surface container hierarchy ===== -->
     <color name="colorSurfaceContainerLowest">@color/cloud_50</color>
     <color name="colorSurfaceContainerLow">@color/cloud_100</color>
     <color name="colorSurfaceContainer">@color/cloud_200</color>
@@ -97,102 +76,60 @@
     <color name="colorM3SurfaceDim">@color/cloud_300</color>
     <color name="colorSurfaceBright">@color/cloud_50</color>
 
-    <!-- ===== M3 inverse family =====
-         Inverse pairs DARK against the light theme so the "you have a
-         transient message" surface reads as a different elevation tier
-         than the light cards behind it. The same primitives that back
-         the *default* surface in dark mode (navy_900 / paper_50) back
-         the *inverse* surface here: the inversion is symmetric. -->
+    <!-- ===== M3 inverse family ===== -->
     <color name="colorSurfaceInverse">@color/navy_900</color>
     <color name="colorOnSurfaceInverse">@color/paper_50</color>
     <color name="colorPrimaryInverse">@color/signal_cyan_500</color>
 
-    <!-- ===== Primary + variants =====
-         Brand cyan reads on both themes. signal_cyan_500 (bright cyan)
-         is `colorPrimary`; signal_cyan_700 (mid-saturation teal) backs
-         filled buttons and the pressed/disabled state via
-         `colorPrimaryDark` / `colorPrimaryMid`. -->
-    <color name="colorPrimary">@color/signal_cyan_500</color>
-    <color name="colorPrimaryDark">@color/signal_cyan_700</color>
-    <color name="colorPrimaryMid">@color/signal_cyan_700</color>
+    <!-- ===== Primary + variants ===== -->
+    <color name="colorPrimary">@color/teal_600</color>
+    <color name="colorPrimaryDark">@color/teal_700</color>
+    <color name="colorPrimaryMid">@color/teal_700</color>
+    <color name="colorPrimaryFill">@color/teal_600_a14</color>
+    <color name="colorOnPrimaryFill">@color/teal_700</color>
 
-    <!-- ===== M3 tonal containers =====
-         OPAQUE light tones (signal_cyan_50 / red_100 / amber_100): the
-         M3 on/container contrast guarantee assumes a fully-resolved
-         container colour. The `*OnContainer` companions resolve to
-         `navy_900` for WCAG-AA-compliant dark text on the light fill. -->
+    <!-- ===== M3 tonal containers ===== -->
     <color name="colorPrimaryContainer">@color/signal_cyan_50</color>
-    <color name="colorOnPrimaryContainer">@color/navy_900</color>
+    <color name="colorOnPrimaryContainer">@color/ink_on_light</color>
     <color name="colorErrorContainer">@color/red_100</color>
     <color name="colorOnErrorContainer">@color/red_900</color>
 
-    <!-- ===== M3 tertiary role =====
-         Amber pairs warm against the cool cyan primary; the M3 tertiary
-         role and the warning severity share a single source of truth. -->
-    <color name="colorTertiary">@color/amber_500</color>
-    <color name="colorOnTertiary">@color/navy_900</color>
+    <!-- ===== M3 tertiary role ===== -->
+    <color name="colorTertiary">@color/amber_700</color>
+    <color name="colorOnTertiary">@color/cloud_50</color>
     <color name="colorTertiaryContainer">@color/amber_100</color>
     <color name="colorOnTertiaryContainer">@color/amber_900</color>
 
     <!-- ===== Secondary chrome ===== -->
-    <color name="colorMuted">@color/slate_500</color>
-    <!-- signal_cyan_300 = signal cyan @ ~18% alpha. Composited over the
-         light cloud surfaces, this resolves to a pale-cyan outline that
-         carries the brand accent without overpowering the page. -->
-    <color name="colorOutline">@color/signal_cyan_300</color>
-    <!-- signal_cyan_200 = signal cyan @ ~12% alpha. Composited over the
-         light cloud surfaces, this is the subtle cyan-tinted card stroke
-         that anchors every Widget.Dish.Card. -->
-    <color name="colorCardStroke">@color/signal_cyan_200</color>
-    <!-- signal_cyan_100 = signal cyan @ ~6% alpha. Faintest cyan tint:
-         the fill behind the Settings-row icon container. -->
-    <color name="colorIconContainerFill">@color/signal_cyan_100</color>
-    <!-- Brand-specific "slightly lifted from surface" role used by empty
-         states + the touchpad-stick recessed background. Not wired to
-         M3's `colorSurfaceDim` attr: that slot reads `colorM3SurfaceDim`
-         above. cloud_400 keeps the recessed tier distinct from the
-         page surface (cloud_200) without going as dark as the variant
-         containers. -->
-    <color name="colorSurfaceDim">@color/cloud_400</color>
+    <color name="colorMuted">@color/slate_600</color>
+    <color name="colorOutline">@color/teal_600_a20</color>
+    <color name="colorCardStroke">@color/teal_600_a20</color>
+    <color name="colorIconContainerFill">@color/teal_600_a12</color>
+    <color name="colorSurfaceDim">@color/cloud_450</color>
+    <color name="colorBrandGlyph">@color/teal_500</color>
+    <color name="colorDisabled">@color/slate_450</color>
+    <color name="colorDisabledFill">@color/ink_on_light_a12</color>
 
-    <!-- ===== Severity =====
-         Status tones are shared across both modes: green / red / amber
-         500 read on light and dark backgrounds. -->
-    <color name="colorSuccess">@color/green_500</color>
-    <!-- green_100 / green_300 = success green @ ~6% / ~18% alpha: the
-         fill + stroke pair for green-tinted chips (e.g. the Direct-mode
-         measured-rate pill), mirroring the signal_cyan_100/300 pattern. -->
-    <color name="colorSuccessFill">@color/green_100</color>
+    <!-- ===== Severity ===== -->
+    <color name="colorSuccess">@color/green_700</color>
+    <color name="colorSuccessFill">@color/green_700_a16</color>
     <color name="colorSuccessOutline">@color/green_300</color>
-    <color name="colorError">@color/red_500</color>
-    <color name="colorWarning">@color/amber_500</color>
+    <color name="colorError">@color/red_700</color>
+    <color name="colorErrorFill">@color/red_700_a16</color>
+    <color name="colorWarning">@color/amber_700</color>
+    <color name="colorWarningFill">@color/amber_700_a16</color>
 
-    <!-- ===== Scrim =====
-         Full-bleed modal scrim (the link guard, the bindings blocker and
-         apply sheets, the controller card's edge state): black @ ~80%
-         alpha in BOTH modes, so what is behind reads as set aside on light
-         and dark page surfaces alike. Distinct from M3's `colorScrim`
-         (which is opaque and consumer-tinted); this token carries the
-         alpha already so a scrim applies it as a single background. -->
+    <!-- ===== Scrim ===== -->
     <color name="colorOverlayScrim">@color/ink_900_a80</color>
 
-    <!-- ===== Low-power dim =====
-         Black behind, warm grey words, in BOTH modes: the dim is for an
-         idle screen, and on an OLED panel black is switched off whatever
-         the theme. LowPowerColorsTest holds both to that. -->
+    <!-- ===== Low-power dim ===== -->
     <color name="colorLowPowerBackground">@color/ink_900</color>
     <color name="colorLowPowerText">@color/ash_500</color>
 
-    <!-- ===== Touchpad surface =====
-         The on-screen touchpad's outline (signal cyan @ ~71% alpha) and finger
-         dots (@ ~86%): alpha-derived from the mode-neutral brand accent like
-         the outline family above, so one binding serves both modes. -->
-    <color name="colorTouchpadOutline">#B44FE3FF</color>
-    <color name="colorTouchpadFinger">#DC4FE3FF</color>
+    <!-- ===== Touchpad surface ===== -->
+    <color name="colorTouchpadOutline">#B20D748E</color>
+    <color name="colorTouchpadFinger">#DB0D748E</color>
 
-<color name="pulse_pink_500">#FFFF6FB5</color>
-    <color name="pulse_pink_200">#1FFF6FB5</color>
-
-    <color name="colorPulse">@color/pulse_pink_500</color>
-    <color name="colorPulseFill">@color/pulse_pink_200</color>
+    <color name="colorPulse">@color/pulse_pink_700</color>
+    <color name="colorPulseFill">@color/pulse_pink_700_a12</color>
 </resources>

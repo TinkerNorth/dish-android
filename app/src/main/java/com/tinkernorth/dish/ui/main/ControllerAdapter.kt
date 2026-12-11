@@ -3,18 +3,13 @@
 package com.tinkernorth.dish.ui.main
 
 import android.content.Context
-import android.content.res.ColorStateList
 import android.graphics.drawable.Animatable
-import android.graphics.drawable.Drawable
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.TextView
-import androidx.annotation.DimenRes
-import androidx.annotation.DrawableRes
-import androidx.annotation.LayoutRes
-import androidx.annotation.StringRes
-import androidx.appcompat.content.res.AppCompatResources
+import android.widget.LinearLayout
+import androidx.core.view.isVisible
+import androidx.core.view.updateLayoutParams
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
@@ -23,14 +18,16 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.core.model.SlotCapabilities
 import com.tinkernorth.dish.core.net.DishProtocolCompat
-import com.tinkernorth.dish.databinding.BindingDecisionRowBinding
-import com.tinkernorth.dish.databinding.BindingPillBinding
-import com.tinkernorth.dish.databinding.BindingValueMonoBinding
-import com.tinkernorth.dish.databinding.BindingValueNoneBinding
-import com.tinkernorth.dish.databinding.BindingValueNotBoundBinding
 import com.tinkernorth.dish.databinding.ItemControllerBinding
 import com.tinkernorth.dish.source.inputrate.SlotInputRates
-import java.util.Locale
+import com.tinkernorth.dish.ui.common.CardMetrics
+import com.tinkernorth.dish.ui.common.bindCompoundIcon
+import com.tinkernorth.dish.ui.common.bindCompoundMark
+import com.tinkernorth.dish.ui.common.bindStatusBand
+import com.tinkernorth.dish.ui.common.bindStatusMark
+import com.tinkernorth.dish.ui.common.cardMetricsFor
+import com.tinkernorth.dish.ui.common.dpToPx
+import com.tinkernorth.dish.ui.common.statusWordsColorRes
 
 interface SlotActionListener {
     fun onConfigure(slotId: String)
@@ -39,24 +36,19 @@ interface SlotActionListener {
 
     fun onOpenTouchpad(slotId: String)
 
-    fun onOpenMouse(slotId: String)
-
     fun onSwitchToDirect(slotId: String)
 
-    fun onSetupWired(slotId: String)
+    fun onCheckButtons(
+        slotId: String,
+        deviceName: String,
+    )
 
-    fun onManageDestinations()
-
-    fun onReconnect(slotId: String)
-
-    fun onUnbind(slotId: String)
+    fun onRetryBind(slotId: String)
 }
 
 class ControllerAdapter(
     private val listener: SlotActionListener,
 ) : ListAdapter<ControllerRow, ControllerAdapter.VH>(ControllerRowDiff()) {
-    private val dismissedUnsteady = mutableSetOf<String>()
-
     fun submitSlots(
         slots: List<ControllerSlot>,
         connections: List<ConnectionSummary>,
@@ -66,6 +58,7 @@ class ControllerAdapter(
         inputRates: Map<String, SlotInputRates> = emptyMap(),
         screenPeakHz: Int = 0,
         hostCompat: Map<String, DishProtocolCompat> = emptyMap(),
+        slotAssignments: Map<String, SlotAssignment> = emptyMap(),
     ) {
         submitList(
             slots.map { slot ->
@@ -78,6 +71,7 @@ class ControllerAdapter(
                     inputRates = inputRates[slot.id],
                     screenPeakHz = screenPeakHz,
                     hostCompat = slot.boundConnectionId?.let { hostCompat[it] } ?: DishProtocolCompat.UNKNOWN,
+                    slotAssignment = slotAssignments[slot.id],
                 )
             },
         )
@@ -85,422 +79,263 @@ class ControllerAdapter(
 
     inner class VH(
         private val b: ItemControllerBinding,
-        @LayoutRes actionsLayoutRes: Int,
     ) : RecyclerView.ViewHolder(b.root) {
         private val ctx: Context get() = b.root.context
-        private val inflater: LayoutInflater get() = LayoutInflater.from(ctx)
-
-        private val connectionRow = decisionRow(R.string.binding_label_connection)
-        private val destinationRow = decisionRow(R.string.binding_label_destination)
-
-        // The compat chip needs the full value width on its own line: squeezed beside
-        // the host name it would wrap into a column and blow the card's height.
-        private val compatRow = decisionRow(null)
-        private val emulateRow = decisionRow(R.string.binding_label_emulate)
-        private val functionRow = decisionRow(null)
-        private val rateRow = decisionRow(null)
-
-        private val connectionPills = PillPool(connectionRow.valueContainer)
-        private val compatPills = PillPool(compatRow.valueContainer)
-        private val emulatePills = PillPool(emulateRow.valueContainer)
-        private val functionPills = PillPool(functionRow.valueContainer)
-        private val ratePills = PillPool(rateRow.valueContainer)
-
-        init {
-            // Fixed line budgets keep every card the same height regardless of
-            // content; the function row alone gets two lines because the
-            // protocol-2 feedback surfaces can put up to eight chips on it.
-            listOf(connectionRow, compatRow, emulateRow, rateRow).forEach {
-                it.valueContainer.startAligned = true
-                it.valueContainer.fixedLineCount = 1
-            }
-            functionRow.valueContainer.startAligned = true
-            functionRow.valueContainer.fixedLineCount = 2
-        }
-
-        private val destinationMono = BindingValueMonoBinding.inflate(inflater, destinationRow.valueContainer, true)
-        private val destinationNotBound = BindingValueNotBoundBinding.inflate(inflater, destinationRow.valueContainer, true)
-        private val functionNone = BindingValueNoneBinding.inflate(inflater, functionRow.valueContainer, true)
-
-        private val filledActions: List<MaterialButton>
-        private val outlinedAction: MaterialButton?
-
-        init {
-            listOf(connectionRow, destinationRow, compatRow, emulateRow, functionRow, rateRow)
-                .forEach { b.llDecisions.addView(it.root) }
-            inflater.inflate(actionsLayoutRes, b.llActions, true)
-            filledActions =
-                listOfNotNull(
-                    b.llActions.findViewById(R.id.btnCardAction1),
-                    b.llActions.findViewById(R.id.btnCardAction2),
-                    b.llActions.findViewById(R.id.btnCardAction3),
-                    b.llActions.findViewById(R.id.btnCardAction4),
-                )
-            outlinedAction = b.llActions.findViewById(R.id.btnCardActionOutlined)
-        }
-
-        private fun decisionRow(
-            @StringRes labelRes: Int?,
-        ): BindingDecisionRowBinding {
-            val row = BindingDecisionRowBinding.inflate(inflater, b.llDecisions, false)
-            if (labelRes != null) row.tvRowLabel.setText(labelRes) else row.tvRowLabel.visibility = View.GONE
-            return row
-        }
 
         fun bind(row: ControllerRow) {
-            val slot = row.slot
-            val isVirtual = slot.inputType == SlotInputType.VIRTUAL
-
-            b.ivControllerType.setImageResource(
-                if (isVirtual) R.drawable.ic_gamepad_virtual else R.drawable.ic_gamepad,
-            )
-            b.tvControllerName.text = slot.name
-            bindBattery(slot.battery)
-
-            val edge = slotEdgeState(slot)
-            if (edge != EdgeState.UNSTEADY) dismissedUnsteady.remove(slot.id)
-            val dismissed = edge == EdgeState.UNSTEADY && slot.id in dismissedUnsteady
-            val shownEdge = if (dismissed) EdgeState.NONE else edge
-            b.root.alpha = cardAlpha(shownEdge, slot.isDisconnecting)
-
-            val bound = slot.boundStatus
-            if (bound == null || slot.boundConnectionId == null) {
-                bindUnbound(row)
-            } else {
-                bindBound(row, bound)
-            }
-            bindRates(row)
-            bindActions(row)
-            bindEdge(shownEdge, row)
+            val model = mapControllerCard(row)
+            val metrics = cardMetricsFor(ctx.resources.configuration.fontScale)
+            applyMetrics(metrics)
+            bindHeader(model)
+            bindStatus(model, metrics)
+            bindSendsTo(model.sendsTo)
+            bindEmulateAs(model.emulateAs)
+            bindRates(model.rates)
+            bindActions(model, metrics)
+            b.cardController.setOnClickListener { listener.onConfigure(model.slotId) }
         }
 
-        private fun bindBound(
-            row: ControllerRow,
-            bound: ConnectionSummary,
+        private fun applyMetrics(metrics: CardMetrics) {
+            b.cardController.minimumHeight = dpToPx(ctx, metrics.controllerHeightDp)
+            b.glyphTile.isVisible = metrics.showTile
+            b.tvStatusWords.maxLines = metrics.statusMaxLines
+            applyFactRowLayout(b.factSendsToRow, b.tvSendsToLabel, b.tvSendsToValue, metrics.factsVertical)
+            applyFactRowLayout(b.factEmulateRow, b.tvEmulateLabel, b.tvEmulateValue, metrics.factsVertical)
+            applyFactRowLayout(b.factRatesRow, b.tvRatesLabel, b.ratesValueGroup, metrics.factsVertical)
+            b.actionBar.orientation = if (metrics.stackControllerBar) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            applyPrimaryButtonLayout(b.btnPrimaryFilled, metrics.stackControllerBar)
+            applyPrimaryButtonLayout(b.btnPrimaryTonal, metrics.stackControllerBar)
+        }
+
+        private fun applyFactRowLayout(
+            row: LinearLayout,
+            label: View,
+            value: View,
+            vertical: Boolean,
         ) {
-            connectionRow.root.visibility = View.VISIBLE
-            connectionPills.bind(connectionPillFacts(row).map(::connectionPill))
-
-            destinationRow.root.visibility = View.VISIBLE
-            showDestination(bound.label)
-            val compatSpecs = listOfNotNull(compatPillSpec(ctx, row.hostCompat))
-            compatRow.root.visibility = if (compatSpecs.isEmpty()) View.GONE else View.VISIBLE
-            compatPills.bind(compatSpecs)
-
-            bindEmulateRow(emulatePillFor(bound.kind, bound.satelliteControllerTypes[row.slot.id], bound.btProfile))
-
-            functionRow.root.visibility = View.VISIBLE
-            bindFunctionPills(functionPillFacts(row, bound).map(::functionPill))
-        }
-
-        private fun bindUnbound(row: ControllerRow) {
-            connectionRow.root.visibility = View.VISIBLE
-            connectionPills.bind(connectionPillFacts(row).map(::connectionPill))
-            destinationRow.root.visibility = View.VISIBLE
-            showDestination(null)
-            compatRow.root.visibility = View.GONE
-            emulateRow.root.visibility = View.GONE
-            functionRow.root.visibility = View.GONE
-        }
-
-        private fun showDestination(monoText: String?) {
-            if (monoText != null) {
-                destinationMono.root.text = monoText
-                destinationMono.root.visibility = View.VISIBLE
-                destinationNotBound.root.visibility = View.GONE
-            } else {
-                destinationMono.root.visibility = View.GONE
-                destinationNotBound.root.visibility = View.VISIBLE
+            row.orientation = if (vertical) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            val res = ctx.resources
+            label.updateLayoutParams<LinearLayout.LayoutParams> {
+                width = if (vertical) ViewGroup.LayoutParams.MATCH_PARENT else res.getDimensionPixelSize(R.dimen.binding_label_column_width)
+                marginEnd = if (vertical) 0 else res.getDimensionPixelSize(R.dimen.spacing_xl)
+            }
+            value.updateLayoutParams<LinearLayout.LayoutParams> {
+                width = if (vertical) ViewGroup.LayoutParams.MATCH_PARENT else 0
+                weight = if (vertical) 0f else 1f
+                topMargin = if (vertical) dpToPx(ctx, STACKED_FACT_TOP_DP) else 0
             }
         }
 
-        private fun bindEmulateRow(pill: EmulatePill?) {
-            if (pill == null) {
-                emulateRow.root.visibility = View.GONE
-                return
-            }
-            emulateRow.root.visibility = View.VISIBLE
-            emulatePills.bind(listOf(PillSpec(emulateText(pill), null, PillTone.FACT)))
-        }
-
-        private fun emulateText(pill: EmulatePill): String =
-            when (pill) {
-                is EmulatePill.Bundled -> ctx.getString(pill.labelRes)
-                is EmulatePill.Profile -> pill.name
-            }
-
-        private fun connectionPill(fact: ConnectionPillFact): PillSpec = PillSpec(ctx.getString(fact.labelRes), fact.iconRes, fact.tone)
-
-        private fun bindFunctionPills(specs: List<PillSpec>) {
-            if (specs.isEmpty()) {
-                functionPills.hideAll()
-                functionNone.root.visibility = View.VISIBLE
-            } else {
-                functionNone.root.visibility = View.GONE
-                functionPills.bind(specs)
-            }
-        }
-
-        private fun functionPill(fact: FunctionPillFact): PillSpec =
-            when (fact) {
-                FunctionPillFact.RumbleUnknown -> unknownFuncPill(R.string.binding_func_rumble, R.drawable.ic_rumble)
-                FunctionPillFact.GyroUnknown -> unknownFuncPill(R.string.binding_func_gyro, R.drawable.ic_motion)
-                FunctionPillFact.TouchpadUnknown -> unknownFuncPill(R.string.binding_func_touchpad, R.drawable.ic_touchpad)
-                is FunctionPillFact.Rumble ->
-                    PillSpec(
-                        ctx.getString(R.string.binding_func_rumble),
-                        R.drawable.ic_rumble,
-                        if (fact.on) PillTone.ON else PillTone.OFF,
-                    )
-                is FunctionPillFact.Motion ->
-                    PillSpec(
-                        ctx.getString(R.string.binding_func_motion),
-                        R.drawable.ic_motion,
-                        if (fact.on) PillTone.ON else PillTone.OFF,
-                    )
-                is FunctionPillFact.Pointer -> pointerFactPill(fact.fact)
-                is FunctionPillFact.Feedback -> feedbackFactPill(fact.fact)
-                is FunctionPillFact.Audio -> audioFactPill(fact.fact)
-            }
-
-        private fun unknownFuncPill(
-            @StringRes label: Int,
-            @DrawableRes icon: Int,
-        ): PillSpec =
-            PillSpec(
-                ctx.getString(R.string.binding_func_value, ctx.getString(label), ctx.getString(R.string.binding_state_unknown)),
-                icon,
-                PillTone.OFF,
-            )
-
-        private fun feedbackFactPill(fact: FeedbackPillFact): PillSpec =
-            when (fact) {
-                FeedbackPillFact.TRIGGER_RUMBLE ->
-                    PillSpec(ctx.getString(R.string.setup_cap_trigger_rumble), R.drawable.ic_trigger_rumble, PillTone.CAP)
-                FeedbackPillFact.LIGHTBAR ->
-                    PillSpec(ctx.getString(R.string.setup_cap_lightbar), R.drawable.ic_lightbar, PillTone.CAP)
-                FeedbackPillFact.TRIGGER_EFFECTS ->
-                    PillSpec(ctx.getString(R.string.setup_cap_trigger_effects), R.drawable.ic_trigger_effects, PillTone.CAP)
-                FeedbackPillFact.PLAYER_LEDS ->
-                    PillSpec(ctx.getString(R.string.setup_cap_player_leds), R.drawable.ic_player_leds, PillTone.CAP)
-            }
-
-        private fun audioFactPill(fact: AudioPillFact): PillSpec =
-            when (fact) {
-                AudioPillFact.MIC ->
-                    PillSpec(ctx.getString(R.string.setup_cap_mic), R.drawable.ic_mic, PillTone.ON)
-                AudioPillFact.SPEAKER ->
-                    PillSpec(ctx.getString(R.string.setup_cap_speaker), R.drawable.ic_speaker, PillTone.ON)
-                AudioPillFact.HAPTICS ->
-                    PillSpec(ctx.getString(R.string.setup_cap_haptics), R.drawable.ic_rumble, PillTone.ON)
-            }
-
-        private fun pointerFactPill(fact: PointerPillFact): PillSpec =
-            when (fact) {
-                PointerPillFact.PAD_NEEDS_DIRECT ->
-                    PillSpec(ctx.getString(R.string.touchpad_needs_direct), R.drawable.ic_touchpad, PillTone.WARN)
-                PointerPillFact.PAD_ON ->
-                    PillSpec(ctx.getString(R.string.binding_func_touchpad), R.drawable.ic_touchpad, PillTone.ON)
-                PointerPillFact.PAD_OFF ->
-                    PillSpec(ctx.getString(R.string.binding_func_touchpad), R.drawable.ic_touchpad, PillTone.OFF)
-                PointerPillFact.MOUSE_READY ->
-                    PillSpec(ctx.getString(R.string.binding_func_mouse), R.drawable.ic_mouse, PillTone.CAP)
-            }
-
-        private fun bindBattery(battery: BatteryUi?) {
-            if (battery == null) {
-                b.tvBattery.visibility = View.GONE
-                return
-            }
-            b.tvBattery.visibility = View.VISIBLE
-            val glyph = setStartCompoundDrawable(b.tvBattery, batteryIconRes(battery), R.dimen.icon_battery)
-            (glyph as? Animatable)?.start()
-            b.tvBattery.text = batteryLevelText(battery, R.string.battery_unknown_level)
-            val colorRes = if (battery.isLow) R.color.colorError else R.color.colorMuted
-            b.tvBattery.setTextColor(ctx.getColor(colorRes))
-            b.tvBattery.contentDescription =
-                ctx.getString(
-                    R.string.battery_desc,
-                    batteryLevelText(battery, R.string.battery_desc_level_unknown),
-                    ctx.getString(batteryStateRes(battery)),
-                )
-        }
-
-        private fun batteryLevelText(
-            battery: BatteryUi,
-            @StringRes unknownRes: Int,
-        ): String {
-            val level = battery.level ?: return ctx.getString(unknownRes)
-            return ctx.getString(R.string.battery_percent, level)
-        }
-
-        private fun setStartCompoundDrawable(
-            tv: TextView,
-            @DrawableRes resId: Int,
-            @DimenRes sizeDimen: Int,
-        ): Drawable? {
-            val drawable = AppCompatResources.getDrawable(tv.context, resId) ?: return null
-            val size = tv.resources.getDimensionPixelSize(sizeDimen)
-            drawable.setBounds(0, 0, size, size)
-            tv.setCompoundDrawablesRelative(drawable, null, null, null)
-            return drawable
-        }
-
-        // The measurement line exists exactly on bound cards.
-        private fun bindRates(row: ControllerRow) {
-            val slot = row.slot
-            if (slot.boundStatus == null || slot.boundConnectionId == null) {
-                rateRow.root.visibility = View.GONE
-                return
-            }
-            rateRow.root.visibility = View.VISIBLE
-            ratePills.bind(ratePillFacts(row).map(::ratePill))
-        }
-
-        private fun ratePill(fact: RatePillFact): PillSpec = PillSpec(rateText(fact), fact.glyph.iconRes, fact.tone)
-
-        private fun rateText(fact: RatePillFact): String =
-            when (val reading = fact.reading) {
-                RateReading.Off, RateReading.Pending -> ctx.getString(fact.glyph.labelRes)
-                is RateReading.LiveHz -> ctx.getString(R.string.binding_rate_hz, reading.hz)
-                is RateReading.PeakHz -> ctx.getString(R.string.binding_rate_hz_peak, reading.hz)
-            }
-
-        private fun bindActions(row: ControllerRow) {
-            val actions = computeCardActions(row)
-            actions.filled.forEachIndexed { index, spec -> bindActionButton(filledActions[index], spec, row.slot.id) }
-            val outlinedSpec = actions.outlined
-            if (outlinedSpec != null) outlinedAction?.let { bindActionButton(it, outlinedSpec, row.slot.id) }
-        }
-
-        private fun bindActionButton(
+        private fun applyPrimaryButtonLayout(
             button: MaterialButton,
-            spec: CardActionSpec,
-            slotId: String,
+            stacked: Boolean,
         ) {
-            button.setIconResource(spec.icon)
-            button.setText(spec.label)
-            button.setOnClickListener { dispatch(spec.kind, slotId) }
-        }
-
-        private fun dispatch(
-            kind: CardActionKind,
-            slotId: String,
-        ) {
-            when (kind) {
-                CardActionKind.GAMEPAD -> listener.onOpenGamepad(slotId)
-                CardActionKind.TOUCHPAD -> listener.onOpenTouchpad(slotId)
-                CardActionKind.MOUSE -> listener.onOpenMouse(slotId)
-                CardActionKind.SWITCH_DIRECT -> listener.onSwitchToDirect(slotId)
-                CardActionKind.SETUP_WIRED -> listener.onSetupWired(slotId)
-                CardActionKind.CONFIGURE -> listener.onConfigure(slotId)
-                CardActionKind.FIND_HOSTS -> listener.onManageDestinations()
+            button.updateLayoutParams<LinearLayout.LayoutParams> {
+                width = if (stacked) ViewGroup.LayoutParams.MATCH_PARENT else 0
+                weight = if (stacked) 0f else 1f
             }
         }
 
-        private fun bindEdge(
-            edge: EdgeState,
-            row: ControllerRow,
+        private fun bindHeader(model: ControllerCardDisplay) {
+            b.ivControllerIcon.setImageResource(model.tileIconRes)
+            b.tvControllerName.text = model.name
+            b.tvConnectionDetail.setText(model.connectionRes)
+            bindBattery(model.battery)
+        }
+
+        private fun bindBattery(battery: ControllerBatteryDisplay?) {
+            val visible = battery != null
+            b.ivBattery.isVisible = visible
+            b.tvBattery.isVisible = visible
+            if (battery == null) return
+
+            b.ivBattery.setImageResource(battery.iconRes)
+            (b.ivBattery.drawable as? Animatable)?.start()
+
+            val text =
+                when {
+                    battery.showFullText -> ctx.getString(R.string.card_battery_full)
+                    battery.percent != null -> ctx.getString(R.string.battery_percent, battery.percent)
+                    else -> ctx.getString(R.string.battery_unknown_level)
+                }
+            b.tvBattery.text = text
+            val colorRes = if (battery.isLow) R.color.colorWarning else R.color.colorMuted
+            b.tvBattery.setTextColor(ctx.getColor(colorRes))
+            val spokenLevel =
+                battery.percent?.let { ctx.getString(R.string.battery_percent, it) }
+                    ?: ctx.getString(R.string.battery_desc_level_unknown)
+            b.tvBattery.contentDescription =
+                ctx.getString(R.string.battery_desc, spokenLevel, ctx.getString(battery.spokenStateRes))
+        }
+
+        private fun bindStatus(
+            model: ControllerCardDisplay,
+            metrics: CardMetrics,
         ) {
-            val card = edgeCardFor(edge, row)
-            b.edgeOverlay.visibility = if (card == null) View.GONE else View.VISIBLE
-            if (card == null) return
-            bindEdgeHeader(card)
-            bindEdgePrimary(card.primary, row.slot.id)
-            bindEdgeSecondary(card.secondary, row.slot.id)
-        }
+            val status = model.status
+            bindStatusBand(b.statusBand, status.tone, status.banded)
+            bindStatusMark(b.ivStatusMark, b.pbStatusSpinner, status.mark, status.tone)
+            b.tvStatusWords.text = resolveCardText(ctx, status.text)
+            b.tvStatusWords.setTextColor(ctx.getColor(statusWordsColorRes(status.tone, status.banded)))
 
-        private fun bindEdgeHeader(card: EdgeCard) {
-            b.ivEdgeIcon.setImageResource(card.iconRes)
-            b.ivEdgeIcon.imageTintList = ColorStateList.valueOf(ctx.getColor(card.accentRes))
-            b.tvEdgeTitle.setText(card.titleRes)
-            b.tvEdgeDetail.text = edgeDetailText(card)
-            val countdown = card.countdownSec
-            b.edgeCountdownRow.visibility = if (countdown == null) View.GONE else View.VISIBLE
-            if (countdown != null) b.tvEdgeCountdown.text = String.format(Locale.getDefault(), "%d", countdown)
-        }
-
-        private fun edgeDetailText(card: EdgeCard): String {
-            val arg = card.detailArg ?: return ctx.getString(card.detailRes)
-            return ctx.getString(card.detailRes, arg)
-        }
-
-        private fun bindEdgePrimary(
-            primary: EdgePrimary,
-            slotId: String,
-        ) {
-            b.pbEdgeReconnect.visibility = if (primary == EdgePrimary.RECONNECT_PENDING) View.VISIBLE else View.GONE
-            when (primary) {
-                EdgePrimary.RECONNECT ->
-                    setEdgePrimary(R.drawable.ic_refresh, R.string.binding_edge_action_reconnect) { listener.onReconnect(slotId) }
-                EdgePrimary.UNBIND ->
-                    setEdgePrimary(R.drawable.ic_link_off, R.string.action_unbind) { listener.onUnbind(slotId) }
-                EdgePrimary.RECONNECT_PENDING, EdgePrimary.NONE -> hideEdgePrimary()
+            val fix = status.fix
+            val showInline = fix != null && !metrics.stackControllerFix
+            val showStacked = fix != null && metrics.stackControllerFix
+            b.btnStatusFixInline.isVisible = showInline
+            b.btnStatusFixStacked.isVisible = showStacked
+            if (fix != null) {
+                val targetButton = if (showStacked) b.btnStatusFixStacked else b.btnStatusFixInline
+                bindFixButton(targetButton, fix, model)
             }
         }
 
-        private fun bindEdgeSecondary(
-            secondary: EdgeSecondary,
-            slotId: String,
+        private fun bindFixButton(
+            button: MaterialButton,
+            fix: ControllerFixDisplay,
+            model: ControllerCardDisplay,
         ) {
-            when (secondary) {
-                EdgeSecondary.CONFIGURE -> setEdgeSecondary(R.string.binding_action_configure) { listener.onConfigure(slotId) }
-                EdgeSecondary.DISMISS -> setEdgeSecondary(R.string.binding_edge_action_dismiss) { dismissUnsteady(slotId) }
-                EdgeSecondary.NONE -> hideEdgeSecondary()
+            button.setText(fix.labelRes)
+            button.contentDescription =
+                ctx.getString(R.string.card_a11y_for_target, ctx.getString(fix.labelRes), model.name)
+            button.setOnClickListener { dispatchFix(fix.target, model) }
+        }
+
+        private fun bindSendsTo(sendsTo: SendsToDisplay) {
+            val markSize = ctx.resources.getDimensionPixelSize(R.dimen.card_fact_mark_size)
+            bindCompoundMark(b.tvSendsToValue, sendsTo.mark, sendsTo.tone, markSize)
+            val prefixText = sendsTo.prefix?.let { resolveCardText(ctx, it) }
+            b.tvSendsToValue.text =
+                when {
+                    prefixText != null && sendsTo.hostName != null ->
+                        ctx.getString(R.string.card_prefix_and_name, prefixText, sendsTo.hostName)
+                    prefixText != null -> prefixText
+                    else -> sendsTo.hostName.orEmpty()
+                }
+            val colorRes = if (sendsTo.muted) R.color.colorMuted else R.color.colorOnSurface
+            b.tvSendsToValue.setTextColor(ctx.getColor(colorRes))
+        }
+
+        private fun bindEmulateAs(emulateAs: EmulateAsDisplay) {
+            when (emulateAs) {
+                EmulateAsDisplay.NotSet -> {
+                    b.tvEmulateValue.setText(R.string.card_value_not_set)
+                    b.tvEmulateValue.setTextColor(ctx.getColor(R.color.colorMuted))
+                }
+                is EmulateAsDisplay.ResourceLabel -> {
+                    b.tvEmulateValue.setText(emulateAs.resId)
+                    b.tvEmulateValue.setTextColor(ctx.getColor(R.color.colorOnSurface))
+                }
+                is EmulateAsDisplay.RawLabel -> {
+                    b.tvEmulateValue.text = emulateAs.text
+                    b.tvEmulateValue.setTextColor(ctx.getColor(R.color.colorOnSurface))
+                }
             }
         }
 
-        // Remembered per slot until the link steadies; the row re-binds without its banner.
-        private fun dismissUnsteady(slotId: String) {
-            dismissedUnsteady.add(slotId)
-            val pos = bindingAdapterPosition
-            if (pos != RecyclerView.NO_POSITION) notifyItemChanged(pos)
+        private fun bindRates(rates: RatesDisplay) {
+            val iconSize = ctx.resources.getDimensionPixelSize(R.dimen.card_rate_icon_size)
+            when (rates) {
+                is RatesDisplay.Empty -> {
+                    b.tvRatesEmpty.isVisible = true
+                    b.tvRatesEmpty.setText(rates.labelRes)
+                    b.tvRateInput.isVisible = false
+                    b.tvRateMotion.isVisible = false
+                }
+                is RatesDisplay.Active -> {
+                    b.tvRatesEmpty.isVisible = false
+                    b.tvRateInput.isVisible = true
+                    bindCompoundIcon(b.tvRateInput, R.drawable.ic_gamepad, R.color.colorMuted, iconSize)
+                    val inputText = rateValueText(ctx, rates.input)
+                    b.tvRateInput.text = inputText
+                    b.tvRateInput.contentDescription = ctx.getString(R.string.card_a11y_rates_input, inputText)
+
+                    val motion = rates.motion
+                    b.tvRateMotion.isVisible = motion != null
+                    if (motion != null) {
+                        bindCompoundIcon(b.tvRateMotion, R.drawable.ic_motion, R.color.colorMuted, iconSize)
+                        val motionText = rateValueText(ctx, motion)
+                        b.tvRateMotion.text = motionText
+                        b.tvRateMotion.contentDescription = ctx.getString(R.string.card_a11y_rates_motion, motionText)
+                    }
+                }
+            }
         }
 
-        private fun setEdgePrimary(
-            @DrawableRes icon: Int,
-            @StringRes labelRes: Int,
-            onClick: () -> Unit,
+        private fun bindActions(
+            model: ControllerCardDisplay,
+            metrics: CardMetrics,
         ) {
-            b.btnEdgePrimary.visibility = View.VISIBLE
-            b.btnEdgePrimary.setIconResource(icon)
-            b.btnEdgePrimary.setText(labelRes)
-            b.btnEdgePrimary.setOnClickListener { onClick() }
+            val bar = model.actionBar
+            val filled = bar.emphasis == CardButtonEmphasis.FILLED
+            b.btnPrimaryFilled.isVisible = filled
+            b.btnPrimaryTonal.isVisible = !filled
+            val primaryButton = if (filled) b.btnPrimaryFilled else b.btnPrimaryTonal
+            primaryButton.setText(bar.primaryLabelRes)
+            if (bar.primaryIconRes != null) primaryButton.setIconResource(bar.primaryIconRes) else primaryButton.icon = null
+            primaryButton.contentDescription =
+                ctx.getString(R.string.card_a11y_for_target, ctx.getString(bar.primaryLabelRes), model.name)
+            primaryButton.setOnClickListener { dispatchPrimary(bar.primaryTarget, model.slotId) }
+
+            val showIcon = bar.showConfigureIcon && !metrics.stackControllerBar
+            val showStacked = bar.showConfigureIcon && metrics.stackControllerBar
+            b.btnConfigureIcon.isVisible = showIcon
+            b.btnConfigureStacked.isVisible = showStacked
+            val configDesc =
+                ctx.getString(
+                    R.string.card_a11y_for_target,
+                    ctx.getString(R.string.binding_action_configure),
+                    model.name,
+                )
+            b.btnConfigureIcon.contentDescription = configDesc
+            b.btnConfigureStacked.contentDescription = configDesc
+            b.btnConfigureIcon.setOnClickListener { listener.onConfigure(model.slotId) }
+            b.btnConfigureStacked.setOnClickListener { listener.onConfigure(model.slotId) }
         }
 
-        private fun hideEdgePrimary() {
-            b.btnEdgePrimary.visibility = View.GONE
-        }
-
-        private fun setEdgeSecondary(
-            @StringRes labelRes: Int,
-            onClick: () -> Unit,
+        private fun dispatchFix(
+            target: ControllerFixTarget,
+            model: ControllerCardDisplay,
         ) {
-            b.btnEdgeSecondary.visibility = View.VISIBLE
-            b.btnEdgeSecondary.setText(labelRes)
-            b.btnEdgeSecondary.setOnClickListener { onClick() }
+            when (target) {
+                ControllerFixTarget.USE_DIRECT -> listener.onSwitchToDirect(model.slotId)
+                ControllerFixTarget.CHECK_BUTTONS -> listener.onCheckButtons(model.slotId, model.name)
+                ControllerFixTarget.OPEN_CONFIG -> listener.onConfigure(model.slotId)
+            }
         }
 
-        private fun hideEdgeSecondary() {
-            b.btnEdgeSecondary.visibility = View.GONE
+        private fun dispatchPrimary(
+            target: ControllerPrimaryTarget,
+            slotId: String,
+        ) {
+            when (target) {
+                ControllerPrimaryTarget.OPEN_CONFIG -> listener.onConfigure(slotId)
+                ControllerPrimaryTarget.RETRY_BIND -> listener.onRetryBind(slotId)
+                ControllerPrimaryTarget.OPEN_GAMEPAD -> listener.onOpenGamepad(slotId)
+                ControllerPrimaryTarget.OPEN_TOUCHPAD -> listener.onOpenTouchpad(slotId)
+            }
         }
     }
-
-    override fun getItemViewType(position: Int): Int = computeCardActions(getItem(position)).viewType
 
     override fun onCreateViewHolder(
         parent: ViewGroup,
         viewType: Int,
-    ) = VH(
-        ItemControllerBinding.inflate(LayoutInflater.from(parent.context), parent, false),
-        cardActionsLayoutFor(viewType),
-    )
+    ): VH = VH(ItemControllerBinding.inflate(LayoutInflater.from(parent.context), parent, false))
 
     override fun onBindViewHolder(
         holder: VH,
         position: Int,
     ) = holder.bind(getItem(position))
 }
+
+private fun rateValueText(
+    ctx: Context,
+    value: RateValueDisplay,
+): String =
+    when (value) {
+        is RateValueDisplay.Measured -> ctx.getString(R.string.binding_rate_hz, value.hz)
+        is RateValueDisplay.Peak -> ctx.getString(R.string.binding_rate_hz_peak, value.hz)
+        RateValueDisplay.Pending -> ctx.getString(R.string.binding_rate_pending)
+    }
 
 private class ControllerRowDiff : DiffUtil.ItemCallback<ControllerRow>() {
     override fun areItemsTheSame(
@@ -514,29 +349,4 @@ private class ControllerRowDiff : DiffUtil.ItemCallback<ControllerRow>() {
     ) = o == n
 }
 
-private class PillPool(
-    private val container: ViewGroup,
-) {
-    private val pills = mutableListOf<BindingPillBinding>()
-
-    fun bind(specs: List<PillSpec>) {
-        specs.forEachIndexed { i, spec ->
-            obtain(i).also { pill ->
-                pill.bindPill(spec)
-                pill.root.visibility = View.VISIBLE
-            }
-        }
-        for (i in specs.size until pills.size) pills[i].root.visibility = View.GONE
-    }
-
-    fun hideAll() {
-        for (pill in pills) pill.root.visibility = View.GONE
-    }
-
-    private fun obtain(index: Int): BindingPillBinding {
-        while (pills.size <= index) {
-            pills.add(BindingPillBinding.inflate(LayoutInflater.from(container.context), container, true))
-        }
-        return pills[index]
-    }
-}
+private const val STACKED_FACT_TOP_DP = 2

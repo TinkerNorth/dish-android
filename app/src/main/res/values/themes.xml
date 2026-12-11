@@ -295,6 +295,79 @@
         <item name="rippleColor">@color/colorPrimaryDark</item>
     </style>
 
+    <!-- M3 Expressive small pill card actions: 40dp visual pill inside a 48dp touch target. -->
+    <style name="Widget.Dish.Button.Card.Filled" parent="Widget.Material3.Button">
+        <item name="backgroundTint">@color/colorPrimary</item>
+        <item name="android:textColor">@color/colorOnPrimary</item>
+        <item name="iconTint">@color/colorOnPrimary</item>
+        <item name="iconSize">@dimen/card_action_icon_size</item>
+        <item name="iconPadding">@dimen/spacing_md</item>
+        <item name="iconGravity">textStart</item>
+        <item name="cornerRadius">@dimen/corner_pill</item>
+        <item name="android:minHeight">@dimen/card_action_bar_height</item>
+        <item name="android:insetTop">@dimen/card_action_button_inset</item>
+        <item name="android:insetBottom">@dimen/card_action_button_inset</item>
+        <item name="android:paddingStart">@dimen/spacing_3xl</item>
+        <item name="android:paddingEnd">@dimen/spacing_3xl</item>
+        <item name="android:textSize">@dimen/text_body_lg</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="rippleColor">@color/colorPrimaryMid</item>
+    </style>
+
+    <style name="Widget.Dish.Button.Card.Tonal" parent="Widget.Material3.Button.TonalButton">
+        <item name="backgroundTint">@color/btn_card_tonal_bg</item>
+        <item name="android:textColor">@color/btn_card_tonal_fg</item>
+        <item name="iconTint">@color/btn_card_tonal_fg</item>
+        <item name="iconSize">@dimen/card_action_icon_size</item>
+        <item name="iconPadding">@dimen/spacing_md</item>
+        <item name="iconGravity">textStart</item>
+        <item name="cornerRadius">@dimen/corner_pill</item>
+        <item name="android:minHeight">@dimen/card_action_bar_height</item>
+        <item name="android:insetTop">@dimen/card_action_button_inset</item>
+        <item name="android:insetBottom">@dimen/card_action_button_inset</item>
+        <item name="android:paddingStart">@dimen/spacing_3xl</item>
+        <item name="android:paddingEnd">@dimen/spacing_3xl</item>
+        <item name="android:textSize">@dimen/text_body_lg</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="rippleColor">@color/colorPrimaryMid</item>
+    </style>
+
+    <style name="Widget.Dish.Button.Card.Icon" parent="Widget.Material3.Button.TonalButton">
+        <item name="backgroundTint">@color/btn_card_tonal_bg</item>
+        <item name="iconTint">@color/btn_card_tonal_fg</item>
+        <item name="iconSize">@dimen/card_action_icon_size</item>
+        <item name="iconPadding">0dp</item>
+        <item name="iconGravity">textStart</item>
+        <item name="cornerRadius">@dimen/corner_pill</item>
+        <item name="android:minWidth">@dimen/card_action_icon_width</item>
+        <item name="android:minHeight">@dimen/card_action_bar_height</item>
+        <item name="android:insetTop">@dimen/card_action_button_inset</item>
+        <item name="android:insetBottom">@dimen/card_action_button_inset</item>
+        <item name="android:paddingStart">0dp</item>
+        <item name="android:paddingEnd">0dp</item>
+        <item name="rippleColor">@color/colorPrimaryMid</item>
+    </style>
+
+    <style name="Widget.Dish.Button.Card.Fix" parent="Widget.Material3.Button.TextButton">
+        <item name="android:textColor">@color/colorOnPrimaryFill</item>
+        <item name="cornerRadius">@dimen/corner_pill</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:minHeight">@dimen/card_fix_min_height</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:paddingStart">@dimen/spacing_xl</item>
+        <item name="android:paddingEnd">@dimen/spacing_xl</item>
+        <item name="android:textSize">@dimen/text_body_lg</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="rippleColor">@color/colorPrimaryFill</item>
+    </style>
+
     <!-- Dialog button-bar variants. Material's stock dialog spacing lives in the
          transparent padding of its text buttons; these filled/outlined chips paint
          their full bounds, so without an explicit margin adjacent buttons touch. -->

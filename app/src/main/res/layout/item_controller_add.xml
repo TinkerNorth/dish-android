@@ -1,46 +1,74 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The permanent invite that ends the controllers list (and is the only row on
-     first run). The whole row is the tap target into setup Stage 1. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/cardAddController"
+    style="@style/Widget.Dish.Card"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginTop="@dimen/card_margin_bottom"
-    android:background="@drawable/bg_add_controller_card"
+    android:layout_marginBottom="@dimen/card_margin_bottom"
     android:clickable="true"
     android:focusable="true"
-    android:foreground="?attr/selectableItemBackground"
-    android:gravity="center_vertical"
-    android:layerType="software"
-    android:orientation="horizontal"
-    android:padding="@dimen/card_padding">
-
-    <ImageView
-        android:layout_width="@dimen/icon_controller"
-        android:layout_height="@dimen/icon_controller"
-        android:importantForAccessibility="no"
-        android:src="@drawable/ic_add"
-        app:tint="@color/colorPrimary" />
+    android:foreground="?attr/selectableItemBackground">
 
     <LinearLayout
-        android:layout_width="0dp"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_weight="1"
-        android:layout_marginStart="@dimen/spacing_2xl"
-        android:orientation="vertical">
+        android:orientation="vertical"
+        android:paddingStart="@dimen/card_padding"
+        android:paddingTop="@dimen/card_padding"
+        android:paddingEnd="@dimen/card_padding"
+        android:paddingBottom="@dimen/card_padding_bottom">
 
-        <TextView
-            style="@style/TextAppearance.Dish.BodyLarge.Bold"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/dashboard_add_controller_title" />
-
-        <TextView
-            style="@style/TextAppearance.Dish.BodySmall"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/spacing_xs"
-            android:text="@string/dashboard_add_controller_body"
-            android:textColor="@color/colorMuted" />
+            android:baselineAligned="false"
+            android:gravity="center_vertical"
+            android:minHeight="@dimen/card_header_min_height"
+            android:orientation="horizontal">
+
+            <FrameLayout
+                android:layout_width="@dimen/card_tile_size"
+                android:layout_height="@dimen/card_tile_size"
+                android:layout_marginEnd="@dimen/spacing_3xl"
+                android:background="@drawable/bg_glyph_tile">
+
+                <ImageView
+                    android:layout_width="@dimen/card_tile_glyph"
+                    android:layout_height="@dimen/card_tile_glyph"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_add"
+                    app:tint="@color/colorBrandGlyph" />
+            </FrameLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    style="@style/TextAppearance.Dish.CardHeading"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/card_empty_controllers_title" />
+
+                <TextView
+                    style="@style/TextAppearance.Dish.CardDetail"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/spacing_xs"
+                    android:text="@string/dashboard_add_controller_body" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnAddController"
+            style="@style/Widget.Dish.Button.Card.Tonal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/spacing_md"
+            android:text="@string/dashboard_add_controller_title" />
     </LinearLayout>
-</LinearLayout>
+</com.google.android.material.card.MaterialCardView>

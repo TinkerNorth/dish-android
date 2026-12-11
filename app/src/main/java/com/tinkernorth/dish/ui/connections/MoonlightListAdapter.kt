@@ -10,22 +10,20 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
-import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.databinding.RowConnectionBinding
-import com.tinkernorth.dish.ui.common.setLoading
-import com.tinkernorth.dish.ui.main.chipTextRes
 
 interface MoonlightRowListener {
     fun onPairKnown(summary: ConnectionSummary)
 
     fun onPairDiscovered(host: MoonlightHost)
 
-    fun onQuitSession(id: String)
+    fun onOpenMouse(row: MoonlightRow.Known)
 
-    fun onForget(id: String)
+    fun onCancel(id: String)
+
+    fun onOpenMenu(row: MoonlightRow.Known)
 }
 
 class MoonlightListAdapter(
@@ -67,63 +65,36 @@ class MoonlightListAdapter(
         private val b: RowConnectionBinding,
         private val listener: MoonlightRowListener,
     ) : RecyclerView.ViewHolder(b.root) {
-        private val ctx get() = b.root.context
-
         fun bind(row: MoonlightRow) {
             when (row) {
-                is MoonlightRow.Known -> bindKnown(row)
-                is MoonlightRow.Discovered -> bindDiscovered(row)
+                is MoonlightRow.Known ->
+                    b.bindPcCard(
+                        model = mapMoonlightKnownCard(row),
+                        onAction = { action -> dispatchKnownAction(row, action) },
+                        onCardClick = { listener.onOpenMenu(row) },
+                    )
+
+                is MoonlightRow.Discovered ->
+                    b.bindPcCard(
+                        model = mapMoonlightDiscoveredCard(row.host),
+                        onAction = { listener.onPairDiscovered(row.host) },
+                    )
+
                 is MoonlightRow.Empty -> Unit
             }
         }
 
-        // Pairing is remembered trust, not a live link, so the chip carries the trust word
-        // and never lights up as though the host were online. The session lives in the
-        // binding; all this screen offers is the way out of one.
-        private fun bindKnown(row: MoonlightRow.Known) {
-            val c = row.summary
-            val copy = moonlightRowCopy(row)
-            b.paintConnection(c.label, detailFor(row, copy), ctx.getString(row.trust.chipTextRes()), ConnectionKind.MOONLIGHT, c.live)
-            b.tvRowStatus.setTextColor(ctx.getColor(moonlightTrustColorRes(row.trust)))
-            b.btnRowAction.setLoading(false, "", ctx.getString(copy.primaryLabelRes))
-            if (copy.inUse) {
-                b.btnRowAction.setOnClickListener { listener.onQuitSession(c.id) }
-            } else {
-                b.btnRowAction.setOnClickListener { listener.onPairKnown(c) }
-            }
-            b.btnRowSecondary.visibility = View.VISIBLE
-            b.btnRowSecondary.text = ctx.getString(R.string.action_forget_short)
-            b.btnRowSecondary.setOnClickListener { listener.onForget(c.id) }
-        }
-
-        private fun detailFor(
+        private fun dispatchKnownAction(
             row: MoonlightRow.Known,
-            copy: MoonlightRowCopy,
-        ): String {
-            if (!copy.inUse) return row.summary.detail
-            val count =
-                ctx.resources.getQuantityString(
-                    R.plurals.ml_host_in_use_count,
-                    row.controllerCount,
-                    row.controllerCount,
-                )
-            return row.summary.detail + " · " + ctx.getString(R.string.ml_host_in_use, count)
-        }
-
-        private fun bindDiscovered(row: MoonlightRow.Discovered) {
-            val h = row.host
-            b.paintConnection(
-                h.name.ifEmpty { h.endpoint },
-                ctx.getString(R.string.moonlight_row_detail, h.endpoint),
-                ctx.getString(R.string.ml_trust_not_paired),
-                ConnectionKind.MOONLIGHT,
-                LinkState.Found,
-            )
-            b.tvRowStatus.setTextColor(ctx.getColor(R.color.colorMuted))
-            b.btnRowAction.setLoading(false, "", ctx.getString(R.string.ml_action_pair))
-            b.btnRowAction.setOnClickListener { listener.onPairDiscovered(h) }
-            b.btnRowSecondary.visibility = View.GONE
-            b.btnRowSecondary.setOnClickListener(null)
+            action: PcActionKind,
+        ) {
+            when (action) {
+                PcActionKind.PAIR, PcActionKind.PAIR_AGAIN, PcActionKind.CONNECT, PcActionKind.RECONNECT ->
+                    listener.onPairKnown(row.summary)
+                PcActionKind.CANCEL -> listener.onCancel(row.summary.id)
+                PcActionKind.OPEN_MOUSE -> listener.onOpenMouse(row)
+                PcActionKind.HOW_TO_UPDATE, PcActionKind.UPDATE_DISH -> Unit
+            }
         }
     }
 

@@ -236,4 +236,49 @@
         <item name="android:letterSpacing">0.04</item>
     </style>
 
+    <!-- ============================================================
+         CARD: controller, PC, and empty card typography.
+         ============================================================ -->
+    <style name="TextAppearance.Dish.CardHeading" parent="">
+        <item name="android:textSize">@dimen/text_card_heading</item>
+        <item name="android:textColor">@color/colorOnSurface</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textStyle">normal</item>
+    </style>
+
+    <style name="TextAppearance.Dish.CardDetail" parent="">
+        <item name="android:textSize">@dimen/text_body_lg</item>
+        <item name="android:textColor">@color/colorMuted</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textStyle">normal</item>
+    </style>
+
+    <style name="TextAppearance.Dish.CardValue" parent="">
+        <item name="android:textSize">@dimen/text_body_lg</item>
+        <item name="android:textColor">@color/colorOnSurface</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textStyle">normal</item>
+    </style>
+
+    <style name="TextAppearance.Dish.CardStatus" parent="">
+        <item name="android:textSize">@dimen/text_body_lg</item>
+        <item name="android:textColor">@color/colorOnSurface</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textStyle">normal</item>
+    </style>
+
+    <style name="TextAppearance.Dish.CardMono" parent="">
+        <item name="android:textSize">@dimen/text_body_sm</item>
+        <item name="android:textColor">@color/colorOnSurface</item>
+        <item name="android:fontFamily">monospace</item>
+        <item name="android:textStyle">normal</item>
+    </style>
+
+    <style name="TextAppearance.Dish.CardMonoDetail" parent="">
+        <item name="android:textSize">@dimen/text_body_sm</item>
+        <item name="android:textColor">@color/colorMuted</item>
+        <item name="android:fontFamily">monospace</item>
+        <item name="android:textStyle">normal</item>
+    </style>
+
 </resources>

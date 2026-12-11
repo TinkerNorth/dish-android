@@ -396,6 +396,7 @@ class MainActivity :
             s.inputRates,
             s.screenPeakHz,
             s.hostCompat,
+            s.slotAssignments,
         )
     }
 
@@ -444,18 +445,6 @@ class MainActivity :
         nav.toConfigureBindings(slotId)
     }
 
-    override fun onManageDestinations() {
-        nav.toConnections()
-    }
-
-    override fun onReconnect(slotId: String) {
-        viewModel.reconnectHostOf(slotId)
-    }
-
-    override fun onUnbind(slotId: String) {
-        viewModel.unbindSlot(slotId)
-    }
-
     override fun onOpenTouchpad(slotId: String) {
         val state = viewModel.uiState.value
         val slot = state.slots.firstOrNull { it.id == slotId } ?: return
@@ -464,20 +453,19 @@ class MainActivity :
         nav.toTouchpad(connectionId = cid, slotId = slotId)
     }
 
-    override fun onOpenMouse(slotId: String) {
-        val state = viewModel.uiState.value
-        val slot = state.slots.firstOrNull { it.id == slotId } ?: return
-        val cid = slot.boundConnectionId ?: return
-        if (state.pointerBySlot[slotId]?.mouseOpenable != true) return
-        nav.toMouse(connectionId = cid, slotId = slotId)
-    }
-
     override fun onSwitchToDirect(slotId: String) {
         viewModel.setInputPath(slotId, PathChoice.Direct)
     }
 
-    override fun onSetupWired(slotId: String) {
-        nav.toSetupUsb()
+    override fun onCheckButtons(
+        slotId: String,
+        deviceName: String,
+    ) {
+        nav.toInputInspector(slotId = slotId, deviceName = deviceName)
+    }
+
+    override fun onRetryBind(slotId: String) {
+        viewModel.retryBind(slotId)
     }
 
     override fun onOpenGamepad(slotId: String) {

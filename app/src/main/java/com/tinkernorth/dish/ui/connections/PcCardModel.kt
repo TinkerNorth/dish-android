@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+package com.tinkernorth.dish.ui.connections
+
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import com.tinkernorth.dish.R
+import com.tinkernorth.dish.composer.LinkState
+import com.tinkernorth.dish.core.model.DiscoveredServer
+import com.tinkernorth.dish.core.net.DishProtocolCompat
+import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
+import com.tinkernorth.dish.source.connection.moonlight.MoonlightTrustState
+import com.tinkernorth.dish.ui.common.StatusMarkKind
+import com.tinkernorth.dish.ui.common.StatusTone
+import com.tinkernorth.dish.ui.main.CardButtonEmphasis
+import com.tinkernorth.dish.ui.main.CardTextSpec
+
+internal enum class PcActionKind {
+    PAIR,
+    CANCEL,
+    CONNECT,
+    RECONNECT,
+    PAIR_AGAIN,
+    HOW_TO_UPDATE,
+    UPDATE_DISH,
+    OPEN_MOUSE,
+}
+
+internal data class PcStatusDisplay(
+    val mark: StatusMarkKind,
+    val tone: StatusTone,
+    @StringRes val stateRes: Int,
+    val latencyMs: Long? = null,
+    val showUpdateReady: Boolean = false,
+    val banded: Boolean = false,
+)
+
+internal data class PcFactValue(
+    val text: CardTextSpec?,
+    val rawText: String? = null,
+    val tone: StatusTone? = null,
+)
+
+internal data class PcActionDisplay(
+    @StringRes val labelRes: Int,
+    val emphasis: CardButtonEmphasis,
+    @DrawableRes val iconRes: Int? = null,
+    val kind: PcActionKind,
+    val enabled: Boolean = true,
+    @StringRes val disabledReasonRes: Int? = null,
+)
+
+internal data class PcCardDisplay(
+    @DrawableRes val glyphRes: Int,
+    val name: String,
+    @StringRes val kindRes: Int,
+    val address: String?,
+    val status: PcStatusDisplay,
+    val session: PcFactValue,
+    val pointer: PcFactValue,
+    val action: PcActionDisplay?,
+)
+
+internal fun mapSatelliteKnownCard(row: SatelliteRow.Known): PcCardDisplay {
+    val summary = row.summary
+    val online = summary.live == LinkState.Connected
+    val streaming = online && summary.boundSlotIds.isNotEmpty()
+    val offline = summary.live == LinkState.Saved || summary.live == LinkState.Stale
+    val glyph = if (offline) R.drawable.ic_satellite_off else R.drawable.ic_satellite
+
+    return PcCardDisplay(
+        glyphRes = glyph,
+        name = summary.label,
+        kindRes = R.string.pc_kind_satellite,
+        address = summary.detail.takeIf { it.isNotBlank() },
+        status = satelliteStatusDisplay(row, streaming),
+        session = satelliteSessionDisplay(row, online),
+        pointer = satellitePointerDisplay(row, online),
+        action = satelliteActionDisplay(row, online),
+    )
+}
+
+internal fun mapSatelliteDiscoveredCard(server: DiscoveredServer): PcCardDisplay =
+    PcCardDisplay(
+        glyphRes = R.drawable.ic_satellite,
+        name = server.name,
+        kindRes = R.string.pc_kind_satellite,
+        address = "${server.ip}:${server.udpPort}",
+        status =
+            PcStatusDisplay(
+                mark = StatusMarkKind.RING,
+                tone = StatusTone.PRIMARY,
+                stateRes = R.string.pc_status_found,
+            ),
+        session = PcFactValue(text = CardTextSpec.Text(R.string.pc_session_not_paired), tone = StatusTone.MUTED),
+        pointer = PcFactValue(text = CardTextSpec.Text(R.string.card_value_not_available), tone = StatusTone.MUTED),
+        action =
+            PcActionDisplay(
+                labelRes = R.string.pc_action_pair,
+                emphasis = CardButtonEmphasis.FILLED,
+                kind = PcActionKind.PAIR,
+            ),
+    )
+
+internal fun mapMoonlightKnownCard(row: MoonlightRow.Known): PcCardDisplay {
+    val summary = row.summary
+    val online = summary.live == LinkState.Connected
+    val streaming = online && (row.controllerCount > 0 || summary.boundSlotIds.isNotEmpty())
+    val pointer =
+        if (online) {
+            PcFactValue(text = CardTextSpec.Text(R.string.pc_pointer_free))
+        } else {
+            PcFactValue(text = CardTextSpec.Text(R.string.card_value_not_available), tone = StatusTone.MUTED)
+        }
+
+    return PcCardDisplay(
+        glyphRes = R.drawable.ic_pc_monitor,
+        name = summary.label,
+        kindRes = R.string.pc_kind_moonlight,
+        address = summary.detail.takeIf { it.isNotBlank() },
+        status = moonlightStatusDisplay(row, streaming),
+        session = moonlightSessionDisplay(row, online),
+        pointer = pointer,
+        action = moonlightActionDisplay(row, online),
+    )
+}
+
+internal fun mapMoonlightDiscoveredCard(host: MoonlightHost): PcCardDisplay =
+    PcCardDisplay(
+        glyphRes = R.drawable.ic_pc_monitor,
+        name = host.name,
+        kindRes = R.string.pc_kind_moonlight,
+        address = host.address,
+        status =
+            PcStatusDisplay(
+                mark = StatusMarkKind.RING,
+                tone = StatusTone.PRIMARY,
+                stateRes = R.string.pc_status_found,
+            ),
+        session = PcFactValue(text = CardTextSpec.Text(R.string.pc_session_not_paired), tone = StatusTone.MUTED),
+        pointer = PcFactValue(text = CardTextSpec.Text(R.string.card_value_not_available), tone = StatusTone.MUTED),
+        action =
+            PcActionDisplay(
+                labelRes = R.string.pc_action_pair,
+                emphasis = CardButtonEmphasis.FILLED,
+                kind = PcActionKind.PAIR,
+            ),
+    )
+
+internal fun mapBluetoothHostCard(ui: BtRowUi): PcCardDisplay {
+    val summary = ui.summary
+    val online = summary.live == LinkState.Connected
+    val offline = summary.live == LinkState.Saved || summary.live == LinkState.Stale
+    val glyph = if (offline) R.drawable.ic_bluetooth_off else R.drawable.ic_bluetooth
+
+    return PcCardDisplay(
+        glyphRes = glyph,
+        name = summary.label,
+        kindRes = R.string.pc_kind_bluetooth,
+        address = null,
+        status = bluetoothStatusDisplay(summary),
+        session = bluetoothSessionDisplay(ui, online),
+        pointer = PcFactValue(text = CardTextSpec.Text(R.string.card_value_not_available), tone = StatusTone.MUTED),
+        action = bluetoothActionDisplay(summary),
+    )
+}
+
+private fun satelliteSessionDisplay(
+    row: SatelliteRow.Known,
+    online: Boolean,
+): PcFactValue =
+    when {
+        row.compat == DishProtocolCompat.SATELLITE_UPDATE_REQUIRED ->
+            PcFactValue(text = CardTextSpec.Text(R.string.pc_session_update_satellite), tone = StatusTone.MUTED)
+
+        row.compat == DishProtocolCompat.APP_UPDATE_REQUIRED ->
+            PcFactValue(text = CardTextSpec.Text(R.string.pc_session_update_dish), tone = StatusTone.MUTED)
+
+        online ->
+            onlineSessionValue(row.boundPadNames, row.summary.boundSlotIds.size, row.maxSlots)
+
+        else -> offlineSessionValue(row.summary.live)
+    }
+
+private fun moonlightSessionDisplay(
+    row: MoonlightRow.Known,
+    online: Boolean,
+): PcFactValue =
+    when {
+        row.trust == MoonlightTrustState.TRUST_LOST ->
+            PcFactValue(text = CardTextSpec.Text(R.string.pc_session_needs_pairing), tone = StatusTone.MUTED)
+
+        row.trust == MoonlightTrustState.NOT_PAIRED ->
+            PcFactValue(text = CardTextSpec.Text(R.string.pc_session_not_paired), tone = StatusTone.MUTED)
+
+        online ->
+            onlineSessionValue(row.boundPadNames, maxOf(row.controllerCount, row.summary.boundSlotIds.size), row.maxSlots)
+
+        else -> offlineSessionValue(row.summary.live)
+    }
+
+private fun bluetoothSessionDisplay(
+    ui: BtRowUi,
+    online: Boolean,
+): PcFactValue =
+    when {
+        online && ui.summary.boundSlotIds.isNotEmpty() ->
+            PcFactValue(text = CardTextSpec.Plural(R.plurals.pc_session_bt_one, quantity = ui.summary.boundSlotIds.size))
+
+        online ->
+            PcFactValue(text = CardTextSpec.Text(R.string.pc_session_bt_ready))
+
+        else -> offlineSessionValue(ui.summary.live)
+    }
+
+private fun onlineSessionValue(
+    boundPadNames: List<String>,
+    count: Int,
+    maxSlots: Int,
+): PcFactValue =
+    when {
+        count <= 0 -> PcFactValue(text = CardTextSpec.Plural(R.plurals.pc_session_slots_free, quantity = maxSlots))
+        count == 1 && boundPadNames.isNotEmpty() ->
+            PcFactValue(
+                text =
+                    CardTextSpec.Text(
+                        resId = R.string.pc_session_n_of_m_one,
+                        intArg1 = 1,
+                        intArg2 = maxSlots,
+                        stringArg = boundPadNames.first(),
+                    ),
+            )
+        else ->
+            PcFactValue(
+                text =
+                    CardTextSpec.Plural(
+                        resId = R.plurals.pc_session_n_of_m_yours,
+                        quantity = count,
+                        intArg1 = count,
+                        intArg2 = maxSlots,
+                        intArg3 = count,
+                    ),
+            )
+    }
+
+private fun offlineSessionValue(live: LinkState): PcFactValue =
+    when (live) {
+        LinkState.Found -> PcFactValue(text = CardTextSpec.Text(R.string.pc_session_not_paired), tone = StatusTone.MUTED)
+        LinkState.Ready -> PcFactValue(text = CardTextSpec.Text(R.string.pc_session_paired_not_connected), tone = StatusTone.MUTED)
+        LinkState.Connecting -> PcFactValue(text = CardTextSpec.Text(R.string.pc_session_reaching), tone = StatusTone.MUTED)
+        LinkState.Unstable -> PcFactValue(text = CardTextSpec.Text(R.string.pc_session_retrying), tone = StatusTone.MUTED)
+        LinkState.Stale -> PcFactValue(text = CardTextSpec.Text(R.string.pc_session_needs_pairing), tone = StatusTone.MUTED)
+        LinkState.Saved, LinkState.Connected ->
+            PcFactValue(text = CardTextSpec.Text(R.string.pc_session_offline_detail), tone = StatusTone.MUTED)
+    }

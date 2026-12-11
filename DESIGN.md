@@ -60,18 +60,28 @@ way a device-wide uiMode change does.
 |---|---|---|---|
 | `colorBackground` | `cloud_200` | `navy_900` | app + window background |
 | `colorSurface` | `cloud_50` | `navy_800` | cards, dialogs |
-| `colorSurfaceDim` | `cloud_400` | `navy_700` | empty-state surfaces |
-| `colorOnSurface` | `navy_900` | `paper_50` | primary text |
-| `colorOnPrimary` | `navy_900` | `navy_900` | text on cyan fills |
-| `colorPrimary` | `signal_cyan_500` | (same) | brand accent |
-| `colorPrimaryDark` | `signal_cyan_700` | (same) | filled-button bg |
-| `colorMuted` | `slate_500` | `slate_300` | secondary text + chrome |
-| `colorOutline` | `signal_cyan_300` | (same) | component borders (cyan @ ~18% alpha) |
-| `colorCardStroke` | `signal_cyan_200` | (same) | card stroke (cyan @ ~12% alpha) |
-| `colorIconContainerFill` | `signal_cyan_100` | (same) | subtle fills (cyan @ ~6%) |
-| `colorSuccess` | `green_500` | (same) | status: success |
-| `colorError` | `red_500` | (same) | status: error |
-| `colorWarning` | `amber_500` | (same) | status: warning |
+| `colorSurfaceDim` | `cloud_450` | `navy_700` | glyph tiles, empty-state surfaces |
+| `colorOnSurface` | `ink_on_light` | `paper_50` | primary text |
+| `colorOnPrimary` | `cloud_50` | `navy_900` | text on filled primary controls |
+| `colorPrimary` | `teal_600` | `signal_cyan_500` | brand accent |
+| `colorPrimaryDark` | `teal_700` | `signal_cyan_700` | deep accent / pressed fill |
+| `colorPrimaryFill` | `teal_600_a14` | `signal_cyan_250` | tonal button fill |
+| `colorOnPrimaryFill` | `teal_700` | `signal_cyan_500` | text + icon on tonal fill / status fix |
+| `colorMuted` | `slate_600` | `slate_300` | secondary text + chrome |
+| `colorOutline` | `teal_600_a20` | `signal_cyan_300` | component + card borders |
+| `colorCardStroke` | `teal_600_a20` | `signal_cyan_300` | card stroke |
+| `colorIconContainerFill` | `teal_600_a12` | `signal_cyan_100` | subtle fills |
+| `colorBrandGlyph` | `teal_500` | `signal_cyan_400` | brand glyphs inside surface-dim tiles |
+| `colorDisabled` | `slate_450` | `slate_550` | disabled control text + icon |
+| `colorDisabledFill` | `ink_on_light_a12` | `paper_50_a12` | disabled tonal button fill |
+| `colorSuccess` | `green_700` | `green_500` | status: success |
+| `colorSuccessFill` | `green_700_a16` | `green_500_a16` | success tinted fill |
+| `colorError` | `red_700` | `red_400` | status: error |
+| `colorErrorFill` | `red_700_a16` | `red_400_a16` | error status band fill |
+| `colorWarning` | `amber_700` | `amber_500` | status: warning |
+| `colorWarningFill` | `amber_700_a16` | `amber_500_a16` | warning status band fill |
+| `colorPulse` | `pulse_pink_700` | `pulse_pink_500` | donate pulse accent |
+| `colorPulseFill` | `pulse_pink_700_a12` | `pulse_pink_200` | donate pulse fill |
 | `colorOverlayScrim` | `ink_900_a80` | (same) | modal scrims (`Widget.Dish.Scrim`) |
 | `colorLowPowerBackground` | `ink_900` | (same) | the low-power dim's background: black, so an OLED panel switches those pixels off |
 | `colorLowPowerText` | `ash_500` | (same) | the low-power dim's words: a warm grey, lighting blue (the subpixel that wears fastest) no more than red or green |
@@ -119,11 +129,11 @@ the first time a layout actually needs to toggle `isEnabled` on a text view
 
 **Primitives** (value-encoded dp/sp):
 
-- dp scale: `size_1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _14, _15,
-  _16, _18, _20, _22, _24, _28, _32, _36, _40, _80, _96, _140, _160, _280,
-  _600` (literal dp value in name). `0dp` is intentionally NOT here: it is
+- dp scale: `size_1, _2, _3, _4, _6, _7, _8, _9, _10, _11, _12, _14, _15,
+  _16, _18, _20, _22, _24, _28, _32, _36, _40, _48, _52, _80, _96, _140,
+  _160, _280, _600` (literal dp value in name). `0dp` is intentionally NOT here: it is
   reserved as the idiomatic Android "weight-distributed child" sentinel.
-- sp scale: `text_10, _11, _12, _13, _14, _15, _18, _22, _24, _48` (`text_48`
+- sp scale: `text_10, _11, _12, _13, _14, _15, _16, _18, _22, _24, _48` (`text_48`
   is the low-power clock).
 - donate dp scale: `size_56`, in `src/donate/res/values/dimens_primitives.xml`:
   the sizes only the donate screens use. Only the flavours that take tips build
@@ -138,8 +148,8 @@ the first time a layout actually needs to toggle `isEnabled` on a text view
 |---|---|
 | spacing T-shirt scale | `spacing_xs` (4) → `spacing_6xl` (24) in 10 steps |
 | strokes + corners | `border_thin`, `divider_height`, `corner_chip`, `corner_picker_row`, `corner_button`, `corner_card`, `corner_notification`, `corner_pill` |
-| icon sizes | `icon_dot[_lg]`, `icon_battery`, `icon_picker_glyph`, `icon_brand_sm`, `icon_section_header`, `icon_card_container`, `icon_card_glyph`, `icon_action`, `icon_row_glyph`, `icon_controller`, `icon_chevron_lg`, `icon_settings_button` |
-| card | `card_padding[_horizontal/_bottom]`, `card_margin_bottom` |
+| icon sizes | `icon_dot[_lg]`, `icon_battery`, `icon_picker_glyph`, `icon_section_header`, `icon_card_container`, `icon_card_glyph`, `icon_chevron_lg`, `icon_settings_button` |
+| card | `card_padding[_horizontal/_bottom]`, `card_bleed_inset`, `card_margin_bottom`, `card_tile_size`, `card_tile_glyph`, `card_header_min_height`, `card_status_min_height`, `card_status_mark_col`, `card_status_mark_size`, `card_fact_mark_size`, `card_rate_icon_size`, `card_fact_min_height`, `card_action_bar_height`, `card_action_icon_width`, `card_action_button_inset`, `card_action_icon_size`, `card_fix_min_height` |
 | inline picker row | `picker_row_padding`, `picker_row_margin_top`, `picker_section_margin_top`, `picker_section_padding_bottom`, `picker_label_margin_end` |
 | chip | `chip_padding_horizontal/_vertical`, `chip_margin_end` |
 | dialog / overlay | `dialog_inline_max_width` |
@@ -253,6 +263,12 @@ the M3 base sets `letterSpacing=0` (no tracking) and `textAllCaps=false`
 | `Display` | 22sp | primary | monospace | bold | none | none |
 | `Display.Large` | 24sp | primary | sans-serif | bold | 0.12 | none |
 | `Hero` | 48sp | low-power text | sans-serif-light | normal | 0.04 | none |
+| `CardHeading` | 16sp | on-surface | sans-serif-medium | normal | none | none |
+| `CardDetail` | 14sp | muted | sans-serif | normal | none | none |
+| `CardValue` | 14sp | on-surface | sans-serif | normal | none | none |
+| `CardStatus` | 14sp | on-surface | sans-serif-medium | normal | none | none |
+| `CardMono` | 12sp | on-surface | monospace | normal | none | none |
+| `CardMonoDetail` | 12sp | muted | monospace | normal | none | none |
 
 Every style has `parent=""` so the attribute list is fully enumerated: no
 surprise inheritance from Material/AppCompat text-appearance defaults.
@@ -630,8 +646,8 @@ computed against the WCAG 2.1 relative-luminance formula. Targets:
 | `colorOnPrimary` (navy_900) | `colorPrimaryDark` (cyan_700) | **5.57 : 1** | AA |
 | `colorOnPrimary` (navy_900) | `colorPrimary` (cyan_500) | **13.0 : 1** | AAA |
 | `colorSuccess` (green_500) | `colorBackground` (navy_900) | **8.72 : 1** | AAA |
-| `colorError` (red_500) | `colorBackground` (navy_900) | **5.21 : 1** | AA |
-| `colorError` (red_500) | `colorSurface` (navy_800) | **4.94 : 1** | AA (margin: 0.44) |
+| `colorError` (red_400) | `colorBackground` (navy_900) | **6.62 : 1** | AA |
+| `colorError` (red_400) | `colorSurface` (navy_800) | **6.27 : 1** | AA |
 | `colorWarning` (amber_500) | `colorBackground` (navy_900) | **9.27 : 1** | AAA |
 | `colorLowPowerText` (ash_500) | `colorLowPowerBackground` (ink_900) | **6.12 : 1** | AA |
 

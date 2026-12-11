@@ -6,18 +6,24 @@ import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
 import com.tinkernorth.dish.databinding.ItemControllerAddBinding
+import com.tinkernorth.dish.ui.common.cardMetricsFor
+import com.tinkernorth.dish.ui.common.dpToPx
 
-// Single-row adapter concatenated after ControllerAdapter so the "Add a controller"
-// invite is always the last item (and the only one on first run), scrolling with the
-// list rather than pinned below it.
 class AddControllerAdapter(
     private val onAdd: () -> Unit,
 ) : RecyclerView.Adapter<AddControllerAdapter.VH>() {
     inner class VH(
-        binding: ItemControllerAddBinding,
+        private val binding: ItemControllerAddBinding,
     ) : RecyclerView.ViewHolder(binding.root) {
         init {
             binding.root.setOnClickListener { onAdd() }
+            binding.btnAddController.setOnClickListener { onAdd() }
+        }
+
+        fun bind() {
+            val ctx = binding.root.context
+            val metrics = cardMetricsFor(ctx.resources.configuration.fontScale)
+            binding.cardAddController.minimumHeight = dpToPx(ctx, metrics.emptyHeightDp)
         }
     }
 
@@ -29,7 +35,7 @@ class AddControllerAdapter(
     override fun onBindViewHolder(
         holder: VH,
         position: Int,
-    ) = Unit
+    ) = holder.bind()
 
     override fun getItemCount(): Int = 1
 }

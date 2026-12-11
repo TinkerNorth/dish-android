@@ -36,7 +36,6 @@
 
     <!-- row_connection.xml + ConnectionsActivity dynamic row labels. -->
     <string name="action_connect">Connect</string>
-    <string name="action_disconnect">Disconnect</string>
     <string name="action_repair_short">Re-pair</string>
     <string name="action_forget_short">Forget</string>
     <string name="action_cancel">Cancel</string>
@@ -86,15 +85,10 @@
 
     <!-- Item controller card (item_controller.xml). -->
     <string name="action_unbind">Unbind</string>
-    <string name="action_open_gamepad">Open Gamepad</string>
-    <string name="action_open_touchpad">Open Touchpad</string>
-    <string name="action_open_mouse">Open Mouse</string>
 
     <!-- Touchpad routing values, client-side. Wire values match satellite/src/core/types.h. -->
     <string name="touchpad_mode_pad">Pad</string>
     <string name="touchpad_mode_mouse">Mouse</string>
-    <string name="touchpad_needs_direct">Trackpad needs Direct mode</string>
-    <string name="card_switch_to_direct">Switch to Direct</string>
 
     <!-- `%2$s` is one of picker_status_* (each carries its own leading " • "
          separator) so simple concatenation reads correctly. -->
@@ -163,7 +157,7 @@
     <string name="chip_app_update_required">Dish update required</string>
 
     <!-- Default slot / connection labels. -->
-    <string name="default_virtual_controller_name">Virtual Controller</string>
+    <string name="default_virtual_controller_name">On-screen controller</string>
     <string name="default_bluetooth_gamepad_label">Bluetooth gamepad</string>
 
     <!-- Bluetooth row subtitle ("<profile> • <MAC>") and transient-slot detail
@@ -205,11 +199,6 @@
 
     <string name="ml_trust_paired">Paired</string>
     <string name="ml_trust_not_paired">Not paired</string>
-    <string name="ml_host_in_use">In use by %1$s</string>
-    <plurals name="ml_host_in_use_count">
-        <item quantity="one">%1$d controller</item>
-        <item quantity="other">%1$d controllers</item>
-    </plurals>
     <string name="ml_state_checking">Checking %1$s…</string>
     <string name="ml_state_unpaired_title">Not paired yet</string>
     <string name="ml_state_unpaired_body">%1$s needs a one time PIN before Dish can start a session. Pair now, or add the controller and pair later.</string>
@@ -255,7 +244,6 @@
     <string name="ml_action_try_again">Try again</string>
     <string name="ml_action_retry">Retry</string>
     <string name="ml_action_quit_app">Close the app on %1$s</string>
-    <string name="ml_action_quit_session">Quit session</string>
     <string name="ml_action_reconnect">Reconnect</string>
     <string name="ml_action_start_session">Start a session</string>
     <string name="ml_action_see_bindings">See controllers on %1$s</string>
@@ -325,7 +313,6 @@
     <!-- Discovered-satellite row: subtitle ("IP · UDP port") and status chip
          ("Found · <source>"). -->
     <string name="discovered_row_detail">%1$s • UDP %2$d</string>
-    <string name="discovered_row_status">Found · %1$s</string>
 
     <!-- Connections list: how a discovered satellite was found. Shown in the
          row subtitle after "Found · ". -->
@@ -976,12 +963,10 @@
     <!-- The controller name after the link label on the input row: a middle dot, then the name. -->
     <string name="binding_input_name_after_link" translatable="false">" · %1$s"</string>
 
-    <string name="binding_link_usb">USB</string>
     <string name="binding_link_bluetooth">Bluetooth</string>
     <string name="binding_link_onscreen">On-screen</string>
     <string name="binding_mode_direct">Direct</string>
     <string name="binding_mode_standard">Standard</string>
-    <string name="binding_usb_available">USB available</string>
 
     <string name="binding_func_rumble">Rumble</string>
     <string name="binding_func_motion">Motion</string>
@@ -1021,9 +1006,7 @@
     <string name="binding_card_not_bound">Not bound</string>
     <string name="binding_card_no_functions">None</string>
 
-    <string name="binding_action_configure">Configure bindings</string>
-    <string name="binding_action_find_hosts">Find hosts</string>
-    <string name="binding_action_use_wired">Use wired</string>
+    <string name="binding_action_configure">Configure binding</string>
 
     <string name="binding_activity_title">Configure bindings</string>
     <string name="binding_activity_title_bind">Bind controller</string>
@@ -1039,7 +1022,6 @@
     <string name="binding_edge_host_lost_title">Connection lost</string>
     <string name="binding_edge_host_lost_detail">%1$s stopped responding. Input isn\'t getting through. It may be asleep or off your network.</string>
     <string name="binding_edge_input_lost_title">Controller unplugged</string>
-    <string name="binding_edge_input_lost_detail">Holding the binding so you can reconnect. Re-plug to keep it.</string>
     <string name="binding_edge_unsteady_title">Unsteady link</string>
     <string name="binding_edge_unsteady_detail">Still routing, but packets are dropping. Move closer or switch to USB.</string>
     <string name="binding_edge_action_reconnect">Reconnect</string>

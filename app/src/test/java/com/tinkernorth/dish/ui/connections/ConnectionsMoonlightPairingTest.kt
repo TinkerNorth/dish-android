@@ -51,11 +51,15 @@ class ConnectionsMoonlightPairingTest {
         coEvery { moonlight.pairHost(any()) } coAnswers { waitForThePin(firstArg()) }
         vm =
             ConnectionsViewModel(
+                context = mockk(relaxed = true),
                 hub = mockk(relaxed = true),
                 satellite = mockk(relaxed = true),
                 moonlight = moonlight,
                 store = mockk(relaxed = true),
                 hostFeatures = mockk(relaxed = true),
+                gamepadRegistry = mockk(relaxed = true),
+                mouseSurfaceStore = mockk(relaxed = true),
+                capabilityComposer = mockk(relaxed = true),
             )
     }
 
