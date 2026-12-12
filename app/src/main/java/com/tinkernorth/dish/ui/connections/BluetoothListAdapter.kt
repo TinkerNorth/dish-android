@@ -10,7 +10,6 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.databinding.RowConnectionBinding
 
 interface BluetoothRowListener {
     fun onConnect(id: String)
@@ -25,7 +24,11 @@ interface BluetoothRowListener {
 class BluetoothListAdapter(
     private val listener: BluetoothRowListener,
 ) : ListAdapter<BluetoothRow, RecyclerView.ViewHolder>(BluetoothRowDiff()) {
-    override fun getItemViewType(position: Int): Int = if (getItem(position) is BluetoothRow.Empty) TYPE_EMPTY else TYPE_ROW
+    override fun getItemViewType(position: Int): Int =
+        when (getItem(position)) {
+            is BluetoothRow.Empty -> TYPE_EMPTY
+            is BluetoothRow.Item -> TYPE_ROW
+        }
 
     override fun onCreateViewHolder(
         parent: ViewGroup,
@@ -35,7 +38,7 @@ class BluetoothListAdapter(
         return if (viewType == TYPE_EMPTY) {
             EmptyVH(inflater.inflate(R.layout.item_connection_empty, parent, false))
         } else {
-            RowVH(RowConnectionBinding.inflate(inflater, parent, false), listener)
+            RowVH(inflatePcCardViews(parent), listener)
         }
     }
 
@@ -57,12 +60,12 @@ class BluetoothListAdapter(
         }
     }
 
-    class RowVH(
-        private val b: RowConnectionBinding,
+    class RowVH internal constructor(
+        private val views: PcCardViews,
         private val listener: BluetoothRowListener,
-    ) : RecyclerView.ViewHolder(b.root) {
+    ) : RecyclerView.ViewHolder(views.root) {
         fun bind(ui: BtRowUi) {
-            b.bindPcCard(
+            views.bindPcCard(
                 model = mapBluetoothHostCard(ui),
                 onAction = { action -> dispatchAction(ui, action) },
                 onCardClick = { listener.onOpenMenu(ui) },

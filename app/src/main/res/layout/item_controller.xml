@@ -20,7 +20,6 @@
         android:paddingEnd="@dimen/card_bleed_inset"
         android:paddingBottom="@dimen/card_padding_bottom">
 
-        <!-- Header: 40dp glyph tile + name + detail/battery -->
         <LinearLayout
             android:id="@+id/headerRow"
             android:layout_width="match_parent"
@@ -61,7 +60,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
-                    android:maxLines="1" />
+                    android:lines="1" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -77,7 +76,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:ellipsize="end"
-                        android:maxLines="1" />
+                        android:lines="1" />
 
                     <ImageView
                         android:id="@+id/ivBattery"
@@ -95,14 +94,13 @@
                         android:layout_marginStart="@dimen/spacing_xs"
                         android:fontFeatureSettings="tnum"
                         android:gravity="end"
-                        android:maxLines="1"
+                        android:lines="1"
                         android:minWidth="@dimen/card_tile_size"
                         android:visibility="invisible" />
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Status line: single worst-first slot; warning/error sits on a bleed tinted band -->
         <LinearLayout
             android:id="@+id/statusBand"
             android:layout_width="match_parent"
@@ -110,69 +108,51 @@
             android:layout_marginTop="@dimen/spacing_md"
             android:gravity="center_vertical"
             android:minHeight="@dimen/card_status_min_height"
-            android:orientation="vertical"
+            android:orientation="horizontal"
             android:paddingStart="@dimen/card_bleed_inset"
-            android:paddingTop="@dimen/spacing_xs"
-            android:paddingEnd="@dimen/card_bleed_inset"
-            android:paddingBottom="@dimen/spacing_xs">
+            android:paddingEnd="@dimen/card_bleed_inset">
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+            <FrameLayout
+                android:layout_width="@dimen/card_status_mark_col"
+                android:layout_height="@dimen/card_status_mark_col"
+                android:layout_marginEnd="@dimen/spacing_md">
 
-                <FrameLayout
-                    android:layout_width="@dimen/card_status_mark_col"
-                    android:layout_height="@dimen/card_status_mark_col"
-                    android:layout_marginEnd="@dimen/spacing_md">
+                <ImageView
+                    android:id="@+id/ivStatusMark"
+                    android:layout_width="@dimen/card_status_mark_size"
+                    android:layout_height="@dimen/card_status_mark_size"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_mark_ring" />
 
-                    <ImageView
-                        android:id="@+id/ivStatusMark"
-                        android:layout_width="@dimen/card_status_mark_size"
-                        android:layout_height="@dimen/card_status_mark_size"
-                        android:layout_gravity="center"
-                        android:importantForAccessibility="no"
-                        android:src="@drawable/ic_mark_ring" />
-
-                    <ProgressBar
-                        android:id="@+id/pbStatusSpinner"
-                        style="?android:attr/progressBarStyleSmall"
-                        android:layout_width="@dimen/card_status_mark_size"
-                        android:layout_height="@dimen/card_status_mark_size"
-                        android:layout_gravity="center"
-                        android:indeterminateTint="@color/colorPrimary"
-                        android:visibility="gone" />
-                </FrameLayout>
-
-                <TextView
-                    android:id="@+id/tvStatusWords"
-                    style="@style/TextAppearance.Dish.CardStatus"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:ellipsize="end"
-                    android:maxLines="1" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnStatusFixInline"
-                    style="@style/Widget.Dish.Button.Card.Fix"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="@dimen/spacing_md"
+                <ProgressBar
+                    android:id="@+id/pbStatusSpinner"
+                    style="?android:attr/progressBarStyleSmall"
+                    android:layout_width="@dimen/card_status_mark_size"
+                    android:layout_height="@dimen/card_status_mark_size"
+                    android:layout_gravity="center"
+                    android:indeterminateTint="@color/colorPrimary"
                     android:visibility="gone" />
-            </LinearLayout>
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/tvStatusWords"
+                style="@style/TextAppearance.Dish.CardStatus"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:lines="1" />
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnStatusFixStacked"
+                android:id="@+id/btnStatusFix"
                 style="@style/Widget.Dish.Button.Card.Fix"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_gravity="end"
+                android:layout_marginStart="@dimen/spacing_md"
                 android:visibility="gone" />
         </LinearLayout>
 
-        <!-- Facts: Sends to / Emulate as / Rates -->
         <LinearLayout
             android:id="@+id/factsRegion"
             android:layout_width="match_parent"
@@ -192,10 +172,11 @@
 
                 <TextView
                     android:id="@+id/tvSendsToLabel"
-                    style="@style/TextAppearance.Dish.CardDetail"
+                    style="@style/TextAppearance.Dish.CardLabel"
                     android:layout_width="@dimen/binding_label_column_width"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="@dimen/spacing_xl"
+                    android:lines="1"
                     android:text="@string/card_label_sends_to" />
 
                 <TextView
@@ -207,7 +188,7 @@
                     android:drawablePadding="@dimen/spacing_md"
                     android:ellipsize="end"
                     android:gravity="center_vertical"
-                    android:maxLines="1" />
+                    android:lines="1" />
             </LinearLayout>
 
             <LinearLayout
@@ -221,10 +202,11 @@
 
                 <TextView
                     android:id="@+id/tvEmulateLabel"
-                    style="@style/TextAppearance.Dish.CardDetail"
+                    style="@style/TextAppearance.Dish.CardLabel"
                     android:layout_width="@dimen/binding_label_column_width"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="@dimen/spacing_xl"
+                    android:lines="1"
                     android:text="@string/card_label_emulate_as" />
 
                 <TextView
@@ -234,7 +216,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:ellipsize="end"
-                    android:maxLines="1" />
+                    android:lines="1" />
             </LinearLayout>
 
             <LinearLayout
@@ -248,10 +230,11 @@
 
                 <TextView
                     android:id="@+id/tvRatesLabel"
-                    style="@style/TextAppearance.Dish.CardDetail"
+                    style="@style/TextAppearance.Dish.CardLabel"
                     android:layout_width="@dimen/binding_label_column_width"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="@dimen/spacing_xl"
+                    android:lines="1"
                     android:text="@string/card_label_rates" />
 
                 <LinearLayout
@@ -268,7 +251,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:ellipsize="end"
-                        android:maxLines="1"
+                        android:lines="1"
                         android:visibility="gone" />
 
                     <TextView
@@ -279,7 +262,7 @@
                         android:drawablePadding="@dimen/spacing_xs"
                         android:fontFeatureSettings="tnum"
                         android:gravity="center_vertical"
-                        android:maxLines="1"
+                        android:lines="1"
                         android:visibility="gone" />
 
                     <TextView
@@ -291,13 +274,12 @@
                         android:drawablePadding="@dimen/spacing_xs"
                         android:fontFeatureSettings="tnum"
                         android:gravity="center_vertical"
-                        android:maxLines="1"
+                        android:lines="1"
                         android:visibility="gone" />
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Action bar: M3 Expressive small pill primary + optional 52dp tonal tune icon -->
         <LinearLayout
             android:id="@+id/actionBar"
             android:layout_width="match_parent"
@@ -326,22 +308,12 @@
                 android:visibility="gone" />
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnConfigureIcon"
+                android:id="@+id/btnConfigure"
                 style="@style/Widget.Dish.Button.Card.Icon"
                 android:layout_width="@dimen/card_action_icon_width"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="@dimen/spacing_md"
                 android:contentDescription="@string/binding_action_configure"
-                android:visibility="gone"
-                app:icon="@drawable/ic_tune" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnConfigureStacked"
-                style="@style/Widget.Dish.Button.Card.Tonal"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/spacing_xs"
-                android:text="@string/binding_action_configure"
                 android:visibility="gone"
                 app:icon="@drawable/ic_tune" />
         </LinearLayout>

@@ -7,34 +7,67 @@ import android.content.Context
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
-import android.text.style.RelativeSizeSpan
-import android.text.style.TypefaceSpan
+import android.text.style.TextAppearanceSpan
+import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.LinearLayout
+import android.widget.ImageView
+import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.core.view.isVisible
-import androidx.core.view.updateLayoutParams
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.databinding.RowConnectionBinding
-import com.tinkernorth.dish.ui.common.CardMetrics
+import com.tinkernorth.dish.ui.common.CardLayoutTier
 import com.tinkernorth.dish.ui.common.bindStatusBand
 import com.tinkernorth.dish.ui.common.bindStatusMark
-import com.tinkernorth.dish.ui.common.cardMetricsFor
-import com.tinkernorth.dish.ui.common.dpToPx
+import com.tinkernorth.dish.ui.common.cardLayoutTierFor
+import com.tinkernorth.dish.ui.common.pcStatusLinesFor
+import com.tinkernorth.dish.ui.common.scaledBodyTextDp
 import com.tinkernorth.dish.ui.common.statusToneColorRes
 import com.tinkernorth.dish.ui.common.statusWordsColorRes
 import com.tinkernorth.dish.ui.main.CardButtonEmphasis
 import com.tinkernorth.dish.ui.main.resolveCardText
 
-internal fun RowConnectionBinding.bindPcCard(
+internal class PcCardViews(
+    val root: View,
+) {
+    val cardConnection: MaterialCardView = root.findViewById(R.id.cardConnection)
+    val ivRowGlyph: ImageView? = root.findViewById(R.id.ivRowGlyph)
+    val tvRowTitle: TextView = root.findViewById(R.id.tvRowTitle)
+    val tvRowKind: TextView = root.findViewById(R.id.tvRowKind)
+    val tvRowAddressSep: TextView = root.findViewById(R.id.tvRowAddressSep)
+    val tvRowAddress: TextView = root.findViewById(R.id.tvRowAddress)
+    val pcStatusBand: View = root.findViewById(R.id.pcStatusBand)
+    val ivPcStatusMark: ImageView = root.findViewById(R.id.ivPcStatusMark)
+    val pbPcStatusSpinner: ProgressBar = root.findViewById(R.id.pbPcStatusSpinner)
+    val tvPcStatusWords: TextView = root.findViewById(R.id.tvPcStatusWords)
+    val tvSessionValue: TextView = root.findViewById(R.id.tvSessionValue)
+    val tvPointerValue: TextView = root.findViewById(R.id.tvPointerValue)
+    val btnPcActionFilled: MaterialButton = root.findViewById(R.id.btnPcActionFilled)
+    val btnPcActionTonal: MaterialButton = root.findViewById(R.id.btnPcActionTonal)
+}
+
+internal fun inflatePcCardViews(parent: ViewGroup): PcCardViews {
+    val inflater = LayoutInflater.from(parent.context)
+    val scaledBodyDp = scaledBodyTextDp(parent.resources)
+    val layoutRes =
+        when (cardLayoutTierFor(scaledBodyDp)) {
+            CardLayoutTier.INLINE -> R.layout.row_connection
+            CardLayoutTier.STACKED -> R.layout.row_connection_stacked
+            CardLayoutTier.TWO_LINE -> R.layout.row_connection_large
+        }
+    val views = PcCardViews(inflater.inflate(layoutRes, parent, false))
+    views.tvPcStatusWords.setLines(pcStatusLinesFor(scaledBodyDp))
+    return views
+}
+
+internal fun PcCardViews.bindPcCard(
     model: PcCardDisplay,
     onAction: (PcActionKind) -> Unit,
     onCardClick: (() -> Unit)? = null,
 ) {
     val ctx = root.context
-    val metrics = cardMetricsFor(ctx.resources.configuration.fontScale)
-    applyPcMetrics(ctx, metrics)
     bindPcHeader(model)
     bindPcStatus(ctx, model.status)
     bindPcFact(ctx, tvSessionValue, model.session)
@@ -49,40 +82,8 @@ internal fun RowConnectionBinding.bindPcCard(
     }
 }
 
-private fun RowConnectionBinding.applyPcMetrics(
-    ctx: Context,
-    metrics: CardMetrics,
-) {
-    cardConnection.minimumHeight = dpToPx(ctx, metrics.pcHeightDp)
-    pcGlyphTile.isVisible = metrics.showTile
-    tvPcStatusWords.maxLines = metrics.pcStatusMaxLines
-    tvSessionValue.maxLines = metrics.sessionMaxLines
-    applyPcFactRowLayout(ctx, pcFactSessionRow, tvSessionLabel, tvSessionValue, metrics.factsVertical)
-    applyPcFactRowLayout(ctx, pcFactPointerRow, tvPointerLabel, tvPointerValue, metrics.factsVertical)
-}
-
-private fun applyPcFactRowLayout(
-    ctx: Context,
-    row: LinearLayout,
-    label: View,
-    value: View,
-    vertical: Boolean,
-) {
-    row.orientation = if (vertical) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-    val res = ctx.resources
-    label.updateLayoutParams<LinearLayout.LayoutParams> {
-        width = if (vertical) ViewGroup.LayoutParams.MATCH_PARENT else res.getDimensionPixelSize(R.dimen.binding_label_column_width)
-        marginEnd = if (vertical) 0 else res.getDimensionPixelSize(R.dimen.spacing_xl)
-    }
-    value.updateLayoutParams<LinearLayout.LayoutParams> {
-        width = if (vertical) ViewGroup.LayoutParams.MATCH_PARENT else 0
-        weight = if (vertical) 0f else 1f
-        topMargin = if (vertical) dpToPx(ctx, PC_STACKED_FACT_TOP_DP) else 0
-    }
-}
-
-private fun RowConnectionBinding.bindPcHeader(model: PcCardDisplay) {
-    ivRowGlyph.setImageResource(model.glyphRes)
+private fun PcCardViews.bindPcHeader(model: PcCardDisplay) {
+    ivRowGlyph?.setImageResource(model.glyphRes)
     tvRowTitle.text = model.name
     tvRowKind.setText(model.kindRes)
     val address = model.address
@@ -94,7 +95,7 @@ private fun RowConnectionBinding.bindPcHeader(model: PcCardDisplay) {
     }
 }
 
-private fun RowConnectionBinding.bindPcStatus(
+private fun PcCardViews.bindPcStatus(
     ctx: Context,
     status: PcStatusDisplay,
 ) {
@@ -109,9 +110,12 @@ private fun RowConnectionBinding.bindPcStatus(
         appendMutedSeparator(builder, mutedColor)
         val start = builder.length
         builder.append(ctx.getString(R.string.pc_status_latency_ms, status.latencyMs))
-        builder.setSpan(ForegroundColorSpan(mutedColor), start, builder.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        builder.setSpan(TypefaceSpan("monospace"), start, builder.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        builder.setSpan(RelativeSizeSpan(MONO_RELATIVE_SIZE), start, builder.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        builder.setSpan(
+            TextAppearanceSpan(ctx, R.style.TextAppearance_Dish_CardMonoDetail),
+            start,
+            builder.length,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+        )
     }
     if (status.showUpdateReady) {
         appendMutedSeparator(builder, mutedColor)
@@ -141,7 +145,7 @@ private fun bindPcFact(
     textView.setTextColor(ctx.getColor(colorRes))
 }
 
-private fun RowConnectionBinding.bindPcAction(
+private fun PcCardViews.bindPcAction(
     ctx: Context,
     model: PcCardDisplay,
     onAction: (PcActionKind) -> Unit,
@@ -149,13 +153,16 @@ private fun RowConnectionBinding.bindPcAction(
     val action = model.action
     if (action == null) {
         btnPcActionFilled.isVisible = false
-        btnPcActionTonal.isVisible = false
+        btnPcActionTonal.visibility = View.INVISIBLE
+        btnPcActionTonal.isClickable = false
+        btnPcActionTonal.setOnClickListener(null)
         return
     }
     val filled = action.emphasis == CardButtonEmphasis.FILLED
     btnPcActionFilled.isVisible = filled
     btnPcActionTonal.isVisible = !filled
     val button = if (filled) btnPcActionFilled else btnPcActionTonal
+    button.isClickable = true
     button.setText(action.labelRes)
     if (action.iconRes != null) button.setIconResource(action.iconRes) else button.icon = null
     button.isEnabled = action.enabled
@@ -172,5 +179,3 @@ private fun RowConnectionBinding.bindPcAction(
 }
 
 private const val ADDRESS_SEPARATOR = " · "
-private const val MONO_RELATIVE_SIZE = 0.857f
-private const val PC_STACKED_FACT_TOP_DP = 2

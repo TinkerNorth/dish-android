@@ -10,7 +10,6 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.databinding.RowConnectionBinding
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 
 interface SatelliteRowListener {
@@ -32,7 +31,11 @@ interface SatelliteRowListener {
 class SatelliteListAdapter(
     private val listener: SatelliteRowListener,
 ) : ListAdapter<SatelliteRow, RecyclerView.ViewHolder>(SatelliteRowDiff()) {
-    override fun getItemViewType(position: Int): Int = if (getItem(position) is SatelliteRow.Empty) TYPE_EMPTY else TYPE_ROW
+    override fun getItemViewType(position: Int): Int =
+        when (getItem(position)) {
+            is SatelliteRow.Empty -> TYPE_EMPTY
+            is SatelliteRow.Known, is SatelliteRow.Discovered -> TYPE_ROW
+        }
 
     override fun onCreateViewHolder(
         parent: ViewGroup,
@@ -42,7 +45,7 @@ class SatelliteListAdapter(
         return if (viewType == TYPE_EMPTY) {
             EmptyVH(inflater.inflate(R.layout.item_connection_empty, parent, false))
         } else {
-            RowVH(RowConnectionBinding.inflate(inflater, parent, false), listener)
+            RowVH(inflatePcCardViews(parent), listener)
         }
     }
 
@@ -52,7 +55,8 @@ class SatelliteListAdapter(
     ) {
         when (val row = getItem(position)) {
             is SatelliteRow.Empty -> (holder as EmptyVH).bind(row.message)
-            else -> (holder as RowVH).bind(row)
+            is SatelliteRow.Known -> (holder as RowVH).bindKnown(row)
+            is SatelliteRow.Discovered -> (holder as RowVH).bindDiscovered(row)
         }
     }
 
@@ -64,27 +68,23 @@ class SatelliteListAdapter(
         }
     }
 
-    class RowVH(
-        private val b: RowConnectionBinding,
+    class RowVH internal constructor(
+        private val views: PcCardViews,
         private val listener: SatelliteRowListener,
-    ) : RecyclerView.ViewHolder(b.root) {
-        fun bind(row: SatelliteRow) {
-            when (row) {
-                is SatelliteRow.Known ->
-                    b.bindPcCard(
-                        model = mapSatelliteKnownCard(row),
-                        onAction = { action -> dispatchKnownAction(row, action) },
-                        onCardClick = { listener.onOpenMenu(row) },
-                    )
+    ) : RecyclerView.ViewHolder(views.root) {
+        fun bindKnown(row: SatelliteRow.Known) {
+            views.bindPcCard(
+                model = mapSatelliteKnownCard(row),
+                onAction = { action -> dispatchKnownAction(row, action) },
+                onCardClick = { listener.onOpenMenu(row) },
+            )
+        }
 
-                is SatelliteRow.Discovered ->
-                    b.bindPcCard(
-                        model = mapSatelliteDiscoveredCard(row.server),
-                        onAction = { listener.onConnect(row) },
-                    )
-
-                is SatelliteRow.Empty -> Unit
-            }
+        fun bindDiscovered(row: SatelliteRow.Discovered) {
+            views.bindPcCard(
+                model = mapSatelliteDiscoveredCard(row.server),
+                onAction = { listener.onConnect(row) },
+            )
         }
 
         private fun dispatchKnownAction(

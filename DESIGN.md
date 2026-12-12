@@ -149,7 +149,7 @@ the first time a layout actually needs to toggle `isEnabled` on a text view
 | spacing T-shirt scale | `spacing_xs` (4) → `spacing_6xl` (24) in 10 steps |
 | strokes + corners | `border_thin`, `divider_height`, `corner_chip`, `corner_picker_row`, `corner_button`, `corner_card`, `corner_notification`, `corner_pill` |
 | icon sizes | `icon_dot[_lg]`, `icon_battery`, `icon_picker_glyph`, `icon_section_header`, `icon_card_container`, `icon_card_glyph`, `icon_chevron_lg`, `icon_settings_button` |
-| card | `card_padding[_horizontal/_bottom]`, `card_bleed_inset`, `card_margin_bottom`, `card_tile_size`, `card_tile_glyph`, `card_header_min_height`, `card_status_min_height`, `card_status_mark_col`, `card_status_mark_size`, `card_fact_mark_size`, `card_rate_icon_size`, `card_fact_min_height`, `card_action_bar_height`, `card_action_icon_width`, `card_action_button_inset`, `card_action_icon_size`, `card_fix_min_height` |
+| card | `card_padding[_horizontal/_bottom]`, `card_bleed_inset`, `card_margin_bottom`, `card_tile_size`, `card_tile_glyph`, `card_header_min_height`, `card_status_min_height`, `card_status_band_padding_top/_bottom`, `card_status_mark_col`, `card_status_mark_size`, `card_fact_mark_size`, `card_rate_icon_size`, `card_fact_min_height`, `card_stacked_fact_gap`, `card_empty_row_min_height`, `card_action_bar_height`, `card_action_icon_width`, `card_action_button_inset`, `card_action_icon_size`, `card_fix_min_height` |
 | inline picker row | `picker_row_padding`, `picker_row_margin_top`, `picker_section_margin_top`, `picker_section_padding_bottom`, `picker_label_margin_end` |
 | chip | `chip_padding_horizontal/_vertical`, `chip_margin_end` |
 | dialog / overlay | `dialog_inline_max_width` |
@@ -265,6 +265,7 @@ the M3 base sets `letterSpacing=0` (no tracking) and `textAllCaps=false`
 | `Hero` | 48sp | low-power text | sans-serif-light | normal | 0.04 | none |
 | `CardHeading` | 16sp | on-surface | sans-serif-medium | normal | none | none |
 | `CardDetail` | 14sp | muted | sans-serif | normal | none | none |
+| `CardLabel` | 12sp | muted | sans-serif-medium | normal | none | none |
 | `CardValue` | 14sp | on-surface | sans-serif | normal | none | none |
 | `CardStatus` | 14sp | on-surface | sans-serif-medium | normal | none | none |
 | `CardMono` | 12sp | on-surface | monospace | normal | none | none |

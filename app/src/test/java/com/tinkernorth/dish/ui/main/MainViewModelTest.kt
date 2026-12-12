@@ -25,7 +25,9 @@ import com.tinkernorth.dish.hotpath.input.Transport
 import com.tinkernorth.dish.source.bluetooth.SteamBleManager
 import com.tinkernorth.dish.source.connection.ConnectionError
 import com.tinkernorth.dish.source.connection.ConnectionEvent
+import com.tinkernorth.dish.source.connection.SatelliteConnection
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
+import com.tinkernorth.dish.source.connection.SatelliteSessionState
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnection
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.inputrate.InputRateStore
@@ -967,6 +969,45 @@ class MainViewModelTest {
                     ?.directPollHz,
             )
         }
+
+    @Test
+    fun `retryBind retries the slot directly when the bound satellite is live`() {
+        val conn =
+            mockk<SatelliteConnection>(relaxed = true) {
+                every { state } returns MutableStateFlow(SatelliteSessionState.Live)
+            }
+        bindingsFlow.value = mapOf(VIRTUAL_SLOT_ID to "sat-1")
+        every { satellite.get("sat-1") } returns conn
+
+        vm.retryBind(VIRTUAL_SLOT_ID)
+
+        verify { conn.retrySlot(VIRTUAL_SLOT_ID) }
+        verify(exactly = 0) { hub.reconnectForThePerson(any()) }
+    }
+
+    @Test
+    fun `retryBind asks the coordinator to reconnect when the bound satellite is not live`() {
+        val conn =
+            mockk<SatelliteConnection>(relaxed = true) {
+                every { state } returns MutableStateFlow(SatelliteSessionState.Idle)
+            }
+        bindingsFlow.value = mapOf(VIRTUAL_SLOT_ID to "sat-1")
+        every { satellite.get("sat-1") } returns conn
+
+        vm.retryBind(VIRTUAL_SLOT_ID)
+
+        verify { hub.reconnectForThePerson("sat-1") }
+        verify(exactly = 0) { conn.retrySlot(any()) }
+    }
+
+    @Test
+    fun `retryBind does nothing for an unbound slot`() {
+        bindingsFlow.value = emptyMap()
+
+        vm.retryBind(VIRTUAL_SLOT_ID)
+
+        verify(exactly = 0) { hub.reconnectForThePerson(any()) }
+    }
 
     private companion object {
         const val HELD_PAD_CAPS = 0x03

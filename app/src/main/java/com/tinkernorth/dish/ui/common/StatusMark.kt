@@ -3,7 +3,6 @@
 
 package com.tinkernorth.dish.ui.common
 
-import android.content.Context
 import android.content.res.ColorStateList
 import android.view.View
 import android.widget.ImageView
@@ -132,10 +131,3 @@ internal fun bindCompoundIcon(
     val tint = ContextCompat.getColor(context, tintRes)
     TextViewCompat.setCompoundDrawableTintList(textView, ColorStateList.valueOf(tint))
 }
-
-internal fun dpToPx(
-    context: Context,
-    dp: Int,
-): Int = (dp * context.resources.displayMetrics.density + HALF_PIXEL).toInt()
-
-private const val HALF_PIXEL = 0.5f

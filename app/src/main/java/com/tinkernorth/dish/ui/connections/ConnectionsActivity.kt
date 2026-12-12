@@ -123,10 +123,7 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
     private inner class SatelliteRows : SatelliteRowListener {
         override fun onConnect(row: SatelliteRow) {
             when (row) {
-                is SatelliteRow.Known -> {
-                    val remembered = satellite.remembered().firstOrNull { it.id == row.summary.id } ?: return
-                    satellite.connect(remembered.toDiscovered())
-                }
+                is SatelliteRow.Known -> hub.reconnectForThePerson(row.summary.id)
                 is SatelliteRow.Discovered -> satellite.connect(row.server)
                 is SatelliteRow.Empty -> Unit
             }
@@ -176,6 +173,7 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
                 summary.label,
                 satelliteMenuActions(
                     row = row,
+                    onConnect = { hub.reconnectForThePerson(summary.id) },
                     onDisconnect = { satellite.disconnect(summary.id) },
                     onRepair = { satelliteRowListener.onRepair(summary.id) },
                     onInspect = { nav.toHostInspector(summary.id, summary.label) },

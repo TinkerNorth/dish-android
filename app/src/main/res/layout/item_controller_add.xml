@@ -24,7 +24,7 @@
             android:layout_height="wrap_content"
             android:baselineAligned="false"
             android:gravity="center_vertical"
-            android:minHeight="@dimen/card_header_min_height"
+            android:minHeight="@dimen/card_empty_row_min_height"
             android:orientation="horizontal">
 
             <FrameLayout
@@ -42,26 +42,24 @@
                     app:tint="@color/colorBrandGlyph" />
             </FrameLayout>
 
-            <LinearLayout
+            <TextView
+                style="@style/TextAppearance.Dish.CardHeading"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:orientation="vertical">
-
-                <TextView
-                    style="@style/TextAppearance.Dish.CardHeading"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/card_empty_controllers_title" />
-
-                <TextView
-                    style="@style/TextAppearance.Dish.CardDetail"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/spacing_xs"
-                    android:text="@string/dashboard_add_controller_body" />
-            </LinearLayout>
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:text="@string/card_empty_controllers_title" />
         </LinearLayout>
+
+        <TextView
+            style="@style/TextAppearance.Dish.BodySmall"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/spacing_md"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:text="@string/dashboard_add_controller_body" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnAddController"

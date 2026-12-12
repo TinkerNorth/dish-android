@@ -253,6 +253,13 @@
         <item name="android:textStyle">normal</item>
     </style>
 
+    <style name="TextAppearance.Dish.CardLabel" parent="">
+        <item name="android:textSize">@dimen/text_body_sm</item>
+        <item name="android:textColor">@color/colorMuted</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textStyle">normal</item>
+    </style>
+
     <style name="TextAppearance.Dish.CardValue" parent="">
         <item name="android:textSize">@dimen/text_body_lg</item>
         <item name="android:textColor">@color/colorOnSurface</item>

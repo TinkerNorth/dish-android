@@ -27,6 +27,7 @@ class PcCardModelTest {
         detail: String = "192.168.1.40:5555",
         live: LinkState = LinkState.Connected,
         boundSlotIds: List<String> = emptyList(),
+        closedByThePerson: Boolean = false,
     ) = ConnectionSummary(
         id = "host-1",
         kind = kind,
@@ -34,6 +35,7 @@ class PcCardModelTest {
         detail = detail,
         live = live,
         boundSlotIds = boundSlotIds,
+        closedByThePerson = closedByThePerson,
     )
 
     @Test
@@ -220,5 +222,156 @@ class PcCardModelTest {
         assertEquals(R.drawable.ic_bluetooth_off, model.glyphRes)
         assertEquals(CardButtonEmphasis.FILLED, model.action?.emphasis)
         assertEquals(PcActionKind.CONNECT, model.action?.kind)
+    }
+
+    @Test
+    fun `satellite stopped by the person shows Ready and filled Connect so it can be brought back`() {
+        val model =
+            mapSatelliteKnownCard(
+                SatelliteRow.Known(
+                    summary = summary(live = LinkState.Saved, closedByThePerson = true),
+                ),
+            )
+
+        assertEquals(R.drawable.ic_satellite, model.glyphRes)
+        assertEquals(StatusMarkKind.RING, model.status.mark)
+        assertEquals(StatusTone.PRIMARY, model.status.tone)
+        assertEquals(R.string.pc_status_ready, model.status.stateRes)
+        assertEquals(R.string.pc_session_paired_not_connected, model.session.text?.resId)
+        assertEquals(CardButtonEmphasis.FILLED, model.action?.emphasis)
+        assertEquals(PcActionKind.CONNECT, model.action?.kind)
+        assertTrue(model.action?.enabled == true)
+    }
+
+    @Test
+    fun `connecting satellite offers tonal Cancel and unstable satellite warns with filled Reconnect`() {
+        val connecting =
+            mapSatelliteKnownCard(
+                SatelliteRow.Known(
+                    summary = summary(live = LinkState.Connecting),
+                ),
+            )
+        assertEquals(StatusMarkKind.SPINNER, connecting.status.mark)
+        assertEquals(R.string.pc_status_connecting, connecting.status.stateRes)
+        assertEquals(CardButtonEmphasis.TONAL, connecting.action?.emphasis)
+        assertEquals(PcActionKind.CANCEL, connecting.action?.kind)
+
+        val unstable =
+            mapSatelliteKnownCard(
+                SatelliteRow.Known(
+                    summary = summary(live = LinkState.Unstable),
+                    mouseControlSupported = true,
+                ),
+            )
+        assertEquals(StatusMarkKind.TRIANGLE, unstable.status.mark)
+        assertEquals(StatusTone.WARNING, unstable.status.tone)
+        assertTrue(unstable.status.banded)
+        assertEquals(R.string.pc_status_stopped_responding, unstable.status.stateRes)
+        assertEquals(CardButtonEmphasis.FILLED, unstable.action?.emphasis)
+        assertEquals(PcActionKind.RECONNECT, unstable.action?.kind)
+    }
+
+    @Test
+    fun `satellite host menu offers Connect when saved Disconnect when live and neither while connecting`() {
+        val savedLabels =
+            satelliteMenuActions(
+                row = SatelliteRow.Known(summary = summary(live = LinkState.Saved)),
+                onConnect = {},
+                onDisconnect = {},
+                onRepair = {},
+                onInspect = {},
+                onForget = {},
+            ).map { it.first }
+        assertTrue(R.string.pc_action_connect in savedLabels)
+        assertFalse(R.string.pc_menu_disconnect in savedLabels)
+
+        val liveLabels =
+            satelliteMenuActions(
+                row = SatelliteRow.Known(summary = summary(live = LinkState.Connected)),
+                onConnect = {},
+                onDisconnect = {},
+                onRepair = {},
+                onInspect = {},
+                onForget = {},
+            ).map { it.first }
+        assertTrue(R.string.pc_menu_disconnect in liveLabels)
+        assertFalse(R.string.pc_action_connect in liveLabels)
+
+        val connectingLabels =
+            satelliteMenuActions(
+                row = SatelliteRow.Known(summary = summary(live = LinkState.Connecting)),
+                onConnect = {},
+                onDisconnect = {},
+                onRepair = {},
+                onInspect = {},
+                onForget = {},
+            ).map { it.first }
+        assertFalse(R.string.pc_action_connect in connectingLabels)
+        assertFalse(R.string.pc_menu_disconnect in connectingLabels)
+    }
+
+    @Test
+    fun `moonlight and bluetooth menus expose session and pairing actions matching state`() {
+        val mlIdle =
+            moonlightMenuActions(
+                row =
+                    MoonlightRow.Known(
+                        summary = summary(kind = ConnectionKind.MOONLIGHT, live = LinkState.Saved),
+                        trust = MoonlightTrustState.PAIRED,
+                        controllerCount = 0,
+                    ),
+                onQuitSession = {},
+                onPairAgain = {},
+                onInspect = {},
+                onForget = {},
+            ).map { it.first }
+        assertFalse(R.string.pc_menu_quit_session in mlIdle)
+
+        val mlActive =
+            moonlightMenuActions(
+                row =
+                    MoonlightRow.Known(
+                        summary = summary(kind = ConnectionKind.MOONLIGHT, live = LinkState.Connected),
+                        trust = MoonlightTrustState.PAIRED,
+                        controllerCount = 1,
+                    ),
+                onQuitSession = {},
+                onPairAgain = {},
+                onInspect = {},
+                onForget = {},
+            ).map { it.first }
+        assertTrue(R.string.pc_menu_quit_session in mlActive)
+
+        val btTransient =
+            bluetoothMenuActions(
+                live = LinkState.Connecting,
+                remembered = false,
+                onDisconnect = {},
+                onRepair = {},
+                onInspect = {},
+                onForget = {},
+                onCancel = {},
+            ).map { it.first }
+        assertEquals(listOf(R.string.pc_action_cancel), btTransient)
+
+        val btConnected =
+            bluetoothMenuActions(
+                live = LinkState.Connected,
+                remembered = true,
+                onDisconnect = {},
+                onRepair = {},
+                onInspect = {},
+                onForget = {},
+                onCancel = {},
+            ).map { it.first }
+        assertEquals(
+            listOf(
+                R.string.pc_menu_disconnect,
+                R.string.pc_menu_pair_again,
+                R.string.pc_menu_inspect,
+                R.string.pc_menu_forget,
+            ),
+            btConnected,
+        )
     }
 }

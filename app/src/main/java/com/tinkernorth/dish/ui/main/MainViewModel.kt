@@ -305,9 +305,6 @@ class MainViewModel
             hub.unbind(slotId)
         }
 
-        // The host of the pad whose Reconnect the person tapped.
-        fun reconnectHostOf(slotId: String) = hub.reconnectForThePerson(hub.bindings.value[slotId])
-
         fun retryBind(slotId: String) {
             val cid = hub.bindings.value[slotId] ?: return
             val conn = satellite.get(cid)

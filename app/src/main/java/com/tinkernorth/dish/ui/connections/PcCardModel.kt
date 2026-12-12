@@ -66,7 +66,8 @@ internal fun mapSatelliteKnownCard(row: SatelliteRow.Known): PcCardDisplay {
     val summary = row.summary
     val online = summary.live == LinkState.Connected
     val streaming = online && summary.boundSlotIds.isNotEmpty()
-    val offline = summary.live == LinkState.Saved || summary.live == LinkState.Stale
+    val userStopped = summary.live == LinkState.Saved && summary.closedByThePerson
+    val offline = (summary.live == LinkState.Saved && !userStopped) || summary.live == LinkState.Stale
     val glyph = if (offline) R.drawable.ic_satellite_off else R.drawable.ic_satellite
 
     return PcCardDisplay(
@@ -75,7 +76,7 @@ internal fun mapSatelliteKnownCard(row: SatelliteRow.Known): PcCardDisplay {
         kindRes = R.string.pc_kind_satellite,
         address = summary.detail.takeIf { it.isNotBlank() },
         status = satelliteStatusDisplay(row, streaming),
-        session = satelliteSessionDisplay(row, online),
+        session = satelliteSessionDisplay(row, online, userStopped),
         pointer = satellitePointerDisplay(row, online),
         action = satelliteActionDisplay(row, online),
     )
@@ -169,6 +170,7 @@ internal fun mapBluetoothHostCard(ui: BtRowUi): PcCardDisplay {
 private fun satelliteSessionDisplay(
     row: SatelliteRow.Known,
     online: Boolean,
+    userStopped: Boolean,
 ): PcFactValue =
     when {
         row.compat == DishProtocolCompat.SATELLITE_UPDATE_REQUIRED ->
@@ -179,6 +181,9 @@ private fun satelliteSessionDisplay(
 
         online ->
             onlineSessionValue(row.boundPadNames, row.summary.boundSlotIds.size, row.maxSlots)
+
+        userStopped ->
+            PcFactValue(text = CardTextSpec.Text(R.string.pc_session_paired_not_connected), tone = StatusTone.MUTED)
 
         else -> offlineSessionValue(row.summary.live)
     }

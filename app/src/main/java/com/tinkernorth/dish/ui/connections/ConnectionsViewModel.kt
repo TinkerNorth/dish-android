@@ -125,34 +125,6 @@ class ConnectionsViewModel
                 hostFeatures.state,
                 cardContext,
             ) { slice, conns, ml, features, ctxSlice ->
-                val maxSlotsById =
-                    conns
-                        .filter { it.kind == ConnectionKind.SATELLITE }
-                        .mapNotNull { c ->
-                            satellite
-                                .get(c.id)
-                                ?.sessionFacts
-                                ?.value
-                                ?.maxControllers
-                                ?.takeIf { it > 0 }
-                                ?.let { c.id to it }
-                        }.toMap()
-                val pointerPadsById =
-                    conns
-                        .filter { it.kind == ConnectionKind.SATELLITE }
-                        .associate { c ->
-                            c.id to
-                                c.boundSlotIds
-                                    .filter { slotId ->
-                                        slotId !in ctxSlice.openMouseSlots &&
-                                            capabilityComposer.touchpadWireMode(slotId) == TOUCHPAD_MODE_MOUSE
-                                    }.mapNotNull { ctxSlice.padNames[it] }
-                        }
-                val rttById =
-                    conns
-                        .filter { it.kind == ConnectionKind.MOONLIGHT }
-                        .mapNotNull { c -> moonlight.get(c.id)?.controlRoundTripMs()?.let { c.id to it } }
-                        .toMap()
                 ConnectionsUiState(
                     satelliteRows =
                         satelliteRows(
@@ -160,9 +132,9 @@ class ConnectionsViewModel
                             discovered = slice.discovered,
                             features = features,
                             padNames = ctxSlice.padNames,
-                            maxSlotsById = maxSlotsById,
+                            maxSlotsById = satelliteMaxSlots(conns),
                             openMouseSlots = ctxSlice.openMouseSlots,
-                            pointerPadNamesById = pointerPadsById,
+                            pointerPadNamesById = satellitePointerPads(conns, ctxSlice),
                         ),
                     bluetoothSummaries = slice.bluetoothSummaries,
                     moonlightRows =
@@ -172,7 +144,7 @@ class ConnectionsViewModel
                             pairedIds = ml.pairedIds,
                             verifiedIds = ml.verifiedIds,
                             padNames = ctxSlice.padNames,
-                            rttMsById = rttById,
+                            rttMsById = moonlightRttMs(conns),
                         ),
                     rememberedBtIds = slice.rememberedBtIds,
                     scanning = slice.scanning,
@@ -180,6 +152,52 @@ class ConnectionsViewModel
                     lastScanAtMs = slice.lastScanAtMs,
                 )
             }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), ConnectionsUiState.Empty)
+
+        private fun satelliteMaxSlots(conns: List<ConnectionSummary>): Map<String, Int> =
+            conns
+                .filter { it.kind == ConnectionKind.SATELLITE }
+                .mapNotNull { conn ->
+                    val maxControllers =
+                        satellite
+                            .get(conn.id)
+                            ?.sessionFacts
+                            ?.value
+                            ?.maxControllers
+                    maxControllers?.takeIf { it > 0 }?.let { conn.id to it }
+                }.toMap()
+
+        private fun satellitePointerPads(
+            conns: List<ConnectionSummary>,
+            ctxSlice: CardContextSlice,
+        ): Map<String, List<String>> =
+            conns
+                .filter { it.kind == ConnectionKind.SATELLITE }
+                .associate { conn ->
+                    conn.id to pointerPadNamesFor(conn, ctxSlice)
+                }
+
+        private fun pointerPadNamesFor(
+            conn: ConnectionSummary,
+            ctxSlice: CardContextSlice,
+        ): List<String> =
+            conn.boundSlotIds
+                .filter { slotId -> isMousePointerPad(slotId, ctxSlice.openMouseSlots) }
+                .mapNotNull { ctxSlice.padNames[it] }
+
+        private fun isMousePointerPad(
+            slotId: String,
+            openMouseSlots: Set<String>,
+        ): Boolean {
+            val notOpenOnPhone = slotId !in openMouseSlots
+            val sendsMouse = capabilityComposer.touchpadWireMode(slotId) == TOUCHPAD_MODE_MOUSE
+            return notOpenOnPhone && sendsMouse
+        }
+
+        private fun moonlightRttMs(conns: List<ConnectionSummary>): Map<String, Long> =
+            conns
+                .filter { it.kind == ConnectionKind.MOONLIGHT }
+                .mapNotNull { conn -> moonlight.get(conn.id)?.controlRoundTripMs()?.let { conn.id to it } }
+                .toMap()
 
         private val _moonlightPin = MutableStateFlow<MoonlightPinPrompt?>(null)
 

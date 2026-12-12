@@ -25,6 +25,7 @@ import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.notification.dishAsItWasLeft
 import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.system.DishPresence
+import com.tinkernorth.dish.ui.connections.ConnectionsActivity
 import com.tinkernorth.dish.ui.main.BaseInputOverlayActivity
 import com.tinkernorth.dish.ui.main.MainActivity
 import com.tinkernorth.dish.ui.main.MouseOverlayActivity
@@ -116,6 +117,33 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
         }
     }
 
+    private fun closeConnections() {
+        instrumentation.runOnMainSync {
+            ActivityLifecycleMonitorRegistry
+                .getInstance()
+                .getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<ConnectionsActivity>()
+                .forEach(Activity::finish)
+        }
+    }
+
+    private fun tapConnectOnConnectionsScreen(): Boolean {
+        val tapped = AtomicBoolean()
+        instrumentation.runOnMainSync {
+            val screen =
+                ActivityLifecycleMonitorRegistry
+                    .getInstance()
+                    .getActivitiesInStage(Stage.RESUMED)
+                    .filterIsInstance<ConnectionsActivity>()
+                    .firstOrNull()
+            val button = screen?.findViewById<View>(R.id.btnPcActionFilled)
+            if (button != null && button.isShown && button.isEnabled) {
+                tapped.set(button.performClick())
+            }
+        }
+        return tapped.get()
+    }
+
     @Test
     fun withBackgroundChosenADirectPadKeepsReachingTheSatelliteAfterDishLeavesTheScreen() {
         val satellite = aDirectPadBoundToASatellite()
@@ -196,10 +224,10 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
         }
     }
 
-    // Stop holds the satellite down against Dish's own reconnects. The pad's Reconnect is the person
-    // asking for it again, so it comes back.
+    // Stop holds the satellite down against Dish's own reconnects. Connecting the PC again on the
+    // Connections screen is the person asking for it back, so the bound pad resumes playing.
     @Test
-    fun afterAStopThePadsReconnectBringsItsSatelliteBack() {
+    fun afterAStopConnectingThePcBringsItsSatelliteBack() {
         aDirectPadBoundToASatellite()
         choose(LeaveBehavior.BACKGROUND)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -211,9 +239,12 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
             assertTrue("background play should end", await { !isStreaming() })
             comeBackToDish()
 
-            scenario.onActivity { it.onReconnect(DIRECT_SLOT) }
+            scenario.onActivity { it.findViewById<View>(R.id.btnManageConnections).performClick() }
+            assertTrue("Connections should open", await { resumedScreens().any { it is ConnectionsActivity } })
+            assertTrue("the PC card should offer Connect after Stop", await(condition = ::tapConnectOnConnectionsScreen))
 
             val playsAgain = await(condition = ::isPlaying)
+            closeConnections()
             assertTrue("the pad should play again; its link reads ${AppSingletons.hub.boundConnection(DIRECT_SLOT)?.live}", playsAgain)
         }
     }

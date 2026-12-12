@@ -12,7 +12,6 @@ import androidx.recyclerview.widget.RecyclerView
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
-import com.tinkernorth.dish.databinding.RowConnectionBinding
 
 interface MoonlightRowListener {
     fun onPairKnown(summary: ConnectionSummary)
@@ -29,7 +28,11 @@ interface MoonlightRowListener {
 class MoonlightListAdapter(
     private val listener: MoonlightRowListener,
 ) : ListAdapter<MoonlightRow, RecyclerView.ViewHolder>(MoonlightRowDiff()) {
-    override fun getItemViewType(position: Int): Int = if (getItem(position) is MoonlightRow.Empty) TYPE_EMPTY else TYPE_ROW
+    override fun getItemViewType(position: Int): Int =
+        when (getItem(position)) {
+            is MoonlightRow.Empty -> TYPE_EMPTY
+            is MoonlightRow.Known, is MoonlightRow.Discovered -> TYPE_ROW
+        }
 
     override fun onCreateViewHolder(
         parent: ViewGroup,
@@ -39,7 +42,7 @@ class MoonlightListAdapter(
         return if (viewType == TYPE_EMPTY) {
             EmptyVH(inflater.inflate(R.layout.item_connection_empty, parent, false))
         } else {
-            RowVH(RowConnectionBinding.inflate(inflater, parent, false), listener)
+            RowVH(inflatePcCardViews(parent), listener)
         }
     }
 
@@ -49,7 +52,8 @@ class MoonlightListAdapter(
     ) {
         when (val row = getItem(position)) {
             is MoonlightRow.Empty -> (holder as EmptyVH).bind(row.message)
-            else -> (holder as RowVH).bind(row)
+            is MoonlightRow.Known -> (holder as RowVH).bindKnown(row)
+            is MoonlightRow.Discovered -> (holder as RowVH).bindDiscovered(row)
         }
     }
 
@@ -61,27 +65,23 @@ class MoonlightListAdapter(
         }
     }
 
-    class RowVH(
-        private val b: RowConnectionBinding,
+    class RowVH internal constructor(
+        private val views: PcCardViews,
         private val listener: MoonlightRowListener,
-    ) : RecyclerView.ViewHolder(b.root) {
-        fun bind(row: MoonlightRow) {
-            when (row) {
-                is MoonlightRow.Known ->
-                    b.bindPcCard(
-                        model = mapMoonlightKnownCard(row),
-                        onAction = { action -> dispatchKnownAction(row, action) },
-                        onCardClick = { listener.onOpenMenu(row) },
-                    )
+    ) : RecyclerView.ViewHolder(views.root) {
+        fun bindKnown(row: MoonlightRow.Known) {
+            views.bindPcCard(
+                model = mapMoonlightKnownCard(row),
+                onAction = { action -> dispatchKnownAction(row, action) },
+                onCardClick = { listener.onOpenMenu(row) },
+            )
+        }
 
-                is MoonlightRow.Discovered ->
-                    b.bindPcCard(
-                        model = mapMoonlightDiscoveredCard(row.host),
-                        onAction = { listener.onPairDiscovered(row.host) },
-                    )
-
-                is MoonlightRow.Empty -> Unit
-            }
+        fun bindDiscovered(row: MoonlightRow.Discovered) {
+            views.bindPcCard(
+                model = mapMoonlightDiscoveredCard(row.host),
+                onAction = { listener.onPairDiscovered(row.host) },
+            )
         }
 
         private fun dispatchKnownAction(

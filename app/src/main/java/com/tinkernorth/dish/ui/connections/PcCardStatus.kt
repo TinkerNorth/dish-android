@@ -75,11 +75,19 @@ internal fun satelliteStatusDisplay(
             )
 
         LinkState.Saved ->
-            PcStatusDisplay(
-                mark = StatusMarkKind.DASH,
-                tone = StatusTone.MUTED,
-                stateRes = R.string.pc_status_offline,
-            )
+            if (row.summary.closedByThePerson) {
+                PcStatusDisplay(
+                    mark = StatusMarkKind.RING,
+                    tone = StatusTone.PRIMARY,
+                    stateRes = R.string.pc_status_ready,
+                )
+            } else {
+                PcStatusDisplay(
+                    mark = StatusMarkKind.DASH,
+                    tone = StatusTone.MUTED,
+                    stateRes = R.string.pc_status_offline,
+                )
+            }
     }
 }
 
@@ -120,7 +128,7 @@ internal fun satelliteActionDisplay(
         row.summary.live == LinkState.Connecting ->
             PcActionDisplay(R.string.pc_action_cancel, CardButtonEmphasis.TONAL, kind = PcActionKind.CANCEL)
 
-        row.summary.live == LinkState.Ready ->
+        row.summary.live == LinkState.Ready || (row.summary.live == LinkState.Saved && row.summary.closedByThePerson) ->
             PcActionDisplay(R.string.pc_action_connect, CardButtonEmphasis.FILLED, kind = PcActionKind.CONNECT)
 
         row.summary.live == LinkState.Found ->

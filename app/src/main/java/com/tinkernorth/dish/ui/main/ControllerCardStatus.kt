@@ -29,6 +29,8 @@ internal fun controllerStatusDisplay(row: ControllerRow): ControllerStatusDispla
     val slot = row.slot
     val path = row.pathCard
     val bound = slot.boundStatus
+    val notResponding = path != null && (path.failure != null || path.needsReplug || path.restoreStuck)
+    val guessedDirectLayout = path?.currentMode == InputPathMode.Direct && path.risk == PathRisk.GuessedLayout
 
     return when {
         slot.isDisconnecting ->
@@ -39,7 +41,7 @@ internal fun controllerStatusDisplay(row: ControllerRow): ControllerStatusDispla
                 banded = false,
             )
 
-        path != null && (path.failure != null || path.needsReplug || path.restoreStuck) ->
+        notResponding ->
             ControllerStatusDisplay(
                 mark = StatusMarkKind.CROSS,
                 tone = StatusTone.ERROR,
@@ -47,7 +49,7 @@ internal fun controllerStatusDisplay(row: ControllerRow): ControllerStatusDispla
                 banded = true,
             )
 
-        path != null && path.currentMode == InputPathMode.Direct && path.risk == PathRisk.GuessedLayout ->
+        guessedDirectLayout ->
             ControllerStatusDisplay(
                 mark = StatusMarkKind.TRIANGLE,
                 tone = StatusTone.WARNING,
@@ -97,9 +99,10 @@ private fun featureProblemStatus(row: ControllerRow): ControllerStatusDisplay? {
 }
 
 private fun directNeededFeatures(path: PathCard?): List<Int> {
-    if (path == null || !path.directAvailable || !path.recognized || path.currentMode == InputPathMode.Direct) {
-        return emptyList()
-    }
+    if (path == null) return emptyList()
+    val canSwitchToDirect = path.directAvailable && path.recognized
+    val alreadyDirect = path.currentMode == InputPathMode.Direct
+    if (!canSwitchToDirect || alreadyDirect) return emptyList()
     return buildList {
         if (path.suggestDirectForTouch) add(R.string.card_status_touchpad_needs_direct)
         if (!path.standard.motion && path.direct.motion) add(R.string.card_status_motion_needs_direct)
@@ -225,6 +228,9 @@ private fun slottedSendsToDisplay(
     assignment: SlotAssignment?,
 ): SendsToDisplay {
     val error = assignment?.applyError?.takeIf { it != APPLY_ERROR_OK }
+    val slotHeld = slot.isDisconnecting || bound.live == LinkState.Unstable
+    val awaitingRegistration = bound.live == LinkState.Connected && assignment != null && !assignment.registered
+    val isApplying = bound.live == LinkState.Connecting || awaitingRegistration
     return when {
         error == APPLY_ERROR_SLOTS_FULL ->
             SendsToDisplay(
@@ -244,7 +250,7 @@ private fun slottedSendsToDisplay(
                 muted = false,
             )
 
-        slot.isDisconnecting || bound.live == LinkState.Unstable ->
+        slotHeld ->
             SendsToDisplay(
                 mark = StatusMarkKind.RING,
                 tone = StatusTone.WARNING,
@@ -258,7 +264,7 @@ private fun slottedSendsToDisplay(
                 muted = false,
             )
 
-        bound.live == LinkState.Connecting || (bound.live == LinkState.Connected && assignment != null && !assignment.registered) ->
+        isApplying ->
             SendsToDisplay(
                 mark = StatusMarkKind.SPINNER,
                 tone = StatusTone.PRIMARY,
