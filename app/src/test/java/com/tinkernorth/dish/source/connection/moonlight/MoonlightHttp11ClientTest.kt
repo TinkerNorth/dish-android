@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.source.connection.moonlight
 
+import com.tinkernorth.dish.core.bestEffort
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -68,7 +69,7 @@ class MoonlightHttp11ClientTest {
     }
 
     private fun serveOnce(respond: (OutputStream) -> Unit) {
-        runCatching {
+        bestEffort {
             server.accept().use { socket ->
                 requestHead = readHead(socket)
                 respond(socket.getOutputStream())
@@ -85,7 +86,7 @@ class MoonlightHttp11ClientTest {
     private fun holdingHost(): String {
         server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
         serverThread =
-            Thread { runCatching { server.accept().use(::holdUntilClosed) } }.apply {
+            Thread { bestEffort { server.accept().use(::holdUntilClosed) } }.apply {
                 isDaemon = true
                 start()
             }
@@ -97,7 +98,7 @@ class MoonlightHttp11ClientTest {
         heldConnection = connection
         requestHead = readHead(connection)
         holding.countDown()
-        runCatching { connection.getInputStream().read() }
+        bestEffort { connection.getInputStream().read() }
         closedUnderIt.countDown()
     }
 

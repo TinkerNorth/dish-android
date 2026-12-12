@@ -76,6 +76,7 @@ potential-bugs:
   LateinitUsage:
     excludes: *testSources
   UnsafeCallOnNullableType:
+    active: true
     excludes: *testSources
 
 style:

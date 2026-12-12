@@ -20,6 +20,7 @@ import androidx.core.content.IntentCompat
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.composer.ConnectionCoordinator
+import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.core.controllerdb.sha256Hex
 import com.tinkernorth.dish.core.input.vidPidKey
 import com.tinkernorth.dish.core.jni.PhysicalInputNative
@@ -384,7 +385,7 @@ class UsbGamepadManager
             claimed.pads
                 .filter { it.syntheticId != detached }
                 .forEach { native.detachUsbDevice(it.syntheticId) }
-            runCatching { claimed.connection.close() }
+            bestEffort { claimed.connection.close() }
         }
 
         private fun startTimeout(key: UsbUnitKey) {
@@ -489,7 +490,7 @@ class UsbGamepadManager
         ): Boolean {
             val claimed = interfaces.takeWhile { conn.claimInterface(it, true) }
             val allClaimed = claimed.size == interfaces.size
-            if (!allClaimed) runCatching { claimed.forEach { conn.releaseInterface(it) } }
+            if (!allClaimed) bestEffort { claimed.forEach { conn.releaseInterface(it) } }
             return allClaimed
         }
 
@@ -504,7 +505,7 @@ class UsbGamepadManager
             val receiver = receiverSlotsOf(device.vendorId, device.productId) != null
             val pads = attachAll(device, conn, targets, receiver)
             if (pads == null) {
-                runCatching {
+                bestEffort {
                     targets.forEach { conn.releaseInterface(it.intf) }
                     conn.close()
                 }
@@ -707,7 +708,7 @@ class UsbGamepadManager
         private fun releaseToFramework(key: UsbUnitKey) {
             val claimed = claimedConns.remove(key) ?: return
             claimed.pads.forEach { native.detachUsbDevice(it.syntheticId) }
-            runCatching {
+            bestEffort {
                 claimed.pads.forEach { claimed.connection.releaseInterface(it.intf) }
                 claimed.connection.close()
             }

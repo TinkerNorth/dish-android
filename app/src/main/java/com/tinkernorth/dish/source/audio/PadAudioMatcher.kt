@@ -92,16 +92,25 @@ fun explainPadAudio(
     pads: List<UsbAudioPad>,
     endpoints: List<UsbAudioEndpoint>,
 ): Map<Int, PadAudioFacts> {
-    val named = endpoints.filter { !it.productName.isNullOrBlank() }.distinctBy { it.deviceId }
+    val namedEndpoints =
+        endpoints
+            .distinctBy { it.deviceId }
+            .mapNotNull { endpoint ->
+                val trimmed = endpoint.productName?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                trimmed to endpoint
+            }
+    val namedPads =
+        pads.mapNotNull { pad ->
+            if (!pad.hasAudioFunction) return@mapNotNull null
+            val trimmed = pad.productName?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            trimmed to pad
+        }
     val world =
         EndpointWorld(
-            sinksByName = named.filter { it.sink }.groupBy { it.productName!!.trim() },
-            sourcesByName = named.filter { it.source }.groupBy { it.productName!!.trim() },
-            seen = named.map { it.productName!!.trim() }.distinct(),
-            padsByName =
-                pads
-                    .filter { it.hasAudioFunction && !it.productName.isNullOrBlank() }
-                    .groupBy { it.productName!!.trim() },
+            sinksByName = namedEndpoints.filter { it.second.sink }.groupBy({ it.first }, { it.second }),
+            sourcesByName = namedEndpoints.filter { it.second.source }.groupBy({ it.first }, { it.second }),
+            seen = namedEndpoints.map { it.first }.distinct(),
+            padsByName = namedPads.groupBy({ it.first }, { it.second }),
         )
     return pads.associate { pad -> vidPidKey(pad.vendorId, pad.productId) to factsFor(pad, world) }
 }

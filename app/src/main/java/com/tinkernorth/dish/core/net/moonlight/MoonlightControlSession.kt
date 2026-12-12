@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.core.net.moonlight
 
+import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.core.net.moonlight.enet.EnetClient
 
 /**
@@ -333,10 +334,10 @@ class MoonlightControlSession(
     fun stop() {
         synchronized(lock) {
             if (state == State.CONNECTED) {
-                runCatching { sendControlPlaintextLocked(termination()) }
+                bestEffort { sendControlPlaintextLocked(termination()) }
             }
-            runCatching { enet.disconnect()?.let(transport::send) }
-            runCatching { transport.close() }
+            bestEffort { enet.disconnect()?.let(transport::send) }
+            bestEffort { transport.close() }
             state = State.CLOSED
         }
     }

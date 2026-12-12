@@ -2,6 +2,7 @@
 
 package com.tinkernorth.dish.source.store
 
+import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.source.sensor.BatteryValidator
 import com.tinkernorth.dish.source.sensor.BatteryValidator.BatterySample
 import org.junit.Assert.assertEquals
@@ -89,7 +90,7 @@ class BatteryStatusStoreTest {
         workerIndex: Int,
         count: Int,
     ) {
-        runCatching { barrier.await() }
+        bestEffort { barrier.await() }
         repeat(count) { i -> store.put("slot-$workerIndex-$i", sample(workerIndex)) }
     }
 
@@ -99,7 +100,7 @@ class BatteryStatusStoreTest {
         workerIndex: Int,
         count: Int,
     ) {
-        runCatching { barrier.await() }
+        bestEffort { barrier.await() }
         repeat(count) { i -> store.clear("slot-$workerIndex-$i") }
     }
 }

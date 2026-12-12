@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.source.connection.moonlight
 
 import android.util.Log
+import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.core.net.moonlight.legacy
 import com.tinkernorth.dish.core.net.moonlight.ssPing
 import com.tinkernorth.dish.core.net.moonlight.usable
@@ -74,8 +75,8 @@ class UdpMediaPinger(
     }
 
     fun close() {
-        runCatching { video.close() }
-        runCatching { audio.close() }
+        bestEffort { video.close() }
+        bestEffort { audio.close() }
     }
 
     // A closed or unreachable media socket must not take the control stream with

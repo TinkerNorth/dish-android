@@ -16,7 +16,7 @@ private enum class RewrittenByMockK {
 // measure instead (freshAppInstanceOf), so every measurement is taken with Enum rewritten: whether
 // one passes cannot then depend on whether such a test class happened to run first.
 private fun rewriteEnumAsMockKWould() {
-    mockk<RewrittenByMockK>(relaxed = true).ordinal
+    check(mockk<RewrittenByMockK>(relaxed = true).ordinal >= 0)
 }
 
 // Read once here: the first read of the counter may set up the bean's own state, which no

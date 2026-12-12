@@ -196,6 +196,8 @@ android {
             // the tree carries none, and the few deprecated platform calls that have no
             // replacement below their API gate are each marked in place with the reason.
             allWarningsAsErrors.set(true)
+            extraWarnings.set(true)
+            freeCompilerArgs.add("-Xreturn-value-checker=check")
         }
     }
     buildFeatures {
@@ -332,22 +334,16 @@ val nativeTestConfigure =
     tasks.register<Exec>("nativeTestConfigure") {
         group = "verification"
         description = "Configure the host CMake build for the native unit tests."
-        inputs.file(nativeTestSrcDir.file("CMakeLists.txt"))
-        inputs.file(nativeTestSrcDir.file("gamepad_input_test.cpp"))
-        inputs.file(nativeTestSrcDir.file("wire_encoders_test.cpp"))
-        inputs.file(nativeTestSrcDir.file("audio_jitter_test.cpp"))
-        inputs.file(nativeTestSrcDir.file("audio_codec_test.cpp"))
-        inputs.file(nativeTestSrcDir.file("heartbeat_thread_test.cpp"))
-        inputs.file(nativeTestSrcDir.file("bridge_connection_ids_test.cpp"))
-        inputs.file(layout.projectDirectory.file("src/main/cpp/heartbeat_thread.h"))
-        inputs.file(layout.projectDirectory.file("src/main/cpp/gamepad_input.h"))
-        inputs.file(layout.projectDirectory.file("src/main/cpp/gamepad_input.cpp"))
-        inputs.file(layout.projectDirectory.file("src/main/cpp/wire_encoders.h"))
-        inputs.file(layout.projectDirectory.file("src/main/cpp/audio_jitter.h"))
-        inputs.file(layout.projectDirectory.file("src/main/cpp/bridge_connection_ids.h"))
-        inputs.file(layout.projectDirectory.file("src/main/cpp/audio_codec.h"))
-        inputs.file(layout.projectDirectory.file("src/main/cpp/audio_codec.cpp"))
-        inputs.file(layout.projectDirectory.file("src/main/cpp/controller_tables.cmake"))
+        inputs
+            .files(
+                fileTree(nativeTestSrcDir) { include("CMakeLists.txt", "**/*.cpp", "**/*.h") },
+                fileTree(layout.projectDirectory.dir("src/main/cpp")) {
+                    include("CMakeLists.txt", "controller_tables.cmake", "**/*.cpp", "**/*.h")
+                },
+                layout.projectDirectory.file("src/main/assets/controllers/v1/controllers.json"),
+                layout.projectDirectory.file("src/main/assets/controllers/v1/strings/en.json"),
+                rootProject.layout.projectDirectory.file("scripts/gen_controller_tables.py"),
+            ).withPathSensitivity(PathSensitivity.RELATIVE)
         outputs.dir(nativeTestBuildDir)
         // Ninja on Windows (no make in a stock environment); Make everywhere else, matching CI.
         val generator =

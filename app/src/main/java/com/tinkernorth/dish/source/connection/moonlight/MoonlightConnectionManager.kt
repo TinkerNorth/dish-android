@@ -5,6 +5,7 @@ package com.tinkernorth.dish.source.connection.moonlight
 
 import android.util.Log
 import androidx.core.content.edit
+import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.core.net.bytesToHex
 import com.tinkernorth.dish.core.net.hexToBytes
 import com.tinkernorth.dish.core.net.moonlight.AUTO
@@ -415,10 +416,11 @@ class MoonlightConnectionManager
 
         private fun findOrCreate(host: MoonlightHost): MoonlightConnection {
             val id = host.id
-            return _connections
-                .updateAndGet { map ->
+            val updated =
+                _connections.updateAndGet { map ->
                     if (map.containsKey(id)) map else map + (id to MoonlightConnection(id, host, scope, ioDispatcher))
-                }[id]!!
+                }
+            return updated.getValue(id)
         }
 
         /**
@@ -603,7 +605,7 @@ class MoonlightConnectionManager
                 .forEach(conn::releasePad)
             val cancels = moonlightConverge(conn.state.value, wantedPads = 0) == MoonlightConverge.CANCEL
             conn.markDisconnected()
-            if (cancels) runCatching { cancelHostApp(conn.host.value) }
+            if (cancels) bestEffort { cancelHostApp(conn.host.value) }
         }
 
         private fun publishSessionHosts() {
@@ -1037,7 +1039,7 @@ class MoonlightConnectionManager
             host: MoonlightHost,
         ) {
             conn.markDisconnected()
-            runCatching { cancelHostApp(host) }
+            bestEffort { cancelHostApp(host) }
             _events.emit(MoonlightConnectionEvent.SetupFailed(host))
         }
 
@@ -1100,7 +1102,7 @@ class MoonlightConnectionManager
                 .toList()
                 .forEach(conn::releasePad)
             conn.markDisconnected()
-            if (live && host != null) runCatching { cancelHostApp(host) }
+            if (live && host != null) bestEffort { cancelHostApp(host) }
         }
 
         /** Remember which app the session settled on so the next binding can say it is joining it. */

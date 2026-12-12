@@ -12,6 +12,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
+import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.repository.ConnectionStore
 import com.tinkernorth.dish.repository.RememberedBt
 import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
@@ -63,7 +64,7 @@ class BluetoothBondMonitor
 
         override fun onStop(owner: LifecycleOwner) {
             if (!registered) return
-            runCatching { context.unregisterReceiver(receiver) }
+            bestEffort { context.unregisterReceiver(receiver) }
             registered = false
         }
 

@@ -11,6 +11,7 @@ import android.content.IntentFilter
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
+import com.tinkernorth.dish.core.bestEffort
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -59,7 +60,7 @@ class BluetoothAdapterStateObserver
 
         override fun onStop(owner: LifecycleOwner) {
             if (!registered) return
-            runCatching { context.unregisterReceiver(receiver) }
+            bestEffort { context.unregisterReceiver(receiver) }
             registered = false
         }
 

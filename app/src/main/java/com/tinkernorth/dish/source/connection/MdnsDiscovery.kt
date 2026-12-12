@@ -7,6 +7,7 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import android.util.Log
+import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.DiscoverySource
 import com.tinkernorth.dish.core.model.stableKey
@@ -60,12 +61,12 @@ class MdnsDiscovery
                         }
                     } finally {
                         // MUST run on cancellation too, or the DiscoveryListener leaks for the process' life.
-                        runCatching { nsd.stopServiceDiscovery(listener) }
+                        bestEffort { nsd.stopServiceDiscovery(listener) }
                         found.close()
                     }
                     results.values.toList()
                 } finally {
-                    multicastLock?.let { if (it.isHeld) runCatching { it.release() } }
+                    multicastLock?.let { if (it.isHeld) bestEffort { it.release() } }
                 }
             }
 

@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.core.net
 
+import com.tinkernorth.dish.core.bestEffort
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import java.io.Closeable
@@ -36,7 +37,7 @@ internal class LoopbackSatellite(
 
     init {
         Thread {
-            runCatching {
+            bestEffort {
                 while (true) serve(server.accept() as SSLSocket)
             }
         }.apply {
@@ -85,7 +86,7 @@ internal class LoopbackSatellite(
             ?.toIntOrNull() ?: 0
 
     override fun close() {
-        runCatching { server.close() }
+        bestEffort { server.close() }
     }
 
     companion object {

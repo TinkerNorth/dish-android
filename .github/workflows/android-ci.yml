@@ -211,20 +211,23 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build app + test APKs
-        run: ./gradlew :app:assembleGithubDebug :app:assembleGithubDebugAndroidTest
+        run: ./gradlew :app:assembleGithubDebug :app:assembleGithubDebugAndroidTest :app:assemblePlayDebug :app:assemblePlayDebugAndroidTest
 
       # The manifest merger warns that app/src/androidTest/AndroidManifest.xml removes nothing. It
       # removes the provider that kills the test process; this fails if it ever stops doing so.
-      - name: The test APK declares no provider its own process cannot load
-        run: python3 scripts/check_test_apk_manifest.py app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk
+      - name: The test APKs declare no provider their own process cannot load
+        run: |
+          python3 scripts/check_test_apk_manifest.py app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk
+          python3 scripts/check_test_apk_manifest.py app/build/outputs/apk/androidTest/play/debug/app-play-debug-androidTest.apk
 
-      - name: Run integration tests
+      - name: Run instrumented tests (GitHub full suite + Play flavor smoke)
         # Same emulator path the screenshots workflow uses (google_apis, KVM):
-        # a known-good CI image for this app's GameActivity. Scoped to the
-        # integration package. The pixel6Api34 managed device stays for local
-        # runs (scripts/ci-local.sh --with-gmd). Android's error dialogs are
-        # hidden first, and one the boot put up is dismissed, or it takes the
-        # tests' taps (scripts/ci_system_dialogs.sh).
+        # a known-good CI image for this app's GameActivity. Runs every
+        # instrumented test outside the per-locale screenshots harness. The
+        # pixel6Api34 managed device stays for local runs (scripts/ci-local.sh
+        # --with-gmd). Android's error dialogs are hidden first, and one the
+        # boot put up is dismissed, or it takes the tests' taps
+        # (scripts/ci_system_dialogs.sh).
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 35
@@ -235,7 +238,10 @@ jobs:
           emulator-options: -no-snapshot-save -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
           script: |
             bash scripts/ci_system_dialogs.sh
-            ./gradlew :app:connectedGithubDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.package=com.tinkernorth.dish.integration
+            ./gradlew :app:connectedGithubDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notPackage=com.tinkernorth.dish.screenshots
+            adb uninstall com.tinkernorth.dish || true
+            adb uninstall com.tinkernorth.dish.test || true
+            ./gradlew :app:connectedPlayDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.tinkernorth.dish.integration.DonationSurfacesTest,com.tinkernorth.dish.MainActivityLaunchTest
 
       - name: Upload instrumented test results
         if: always()
@@ -337,7 +343,7 @@ jobs:
           script: |
             bash scripts/ci_system_dialogs.sh
             bash scripts/ci_arm_translation_proof.sh app/build/outputs/apk/amazon/debug/app-amazon-debug.apk
-            ./gradlew :app:connectedAmazonDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.package=com.tinkernorth.dish.integration
+            ./gradlew :app:connectedAmazonDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notPackage=com.tinkernorth.dish.screenshots
 
       - name: Upload instrumented test results
         if: always()

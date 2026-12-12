@@ -2,6 +2,7 @@
 
 package com.tinkernorth.dish.source.store
 
+import com.tinkernorth.dish.core.bestEffort
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -184,7 +185,7 @@ class SlotBindingStoreTest {
         workerIndex: Int,
         count: Int,
     ) {
-        runCatching { barrier.await() }
+        bestEffort { barrier.await() }
         repeat(count) { i -> store.bind("slot-$workerIndex-$i", "conn-$workerIndex") }
     }
 }

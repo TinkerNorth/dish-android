@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.source.connection.moonlight
 
+import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.core.net.moonlight.MoonlightControlSession
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -44,7 +45,7 @@ class UdpControlTransport(
     }
 
     override fun close() {
-        runCatching { socket.close() }
+        bestEffort { socket.close() }
     }
 
     private companion object {

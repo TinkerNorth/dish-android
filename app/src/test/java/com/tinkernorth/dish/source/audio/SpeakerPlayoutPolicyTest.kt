@@ -45,7 +45,7 @@ class SpeakerPlayoutPolicyTest {
                 )
             val row = "streaming=$streaming enabled=$enabled registered=$registered"
             val eligible = streaming && enabled && registered
-            assertEquals("$row", eligible, plan.playing)
+            assertEquals(row, eligible, plan.playing)
             if (eligible) playing++ else assertEquals("$row opens no voice", emptyMap<Long, SpeakerTarget>(), plan.voices)
         }
         assertEquals("exactly one row of eight plays", 1, playing)

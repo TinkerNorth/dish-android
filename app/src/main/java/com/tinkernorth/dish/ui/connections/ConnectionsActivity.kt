@@ -38,6 +38,7 @@ import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.composer.linkTierFor
+import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.core.input.GamepadProfile
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.DishNotification
@@ -1396,7 +1397,7 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
     }
 
     private fun openWifiSettings() {
-        runCatching { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
+        bestEffort { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
     }
 
     companion object {
