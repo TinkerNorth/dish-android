@@ -106,14 +106,11 @@
     <dimen name="card_rate_icon_size">@dimen/size_16</dimen>
     <dimen name="card_fact_min_height">@dimen/size_20</dimen>
     <dimen name="card_stacked_fact_gap">@dimen/size_2</dimen>
-    <dimen name="card_status_band_padding_top">@dimen/spacing_xl</dimen>
-    <dimen name="card_status_band_padding_bottom">@dimen/spacing_md</dimen>
     <dimen name="card_empty_row_min_height">@dimen/card_tile_size</dimen>
     <dimen name="card_action_bar_height">@dimen/size_48</dimen>
     <dimen name="card_action_icon_width">@dimen/size_52</dimen>
     <dimen name="card_action_button_inset">@dimen/size_4</dimen>
     <dimen name="card_action_icon_size">@dimen/size_20</dimen>
-    <dimen name="card_fix_min_height">@dimen/size_40</dimen>
 
     <!-- ============================================================
          INLINE PICKER ROW (expanded slot card body)

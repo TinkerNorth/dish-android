@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/cardConnection"
     style="@style/Widget.Dish.Card"
     android:layout_width="match_parent"
@@ -58,39 +59,47 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
-                    android:lines="1" />
+                    android:maxLines="1" />
 
-                <LinearLayout
+                <androidx.constraintlayout.widget.ConstraintLayout
+                    android:id="@+id/pcHeaderDetailRow"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/spacing_xs"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:layout_marginTop="@dimen/spacing_xs">
+
+                    <androidx.constraintlayout.helper.widget.Flow
+                        android:id="@+id/pcHeaderDetailFlow"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        app:constraint_referenced_ids="tvRowKind,tvRowAddress"
+                        app:flow_horizontalBias="0"
+                        app:flow_horizontalGap="@dimen/spacing_md"
+                        app:flow_horizontalStyle="packed"
+                        app:flow_verticalAlign="center"
+                        app:flow_verticalGap="@dimen/card_stacked_fact_gap"
+                        app:flow_wrapMode="chain"
+                        app:layout_constraintBottom_toBottomOf="parent"
+                        app:layout_constraintEnd_toEndOf="parent"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintTop_toTopOf="parent" />
 
                     <TextView
                         android:id="@+id/tvRowKind"
                         style="@style/TextAppearance.Dish.CardDetail"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:lines="1" />
-
-                    <TextView
-                        android:id="@+id/tvRowAddressSep"
-                        style="@style/TextAppearance.Dish.CardDetail"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:importantForAccessibility="no"
-                        android:lines="1" />
+                        app:layout_constrainedWidth="true" />
 
                     <TextView
                         android:id="@+id/tvRowAddress"
                         style="@style/TextAppearance.Dish.CardMonoDetail"
-                        android:layout_width="0dp"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
                         android:ellipsize="middle"
-                        android:lines="1" />
-                </LinearLayout>
+                        android:maxLines="1"
+                        android:visibility="gone"
+                        app:layout_constrainedWidth="true" />
+                </androidx.constraintlayout.widget.ConstraintLayout>
             </LinearLayout>
         </LinearLayout>
 
@@ -103,7 +112,9 @@
             android:minHeight="@dimen/card_status_min_height"
             android:orientation="horizontal"
             android:paddingStart="@dimen/card_bleed_inset"
-            android:paddingEnd="@dimen/card_bleed_inset">
+            android:paddingTop="@dimen/spacing_md"
+            android:paddingEnd="@dimen/card_bleed_inset"
+            android:paddingBottom="@dimen/spacing_md">
 
             <FrameLayout
                 android:layout_width="@dimen/card_status_mark_col"
@@ -133,9 +144,7 @@
                 style="@style/TextAppearance.Dish.CardStatus"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:lines="1" />
+                android:layout_weight="1" />
         </LinearLayout>
 
         <LinearLayout
@@ -147,60 +156,86 @@
             android:paddingStart="@dimen/card_bleed_inset"
             android:paddingEnd="@dimen/card_bleed_inset">
 
-            <LinearLayout
+            <androidx.constraintlayout.widget.ConstraintLayout
                 android:id="@+id/pcFactSessionRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:minHeight="@dimen/card_fact_min_height"
-                android:orientation="horizontal">
+                android:minHeight="@dimen/card_fact_min_height">
+
+                <androidx.constraintlayout.helper.widget.Flow
+                    android:id="@+id/pcFactSessionFlow"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    app:constraint_referenced_ids="tvSessionLabel,tvSessionValue"
+                    app:flow_horizontalBias="0"
+                    app:flow_horizontalGap="@dimen/spacing_xl"
+                    app:flow_horizontalStyle="packed"
+                    app:flow_verticalAlign="center"
+                    app:flow_verticalGap="@dimen/card_stacked_fact_gap"
+                    app:flow_wrapMode="chain"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintEnd_toEndOf="parent"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintTop_toTopOf="parent" />
 
                 <TextView
                     android:id="@+id/tvSessionLabel"
                     style="@style/TextAppearance.Dish.CardLabel"
-                    android:layout_width="@dimen/binding_label_column_width"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="@dimen/spacing_xl"
-                    android:lines="1"
-                    android:text="@string/pc_label_session" />
+                    android:minWidth="@dimen/binding_label_column_width"
+                    android:text="@string/pc_label_session"
+                    app:layout_constrainedWidth="true" />
 
                 <TextView
                     android:id="@+id/tvSessionValue"
                     style="@style/TextAppearance.Dish.CardValue"
-                    android:layout_width="0dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:ellipsize="end"
-                    android:lines="1" />
-            </LinearLayout>
+                    app:layout_constrainedWidth="true" />
+            </androidx.constraintlayout.widget.ConstraintLayout>
 
-            <LinearLayout
+            <androidx.constraintlayout.widget.ConstraintLayout
                 android:id="@+id/pcFactPointerRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/spacing_md"
-                android:gravity="center_vertical"
-                android:minHeight="@dimen/card_fact_min_height"
-                android:orientation="horizontal">
+                android:minHeight="@dimen/card_fact_min_height">
+
+                <androidx.constraintlayout.helper.widget.Flow
+                    android:id="@+id/pcFactPointerFlow"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    app:constraint_referenced_ids="tvPointerLabel,tvPointerValue"
+                    app:flow_horizontalBias="0"
+                    app:flow_horizontalGap="@dimen/spacing_xl"
+                    app:flow_horizontalStyle="packed"
+                    app:flow_verticalAlign="center"
+                    app:flow_verticalGap="@dimen/card_stacked_fact_gap"
+                    app:flow_wrapMode="chain"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintEnd_toEndOf="parent"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintTop_toTopOf="parent" />
 
                 <TextView
                     android:id="@+id/tvPointerLabel"
                     style="@style/TextAppearance.Dish.CardLabel"
-                    android:layout_width="@dimen/binding_label_column_width"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="@dimen/spacing_xl"
-                    android:lines="1"
-                    android:text="@string/pc_label_pointer" />
+                    android:minWidth="@dimen/binding_label_column_width"
+                    android:text="@string/pc_label_pointer"
+                    app:layout_constrainedWidth="true" />
 
                 <TextView
                     android:id="@+id/tvPointerValue"
                     style="@style/TextAppearance.Dish.CardValue"
-                    android:layout_width="0dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
                     android:ellipsize="end"
-                    android:lines="1" />
-            </LinearLayout>
+                    android:maxLines="2"
+                    app:layout_constrainedWidth="true" />
+            </androidx.constraintlayout.widget.ConstraintLayout>
         </LinearLayout>
 
         <FrameLayout

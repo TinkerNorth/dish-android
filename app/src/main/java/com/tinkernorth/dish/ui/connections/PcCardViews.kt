@@ -18,12 +18,8 @@ import androidx.core.view.isVisible
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.ui.common.CardLayoutTier
 import com.tinkernorth.dish.ui.common.bindStatusBand
 import com.tinkernorth.dish.ui.common.bindStatusMark
-import com.tinkernorth.dish.ui.common.cardLayoutTierFor
-import com.tinkernorth.dish.ui.common.pcStatusLinesFor
-import com.tinkernorth.dish.ui.common.scaledBodyTextDp
 import com.tinkernorth.dish.ui.common.statusToneColorRes
 import com.tinkernorth.dish.ui.common.statusWordsColorRes
 import com.tinkernorth.dish.ui.main.CardButtonEmphasis
@@ -33,10 +29,9 @@ internal class PcCardViews(
     val root: View,
 ) {
     val cardConnection: MaterialCardView = root.findViewById(R.id.cardConnection)
-    val ivRowGlyph: ImageView? = root.findViewById(R.id.ivRowGlyph)
+    val ivRowGlyph: ImageView = root.findViewById(R.id.ivRowGlyph)
     val tvRowTitle: TextView = root.findViewById(R.id.tvRowTitle)
     val tvRowKind: TextView = root.findViewById(R.id.tvRowKind)
-    val tvRowAddressSep: TextView = root.findViewById(R.id.tvRowAddressSep)
     val tvRowAddress: TextView = root.findViewById(R.id.tvRowAddress)
     val pcStatusBand: View = root.findViewById(R.id.pcStatusBand)
     val ivPcStatusMark: ImageView = root.findViewById(R.id.ivPcStatusMark)
@@ -44,22 +39,14 @@ internal class PcCardViews(
     val tvPcStatusWords: TextView = root.findViewById(R.id.tvPcStatusWords)
     val tvSessionValue: TextView = root.findViewById(R.id.tvSessionValue)
     val tvPointerValue: TextView = root.findViewById(R.id.tvPointerValue)
+    val pcActionBar: View = root.findViewById(R.id.pcActionBar)
     val btnPcActionFilled: MaterialButton = root.findViewById(R.id.btnPcActionFilled)
     val btnPcActionTonal: MaterialButton = root.findViewById(R.id.btnPcActionTonal)
 }
 
 internal fun inflatePcCardViews(parent: ViewGroup): PcCardViews {
     val inflater = LayoutInflater.from(parent.context)
-    val scaledBodyDp = scaledBodyTextDp(parent.resources)
-    val layoutRes =
-        when (cardLayoutTierFor(scaledBodyDp)) {
-            CardLayoutTier.INLINE -> R.layout.row_connection
-            CardLayoutTier.STACKED -> R.layout.row_connection_stacked
-            CardLayoutTier.TWO_LINE -> R.layout.row_connection_large
-        }
-    val views = PcCardViews(inflater.inflate(layoutRes, parent, false))
-    views.tvPcStatusWords.setLines(pcStatusLinesFor(scaledBodyDp))
-    return views
+    return PcCardViews(inflater.inflate(R.layout.row_connection, parent, false))
 }
 
 internal fun PcCardViews.bindPcCard(
@@ -83,14 +70,12 @@ internal fun PcCardViews.bindPcCard(
 }
 
 private fun PcCardViews.bindPcHeader(model: PcCardDisplay) {
-    ivRowGlyph?.setImageResource(model.glyphRes)
+    ivRowGlyph.setImageResource(model.glyphRes)
     tvRowTitle.text = model.name
     tvRowKind.setText(model.kindRes)
     val address = model.address
-    tvRowAddressSep.isVisible = address != null
     tvRowAddress.isVisible = address != null
     if (address != null) {
-        tvRowAddressSep.text = ADDRESS_SEPARATOR
         tvRowAddress.text = address
     }
 }
@@ -131,7 +116,7 @@ private fun appendMutedSeparator(
     mutedColor: Int,
 ) {
     val start = builder.length
-    builder.append(ADDRESS_SEPARATOR)
+    builder.append(STATUS_SEPARATOR)
     builder.setSpan(ForegroundColorSpan(mutedColor), start, builder.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
 }
 
@@ -151,10 +136,11 @@ private fun PcCardViews.bindPcAction(
     onAction: (PcActionKind) -> Unit,
 ) {
     val action = model.action
+    pcActionBar.isVisible = action != null
     if (action == null) {
         btnPcActionFilled.isVisible = false
-        btnPcActionTonal.visibility = View.INVISIBLE
-        btnPcActionTonal.isClickable = false
+        btnPcActionTonal.isVisible = false
+        btnPcActionFilled.setOnClickListener(null)
         btnPcActionTonal.setOnClickListener(null)
         return
     }
@@ -162,7 +148,6 @@ private fun PcCardViews.bindPcAction(
     btnPcActionFilled.isVisible = filled
     btnPcActionTonal.isVisible = !filled
     val button = if (filled) btnPcActionFilled else btnPcActionTonal
-    button.isClickable = true
     button.setText(action.labelRes)
     if (action.iconRes != null) button.setIconResource(action.iconRes) else button.icon = null
     button.isEnabled = action.enabled
@@ -178,4 +163,4 @@ private fun PcCardViews.bindPcAction(
     }
 }
 
-private const val ADDRESS_SEPARATOR = " · "
+private const val STATUS_SEPARATOR = " · "

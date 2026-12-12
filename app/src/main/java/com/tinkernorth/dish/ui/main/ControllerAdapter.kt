@@ -10,6 +10,7 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
@@ -21,13 +22,10 @@ import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.core.model.SlotCapabilities
 import com.tinkernorth.dish.core.net.DishProtocolCompat
 import com.tinkernorth.dish.source.inputrate.SlotInputRates
-import com.tinkernorth.dish.ui.common.CardLayoutTier
 import com.tinkernorth.dish.ui.common.bindCompoundIcon
 import com.tinkernorth.dish.ui.common.bindCompoundMark
 import com.tinkernorth.dish.ui.common.bindStatusBand
 import com.tinkernorth.dish.ui.common.bindStatusMark
-import com.tinkernorth.dish.ui.common.cardLayoutTierFor
-import com.tinkernorth.dish.ui.common.scaledBodyTextDp
 import com.tinkernorth.dish.ui.common.statusWordsColorRes
 
 interface SlotActionListener {
@@ -49,14 +47,11 @@ interface SlotActionListener {
 
 internal class ControllerCardViews(
     val root: View,
-    val reserveFixSlot: Boolean,
-    val reserveConfigureSlot: Boolean,
 ) {
     val cardController: MaterialCardView = root.findViewById(R.id.cardController)
-    val ivControllerIcon: ImageView? = root.findViewById(R.id.ivControllerIcon)
+    val ivControllerIcon: ImageView = root.findViewById(R.id.ivControllerIcon)
     val tvControllerName: TextView = root.findViewById(R.id.tvControllerName)
     val tvConnectionDetail: TextView = root.findViewById(R.id.tvConnectionDetail)
-    val ivBattery: ImageView = root.findViewById(R.id.ivBattery)
     val tvBattery: TextView = root.findViewById(R.id.tvBattery)
     val statusBand: View = root.findViewById(R.id.statusBand)
     val ivStatusMark: ImageView = root.findViewById(R.id.ivStatusMark)
@@ -121,20 +116,25 @@ class ControllerAdapter(
         }
 
         private fun bindHeader(model: ControllerCardDisplay) {
-            views.ivControllerIcon?.setImageResource(model.tileIconRes)
+            views.ivControllerIcon.setImageResource(model.tileIconRes)
             views.tvControllerName.text = model.name
             views.tvConnectionDetail.setText(model.connectionRes)
             bindBattery(model.battery)
         }
 
         private fun bindBattery(battery: ControllerBatteryDisplay?) {
-            val visibility = if (battery != null) View.VISIBLE else View.INVISIBLE
-            views.ivBattery.visibility = visibility
-            views.tvBattery.visibility = visibility
-            if (battery == null) return
+            views.tvBattery.isVisible = battery != null
+            if (battery == null) {
+                views.tvBattery.setCompoundDrawablesRelative(null, null, null, null)
+                views.tvBattery.contentDescription = null
+                return
+            }
 
-            views.ivBattery.setImageResource(battery.iconRes)
-            (views.ivBattery.drawable as? Animatable)?.start()
+            val iconSize = ctx.resources.getDimensionPixelSize(R.dimen.icon_battery)
+            val drawable = ContextCompat.getDrawable(ctx, battery.iconRes)?.mutate()
+            drawable?.setBounds(0, 0, iconSize, iconSize)
+            views.tvBattery.setCompoundDrawablesRelative(drawable, null, null, null)
+            (drawable as? Animatable)?.start()
 
             val text =
                 when {
@@ -160,8 +160,7 @@ class ControllerAdapter(
             views.tvStatusWords.setTextColor(ctx.getColor(statusWordsColorRes(status.tone, status.banded)))
 
             val fix = status.fix
-            val hiddenVisibility = if (views.reserveFixSlot) View.INVISIBLE else View.GONE
-            views.btnStatusFix.visibility = if (fix != null) View.VISIBLE else hiddenVisibility
+            views.btnStatusFix.isVisible = fix != null
             if (fix == null) {
                 views.btnStatusFix.setOnClickListener(null)
                 return
@@ -245,8 +244,7 @@ class ControllerAdapter(
                 ctx.getString(R.string.card_a11y_for_target, ctx.getString(bar.primaryLabelRes), model.name)
             primaryButton.setOnClickListener { dispatchPrimary(bar.primaryTarget, model.slotId) }
 
-            val hiddenVisibility = if (views.reserveConfigureSlot) View.INVISIBLE else View.GONE
-            views.btnConfigure.visibility = if (bar.showConfigureIcon) View.VISIBLE else hiddenVisibility
+            views.btnConfigure.isVisible = bar.showConfigureIcon
             views.btnConfigure.contentDescription =
                 ctx.getString(
                     R.string.card_a11y_for_target,
@@ -295,28 +293,7 @@ class ControllerAdapter(
 
 internal fun inflateControllerCardViews(parent: ViewGroup): ControllerCardViews {
     val inflater = LayoutInflater.from(parent.context)
-    return when (cardLayoutTierFor(scaledBodyTextDp(parent.resources))) {
-        CardLayoutTier.INLINE ->
-            ControllerCardViews(
-                root = inflater.inflate(R.layout.item_controller, parent, false),
-                reserveFixSlot = false,
-                reserveConfigureSlot = false,
-            )
-
-        CardLayoutTier.STACKED ->
-            ControllerCardViews(
-                root = inflater.inflate(R.layout.item_controller_stacked, parent, false),
-                reserveFixSlot = true,
-                reserveConfigureSlot = false,
-            )
-
-        CardLayoutTier.TWO_LINE ->
-            ControllerCardViews(
-                root = inflater.inflate(R.layout.item_controller_large, parent, false),
-                reserveFixSlot = true,
-                reserveConfigureSlot = true,
-            )
-    }
+    return ControllerCardViews(inflater.inflate(R.layout.item_controller, parent, false))
 }
 
 private fun rateValueText(
