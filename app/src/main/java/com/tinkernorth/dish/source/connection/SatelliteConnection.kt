@@ -390,6 +390,11 @@ class SatelliteConnection(
         }
     }
 
+    internal fun retrySlot(slotId: String) {
+        if (_state.value != SatelliteSessionState.Live) return
+        if (slotId in _slots.value) onSlotChanged(slotId)
+    }
+
     internal fun detachSlot(slotId: String) {
         val prior = _slots.getAndUpdate { map -> if (slotId in map) map - slotId else map }
         val info = prior[slotId] ?: return

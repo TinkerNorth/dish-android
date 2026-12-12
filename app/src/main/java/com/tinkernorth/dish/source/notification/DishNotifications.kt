@@ -194,7 +194,7 @@ class DishNotifications
             scope.launch {
                 owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                     launch {
-                        posts.onEach { n -> if (isActive(attachment)) attachment.handlePost(n) }.launchIn(this)
+                        posts.onEach { deliverIfActive(attachment, it) }.launchIn(this)
                     }
                     launch {
                         dismissals.onEach { id -> attachment.handleDismiss(id) }.launchIn(this)
@@ -205,6 +205,13 @@ class DishNotifications
             owner.lifecycle.addObserver(AttachmentLifecycle(attachment))
 
             return attachment
+        }
+
+        private fun deliverIfActive(
+            attachment: Attachment,
+            notification: DishNotification,
+        ) {
+            if (isActive(attachment)) attachment.handlePost(notification)
         }
 
         private fun defaultDurationFor(severity: DishNotification.Severity): Long =

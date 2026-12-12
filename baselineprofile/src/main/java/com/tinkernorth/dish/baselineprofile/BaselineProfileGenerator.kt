@@ -2,6 +2,7 @@
 
 package com.tinkernorth.dish.baselineprofile
 
+import androidx.benchmark.macro.MacrobenchmarkScope
 import androidx.benchmark.macro.junit4.BaselineProfileRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
@@ -18,8 +19,10 @@ class BaselineProfileGenerator {
         rule.collect(
             packageName = "com.tinkernorth.dish",
             includeInStartupProfile = true,
-        ) {
-            pressHome()
-            startActivityAndWait()
-        }
+        ) { runStartupProfile() }
+
+    private fun MacrobenchmarkScope.runStartupProfile() {
+        pressHome()
+        startActivityAndWait()
+    }
 }

@@ -30,10 +30,15 @@ import kotlin.math.max
 // would wait for the next.
 internal fun Activity.installImmersiveFrame(root: View) {
     hideSystemBarsImmersively()
-    ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) view.post { hideSystemBarsImmersively() }
-        applyMirroredInsets(view, insets)
-    }
+    ViewCompat.setOnApplyWindowInsetsListener(root, ::applyImmersiveInsets)
+}
+
+private fun Activity.applyImmersiveInsets(
+    view: View,
+    insets: WindowInsetsCompat,
+): WindowInsetsCompat {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) view.post { hideSystemBarsImmersively() }
+    return applyMirroredInsets(view, insets)
 }
 
 // Sticky immersive on every API level: the platform insets controller from R, the

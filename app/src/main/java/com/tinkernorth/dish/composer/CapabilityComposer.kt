@@ -85,10 +85,12 @@ private data class BindingInputs(
 // session already up re-publishes.
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun announcedMoonlightPads(connections: Flow<Map<String, MoonlightConnection>>): Flow<Map<Pair<String, String>, MoonlightPad>> =
-    connections.flatMapLatest { sessions ->
-        val perSession = sessions.map { (hostId, session) -> session.pads.map { pads -> heldPads(hostId, pads) } }
-        if (perSession.isEmpty()) flowOf(emptyMap()) else combine(perSession, ::mergedPads)
-    }
+    connections.flatMapLatest(::announcedPadsForSessions)
+
+private fun announcedPadsForSessions(sessions: Map<String, MoonlightConnection>): Flow<Map<Pair<String, String>, MoonlightPad>> {
+    val perSession = sessions.map { (hostId, session) -> session.pads.map { pads -> heldPads(hostId, pads) } }
+    return if (perSession.isEmpty()) flowOf(emptyMap()) else combine(perSession, ::mergedPads)
+}
 
 private fun heldPads(
     hostId: String,

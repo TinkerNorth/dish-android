@@ -385,14 +385,26 @@ class PhoneMotionSourceTest {
 
     @Test
     fun `stop cancels the stall tick before releasing the dispatch thread`() {
-        val order = mutableListOf<String>()
-        every { dispatch.handler.removeCallbacks(any()) } answers { order += "cancel" }
-        dispatch.onRelease = { order += "release" }
+        val order = CallOrder()
+        every { dispatch.handler.removeCallbacks(any()) } answers { order.recordCancel() }
+        dispatch.onRelease = order::recordRelease
         val src = source()
         src.start { _, _ -> }
 
         src.stop()
 
-        assertEquals(listOf("cancel", "release"), order)
+        assertEquals(listOf("cancel", "release"), order.events)
+    }
+
+    private class CallOrder {
+        val events = mutableListOf<String>()
+
+        fun recordCancel() {
+            events += "cancel"
+        }
+
+        fun recordRelease() {
+            events += "release"
+        }
     }
 }

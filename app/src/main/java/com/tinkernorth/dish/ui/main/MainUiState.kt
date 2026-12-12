@@ -76,6 +76,7 @@ data class MainUiState(
     val screenPeakHz: Int = 0,
     // Per-connection protocol verdict (satellite hosts only), for the update chips.
     val hostCompat: Map<String, DishProtocolCompat> = emptyMap(),
+    val slotAssignments: Map<String, SlotAssignment> = emptyMap(),
 ) {
     val virtualSlot get() = slots.first { it.id == VIRTUAL_SLOT_ID }
     val physicalSlots get() = slots.filter { it.inputType == SlotInputType.PHYSICAL }

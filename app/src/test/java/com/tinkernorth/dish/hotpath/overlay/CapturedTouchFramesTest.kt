@@ -324,10 +324,7 @@ class CapturedTouchFramesTest {
         val frames = CapturedTouchFrames { sink }
         val routed = capturedSurfaceTableOf(mapOf(31 to FIRST_SLOT))
         val done = AtomicBoolean(false)
-        val ticker =
-            Thread {
-                while (!done.get()) frames.resendDue(routed)
-            }
+        val ticker = Thread(ResendLoop(done, frames, routed))
         sink.resender = ticker
         ticker.start()
         val event = SteppedTouchpadEvent()
@@ -343,6 +340,16 @@ class CapturedTouchFramesTest {
 
         assertEquals(null, torn.get())
         assertTrue("the ticks resent ${resent.get()} frames", resent.get() > 0)
+    }
+
+    private class ResendLoop(
+        private val done: AtomicBoolean,
+        private val frames: CapturedTouchFrames,
+        private val routed: CapturedSurfaceTable,
+    ) : Runnable {
+        override fun run() {
+            while (!done.get()) frames.resendDue(routed)
+        }
     }
 
     private companion object {

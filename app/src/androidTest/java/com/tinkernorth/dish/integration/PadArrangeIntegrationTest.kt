@@ -307,12 +307,14 @@ class PadArrangeIntegrationTest {
 
     private fun <A : Activity> landscapeLayout(scenario: ActivityScenario<A>): GamepadLayout? {
         val seen = AtomicReference<GamepadLayout?>()
-        scenario.onActivity { activity ->
-            val view = pad(activity)
-            val isLandscape = activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-            if (isLandscape && view.width > view.height) seen.set(view.laidOut)
-        }
+        scenario.onActivity { seen.set(readLandscapeLayout(it)) }
         return seen.get()
+    }
+
+    private fun readLandscapeLayout(activity: Activity): GamepadLayout? {
+        val view = pad(activity)
+        val isLandscape = activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        return if (isLandscape && view.width > view.height) view.laidOut else null
     }
 
     private fun near(
@@ -375,12 +377,11 @@ class PadArrangeIntegrationTest {
 
     private fun arrangerSubtitle(): String? {
         val seen = AtomicReference<String?>()
-        instrumentation.runOnMainSync {
-            val arranger = resumedArranger()
-            seen.set(arranger?.let(::arrangerToolbar)?.subtitle?.toString())
-        }
+        instrumentation.runOnMainSync { seen.set(readArrangerSubtitle()) }
         return seen.get()
     }
+
+    private fun readArrangerSubtitle(): String? = resumedArranger()?.let(::arrangerToolbar)?.subtitle?.toString()
 
     private companion object {
         const val TRAVEL_PX = 150f

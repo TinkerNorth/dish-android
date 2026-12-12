@@ -183,11 +183,18 @@ class PhysicalGamepadRegistry
         private fun onListenerThread(block: () -> Unit) {
             val handler = listenerHandler ?: return block()
             val done = CountDownLatch(1)
-            handler.post {
+            handler.post(LatchedWork(block, done))
+            done.await()
+        }
+
+        private class LatchedWork(
+            private val block: () -> Unit,
+            private val done: CountDownLatch,
+        ) : Runnable {
+            override fun run() {
                 block()
                 done.countDown()
             }
-            done.await()
         }
 
         private fun syncAll() {

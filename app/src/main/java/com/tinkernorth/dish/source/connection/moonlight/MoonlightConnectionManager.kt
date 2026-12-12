@@ -775,19 +775,24 @@ class MoonlightConnectionManager
             // written: the hung-up phase would otherwise read as "the host did not accept the PIN".
             currentCoroutineContext().ensureActive()
             if (forgottenSince(host.id, epoch)) return false
-            return phases.fold(
-                onSuccess = { proven ->
-                    Log.i(TAG, "paired with ${host.address}")
-                    gateway.pinProven(host.id, proven)
-                    rememberPaired(host, paired = true, answeredUniqueId = host.uniqueId)
-                    _events.emit(MoonlightConnectionEvent.Paired(host))
-                    true
-                },
-                onFailure = { failure ->
-                    if (failure !is PairingRefused) Log.w(TAG, "pairing failed for ${host.address}: ${failure.message}", failure)
-                    pairingRefused(host, failure.message ?: failure.javaClass.simpleName)
-                },
-            )
+            return finishPairing(host, phases)
+        }
+
+        private suspend fun finishPairing(
+            host: MoonlightHost,
+            phases: Result<X509Certificate>,
+        ): Boolean {
+            val proven = phases.getOrNull()
+            if (proven != null) {
+                Log.i(TAG, "paired with ${host.address}")
+                gateway.pinProven(host.id, proven)
+                rememberPaired(host, paired = true, answeredUniqueId = host.uniqueId)
+                _events.emit(MoonlightConnectionEvent.Paired(host))
+                return true
+            }
+            val failure = checkNotNull(phases.exceptionOrNull())
+            if (failure !is PairingRefused) Log.w(TAG, "pairing failed for ${host.address}: ${failure.message}", failure)
+            return pairingRefused(host, failure.message ?: failure.javaClass.simpleName)
         }
 
         // Phases 1 to 5 in order, on one line; any phase the host cuts short throws PairingRefused.

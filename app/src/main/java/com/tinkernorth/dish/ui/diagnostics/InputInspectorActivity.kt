@@ -224,44 +224,63 @@ class InputInspectorActivity : BaseGamepadHostActivity() {
         wireLightRows()
     }
 
+    private enum class FeedbackAction {
+        RUMBLE_WEAK,
+        RUMBLE_STRONG,
+        RUMBLE_BOTH,
+        TRIGGER_RUMBLE_LEFT,
+        TRIGGER_RUMBLE_RIGHT,
+        TRIGGER_RUMBLE_BOTH,
+        CYCLE_LIGHTBAR,
+        CYCLE_PLAYER_LEDS,
+        PULSE_TRIGGERS,
+        MIC_LED_ON,
+        MIC_LED_PULSE,
+    }
+
+    private data class FeedbackButton(
+        @StringRes val labelRes: Int,
+        val action: FeedbackAction,
+    )
+
     private fun wireRumbleRows() {
         bindTestRow(
             binding.rowRumble,
             R.string.setup_cap_rumble,
-            R.string.inspector_rumble_weak to { viewModel.buzz(strong = 0, weak = TEST_MAGNITUDE, asking = BenchTest.RUMBLE_WEAK) },
-            R.string.inspector_rumble_strong to { viewModel.buzz(strong = TEST_MAGNITUDE, weak = 0, asking = BenchTest.RUMBLE_STRONG) },
-            R.string.inspector_rumble_both to {
-                viewModel.buzz(strong = TEST_MAGNITUDE, weak = TEST_MAGNITUDE, asking = BenchTest.RUMBLE_BOTH)
-            },
+            FeedbackButton(R.string.inspector_rumble_weak, FeedbackAction.RUMBLE_WEAK),
+            FeedbackButton(R.string.inspector_rumble_strong, FeedbackAction.RUMBLE_STRONG),
+            FeedbackButton(R.string.inspector_rumble_both, FeedbackAction.RUMBLE_BOTH),
         )
         bindTestRow(
             binding.rowTriggerRumble,
             R.string.setup_cap_trigger_rumble,
-            R.string.inspector_trigger_left to {
-                viewModel.triggerRumble(left = TEST_MAGNITUDE, right = 0, asking = BenchTest.TRIGGER_RUMBLE_LEFT)
-            },
-            R.string.inspector_trigger_right to {
-                viewModel.triggerRumble(left = 0, right = TEST_MAGNITUDE, asking = BenchTest.TRIGGER_RUMBLE_RIGHT)
-            },
-            R.string.inspector_rumble_both to {
-                viewModel.triggerRumble(left = TEST_MAGNITUDE, right = TEST_MAGNITUDE, asking = BenchTest.TRIGGER_RUMBLE_BOTH)
-            },
+            FeedbackButton(R.string.inspector_trigger_left, FeedbackAction.TRIGGER_RUMBLE_LEFT),
+            FeedbackButton(R.string.inspector_trigger_right, FeedbackAction.TRIGGER_RUMBLE_RIGHT),
+            FeedbackButton(R.string.inspector_rumble_both, FeedbackAction.TRIGGER_RUMBLE_BOTH),
         )
     }
 
     private fun wireLightRows() {
-        bindTestRow(binding.rowLightbar, R.string.setup_cap_lightbar, R.string.inspector_cycle to { viewModel.cycleLightbar() })
-        bindTestRow(binding.rowPlayerLeds, R.string.setup_cap_player_leds, R.string.inspector_cycle to { viewModel.cyclePlayerLeds() })
+        bindTestRow(
+            binding.rowLightbar,
+            R.string.setup_cap_lightbar,
+            FeedbackButton(R.string.inspector_cycle, FeedbackAction.CYCLE_LIGHTBAR),
+        )
+        bindTestRow(
+            binding.rowPlayerLeds,
+            R.string.setup_cap_player_leds,
+            FeedbackButton(R.string.inspector_cycle, FeedbackAction.CYCLE_PLAYER_LEDS),
+        )
         bindTestRow(
             binding.rowTriggerEffects,
             R.string.setup_cap_trigger_effects,
-            R.string.inspector_pulse_triggers to { viewModel.pulseTriggerEffects() },
+            FeedbackButton(R.string.inspector_pulse_triggers, FeedbackAction.PULSE_TRIGGERS),
         )
         bindTestRow(
             binding.rowMicLed,
             R.string.inspector_mic_lamp,
-            R.string.inspector_lamp_on to { viewModel.micLed(MIC_LED_ON) },
-            R.string.inspector_lamp_pulse to { viewModel.micLed(MIC_LED_PULSE) },
+            FeedbackButton(R.string.inspector_lamp_on, FeedbackAction.MIC_LED_ON),
+            FeedbackButton(R.string.inspector_lamp_pulse, FeedbackAction.MIC_LED_PULSE),
         )
     }
 
@@ -280,16 +299,35 @@ class InputInspectorActivity : BaseGamepadHostActivity() {
     private fun bindTestRow(
         row: InspectorTestRowBinding,
         @StringRes label: Int,
-        vararg actions: Pair<Int, () -> Unit>,
+        vararg actions: FeedbackButton,
     ) {
         row.tvTestLabel.setText(label)
         listOf(row.btnTestA, row.btnTestB, row.btnTestC).forEachIndexed { index, button ->
-            val action = actions.getOrNull(index)
-            setVisible(button, action != null)
-            action?.let { (text, onClick) ->
+            val spec = actions.getOrNull(index)
+            setVisible(button, spec != null)
+            spec?.let { (text, action) ->
                 button.setText(text)
-                button.setOnClickListener { onClick() }
+                button.setOnClickListener { dispatchFeedbackAction(action) }
             }
+        }
+    }
+
+    private fun dispatchFeedbackAction(action: FeedbackAction) {
+        when (action) {
+            FeedbackAction.RUMBLE_WEAK -> viewModel.buzz(strong = 0, weak = TEST_MAGNITUDE, asking = BenchTest.RUMBLE_WEAK)
+            FeedbackAction.RUMBLE_STRONG -> viewModel.buzz(strong = TEST_MAGNITUDE, weak = 0, asking = BenchTest.RUMBLE_STRONG)
+            FeedbackAction.RUMBLE_BOTH -> viewModel.buzz(strong = TEST_MAGNITUDE, weak = TEST_MAGNITUDE, asking = BenchTest.RUMBLE_BOTH)
+            FeedbackAction.TRIGGER_RUMBLE_LEFT ->
+                viewModel.triggerRumble(left = TEST_MAGNITUDE, right = 0, asking = BenchTest.TRIGGER_RUMBLE_LEFT)
+            FeedbackAction.TRIGGER_RUMBLE_RIGHT ->
+                viewModel.triggerRumble(left = 0, right = TEST_MAGNITUDE, asking = BenchTest.TRIGGER_RUMBLE_RIGHT)
+            FeedbackAction.TRIGGER_RUMBLE_BOTH ->
+                viewModel.triggerRumble(left = TEST_MAGNITUDE, right = TEST_MAGNITUDE, asking = BenchTest.TRIGGER_RUMBLE_BOTH)
+            FeedbackAction.CYCLE_LIGHTBAR -> viewModel.cycleLightbar()
+            FeedbackAction.CYCLE_PLAYER_LEDS -> viewModel.cyclePlayerLeds()
+            FeedbackAction.PULSE_TRIGGERS -> viewModel.pulseTriggerEffects()
+            FeedbackAction.MIC_LED_ON -> viewModel.micLed(MIC_LED_ON)
+            FeedbackAction.MIC_LED_PULSE -> viewModel.micLed(MIC_LED_PULSE)
         }
     }
 

@@ -75,7 +75,14 @@ class IdleStopController
             streaming.run
                 .map { run -> run.isAway }
                 .distinctUntilChanged()
-                .collectLatest { isAway -> if (isAway) stopOnceIdle(nowMs) }
+                .collectLatest { isAway -> watchWhileAway(isAway, nowMs) }
+        }
+
+        private suspend fun watchWhileAway(
+            isAway: Boolean,
+            nowMs: () -> Long,
+        ) {
+            if (isAway) stopOnceIdle(nowMs)
         }
 
         private suspend fun stopOnceIdle(nowMs: () -> Long) {

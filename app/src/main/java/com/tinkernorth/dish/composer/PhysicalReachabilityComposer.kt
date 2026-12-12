@@ -53,16 +53,27 @@ internal fun reachableSlots(
     presence: Flow<DishPresence> = flowOf(DishPresence.ON_SCREEN),
 ): Flow<Map<String, TelemetrySink>> =
     combine(connections, moonlightConnections, ::Pair).flatMapLatest { (satConns, moonConns) ->
-        // Outer maps only re-emit on add/remove; fold each slot/pad table so
-        // post-CONNECT registrations (every auto-reconnect) are picked up.
-        val innerFlows: List<Flow<Any>> =
-            satConns.values.map { it.slots } + moonConns.values.map { it.pads }
-        val innerTrigger: Flow<Unit> =
-            if (innerFlows.isEmpty()) flowOf(Unit) else combine(innerFlows) { }
-        combine(devices, bindings, summaries, presence, innerTrigger) { devs, binds, summ, where, _ ->
-            reachableSinks(padsAbleToReport(devs.keys, where), binds, summ, satConns, moonConns)
-        }
+        reachableSinksFlow(devices, bindings, summaries, presence, satConns, moonConns)
     }
+
+// Outer maps only re-emit on add/remove; fold each slot/pad table so
+// post-CONNECT registrations (every auto-reconnect) are picked up.
+private fun reachableSinksFlow(
+    devices: Flow<Map<Int, PhysicalGamepadRegistry.Device>>,
+    bindings: Flow<Map<String, String>>,
+    summaries: Flow<List<ConnectionSummary>>,
+    presence: Flow<DishPresence>,
+    satConns: Map<String, SatelliteConnection>,
+    moonConns: Map<String, MoonlightConnection>,
+): Flow<Map<String, TelemetrySink>> {
+    val innerFlows: List<Flow<Any>> =
+        satConns.values.map { it.slots } + moonConns.values.map { it.pads }
+    val innerTrigger: Flow<Unit> =
+        if (innerFlows.isEmpty()) flowOf(Unit) else combine(innerFlows) { }
+    return combine(devices, bindings, summaries, presence, innerTrigger) { devs, binds, summ, where, _ ->
+        reachableSinks(padsAbleToReport(devs.keys, where), binds, summ, satConns, moonConns)
+    }
+}
 
 // A pad the window feeds is quiet while Dish has no screen in front, so nothing of it (motion,
 // battery, its touch surface) is sent on its behalf either.

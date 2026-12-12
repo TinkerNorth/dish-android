@@ -66,12 +66,32 @@ private fun showsTheStatusBarOver(activity: Activity): Boolean {
 internal fun <A : Activity, T> ActivityScenario<A>.watch(look: () -> T): Watched<T> {
     val draws = AtomicInteger()
     val frames = AtomicInteger()
-    val drawCounter = ViewTreeObserver.OnDrawListener { draws.incrementAndGet() }
-    val frameCounter = Window.OnFrameMetricsAvailableListener { _, _, _ -> frames.incrementAndGet() }
+    val drawCounter = DrawCounter(draws)
+    val frameCounter = FrameCounter(frames)
     onActivity { startCounting(it, drawCounter, frameCounter) }
     val seen = look()
     onActivity { stopCounting(it, drawCounter, frameCounter) }
     return Watched(seen, draws.get(), frames.get())
+}
+
+private class DrawCounter(
+    private val draws: AtomicInteger,
+) : ViewTreeObserver.OnDrawListener {
+    override fun onDraw() {
+        draws.incrementAndGet()
+    }
+}
+
+private class FrameCounter(
+    private val frames: AtomicInteger,
+) : Window.OnFrameMetricsAvailableListener {
+    override fun onFrameMetricsAvailable(
+        window: Window?,
+        frameMetrics: android.view.FrameMetrics?,
+        dropCountSinceLastInvocation: Int,
+    ) {
+        frames.incrementAndGet()
+    }
 }
 
 private fun startCounting(

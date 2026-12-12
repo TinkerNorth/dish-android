@@ -48,7 +48,8 @@
     <dimen name="corner_chip">@dimen/size_4</dimen>
     <dimen name="corner_picker_row">@dimen/size_6</dimen>
     <dimen name="corner_button">@dimen/size_6</dimen>
-    <dimen name="corner_card">@dimen/size_8</dimen>
+    <dimen name="corner_card">@dimen/size_12</dimen>
+    <dimen name="corner_tile">@dimen/size_10</dimen>
     <dimen name="corner_notification">@dimen/size_10</dimen>
     <dimen name="corner_pill">@dimen/size_20</dimen>
 
@@ -61,8 +62,6 @@
     <dimen name="icon_section_header">@dimen/size_18</dimen> <!-- section-title brand glyph -->
     <dimen name="icon_card_container">@dimen/size_36</dimen> <!-- rounded-square icon container (Settings cards) -->
     <dimen name="icon_card_glyph">@dimen/size_18</dimen>     <!-- icon nested inside icon_card_container -->
-    <dimen name="icon_row_glyph">@dimen/size_28</dimen>    <!-- connection-row brand glyph -->
-    <dimen name="icon_controller">@dimen/size_36</dimen>   <!-- slot-card controller icon -->
     <dimen name="icon_chevron_lg">@dimen/size_20</dimen>   <!-- expand/collapse caret on slot card -->
     <dimen name="icon_settings_button">@dimen/size_40</dimen> <!-- header settings ImageButton -->
 
@@ -92,9 +91,26 @@
     <!-- ============================================================
          CARD (item_controller, row_connection)
          ============================================================ -->
-    <dimen name="card_padding">@dimen/size_14</dimen>
-    <dimen name="card_padding_horizontal">@dimen/size_14</dimen>
-    <dimen name="card_margin_bottom">@dimen/size_10</dimen>
+    <dimen name="card_padding">@dimen/size_16</dimen>
+    <dimen name="card_padding_horizontal">@dimen/size_16</dimen>
+    <dimen name="card_padding_bottom">@dimen/size_12</dimen>
+    <dimen name="card_bleed_inset">@dimen/size_8</dimen>
+    <dimen name="card_margin_bottom">@dimen/size_12</dimen>
+    <dimen name="card_tile_size">@dimen/size_40</dimen>
+    <dimen name="card_tile_glyph">@dimen/size_24</dimen>
+    <dimen name="card_header_min_height">@dimen/size_48</dimen>
+    <dimen name="card_status_min_height">@dimen/size_40</dimen>
+    <dimen name="card_status_mark_col">@dimen/size_20</dimen>
+    <dimen name="card_status_mark_size">@dimen/size_14</dimen>
+    <dimen name="card_fact_mark_size">@dimen/size_12</dimen>
+    <dimen name="card_rate_icon_size">@dimen/size_16</dimen>
+    <dimen name="card_fact_min_height">@dimen/size_20</dimen>
+    <dimen name="card_stacked_fact_gap">@dimen/size_2</dimen>
+    <dimen name="card_empty_row_min_height">@dimen/card_tile_size</dimen>
+    <dimen name="card_action_bar_height">@dimen/size_48</dimen>
+    <dimen name="card_action_icon_width">@dimen/size_52</dimen>
+    <dimen name="card_action_button_inset">@dimen/size_4</dimen>
+    <dimen name="card_action_icon_size">@dimen/size_20</dimen>
 
     <!-- ============================================================
          INLINE PICKER ROW (expanded slot card body)
@@ -149,6 +165,7 @@
     <dimen name="text_body">@dimen/text_13</dimen>
     <dimen name="text_body_lg">@dimen/text_14</dimen>      <!-- picker row title -->
     <dimen name="text_title_sm">@dimen/text_15</dimen>
+    <dimen name="text_card_heading">@dimen/text_16</dimen>
     <dimen name="text_title_lg">@dimen/text_18</dimen>
     <dimen name="text_display">@dimen/text_22</dimen>
     <dimen name="text_display_lg">@dimen/text_24</dimen>
@@ -170,15 +187,9 @@
     <dimen name="binding_pill_gap">@dimen/spacing_sm</dimen>
 
     <dimen name="binding_label_column_width">@dimen/size_80</dimen>
-    <dimen name="binding_label_gap">@dimen/spacing_md</dimen>
     <dimen name="binding_legend_label_column_width">@dimen/size_96</dimen>
 
-    <dimen name="binding_zone_padding">@dimen/card_padding</dimen>
-    <dimen name="binding_zone_gap">@dimen/spacing_xl</dimen>
-    <dimen name="binding_decisions_padding_top">@dimen/spacing_xs</dimen>
-    <dimen name="binding_row_padding_vertical">@dimen/size_5</dimen>
     <dimen name="binding_action_gap">@dimen/spacing_md</dimen>
-    <dimen name="binding_status_dot">@dimen/size_7</dimen>
 
     <dimen name="binding_edge_padding">@dimen/size_22</dimen>
     <dimen name="binding_edge_icon_size">@dimen/size_28</dimen>

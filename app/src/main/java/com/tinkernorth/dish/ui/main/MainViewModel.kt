@@ -21,7 +21,10 @@ import com.tinkernorth.dish.core.net.moonlight.fromStored
 import com.tinkernorth.dish.core.net.moonlight.resolveMoonlightEmulatedType
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.source.connection.ConnectionEvent
+import com.tinkernorth.dish.source.connection.SatelliteConnection
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
+import com.tinkernorth.dish.source.connection.SatelliteSessionState
+import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnection
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.inputrate.InputRateStore
 import com.tinkernorth.dish.source.inputrate.InputRates
@@ -40,6 +43,8 @@ import com.tinkernorth.dish.ui.common.gamepadSkinForControllerType
 import com.tinkernorth.dish.ui.common.gamepadSkinForMoonlightType
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -48,7 +53,10 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import javax.inject.Inject
@@ -119,7 +127,65 @@ class MainViewModel
                 .onEach { features ->
                     _uiState.update { it.copy(hostCompat = features.mapValues { (_, f) -> f.compat }) }
                 }.launchIn(viewModelScope)
+
+            observeSlotAssignments()
+                .onEach { assignments -> _uiState.update { it.copy(slotAssignments = assignments) } }
+                .launchIn(viewModelScope)
         }
+
+        @OptIn(ExperimentalCoroutinesApi::class)
+        private fun observeSlotAssignments(): Flow<Map<String, SlotAssignment>> {
+            val satFlow = satellite.connections.flatMapLatest(::satelliteSlotsFlow)
+            val moonFlow = hub.moonlightSessions.flatMapLatest(::moonlightSlotsFlow)
+            return combine(satFlow, moonFlow) { sat, moon -> sat + moon }
+        }
+
+        private fun satelliteSlotsFlow(conns: Map<String, SatelliteConnection>): Flow<Map<String, SlotAssignment>> =
+            if (conns.isEmpty()) {
+                flowOf(emptyMap())
+            } else {
+                combine(conns.values.map(::satelliteAssignmentsFlow), ::mergeSlotAssignments)
+            }
+
+        private fun moonlightSlotsFlow(conns: Map<String, MoonlightConnection>): Flow<Map<String, SlotAssignment>> =
+            if (conns.isEmpty()) {
+                flowOf(emptyMap())
+            } else {
+                combine(conns.values.map(::moonlightAssignmentsFlow), ::mergeSlotAssignments)
+            }
+
+        private fun mergeSlotAssignments(maps: Array<Map<String, SlotAssignment>>): Map<String, SlotAssignment> =
+            buildMap { maps.forEach(::putAll) }
+
+        private fun satelliteAssignmentsFlow(conn: SatelliteConnection): Flow<Map<String, SlotAssignment>> =
+            combine(conn.slots, conn.sessionFacts, ::combineSatelliteAssignments)
+
+        private fun combineSatelliteAssignments(
+            slots: Map<String, SatelliteConnection.SlotBinding>,
+            facts: SatelliteConnection.SessionFacts?,
+        ): Map<String, SlotAssignment> {
+            val max = facts?.maxControllers?.takeIf { it > 0 } ?: DEFAULT_MAX_SLOTS
+            return slots.mapValues { (_, binding) ->
+                SlotAssignment(
+                    slotNumber = binding.controllerIndex + 1,
+                    maxSlots = max,
+                    registered = binding.registered,
+                    applyError = binding.lastApplyResult,
+                )
+            }
+        }
+
+        private fun moonlightAssignmentsFlow(conn: MoonlightConnection): Flow<Map<String, SlotAssignment>> =
+            conn.pads.map { pads ->
+                pads.mapValues { (_, pad) ->
+                    SlotAssignment(
+                        slotNumber = pad.number + 1,
+                        maxSlots = MoonlightConnection.MAX_PADS,
+                        registered = true,
+                        applyError = null,
+                    )
+                }
+            }
 
         // The slot list: the on-screen pad first, then every registry device that is not a
         // routed twin hidden behind its claimed synthetic, each with its binding and battery.
@@ -243,8 +309,15 @@ class MainViewModel
             hub.unbind(slotId)
         }
 
-        // The host of the pad whose Reconnect the person tapped.
-        fun reconnectHostOf(slotId: String) = hub.reconnectForThePerson(hub.bindings.value[slotId])
+        fun retryBind(slotId: String) {
+            val cid = hub.bindings.value[slotId] ?: return
+            val conn = satellite.get(cid)
+            if (conn != null && conn.state.value == SatelliteSessionState.Live) {
+                conn.retrySlot(slotId)
+            } else {
+                hub.reconnectForThePerson(cid)
+            }
+        }
 
         // No-op for Bluetooth: BT type fixed by remembered host's HID profile.
         fun setSatelliteControllerType(

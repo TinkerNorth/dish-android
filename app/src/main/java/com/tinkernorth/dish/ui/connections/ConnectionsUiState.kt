@@ -16,6 +16,12 @@ sealed interface SatelliteRow {
     data class Known(
         val summary: ConnectionSummary,
         val compat: DishProtocolCompat = DishProtocolCompat.UNKNOWN,
+        val mouseControlSupported: Boolean = true,
+        val boundPadNames: List<String> = emptyList(),
+        val maxSlots: Int = DEFAULT_PC_SLOTS,
+        val pointerActiveOnPhone: Boolean = false,
+        val pointerPadNames: List<String> = emptyList(),
+        val rttMs: Long? = null,
     ) : SatelliteRow
 
     data class Discovered(
@@ -31,6 +37,7 @@ data class BtRowUi(
     val summary: ConnectionSummary,
     val connectingLabel: String?,
     val secondaryIsForget: Boolean,
+    val boundPadName: String? = null,
 )
 
 sealed interface BluetoothRow {
@@ -55,6 +62,9 @@ sealed interface MoonlightRow {
         val summary: ConnectionSummary,
         val trust: MoonlightTrustState,
         val controllerCount: Int,
+        val boundPadNames: List<String> = emptyList(),
+        val maxSlots: Int = DEFAULT_PC_SLOTS,
+        val rttMs: Long? = null,
     ) : MoonlightRow
 
     data class Discovered(
@@ -65,6 +75,8 @@ sealed interface MoonlightRow {
         val message: String,
     ) : MoonlightRow
 }
+
+const val DEFAULT_PC_SLOTS = 4
 
 data class ConnectionsUiState(
     val satelliteRows: List<SatelliteRow>,
@@ -96,13 +108,29 @@ fun satelliteRows(
     conns: List<ConnectionSummary>,
     discovered: List<DiscoveredServer>,
     features: Map<String, HostFeatureSet> = emptyMap(),
+    padNames: Map<String, String> = emptyMap(),
+    maxSlotsById: Map<String, Int> = emptyMap(),
+    openMouseSlots: Set<String> = emptySet(),
+    pointerPadNamesById: Map<String, List<String>> = emptyMap(),
 ): List<SatelliteRow> {
     val satConns = conns.filter { it.kind == ConnectionKind.SATELLITE }
     val knownIds = satConns.mapTo(mutableSetOf()) { it.id }
     return buildList {
-        satConns.forEach {
-            val version = features[it.id]?.protocolVersion?.takeIf { v -> v > 0 }
-            add(SatelliteRow.Known(it, dishProtocolCompatFor(version)))
+        satConns.forEach { summary ->
+            val feat = features[summary.id]
+            val version = feat?.protocolVersion?.takeIf { v -> v > 0 }
+            val mouseSupported = feat?.mouseControl ?: HostFeatureSet.SATELLITE_DEFAULT.mouseControl
+            add(
+                SatelliteRow.Known(
+                    summary = summary,
+                    compat = dishProtocolCompatFor(version),
+                    mouseControlSupported = mouseSupported,
+                    boundPadNames = summary.boundSlotIds.mapNotNull { padNames[it] },
+                    maxSlots = maxSlotsById[summary.id] ?: DEFAULT_PC_SLOTS,
+                    pointerActiveOnPhone = summary.boundSlotIds.any { it in openMouseSlots },
+                    pointerPadNames = pointerPadNamesById[summary.id].orEmpty(),
+                ),
+            )
         }
         discovered.forEach { server ->
             if (satelliteConnectionIdFor(server) !in knownIds) add(SatelliteRow.Discovered(server))

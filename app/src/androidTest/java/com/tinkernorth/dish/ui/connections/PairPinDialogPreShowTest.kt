@@ -16,24 +16,26 @@ class PairPinDialogPreShowTest {
     fun setting_title_and_subtitle_before_show_does_not_crash_and_persists_after_show() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.moveToState(Lifecycle.State.RESUMED)
-            scenario.onActivity { activity ->
-                val dialog = PairPinDialog(activity) { }
+            scenario.onActivity(::assertDialogRetainsTitleAndSubtitle)
+        }
+    }
 
-                dialog.dishTitle = "TITLE"
-                dialog.dishSubtitle = "SUBTITLE"
+    private fun assertDialogRetainsTitleAndSubtitle(activity: MainActivity) {
+        val dialog = PairPinDialog(activity) { }
 
-                assertEquals("TITLE", dialog.dishTitle.toString())
-                assertEquals("SUBTITLE", dialog.dishSubtitle.toString())
+        dialog.dishTitle = "TITLE"
+        dialog.dishSubtitle = "SUBTITLE"
 
-                try {
-                    dialog.show()
+        assertEquals("TITLE", dialog.dishTitle.toString())
+        assertEquals("SUBTITLE", dialog.dishSubtitle.toString())
 
-                    assertEquals("TITLE", dialog.dishTitle.toString())
-                    assertEquals("SUBTITLE", dialog.dishSubtitle.toString())
-                } finally {
-                    dialog.dismiss()
-                }
-            }
+        try {
+            dialog.show()
+
+            assertEquals("TITLE", dialog.dishTitle.toString())
+            assertEquals("SUBTITLE", dialog.dishSubtitle.toString())
+        } finally {
+            dialog.dismiss()
         }
     }
 }

@@ -60,20 +60,22 @@ class MoonlightHttp11ClientTest {
     private fun host(respond: (OutputStream) -> Unit): String {
         server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
         serverThread =
-            Thread {
-                runCatching {
-                    server.accept().use { socket ->
-                        requestHead = readHead(socket)
-                        respond(socket.getOutputStream())
-                        socket.getOutputStream().flush()
-                    }
-                }
-                served.countDown()
-            }.apply {
+            Thread { serveOnce(respond) }.apply {
                 isDaemon = true
                 start()
             }
         return "http://127.0.0.1:${server.localPort}/pair?devicename=roth&phrase=getservercert"
+    }
+
+    private fun serveOnce(respond: (OutputStream) -> Unit) {
+        runCatching {
+            server.accept().use { socket ->
+                requestHead = readHead(socket)
+                respond(socket.getOutputStream())
+                socket.getOutputStream().flush()
+            }
+        }
+        served.countDown()
     }
 
     /**
