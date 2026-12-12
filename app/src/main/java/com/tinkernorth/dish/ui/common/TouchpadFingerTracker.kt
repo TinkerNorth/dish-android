@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.ui.common
 
 import android.view.MotionEvent
+import com.tinkernorth.dish.hotpath.overlay.TouchpadState
 
 // What one lift did to the gesture: a finger is still down, the last one left, or the platform
 // took the whole gesture away.
@@ -17,7 +18,7 @@ internal enum class TouchpadLift {
 // int16 normalisation are pinned on the JVM. Android pointer ids are stable across one DOWN..UP but
 // can be reused after a lift, so each maps to a slot of its own and keeps it until its UP.
 internal class TouchpadFingerTracker {
-    val state = TouchpadSurfaceView.TouchpadState()
+    val state = TouchpadState()
 
     // A finger on the surface presses the pad click as well; off, the click is the caller's.
     var clickWhenTouched: Boolean = true

@@ -9,9 +9,9 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.source.sensor.BatteryValidator.BatterySample
 import com.tinkernorth.dish.source.store.BatteryStatusStore
-import com.tinkernorth.dish.ui.main.VIRTUAL_SLOT_ID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay

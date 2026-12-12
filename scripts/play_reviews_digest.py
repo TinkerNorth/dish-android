@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """Fetch recent Play reviews and core vitals into a markdown digest.
 
 Reads the service-account key path from PLAY_KEY_FILE and writes to

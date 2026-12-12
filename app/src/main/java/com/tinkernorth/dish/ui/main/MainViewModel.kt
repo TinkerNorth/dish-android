@@ -14,7 +14,12 @@ import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.TouchpadSource
 import com.tinkernorth.dish.core.jni.PhysicalInputNative
 import com.tinkernorth.dish.core.model.Feature
+import com.tinkernorth.dish.core.model.GamepadSkin
 import com.tinkernorth.dish.core.model.SlotCapabilities
+import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
+import com.tinkernorth.dish.core.model.gamepadSkinForBtProfile
+import com.tinkernorth.dish.core.model.gamepadSkinForControllerType
+import com.tinkernorth.dish.core.model.gamepadSkinForMoonlightType
 import com.tinkernorth.dish.core.net.moonlight.AUTO
 import com.tinkernorth.dish.core.net.moonlight.XBOX
 import com.tinkernorth.dish.core.net.moonlight.fromStored
@@ -37,10 +42,6 @@ import com.tinkernorth.dish.source.usb.PathChoice
 import com.tinkernorth.dish.source.usb.PhysicalPadSources
 import com.tinkernorth.dish.source.usb.UsbController
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
-import com.tinkernorth.dish.ui.common.GamepadSkin
-import com.tinkernorth.dish.ui.common.gamepadSkinForBtProfile
-import com.tinkernorth.dish.ui.common.gamepadSkinForControllerType
-import com.tinkernorth.dish.ui.common.gamepadSkinForMoonlightType
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi

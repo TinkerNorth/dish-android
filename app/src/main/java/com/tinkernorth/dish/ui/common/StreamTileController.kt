@@ -32,6 +32,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionCoordinator
+import com.tinkernorth.dish.composer.EXTRA_FLOAT_TILE
 import com.tinkernorth.dish.composer.MicIndicatorCoordinator
 import com.tinkernorth.dish.composer.PlayComposer
 import com.tinkernorth.dish.composer.StreamingService
@@ -97,10 +98,6 @@ class StreamTiles
             StreamTileController(activity, rootView, play, presence, hub, mic, sentInput, notifications, backgroundAsks)
                 .also { it.install() }
     }
-
-// On the intent that opens the main screen: shrink to the tile as soon as the screen is up. The
-// streaming notification's tile button sets it.
-const val EXTRA_FLOAT_TILE = "com.tinkernorth.dish.extra.FLOAT_TILE"
 
 // Whether an intent asks for the tile, answered once: the ask is taken off the intent, so a
 // rotation or a return to the screen does not float it again.

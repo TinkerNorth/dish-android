@@ -4,7 +4,7 @@
 package com.tinkernorth.dish.ui.main
 
 import com.tinkernorth.dish.architecture.testing.allocatedBytesDuring
-import com.tinkernorth.dish.ui.common.TouchpadSurfaceView
+import com.tinkernorth.dish.hotpath.overlay.TouchpadState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
@@ -19,7 +19,7 @@ class MouseReportLatchTest {
         x: Int,
         y: Int = 0,
         eventTimeMs: Long = 0L,
-    ) = TouchpadSurfaceView.TouchpadState(
+    ) = TouchpadState(
         finger0Active = true,
         finger0TrackingId = 1,
         finger0X = x.toShort(),
@@ -48,7 +48,7 @@ class MouseReportLatchTest {
     // An idle first frame equals an untouched snapshot field for field; it is still the first.
     @Test
     fun `a first frame with no finger and no button is still a changed snapshot`() {
-        latch.record(TouchpadSurfaceView.TouchpadState(), leftHeld = false, rightHeld = false, middleHeld = false)
+        latch.record(TouchpadState(), leftHeld = false, rightHeld = false, middleHeld = false)
         assertTrue(latch.refreshResendSnapshot())
         assertFalse(latch.refreshResendSnapshot())
     }
@@ -105,7 +105,7 @@ class MouseReportLatchTest {
     @Test
     fun `a button frame before any touch carries no fingers at the given time`() {
         val frame = latch.latestFingersAt(BUTTON_TIME_MS)
-        assertEquals(TouchpadSurfaceView.TouchpadState(eventTimeMs = BUTTON_TIME_MS), frame)
+        assertEquals(TouchpadState(eventTimeMs = BUTTON_TIME_MS), frame)
     }
 
     @Test
@@ -131,7 +131,7 @@ class MouseReportLatchTest {
     // One cycle is what a drag with a button tap costs: two touch frames on the surface's
     // object, a button frame built from them, and resend ticks that see a change and none.
     private fun runReportCycle(
-        fingers: TouchpadSurfaceView.TouchpadState,
+        fingers: TouchpadState,
         cycle: Int,
     ) {
         fingers.finger0X = (cycle and CYCLE_X_MASK).toShort()

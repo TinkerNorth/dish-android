@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """Upload a tagged Amazon Appstore APK and its release notes through Amazon's App Submission API.
 
     AMAZON_APPSTORE_CLIENT_ID=... AMAZON_APPSTORE_CLIENT_SECRET=... AMAZON_APPSTORE_APP_ID=... \\

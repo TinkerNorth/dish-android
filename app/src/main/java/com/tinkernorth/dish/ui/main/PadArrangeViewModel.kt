@@ -5,19 +5,19 @@ package com.tinkernorth.dish.ui.main
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import com.tinkernorth.dish.core.model.GamepadSkin
+import com.tinkernorth.dish.core.model.PadArrangement
+import com.tinkernorth.dish.core.model.PadControl
+import com.tinkernorth.dish.core.model.largerSize
+import com.tinkernorth.dish.core.model.smallerSize
 import com.tinkernorth.dish.source.store.LastPadSkinStore
 import com.tinkernorth.dish.source.store.PadArrangementStore
 import com.tinkernorth.dish.ui.common.ArrangeTouch
 import com.tinkernorth.dish.ui.common.GamepadLayout
-import com.tinkernorth.dish.ui.common.GamepadSkin
-import com.tinkernorth.dish.ui.common.PadArrangement
-import com.tinkernorth.dish.ui.common.PadControl
 import com.tinkernorth.dish.ui.common.PadFrame
 import com.tinkernorth.dish.ui.common.boundsOf
 import com.tinkernorth.dish.ui.common.controlAt
-import com.tinkernorth.dish.ui.common.largerSize
 import com.tinkernorth.dish.ui.common.padPointNear
-import com.tinkernorth.dish.ui.common.smallerSize
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

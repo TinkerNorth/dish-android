@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """scripts/check_source_urls.py: the pinned sources in the CMake files, as the script reads them.
 
     python3 -m unittest discover -s scripts -p 'check_source_urls_test.py' -t scripts

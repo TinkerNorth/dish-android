@@ -3,6 +3,7 @@
 package com.tinkernorth.dish.hotpath.input
 
 import com.tinkernorth.dish.core.jni.PhysicalInputNative
+import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.lights.FrameworkLightGateway
 import com.tinkernorth.dish.source.lights.LightSource
@@ -16,7 +17,6 @@ import com.tinkernorth.dish.source.store.feedbackRgb
 import com.tinkernorth.dish.source.store.rgbBlue
 import com.tinkernorth.dish.source.store.rgbGreen
 import com.tinkernorth.dish.source.store.rgbRed
-import com.tinkernorth.dish.ui.main.VIRTUAL_SLOT_ID
 import javax.inject.Inject
 import javax.inject.Singleton
 

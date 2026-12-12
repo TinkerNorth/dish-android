@@ -12,6 +12,7 @@ import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.CapabilitySet
 import com.tinkernorth.dish.core.model.Feature
 import com.tinkernorth.dish.core.model.SlotCapabilities
+import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.core.net.moonlight.NINTENDO
 import com.tinkernorth.dish.hotpath.input.Transport
 import com.tinkernorth.dish.source.inputrate.SlotInputRates

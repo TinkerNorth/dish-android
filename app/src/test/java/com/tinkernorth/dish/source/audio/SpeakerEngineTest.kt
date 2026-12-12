@@ -6,10 +6,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import com.tinkernorth.dish.composer.SpeakerPlayoutComposer
+import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.hotpath.audio.SpeakerAudioBridge
 import com.tinkernorth.dish.source.store.PadAudioRefusal
 import com.tinkernorth.dish.source.store.PadAudioRefusalStore
-import com.tinkernorth.dish.ui.main.VIRTUAL_SLOT_ID
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi

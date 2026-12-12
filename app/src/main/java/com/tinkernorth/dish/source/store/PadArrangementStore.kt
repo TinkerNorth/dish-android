@@ -4,9 +4,9 @@
 package com.tinkernorth.dish.source.store
 
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
+import com.tinkernorth.dish.core.model.GamepadSkin
+import com.tinkernorth.dish.core.model.PadArrangement
 import com.tinkernorth.dish.repository.PadArrangementRepository
-import com.tinkernorth.dish.ui.common.GamepadSkin
-import com.tinkernorth.dish.ui.common.PadArrangement
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map

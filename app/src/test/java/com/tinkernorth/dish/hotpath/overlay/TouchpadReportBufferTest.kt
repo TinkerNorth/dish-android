@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
-package com.tinkernorth.dish.ui.common
+package com.tinkernorth.dish.hotpath.overlay
 
 import com.tinkernorth.dish.architecture.testing.fewestAllocatedBytesDuring
 import com.tinkernorth.dish.hotpath.input.PadTouchFrame
@@ -21,7 +21,7 @@ class TouchpadReportBufferTest {
     private val threads = ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
 
     private fun twoFingers() =
-        TouchpadSurfaceView.TouchpadState(
+        TouchpadState(
             finger0Active = true,
             finger1Active = true,
             buttonPressed = false,
@@ -76,9 +76,9 @@ class TouchpadReportBufferTest {
     @Test
     fun `every report is the same one refilled`() {
         val first = buffer.reportOf(twoFingers(), buttonPressed = true, rightPressed = true, middlePressed = true, scrollDelta = SCROLL)
-        val second = buffer.reportOf(TouchpadSurfaceView.TouchpadState(), buttonPressed = false)
+        val second = buffer.reportOf(TouchpadState(), buttonPressed = false)
         assertSame(first, second)
-        assertEquals(TouchpadSurfaceView.TouchpadState().toWireFrame(), second)
+        assertEquals(TouchpadState().toWireFrame(), second)
     }
 
     // One report per sending thread: the UI thread's frame and the resend thread's never share one.
@@ -89,8 +89,8 @@ class TouchpadReportBufferTest {
     }
 
     private fun runReportCycle(
-        fingers: TouchpadSurfaceView.TouchpadState,
-        lifted: TouchpadSurfaceView.TouchpadState,
+        fingers: TouchpadState,
+        lifted: TouchpadState,
     ): Int {
         val padTrackingId = buffer.reportOf(fingers, buttonPressed = true).finger0TrackingId
         val mouse = buffer.reportOf(lifted, buttonPressed = false, rightPressed = true, middlePressed = false, scrollDelta = SCROLL)
@@ -101,7 +101,7 @@ class TouchpadReportBufferTest {
     @Test
     fun `a report allocates nothing`() {
         val fingers = twoFingers()
-        val lifted = TouchpadSurfaceView.TouchpadState()
+        val lifted = TouchpadState()
         repeat(WARMUP_CYCLES) { runReportCycle(fingers, lifted) }
         val measureOnlyStart = threads.currentThreadAllocatedBytes
         val measureOnlyEnd = threads.currentThreadAllocatedBytes
@@ -271,7 +271,7 @@ class TouchpadReportBufferTest {
         assertTrue("$allocated bytes over $MEASURED_CYCLES cycles", allocated < MEASURED_CYCLES * BYTES_PER_CYCLE_BOUND)
     }
 
-    private fun TouchpadSurfaceView.TouchpadState.toWireFrame() =
+    private fun TouchpadState.toWireFrame() =
         TouchpadReport(
             finger0Active = finger0Active,
             finger1Active = finger1Active,

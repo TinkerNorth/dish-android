@@ -5,6 +5,7 @@ package com.tinkernorth.dish.ui.main
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.LinkState
+import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.source.sensor.BatteryValidator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

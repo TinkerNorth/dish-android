@@ -6,8 +6,8 @@ package com.tinkernorth.dish.ui.main
 import com.tinkernorth.dish.core.net.moonlight.MOUSE_BUTTON_LEFT
 import com.tinkernorth.dish.core.net.moonlight.MOUSE_BUTTON_MIDDLE
 import com.tinkernorth.dish.core.net.moonlight.MOUSE_BUTTON_RIGHT
+import com.tinkernorth.dish.hotpath.overlay.TouchpadState
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnection
-import com.tinkernorth.dish.ui.common.TouchpadSurfaceView
 
 private const val WHEEL_DELTA_PER_NOTCH = 120
 
@@ -81,7 +81,7 @@ internal class MoonlightMouseMover {
 
     fun onFrame(
         sink: MoonlightMouseSink,
-        fingers: TouchpadSurfaceView.TouchpadState,
+        fingers: TouchpadState,
         scrollNotches: Int,
         leftHeld: Boolean,
         rightHeld: Boolean,
@@ -114,7 +114,7 @@ internal class MoonlightMouseMover {
 
     private fun sendMove(
         sink: MoonlightMouseSink,
-        fingers: TouchpadSurfaceView.TouchpadState,
+        fingers: TouchpadState,
     ) {
         if (!fingers.finger0Active) {
             trackingId = Int.MIN_VALUE

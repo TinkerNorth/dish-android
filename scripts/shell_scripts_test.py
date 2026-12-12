@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """The shell scripts run under the bash a Mac ships, as well as the runner's.
 
 macOS still ships bash 3.2, where expanding an empty array under `set -u` is an error

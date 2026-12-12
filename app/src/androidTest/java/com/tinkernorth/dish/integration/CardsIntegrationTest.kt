@@ -27,6 +27,7 @@ import com.tinkernorth.dish.composer.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.LinkState
+import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.core.net.DishProtocolCompat
 import com.tinkernorth.dish.hotpath.input.Transport
 import com.tinkernorth.dish.source.connection.SatelliteSessionState
@@ -55,7 +56,6 @@ import com.tinkernorth.dish.ui.main.PointerSlotUi
 import com.tinkernorth.dish.ui.main.SlotActionListener
 import com.tinkernorth.dish.ui.main.SlotAssignment
 import com.tinkernorth.dish.ui.main.SlotInputType
-import com.tinkernorth.dish.ui.main.VIRTUAL_SLOT_ID
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

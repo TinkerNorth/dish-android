@@ -416,8 +416,9 @@ val generateControllerTablesForTests =
 tasks.withType<Test>().configureEach {
     dependsOn(generateControllerTablesForTests)
     systemProperty("dish.controllerTablesHeader", controllerTablesHeader.get().asFile.absolutePath)
-    // The documents, build files and resource files DocumentationAgreesWithCodeTest reads back, so
-    // a change to one of them re-runs the test instead of being served from the up-to-date check.
+    // The documents, build files and resource files DocumentationAgreesWithCodeTest,
+    // SuppressionRulesTest, and SpdxHeaderRulesTest read back, so a change to one of them
+    // re-runs the tests instead of being served from the up-to-date check.
     inputs
         .files(
             rootProject.layout.projectDirectory.files(
@@ -427,7 +428,9 @@ tasks.withType<Test>().configureEach {
                 "README.md",
                 "CHANGELOG.md",
             ),
+            rootProject.fileTree("scripts") { include("*.sh", "*.py") },
             layout.projectDirectory.files(
+                "src/test/PARITY.md",
                 "src/main/cpp/CMakeLists.txt",
                 "src/test/cpp/CMakeLists.txt",
                 "src/main/res/navigation/nav_graph.xml",
@@ -453,6 +456,24 @@ tasks.withType<Test>().configureEach {
     // test whose code earlier test classes had warmed would pass on a path the phone allocates on
     // (ThreadAllocationTest).
     jvmArgs("-XX:-DoEscapeAnalysis")
+}
+
+afterEvaluate {
+    val unitTest = tasks.named<Test>("testGithubDebugUnitTest").get()
+    tasks.register<Test>("checkArchitecture") {
+        group = "verification"
+        description = "Run architecture, code-shape, suppression, singleton, boundary, UI, SPDX, and doc invariant tests."
+        testClassesDirs = unitTest.testClassesDirs
+        classpath = unitTest.classpath
+        filter {
+            includeTestsMatching("com.tinkernorth.dish.architecture.*")
+            includeTestsMatching("com.tinkernorth.dish.res.LayoutResourceRulesTest")
+            includeTestsMatching("com.tinkernorth.dish.ui.common.StreamingScreenCoverageTest")
+            includeTestsMatching("com.tinkernorth.dish.core.jni.NativeLookupKeepRulesTest")
+            includeTestsMatching("com.tinkernorth.dish.docs.DocumentationAgreesWithCodeTest")
+            includeTestsMatching("com.tinkernorth.dish.source.store.BackupRulesTest")
+        }
+    }
 }
 
 // Dependency locking for what ships: the three flavors' release runtime classpaths, whose resolved

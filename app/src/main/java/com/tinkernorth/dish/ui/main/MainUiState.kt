@@ -5,6 +5,7 @@ package com.tinkernorth.dish.ui.main
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.SlotCapabilities
+import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.core.net.DishProtocolCompat
 import com.tinkernorth.dish.source.connection.ConnectionError
 import com.tinkernorth.dish.source.inputrate.SlotInputRates
@@ -93,8 +94,6 @@ private fun ControllerSlot.isStreaming(): Boolean {
     val hasAnInput = inputType == SlotInputType.VIRTUAL || physicalDeviceId >= 0
     return !isDisconnecting && isBound && hostIsConnected && hasAnInput
 }
-
-const val VIRTUAL_SLOT_ID = "virtual"
 
 sealed class MainEvent {
     data class ShowConnectionError(

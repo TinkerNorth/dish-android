@@ -2,7 +2,7 @@
 
 package com.tinkernorth.dish.source.audio
 
-import com.tinkernorth.dish.ui.main.VIRTUAL_SLOT_ID
+import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals

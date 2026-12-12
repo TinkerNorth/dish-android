@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """scripts/measurements_report.py against bench JSON in the shape
 app/src/test/cpp/send_path_bench.cpp writes. When DISH_BENCH_JSON names files the bench really
 wrote (os.pathsep between them; CI names its smoke runs'), those are read too.

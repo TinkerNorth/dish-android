@@ -12,9 +12,9 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.source.notification.STREAMING_CHANNEL
 import com.tinkernorth.dish.source.notification.openDishAsItWasLeft
 import com.tinkernorth.dish.source.notification.theLaunchersIntent
-import com.tinkernorth.dish.ui.common.EXTRA_FLOAT_TILE
 
 internal const val STREAMING_NOTIFICATION_ID = 0x1D15
+const val EXTRA_FLOAT_TILE = "com.tinkernorth.dish.extra.FLOAT_TILE"
 
 // The stop and the microphone toggle are the tile menu's own requests, so both surfaces hold the
 // same intents.

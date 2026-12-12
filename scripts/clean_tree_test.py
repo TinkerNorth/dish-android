@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """What the local checks write into the checkout is ignored, so a run leaves `git status` clean.
 
 `scripts/check-builds.sh stage` copies the unsigned release build into dist/ for the hardening dry

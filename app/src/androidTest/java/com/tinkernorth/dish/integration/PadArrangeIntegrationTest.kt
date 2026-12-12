@@ -18,12 +18,12 @@ import androidx.test.runner.lifecycle.Stage
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.core.model.GamepadSkin
+import com.tinkernorth.dish.core.model.PadControl
 import com.tinkernorth.dish.source.store.PadArrangementStore
 import com.tinkernorth.dish.source.store.PadTitleBarStore
 import com.tinkernorth.dish.ui.common.GamepadLayout
-import com.tinkernorth.dish.ui.common.GamepadSkin
 import com.tinkernorth.dish.ui.common.GamepadTouchView
-import com.tinkernorth.dish.ui.common.PadControl
 import com.tinkernorth.dish.ui.main.GamepadOverlayActivity
 import com.tinkernorth.dish.ui.main.PadArrangeActivity
 import com.tinkernorth.dish.ui.main.PadArrangeViewModel

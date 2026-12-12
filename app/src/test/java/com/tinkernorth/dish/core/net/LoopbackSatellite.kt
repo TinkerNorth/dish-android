@@ -94,7 +94,7 @@ internal class LoopbackSatellite(
         private const val BACKLOG = 8
         private const val CRLF = "\r\n"
         private const val CONTENT_LENGTH = "Content-Length:"
-
-        fun certificate(): HeldCertificate = HeldCertificate.Builder().addSubjectAlternativeName(ADDRESS).build()
     }
 }
+
+internal fun loopbackCertificate(): HeldCertificate = HeldCertificate.Builder().addSubjectAlternativeName(LoopbackSatellite.ADDRESS).build()

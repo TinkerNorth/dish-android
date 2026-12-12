@@ -19,40 +19,10 @@ import androidx.core.graphics.withClip
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.ui.common.ABXY_BTN_DRAW_SIZE_FACTOR
-import com.tinkernorth.dish.ui.common.ABXY_BTN_SPACING_FACTOR
-import com.tinkernorth.dish.ui.common.CENTER_BTN_DRAW_SIZE_FACTOR
-import com.tinkernorth.dish.ui.common.GHOST_ALPHA
-import com.tinkernorth.dish.ui.common.GHOST_LAYER_MARGIN_DP
-import com.tinkernorth.dish.ui.common.HOME_DRAW_SIZE_FACTOR
-import com.tinkernorth.dish.ui.common.LIGHTBAR_BG_BLEND_FRACTION
-import com.tinkernorth.dish.ui.common.LIGHTBAR_STROKE_DP
-import com.tinkernorth.dish.ui.common.MIC_MUTE_LAMP_ALPHA
-import com.tinkernorth.dish.ui.common.MIC_MUTE_PULSE_MIN_ALPHA
-import com.tinkernorth.dish.ui.common.MIC_MUTE_PULSE_PERIOD_MS
-import com.tinkernorth.dish.ui.common.PILL_CORNER_RADIUS_FRACTION
-import com.tinkernorth.dish.ui.common.PILL_ICON_SIZE_FRACTION
-import com.tinkernorth.dish.ui.common.PLAYER_LED_COUNT
-import com.tinkernorth.dish.ui.common.PLAYER_LED_GAP_DP
-import com.tinkernorth.dish.ui.common.PLAYER_LED_PITCH_DP
-import com.tinkernorth.dish.ui.common.PLAYER_LED_RADIUS_DP
-import com.tinkernorth.dish.ui.common.SELECTION_OUTLINE_CORNER_DP
-import com.tinkernorth.dish.ui.common.SELECTION_OUTLINE_GAP_DP
-import com.tinkernorth.dish.ui.common.SELECTION_OUTLINE_STROKE_DP
-import com.tinkernorth.dish.ui.common.STICK_DIR_LINE_WIDTH_FRACTION
-import com.tinkernorth.dish.ui.common.STICK_LABEL_BASELINE_FRACTION
-import com.tinkernorth.dish.ui.common.STICK_LABEL_SIZE_MULTI
-import com.tinkernorth.dish.ui.common.STICK_LABEL_SIZE_SINGLE
-import com.tinkernorth.dish.ui.common.STICK_RING_STROKE_DP
-import com.tinkernorth.dish.ui.common.STICK_THUMB_RADIUS_FRACTION
-import com.tinkernorth.dish.ui.common.STICK_THUMB_RING_STROKE_DP
-import com.tinkernorth.dish.ui.common.STICK_THUMB_TRAVEL_FRACTION
-import com.tinkernorth.dish.ui.common.TRACKPAD_CLICK_PULSE_MS
-import com.tinkernorth.dish.ui.common.TRACKPAD_CORNER_RADIUS_FRACTION
-import com.tinkernorth.dish.ui.common.TRACKPAD_FINGER_DOT_RADIUS_DP
-import com.tinkernorth.dish.ui.common.TRACKPAD_OUTLINE_STROKE_DP
-import com.tinkernorth.dish.ui.common.TRACKPAD_TAP_SLOP_DP
-import com.tinkernorth.dish.ui.common.TRIGGER_EFFECT_STROKE_DP
+import com.tinkernorth.dish.core.model.GamepadSkin
+import com.tinkernorth.dish.core.model.PadArrangement
+import com.tinkernorth.dish.core.model.PadControl
+import com.tinkernorth.dish.hotpath.overlay.TouchpadState
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -69,7 +39,7 @@ class GamepadTouchView
         interface Listener {
             fun onGamepadStateChanged(state: GamepadState)
 
-            fun onTrackpadStateChanged(state: TouchpadSurfaceView.TouchpadState) = Unit
+            fun onTrackpadStateChanged(state: TouchpadState) = Unit
         }
 
         // What the trackpad zone does for the bound destination: NONE hides it, TOUCH
@@ -1091,7 +1061,7 @@ class GamepadTouchView
         private fun pulseTrackpadClick(tap: GamepadGestureRecognizer.TrackpadTap) {
             trackpadClickFlash = true
             listener?.onTrackpadStateChanged(
-                TouchpadSurfaceView.TouchpadState(
+                TouchpadState(
                     finger0Active = true,
                     buttonPressed = true,
                     finger0TrackingId = tap.trackingId,
@@ -1109,7 +1079,7 @@ class GamepadTouchView
             trackpadClickFlash = false
             if (!recognizer.trackpadState.anyFingerDown()) {
                 listener?.onTrackpadStateChanged(
-                    TouchpadSurfaceView.TouchpadState(eventTimeMs = tap.eventTimeMs + TRACKPAD_CLICK_PULSE_MS),
+                    TouchpadState(eventTimeMs = tap.eventTimeMs + TRACKPAD_CLICK_PULSE_MS),
                 )
             }
             invalidate()

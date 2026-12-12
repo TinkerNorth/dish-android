@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: LGPL-3.0-or-later
 # Proves on the connected emulator that an APK runs its armeabi-v7a library through the system
 # image's ARM translation, and fails unless every one of these holds:
 #   - ro.product.cpu.abilist names armeabi-v7a and no 64-bit ABI,

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
-package com.tinkernorth.dish.ui.common
+package com.tinkernorth.dish.core.model
 
 const val DEFAULT_SIZE_PERCENT = 100
 const val MIN_SIZE_PERCENT = 50

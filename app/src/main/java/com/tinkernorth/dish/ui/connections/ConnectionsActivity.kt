@@ -13,7 +13,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.util.Log
 import android.view.View
-import android.widget.FrameLayout
+import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.result.ActivityResult
@@ -41,6 +41,7 @@ import com.tinkernorth.dish.composer.linkTierFor
 import com.tinkernorth.dish.core.input.GamepadProfile
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.DishNotification
+import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.databinding.ActivityConnectionsBinding
 import com.tinkernorth.dish.repository.ConnectionStore
 import com.tinkernorth.dish.repository.RememberedBt
@@ -78,7 +79,6 @@ import com.tinkernorth.dish.ui.common.setLoading
 import com.tinkernorth.dish.ui.common.setupDishToolbar
 import com.tinkernorth.dish.ui.donate.attachDonatePill
 import com.tinkernorth.dish.ui.main.ContextStringLookup
-import com.tinkernorth.dish.ui.main.VIRTUAL_SLOT_ID
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -744,9 +744,13 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
         private val tempId: String,
         initialDiscoverableUntilMs: Long?,
     ) {
-        // Inflated against a stand-in for the dialog's own FrameLayout so the root's layout
-        // params resolve; attachToRoot=false keeps it detached until setView.
-        private val view = layoutInflater.inflate(R.layout.dialog_bt_device_picker, FrameLayout(this@ConnectionsActivity), false)
+        // Inflated against the activity's content root so layout params resolve without attaching.
+        private val view =
+            layoutInflater.inflate(
+                R.layout.dialog_bt_device_picker,
+                findViewById<ViewGroup>(android.R.id.content),
+                false,
+            )
         private val container = view.findViewById<LinearLayout>(R.id.deviceContainer)
         private val progress = view.findViewById<TextView>(R.id.scanProgress)
         private val empty = view.findViewById<TextView>(R.id.deviceEmpty)

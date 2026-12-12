@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
-package com.tinkernorth.dish.ui.common
+package com.tinkernorth.dish.hotpath.overlay
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

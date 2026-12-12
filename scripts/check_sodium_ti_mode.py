@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """Fails unless libsodium was compiled with its 128-bit field arithmetic (HAVE_TI_MODE) on every
 64-bit ABI and on no 32-bit one, read from the compile_commands.json AGP writes for each ABI's
 native build. libsodium's own configure refuses that mode for clang on 32-bit targets.

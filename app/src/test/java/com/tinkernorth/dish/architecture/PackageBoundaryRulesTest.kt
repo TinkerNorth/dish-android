@@ -1,0 +1,227 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+package com.tinkernorth.dish.architecture
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/**
+ * Enforces the layer and test-runner boundaries documented in `docs/ARCHITECTURE.md` and `CONTRIBUTING.md`:
+ * - `core/` and `composer/` never depend on Android Views/Widgets/Material or `ui/`.
+ * - `repository/` and `source/` never depend on `ui/` (except `OpenDish.kt`'s launcher `PendingIntent`).
+ * - `hotpath/` never depends on `ui/` and never logs on per-event paths (cold device-registration files allowlisted).
+ * - JVM unit tests under `app/src/test*` never use Robolectric or Hilt test runners, and `app/src/test/` carries no Hilt.
+ */
+class PackageBoundaryRulesTest {
+    private val layout = discoverRepoLayout()
+
+    @Test
+    fun `production layers respect package dependency and hot-path logging boundaries`() {
+        val files = layout.productionKotlinFiles()
+        assertTrue("expected to scan production kotlin files", files.size > MIN_PROD_FILES)
+        val findings = files.flatMap(::productionFindingsInFile)
+        assertEquals(emptyList<String>(), findings)
+    }
+
+    @Test
+    fun `jvm unit tests never import Robolectric or Hilt test infrastructure`() {
+        val testDirs = layout.unitTestSourceDirs()
+        assertTrue("expected to scan unit test source sets", testDirs.isNotEmpty())
+        val findings =
+            testDirs
+                .flatMap(::walkKotlinFiles)
+                .sortedBy(layout::relativePath)
+                .flatMap(::unitTestFindingsInFile)
+        assertEquals(emptyList<String>(), findings)
+    }
+
+    @Test
+    fun `core and composer importing ui or android view is caught`() {
+        val source =
+            """
+            package com.tinkernorth.dish.composer
+            import android.view.View
+            import com.tinkernorth.dish.ui.main.MainActivity
+            """.trimIndent()
+        val hits = scanProductionBoundaries("app/src/main/java/com/tinkernorth/dish/composer/Bad.kt", source)
+        assertEquals(2, hits.size)
+    }
+
+    @Test
+    fun `hotpath importing ui or Log outside cold registration files is caught`() {
+        val source =
+            """
+            package com.tinkernorth.dish.hotpath.input
+            import android.util.Log
+            import com.tinkernorth.dish.ui.common.ResendPacer
+            """.trimIndent()
+        val hits = scanProductionBoundaries("app/src/main/java/com/tinkernorth/dish/hotpath/input/Hot.kt", source)
+        assertEquals(2, hits.size)
+    }
+
+    @Test
+    fun `unit test importing Robolectric or Hilt is caught`() {
+        val source =
+            """
+            package com.tinkernorth.dish.ui
+            import org.robolectric.Robolectric
+            import dagger.hilt.android.testing.HiltAndroidRule
+            """.trimIndent()
+        val hits = scanUnitTestBoundaries("app/src/test/java/com/tinkernorth/dish/ui/BadTest.kt", source)
+        assertEquals(2, hits.size)
+    }
+
+    private fun productionFindingsInFile(file: File): List<String> = scanProductionBoundaries(layout.relativePath(file), file.readText())
+
+    private fun unitTestFindingsInFile(file: File): List<String> = scanUnitTestBoundaries(layout.relativePath(file), file.readText())
+
+    private companion object {
+        const val MIN_PROD_FILES = 100
+    }
+}
+
+internal fun scanProductionBoundaries(
+    relativePath: String,
+    source: String,
+): List<String> {
+    val pkg = extractPackageName(source) ?: return emptyList()
+    val imports = extractImports(source)
+    val findings = mutableListOf<String>()
+
+    when {
+        pkg.startsWith("com.tinkernorth.dish.core") || pkg.startsWith("com.tinkernorth.dish.composer") -> {
+            for (imp in imports) {
+                if (CORE_AND_COMPOSER_FORBIDDEN_IMPORTS.any(imp::startsWith)) {
+                    findings.add("$relativePath: $pkg must not import $imp")
+                }
+            }
+        }
+        pkg.startsWith("com.tinkernorth.dish.repository") || pkg.startsWith("com.tinkernorth.dish.source") -> {
+            for (imp in imports) {
+                if (imp.startsWith("com.tinkernorth.dish.ui.") && !isAllowedSourceUiImport(relativePath, imp)) {
+                    findings.add("$relativePath: $pkg must not import $imp")
+                }
+            }
+        }
+        pkg.startsWith("com.tinkernorth.dish.hotpath") -> {
+            for (imp in imports) {
+                if (imp.startsWith("com.tinkernorth.dish.ui.")) {
+                    findings.add("$relativePath: hotpath must not import $imp")
+                }
+                if (imp == "android.util.Log" && relativePath !in HOTPATH_COLD_LOG_ALLOWLIST) {
+                    findings.add("$relativePath: per-event hotpath file must not import android.util.Log")
+                }
+            }
+            if (relativePath !in HOTPATH_COLD_LOG_ALLOWLIST && hasFullyQualifiedAndroidLog(source)) {
+                findings.add("$relativePath: per-event hotpath file must not call android.util.Log")
+            }
+        }
+    }
+    return findings
+}
+
+internal fun scanUnitTestBoundaries(
+    relativePath: String,
+    source: String,
+): List<String> {
+    val imports = extractImports(source)
+    val isMainTestSet = relativePath.startsWith("app/src/test/")
+    val findings = mutableListOf<String>()
+    for (imp in imports) {
+        if (imp.startsWith("org.robolectric.")) {
+            findings.add("$relativePath: JVM unit test must not import Robolectric ($imp)")
+        } else if (imp.startsWith("dagger.hilt.android.testing.")) {
+            findings.add("$relativePath: JVM unit test must not import Hilt test runner ($imp)")
+        } else if (isMainTestSet && imp.startsWith("dagger.hilt.")) {
+            findings.add("$relativePath: app/src/test must not import Hilt ($imp)")
+        }
+    }
+    return findings
+}
+
+internal fun extractPackageName(source: String): String? {
+    val tokens = tokenizeKotlin(source)
+    for (i in tokens.indices) {
+        if (tokens[i].kind == TokKind.WORD && tokens[i].text == "package") {
+            return readDottedName(tokens, i + 1)
+        }
+        if (tokens[i].kind == TokKind.WORD && tokens[i].text == "import") return null
+    }
+    return null
+}
+
+internal fun extractImports(source: String): List<String> {
+    val tokens = tokenizeKotlin(source)
+    val imports = mutableListOf<String>()
+    var i = 0
+    while (i < tokens.size) {
+        if (tokens[i].kind == TokKind.WORD && tokens[i].text == "import") {
+            val name = readDottedName(tokens, i + 1)
+            if (name != null) imports.add(name)
+        }
+        i++
+    }
+    return imports
+}
+
+private fun readDottedName(
+    tokens: List<Tok>,
+    start: Int,
+): String? {
+    var idx = nextSignificant(tokens, start) ?: return null
+    if (tokens[idx].kind != TokKind.WORD) return null
+    val sb = StringBuilder(tokens[idx].text)
+    while (idx + 2 < tokens.size && tokens[idx + 1].kind == TokKind.DOT) {
+        val part = tokens[idx + 2]
+        if (part.kind != TokKind.WORD && part.text != "*") break
+        sb.append('.').append(part.text)
+        idx += 2
+    }
+    return sb.toString()
+}
+
+private fun isAllowedSourceUiImport(
+    relativePath: String,
+    imp: String,
+): Boolean =
+    relativePath == "app/src/main/java/com/tinkernorth/dish/source/notification/OpenDish.kt" &&
+        imp == "com.tinkernorth.dish.ui.main.MainActivity"
+
+private fun hasFullyQualifiedAndroidLog(source: String): Boolean {
+    val tokens = tokenizeKotlin(source)
+    for (i in 0 until tokens.size - QUALIFIED_LOG_TAIL_LEN) {
+        if (isQualifiedAndroidLogAt(tokens, i)) return true
+    }
+    return false
+}
+
+private fun isQualifiedAndroidLogAt(
+    tokens: List<Tok>,
+    index: Int,
+): Boolean {
+    val prev = prevSignificant(tokens, index - 1)
+    if (prev != null && tokens[prev].text == "import") return false
+    val matchesPrefix = tokens[index].text == "android" && tokens[index + 1].kind == TokKind.DOT && tokens[index + 2].text == "util"
+    return matchesPrefix && tokens[index + 3].kind == TokKind.DOT && tokens[index + 4].text == "Log"
+}
+
+private val CORE_AND_COMPOSER_FORBIDDEN_IMPORTS =
+    listOf(
+        "android.view.",
+        "android.widget.",
+        "androidx.appcompat.",
+        "com.google.android.material.",
+        "com.tinkernorth.dish.ui.",
+    )
+
+// Cold lifecycle/device-probe files in hotpath/ that only log on device attach/re-probe, never per-event.
+private val HOTPATH_COLD_LOG_ALLOWLIST =
+    setOf(
+        "app/src/main/java/com/tinkernorth/dish/hotpath/input/PhysicalGamepadRegistry.kt",
+        "app/src/main/java/com/tinkernorth/dish/hotpath/overlay/PadTouchpadCapture.kt",
+    )
+
+private const val QUALIFIED_LOG_TAIL_LEN = 4

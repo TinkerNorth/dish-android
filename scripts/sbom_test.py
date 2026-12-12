@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """scripts/sbom.py: the components SBOM written from the build and what it is checked against.
 
     python3 -m unittest discover -s scripts -p 'sbom_test.py' -t scripts

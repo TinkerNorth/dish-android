@@ -109,14 +109,15 @@ these files.
 
 Every size is a `@dimen`, every colour a `@color`, every word a `@string`, and
 `DESIGN.md` is the reference for the tokens, the styles, the layout composites,
-the navigation destinations and the distribution flavours. A layout that carries
-a raw size or an undeclared dimen fails `LayoutResourceRulesTest`. Views are
-defined in layout XML and inflated, never built in code; standard screens go
-through `BaseGamepadHostActivity.setScaffoldContent`, and all navigation goes
-through `DishNavigator`. A value that is missing from `DESIGN.md` is either
-deliberately one-off (the file says where) or new drift: name it there and route
-the call site through it. `nav_graph.xml` and the destination table in
-`DESIGN.md` are held equal by a test.
+the navigation destinations and the distribution flavours. A layout or non-vector
+drawable that carries a raw size, raw hex colour, or an undeclared dimen fails
+`LayoutResourceRulesTest`. Views are defined in layout XML and inflated, never
+built in code; standard screens go through
+`BaseGamepadHostActivity.setScaffoldContent`, and all navigation goes through
+`DishNavigator` (`UiDisciplineRulesTest` checks both). A value that is missing
+from `DESIGN.md` is either deliberately one-off (the file says where) or new
+drift: name it there and route the call site through it. `nav_graph.xml` and
+the destination table in `DESIGN.md` are held equal by a test.
 
 ## Translations
 
@@ -384,6 +385,14 @@ app, JNI and test code alike.
 - `NativeLookupKeepRulesTest` ties every member the JNI looks up by name to a
   rule in `app/proguard-rules.pro` (see "Adding a JNI lookup", under Touching
   the hot path).
+- `./gradlew checkArchitecture` runs the architecture, code-shape, singleton,
+  suppression, package-boundary, UI-discipline, SPDX, resource, and doc
+  invariant tests (`CodeShapeRulesTest`, `SingletonRulesTest`,
+  `SuppressionRulesTest`, `PackageBoundaryRulesTest`, `UiDisciplineRulesTest`,
+  `SpdxHeaderRulesTest`, `LayoutResourceRulesTest`,
+  `StreamingScreenCoverageTest`, `NativeLookupKeepRulesTest`,
+  `DocumentationAgreesWithCodeTest`, `BackupRulesTest`) without running the
+  full unit test suite.
 - `app/src/androidTest`: instrumented tests for what genuinely needs a
   device; `app/src/androidTestGithub` and `app/src/androidTestAmazon` hold
   the ones about a single flavour.

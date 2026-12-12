@@ -14,7 +14,6 @@ import com.tinkernorth.dish.hotpath.input.capturedSurfaceTableOf
 import com.tinkernorth.dish.hotpath.input.normalize
 import com.tinkernorth.dish.source.connection.TelemetrySink
 import com.tinkernorth.dish.source.connection.TouchpadReport
-import com.tinkernorth.dish.ui.common.ResendPacer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

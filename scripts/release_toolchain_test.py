@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """The tools a tag needs to reach the stores are set up one way, and a pull request sets them up too.
 
 2.8.0 reached GitHub and never reached Google Play: the Play job ran `bundle`, which no pull

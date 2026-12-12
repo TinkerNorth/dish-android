@@ -7,9 +7,9 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
+import com.tinkernorth.dish.core.model.GamepadSkin
 import com.tinkernorth.dish.repository.gamepadSkinFromStorage
 import com.tinkernorth.dish.repository.toStorageValue
-import com.tinkernorth.dish.ui.common.GamepadSkin
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton

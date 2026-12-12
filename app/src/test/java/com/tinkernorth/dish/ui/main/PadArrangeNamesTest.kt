@@ -3,8 +3,8 @@
 
 package com.tinkernorth.dish.ui.main
 
-import com.tinkernorth.dish.ui.common.GamepadSkin
-import com.tinkernorth.dish.ui.common.PadControl
+import com.tinkernorth.dish.core.model.GamepadSkin
+import com.tinkernorth.dish.core.model.PadControl
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """Fails unless a build ships libsatellite.so for exactly the ABIs given, so a dropped or an extra
 ABI fails the build that made it. An APK is read twice: its lib/ entries, and the native-code line
 of aapt2's badging, which is what a store reads. An AAB is read from its base module's lib/; aapt2

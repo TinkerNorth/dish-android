@@ -3,13 +3,8 @@
 package com.tinkernorth.dish.ui.common
 
 import android.view.MotionEvent
-import com.tinkernorth.dish.ui.common.ABXY_BTN_SPACING_FACTOR
-import com.tinkernorth.dish.ui.common.ABXY_CENTER_ZONE_FRACTION
-import com.tinkernorth.dish.ui.common.CENTER_BTN_PICKUP_FACTOR
-import com.tinkernorth.dish.ui.common.DPAD_DIAGONAL_THRESHOLD
-import com.tinkernorth.dish.ui.common.PICKUP_RADIUS_FACTOR
-import com.tinkernorth.dish.ui.common.TRACKPAD_TAP_MAX_MS
-import com.tinkernorth.dish.ui.common.TRIGGER_MAX
+import com.tinkernorth.dish.core.model.PadControl
+import com.tinkernorth.dish.hotpath.overlay.TouchpadState
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
@@ -29,7 +24,7 @@ internal class GamepadGestureRecognizer {
 
     // Wire-shaped trackpad snapshot, mutated in place like [state]; the view forwards it
     // whenever [consumeTrackpadDirty] reports a change.
-    val trackpadState = TouchpadSurfaceView.TouchpadState()
+    val trackpadState = TouchpadState()
 
     data class TrackpadTap(
         val x: Short,

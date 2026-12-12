@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: LGPL-3.0-or-later
 # Android's system error dialogs on a CI emulator. A home app that stops
 # responding while the emulator boots, or later, gets an "isn't responding"
 # dialog drawn over whatever is in front, and the dialog takes the taps meant

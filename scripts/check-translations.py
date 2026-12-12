@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """Fails when a translatable string in one source set's values/ is missing from one of that source
 set's own locales, for every app/src/*/res: main, each flavor and each shared flavor directory.
 Mirrors lint's MissingTranslation without starting Gradle.

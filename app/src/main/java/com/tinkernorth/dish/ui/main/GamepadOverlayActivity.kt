@@ -21,9 +21,15 @@ import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.core.input.hidToXusb
 import com.tinkernorth.dish.core.input.withMicMute
 import com.tinkernorth.dish.core.model.Feature
+import com.tinkernorth.dish.core.model.GamepadSkin
 import com.tinkernorth.dish.core.model.SlotCapabilities
+import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
+import com.tinkernorth.dish.core.model.gamepadSkinFromName
 import com.tinkernorth.dish.core.net.moonlight.BTN_TOUCHPAD
 import com.tinkernorth.dish.databinding.ActivityGamepadOverlayBinding
+import com.tinkernorth.dish.hotpath.overlay.ResendPacer
+import com.tinkernorth.dish.hotpath.overlay.TouchpadReportBuffer
+import com.tinkernorth.dish.hotpath.overlay.TouchpadState
 import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
 import com.tinkernorth.dish.source.sensor.MotionRateLimiter
 import com.tinkernorth.dish.source.sensor.MotionStreamState
@@ -35,12 +41,7 @@ import com.tinkernorth.dish.source.store.PadArrangementStore
 import com.tinkernorth.dish.source.store.PadTitleBarStore
 import com.tinkernorth.dish.source.store.VirtualPadFeedback
 import com.tinkernorth.dish.ui.common.DishNavigator
-import com.tinkernorth.dish.ui.common.GamepadSkin
 import com.tinkernorth.dish.ui.common.GamepadTouchView
-import com.tinkernorth.dish.ui.common.ResendPacer
-import com.tinkernorth.dish.ui.common.TouchpadReportBuffer
-import com.tinkernorth.dish.ui.common.TouchpadSurfaceView
-import com.tinkernorth.dish.ui.common.gamepadSkinFromName
 import com.tinkernorth.dish.ui.common.observeWhileStarted
 import com.tinkernorth.dish.ui.common.paintConnectionMenuItem
 import com.tinkernorth.dish.ui.common.setupDishToolbar
@@ -88,7 +89,7 @@ class GamepadOverlayActivity :
     // @Volatile for main-thread write / resend-thread read.
     @Volatile private var lastReportedState: GamepadTouchView.GamepadState? = null
 
-    @Volatile private var lastReportedTrackpad: TouchpadSurfaceView.TouchpadState? = null
+    @Volatile private var lastReportedTrackpad: TouchpadState? = null
 
     // The trackpad's wire frame, one per sending thread.
     private val uiTrackpadReport = TouchpadReportBuffer()
@@ -215,7 +216,7 @@ class GamepadOverlayActivity :
 
     // Resend-thread-only (single-threaded Handler dispatcher).
     private var lastResentSnapshot: GamepadTouchView.GamepadState? = null
-    private var lastResentTrackpadSnapshot: TouchpadSurfaceView.TouchpadState? = null
+    private var lastResentTrackpadSnapshot: TouchpadState? = null
     private val trackpadResendPacer = ResendPacer()
 
     /**
@@ -456,7 +457,7 @@ class GamepadOverlayActivity :
         )
     }
 
-    override fun onTrackpadStateChanged(state: TouchpadSurfaceView.TouchpadState) {
+    override fun onTrackpadStateChanged(state: TouchpadState) {
         inputRateStore.recordScreenSample()
         lastReportedTrackpad = state
         when (pointerRouteFor(hub.summary(connectionId))) {
@@ -469,7 +470,7 @@ class GamepadOverlayActivity :
     }
 
     private fun sendSatelliteTrackpadReport(
-        state: TouchpadSurfaceView.TouchpadState,
+        state: TouchpadState,
         buffer: TouchpadReportBuffer,
     ) {
         satellite.get(connectionId)?.let { sendTrackpadReport(it, state, buffer) }
@@ -482,7 +483,7 @@ class GamepadOverlayActivity :
 
     private fun sendTrackpadReport(
         sink: com.tinkernorth.dish.source.connection.TelemetrySink,
-        state: TouchpadSurfaceView.TouchpadState,
+        state: TouchpadState,
         buffer: TouchpadReportBuffer,
     ) {
         sink.sendTouchpad(VIRTUAL_SLOT_ID, buffer.reportOf(state, buttonPressed = state.buttonPressed))

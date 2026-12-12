@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """scripts/filter-sarif.py keeps first-party results and drops the ones a config's paths-ignore names.
 
     python3 -m unittest discover -s scripts -p 'filter_sarif_test.py' -t scripts

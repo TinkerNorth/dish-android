@@ -4,6 +4,7 @@ package com.tinkernorth.dish.ui.common
 
 import android.view.MotionEvent
 import com.tinkernorth.dish.core.input.hidToXusb
+import com.tinkernorth.dish.core.model.PadControl
 import io.mockk.every
 import io.mockk.mockk
 import org.junit.Assert.assertEquals

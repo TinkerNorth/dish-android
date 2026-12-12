@@ -73,7 +73,7 @@ class PhysicalGamepadRegistry
             scope: CoroutineScope,
             native: PhysicalInputNative,
             btConnections: BluetoothConnections,
-        ) : this(context, scope, native, btConnections, Build.VERSION.SDK_INT, { listenerThreadHandler() })
+        ) : this(context, scope, native, btConnections, Build.VERSION.SDK_INT, ::listenerThreadHandler)
 
         data class Device(
             val id: Int,
@@ -745,9 +745,6 @@ class PhysicalGamepadRegistry
 
         companion object {
             private const val TAG = "PhysicalGamepadRegistry"
-            private const val LISTENER_THREAD = "dish-gamepad-registry"
-
-            private fun listenerThreadHandler(): Handler = Handler(HandlerThread(LISTENER_THREAD).apply { start() }.looper)
 
             // Covers a USB cable jiggle / re-enumeration without holding state long enough that a real removal feels stuck.
             private const val DISCONNECT_GRACE_SEC = 5
@@ -755,6 +752,10 @@ class PhysicalGamepadRegistry
             private const val DISCONNECT_TICK_MS = 1000L
         }
     }
+
+private const val LISTENER_THREAD = "dish-gamepad-registry"
+
+private fun listenerThreadHandler(): Handler = Handler(HandlerThread(LISTENER_THREAD).apply { start() }.looper)
 
 // A Direct-claimed pad is registered under a negative synthetic id; framework ids are Android's own.
 internal fun isSyntheticId(deviceId: Int): Boolean = deviceId < 0

@@ -4,6 +4,11 @@
 package com.tinkernorth.dish.ui.main
 
 import androidx.lifecycle.SavedStateHandle
+import com.tinkernorth.dish.core.model.GamepadSkin
+import com.tinkernorth.dish.core.model.MIN_SIZE_PERCENT
+import com.tinkernorth.dish.core.model.PadArrangement
+import com.tinkernorth.dish.core.model.PadControl
+import com.tinkernorth.dish.core.model.PadPoint
 import com.tinkernorth.dish.di.AppModule
 import com.tinkernorth.dish.repository.PadArrangementRepository
 import com.tinkernorth.dish.repository.mapBackedPrefs
@@ -11,13 +16,8 @@ import com.tinkernorth.dish.source.store.LastPadSkinStore
 import com.tinkernorth.dish.source.store.PadArrangementStore
 import com.tinkernorth.dish.ui.common.ArrangeTouch
 import com.tinkernorth.dish.ui.common.GamepadLayout
-import com.tinkernorth.dish.ui.common.GamepadSkin
-import com.tinkernorth.dish.ui.common.MIN_SIZE_PERCENT
 import com.tinkernorth.dish.ui.common.NO_INSETS
-import com.tinkernorth.dish.ui.common.PadArrangement
-import com.tinkernorth.dish.ui.common.PadControl
 import com.tinkernorth.dish.ui.common.PadFrame
-import com.tinkernorth.dish.ui.common.PadPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher

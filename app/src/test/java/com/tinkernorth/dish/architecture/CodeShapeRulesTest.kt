@@ -9,36 +9,11 @@ import org.junit.Test
 import java.io.File
 
 class CodeShapeRulesTest {
-    private val appDir: File =
-        generateSequence(File(System.getProperty("user.dir") ?: ".").absoluteFile) { it.parentFile }
-            .flatMap { sequenceOf(it, File(it, "app")) }
-            .first { File(it, "src/main/AndroidManifest.xml").exists() }
-
-    private val repoDir: File = requireNotNull(appDir.parentFile)
-
-    private val sourceDirs: List<File> =
-        appDir
-            .resolve("src")
-            .listFiles()
-            .orEmpty()
-            .filter(File::isDirectory)
-            .plus(repoDir.resolve("baselineprofile/src/main"))
-            .filter(File::exists)
-
-    private fun kotlinFiles(): List<File> =
-        sourceDirs
-            .flatMap(::walkKotlinFiles)
-            .sortedBy(::relativePath)
-
-    private fun walkKotlinFiles(dir: File): List<File> = dir.walkTopDown().filter(::isKotlinFile).toList()
-
-    private fun isKotlinFile(file: File): Boolean = file.isFile && file.extension == "kt"
-
-    private fun relativePath(file: File): String = file.relativeTo(repoDir).path.replace(File.separatorChar, '/')
+    private val layout = discoverRepoLayout()
 
     @Test
     fun `no anonymous functions, anonymous objects, callback bags, or non-inline callback bodies in repo sources`() {
-        val files = kotlinFiles()
+        val files = layout.allKotlinFiles()
         assertTrue("expected to scan repo kotlin files", files.size > MIN_SCANNED_FILES)
         val findings = files.flatMap(::findingsInFile)
         assertEquals(emptyList<String>(), findings)
@@ -131,7 +106,7 @@ class CodeShapeRulesTest {
     }
 
     private fun findingsInFile(file: File): List<String> {
-        val path = relativePath(file)
+        val path = layout.relativePath(file)
         return scanCodeShape(file.readText()).map { finding ->
             "$path:${finding.line} [${finding.kind}] ${finding.context}"
         }
@@ -154,28 +129,6 @@ internal data class ShapeFinding(
     val line: Int,
     val kind: ShapeViolationKind,
     val context: String,
-)
-
-private enum class TokKind {
-    WORD,
-    LBRACE,
-    RBRACE,
-    LPAREN,
-    RPAREN,
-    COLON,
-    ARROW,
-    EQ,
-    DOT,
-    COMMA,
-    SEMI,
-    NEWLINE,
-    OTHER,
-}
-
-private data class Tok(
-    val kind: TokKind,
-    val text: String,
-    val line: Int,
 )
 
 private data class LambdaCallSite(
@@ -264,11 +217,16 @@ private fun inspectAnonymousObjectAt(
 ) {
     val tok = tokens[index]
     if (tok.kind != TokKind.WORD || tok.text != "object") return
+    val prev = prevSignificant(tokens, index - 1)
+    if (prev != null && tokens[prev].text == "companion") return
     val next = nextSignificant(tokens, index + 1) ?: return
-    if (tokens[next].kind != TokKind.COLON) return
-    val typeIdx = nextSignificant(tokens, next + 1)
-    val typeName = typeIdx?.let { tokens[it].text } ?: "?"
-    out.add(ShapeFinding(tok.line, ShapeViolationKind.ANONYMOUS_OBJECT, "object : $typeName"))
+    if (tokens[next].kind == TokKind.COLON) {
+        val typeIdx = nextSignificant(tokens, next + 1)
+        val typeName = typeIdx?.let { tokens[it].text } ?: "?"
+        out.add(ShapeFinding(tok.line, ShapeViolationKind.ANONYMOUS_OBJECT, "object : $typeName"))
+    } else if (tokens[next].kind == TokKind.LBRACE) {
+        out.add(ShapeFinding(tok.line, ShapeViolationKind.ANONYMOUS_OBJECT, "object { ... }"))
+    }
 }
 
 private fun scanCallbackCollections(
@@ -549,219 +507,4 @@ private fun findLambdaBodyStart(
     return openIdx + 1
 }
 
-private fun matchBraces(tokens: List<Tok>): Map<Int, Int> {
-    val stack = ArrayDeque<Int>()
-    val map = mutableMapOf<Int, Int>()
-    for (i in tokens.indices) {
-        when (tokens[i].kind) {
-            TokKind.LBRACE -> stack.addLast(i)
-            TokKind.RBRACE -> if (stack.isNotEmpty()) map[stack.removeLast()] = i
-            else -> Unit
-        }
-    }
-    return map
-}
-
-private fun matchParens(tokens: List<Tok>): Map<Int, Int> {
-    val stack = ArrayDeque<Int>()
-    val map = mutableMapOf<Int, Int>()
-    for (i in tokens.indices) {
-        when (tokens[i].kind) {
-            TokKind.LPAREN -> stack.addLast(i)
-            TokKind.RPAREN -> if (stack.isNotEmpty()) map[i] = stack.removeLast()
-            else -> Unit
-        }
-    }
-    return map
-}
-
-private fun prevSignificant(
-    tokens: List<Tok>,
-    start: Int,
-): Int? {
-    var i = start
-    while (i >= 0) {
-        if (tokens[i].kind != TokKind.NEWLINE) return i
-        i--
-    }
-    return null
-}
-
-private fun nextSignificant(
-    tokens: List<Tok>,
-    start: Int,
-): Int? {
-    var i = start
-    while (i < tokens.size) {
-        if (tokens[i].kind != TokKind.NEWLINE) return i
-        i++
-    }
-    return null
-}
-
-private class KotlinLexer(
-    private val source: String,
-) {
-    private val tokens = mutableListOf<Tok>()
-    private var i = 0
-    private var line = 1
-
-    fun tokenize(): List<Tok> {
-        while (i < source.length) {
-            step()
-        }
-        return tokens
-    }
-
-    private fun step() {
-        val c = source[i]
-        when {
-            c == '\n' -> {
-                tokens.add(Tok(TokKind.NEWLINE, "\n", line))
-                line++
-                i++
-            }
-            c == ' ' || c == '\t' || c == '\r' -> i++
-            startsWith("//") -> skipLineComment()
-            startsWith("/*") -> skipBlockComment()
-            startsWith("\"\"\"") -> skipRawString()
-            c == '"' -> skipString()
-            c == '\'' -> skipCharLiteral()
-            c == '`' -> readBacktickIdentifier()
-            else -> readCodeToken(c)
-        }
-    }
-
-    private fun readCodeToken(c: Char) {
-        val twoChar = readTwoCharToken()
-        if (twoChar != null) {
-            tokens.add(twoChar)
-            return
-        }
-        val singleKind = singleCharKind(c)
-        if (singleKind != null) {
-            tokens.add(Tok(singleKind, c.toString(), line))
-            i++
-            return
-        }
-        if (c.isLetter() || c == '_') {
-            readWord()
-            return
-        }
-        tokens.add(Tok(TokKind.OTHER, c.toString(), line))
-        i++
-    }
-
-    private fun readTwoCharToken(): Tok? {
-        if (i + 1 >= source.length) return null
-        val pair = source.substring(i, i + 2)
-        val kind =
-            when (pair) {
-                "->" -> TokKind.ARROW
-                "?.", "?:", "::", "&&", "||" -> TokKind.OTHER
-                else -> return null
-            }
-        i += 2
-        return Tok(kind, pair, line)
-    }
-
-    private fun readWord() {
-        val start = i
-        while (i < source.length && (source[i].isLetterOrDigit() || source[i] == '_')) i++
-        tokens.add(Tok(TokKind.WORD, source.substring(start, i), line))
-    }
-
-    private fun skipLineComment() {
-        i += 2
-        while (i < source.length && source[i] != '\n') i++
-    }
-
-    private fun skipBlockComment() {
-        var depth = 1
-        i += 2
-        while (i < source.length && depth > 0) {
-            if (source[i] == '\n') line++
-            when {
-                startsWith("/*") -> {
-                    depth++
-                    i += 2
-                }
-                startsWith("*/") -> {
-                    depth--
-                    i += 2
-                }
-                else -> i++
-            }
-        }
-    }
-
-    private fun skipRawString() {
-        val startLine = line
-        i += TRIPLE_QUOTE_LEN
-        while (i < source.length && !startsWith("\"\"\"")) {
-            if (source[i] == '\n') line++
-            i++
-        }
-        i = minOf(source.length, i + TRIPLE_QUOTE_LEN)
-        tokens.add(Tok(TokKind.OTHER, "\"\"", startLine))
-    }
-
-    private fun skipString() {
-        val startLine = line
-        i++
-        while (i < source.length && source[i] != '"') {
-            if (source[i] == '\\') {
-                i += 2
-            } else {
-                if (source[i] == '\n') line++
-                i++
-            }
-        }
-        i = minOf(source.length, i + 1)
-        tokens.add(Tok(TokKind.OTHER, "\"\"", startLine))
-    }
-
-    private fun skipCharLiteral() {
-        val startLine = line
-        i++
-        while (i < source.length && source[i] != '\'') {
-            if (source[i] == '\n') line++
-            i += if (source[i] == '\\') 2 else 1
-        }
-        i = minOf(source.length, i + 1)
-        tokens.add(Tok(TokKind.OTHER, "''", startLine))
-    }
-
-    private fun readBacktickIdentifier() {
-        val start = i
-        val startLine = line
-        i++
-        while (i < source.length && source[i] != '`') {
-            if (source[i] == '\n') line++
-            i++
-        }
-        i = minOf(source.length, i + 1)
-        tokens.add(Tok(TokKind.WORD, source.substring(start, i), startLine))
-    }
-
-    private fun startsWith(prefix: String): Boolean = source.regionMatches(i, prefix, 0, prefix.length)
-}
-
-private fun singleCharKind(c: Char): TokKind? =
-    when (c) {
-        '{' -> TokKind.LBRACE
-        '}' -> TokKind.RBRACE
-        '(' -> TokKind.LPAREN
-        ')' -> TokKind.RPAREN
-        ':' -> TokKind.COLON
-        '=' -> TokKind.EQ
-        '.' -> TokKind.DOT
-        ',' -> TokKind.COMMA
-        ';' -> TokKind.SEMI
-        else -> null
-    }
-
-private fun tokenizeKotlin(source: String): List<Tok> = KotlinLexer(source).tokenize()
-
 private const val CALLBACK_TYPE_LOOKAHEAD = 20
-private const val TRIPLE_QUOTE_LEN = 3

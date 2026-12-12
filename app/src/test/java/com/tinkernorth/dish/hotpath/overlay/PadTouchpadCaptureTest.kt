@@ -13,7 +13,6 @@ import com.tinkernorth.dish.hotpath.input.NO_POINTER_LIFTING
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.source.connection.TelemetrySink
 import com.tinkernorth.dish.source.connection.TouchpadReport
-import com.tinkernorth.dish.ui.common.ResendPacer
 import io.mockk.Called
 import io.mockk.every
 import io.mockk.mockk

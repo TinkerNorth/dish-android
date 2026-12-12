@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
-package com.tinkernorth.dish.ui.common
+package com.tinkernorth.dish.hotpath.overlay
 
 import com.tinkernorth.dish.hotpath.input.PadTouchFrame
 import com.tinkernorth.dish.source.connection.TouchpadReport
@@ -34,7 +34,7 @@ class TouchpadReportBuffer {
      * are the caller's: a pad surface sends its own click, the mouse surface its buttons and wheel.
      */
     fun reportOf(
-        fingers: TouchpadSurfaceView.TouchpadState,
+        fingers: TouchpadState,
         buttonPressed: Boolean,
         rightPressed: Boolean = false,
         middlePressed: Boolean = false,

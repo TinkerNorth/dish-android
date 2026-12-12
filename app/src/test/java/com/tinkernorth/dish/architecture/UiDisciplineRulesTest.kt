@@ -1,0 +1,282 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+package com.tinkernorth.dish.architecture
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/**
+ * Enforces CONTRIBUTING.md's UI rules:
+ * - Views are inflated from XML, never constructed programmatically in Kotlin.
+ * - No raw dp/sp density math in `ui/` outside custom canvas `View` subclasses.
+ * - All in-app Activity navigation goes through `DishNavigator` (plus `OpenDish.kt`'s launcher `PendingIntent`).
+ */
+class UiDisciplineRulesTest {
+    private val layout = discoverRepoLayout()
+
+    @Test
+    fun `no programmatic view construction or raw density math in ui sources`() {
+        val uiFiles =
+            layout
+                .productionKotlinFiles()
+                .filter { file -> layout.relativePath(file).contains("/dish/ui/") }
+        assertTrue("expected to scan ui kotlin files", uiFiles.size > MIN_UI_FILES)
+        val findings = uiFiles.flatMap(::uiFindingsInFile)
+        assertEquals(emptyList<String>(), findings)
+    }
+
+    @Test
+    fun `all in-app activity navigation goes through DishNavigator`() {
+        val prodFiles = layout.productionKotlinFiles()
+        assertTrue("expected to scan production kotlin files", prodFiles.size > MIN_UI_FILES)
+        val findings = prodFiles.flatMap(::navigationFindingsInFile)
+        assertEquals(emptyList<String>(), findings)
+    }
+
+    @Test
+    fun `programmatic view construction is caught while inheritance and findViewById are allowed`() {
+        val bad =
+            """
+            fun build(context: Context): View {
+                val frame = FrameLayout(context)
+                val label = TextView(context)
+                return frame
+            }
+            """.trimIndent()
+        assertEquals(
+            listOf(UiViolationKind.PROGRAMMATIC_VIEW, UiViolationKind.PROGRAMMATIC_VIEW),
+            scanUiDiscipline("app/src/main/java/com/tinkernorth/dish/ui/Bad.kt", bad).map(UiFinding::kind),
+        )
+
+        val good =
+            """
+            class HoldButtonView(context: Context) : MaterialButton(context) {
+                fun find(root: View) = root.findViewById<TextView>(R.id.label)
+            }
+            """.trimIndent()
+        assertEquals(
+            emptyList<UiFinding>(),
+            scanUiDiscipline("app/src/main/java/com/tinkernorth/dish/ui/Good.kt", good),
+        )
+    }
+
+    @Test
+    fun `raw density math outside custom canvas views is caught`() {
+        val source =
+            """
+            fun px(resources: Resources): Float =
+                TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 8f, resources.displayMetrics) +
+                    resources.displayMetrics.density
+            """.trimIndent()
+        assertEquals(
+            listOf(UiViolationKind.RAW_DENSITY_MATH, UiViolationKind.RAW_DENSITY_MATH),
+            scanUiDiscipline("app/src/main/java/com/tinkernorth/dish/ui/Bad.kt", source).map(UiFinding::kind),
+        )
+    }
+
+    @Test
+    fun `direct activity class navigation outside DishNavigator is caught`() {
+        val source = "fun open(ctx: Context) = ctx.startActivity(Intent(ctx, SettingsActivity::class.java))\n"
+        assertEquals(
+            listOf(UiViolationKind.DIRECT_ACTIVITY_NAV),
+            scanActivityNavigation("app/src/main/java/com/tinkernorth/dish/ui/Bad.kt", source).map(UiFinding::kind),
+        )
+        assertEquals(
+            emptyList<UiFinding>(),
+            scanActivityNavigation("app/src/main/java/com/tinkernorth/dish/ui/common/DishNavigator.kt", source),
+        )
+    }
+
+    private fun uiFindingsInFile(file: File): List<String> {
+        val path = layout.relativePath(file)
+        return scanUiDiscipline(path, file.readText()).map { finding ->
+            "$path:${finding.line} [${finding.kind}] ${finding.context}"
+        }
+    }
+
+    private fun navigationFindingsInFile(file: File): List<String> {
+        val path = layout.relativePath(file)
+        return scanActivityNavigation(path, file.readText()).map { finding ->
+            "$path:${finding.line} [${finding.kind}] ${finding.context}"
+        }
+    }
+
+    private companion object {
+        const val MIN_UI_FILES = 20
+    }
+}
+
+internal enum class UiViolationKind {
+    PROGRAMMATIC_VIEW,
+    RAW_DENSITY_MATH,
+    DIRECT_ACTIVITY_NAV,
+}
+
+internal data class UiFinding(
+    val line: Int,
+    val kind: UiViolationKind,
+    val context: String,
+)
+
+internal fun scanUiDiscipline(
+    relativePath: String,
+    source: String,
+): List<UiFinding> {
+    val tokens = tokenizeKotlin(source)
+    val findings = mutableListOf<UiFinding>()
+    scanProgrammaticViews(tokens, findings)
+    if (relativePath !in CANVAS_VIEW_DENSITY_ALLOWLIST) {
+        scanDensityMath(tokens, findings)
+    }
+    return findings.sortedBy(UiFinding::line)
+}
+
+internal fun scanActivityNavigation(
+    relativePath: String,
+    source: String,
+): List<UiFinding> {
+    if (relativePath in ACTIVITY_NAV_ALLOWLIST) return emptyList()
+    val tokens = tokenizeKotlin(source)
+    val findings = mutableListOf<UiFinding>()
+    for (i in 0 until tokens.size - 2) {
+        val tok = tokens[i]
+        if (
+            tok.kind == TokKind.WORD &&
+            tok.text.endsWith("Activity") &&
+            tokens[i + 1].text == "::" &&
+            tokens[i + 2].text == "class"
+        ) {
+            findings.add(UiFinding(tok.line, UiViolationKind.DIRECT_ACTIVITY_NAV, "${tok.text}::class"))
+        }
+    }
+    return findings
+}
+
+private fun scanProgrammaticViews(
+    tokens: List<Tok>,
+    out: MutableList<UiFinding>,
+) {
+    for (i in tokens.indices) {
+        inspectProgrammaticViewAt(tokens, i, out)
+    }
+}
+
+private fun inspectProgrammaticViewAt(
+    tokens: List<Tok>,
+    index: Int,
+    out: MutableList<UiFinding>,
+) {
+    val tok = tokens[index]
+    if (tok.kind != TokKind.WORD || tok.text !in FORBIDDEN_VIEW_CONSTRUCTORS) return
+    val next = nextSignificant(tokens, index + 1) ?: return
+    if (tokens[next].kind != TokKind.LPAREN) return
+    if (isSupertypeDelegation(tokens, index)) return
+    out.add(UiFinding(tok.line, UiViolationKind.PROGRAMMATIC_VIEW, "${tok.text}(...)"))
+}
+
+private fun isSupertypeDelegation(
+    tokens: List<Tok>,
+    typeIdx: Int,
+): Boolean {
+    var i = typeIdx - 1
+    var parenDepth = 0
+    while (i >= 0) {
+        val tok = tokens[i]
+        when {
+            tok.kind == TokKind.RPAREN -> parenDepth++
+            tok.kind == TokKind.LPAREN && parenDepth > 0 -> parenDepth--
+            parenDepth > 0 -> Unit
+            tok.kind == TokKind.COLON -> return isPrecededByClassHeader(tokens, i - 1)
+            tok.kind == TokKind.COMMA -> Unit
+            tok.kind == TokKind.DOT -> Unit
+            tok.kind == TokKind.NEWLINE -> Unit
+            else -> return false
+        }
+        i--
+    }
+    return false
+}
+
+private fun isPrecededByClassHeader(
+    tokens: List<Tok>,
+    start: Int,
+): Boolean {
+    var i = start
+    var parenDepth = 0
+    var angleDepth = 0
+    while (i >= 0) {
+        val tok = tokens[i]
+        when {
+            tok.kind == TokKind.RPAREN -> parenDepth++
+            tok.kind == TokKind.LPAREN && parenDepth > 0 -> parenDepth--
+            tok.text == ">" -> angleDepth++
+            tok.text == "<" && angleDepth > 0 -> angleDepth--
+            parenDepth > 0 || angleDepth > 0 -> Unit
+            tok.kind == TokKind.WORD && tok.text == "class" -> return true
+            tok.kind == TokKind.LBRACE || tok.kind == TokKind.RBRACE || tok.kind == TokKind.SEMI || tok.kind == TokKind.EQ -> return false
+            tok.kind == TokKind.WORD && tok.text in NON_CLASS_HEADER_STOPS -> return false
+        }
+        i--
+    }
+    return false
+}
+
+private fun scanDensityMath(
+    tokens: List<Tok>,
+    out: MutableList<UiFinding>,
+) {
+    for (i in tokens.indices) {
+        val tok = tokens[i]
+        if (tok.kind == TokKind.WORD && tok.text == "applyDimension") {
+            out.add(UiFinding(tok.line, UiViolationKind.RAW_DENSITY_MATH, "applyDimension"))
+        } else if (tok.kind == TokKind.WORD && tok.text == "displayMetrics") {
+            val dot = nextSignificant(tokens, i + 1)
+            val prop = dot?.let { nextSignificant(tokens, it + 1) }
+            if (dot != null && tokens[dot].kind == TokKind.DOT && prop != null && tokens[prop].text in DENSITY_PROPS) {
+                out.add(UiFinding(tok.line, UiViolationKind.RAW_DENSITY_MATH, "displayMetrics.${tokens[prop].text}"))
+            }
+        }
+    }
+}
+
+private val FORBIDDEN_VIEW_CONSTRUCTORS =
+    setOf(
+        "TextView",
+        "LinearLayout",
+        "ImageView",
+        "Button",
+        "MaterialButton",
+        "FrameLayout",
+        "RelativeLayout",
+        "ConstraintLayout",
+        "ScrollView",
+        "HorizontalScrollView",
+        "CheckBox",
+        "SwitchMaterial",
+        "MaterialSwitch",
+        "MaterialCardView",
+        "EditText",
+        "RecyclerView",
+        "ProgressBar",
+        "Space",
+    )
+
+private val DENSITY_PROPS = setOf("density", "scaledDensity")
+private val NON_CLASS_HEADER_STOPS = setOf("fun", "val", "var", "return")
+
+// Custom canvas Views where drawing metrics are measured in canvas pixels rather than XML dimens.
+private val CANVAS_VIEW_DENSITY_ALLOWLIST =
+    setOf(
+        "app/src/main/java/com/tinkernorth/dish/ui/common/GamepadTouchView.kt",
+        "app/src/main/java/com/tinkernorth/dish/ui/common/ScrollStripView.kt",
+    )
+
+// DishNavigator owns all in-app Activity routing; OpenDish builds the notification launcher PendingIntent.
+private val ACTIVITY_NAV_ALLOWLIST =
+    setOf(
+        "app/src/main/java/com/tinkernorth/dish/ui/common/DishNavigator.kt",
+        "app/src/main/java/com/tinkernorth/dish/source/notification/OpenDish.kt",
+    )
