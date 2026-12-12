@@ -89,30 +89,30 @@ class CardsIntegrationTest {
     @Test
     fun unboundVirtualControllerCard_showsPlaceholdersBindButtonAndAddControllerCard() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            val notBound = context.getString(R.string.binding_card_not_bound)
-            val notSet = context.getString(R.string.card_value_not_set)
-            val notStreaming = context.getString(R.string.card_value_not_streaming)
-            val bindLabel = context.getString(R.string.card_action_bind)
-
             assertTrue(
                 "controller card should render unbound state",
-                await {
-                    readFrom(scenario) { activity ->
-                        val sends = activity.findViewById<TextView>(R.id.tvSendsToValue)?.text?.toString()
-                        val bind = activity.findViewById<MaterialButton>(R.id.btnPrimaryFilled)
-                        sends == notBound && bind?.isVisible == true && bind.text.toString() == bindLabel
-                    }
-                },
+                await { readFrom(scenario, ::isUnboundControllerCardReady) },
             )
-
-            scenario.onActivity { activity ->
-                assertEquals(notSet, activity.findViewById<TextView>(R.id.tvEmulateValue).text.toString())
-                assertEquals(notStreaming, activity.findViewById<TextView>(R.id.tvRatesEmpty).text.toString())
-                assertFalse(activity.findViewById<View>(R.id.btnConfigure).isVisible)
-                assertNotNull(activity.findViewById<View>(R.id.cardAddController))
-                assertNotNull(activity.findViewById<View>(R.id.btnAddController))
-            }
+            scenario.onActivity(::assertUnboundControllerCardDetails)
         }
+    }
+
+    private fun isUnboundControllerCardReady(activity: MainActivity): Boolean {
+        val notBound = context.getString(R.string.binding_card_not_bound)
+        val bindLabel = context.getString(R.string.card_action_bind)
+        val sends = activity.findViewById<TextView>(R.id.tvSendsToValue)?.text?.toString()
+        val bind = activity.findViewById<MaterialButton>(R.id.btnPrimaryFilled)
+        return sends == notBound && bind?.isVisible == true && bind.text.toString() == bindLabel
+    }
+
+    private fun assertUnboundControllerCardDetails(activity: MainActivity) {
+        val notSet = context.getString(R.string.card_value_not_set)
+        val notStreaming = context.getString(R.string.card_value_not_streaming)
+        assertEquals(notSet, activity.findViewById<TextView>(R.id.tvEmulateValue).text.toString())
+        assertEquals(notStreaming, activity.findViewById<TextView>(R.id.tvRatesEmpty).text.toString())
+        assertFalse(activity.findViewById<View>(R.id.btnConfigure).isVisible)
+        assertNotNull(activity.findViewById<View>(R.id.cardAddController))
+        assertNotNull(activity.findViewById<View>(R.id.btnAddController))
     }
 
     @Test
@@ -132,29 +132,9 @@ class CardsIntegrationTest {
         assertTrue(AppSingletons.hub.bind(VIRTUAL_SLOT_ID, id, CONTROLLER_TYPE_XBOX))
 
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            val streaming = context.getString(R.string.card_status_streaming)
-            val openGamepad = context.getString(R.string.card_action_open_gamepad)
-
             assertTrue(
                 "bound controller card should show streaming status and Open gamepad",
-                await {
-                    readFrom(scenario) { activity ->
-                        val status = activity.findViewById<TextView>(R.id.tvStatusWords)?.text?.toString()
-                        val sends =
-                            activity
-                                .findViewById<TextView>(R.id.tvSendsToValue)
-                                ?.text
-                                ?.toString()
-                                .orEmpty()
-                        val tonal = activity.findViewById<MaterialButton>(R.id.btnPrimaryTonal)
-                        val configure = activity.findViewById<View>(R.id.btnConfigure)
-                        status == streaming &&
-                            sends.contains("Living Room PC") &&
-                            tonal?.isVisible == true &&
-                            tonal.text.toString() == openGamepad &&
-                            configure?.isVisible == true
-                    }
-                },
+                await { readFrom(scenario, ::isBoundControllerCardStreaming) },
             )
 
             scenario.onActivity { it.findViewById<View>(R.id.btnConfigure).performClick() }
@@ -164,6 +144,25 @@ class CardsIntegrationTest {
             )
             finishResumed(ConfigureBindingsActivity::class.java)
         }
+    }
+
+    private fun isBoundControllerCardStreaming(activity: MainActivity): Boolean {
+        val streaming = context.getString(R.string.card_status_streaming)
+        val openGamepad = context.getString(R.string.card_action_open_gamepad)
+        val status = activity.findViewById<TextView>(R.id.tvStatusWords)?.text?.toString()
+        val sends =
+            activity
+                .findViewById<TextView>(R.id.tvSendsToValue)
+                ?.text
+                ?.toString()
+                .orEmpty()
+        val tonal = activity.findViewById<MaterialButton>(R.id.btnPrimaryTonal)
+        val configure = activity.findViewById<View>(R.id.btnConfigure)
+        return status == streaming &&
+            sends.contains("Living Room PC") &&
+            tonal?.isVisible == true &&
+            tonal.text.toString() == openGamepad &&
+            configure?.isVisible == true
     }
 
     @Test
@@ -182,32 +181,16 @@ class CardsIntegrationTest {
         )
 
         ActivityScenario.launch(ConnectionsActivity::class.java).use { scenario ->
-            val openMouse = context.getString(R.string.card_action_open_mouse)
-            val connectLabel = context.getString(R.string.pc_action_connect)
-            val readyStatus = context.getString(R.string.pc_status_ready)
-
             assertTrue(
                 "live satellite PC card should show host name and enabled Open mouse",
-                await {
-                    readFrom(scenario) { activity ->
-                        val title = activity.findViewById<TextView>(R.id.tvRowTitle)?.text?.toString()
-                        val tonal = activity.findViewById<MaterialButton>(R.id.btnPcActionTonal)
-                        title == "Desk PC" && tonal?.isVisible == true && tonal.isEnabled && tonal.text.toString() == openMouse
-                    }
-                },
+                await { readFrom(scenario, ::isLiveSatellitePcCardReady) },
             )
 
             AppSingletons.satellite.disconnect(id)
 
             assertTrue(
                 "stopped satellite PC card should show Ready and enabled Connect",
-                await {
-                    readFrom(scenario) { activity ->
-                        val status = activity.findViewById<TextView>(R.id.tvPcStatusWords)?.text?.toString()
-                        val filled = activity.findViewById<MaterialButton>(R.id.btnPcActionFilled)
-                        status == readyStatus && filled?.isVisible == true && filled.isEnabled && filled.text.toString() == connectLabel
-                    }
-                },
+                await { readFrom(scenario, ::isStoppedSatellitePcCardReady) },
             )
 
             scenario.onActivity { it.findViewById<View>(R.id.btnPcActionFilled).performClick() }
@@ -223,14 +206,30 @@ class CardsIntegrationTest {
             )
             assertTrue(
                 "reconnected satellite PC card should restore enabled Open mouse",
-                await {
-                    readFrom(scenario) { activity ->
-                        val tonal = activity.findViewById<MaterialButton>(R.id.btnPcActionTonal)
-                        tonal?.isVisible == true && tonal.isEnabled && tonal.text.toString() == openMouse
-                    }
-                },
+                await { readFrom(scenario, ::isReconnectedSatellitePcCardReady) },
             )
         }
+    }
+
+    private fun isLiveSatellitePcCardReady(activity: ConnectionsActivity): Boolean {
+        val openMouse = context.getString(R.string.card_action_open_mouse)
+        val title = activity.findViewById<TextView>(R.id.tvRowTitle)?.text?.toString()
+        val tonal = activity.findViewById<MaterialButton>(R.id.btnPcActionTonal)
+        return title == "Desk PC" && tonal?.isVisible == true && tonal.isEnabled && tonal.text.toString() == openMouse
+    }
+
+    private fun isStoppedSatellitePcCardReady(activity: ConnectionsActivity): Boolean {
+        val connectLabel = context.getString(R.string.pc_action_connect)
+        val readyStatus = context.getString(R.string.pc_status_ready)
+        val status = activity.findViewById<TextView>(R.id.tvPcStatusWords)?.text?.toString()
+        val filled = activity.findViewById<MaterialButton>(R.id.btnPcActionFilled)
+        return status == readyStatus && filled?.isVisible == true && filled.isEnabled && filled.text.toString() == connectLabel
+    }
+
+    private fun isReconnectedSatellitePcCardReady(activity: ConnectionsActivity): Boolean {
+        val openMouse = context.getString(R.string.card_action_open_mouse)
+        val tonal = activity.findViewById<MaterialButton>(R.id.btnPcActionTonal)
+        return tonal?.isVisible == true && tonal.isEnabled && tonal.text.toString() == openMouse
     }
 
     @Test
@@ -240,113 +239,122 @@ class CardsIntegrationTest {
         val unboundRow = sampleUnboundVirtualControllerRow()
 
         for (scale in FONT_SCALES) {
-            instrumentation.runOnMainSync {
-                val themed = themedContextAtFontScale(scale)
-                val parent = FrameLayout(themed)
-                val density = themed.resources.displayMetrics.density
-                val widthPx = (CARD_WIDTH_DP * density).toInt()
-                val minTouchPx = (MIN_TOUCH_TARGET_DP * density).toInt()
-                val adapter = ControllerAdapter(noopSlotListener())
-                adapter.submitList(listOf(streamingRow, escalatedRow, unboundRow))
+            instrumentation.runOnMainSync { assertControllerCardsAtFontScale(scale, streamingRow, escalatedRow, unboundRow) }
+        }
+    }
 
-                val vhStreaming = adapter.onCreateViewHolder(parent, 0)
-                adapter.onBindViewHolder(vhStreaming, 0)
-                layoutCard(vhStreaming.itemView, widthPx)
+    private fun assertControllerCardsAtFontScale(
+        scale: Float,
+        streamingRow: ControllerRow,
+        escalatedRow: ControllerRow,
+        unboundRow: ControllerRow,
+    ) {
+        val themed = themedContextAtFontScale(scale)
+        val parent = FrameLayout(themed)
+        val density = themed.resources.displayMetrics.density
+        val widthPx = (CARD_WIDTH_DP * density).toInt()
+        val minTouchPx = (MIN_TOUCH_TARGET_DP * density).toInt()
+        val adapter = ControllerAdapter(NoopSlotActionListener())
+        adapter.submitList(listOf(streamingRow, escalatedRow, unboundRow))
 
-                val vhEscalated = adapter.onCreateViewHolder(parent, 0)
-                adapter.onBindViewHolder(vhEscalated, 1)
-                layoutCard(vhEscalated.itemView, widthPx)
+        val vhStreaming = adapter.onCreateViewHolder(parent, 0)
+        adapter.onBindViewHolder(vhStreaming, 0)
+        layoutCard(vhStreaming.itemView, widthPx)
 
-                val vhUnbound = adapter.onCreateViewHolder(parent, 0)
-                adapter.onBindViewHolder(vhUnbound, 2)
-                layoutCard(vhUnbound.itemView, widthPx)
+        val vhEscalated = adapter.onCreateViewHolder(parent, 0)
+        adapter.onBindViewHolder(vhEscalated, 1)
+        layoutCard(vhEscalated.itemView, widthPx)
 
-                listOf(
-                    "streaming@$scale" to vhStreaming.itemView,
-                    "escalated@$scale" to vhEscalated.itemView,
-                    "unbound@$scale" to vhUnbound.itemView,
-                ).forEach { (label, card) ->
-                    assertCardBoxInvariants(label, card, widthPx, minTouchPx, CONTROLLER_FINITE_IDS)
-                    assertTrue(
-                        "$label: 40dp glyph tile must stay visible at every font scale",
-                        card.findViewById<View>(R.id.glyphTile).isVisible,
-                    )
-                    assertTrue(
-                        "$label: glyph icon must stay visible at every font scale",
-                        card.findViewById<View>(R.id.ivControllerIcon).isVisible,
-                    )
-                }
+        val vhUnbound = adapter.onCreateViewHolder(parent, 0)
+        adapter.onBindViewHolder(vhUnbound, 2)
+        layoutCard(vhUnbound.itemView, widthPx)
 
-                assertEquals(
-                    "absent fix button must collapse with View.GONE at fontScale=$scale",
-                    View.GONE,
-                    vhStreaming.itemView.findViewById<View>(R.id.btnStatusFix).visibility,
-                )
-                assertEquals(
-                    "absent configure button must collapse with View.GONE at fontScale=$scale",
-                    View.GONE,
-                    vhUnbound.itemView.findViewById<View>(R.id.btnConfigure).visibility,
-                )
-                assertEquals(
-                    "absent battery must collapse with View.GONE at fontScale=$scale",
-                    View.GONE,
-                    vhUnbound.itemView.findViewById<View>(R.id.tvBattery).visibility,
-                )
+        listOf(
+            "streaming@$scale" to vhStreaming.itemView,
+            "escalated@$scale" to vhEscalated.itemView,
+            "unbound@$scale" to vhUnbound.itemView,
+        ).forEach { (label, card) ->
+            assertCardBoxInvariants(label, card, widthPx, minTouchPx, CONTROLLER_FINITE_IDS)
+            assertTrue(
+                "$label: 40dp glyph tile must stay visible at every font scale",
+                card.findViewById<View>(R.id.glyphTile).isVisible,
+            )
+            assertTrue(
+                "$label: glyph icon must stay visible at every font scale",
+                card.findViewById<View>(R.id.ivControllerIcon).isVisible,
+            )
+        }
 
-                val streamingDetail = vhStreaming.itemView.findViewById<View>(R.id.tvConnectionDetail)
-                val streamingBattery = vhStreaming.itemView.findViewById<View>(R.id.tvBattery)
-                val streamingDetailRow = vhStreaming.itemView.findViewById<View>(R.id.headerDetailRow)
-                val escalatedWords = vhEscalated.itemView.findViewById<View>(R.id.tvStatusWords)
-                val escalatedFix = vhEscalated.itemView.findViewById<View>(R.id.btnStatusFix)
+        assertEquals(
+            "absent fix button must collapse with View.GONE at fontScale=$scale",
+            View.GONE,
+            vhStreaming.itemView.findViewById<View>(R.id.btnStatusFix).visibility,
+        )
+        assertEquals(
+            "absent configure button must collapse with View.GONE at fontScale=$scale",
+            View.GONE,
+            vhUnbound.itemView.findViewById<View>(R.id.btnConfigure).visibility,
+        )
+        assertEquals(
+            "absent battery must collapse with View.GONE at fontScale=$scale",
+            View.GONE,
+            vhUnbound.itemView.findViewById<View>(R.id.tvBattery).visibility,
+        )
 
-                if (scale == 1.0f) {
-                    assertTrue(
-                        "at 1.0f battery sits inline to the right of connection detail",
-                        streamingBattery.left >= streamingDetail.right,
-                    )
-                    assertEquals(
-                        "at 1.0f battery aligns flush end in headerDetailRow",
-                        streamingDetailRow.width - streamingDetailRow.paddingEnd,
-                        streamingBattery.right,
-                    )
-                }
-                if (scale >= LARGE_FONT_SCALE) {
-                    assertTrue(
-                        "at $scale fix button wraps below status words instead of crowding them",
-                        escalatedFix.top >= escalatedWords.bottom,
-                    )
-                    assertTrue(
-                        "at $scale card without fix collapses shorter than escalated card with wrapped fix",
-                        vhStreaming.itemView.measuredHeight < vhEscalated.itemView.measuredHeight,
-                    )
-                }
-            }
+        val streamingDetail = vhStreaming.itemView.findViewById<View>(R.id.tvConnectionDetail)
+        val streamingBattery = vhStreaming.itemView.findViewById<View>(R.id.tvBattery)
+        val streamingDetailRow = vhStreaming.itemView.findViewById<View>(R.id.headerDetailRow)
+        val escalatedWords = vhEscalated.itemView.findViewById<View>(R.id.tvStatusWords)
+        val escalatedFix = vhEscalated.itemView.findViewById<View>(R.id.btnStatusFix)
+
+        if (scale == 1.0f) {
+            assertTrue(
+                "at 1.0f battery sits inline to the right of connection detail",
+                streamingBattery.left >= streamingDetail.right,
+            )
+            assertEquals(
+                "at 1.0f battery aligns flush end in headerDetailRow",
+                streamingDetailRow.width - streamingDetailRow.paddingEnd,
+                streamingBattery.right,
+            )
+        }
+        if (scale >= LARGE_FONT_SCALE) {
+            assertTrue(
+                "at $scale fix button wraps below status words instead of crowding them",
+                escalatedFix.top >= escalatedWords.bottom,
+            )
+            assertTrue(
+                "at $scale card without fix collapses shorter than escalated card with wrapped fix",
+                vhStreaming.itemView.measuredHeight < vhEscalated.itemView.measuredHeight,
+            )
         }
     }
 
     @Test
     fun controllerCard_reflowsFromNarrowWidthAtDefaultFontScale() {
         val escalatedRow = sampleEscalatedControllerRow()
-        instrumentation.runOnMainSync {
-            val themed = themedContextAtFontScale(1.0f)
-            val parent = FrameLayout(themed)
-            val density = themed.resources.displayMetrics.density
-            val narrowWidthPx = (NARROW_REFLOW_WIDTH_DP * density).toInt()
-            val minTouchPx = (MIN_TOUCH_TARGET_DP * density).toInt()
-            val adapter = ControllerAdapter(noopSlotListener())
-            adapter.submitList(listOf(escalatedRow))
-            val vh = adapter.onCreateViewHolder(parent, 0)
-            adapter.onBindViewHolder(vh, 0)
-            layoutCard(vh.itemView, narrowWidthPx)
+        instrumentation.runOnMainSync { assertControllerCardNarrowReflow(escalatedRow) }
+    }
 
-            assertCardBoxInvariants("narrow@1.0", vh.itemView, narrowWidthPx, minTouchPx, CONTROLLER_FINITE_IDS)
-            val words = vh.itemView.findViewById<View>(R.id.tvStatusWords)
-            val fix = vh.itemView.findViewById<View>(R.id.btnStatusFix)
-            assertTrue(
-                "reflow must trigger from narrow width at 1.0f without inspecting fontScale",
-                fix.top >= words.bottom,
-            )
-        }
+    private fun assertControllerCardNarrowReflow(escalatedRow: ControllerRow) {
+        val themed = themedContextAtFontScale(1.0f)
+        val parent = FrameLayout(themed)
+        val density = themed.resources.displayMetrics.density
+        val narrowWidthPx = (NARROW_REFLOW_WIDTH_DP * density).toInt()
+        val minTouchPx = (MIN_TOUCH_TARGET_DP * density).toInt()
+        val adapter = ControllerAdapter(NoopSlotActionListener())
+        adapter.submitList(listOf(escalatedRow))
+        val vh = adapter.onCreateViewHolder(parent, 0)
+        adapter.onBindViewHolder(vh, 0)
+        layoutCard(vh.itemView, narrowWidthPx)
+
+        assertCardBoxInvariants("narrow@1.0", vh.itemView, narrowWidthPx, minTouchPx, CONTROLLER_FINITE_IDS)
+        val words = vh.itemView.findViewById<View>(R.id.tvStatusWords)
+        val fix = vh.itemView.findViewById<View>(R.id.btnStatusFix)
+        assertTrue(
+            "reflow must trigger from narrow width at 1.0f without inspecting fontScale",
+            fix.top >= words.bottom,
+        )
     }
 
     @Test
@@ -356,81 +364,90 @@ class CardsIntegrationTest {
         val onlineBt = sampleOnlineBluetoothRow()
 
         for (scale in FONT_SCALES) {
-            instrumentation.runOnMainSync {
-                val themed = themedContextAtFontScale(scale)
-                val parent = FrameLayout(themed)
-                val density = themed.resources.displayMetrics.density
-                val widthPx = (CARD_WIDTH_DP * density).toInt()
-                val minTouchPx = (MIN_TOUCH_TARGET_DP * density).toInt()
-
-                val satAdapter = SatelliteListAdapter(noopSatelliteListener())
-                satAdapter.submitList(listOf(liveSat, offlineSat))
-
-                val vhLive = satAdapter.onCreateViewHolder(parent, satAdapter.getItemViewType(0))
-                satAdapter.onBindViewHolder(vhLive, 0)
-                layoutCard(vhLive.itemView, widthPx)
-
-                val vhOffline = satAdapter.onCreateViewHolder(parent, satAdapter.getItemViewType(1))
-                satAdapter.onBindViewHolder(vhOffline, 1)
-                layoutCard(vhOffline.itemView, widthPx)
-
-                val btAdapter = BluetoothListAdapter(noopBluetoothListener())
-                btAdapter.submitList(listOf(onlineBt))
-                val vhBt = btAdapter.onCreateViewHolder(parent, btAdapter.getItemViewType(0))
-                btAdapter.onBindViewHolder(vhBt, 0)
-                layoutCard(vhBt.itemView, widthPx)
-
-                listOf(
-                    "liveSat@$scale" to vhLive.itemView,
-                    "offlineSat@$scale" to vhOffline.itemView,
-                    "onlineBt@$scale" to vhBt.itemView,
-                ).forEach { (label, card) ->
-                    assertCardBoxInvariants(label, card, widthPx, minTouchPx, PC_FINITE_IDS)
-                    assertTrue(
-                        "$label: 40dp PC glyph tile must stay visible at every font scale",
-                        card.findViewById<View>(R.id.pcGlyphTile).isVisible,
-                    )
-                    assertTrue(
-                        "$label: PC glyph icon must stay visible at every font scale",
-                        card.findViewById<View>(R.id.ivRowGlyph).isVisible,
-                    )
-                }
-
-                assertEquals(
-                    "actionless Bluetooth host must collapse pcActionBar with View.GONE at fontScale=$scale",
-                    View.GONE,
-                    vhBt.itemView.findViewById<View>(R.id.pcActionBar).visibility,
-                )
-                assertTrue(
-                    "actionless Bluetooth host must be shorter than actioned Satellite card at fontScale=$scale",
-                    vhBt.itemView.measuredHeight < vhLive.itemView.measuredHeight,
-                )
-            }
+            instrumentation.runOnMainSync { assertPcCardsAtFontScale(scale, liveSat, offlineSat, onlineBt) }
         }
+    }
+
+    private fun assertPcCardsAtFontScale(
+        scale: Float,
+        liveSat: SatelliteRow.Known,
+        offlineSat: SatelliteRow.Known,
+        onlineBt: BluetoothRow.Item,
+    ) {
+        val themed = themedContextAtFontScale(scale)
+        val parent = FrameLayout(themed)
+        val density = themed.resources.displayMetrics.density
+        val widthPx = (CARD_WIDTH_DP * density).toInt()
+        val minTouchPx = (MIN_TOUCH_TARGET_DP * density).toInt()
+
+        val satAdapter = SatelliteListAdapter(NoopSatelliteRowListener())
+        satAdapter.submitList(listOf(liveSat, offlineSat))
+
+        val vhLive = satAdapter.onCreateViewHolder(parent, satAdapter.getItemViewType(0))
+        satAdapter.onBindViewHolder(vhLive, 0)
+        layoutCard(vhLive.itemView, widthPx)
+
+        val vhOffline = satAdapter.onCreateViewHolder(parent, satAdapter.getItemViewType(1))
+        satAdapter.onBindViewHolder(vhOffline, 1)
+        layoutCard(vhOffline.itemView, widthPx)
+
+        val btAdapter = BluetoothListAdapter(NoopBluetoothRowListener())
+        btAdapter.submitList(listOf(onlineBt))
+        val vhBt = btAdapter.onCreateViewHolder(parent, btAdapter.getItemViewType(0))
+        btAdapter.onBindViewHolder(vhBt, 0)
+        layoutCard(vhBt.itemView, widthPx)
+
+        listOf(
+            "liveSat@$scale" to vhLive.itemView,
+            "offlineSat@$scale" to vhOffline.itemView,
+            "onlineBt@$scale" to vhBt.itemView,
+        ).forEach { (label, card) ->
+            assertCardBoxInvariants(label, card, widthPx, minTouchPx, PC_FINITE_IDS)
+            assertTrue(
+                "$label: 40dp PC glyph tile must stay visible at every font scale",
+                card.findViewById<View>(R.id.pcGlyphTile).isVisible,
+            )
+            assertTrue(
+                "$label: PC glyph icon must stay visible at every font scale",
+                card.findViewById<View>(R.id.ivRowGlyph).isVisible,
+            )
+        }
+
+        assertEquals(
+            "actionless Bluetooth host must collapse pcActionBar with View.GONE at fontScale=$scale",
+            View.GONE,
+            vhBt.itemView.findViewById<View>(R.id.pcActionBar).visibility,
+        )
+        assertTrue(
+            "actionless Bluetooth host must be shorter than actioned Satellite card at fontScale=$scale",
+            vhBt.itemView.measuredHeight < vhLive.itemView.measuredHeight,
+        )
     }
 
     @Test
     fun emptyControllerCard_satisfiesNativeBoxModelAcrossFontScales() {
         for (scale in FONT_SCALES) {
-            instrumentation.runOnMainSync {
-                val themed = themedContextAtFontScale(scale)
-                val parent = FrameLayout(themed)
-                val density = themed.resources.displayMetrics.density
-                val widthPx = (CARD_WIDTH_DP * density).toInt()
-                val minTouchPx = (MIN_TOUCH_TARGET_DP * density).toInt()
-                val card = LayoutInflater.from(themed).inflate(R.layout.item_controller_add, parent, false)
-                layoutCard(card, widthPx)
-
-                assertCardBoxInvariants(
-                    label = "emptyController@$scale",
-                    card = card,
-                    cardWidthPx = widthPx,
-                    minTouchPx = minTouchPx,
-                    finiteTextIds = emptySet(),
-                    checkAllTextViewsForTruncation = true,
-                )
-            }
+            instrumentation.runOnMainSync { assertEmptyControllerCardAtFontScale(scale) }
         }
+    }
+
+    private fun assertEmptyControllerCardAtFontScale(scale: Float) {
+        val themed = themedContextAtFontScale(scale)
+        val parent = FrameLayout(themed)
+        val density = themed.resources.displayMetrics.density
+        val widthPx = (CARD_WIDTH_DP * density).toInt()
+        val minTouchPx = (MIN_TOUCH_TARGET_DP * density).toInt()
+        val card = LayoutInflater.from(themed).inflate(R.layout.item_controller_add, parent, false)
+        layoutCard(card, widthPx)
+
+        assertCardBoxInvariants(
+            label = "emptyController@$scale",
+            card = card,
+            cardWidthPx = widthPx,
+            minTouchPx = minTouchPx,
+            finiteTextIds = emptySet(),
+            checkAllTextViewsForTruncation = true,
+        )
     }
 
     private fun themedContextAtFontScale(fontScale: Float): Context {
@@ -731,72 +748,74 @@ class CardsIntegrationTest {
 
     private fun resumedActivities(): List<Activity> {
         val activities = AtomicReference<List<Activity>>(emptyList())
-        instrumentation.runOnMainSync {
-            activities.set(ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).toList())
-        }
+        instrumentation.runOnMainSync { activities.set(resumedActivitiesOnMain()) }
         return activities.get()
     }
 
+    private fun resumedActivitiesOnMain(): List<Activity> =
+        ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).toList()
+
     private fun <A : Activity> finishResumed(clazz: Class<A>) {
         val count = AtomicInteger()
-        instrumentation.runOnMainSync {
-            ActivityLifecycleMonitorRegistry
-                .getInstance()
-                .getActivitiesInStage(Stage.RESUMED)
-                .filterIsInstance(clazz)
-                .forEach {
-                    it.finish()
-                    count.incrementAndGet()
-                }
-        }
+        instrumentation.runOnMainSync { count.set(finishResumedOnMain(clazz)) }
         assertTrue(count.get() > 0)
     }
 
-    private fun noopSlotListener(): SlotActionListener =
-        object : SlotActionListener {
-            override fun onConfigure(slotId: String) = Unit
+    private fun <A : Activity> finishResumedOnMain(clazz: Class<A>): Int {
+        var finished = 0
+        ActivityLifecycleMonitorRegistry
+            .getInstance()
+            .getActivitiesInStage(Stage.RESUMED)
+            .filterIsInstance(clazz)
+            .forEach {
+                it.finish()
+                finished++
+            }
+        return finished
+    }
 
-            override fun onOpenGamepad(slotId: String) = Unit
+    private class NoopSlotActionListener : SlotActionListener {
+        override fun onConfigure(slotId: String) = Unit
 
-            override fun onOpenTouchpad(slotId: String) = Unit
+        override fun onOpenGamepad(slotId: String) = Unit
 
-            override fun onSwitchToDirect(slotId: String) = Unit
+        override fun onOpenTouchpad(slotId: String) = Unit
 
-            override fun onCheckButtons(
-                slotId: String,
-                deviceName: String,
-            ) = Unit
+        override fun onSwitchToDirect(slotId: String) = Unit
 
-            override fun onRetryBind(slotId: String) = Unit
-        }
+        override fun onCheckButtons(
+            slotId: String,
+            deviceName: String,
+        ) = Unit
 
-    private fun noopSatelliteListener(): SatelliteRowListener =
-        object : SatelliteRowListener {
-            override fun onConnect(row: SatelliteRow) = Unit
+        override fun onRetryBind(slotId: String) = Unit
+    }
 
-            override fun onCancel(id: String) = Unit
+    private class NoopSatelliteRowListener : SatelliteRowListener {
+        override fun onConnect(row: SatelliteRow) = Unit
 
-            override fun onRepair(id: String) = Unit
+        override fun onCancel(id: String) = Unit
 
-            override fun onOpenMouse(row: SatelliteRow.Known) = Unit
+        override fun onRepair(id: String) = Unit
 
-            override fun onHowToUpdate(row: SatelliteRow.Known) = Unit
+        override fun onOpenMouse(row: SatelliteRow.Known) = Unit
 
-            override fun onUpdateDish(row: SatelliteRow.Known) = Unit
+        override fun onHowToUpdate(row: SatelliteRow.Known) = Unit
 
-            override fun onOpenMenu(row: SatelliteRow.Known) = Unit
-        }
+        override fun onUpdateDish(row: SatelliteRow.Known) = Unit
 
-    private fun noopBluetoothListener(): BluetoothRowListener =
-        object : BluetoothRowListener {
-            override fun onConnect(id: String) = Unit
+        override fun onOpenMenu(row: SatelliteRow.Known) = Unit
+    }
 
-            override fun onCancel(id: String) = Unit
+    private class NoopBluetoothRowListener : BluetoothRowListener {
+        override fun onConnect(id: String) = Unit
 
-            override fun onRepair(id: String) = Unit
+        override fun onCancel(id: String) = Unit
 
-            override fun onOpenMenu(ui: BtRowUi) = Unit
-        }
+        override fun onRepair(id: String) = Unit
+
+        override fun onOpenMenu(ui: BtRowUi) = Unit
+    }
 
     private companion object {
         const val CARD_WIDTH_DP = 328f

@@ -112,39 +112,39 @@ class TofuTrustManagerTest {
     @Test
     fun `a mismatch reports through the onMismatch callback`() {
         val pins = pinRepo()
-        var mismatches = 0
-        val manager = TofuTrustManager(sat, pins, Unpinned.FIRST_USE, onMismatch = { mismatches++ })
+        val mismatches = MismatchCounter()
+        val manager = TofuTrustManager(sat, pins, Unpinned.FIRST_USE, onMismatch = mismatches::record)
         manager.checkServerTrusted(chainWith(byteArrayOf(1, 2, 3)), "ECDHE_ECDSA")
 
         assertThrows(CertificateException::class.java) {
             manager.checkServerTrusted(chainWith(byteArrayOf(9, 9, 9)), "ECDHE_ECDSA")
         }
 
-        assertEquals(1, mismatches)
+        assertEquals(1, mismatches.count)
     }
 
     @Test
     fun `first use and match never invoke onMismatch`() {
         val pins = pinRepo()
-        var mismatches = 0
-        val manager = TofuTrustManager(sat, pins, Unpinned.FIRST_USE, onMismatch = { mismatches++ })
+        val mismatches = MismatchCounter()
+        val manager = TofuTrustManager(sat, pins, Unpinned.FIRST_USE, onMismatch = mismatches::record)
 
         manager.checkServerTrusted(chainWith(byteArrayOf(1, 2, 3)), "ECDHE_ECDSA")
         manager.checkServerTrusted(chainWith(byteArrayOf(1, 2, 3)), "ECDHE_ECDSA")
 
-        assertEquals(0, mismatches)
+        assertEquals(0, mismatches.count)
     }
 
     @Test
     fun `a missing certificate does not count as a pin mismatch`() {
-        var mismatches = 0
-        val manager = TofuTrustManager(sat, pinRepo(), Unpinned.FIRST_USE, onMismatch = { mismatches++ })
+        val mismatches = MismatchCounter()
+        val manager = TofuTrustManager(sat, pinRepo(), Unpinned.FIRST_USE, onMismatch = mismatches::record)
 
         assertThrows(CertificateException::class.java) {
             manager.checkServerTrusted(emptyArray(), "ECDHE_ECDSA")
         }
 
-        assertEquals(0, mismatches)
+        assertEquals(0, mismatches.count)
     }
 
     @Test
@@ -207,14 +207,14 @@ class TofuTrustManagerTest {
         val pins = pinRepo()
         pins.pin(sat, fingerprintOf(byteArrayOf(1, 2, 3)))
         pins.forget(sat)
-        var mismatches = 0
-        val manager = TofuTrustManager(sat, pins, Unpinned.LAST_PIN, onMismatch = { mismatches++ })
+        val mismatches = MismatchCounter()
+        val manager = TofuTrustManager(sat, pins, Unpinned.LAST_PIN, onMismatch = mismatches::record)
 
         assertThrows(CertificateException::class.java) {
             manager.checkServerTrusted(chainWith(byteArrayOf(9, 9, 9)), "ECDHE_ECDSA")
         }
 
-        assertEquals(1, mismatches)
+        assertEquals(1, mismatches.count)
         assertFalse(manager.accepted(sessionWith(byteArrayOf(9, 9, 9))))
         assertNull(pins.pinnedFingerprint(sat))
     }
@@ -223,15 +223,24 @@ class TofuTrustManagerTest {
     fun `after a forget of a host that held no pin, a request trusts nothing`() {
         val pins = pinRepo()
         pins.forget(sat)
-        var mismatches = 0
-        val manager = TofuTrustManager(sat, pins, Unpinned.LAST_PIN, onMismatch = { mismatches++ })
+        val mismatches = MismatchCounter()
+        val manager = TofuTrustManager(sat, pins, Unpinned.LAST_PIN, onMismatch = mismatches::record)
 
         assertThrows(CertificateException::class.java) {
             manager.checkServerTrusted(chainWith(byteArrayOf(1, 2, 3)), "ECDHE_ECDSA")
         }
 
-        assertEquals("nothing was trusted, so nothing mismatched", 0, mismatches)
+        assertEquals("nothing was trusted, so nothing mismatched", 0, mismatches.count)
         assertNull(pins.pinnedFingerprint(sat))
+    }
+
+    private class MismatchCounter {
+        var count: Int = 0
+            private set
+
+        fun record() {
+            count++
+        }
     }
 
     @Test

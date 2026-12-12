@@ -923,13 +923,36 @@ class SatelliteConnectionManager
             conn: SatelliteConnection,
             server: DiscoveredServer,
             session: SessionTicket,
-        ) = SatelliteConnection.SessionCallbacks(
-            onDead = { onSessionDead(conn, server, session) },
-            onClosedByServer = { reason -> handleServerClose(conn, server, reason, session) },
-            onReconcileNeeded = { scope.launch(ioDispatcher) { reconcile(conn, server, session) } },
-            onRekeyNeeded = { scope.launch(ioDispatcher) { rekey(conn, server, session) } },
-            onApplyFailures = { failures -> reportApplyFailures(server.name, failures) },
-        )
+        ): SatelliteConnection.SessionCallbacks {
+            val handler = SessionCallbackHandler(conn, server, session)
+            return SatelliteConnection.SessionCallbacks(
+                onDead = handler::onDead,
+                onClosedByServer = handler::onClosedByServer,
+                onReconcileNeeded = handler::onReconcileNeeded,
+                onRekeyNeeded = handler::onRekeyNeeded,
+                onApplyFailures = handler::onApplyFailures,
+            )
+        }
+
+        private inner class SessionCallbackHandler(
+            private val conn: SatelliteConnection,
+            private val server: DiscoveredServer,
+            private val session: SessionTicket,
+        ) {
+            fun onDead() = onSessionDead(conn, server, session)
+
+            fun onClosedByServer(reason: Int) = handleServerClose(conn, server, reason, session)
+
+            fun onReconcileNeeded() {
+                scope.launch(ioDispatcher) { reconcile(conn, server, session) }
+            }
+
+            fun onRekeyNeeded() {
+                scope.launch(ioDispatcher) { rekey(conn, server, session) }
+            }
+
+            fun onApplyFailures(failures: List<ControllerApplyDto>) = reportApplyFailures(server.name, failures)
+        }
 
         // The satellite does not know our key, or ours cannot be read: dropped, and the user told.
         private suspend fun dropUntrustedKey(
@@ -1087,10 +1110,12 @@ class SatelliteConnectionManager
                     conn.applyResults(
                         listOf(response.controller),
                         listOf(descriptor),
-                        onApplyFailures = { failures -> reportApplyFailures(server.name, failures) },
+                        onApplyFailures = ::onApplyFailures,
                     )
                 }
             }
+
+            private fun onApplyFailures(failures: List<ControllerApplyDto>) = reportApplyFailures(server.name, failures)
 
             suspend fun fetchView(): SessionViewDto? {
                 val raw =

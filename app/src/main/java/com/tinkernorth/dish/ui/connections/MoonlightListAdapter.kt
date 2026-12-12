@@ -65,23 +65,41 @@ class MoonlightListAdapter(
         }
     }
 
-    class RowVH internal constructor(
+    internal class RowVH(
         private val views: PcCardViews,
         private val listener: MoonlightRowListener,
-    ) : RecyclerView.ViewHolder(views.root) {
+    ) : RecyclerView.ViewHolder(views.root),
+        PcCardListener {
+        private var currentRow: MoonlightRow? = null
+
         fun bindKnown(row: MoonlightRow.Known) {
+            currentRow = row
             views.bindPcCard(
                 model = mapMoonlightKnownCard(row),
-                onAction = { action -> dispatchKnownAction(row, action) },
-                onCardClick = { listener.onOpenMenu(row) },
+                listener = this,
+                cardClickable = true,
             )
         }
 
         fun bindDiscovered(row: MoonlightRow.Discovered) {
+            currentRow = row
             views.bindPcCard(
                 model = mapMoonlightDiscoveredCard(row.host),
-                onAction = { listener.onPairDiscovered(row.host) },
+                listener = this,
             )
+        }
+
+        override fun onAction(kind: PcActionKind) {
+            when (val row = currentRow) {
+                is MoonlightRow.Known -> dispatchKnownAction(row, kind)
+                is MoonlightRow.Discovered -> listener.onPairDiscovered(row.host)
+                is MoonlightRow.Empty, null -> Unit
+            }
+        }
+
+        override fun onCardClick() {
+            val row = currentRow as? MoonlightRow.Known ?: return
+            listener.onOpenMenu(row)
         }
 
         private fun dispatchKnownAction(

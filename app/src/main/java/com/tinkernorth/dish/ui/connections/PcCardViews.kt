@@ -49,20 +49,26 @@ internal fun inflatePcCardViews(parent: ViewGroup): PcCardViews {
     return PcCardViews(inflater.inflate(R.layout.row_connection, parent, false))
 }
 
+internal interface PcCardListener {
+    fun onAction(kind: PcActionKind)
+
+    fun onCardClick() = Unit
+}
+
 internal fun PcCardViews.bindPcCard(
     model: PcCardDisplay,
-    onAction: (PcActionKind) -> Unit,
-    onCardClick: (() -> Unit)? = null,
+    listener: PcCardListener,
+    cardClickable: Boolean = false,
 ) {
     val ctx = root.context
     bindPcHeader(model)
     bindPcStatus(ctx, model.status)
     bindPcFact(ctx, tvSessionValue, model.session)
     bindPcFact(ctx, tvPointerValue, model.pointer)
-    bindPcAction(ctx, model, onAction)
-    if (onCardClick != null) {
+    bindPcAction(ctx, model, listener)
+    if (cardClickable) {
         cardConnection.isClickable = true
-        cardConnection.setOnClickListener { onCardClick() }
+        cardConnection.setOnClickListener { listener.onCardClick() }
     } else {
         cardConnection.setOnClickListener(null)
         cardConnection.isClickable = false
@@ -133,7 +139,7 @@ private fun bindPcFact(
 private fun PcCardViews.bindPcAction(
     ctx: Context,
     model: PcCardDisplay,
-    onAction: (PcActionKind) -> Unit,
+    listener: PcCardListener,
 ) {
     val action = model.action
     pcActionBar.isVisible = action != null
@@ -158,9 +164,14 @@ private fun PcCardViews.bindPcAction(
         } else {
             ctx.getString(R.string.card_a11y_for_target, label, model.name)
         }
-    button.setOnClickListener {
-        if (action.enabled) onAction(action.kind)
-    }
+    button.setOnClickListener { dispatchPcAction(action, listener) }
+}
+
+private fun dispatchPcAction(
+    action: PcActionDisplay,
+    listener: PcCardListener,
+) {
+    if (action.enabled) listener.onAction(action.kind)
 }
 
 private const val STATUS_SEPARATOR = " · "

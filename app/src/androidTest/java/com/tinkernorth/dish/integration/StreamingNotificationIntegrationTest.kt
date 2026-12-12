@@ -60,12 +60,14 @@ class StreamingNotificationIntegrationTest : DirectPadDeviceTest() {
 
     private fun screensOf(kind: Class<*>): Int {
         val count = AtomicInteger()
-        instrumentation.runOnMainSync {
-            val screens = ActivityLifecycleMonitorRegistry.getInstance()
-            val alive = Stage.entries.filter { it != Stage.DESTROYED }.flatMap(screens::getActivitiesInStage)
-            count.set(alive.count(kind::isInstance))
-        }
+        instrumentation.runOnMainSync { count.set(countAliveScreens(kind)) }
         return count.get()
+    }
+
+    private fun countAliveScreens(kind: Class<*>): Int {
+        val screens = ActivityLifecycleMonitorRegistry.getInstance()
+        val alive = Stage.entries.filter { it != Stage.DESTROYED }.flatMap(screens::getActivitiesInStage)
+        return alive.count(kind::isInstance)
     }
 
     // A tap in the shade is sent by Android itself. Sent from here, a background start has to be

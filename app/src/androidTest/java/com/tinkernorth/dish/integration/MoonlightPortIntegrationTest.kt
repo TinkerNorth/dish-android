@@ -94,10 +94,15 @@ class MoonlightPortIntegrationTest {
         dialog: AlertDialog,
         address: String,
     ) {
-        scenario.onActivity {
-            dialog.findViewById<TextInputEditText>(R.id.etMoonlightHost)?.setText(address)
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
-        }
+        scenario.onActivity { submitHostAddress(dialog, address) }
+    }
+
+    private fun submitHostAddress(
+        dialog: AlertDialog,
+        address: String,
+    ) {
+        dialog.findViewById<TextInputEditText>(R.id.etMoonlightHost)?.setText(address)
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
     }
 
     private fun errorOf(dialog: AlertDialog): String {

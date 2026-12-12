@@ -78,10 +78,18 @@ class MoonlightSessionController
             // knows which slot holds that number. Every connection the manager
             // makes gets its sink here, before anything can be live on it.
             scope.launch {
-                moonlight.connections.collect { conns ->
-                    conns.values.forEach { conn -> conn.onFeedback = { event -> onHostFeedback(conn, event) } }
-                }
+                moonlight.connections.collect(::attachFeedbackSinks)
             }
+        }
+
+        private fun attachFeedbackSinks(conns: Map<String, MoonlightConnection>) {
+            conns.values.forEach { conn -> conn.onFeedback = FeedbackSink(conn) }
+        }
+
+        private inner class FeedbackSink(
+            private val conn: MoonlightConnection,
+        ) : (MoonlightEvent) -> Unit {
+            override fun invoke(event: MoonlightEvent) = onHostFeedback(conn, event)
         }
 
         // The devices are read only to re-resolve: Auto and the capability bits come from each

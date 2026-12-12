@@ -108,14 +108,19 @@ class ConnectionsViewModel
                 gamepadRegistry.devices,
                 mouseSurfaceStore.state,
                 capabilityComposer.state,
-            ) { devices, openMouse, _ ->
-                val names =
-                    buildMap {
-                        put(VIRTUAL_SLOT_ID, context.getString(R.string.default_virtual_controller_name))
-                        devices.values.forEach { dev -> put(dev.id.toString(), dev.name) }
-                    }
-                CardContextSlice(padNames = names, openMouseSlots = openMouse)
-            }
+            ) { devices, openMouse, _ -> cardContextOf(devices, openMouse) }
+
+        private fun cardContextOf(
+            devices: Map<Int, PhysicalGamepadRegistry.Device>,
+            openMouse: Set<String>,
+        ): CardContextSlice {
+            val names =
+                buildMap {
+                    put(VIRTUAL_SLOT_ID, context.getString(R.string.default_virtual_controller_name))
+                    devices.values.forEach { dev -> put(dev.id.toString(), dev.name) }
+                }
+            return CardContextSlice(padNames = names, openMouseSlots = openMouse)
+        }
 
         val ui: StateFlow<ConnectionsUiState> =
             combine(

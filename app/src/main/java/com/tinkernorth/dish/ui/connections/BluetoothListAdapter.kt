@@ -60,16 +60,30 @@ class BluetoothListAdapter(
         }
     }
 
-    class RowVH internal constructor(
+    internal class RowVH(
         private val views: PcCardViews,
         private val listener: BluetoothRowListener,
-    ) : RecyclerView.ViewHolder(views.root) {
+    ) : RecyclerView.ViewHolder(views.root),
+        PcCardListener {
+        private var currentUi: BtRowUi? = null
+
         fun bind(ui: BtRowUi) {
+            currentUi = ui
             views.bindPcCard(
                 model = mapBluetoothHostCard(ui),
-                onAction = { action -> dispatchAction(ui, action) },
-                onCardClick = { listener.onOpenMenu(ui) },
+                listener = this,
+                cardClickable = true,
             )
+        }
+
+        override fun onAction(kind: PcActionKind) {
+            val ui = currentUi ?: return
+            dispatchAction(ui, kind)
+        }
+
+        override fun onCardClick() {
+            val ui = currentUi ?: return
+            listener.onOpenMenu(ui)
         }
 
         private fun dispatchAction(

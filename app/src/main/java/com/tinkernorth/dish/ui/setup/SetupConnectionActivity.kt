@@ -214,11 +214,13 @@ class SetupConnectionActivity : BaseGamepadHostActivity() {
     private inner class SetupPairing {
         private var dialog: PairPinDialog? = null
         private var server: DiscoveredServer? = null
+        private var activeClientPin: String? = null
 
         fun show(target: DiscoveredServer) {
             dialog?.dismiss()
             server = target
             val clientPin = generatePin()
+            activeClientPin = clientPin
             val built = build(target, clientPin)
             dialog = built
             built.show()
@@ -253,7 +255,7 @@ class SetupConnectionActivity : BaseGamepadHostActivity() {
             PairPinDialog(
                 this@SetupConnectionActivity,
                 clientPin = clientPin,
-                onRequestApproval = { requestApprovalAgain(target, clientPin) },
+                onRequestApproval = ::requestApprovalAgain,
             ) { pin -> submitServerPin(target, pin) }
                 .apply {
                     dishTitle = getString(R.string.pair_dialog_title)
@@ -261,10 +263,9 @@ class SetupConnectionActivity : BaseGamepadHostActivity() {
                     setOnDismissListener { forget(this) }
                 }
 
-        private fun requestApprovalAgain(
-            target: DiscoveredServer,
-            clientPin: String,
-        ) {
+        private fun requestApprovalAgain() {
+            val target = server ?: return
+            val clientPin = activeClientPin ?: return
             dialog?.setAwaitingApproval(true)
             dialog?.showError(null)
             viewModel.requestApproval(target, clientPin)
@@ -287,6 +288,7 @@ class SetupConnectionActivity : BaseGamepadHostActivity() {
             if (dialog !== dismissed) return
             dialog = null
             server = null
+            activeClientPin = null
         }
     }
 

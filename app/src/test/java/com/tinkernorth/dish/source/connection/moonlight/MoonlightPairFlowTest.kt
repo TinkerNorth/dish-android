@@ -206,10 +206,14 @@ class MoonlightPairFlowTest {
         val job =
             manager.events
                 .onSubscription { subscribed.countDown() }
-                .onEach { event -> if (event is MoonlightConnectionEvent.PairingPinReady) pins.put(event.pin) }
+                .onEach(::recordPairingPin)
                 .launchIn(watcher)
         check(subscribed.await(PIN_WAIT_S, TimeUnit.SECONDS)) { "the PIN watcher never subscribed" }
         return job
+    }
+
+    private fun recordPairingPin(event: MoonlightConnectionEvent) {
+        if (event is MoonlightConnectionEvent.PairingPinReady) pins.put(event.pin)
     }
 
     // B3. A never-paired host takes all five phases, and the record it ends in is the one

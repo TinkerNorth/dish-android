@@ -135,41 +135,45 @@ class MainViewModel
 
         @OptIn(ExperimentalCoroutinesApi::class)
         private fun observeSlotAssignments(): Flow<Map<String, SlotAssignment>> {
-            val satFlow =
-                satellite.connections.flatMapLatest { conns ->
-                    if (conns.isEmpty()) {
-                        flowOf(emptyMap())
-                    } else {
-                        combine(conns.values.map(::satelliteAssignmentsFlow)) { maps ->
-                            buildMap { maps.forEach(::putAll) }
-                        }
-                    }
-                }
-            val moonFlow =
-                hub.moonlightSessions.flatMapLatest { conns ->
-                    if (conns.isEmpty()) {
-                        flowOf(emptyMap())
-                    } else {
-                        combine(conns.values.map(::moonlightAssignmentsFlow)) { maps ->
-                            buildMap { maps.forEach(::putAll) }
-                        }
-                    }
-                }
+            val satFlow = satellite.connections.flatMapLatest(::satelliteSlotsFlow)
+            val moonFlow = hub.moonlightSessions.flatMapLatest(::moonlightSlotsFlow)
             return combine(satFlow, moonFlow) { sat, moon -> sat + moon }
         }
 
-        private fun satelliteAssignmentsFlow(conn: SatelliteConnection): Flow<Map<String, SlotAssignment>> =
-            combine(conn.slots, conn.sessionFacts) { slots, facts ->
-                val max = facts?.maxControllers?.takeIf { it > 0 } ?: DEFAULT_MAX_SLOTS
-                slots.mapValues { (_, binding) ->
-                    SlotAssignment(
-                        slotNumber = binding.controllerIndex + 1,
-                        maxSlots = max,
-                        registered = binding.registered,
-                        applyError = binding.lastApplyResult,
-                    )
-                }
+        private fun satelliteSlotsFlow(conns: Map<String, SatelliteConnection>): Flow<Map<String, SlotAssignment>> =
+            if (conns.isEmpty()) {
+                flowOf(emptyMap())
+            } else {
+                combine(conns.values.map(::satelliteAssignmentsFlow), ::mergeSlotAssignments)
             }
+
+        private fun moonlightSlotsFlow(conns: Map<String, MoonlightConnection>): Flow<Map<String, SlotAssignment>> =
+            if (conns.isEmpty()) {
+                flowOf(emptyMap())
+            } else {
+                combine(conns.values.map(::moonlightAssignmentsFlow), ::mergeSlotAssignments)
+            }
+
+        private fun mergeSlotAssignments(maps: Array<Map<String, SlotAssignment>>): Map<String, SlotAssignment> =
+            buildMap { maps.forEach(::putAll) }
+
+        private fun satelliteAssignmentsFlow(conn: SatelliteConnection): Flow<Map<String, SlotAssignment>> =
+            combine(conn.slots, conn.sessionFacts, ::combineSatelliteAssignments)
+
+        private fun combineSatelliteAssignments(
+            slots: Map<String, SatelliteConnection.SlotBinding>,
+            facts: SatelliteConnection.SessionFacts?,
+        ): Map<String, SlotAssignment> {
+            val max = facts?.maxControllers?.takeIf { it > 0 } ?: DEFAULT_MAX_SLOTS
+            return slots.mapValues { (_, binding) ->
+                SlotAssignment(
+                    slotNumber = binding.controllerIndex + 1,
+                    maxSlots = max,
+                    registered = binding.registered,
+                    applyError = binding.lastApplyResult,
+                )
+            }
+        }
 
         private fun moonlightAssignmentsFlow(conn: MoonlightConnection): Flow<Map<String, SlotAssignment>> =
             conn.pads.map { pads ->

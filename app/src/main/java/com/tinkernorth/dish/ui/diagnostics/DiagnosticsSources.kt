@@ -203,16 +203,21 @@ class SatelliteSnapshotSources
     ) {
         @OptIn(ExperimentalCoroutinesApi::class)
         fun flow(ticks: Flow<Unit>): Flow<Map<String, SatelliteSnapshot>> =
-            satellite.connections.flatMapLatest { conns ->
-                if (conns.isEmpty()) return@flatMapLatest flowOf(emptyMap())
-                val perConnection =
-                    conns.map { (id, conn) ->
-                        combine(conn.state, conn.slots, conn.sessionFacts, ticks) { state, slots, facts, _ ->
-                            id to snapshotOf(conn, state, slots, facts)
-                        }
+            satellite.connections.flatMapLatest { conns -> snapshotsFor(conns, ticks) }
+
+        private fun snapshotsFor(
+            conns: Map<String, SatelliteConnection>,
+            ticks: Flow<Unit>,
+        ): Flow<Map<String, SatelliteSnapshot>> {
+            if (conns.isEmpty()) return flowOf(emptyMap())
+            val perConnection =
+                conns.map { (id, conn) ->
+                    combine(conn.state, conn.slots, conn.sessionFacts, ticks) { state, slots, facts, _ ->
+                        id to snapshotOf(conn, state, slots, facts)
                     }
-                combine(perConnection) { it.toMap() }
-            }
+                }
+            return combine(perConnection) { it.toMap() }
+        }
 
         private fun snapshotOf(
             conn: SatelliteConnection,

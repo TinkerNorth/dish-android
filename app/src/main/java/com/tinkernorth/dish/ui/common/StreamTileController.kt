@@ -155,10 +155,24 @@ class StreamTileController internal constructor(
     private val support =
         tileSupportFor(Build.VERSION.SDK_INT, activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE))
     private val tileChanges = Consumer(::onTileChanged)
-    private val rootResized =
-        View.OnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+    private val rootResized: View.OnLayoutChangeListener = RootLayoutWatcher()
+
+    private inner class RootLayoutWatcher : View.OnLayoutChangeListener {
+        override fun onLayoutChange(
+            view: View,
+            left: Int,
+            top: Int,
+            right: Int,
+            bottom: Int,
+            oldLeft: Int,
+            oldTop: Int,
+            oldRight: Int,
+            oldBottom: Int,
+        ) {
             if (hasMoved(left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom)) tellAndroid(plan)
         }
+    }
+
     private var plan = TilePlan(floatsOnLeave = false, actions = listOf(TileAction.STOP))
 
     internal fun install() {

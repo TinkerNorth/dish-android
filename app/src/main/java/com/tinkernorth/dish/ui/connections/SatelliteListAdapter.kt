@@ -68,23 +68,41 @@ class SatelliteListAdapter(
         }
     }
 
-    class RowVH internal constructor(
+    internal class RowVH(
         private val views: PcCardViews,
         private val listener: SatelliteRowListener,
-    ) : RecyclerView.ViewHolder(views.root) {
+    ) : RecyclerView.ViewHolder(views.root),
+        PcCardListener {
+        private var currentRow: SatelliteRow? = null
+
         fun bindKnown(row: SatelliteRow.Known) {
+            currentRow = row
             views.bindPcCard(
                 model = mapSatelliteKnownCard(row),
-                onAction = { action -> dispatchKnownAction(row, action) },
-                onCardClick = { listener.onOpenMenu(row) },
+                listener = this,
+                cardClickable = true,
             )
         }
 
         fun bindDiscovered(row: SatelliteRow.Discovered) {
+            currentRow = row
             views.bindPcCard(
                 model = mapSatelliteDiscoveredCard(row.server),
-                onAction = { listener.onConnect(row) },
+                listener = this,
             )
+        }
+
+        override fun onAction(kind: PcActionKind) {
+            when (val row = currentRow) {
+                is SatelliteRow.Known -> dispatchKnownAction(row, kind)
+                is SatelliteRow.Discovered -> listener.onConnect(row)
+                is SatelliteRow.Empty, null -> Unit
+            }
+        }
+
+        override fun onCardClick() {
+            val row = currentRow as? SatelliteRow.Known ?: return
+            listener.onOpenMenu(row)
         }
 
         private fun dispatchKnownAction(

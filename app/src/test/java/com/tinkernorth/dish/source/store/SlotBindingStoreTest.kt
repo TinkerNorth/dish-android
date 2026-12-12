@@ -167,12 +167,7 @@ class SlotBindingStoreTest {
         val barrier = CyclicBarrier(threads)
 
         val workers =
-            (0 until threads).map { t ->
-                Thread {
-                    runCatching { barrier.await() }
-                    repeat(perThread) { i -> store.bind("slot-$t-$i", "conn-$t") }
-                }
-            }
+            (0 until threads).map { t -> Thread { runConcurrentBinds(barrier, store, t, perThread) } }
         workers.forEach(Thread::start)
         workers.forEach(Thread::join)
 
@@ -181,5 +176,15 @@ class SlotBindingStoreTest {
             threads * perThread,
             store.bindings.value.size,
         )
+    }
+
+    private fun runConcurrentBinds(
+        barrier: CyclicBarrier,
+        store: SlotBindingStore,
+        workerIndex: Int,
+        count: Int,
+    ) {
+        runCatching { barrier.await() }
+        repeat(count) { i -> store.bind("slot-$workerIndex-$i", "conn-$workerIndex") }
     }
 }

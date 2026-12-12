@@ -155,7 +155,9 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
             showProtocolUpdateDialog(
                 title = getString(R.string.conn_error_title_satellite_update_required, row.summary.label),
                 body = getString(R.string.conn_error_satellite_update_required),
-                onInspect = { nav.toHostInspector(row.summary.id, row.summary.label) },
+                nav = nav,
+                hostId = row.summary.id,
+                hostLabel = row.summary.label,
             )
         }
 
@@ -163,23 +165,33 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
             showProtocolUpdateDialog(
                 title = getString(R.string.conn_error_title_app_update_required, row.summary.label),
                 body = getString(R.string.conn_error_app_update_required),
-                onInspect = { nav.toHostInspector(row.summary.id, row.summary.label) },
+                nav = nav,
+                hostId = row.summary.id,
+                hostLabel = row.summary.label,
             )
         }
 
         override fun onOpenMenu(row: SatelliteRow.Known) {
-            val summary = row.summary
             showHostActionMenu(
-                summary.label,
-                satelliteMenuActions(
-                    row = row,
-                    onConnect = { hub.reconnectForThePerson(summary.id) },
-                    onDisconnect = { satellite.disconnect(summary.id) },
-                    onRepair = { satelliteRowListener.onRepair(summary.id) },
-                    onInspect = { nav.toHostInspector(summary.id, summary.label) },
-                    onForget = { hub.forgetConnection(summary.id) },
-                ),
+                title = row.summary.label,
+                items = satelliteMenuItems(row),
+                listener = SatelliteMenuDispatch(row.summary),
             )
+        }
+    }
+
+    private inner class SatelliteMenuDispatch(
+        private val summary: ConnectionSummary,
+    ) : HostMenuListener {
+        override fun onAction(action: HostMenuAction) {
+            when (action) {
+                HostMenuAction.CONNECT -> hub.reconnectForThePerson(summary.id)
+                HostMenuAction.DISCONNECT -> satellite.disconnect(summary.id)
+                HostMenuAction.PAIR_AGAIN -> satelliteRowListener.onRepair(summary.id)
+                HostMenuAction.INSPECT -> nav.toHostInspector(summary.id, summary.label)
+                HostMenuAction.FORGET -> hub.forgetConnection(summary.id)
+                HostMenuAction.QUIT_SESSION, HostMenuAction.CANCEL -> Unit
+            }
         }
     }
 
@@ -203,17 +215,26 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
             val summary = ui.summary
             val remembered = store.rememberedBt().firstOrNull { it.id == summary.id }
             showHostActionMenu(
-                summary.label,
-                bluetoothMenuActions(
-                    live = summary.live,
-                    remembered = remembered != null,
-                    onDisconnect = { btRegistry.disconnect(summary.id) },
-                    onRepair = { bluetoothRowListener.onRepair(summary.id) },
-                    onInspect = { nav.toHostInspector(summary.id, summary.label) },
-                    onForget = { remembered?.let { confirmForgetBt(summary.id, it) } },
-                    onCancel = { btRegistry.stop(summary.id) },
-                ),
+                title = summary.label,
+                items = bluetoothMenuItems(live = summary.live, remembered = remembered != null),
+                listener = BluetoothMenuDispatch(summary, remembered),
             )
+        }
+    }
+
+    private inner class BluetoothMenuDispatch(
+        private val summary: ConnectionSummary,
+        private val remembered: RememberedBt?,
+    ) : HostMenuListener {
+        override fun onAction(action: HostMenuAction) {
+            when (action) {
+                HostMenuAction.DISCONNECT -> btRegistry.disconnect(summary.id)
+                HostMenuAction.PAIR_AGAIN -> bluetoothRowListener.onRepair(summary.id)
+                HostMenuAction.INSPECT -> nav.toHostInspector(summary.id, summary.label)
+                HostMenuAction.FORGET -> remembered?.let { confirmForgetBt(summary.id, it) }
+                HostMenuAction.CANCEL -> btRegistry.stop(summary.id)
+                HostMenuAction.CONNECT, HostMenuAction.QUIT_SESSION -> Unit
+            }
         }
     }
 
@@ -264,24 +285,34 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
         }
 
         override fun onOpenMenu(row: MoonlightRow.Known) {
-            val summary = row.summary
             showHostActionMenu(
-                summary.label,
-                moonlightMenuActions(
-                    row = row,
-                    onQuitSession = {
-                        val host = hostFor(summary.id)
-                        if (host == null) {
-                            reportMoonlightHostGone(summary.label, summary.id)
-                        } else {
-                            moonlight.quitHostApp(host)
-                        }
-                    },
-                    onPairAgain = { moonlightRowListener.onPairKnown(summary) },
-                    onInspect = { nav.toHostInspector(summary.id, summary.label) },
-                    onForget = { confirmForgetMoonlight(summary.id) },
-                ),
+                title = row.summary.label,
+                items = moonlightMenuItems(row),
+                listener = MoonlightMenuDispatch(row.summary),
             )
+        }
+    }
+
+    private inner class MoonlightMenuDispatch(
+        private val summary: ConnectionSummary,
+    ) : HostMenuListener {
+        override fun onAction(action: HostMenuAction) {
+            when (action) {
+                HostMenuAction.QUIT_SESSION -> quitHostApp()
+                HostMenuAction.PAIR_AGAIN -> moonlightRowListener.onPairKnown(summary)
+                HostMenuAction.INSPECT -> nav.toHostInspector(summary.id, summary.label)
+                HostMenuAction.FORGET -> confirmForgetMoonlight(summary.id)
+                HostMenuAction.CONNECT, HostMenuAction.DISCONNECT, HostMenuAction.CANCEL -> Unit
+            }
+        }
+
+        private fun quitHostApp() {
+            val host = hostFor(summary.id)
+            if (host == null) {
+                reportMoonlightHostGone(summary.label, summary.id)
+            } else {
+                moonlight.quitHostApp(host)
+            }
         }
     }
 
@@ -859,11 +890,13 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
 
         private suspend fun dismissOnConnect() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                btRegistry.states.collect { states ->
-                    val connectedNow = states.filterValues { it.connected }.keys
-                    if ((connectedNow - baselineConnected).isNotEmpty()) dialog.dismiss()
-                }
+                btRegistry.states.collect(::dismissIfNewConnection)
             }
+        }
+
+        private fun dismissIfNewConnection(states: Map<String, BluetoothGamepadRegistry.SlotState>) {
+            val connectedNow = states.filterValues { it.connected }.keys
+            if ((connectedNow - baselineConnected).isNotEmpty()) dialog.dismiss()
         }
     }
 
@@ -1047,6 +1080,7 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
     private inner class SatellitePairing {
         private var dialog: PairPinDialog? = null
         private var server: DiscoveredServer? = null
+        private var activeClientPin: String? = null
 
         val serverName: String? get() = server?.name
 
@@ -1056,6 +1090,7 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
             // This dish's own PIN for the reverse direction: the operator can accept it on the
             // satellite instead of the user typing the server's PIN.
             val clientPin = generatePin()
+            activeClientPin = clientPin
             val built = build(target, clientPin)
             dialog = built
             built.show()
@@ -1092,7 +1127,7 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
             PairPinDialog(
                 this@ConnectionsActivity,
                 clientPin = clientPin,
-                onRequestApproval = { requestApprovalAgain(target, clientPin) },
+                onRequestApproval = ::requestApprovalAgain,
             ) { pin -> submitServerPin(target, pin) }
                 .apply {
                     dishTitle = getString(R.string.pair_dialog_title)
@@ -1100,10 +1135,9 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
                     setOnDismissListener { forget(this) }
                 }
 
-        private fun requestApprovalAgain(
-            target: DiscoveredServer,
-            clientPin: String,
-        ) {
+        private fun requestApprovalAgain() {
+            val target = server ?: return
+            val clientPin = activeClientPin ?: return
             dialog?.setAwaitingApproval(true)
             dialog?.showError(null)
             satellite.requestApproval(target, clientPin)
@@ -1126,6 +1160,7 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
             if (dialog !== dismissed) return
             dialog = null
             server = null
+            activeClientPin = null
         }
     }
 

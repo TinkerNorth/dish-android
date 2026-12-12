@@ -423,24 +423,30 @@ class InputInspectorViewModel
 
         private suspend fun listenThenAsk() {
             _micTest.value = MicTestUi.Running(meterPercent = 0, peakPercent = 0)
-            var meter = 0f
-            var peak = 0f
+            val collector = MicReadingCollector()
             withTimeoutOrNull(MIC_TEST_MS) {
-                micProbe.readings(slotId).collect { reading ->
-                    when (reading) {
-                        MicProbeReading.Unavailable -> _micTest.value = MicTestUi.Unavailable
-                        is MicProbeReading.Level -> {
-                            meter = max(reading.meter, meter - METER_DECAY)
-                            peak = max(peak, reading.peak)
-                            _micTest.value = MicTestUi.Running(percent(meter), percent(peak))
-                        }
-                    }
-                }
+                micProbe.readings(slotId).collect(collector::onReading)
             }
             val listenedToTheEnd = _micTest.value is MicTestUi.Running
             if (!listenedToTheEnd) return
             _micTest.value = MicTestUi.Idle
             ask(BenchTest.MIC)
+        }
+
+        private inner class MicReadingCollector {
+            private var meter = 0f
+            private var peak = 0f
+
+            fun onReading(reading: MicProbeReading) {
+                when (reading) {
+                    MicProbeReading.Unavailable -> _micTest.value = MicTestUi.Unavailable
+                    is MicProbeReading.Level -> {
+                        meter = max(reading.meter, meter - METER_DECAY)
+                        peak = max(peak, reading.peak)
+                        _micTest.value = MicTestUi.Running(percent(meter), percent(peak))
+                    }
+                }
+            }
         }
 
         private fun historyKey(): String? {

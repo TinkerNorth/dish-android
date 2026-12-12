@@ -96,14 +96,7 @@ object AppSingletons {
             .clear()
             .commit()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.onActivity { activity ->
-                satellite = activity.satellite
-                hub = activity.hub
-                registry = activity.gamepadRegistry
-                play = activity.play
-                streaming = activity.backgroundPlayLedger.fieldValue("streaming") as StreamingLifecycle
-                heartbeats = activity.awayMeter.fieldValue("heartbeats") as HeartbeatReader
-            }
+            scenario.onActivity(::captureActivitySingletons)
         }
         leaveBehavior = play.fieldValue("leaveBehavior") as LeaveBehaviorStore
         serviceLiveness = streaming.fieldValue("serviceLiveness") as StreamingServiceLiveness
@@ -122,6 +115,15 @@ object AppSingletons {
         catalogRepo = hostFacts.catalog
         hostFeaturesStore = hostFacts.features
         grabbed = true
+    }
+
+    private fun captureActivitySingletons(activity: MainActivity) {
+        satellite = activity.satellite
+        hub = activity.hub
+        registry = activity.gamepadRegistry
+        play = activity.play
+        streaming = activity.backgroundPlayLedger.fieldValue("streaming") as StreamingLifecycle
+        heartbeats = activity.awayMeter.fieldValue("heartbeats") as HeartbeatReader
     }
 
     // Android 17 asks a person before Dish reaches a host on the local network. Until they agree,

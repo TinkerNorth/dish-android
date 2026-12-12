@@ -28,19 +28,29 @@ class DiagnosticsLogRecorder
 
         fun install() {
             if (!installed.compareAndSet(false, true)) return
-            scope.launch {
-                var prev: List<ConnectionSummary> = emptyList()
-                hub.connections.collect { next ->
-                    connectionEvents(prev, next).forEach { log.log(TAG_LINK, it) }
-                    prev = next
-                }
+            scope.launch { hub.connections.collect(LinkDiffCollector(log)::onUpdate) }
+            scope.launch { registry.devices.collect(DeviceDiffCollector(log)::onUpdate) }
+        }
+
+        private class LinkDiffCollector(
+            private val log: DiagnosticsLogStore,
+        ) {
+            private var prev: List<ConnectionSummary> = emptyList()
+
+            fun onUpdate(next: List<ConnectionSummary>) {
+                connectionEvents(prev, next).forEach { log.log(TAG_LINK, it) }
+                prev = next
             }
-            scope.launch {
-                var prev: Map<Int, PhysicalGamepadRegistry.Device> = emptyMap()
-                registry.devices.collect { next ->
-                    deviceEvents(prev, next).forEach { log.log(TAG_PAD, it) }
-                    prev = next
-                }
+        }
+
+        private class DeviceDiffCollector(
+            private val log: DiagnosticsLogStore,
+        ) {
+            private var prev: Map<Int, PhysicalGamepadRegistry.Device> = emptyMap()
+
+            fun onUpdate(next: Map<Int, PhysicalGamepadRegistry.Device>) {
+                deviceEvents(prev, next).forEach { log.log(TAG_PAD, it) }
+                prev = next
             }
         }
 

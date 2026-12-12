@@ -251,9 +251,11 @@ class ControllerAdapter(
                     ctx.getString(R.string.binding_action_configure),
                     model.name,
                 )
-            views.btnConfigure.setOnClickListener(
-                if (bar.showConfigureIcon) View.OnClickListener { listener.onConfigure(model.slotId) } else null,
-            )
+            if (bar.showConfigureIcon) {
+                views.btnConfigure.setOnClickListener { listener.onConfigure(model.slotId) }
+            } else {
+                views.btnConfigure.setOnClickListener(null)
+            }
         }
 
         private fun dispatchFix(

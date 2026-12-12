@@ -56,11 +56,13 @@ class DashboardIntegrationTest {
                 "connections summary should report the live link, was \"${scenario.summaryText()}\"",
                 reflected,
             )
-            scenario.onActivity { activity ->
-                val controllers = activity.findViewById<android.view.View>(R.id.rvControllers)
-                assertTrue("controller list must be present", controllers != null)
-            }
+            scenario.onActivity(::assertControllerListPresent)
         }
+    }
+
+    private fun assertControllerListPresent(activity: MainActivity) {
+        val controllers = activity.findViewById<android.view.View>(R.id.rvControllers)
+        assertTrue("controller list must be present", controllers != null)
     }
 
     @Test

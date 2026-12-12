@@ -330,7 +330,7 @@ class SatelliteHttpClient
             Log.i(TAG, "$method $SCHEME://$ip:$port$path")
             var conn: HttpsURLConnection? = null
             var pooled = false
-            var pinMismatch = false
+            val pinMismatch = PinMismatchRecorder()
             val deadline = if (options.singleDeadline) RequestDeadline(options.timeoutMs) else null
             return try {
                 conn =
@@ -339,7 +339,7 @@ class SatelliteHttpClient
                         method,
                         ip,
                         options.unpinned,
-                        onMismatch = { pinMismatch = true },
+                        onMismatch = pinMismatch::record,
                         timeoutMs = options.timeoutMs,
                     )
                 conn.applyHeaders(deviceId, hmacProof, options.headers)
@@ -355,12 +355,21 @@ class SatelliteHttpClient
                 HttpReply(status, text, conn.getHeaderField(HEADER_ETAG))
             } catch (e: SocketTimeoutException) {
                 Log.e(TAG, "$method $path timed out: ${e.message}")
-                HttpReply(0, requestFailedBody(e.message), null, pinMismatch, timedOut = true)
+                HttpReply(0, requestFailedBody(e.message), null, pinMismatch.mismatched, timedOut = true)
             } catch (e: IOException) {
                 Log.e(TAG, "$method $path failed: ${e.message}")
-                HttpReply(0, requestFailedBody(e.message), null, pinMismatch)
+                HttpReply(0, requestFailedBody(e.message), null, pinMismatch.mismatched)
             } finally {
                 if (!pooled) conn?.disconnect()
+            }
+        }
+
+        private class PinMismatchRecorder {
+            var mismatched: Boolean = false
+                private set
+
+            fun record() {
+                mismatched = true
             }
         }
 
