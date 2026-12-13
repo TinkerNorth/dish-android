@@ -3,11 +3,13 @@
 # Copyright (C) 2026 Dish contributors.
 # The C++ host tests, on Linux only (they use sem_timedwait and SO_BUSY_POLL).
 #
-#   scripts/native-tests.sh host     the tests and the host bench with the lock-statistics build,
-#                                    then the measurements report tests over the JSON the bench
-#                                    smokes wrote
-#   scripts/native-tests.sh armv7    the tests as 32-bit ARM binaries under qemu-arm; needs
-#                                    g++-arm-linux-gnueabihf and qemu-user
+#   scripts/native-tests.sh host       the tests and the host bench with the lock-statistics build,
+#                                      then the measurements report tests over the JSON the bench
+#                                      smokes wrote
+#   scripts/native-tests.sh host-asan  the host tests built with AddressSanitizer + UBSan
+#   scripts/native-tests.sh host-tsan  the host tests built with ThreadSanitizer
+#   scripts/native-tests.sh armv7      the tests as 32-bit ARM binaries under qemu-arm; needs
+#                                      g++-arm-linux-gnueabihf and qemu-user
 #
 # scripts/native-tests-docker.sh runs this inside a container, for a host that is not Linux.
 set -euo pipefail
@@ -24,6 +26,23 @@ case "${1:-}" in
     # measurements.yml's report, also read against the JSON both smokes under ctest wrote.
     DISH_BENCH_JSON="build/native-test/send_path_bench_smoke.json:build/native-test/send_path_bench_lockstats_smoke.json" \
       python3 -m unittest discover -s scripts -p 'measurements_report_test.py' -t scripts
+    ;;
+  host-asan)
+    cmake -S app/src/test/cpp -B build/native-test-asan \
+      -DDISH_SANITIZERS=asan_ubsan \
+      -DDISH_BENCH=OFF
+    cmake --build build/native-test-asan --parallel "$JOBS"
+    ASAN_OPTIONS="detect_leaks=1:strict_string_checks=1:detect_stack_use_after_return=1:abort_on_error=1" \
+    UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1" \
+      ctest --test-dir build/native-test-asan --output-on-failure --no-tests=error
+    ;;
+  host-tsan)
+    cmake -S app/src/test/cpp -B build/native-test-tsan \
+      -DDISH_SANITIZERS=tsan \
+      -DDISH_BENCH=OFF
+    cmake --build build/native-test-tsan --parallel "$JOBS"
+    TSAN_OPTIONS="halt_on_error=1:second_deadlock_stack=1" \
+      ctest --test-dir build/native-test-tsan --output-on-failure --no-tests=error
     ;;
   armv7)
     # NEON is part of Android's armeabi-v7a baseline, but this compiler defaults to VFPv3-D16
@@ -42,7 +61,7 @@ case "${1:-}" in
     ctest --test-dir build/native-test-armv7 --output-on-failure --no-tests=error
     ;;
   *)
-    echo "usage: native-tests.sh host|armv7" >&2
+    echo "usage: native-tests.sh host|host-asan|host-tsan|armv7" >&2
     exit 2
     ;;
 esac

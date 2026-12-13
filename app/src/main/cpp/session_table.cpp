@@ -21,13 +21,14 @@ Material materialOf(const uint64_t (&raw)[MATERIAL_WORDS]) {
 }
 
 // The gate's holder only: the seqlock write that lets the receive thread read the material whole.
+// Release stores on the payload words paired with acquire loads in readMaterial establish a
+// fence-free happens-before edge (C++11 seqlock).
 void storeMaterial(Session& s, const Material& m) {
     uint64_t raw[MATERIAL_WORDS] = {};
     memcpy(raw, &m, sizeof(m));
     s.gen.fetch_add(1, std::memory_order_acq_rel);
-    std::atomic_thread_fence(std::memory_order_release);
     for (size_t i = 0; i < MATERIAL_WORDS; i++) {
-        s.material[i].store(raw[i], std::memory_order_relaxed);
+        s.material[i].store(raw[i], std::memory_order_release);
     }
     s.gen.fetch_add(1, std::memory_order_release);
 }
@@ -101,9 +102,8 @@ Material readMaterial(const Session& s) {
         }
         uint64_t raw[MATERIAL_WORDS];
         for (size_t i = 0; i < MATERIAL_WORDS; i++) {
-            raw[i] = s.material[i].load(std::memory_order_relaxed);
+            raw[i] = s.material[i].load(std::memory_order_acquire);
         }
-        std::atomic_thread_fence(std::memory_order_acquire);
         if (s.gen.load(std::memory_order_relaxed) == before) return materialOf(raw);
     }
 }

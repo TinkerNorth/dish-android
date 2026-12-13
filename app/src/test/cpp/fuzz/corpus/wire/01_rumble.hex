@@ -1,0 +1,2 @@
+# MSG_RUMBLE (0x0009) + 7B payload
+00 09 00 FF FF 80 00 01 F4

@@ -80,27 +80,31 @@ uint64_t tagOf(const int32_t deviceId) {
     return (uint64_t{1} << 32U) | static_cast<uint32_t>(deviceId);
 }
 
-// The reporting thread inside its slot: odd epoch, a full fence, then the generation. A cold write
+// The reporting thread inside its slot: odd epoch, then the generation under seq_cst so either
+// side observes the other's mark without a standalone fence (Dekker exclusion). A cold write
 // that is open is waited out with the bracket closed, so its own wait for the bracket returns.
 class Reporting {
   public:
     explicit Reporting(HotSlot& slot) : slot_(slot) {
         for (;;) {
-            step();
-            std::atomic_thread_fence(std::memory_order_seq_cst);
-            const uint32_t gen = slot_.gen.load(std::memory_order_acquire);
+            enterStep();
+            const uint32_t gen = slot_.gen.load(std::memory_order_seq_cst);
             if ((gen & 1u) == 0) return;
-            step();
+            exitStep();
             while (slot_.gen.load(std::memory_order_acquire) == gen) std::this_thread::yield();
         }
     }
-    ~Reporting() { step(); }
+    ~Reporting() { exitStep(); }
     Reporting(const Reporting&) = delete;
     Reporting& operator=(const Reporting&) = delete;
 
   private:
     // The reporting thread is the epoch's one writer.
-    void step() {
+    void enterStep() {
+        slot_.epoch.store(slot_.epoch.load(std::memory_order_relaxed) + 1,
+                          std::memory_order_seq_cst);
+    }
+    void exitStep() {
         slot_.epoch.store(slot_.epoch.load(std::memory_order_relaxed) + 1,
                           std::memory_order_release);
     }
@@ -108,9 +112,10 @@ class Reporting {
     HotSlot& slot_;
 };
 
-// A cold write: the generation turned odd by compare-exchange, so two cold writers of one slot
-// exclude each other, then a full fence and the reporting thread's bracket waited out. Waiting for
-// the epoch to change, rather than to turn even, means a stream of reports cannot starve it.
+// A cold write: the generation turned odd by seq_cst compare-exchange, so two cold writers of one
+// slot exclude each other and Dekker-order against Reporting, then the reporting thread's bracket
+// is waited out. Waiting for the epoch to change, rather than to turn even, means a stream of
+// reports cannot starve it.
 class ColdWrite {
   public:
     explicit ColdWrite(HotSlot& slot) : slot_(slot) {
@@ -121,13 +126,12 @@ class ColdWrite {
                 gen = slot_.gen.load(std::memory_order_relaxed);
                 continue;
             }
-            if (slot_.gen.compare_exchange_weak(gen, gen + 1, std::memory_order_acq_rel,
+            if (slot_.gen.compare_exchange_weak(gen, gen + 1, std::memory_order_seq_cst,
                                                 std::memory_order_relaxed)) {
                 break;
             }
         }
-        std::atomic_thread_fence(std::memory_order_seq_cst);
-        const uint64_t seen = slot_.epoch.load(std::memory_order_acquire);
+        const uint64_t seen = slot_.epoch.load(std::memory_order_seq_cst);
         if ((seen & 1u) == 0) return;
         while (slot_.epoch.load(std::memory_order_acquire) == seen) std::this_thread::yield();
     }
@@ -139,15 +143,15 @@ class ColdWrite {
     HotSlot& slot_;
 };
 
-// The slot's holder is the mirror's one writer.
+// The slot's holder is the mirror's one writer. Release stores on the payload words paired with
+// acquire loads in readMirror establish a fence-free happens-before edge (C++11 seqlock).
 void mirrorState(HotSlot& slot) {
     uint64_t raw[STATE_WORDS] = {};
     memcpy(raw, &slot.state, sizeof(slot.state));
     const uint32_t gen = slot.mirrorGen.load(std::memory_order_relaxed);
     slot.mirrorGen.store(gen + 1, std::memory_order_relaxed);
-    std::atomic_thread_fence(std::memory_order_release);
     for (size_t i = 0; i < STATE_WORDS; i++) {
-        slot.mirror[i].store(raw[i], std::memory_order_relaxed);
+        slot.mirror[i].store(raw[i], std::memory_order_release);
     }
     slot.mirrorGen.store(gen + 2, std::memory_order_release);
 }
@@ -161,9 +165,8 @@ DeviceState readMirror(const HotSlot& slot) {
         }
         uint64_t raw[STATE_WORDS];
         for (size_t i = 0; i < STATE_WORDS; i++) {
-            raw[i] = slot.mirror[i].load(std::memory_order_relaxed);
+            raw[i] = slot.mirror[i].load(std::memory_order_acquire);
         }
-        std::atomic_thread_fence(std::memory_order_acquire);
         if (slot.mirrorGen.load(std::memory_order_relaxed) != before) continue;
         DeviceState s;
         memcpy(&s, raw, sizeof(s));

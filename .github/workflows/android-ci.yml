@@ -286,6 +286,24 @@ jobs:
       - name: Build, run the host tests and the bench smoke, then the measurements report tests
         run: scripts/native-tests.sh host
 
+  # The same C++ host tests and parser fuzz-corpus replay under AddressSanitizer + UBSan and
+  # ThreadSanitizer so memory errors, UB, and cross-thread data races fail every PR.
+  native-sanitizers:
+    name: C++ host tests (ASan+UBSan and TSan)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build and run under ASan + UBSan
+        run: scripts/native-tests.sh host-asan
+
+      - name: Build and run under TSan
+        run: scripts/native-tests.sh host-tsan
+
   # The amazon APK has no 32-bit x86 library, so this x86 image (ABIs x86, armeabi-v7a, armeabi)
   # installs it as armeabi-v7a and runs libsatellite.so through its ARM translation, as on a 32-bit
   # Fire tablet.

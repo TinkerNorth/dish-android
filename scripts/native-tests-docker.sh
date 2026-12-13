@@ -4,7 +4,7 @@
 # scripts/native-tests.sh inside an ubuntu:24.04 container, the image android-ci.yml's runner is,
 # so the C++ host tests run on a Mac or Windows machine too.
 #
-#   scripts/native-tests-docker.sh [host|armv7|all]     default: all
+#   scripts/native-tests-docker.sh [host|host-asan|host-tsan|sanitizers|armv7|all]     default: all
 #
 # DOCKER_CPUS and DOCKER_MEMORY bound the container (default 4 CPUs, 3g).
 set -euo pipefail
@@ -24,5 +24,7 @@ docker run --rm --cpus "$cpus" --memory "$memory" -e "JOBS=$cpus" -e "LANE=$lane
     rsync -a --exclude build --exclude .git --exclude .gradle --exclude .claude /src/ /work/
     cd /work
     if [ "$LANE" = host ] || [ "$LANE" = all ]; then scripts/native-tests.sh host; fi
+    if [ "$LANE" = host-asan ] || [ "$LANE" = sanitizers ] || [ "$LANE" = all ]; then scripts/native-tests.sh host-asan; fi
+    if [ "$LANE" = host-tsan ] || [ "$LANE" = sanitizers ] || [ "$LANE" = all ]; then scripts/native-tests.sh host-tsan; fi
     if [ "$LANE" = armv7 ] || [ "$LANE" = all ]; then scripts/native-tests.sh armv7; fi
   '

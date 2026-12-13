@@ -148,6 +148,11 @@ add_library(satellite SHARED
     usb_host.cpp
     usb_output.cpp
     usb_parsers.cpp
+    usb_parser_xbox.cpp
+    usb_parser_sony.cpp
+    usb_parser_nintendo.cpp
+    usb_parser_steam.cpp
+    usb_parser_generic.cpp
     usb_hid_descriptor.cpp
     hotpath_latency.cpp)
 
@@ -157,15 +162,23 @@ dish_use_controller_tables(satellite)
 # Release (RelWithDebInfo) is the streaming hot path: -O3 + ThinLTO cross-inlines the JNI dispatch,
 # parsers, and encoders; --gc-sections drops the dead code that opens up. Debug stays -O0 for fast
 # iteration (AGP still supplies -g).
+# -fvisibility=hidden keeps only JNIEXPORT symbols in the dynamic symbol table (reducing attack
+# surface and aiding ThinLTO devirtualization/dead-code stripping); stack-protector-strong,
+# _FORTIFY_SOURCE=2 (under optimization), and full RELRO (-z relro -z now) harden the DSO.
 # -Werror on the first-party target only: libsodium and opus build with their own flags above
 # and their headers are SYSTEM includes below, so a warning here is always ours to fix.
 target_compile_options(satellite PRIVATE
     $<IF:$<CONFIG:Debug>,-O0,-O3>
     $<$<NOT:$<CONFIG:Debug>>:-flto=thin>
+    -fvisibility=hidden
+    -fstack-protector-strong
+    $<$<NOT:$<CONFIG:Debug>>:-D_FORTIFY_SOURCE=2>
     -ffunction-sections -fdata-sections
     -Wall -Wextra -Wpedantic -Werror)
 target_link_options(satellite PRIVATE
     "-Wl,-z,max-page-size=16384"
+    -Wl,-z,relro
+    -Wl,-z,now
     -Wl,--gc-sections
     $<$<NOT:$<CONFIG:Debug>>:-flto=thin>)
 
