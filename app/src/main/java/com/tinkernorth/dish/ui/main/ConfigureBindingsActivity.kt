@@ -11,45 +11,28 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.annotation.ColorRes
-import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.appcompat.app.AlertDialog
 import androidx.core.net.toUri
 import androidx.core.view.isEmpty
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.CONTROLLER_TYPE_XBOX
-import com.tinkernorth.dish.composer.ConnectionKind
-import com.tinkernorth.dish.core.model.CapabilitySet
 import com.tinkernorth.dish.core.model.DishNotification
 import com.tinkernorth.dish.core.model.Feature
 import com.tinkernorth.dish.core.net.DishProtocolCompat
-import com.tinkernorth.dish.core.net.moonlight.AUTO
 import com.tinkernorth.dish.databinding.ActivityConfigureBindingsBinding
 import com.tinkernorth.dish.databinding.BindingApplyStepBinding
 import com.tinkernorth.dish.databinding.BindingValueNoneBinding
-import com.tinkernorth.dish.databinding.DialogCardListBinding
-import com.tinkernorth.dish.databinding.SetupReviewCardBinding
-import com.tinkernorth.dish.databinding.SetupTypeCardBinding
 import com.tinkernorth.dish.repository.TrackpadPick
 import com.tinkernorth.dish.ui.common.BaseGamepadHostActivity
 import com.tinkernorth.dish.ui.common.DIMMED_ALPHA
 import com.tinkernorth.dish.ui.common.DishNavigator
 import com.tinkernorth.dish.ui.common.applyDishActivityTransitions
 import com.tinkernorth.dish.ui.common.applyDishSystemBars
-import com.tinkernorth.dish.ui.common.moonlightTypeLabelRes
 import com.tinkernorth.dish.ui.common.observeWhileStarted
 import com.tinkernorth.dish.ui.common.setLeadingIcon
-import com.tinkernorth.dish.ui.common.tierPillSpec
 import com.tinkernorth.dish.ui.common.trackpadPickLabelRes
 import com.tinkernorth.dish.ui.donate.wireDonateButton
-import com.tinkernorth.dish.ui.setup.ReviewFlow
-import com.tinkernorth.dish.ui.setup.bindCapabilityRows
-import com.tinkernorth.dish.ui.setup.bindReviewFlows
-import com.tinkernorth.dish.ui.setup.capabilityRows
-import com.tinkernorth.dish.ui.setup.destinationGetFlows
-import com.tinkernorth.dish.ui.setup.destinationSendFlows
 import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
@@ -57,11 +40,14 @@ class ConfigureBindingsActivity : BaseGamepadHostActivity() {
     private lateinit var binding: ActivityConfigureBindingsBinding
     private val viewModel: ConfigureBindingsViewModel by viewModels()
     private val nav by lazy { DishNavigator(this) }
+    private lateinit var blockerRenderer: ConfigureBindingsBlockerRenderer
+    private val pickerDialogs by lazy { ConfigureBindingsPickerDialogs(this, viewModel) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityConfigureBindingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        blockerRenderer = ConfigureBindingsBlockerRenderer(this, binding, viewModel)
         installGamepadHost(binding.root)
         applyDishSystemBars(binding.root)
         applyDishActivityTransitions()
@@ -270,7 +256,7 @@ class ConfigureBindingsActivity : BaseGamepadHostActivity() {
     ) {
         val d = binding.sectionDestination
         d.tvDestLabel.setLeadingIcon(
-            destinationGlyph(state.selectedHost?.kind),
+            destinationGlyphFor(state.selectedHost?.kind),
             R.dimen.config_section_icon_size,
             getColor(R.color.colorMuted),
         )
@@ -282,7 +268,7 @@ class ConfigureBindingsActivity : BaseGamepadHostActivity() {
             val host = state.selectedHost
             d.hostDropdown.text = host?.label ?: getString(R.string.binding_choose_destination)
             d.hostDropdown.setTextColor(getColor(if (host != null) R.color.colorOnSurface else R.color.colorMuted))
-            d.hostDropdown.setOnClickListener { showHostMenu() }
+            d.hostDropdown.setOnClickListener { pickerDialogs.showHostMenu() }
         }
         val selectedCompat =
             state.selectedHost
@@ -420,7 +406,7 @@ class ConfigureBindingsActivity : BaseGamepadHostActivity() {
             TypeLoad.Ready -> {
                 state.draft?.type?.let { bz.emulateDropdown.text = viewModel.typeLabel(it) }
                 bz.emulateDropdown.setIconResource(R.drawable.ic_chevron_down)
-                bz.emulateDropdown.setOnClickListener { showTypeMenu() }
+                bz.emulateDropdown.setOnClickListener { pickerDialogs.showTypeMenu() }
             }
             TypeLoad.Error -> {
                 bz.emulateDropdown.text = getString(R.string.binding_emulate_load_failed)
@@ -484,228 +470,11 @@ class ConfigureBindingsActivity : BaseGamepadHostActivity() {
     }
 
     private fun renderBlocker(state: ConfigUiState) {
-        val blocker = state.blocker
-        binding.blockerOverlay.visibility = if (blocker == null) View.GONE else View.VISIBLE
-        if (blocker == null) return
-        binding.btnBlockerCancel.setOnClickListener { finish() }
-        when (blocker) {
-            is BindingBlocker.InputLost -> renderInputLostBlocker(state)
-            is BindingBlocker.HostLost -> renderHostLostBlocker(blocker)
-            is BindingBlocker.HostUnsteady -> renderUnsteadyBlocker()
-        }
-    }
-
-    // Nothing to offer: the pad has to come back on its own, so the blocker has no primary action.
-    private fun renderInputLostBlocker(state: ConfigUiState) {
-        val overBluetooth = state.snapshot?.link == BindingLink.BLUETOOTH
-        bindBlockerMessage(
-            if (overBluetooth) R.drawable.ic_bluetooth else R.drawable.ic_usb,
-            R.color.colorWarning,
-            R.string.binding_edge_input_lost_title,
-            getString(R.string.binding_blocker_input_lost_body),
-        )
-        bindBlockerPrimary(null, busy = false) {}
-    }
-
-    private fun renderHostLostBlocker(blocker: BindingBlocker.HostLost) {
-        val label = blocker.hostLabel.ifBlank { getString(R.string.satellite_fallback_name) }
-        bindBlockerMessage(
-            R.drawable.ic_error,
-            R.color.colorError,
-            R.string.binding_edge_host_lost_title,
-            getString(R.string.binding_edge_host_lost_detail, label),
-        )
-        bindBlockerPrimary(R.string.binding_edge_action_reconnect, blocker.reconnecting) { viewModel.reconnectHost() }
-    }
-
-    private fun renderUnsteadyBlocker() {
-        bindBlockerMessage(
-            R.drawable.ic_warning,
-            R.color.colorWarning,
-            R.string.binding_edge_unsteady_title,
-            getString(R.string.binding_edge_unsteady_detail),
-        )
-        bindBlockerPrimary(R.string.binding_edge_action_dismiss, busy = false) { viewModel.dismissUnsteady() }
-    }
-
-    private fun bindBlockerMessage(
-        @DrawableRes icon: Int,
-        @ColorRes tint: Int,
-        @StringRes title: Int,
-        body: String,
-    ) {
-        binding.tvBlockerTitle.setLeadingIcon(icon, R.dimen.icon_battery, getColor(tint))
-        binding.tvBlockerTitle.setText(title)
-        binding.tvBlockerBody.text = body
-    }
-
-    private fun bindBlockerPrimary(
-        @StringRes label: Int?,
-        busy: Boolean,
-        onClick: () -> Unit,
-    ) {
-        binding.blockerPrimarySlot.visibility = if (label == null) View.GONE else View.VISIBLE
-        binding.btnBlockerPrimary.visibility = if (busy) View.INVISIBLE else View.VISIBLE
-        binding.pbBlockerBusy.visibility = if (busy) View.VISIBLE else View.GONE
-        if (label != null) {
-            binding.btnBlockerPrimary.setText(label)
-            binding.btnBlockerPrimary.setOnClickListener { onClick() }
-        }
+        blockerRenderer.renderBlocker(state)
     }
 
     private fun renderErrorToast(state: ApplyState.Finished) {
-        binding.toast.visibility = View.VISIBLE
-        binding.ivToastIcon.setImageResource(R.drawable.ic_error)
-        binding.ivToastIcon.imageTintList = ColorStateList.valueOf(getColor(R.color.colorError))
-        binding.tvToastTitle.text = getString(R.string.binding_apply_error_title)
-        binding.tvToastDetail.visibility = View.VISIBLE
-        binding.tvToastDetail.text = state.errorMessage
-        binding.btnToastAction.text = getString(R.string.binding_apply_action_retry)
-        binding.btnToastAction.setOnClickListener { viewModel.apply() }
-    }
-
-    // The destination picker shows each host as the setup flow's destination card: the
-    // host, its transport, and every flow it COULD get and send at its best emulated
-    // type. The current input/type picks do not gate this card (that narrowing belongs
-    // to the type picker and the review); the picker's job is comparing hosts.
-    private fun showHostMenu() {
-        val state = viewModel.ui.value
-        val snapshot = state.snapshot ?: return
-        val list = DialogCardListBinding.inflate(layoutInflater)
-        val container = list.dialogCardList
-        val dialog =
-            MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.binding_label_destination)
-                .setView(list.root)
-                .setNegativeButton(android.R.string.cancel, null)
-                .create()
-        state.hosts.forEach { host ->
-            container.addView(hostCardFor(host, state, snapshot, container, dialog))
-        }
-        dialog.show()
-    }
-
-    private fun hostCardFor(
-        host: BindingHost,
-        state: ConfigUiState,
-        snapshot: BindingSnapshot,
-        container: ViewGroup,
-        dialog: AlertDialog,
-    ): View {
-        val potential = viewModel.destinationPotential(snapshot.slotId, host.kind, host.id)
-        val card = SetupReviewCardBinding.inflate(layoutInflater, container, false)
-        card.reviewIcon.setImageResource(destinationGlyph(host.kind))
-        card.reviewKind.setText(R.string.binding_label_destination)
-        card.reviewName.text = host.label
-        card.reviewSublabel.text = destinationSublabel(host)
-        card.reviewTierPill.bindPill(tierPillSpec(host.kind))
-        card.reviewTierPill.root.visibility = View.VISIBLE
-        card.reviewCompatPill.bindCompat(state.hostCompat[host.id] ?: DishProtocolCompat.UNKNOWN)
-        bindReviewFlows(card.reviewSendsRow, card.reviewSendsChips, destinationSends(potential))
-        bindReviewFlows(card.reviewGetsRow, card.reviewGetsChips, destinationGets(potential))
-        card.reviewCard.isClickable = true
-        card.reviewCard.setOnClickListener { pickHost(host.id, dialog) }
-        return card.root
-    }
-
-    private fun pickHost(
-        hostId: String,
-        dialog: AlertDialog,
-    ) {
-        viewModel.setHost(hostId)
-        dialog.dismiss()
-    }
-
-    // One silhouette per destination kind, everywhere the destination is drawn.
-    @DrawableRes
-    private fun destinationGlyph(kind: ConnectionKind?): Int =
-        when (kind) {
-            ConnectionKind.BLUETOOTH -> R.drawable.ic_bluetooth
-            ConnectionKind.MOONLIGHT -> R.drawable.ic_pc_monitor
-            else -> R.drawable.ic_satellite
-        }
-
-    private fun destinationSublabel(host: BindingHost): String =
-        when (host.kind) {
-            ConnectionKind.BLUETOOTH -> getString(R.string.setup_cfg_dest_bluetooth)
-            ConnectionKind.MOONLIGHT -> getString(R.string.ml_dest_sublabel, viewModel.moonlightEndpoint(host.id))
-            ConnectionKind.SATELLITE -> getString(R.string.setup_cfg_dest_satellite)
-        }
-
-    // A destination gets every input some emulated type can land on it, and sends
-    // back every feedback surface some type can source (shared with the review).
-    private fun destinationGets(potential: CapabilitySet): List<ReviewFlow> = destinationGetFlows(potential)
-
-    private fun destinationSends(potential: CapabilitySet): List<ReviewFlow> = destinationSendFlows(potential)
-
-    // The type picker shows each emulated type with the setup flow's capability table
-    // (what each carries per feature, and whether it is available) so the choice is
-    // informed rather than a bare label.
-    private fun showTypeMenu() {
-        val state = viewModel.ui.value
-        val snapshot = state.snapshot ?: return
-        val host = state.selectedHost ?: return
-        val list = DialogCardListBinding.inflate(layoutInflater)
-        val container = list.dialogCardList
-        val dialog =
-            MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.binding_label_emulate)
-                .setView(list.root)
-                .setNegativeButton(android.R.string.cancel, null)
-                .create()
-        state.typeOptions.forEach { option ->
-            container.addView(typeCardFor(option, state, snapshot, host, container, dialog))
-        }
-        dialog.show()
-    }
-
-    private fun typeCardFor(
-        option: TypeOption,
-        state: ConfigUiState,
-        snapshot: BindingSnapshot,
-        host: BindingHost,
-        container: ViewGroup,
-        dialog: AlertDialog,
-    ): View {
-        val card = SetupTypeCardBinding.inflate(layoutInflater, container, false)
-        val isMoonlight = host.kind == ConnectionKind.MOONLIGHT
-        val candidate = if (isMoonlight) viewModel.moonlightResolvedType(option.id) else option.id
-
-        card.typeTitle.text = option.label
-        card.typeChevron.visibility = View.GONE
-        card.typeCard.isChecked = option.id == state.draft?.type
-        bindAutoBadge(card, isMoonlight && option.id == AUTO, candidate)
-        card.capabilityContainer.bindCapabilityRows(
-            capabilityRows(
-                viewModel.capabilityForCandidate(snapshot.slotId, candidate, host.kind, host.id),
-                inputUnknown = state.inputUnknown,
-            ),
-        )
-        card.typeCard.setOnClickListener { pickType(option.id, dialog) }
-        return card.root
-    }
-
-    private fun pickType(
-        typeId: Int,
-        dialog: AlertDialog,
-    ) {
-        viewModel.setType(typeId)
-        dialog.dismiss()
-    }
-
-    // Auto is resolved here, on the client: the card shows the rows of the type it will actually
-    // send, and says which one that is rather than implying a fifth type.
-    private fun bindAutoBadge(
-        card: SetupTypeCardBinding,
-        isAuto: Boolean,
-        candidate: Int,
-    ) {
-        card.typeBadge.visibility = if (isAuto) View.VISIBLE else View.GONE
-        card.typeCaption.visibility = if (isAuto) View.VISIBLE else View.GONE
-        if (!isAuto) return
-        card.typeBadge.setText(R.string.ml_type_auto_badge)
-        card.typeCaption.text =
-            getString(R.string.ml_type_auto_resolved, getString(moonlightTypeLabelRes(candidate)))
+        blockerRenderer.renderErrorToast(state)
     }
 
     companion object {

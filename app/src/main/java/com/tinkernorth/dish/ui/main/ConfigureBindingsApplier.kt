@@ -1,0 +1,255 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+
+package com.tinkernorth.dish.ui.main
+
+import android.content.Context
+import android.util.Log
+import com.tinkernorth.dish.R
+import com.tinkernorth.dish.composer.ConnectionCoordinator
+import com.tinkernorth.dish.composer.ConnectionKind
+import com.tinkernorth.dish.composer.LinkState
+import com.tinkernorth.dish.core.input.vidPidKey
+import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
+import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
+import com.tinkernorth.dish.source.store.SlotToggleStores
+import com.tinkernorth.dish.source.usb.PathChoice
+import com.tinkernorth.dish.source.usb.PhysicalPadSources
+import com.tinkernorth.dish.source.usb.UsbGamepadManager
+import com.tinkernorth.dish.source.usb.UsbPhase
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+// Commits a drafted binding: optional USB-direct switch, per-slot toggle persistence,
+// coordinator bind, and confirmation wait on satellite/Bluetooth links.
+internal class ConfigureBindingsApplier(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val hub: ConnectionCoordinator,
+    private val pads: PhysicalPadSources,
+    private val toggles: SlotToggleStores,
+    private val satellite: SatelliteConnectionManager,
+) {
+    private val gamepadRegistry: PhysicalGamepadRegistry get() = pads.registry
+    private val usbGamepadManager: UsbGamepadManager get() = pads.usb
+
+    private val _applyState = MutableStateFlow<ApplyState>(ApplyState.Idle)
+    val applyState: StateFlow<ApplyState> = _applyState.asStateFlow()
+
+    fun dismissResult() {
+        _applyState.value = ApplyState.Idle
+    }
+
+    fun apply(state: ConfigUiState) {
+        val target = resolveApplyTarget(state) ?: return
+        if (_applyState.value is ApplyState.Running) return
+        scope.launch { runApply(state, target, buildSteps(state)) }
+    }
+
+    private fun resolveApplyTarget(state: ConfigUiState): ApplyTarget? {
+        val snapshot = state.snapshot
+        val draft = state.draft
+        val type = draft?.type
+        val host = state.hosts.firstOrNull { it.id == draft?.hostId }
+        if (snapshot == null || draft == null || type == null || host == null) {
+            Log.w(
+                TAG,
+                "apply refused: snapshot=${snapshot != null} draft=${draft != null} " +
+                    "type=$type host=${draft?.hostId}",
+            )
+            return null
+        }
+        return ApplyTarget(snapshot, draft, type, host)
+    }
+
+    private fun finished(
+        target: ApplyTarget,
+        errorMessage: String? = null,
+        warningMessage: String? = null,
+    ) = ApplyState.Finished(
+        errorMessage = errorMessage,
+        warningMessage = warningMessage,
+        hostName = target.host.label,
+        controllerName = target.snapshot.name,
+    )
+
+    // Local delivery gates, persisted per slot. Rumble applies regardless of the controller's
+    // own motor because the phone vibrates as a fallback. Motion and audio are gated on the
+    // path carrying them: writing a mic "on" for a slot with no microphone endpoint would
+    // advertise one the moment the user moved that slot to a host that has one.
+    private fun persistLocalGates(
+        state: ConfigUiState,
+        draft: BindingDraft,
+        slotId: String,
+    ) {
+        if (state.motionAvailable) toggles.motion.setEnabled(slotId, draft.motionOn)
+        toggles.rumble.setEnabled(slotId, draft.rumbleOn)
+        if (state.micAvailable) toggles.mic.setEnabled(slotId, draft.micOn)
+        if (state.speakerAvailable) toggles.speaker.setEnabled(slotId, draft.speakerOn)
+        val pick = draft.trackpadPick
+        if (state.trackpadChoices.isNotEmpty() && pick != null) toggles.trackpadPick.setPick(slotId, pick)
+    }
+
+    private suspend fun runApply(
+        state: ConfigUiState,
+        target: ApplyTarget,
+        steps: List<ApplyStep>,
+    ) {
+        var done = 0
+        _applyState.value = ApplyState.Running(steps, done)
+
+        val directFellBack = applyDirectPathIfOffered(target)
+        if (directFellBack != null) {
+            done++
+            _applyState.value = ApplyState.Running(steps, done)
+        }
+
+        val slotId = resolveCurrentSlotId(target.snapshot)
+        persistLocalGates(state, target.draft, slotId)
+
+        val bound = hub.bind(slotId, target.host.id, target.type)
+        if (!bound) {
+            _applyState.value =
+                finished(
+                    target,
+                    errorMessage =
+                        context.getString(R.string.binding_apply_error_slot_gone, target.snapshot.name),
+                )
+            return
+        }
+
+        val applied = awaitApplied(target.host, slotId)
+        done++
+        _applyState.value = ApplyState.Running(steps, done)
+        if (!applied) {
+            _applyState.value =
+                finished(
+                    target,
+                    errorMessage =
+                        context.getString(R.string.binding_apply_error_no_connect, target.host.label),
+                )
+            return
+        }
+
+        val fellBack = directFellBack == true
+        _applyState.value =
+            finished(
+                target,
+                warningMessage =
+                    if (fellBack) {
+                        context.getString(
+                            R.string.binding_apply_warn_detail,
+                            target.snapshot.name,
+                            target.host.label,
+                        )
+                    } else {
+                        null
+                    },
+            )
+    }
+
+    // Null when this slot has no Direct path to move; otherwise whether Direct was asked for
+    // and did not take, which is the warning the user sees at the end.
+    private suspend fun applyDirectPathIfOffered(target: ApplyTarget): Boolean? {
+        val offersDirect = target.snapshot.link == BindingLink.USB && target.snapshot.directCapable
+        if (!offersDirect) return null
+        val achieved = applyUsbPath(target.snapshot.slotId, target.draft.directOn)
+        return target.draft.directOn && !achieved
+    }
+
+    private fun buildSteps(state: ConfigUiState): List<ApplyStep> {
+        val out = mutableListOf<ApplyStep>()
+        val snapshot = state.snapshot
+        if (snapshot?.link == BindingLink.USB && snapshot.directCapable) {
+            out += ApplyStep(STEP_DIRECT, context.getString(R.string.binding_label_connection))
+        }
+        out += ApplyStep(STEP_APPLY, context.getString(R.string.binding_label_destination))
+        return out
+    }
+
+    private suspend fun applyUsbPath(
+        slotId: String,
+        wantDirect: Boolean,
+    ): Boolean {
+        val deviceId = slotId.toIntOrNull() ?: return !wantDirect
+        val device = gamepadRegistry.devices.value[deviceId] ?: return !wantDirect
+        usbGamepadManager.setPathChoice(
+            device.vendorId,
+            device.productId,
+            if (wantDirect) PathChoice.Direct else PathChoice.Standard,
+        )
+        if (!wantDirect) return true
+        val key = vidPidKey(device.vendorId, device.productId)
+        // Direct shows a system permission prompt; wait out the FSM (Routed while still wanting Direct = prompt open).
+        val settled =
+            withTimeoutOrNull(DIRECT_TIMEOUT_MS) {
+                usbGamepadManager.controllers.first { map ->
+                    val c = map[key]
+                    when (c?.phase) {
+                        UsbPhase.Direct, UsbPhase.NeedsReplug, UsbPhase.RestoreStuck -> true
+                        UsbPhase.Routed -> c.desired != PathChoice.Direct
+                        UsbPhase.Claiming, UsbPhase.AwaitingFramework, null -> false
+                    }
+                }
+            }
+        return settled?.get(key)?.phase == UsbPhase.Direct
+    }
+
+    // A USB path switch can retire the slot id the screen was opened with:
+    // Direct replaces the framework id with a synthetic twin; Standard
+    // re-enumerates the framework id. Prefer whichever exists right now.
+    private fun resolveCurrentSlotId(snapshot: BindingSnapshot): String {
+        val original = snapshot.slotId.toIntOrNull() ?: return snapshot.slotId
+        if (gamepadRegistry.devices.value.containsKey(original)) return snapshot.slotId
+        if (snapshot.vendorId == 0 && snapshot.productId == 0) return snapshot.slotId
+        val twin =
+            gamepadRegistry.devices.value.values.firstOrNull {
+                it.vendorId == snapshot.vendorId && it.productId == snapshot.productId
+            }
+        return twin?.id?.toString() ?: snapshot.slotId
+    }
+
+    /**
+     * The bind's REST round-trip, observed: a satellite host is applied
+     * once the slot's descriptor is confirmed (`registered`); a Bluetooth
+     * host once the link is live. Times out into the error overlay rather
+     * than spinning forever.
+     */
+    private suspend fun awaitApplied(
+        host: BindingHost,
+        slotId: String,
+    ): Boolean {
+        // A Moonlight binding is a durable intent, not a handshake: the session is started
+        // by the binding itself and is allowed to take its time, so applying never waits
+        // on a link that does not exist yet.
+        if (host.kind == ConnectionKind.MOONLIGHT) return true
+        val hostUp =
+            withTimeoutOrNull(CONNECT_TIMEOUT_MS) {
+                hub.connections.first { conns ->
+                    val live = conns.firstOrNull { it.id == host.id }?.live
+                    live == LinkState.Connected || live == LinkState.Unstable
+                }
+                true
+            } ?: false
+        if (!hostUp) return false
+        if (host.kind != ConnectionKind.SATELLITE) return true
+        val conn = satellite.get(host.id) ?: return false
+        return withTimeoutOrNull(APPLY_TIMEOUT_MS) {
+            conn.slots.first { it[slotId]?.registered == true }
+            true
+        } ?: false
+    }
+
+    private companion object {
+        const val TAG = "ConfigureBindingsVM"
+        const val DIRECT_TIMEOUT_MS = 20_000L
+        const val CONNECT_TIMEOUT_MS = 8_000L
+        const val APPLY_TIMEOUT_MS = 8_000L
+        const val STEP_DIRECT = "direct"
+        const val STEP_APPLY = "apply"
+    }
+}
