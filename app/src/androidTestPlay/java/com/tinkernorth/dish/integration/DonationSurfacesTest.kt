@@ -3,18 +3,22 @@
 
 package com.tinkernorth.dish.integration
 
+import android.content.Context
 import android.view.View
 import android.widget.TextView
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.donate.DonateActivity
 import com.tinkernorth.dish.ui.settings.SettingsActivity
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -26,6 +30,16 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class DonationSurfacesTest {
+    @Before
+    fun bringBackTheDonatePill() {
+        donatePillMemory().edit().remove(DISMISSED_AT).commit()
+    }
+
+    @After
+    fun putAwayTheDonatePill() {
+        donatePillMemory().edit().putLong(DISMISSED_AT, System.currentTimeMillis()).commit()
+    }
+
     @Test
     fun settingsShowsTheToolbarHeartWhereTheLayoutHasOne() {
         onSettings { activity ->
@@ -76,7 +90,18 @@ class DonationSurfacesTest {
         assertTrue("unexpected Play billing status: \"$text\"", text in allowed)
     }
 
+    private fun donatePillMemory() =
+        InstrumentationRegistry
+            .getInstrumentation()
+            .targetContext
+            .getSharedPreferences(DONATE_PILL_PREFS, Context.MODE_PRIVATE)
+
     private fun onSettings(check: (SettingsActivity) -> Unit) {
         ActivityScenario.launch(SettingsActivity::class.java).use { scenario -> scenario.onActivity { check(it) } }
+    }
+
+    private companion object {
+        const val DONATE_PILL_PREFS = "user_preferences"
+        const val DISMISSED_AT = "donate_pill_dismissed_at"
     }
 }

@@ -17,6 +17,7 @@ import com.tinkernorth.dish.repository.SatelliteCatalogRepository
 import com.tinkernorth.dish.source.connection.HeartbeatReader
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.store.ControllerTypeStore
+import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.store.LeaveBehaviorStore
 import com.tinkernorth.dish.source.store.SatelliteHostFacts
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
@@ -144,10 +145,24 @@ object AppSingletons {
         val ids = (satellite.connections.value.keys + store.remembered().map { it.id }).toSet()
         ids.forEach { id -> satellite.forget(id) }
         await(timeoutMs = 5_000) { satellite.connections.value.isEmpty() }
+        // Each test spins up a fresh FakeSatellite on 127.0.0.1 with a new self-signed cert.
+        // Drop any pin left from an un-remembered loopback probe (e.g. GET /api/catalog) and
+        // clear the process-local dropped-pin history so Unpinned.LAST_PIN does not reject the
+        // next test's fresh FakeSatellite as a mismatch against an earlier test's cert.
+        resetLoopbackPinHistory()
+        leaveBehavior.setBehavior(LeaveBehavior.BACKGROUND)
         bindingStore.state.value.keys
             .toList()
             .forEach { bindingStore.unbind(it) }
         await(timeoutMs = 5_000) { bindingStore.state.value.isEmpty() && !streaming.run.value.running }
+    }
+
+    private fun resetLoopbackPinHistory() {
+        val pins = store.satellitePins
+        pins.forget("127.0.0.1")
+        val lock = pins.fieldValue("lock")
+        val dropped = pins.fieldValue("dropped") as MutableMap<*, *>
+        synchronized(lock) { dropped.clear() }
     }
 }
 

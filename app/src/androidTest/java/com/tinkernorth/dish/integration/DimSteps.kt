@@ -125,9 +125,9 @@ internal fun <A : Activity> tapTheMiddleOf(scenario: ActivityScenario<A>) {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     check(
         await(WINDOW_FOCUS_TIMEOUT_MS) {
-            scenario.readNow(::isFocusedAndLaidOut)
+            scenario.readNow(::isAttachedAndLaidOut)
         },
-    ) { "Activity window never gained focus and layout before tapping" }
+    ) { "Activity window never attached and laid out before tapping" }
     val window = scenario.readNow { onScreen(it.window.decorView) }
     val x = window.exactCenterX()
     val y = window.exactCenterY()
@@ -140,7 +140,9 @@ internal fun <A : Activity> tapTheMiddleOf(scenario: ActivityScenario<A>) {
     up.recycle()
 }
 
-private fun isFocusedAndLaidOut(activity: Activity): Boolean {
+// ImmersiveModeConfirmation on fresh emulators steals window focus while remaining non-touch-modal,
+// so taps on the dimmed surface still reach the activity once the decor view is attached and sized.
+private fun isAttachedAndLaidOut(activity: Activity): Boolean {
     val decor = activity.window.decorView
-    return activity.hasWindowFocus() && decor.width > 0 && decor.height > 0
+    return decor.isAttachedToWindow && decor.width > 0 && decor.height > 0
 }
