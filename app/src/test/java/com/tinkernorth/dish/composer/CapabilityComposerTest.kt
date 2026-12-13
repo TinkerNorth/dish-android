@@ -10,12 +10,12 @@ import com.tinkernorth.dish.core.model.CatalogTypeDto
 import com.tinkernorth.dish.core.model.Feature
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.SlotCapabilities
+import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.core.net.ControllerDescriptor
 import com.tinkernorth.dish.core.net.moonlight.PLAYSTATION
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.source.store.SatelliteHostRuntime
 import com.tinkernorth.dish.source.store.SatelliteMotionBackendStatus
-import com.tinkernorth.dish.ui.main.VIRTUAL_SLOT_ID
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -179,7 +179,7 @@ class CapabilityComposerTest {
             composer.probe(this)
             testScheduler.runCurrent()
 
-            val controller = composer.capabilityFor(com.tinkernorth.dish.ui.main.VIRTUAL_SLOT_ID).controller
+            val controller = composer.capabilityFor(com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID).controller
             // The screen renders the light surfaces; the vibrator folds trigger
             // rumble; the phone reports its own battery and gyro.
             assertTrue(Feature.LIGHTBAR in controller)

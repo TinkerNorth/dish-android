@@ -77,8 +77,10 @@ class DiagnosticsViewModel
         @OptIn(ExperimentalCoroutinesApi::class)
         val latency: StateFlow<LatencyUi> =
             latencyProfilingStore.state
-                .flatMapLatest { enabled -> if (enabled) probeTicks() else flowOf(LatencyUi.Off) }
+                .flatMapLatest(::latencyUiFor)
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), LatencyUi.Off)
+
+        private fun latencyUiFor(enabled: Boolean): Flow<LatencyUi> = if (enabled) probeTicks() else flowOf(LatencyUi.Off)
 
         val wifi: StateFlow<WifiLink?> =
             flow<WifiLink?> {

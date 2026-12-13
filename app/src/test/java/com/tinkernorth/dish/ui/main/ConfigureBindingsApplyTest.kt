@@ -116,40 +116,48 @@ class ConfigureBindingsApplyTest {
         every { conn.slots } returns satelliteSlotsFlow
         every { satellite.get(any()) } answers { if (firstArg<String>() == SATELLITE_ID) conn else null }
 
+        motionStore = mockk(relaxed = true)
+        rumbleStore = mockk(relaxed = true)
+        vm = buildViewModel(context, registry, native, composer, satellite)
+    }
+
+    private fun buildViewModel(
+        context: Context,
+        registry: PhysicalGamepadRegistry,
+        native: PhysicalInputNative,
+        composer: CapabilityComposer,
+        satellite: SatelliteConnectionManager,
+    ): ConfigureBindingsViewModel {
         val catalogRepo: SatelliteCatalogRepository = mockk(relaxed = true)
         every { catalogRepo.cached(any()) } returns null
         coEvery { catalogRepo.catalogFor(any(), any()) } returns null
         val capabilitiesRepo: SatelliteCapabilitiesRepository = mockk(relaxed = true)
         coEvery { capabilitiesRepo.refresh(any(), any()) } returns null
-
-        motionStore = mockk(relaxed = true)
-        rumbleStore = mockk(relaxed = true)
-        vm =
-            ConfigureBindingsViewModel(
-                context = context,
-                hub = hub,
-                pads = PhysicalPadSources(registry, native, usb, mockk(relaxed = true), mockk(relaxed = true)),
-                toggles =
-                    SlotToggleStores(
-                        motion = motionStore,
-                        rumble = rumbleStore,
-                        mic = mockk<MicEnabledStore>(relaxed = true),
-                        speaker = mockk<SpeakerEnabledStore>(relaxed = true),
-                        trackpadPick = mockk<TrackpadPickStore> { every { pickFor(any()) } returns null },
-                    ),
-                micPermission = mockk<MicPermissionGate>(relaxed = true),
-                capabilityComposer = composer,
-                satellite = satellite,
-                moonlight = mockk<MoonlightConnectionManager>(relaxed = true),
-                hostFacts =
-                    SatelliteHostFacts(
-                        features = SatelliteHostFeaturesStore(),
-                        runtime = mockk(),
-                        motionBackend = mockk(),
-                        catalog = catalogRepo,
-                        capabilities = capabilitiesRepo,
-                    ),
-            )
+        return ConfigureBindingsViewModel(
+            context = context,
+            hub = hub,
+            pads = PhysicalPadSources(registry, native, usb, mockk(relaxed = true), mockk(relaxed = true)),
+            toggles =
+                SlotToggleStores(
+                    motion = motionStore,
+                    rumble = rumbleStore,
+                    mic = mockk<MicEnabledStore>(relaxed = true),
+                    speaker = mockk<SpeakerEnabledStore>(relaxed = true),
+                    trackpadPick = mockk<TrackpadPickStore> { every { pickFor(any()) } returns null },
+                ),
+            micPermission = mockk<MicPermissionGate>(relaxed = true),
+            capabilityComposer = composer,
+            satellite = satellite,
+            moonlight = mockk<MoonlightConnectionManager>(relaxed = true),
+            hostFacts =
+                SatelliteHostFacts(
+                    features = SatelliteHostFeaturesStore(),
+                    runtime = mockk(),
+                    motionBackend = mockk(),
+                    catalog = catalogRepo,
+                    capabilities = capabilitiesRepo,
+                ),
+        )
     }
 
     @After

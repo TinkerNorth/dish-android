@@ -8,6 +8,7 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import android.util.Log
+import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.di.IoDispatcher
 import com.tinkernorth.dish.source.connection.ChannelDiscoveryListener
@@ -59,12 +60,12 @@ class MdnsMoonlightDiscovery
                             }
                         }
                     } finally {
-                        runCatching { nsd.stopServiceDiscovery(listener) }
+                        bestEffort { nsd.stopServiceDiscovery(listener) }
                         found.close()
                     }
                     results.values.toList()
                 } finally {
-                    multicastLock?.let { if (it.isHeld) runCatching { it.release() } }
+                    multicastLock?.let { if (it.isHeld) bestEffort { it.release() } }
                 }
             }
 

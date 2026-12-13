@@ -23,7 +23,7 @@ import org.junit.Test
 // A satellite's pin is filed under its address, the one key a Forget drops and an address change
 // moves. Over a real TLS handshake with a satellite on loopback.
 class SatelliteAddressPinTest {
-    private val held = LoopbackSatellite.certificate()
+    private val held = loopbackCertificate()
     private val satellite = LoopbackSatellite(held)
     private val pins = SatellitePinRepository(mapBackedPrefs().first)
     private val gateway = DiscoveryGateway(mockk(relaxed = true), SatelliteHttpClient(pins), Dispatchers.IO)

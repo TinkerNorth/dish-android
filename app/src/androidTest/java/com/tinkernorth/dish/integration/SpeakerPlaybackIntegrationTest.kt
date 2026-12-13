@@ -14,6 +14,8 @@ import com.tinkernorth.dish.core.jni.SlotReportNative
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.Feature
 import com.tinkernorth.dish.core.model.SlotCapabilities
+import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
+import com.tinkernorth.dish.di.NativeBridgesInitializer
 import com.tinkernorth.dish.hotpath.input.FeedbackRouter
 import com.tinkernorth.dish.source.audio.NativeSpeakerFrameSource
 import com.tinkernorth.dish.source.audio.PlayoutLane
@@ -30,7 +32,6 @@ import com.tinkernorth.dish.source.store.PadAudioRefusalStore
 import com.tinkernorth.dish.source.store.SlotToggleStores
 import com.tinkernorth.dish.source.store.SpeakerEnabledStore
 import com.tinkernorth.dish.source.store.VirtualPadFeedbackStore
-import com.tinkernorth.dish.ui.main.VIRTUAL_SLOT_ID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -114,7 +115,12 @@ class SpeakerPlaybackIntegrationTest {
                 InstrumentationRegistry
                     .getInstrumentation()
                     .targetContext.applicationContext as DishApplication
-            val router: FeedbackRouter = app.feedbackRouter
+            val bridges =
+                app.nativeInitializers
+                    .get()
+                    .filterIsInstance<NativeBridgesInitializer>()
+                    .single()
+            val router = bridges.fieldValue("feedbackRouter") as FeedbackRouter
             return router.fieldValue("virtualFeedback") as VirtualPadFeedbackStore
         }
 

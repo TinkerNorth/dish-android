@@ -3,6 +3,7 @@
 package com.tinkernorth.dish.hotpath.input
 
 import com.tinkernorth.dish.core.jni.PhysicalInputNative
+import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.lights.FrameworkLightGateway
 import com.tinkernorth.dish.source.lights.LightSource
@@ -16,7 +17,6 @@ import com.tinkernorth.dish.source.store.feedbackRgb
 import com.tinkernorth.dish.source.store.rgbBlue
 import com.tinkernorth.dish.source.store.rgbGreen
 import com.tinkernorth.dish.source.store.rgbRed
-import com.tinkernorth.dish.ui.main.VIRTUAL_SLOT_ID
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -390,7 +390,7 @@ class FeedbackRouter
     }
 
 // A block whose mode byte is present and non-zero holds an effect; a truncated array reads as off.
-private fun triggerEffectActive(
+internal fun triggerEffectActive(
     blocks: ByteArray,
     offset: Int,
 ): Boolean = blocks.size > offset && blocks[offset].toInt() != 0

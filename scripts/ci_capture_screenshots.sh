@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: LGPL-3.0-or-later
 # Drives the DishScreenshots harness on a booted emulator: forces the
 # form factor via wm overrides, loops the requested locales, and pulls
 # each capture set into captures/. Invoked as a single command by

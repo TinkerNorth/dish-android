@@ -30,14 +30,17 @@ class MoonlightPairingTest {
     private val clientSalt = ByteArray(16) { (it + 1).toByte() }
     private val clientChallenge = ByteArray(16) { (0x40 + it).toByte() }
     private val clientSecret = ByteArray(16) { (0x80 + it).toByte() }
-    private val clientRandom =
-        object {
-            private val queue = ArrayDeque(listOf(clientSalt, clientChallenge, clientSecret))
+    private val clientRandom = FixedRandom(listOf(clientSalt, clientChallenge, clientSecret))
 
-            fun next(size: Int): ByteArray = queue.removeFirst().also { require(it.size == size) }
-        }
+    private fun newPairing(pin: String) = MoonlightPairing(clientIdentity, pin, clientRandom::next)
 
-    private fun newPairing(pin: String) = MoonlightPairing(clientIdentity, pin) { clientRandom.next(it) }
+    private class FixedRandom(
+        chunks: List<ByteArray>,
+    ) {
+        private val queue = ArrayDeque(chunks)
+
+        fun next(size: Int): ByteArray = queue.removeFirst().also { require(it.size == size) }
+    }
 
     private fun newServer(pin: String) = MoonlightReferenceServer(pin, serverIdentity, clientIdentity.certificatePem)
 

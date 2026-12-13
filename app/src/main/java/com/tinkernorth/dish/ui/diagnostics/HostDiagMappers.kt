@@ -4,8 +4,8 @@ package com.tinkernorth.dish.ui.diagnostics
 
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
+import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.source.system.sameSubnet
-import com.tinkernorth.dish.ui.main.VIRTUAL_SLOT_ID
 
 internal fun hostDiags(
     world: DiagnosticsWorld,

@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.source.connection.moonlight
 
+import com.tinkernorth.dish.core.bestEffort
 import java.io.Closeable
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -33,7 +34,7 @@ internal class RtspHost(
 
     init {
         Thread {
-            runCatching {
+            bestEffort {
                 while (true) serve(server.accept())
             }
         }.apply {
@@ -123,7 +124,7 @@ internal class RtspHost(
     }
 
     override fun close() {
-        runCatching { server.close() }
+        bestEffort { server.close() }
     }
 
     companion object {

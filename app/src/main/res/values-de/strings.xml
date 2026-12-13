@@ -31,7 +31,6 @@
 
     <!-- row_connection.xml + dynamische Zeilenbeschriftungen in ConnectionsActivity. -->
     <string name="action_connect">Verbinden</string>
-    <string name="action_disconnect">Trennen</string>
     <string name="action_repair_short">Neu koppeln</string>
     <string name="action_forget_short">Entfernen</string>
     <string name="action_cancel">Abbrechen</string>
@@ -62,15 +61,10 @@
 
     <!-- item_controller-Karte (item_controller.xml). -->
     <string name="action_unbind">Trennen</string>
-    <string name="action_open_gamepad">Controller öffnen</string>
-    <string name="action_open_touchpad">Touchpad öffnen</string>
-    <string name="action_open_mouse">Maus öffnen</string>
 
     <!-- Touchpad-Modus-Picker. -->
     <string name="touchpad_mode_pad">Pad</string>
     <string name="touchpad_mode_mouse">Maus</string>
-    <string name="touchpad_needs_direct">Touchpad benötigt Direkt-Modus</string>
-    <string name="card_switch_to_direct">Zu Direkt wechseln</string>
 
     <!-- LinkState-Chip-/Zeilen-Vokabular. -->
     <string name="chip_status_found">Gefunden</string>
@@ -121,7 +115,7 @@
     <string name="chip_app_update_required">Dish-Update erforderlich</string>
 
     <!-- Standardbezeichnungen für Slot/Verbindung. -->
-    <string name="default_virtual_controller_name">Virtueller Controller</string>
+    <string name="default_virtual_controller_name">Bildschirm-Controller</string>
     <string name="default_bluetooth_gamepad_label">Bluetooth-Controller</string>
 
     <!-- Bluetooth-Zeilenuntertitel und Slot-Übergangszustand während des
@@ -158,11 +152,6 @@
     <string name="ml_session_live_body">%1$s · Controller %2$d von 4</string>
     <string name="ml_trust_paired">Gekoppelt</string>
     <string name="ml_trust_not_paired">Nicht gekoppelt</string>
-    <string name="ml_host_in_use">Genutzt von %1$s</string>
-    <plurals name="ml_host_in_use_count">
-        <item quantity="one">%1$d Controller</item>
-        <item quantity="other">%1$d Controllern</item>
-    </plurals>
     <string name="ml_state_checking">%1$s wird geprüft…</string>
     <string name="ml_state_unpaired_title">Noch nicht gekoppelt</string>
     <string name="ml_state_unpaired_body">%1$s benötigt eine einmalige PIN, bevor Dish eine Sitzung starten kann. Jetzt koppeln oder den Controller hinzufügen und später koppeln.</string>
@@ -205,7 +194,6 @@
     <string name="ml_action_try_again">Erneut versuchen</string>
     <string name="ml_action_retry">Wiederholen</string>
     <string name="ml_action_quit_app">App auf %1$s schließen</string>
-    <string name="ml_action_quit_session">Sitzung beenden</string>
     <string name="ml_action_reconnect">Neu verbinden</string>
     <string name="ml_action_start_session">Sitzung starten</string>
     <string name="ml_action_see_bindings">Controller auf %1$s ansehen</string>
@@ -264,7 +252,6 @@
 
     <!-- Untertitel der entdeckten Zeile und Status-Chip. -->
     <string name="discovered_row_detail">%1$s • UDP %2$d</string>
-    <string name="discovered_row_status">Gefunden · %1$s</string>
 
     <!-- Verbindungsliste: wie ein Satellit entdeckt wurde. -->
     <string name="discovery_source_broadcast">UDP-Broadcast</string>
@@ -521,7 +508,6 @@
     <string name="binding_edge_host_lost_title">Verbindung verloren</string>
     <string name="binding_edge_host_lost_detail">%1$s reagiert nicht mehr. Eingaben kommen nicht an. Möglicherweise im Ruhezustand oder nicht im Netzwerk.</string>
     <string name="binding_edge_input_lost_title">Controller abgezogen</string>
-    <string name="binding_edge_input_lost_detail">Zuordnung wird gehalten, damit du erneut verbinden kannst. Wieder anschließen, um sie zu behalten.</string>
     <string name="binding_edge_unsteady_title">Instabile Verbindung</string>
     <string name="binding_edge_unsteady_detail">Leitet noch weiter, aber Pakete gehen verloren. Geh näher heran oder wechsle zu USB.</string>
     <string name="binding_edge_action_reconnect">Erneut verbinden</string>
@@ -536,12 +522,10 @@
     <string name="binding_label_functions">Funktionen</string>
     <string name="binding_label_input">Eingabe</string>
     <string name="binding_label_binding">Zuordnung</string>
-    <string name="binding_link_usb">USB</string>
     <string name="binding_link_bluetooth">Bluetooth</string>
     <string name="binding_link_onscreen">Bildschirm</string>
     <string name="binding_mode_direct">Direkt</string>
     <string name="binding_mode_standard">Standard</string>
-    <string name="binding_usb_available">USB verfügbar</string>
     <string name="binding_func_rumble">Vibration</string>
     <string name="binding_func_motion">Bewegung</string>
     <string name="binding_func_touchpad">Touchpad</string>
@@ -576,8 +560,6 @@
     <string name="binding_card_not_bound">Nicht zugeordnet</string>
     <string name="binding_card_no_functions">Keine</string>
     <string name="binding_action_configure">Zuordnung konfigurieren</string>
-    <string name="binding_action_find_hosts">Hosts finden</string>
-    <string name="binding_action_use_wired">Kabel verwenden</string>
     <string name="binding_activity_title">Zuordnung konfigurieren</string>
     <string name="binding_activity_title_bind">Controller zuordnen</string>
     <string name="binding_activity_apply">Übernehmen</string>

@@ -18,18 +18,21 @@ class FullScreenNoticeConfirmed : TestRule {
     override fun apply(
         base: Statement,
         description: Description,
-    ): Statement =
-        object : Statement() {
-            override fun evaluate() {
-                val setting = shell("settings get secure $FULL_SCREEN_NOTICE")
-                confirm()
-                try {
-                    base.evaluate()
-                } finally {
-                    putBack(setting)
-                }
+    ): Statement = ConfirmedNoticeStatement(base)
+
+    private inner class ConfirmedNoticeStatement(
+        private val base: Statement,
+    ) : Statement() {
+        override fun evaluate() {
+            val setting = shell("settings get secure $FULL_SCREEN_NOTICE")
+            confirm()
+            try {
+                base.evaluate()
+            } finally {
+                putBack(setting)
             }
         }
+    }
 
     private fun confirm() {
         val answer = shell("settings put secure $FULL_SCREEN_NOTICE confirmed")

@@ -21,6 +21,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 // Fifteen quiet seconds, then the five-second countdown, on the slowest emulator CI runs.
 internal const val DIM_TIMEOUT_MS = 40_000L
+private const val WINDOW_FOCUS_TIMEOUT_MS = 10_000L
 private const val TAP_MS = 50L
 
 // What a look saw, how often the window drew while it looked, and how many frames reached the
@@ -66,12 +67,32 @@ private fun showsTheStatusBarOver(activity: Activity): Boolean {
 internal fun <A : Activity, T> ActivityScenario<A>.watch(look: () -> T): Watched<T> {
     val draws = AtomicInteger()
     val frames = AtomicInteger()
-    val drawCounter = ViewTreeObserver.OnDrawListener { draws.incrementAndGet() }
-    val frameCounter = Window.OnFrameMetricsAvailableListener { _, _, _ -> frames.incrementAndGet() }
+    val drawCounter = DrawCounter(draws)
+    val frameCounter = FrameCounter(frames)
     onActivity { startCounting(it, drawCounter, frameCounter) }
     val seen = look()
     onActivity { stopCounting(it, drawCounter, frameCounter) }
     return Watched(seen, draws.get(), frames.get())
+}
+
+private class DrawCounter(
+    private val draws: AtomicInteger,
+) : ViewTreeObserver.OnDrawListener {
+    override fun onDraw() {
+        draws.incrementAndGet()
+    }
+}
+
+private class FrameCounter(
+    private val frames: AtomicInteger,
+) : Window.OnFrameMetricsAvailableListener {
+    override fun onFrameMetricsAvailable(
+        window: Window?,
+        frameMetrics: android.view.FrameMetrics?,
+        dropCountSinceLastInvocation: Int,
+    ) {
+        frames.incrementAndGet()
+    }
 }
 
 private fun startCounting(
@@ -102,7 +123,12 @@ internal fun onScreen(view: View): Rect {
 
 internal fun <A : Activity> tapTheMiddleOf(scenario: ActivityScenario<A>) {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
-    val window = scenario.read { onScreen(it.window.decorView) }
+    check(
+        await(WINDOW_FOCUS_TIMEOUT_MS) {
+            scenario.readNow(::isAttachedAndLaidOut)
+        },
+    ) { "Activity window never attached and laid out before tapping" }
+    val window = scenario.readNow { onScreen(it.window.decorView) }
     val x = window.exactCenterX()
     val y = window.exactCenterY()
     val downAt = SystemClock.uptimeMillis()
@@ -112,4 +138,11 @@ internal fun <A : Activity> tapTheMiddleOf(scenario: ActivityScenario<A>) {
     instrumentation.sendPointerSync(up)
     down.recycle()
     up.recycle()
+}
+
+// ImmersiveModeConfirmation on fresh emulators steals window focus while remaining non-touch-modal,
+// so taps on the dimmed surface still reach the activity once the decor view is attached and sized.
+private fun isAttachedAndLaidOut(activity: Activity): Boolean {
+    val decor = activity.window.decorView
+    return decor.isAttachedToWindow && decor.width > 0 && decor.height > 0
 }

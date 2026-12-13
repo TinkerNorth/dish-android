@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """check_fastlane_options reads the supply options out of the workflows and judges them.
 
     python3 -m unittest discover -s scripts -p 'check_fastlane_options_test.py' -t scripts

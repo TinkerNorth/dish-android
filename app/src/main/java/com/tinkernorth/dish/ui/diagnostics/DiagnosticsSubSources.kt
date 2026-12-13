@@ -193,11 +193,16 @@ class LinkSources
 
         @OptIn(ExperimentalCoroutinesApi::class)
         private fun moonlightSnapshots(ticks: Flow<Unit>): Flow<Map<String, MoonlightSnapshot>> =
-            moonlight.connections.flatMapLatest { conns ->
-                if (conns.isEmpty()) return@flatMapLatest flowOf(emptyMap())
-                val perHost = conns.map { (id, conn) -> snapshotOf(id, conn, ticks) }
-                combine(perHost) { it.toMap() }
-            }
+            moonlight.connections.flatMapLatest { conns -> moonlightSnapshotsFor(conns, ticks) }
+
+        private fun moonlightSnapshotsFor(
+            conns: Map<String, MoonlightConnection>,
+            ticks: Flow<Unit>,
+        ): Flow<Map<String, MoonlightSnapshot>> {
+            if (conns.isEmpty()) return flowOf(emptyMap())
+            val perHost = conns.map { (id, conn) -> snapshotOf(id, conn, ticks) }
+            return combine(perHost) { it.toMap() }
+        }
 
         private fun snapshotOf(
             id: String,
@@ -205,15 +210,23 @@ class LinkSources
             ticks: Flow<Unit>,
         ): Flow<Pair<String, MoonlightSnapshot>> =
             combine(conn.state, conn.pads, moonlightFacts.state, ticks) { state, pads, facts, _ ->
-                id to
-                    MoonlightSnapshot(
-                        state = state,
-                        rttMs = conn.controlRoundTripMs(),
-                        pads = pads,
-                        reportsByNumber = pads.values.associate { it.number to conn.reportsSentFor(it.number) },
-                        facts = facts[id],
-                    )
+                id to buildMoonlightSnapshot(id, conn, state, pads, facts)
             }
+
+        private fun buildMoonlightSnapshot(
+            id: String,
+            conn: MoonlightConnection,
+            state: com.tinkernorth.dish.source.connection.moonlight.MoonlightSessionState,
+            pads: Map<String, com.tinkernorth.dish.source.connection.moonlight.MoonlightPad>,
+            facts: Map<String, com.tinkernorth.dish.source.store.MoonlightHostFacts>,
+        ): MoonlightSnapshot =
+            MoonlightSnapshot(
+                state = state,
+                rttMs = conn.controlRoundTripMs(),
+                pads = pads,
+                reportsByNumber = pads.values.associate { it.number to conn.reportsSentFor(it.number) },
+                facts = facts[id],
+            )
     }
 
 class AudioSources

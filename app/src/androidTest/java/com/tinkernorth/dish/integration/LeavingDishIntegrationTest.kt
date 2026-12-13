@@ -25,6 +25,7 @@ import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.notification.dishAsItWasLeft
 import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.system.DishPresence
+import com.tinkernorth.dish.ui.connections.ConnectionsActivity
 import com.tinkernorth.dish.ui.main.BaseInputOverlayActivity
 import com.tinkernorth.dish.ui.main.MainActivity
 import com.tinkernorth.dish.ui.main.MouseOverlayActivity
@@ -68,14 +69,16 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
     private fun <A : Activity> ActivityScenario<A>.tapOnThePill(
         @IdRes button: Int,
     ) {
-        val tapped =
-            await {
-                readNow { activity ->
-                    val tap = activity.findViewById<View>(button)
-                    tap.isShown && tap.performClick()
-                }
-            }
+        val tapped = await { readNow { tryTapPillButton(it, button) } }
         assertTrue("the streaming pill should offer this while a Direct pad plays", tapped)
+    }
+
+    private fun tryTapPillButton(
+        activity: Activity,
+        @IdRes button: Int,
+    ): Boolean {
+        val tap = activity.findViewById<View>(button)
+        return tap.isShown && tap.performClick()
     }
 
     private fun <A : Activity> ActivityScenario<A>.tapThePill() = tapOnThePill(R.id.btnPillFloat)
@@ -98,12 +101,14 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
     // in a steady one.
     private fun mainScreenIsATile(): Boolean {
         val tile = AtomicBoolean()
-        instrumentation.runOnMainSync {
-            val screens = ActivityLifecycleMonitorRegistry.getInstance()
-            val mains = Stage.entries.flatMap(screens::getActivitiesInStage).filterIsInstance<MainActivity>()
-            tile.set(mains.any(Activity::isInPictureInPictureMode))
-        }
+        instrumentation.runOnMainSync { tile.set(isAnyMainActivityInPip()) }
         return tile.get()
+    }
+
+    private fun isAnyMainActivityInPip(): Boolean {
+        val screens = ActivityLifecycleMonitorRegistry.getInstance()
+        val mains = Stage.entries.flatMap(screens::getActivitiesInStage).filterIsInstance<MainActivity>()
+        return mains.any(Activity::isInPictureInPictureMode)
     }
 
     private fun closeSettings() {
@@ -114,6 +119,33 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
                 .filterIsInstance<SettingsActivity>()
                 .forEach(Activity::finish)
         }
+    }
+
+    private fun closeConnections() {
+        instrumentation.runOnMainSync {
+            ActivityLifecycleMonitorRegistry
+                .getInstance()
+                .getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<ConnectionsActivity>()
+                .forEach(Activity::finish)
+        }
+    }
+
+    private fun tapConnectOnConnectionsScreen(): Boolean {
+        val tapped = AtomicBoolean()
+        instrumentation.runOnMainSync { tapped.set(clickConnectOnConnectionsScreen()) }
+        return tapped.get()
+    }
+
+    private fun clickConnectOnConnectionsScreen(): Boolean {
+        val screen =
+            ActivityLifecycleMonitorRegistry
+                .getInstance()
+                .getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<ConnectionsActivity>()
+                .firstOrNull()
+        val button = screen?.findViewById<View>(R.id.btnPcActionFilled)
+        return button != null && button.isShown && button.isEnabled && button.performClick()
     }
 
     @Test
@@ -154,14 +186,17 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
             goHome()
             assertTrue("Dish should read as off screen", await { presence() == DishPresence.OFF_SCREEN })
             assertTrue("streaming should carry on", isStreaming())
-            assertTrue("the notification should carry a Stop button", await { stopButton() != null })
-
-            stopButton()?.actionIntent?.send()
+            awaitStopButton().actionIntent.send()
 
             assertTrue("background play should end with the service", await { !isStreaming() })
+            assertTrue("the service should end", await { AppSingletons.serviceLiveness.state.value == ServiceLife.GONE })
             val notificationWent = await { streamingNotificationById() == null }
             assertTrue("the streaming notification should go; it still reads: ${streamingNotificationText()}", notificationWent)
             assertTrue("no mark is left for play that was stopped", await { !markerFile().exists() })
+            assertTrue(
+                "the button the pad held should be released on the satellite",
+                await { satellite.gamepadButtons.lastOrNull() == NEUTRAL },
+            )
             val reportsBefore = satellite.gamepadButtons.size
             key(KeyEvent.KEYCODE_BUTTON_B, KeyEvent.ACTION_DOWN)
             Thread.sleep(QUIET_MS)
@@ -179,9 +214,7 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
             assertTrue(await(condition = ::isPlaying))
             goHome()
             assertTrue(await { presence() == DishPresence.OFF_SCREEN })
-            assertTrue("the notification should carry a Stop button", await { stopButton() != null })
-
-            stopButton()?.actionIntent?.send()
+            awaitStopButton().actionIntent.send()
 
             assertTrue("background play should end", await { !isStreaming() })
             val nobodyWaits =
@@ -196,24 +229,26 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
         }
     }
 
-    // Stop holds the satellite down against Dish's own reconnects. The pad's Reconnect is the person
-    // asking for it again, so it comes back.
+    // Stop holds the satellite down against Dish's own reconnects. Connecting the PC again on the
+    // Connections screen is the person asking for it back, so the bound pad resumes playing.
     @Test
-    fun afterAStopThePadsReconnectBringsItsSatelliteBack() {
+    fun afterAStopConnectingThePcBringsItsSatelliteBack() {
         aDirectPadBoundToASatellite()
         choose(LeaveBehavior.BACKGROUND)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             assertTrue(await(condition = ::isPlaying))
             goHome()
             assertTrue(await { presence() == DishPresence.OFF_SCREEN })
-            assertTrue("the notification should carry a Stop button", await { stopButton() != null })
-            stopButton()?.actionIntent?.send()
+            awaitStopButton().actionIntent.send()
             assertTrue("background play should end", await { !isStreaming() })
             comeBackToDish()
 
-            scenario.onActivity { it.onReconnect(DIRECT_SLOT) }
+            scenario.onActivity { it.findViewById<View>(R.id.btnManageConnections).performClick() }
+            assertTrue("Connections should open", await { resumedScreens().any { it is ConnectionsActivity } })
+            assertTrue("the PC card should offer Connect after Stop", await(condition = ::tapConnectOnConnectionsScreen))
 
             val playsAgain = await(condition = ::isPlaying)
+            closeConnections()
             assertTrue("the pad should play again; its link reads ${AppSingletons.hub.boundConnection(DIRECT_SLOT)?.live}", playsAgain)
         }
     }
@@ -227,9 +262,7 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
             assertTrue(await(condition = ::isPlaying))
             scenario.tapThePill()
             assertTrue(await { scenario.isATile() })
-            assertTrue("the notification should carry a Stop button", await { stopButton() != null })
-
-            stopButton()?.actionIntent?.send()
+            awaitStopButton().actionIntent.send()
 
             val nothing = context.getString(R.string.tile_nothing_to_stream)
             val saysNothing = await { scenario.tileStatus() == nothing }
@@ -251,8 +284,7 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
             assertTrue(await(condition = ::isPlaying))
             goHome()
             assertTrue(await { presence() == DishPresence.OFF_SCREEN })
-            assertTrue("the notification should carry a Stop button", await { stopButton() != null })
-            val stop = checkNotNull(stopButton()).actionIntent
+            val stop = awaitStopButton().actionIntent
             stop.send()
             assertTrue("the first Stop should end the service", await { AppSingletons.serviceLiveness.state.value == ServiceLife.GONE })
 
@@ -361,12 +393,14 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
 
     private fun <A : Activity> ActivityScenario<A>.pillAgainstItsRoom(): Pair<Int, Int> {
         val measured = AtomicReference(0 to 0)
-        onActivity { activity ->
-            val pill = activity.findViewById<View>(R.id.llStreamingHint)
-            val margin = (pill.layoutParams as ViewGroup.MarginLayoutParams).bottomMargin
-            measured.set(pill.height + margin to activity.resources.getDimensionPixelSize(R.dimen.low_power_chip_scroll_clearance))
-        }
+        onActivity { measured.set(measurePillAgainstRoom(it)) }
         return measured.get()
+    }
+
+    private fun measurePillAgainstRoom(activity: Activity): Pair<Int, Int> {
+        val pill = activity.findViewById<View>(R.id.llStreamingHint)
+        val margin = (pill.layoutParams as ViewGroup.MarginLayoutParams).bottomMargin
+        return pill.height + margin to activity.resources.getDimensionPixelSize(R.dimen.low_power_chip_scroll_clearance)
     }
 
     // The input overlays float like every other screen: their own touch controls stop in a tile,

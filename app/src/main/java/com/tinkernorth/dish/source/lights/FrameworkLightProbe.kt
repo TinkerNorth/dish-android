@@ -87,7 +87,7 @@ private fun resolve(
 private fun Light.facts(): FrameworkLight =
     FrameworkLight(
         id = id,
-        name = name.orEmpty(),
+        name = name,
         input = type == Light.LIGHT_TYPE_INPUT,
         rgb = hasRgbControl(),
     )

@@ -46,7 +46,8 @@ in `app/build.gradle.kts` and `baselineprofile/build.gradle.kts`; there is no
 | Flag | Effect |
 |---|---|
 | `--quick` | the fast gates only: format, metadata, translations, script tests, Gradle deprecations, ktlint, detekt, JVM unit tests |
-| `--with-instrumented` | also run the `integration` package on the attached device or emulator. Start an emulator with `-read-only -dns-server 8.8.8.8,1.1.1.1` so it reaches the network |
+| `--arch` | only the architecture, code-shape, and boundary tests (`:app:checkArchitecture`) |
+| `--with-instrumented` | also run the instrumented tests (everything outside `screenshots`) on the attached device or emulator. Start an emulator with `-read-only -dns-server 8.8.8.8,1.1.1.1` so it reaches the network |
 | `--with-gmd` | also run it on the `pixel6Api34` managed device |
 | `--with-armv7` | off Linux, also run the 32-bit ARM host tests under qemu in the container; qemu is too slow on a laptop for the bench's 1 ms pacing, so this is for a machine you can leave alone |
 | `--allow-missing` | a missing tool is a notice, not a failure |
@@ -109,14 +110,15 @@ these files.
 
 Every size is a `@dimen`, every colour a `@color`, every word a `@string`, and
 `DESIGN.md` is the reference for the tokens, the styles, the layout composites,
-the navigation destinations and the distribution flavours. A layout that carries
-a raw size or an undeclared dimen fails `LayoutResourceRulesTest`. Views are
-defined in layout XML and inflated, never built in code; standard screens go
-through `BaseGamepadHostActivity.setScaffoldContent`, and all navigation goes
-through `DishNavigator`. A value that is missing from `DESIGN.md` is either
-deliberately one-off (the file says where) or new drift: name it there and route
-the call site through it. `nav_graph.xml` and the destination table in
-`DESIGN.md` are held equal by a test.
+the navigation destinations and the distribution flavours. A layout or non-vector
+drawable that carries a raw size, raw hex colour, or an undeclared dimen fails
+`LayoutResourceRulesTest`. Views are defined in layout XML and inflated, never
+built in code; standard screens go through
+`BaseGamepadHostActivity.setScaffoldContent`, and all navigation goes through
+`DishNavigator` (`UiDisciplineRulesTest` checks both). A value that is missing
+from `DESIGN.md` is either deliberately one-off (the file says where) or new
+drift: name it there and route the call site through it. `nav_graph.xml` and
+the destination table in `DESIGN.md` are held equal by a test.
 
 ## Translations
 
@@ -384,6 +386,14 @@ app, JNI and test code alike.
 - `NativeLookupKeepRulesTest` ties every member the JNI looks up by name to a
   rule in `app/proguard-rules.pro` (see "Adding a JNI lookup", under Touching
   the hot path).
+- `./gradlew checkArchitecture` runs the architecture, code-shape, singleton,
+  suppression, package-boundary, UI-discipline, SPDX, resource, and doc
+  invariant tests (`CodeShapeRulesTest`, `SingletonRulesTest`,
+  `SuppressionRulesTest`, `PackageBoundaryRulesTest`, `UiDisciplineRulesTest`,
+  `SpdxHeaderRulesTest`, `LayoutResourceRulesTest`,
+  `StreamingScreenCoverageTest`, `NativeLookupKeepRulesTest`,
+  `DocumentationAgreesWithCodeTest`, `BackupRulesTest`) without running the
+  full unit test suite.
 - `app/src/androidTest`: instrumented tests for what genuinely needs a
   device; `app/src/androidTestGithub` and `app/src/androidTestAmazon` hold
   the ones about a single flavour.
@@ -456,11 +466,12 @@ Build + style:
   after the debug build) and `scripts/check_sodium_ti_mode.py`
   (libsodium's 128-bit arithmetic on the 64-bit ABIs only).
 - `android-ci.yml`, "Integration tests (emulator)": `connectedGithubDebugAndroidTest`
-  over the `integration` package on an API 35 emulator, after
-  `scripts/ci_system_dialogs.sh` has hidden Android's error dialogs and dismissed
+  over every instrumented test outside the `screenshots` package on an API 35
+  emulator, followed by the Play flavor smoke tests (`connectedPlayDebugAndroidTest`),
+  after `scripts/ci_system_dialogs.sh` has hidden Android's error dialogs and dismissed
   one the boot put up, whose window would take the tests' taps. Before it,
   `scripts/check_test_apk_manifest.py` fails a test APK whose manifest declares a
-  provider the test process cannot load (the API 28 job runs it on its APK too);
+  provider the test process cannot load (checked for GitHub, Play, and Amazon);
   `app/src/androidTest/AndroidManifest.xml` says why the manifest merger's warning
   about that file is wrong.
 - `android-ci.yml`, "C++ host tests (32-bit ARM, qemu)": the `app/src/test/cpp`
@@ -471,9 +482,9 @@ Build + style:
   the measurements report tests over the JSON they wrote (`scripts/native-tests.sh
   host`).
 - `android-ci.yml`, "Integration tests (API 28, armeabi-v7a through ARM
-  translation)": `connectedAmazonDebugAndroidTest` over the `integration` package
-  on an API 28 x86 emulator, which runs the amazon APK's `armeabi-v7a` library
-  through ARM translation. First `scripts/ci_system_dialogs.sh` runs, as on the API
+  translation)": `connectedAmazonDebugAndroidTest` over every instrumented test
+  outside the `screenshots` package on an API 28 x86 emulator, which runs the
+  amazon APK's `armeabi-v7a` library through ARM translation. First `scripts/ci_system_dialogs.sh` runs, as on the API
   35 job, then `scripts/ci_arm_translation_proof.sh` fails
   unless the device ABI list names `armeabi-v7a` and no 64-bit ABI, a native
   bridge is set, the install has `primaryCpuAbi=armeabi-v7a`, the running app

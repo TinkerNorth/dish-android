@@ -13,6 +13,7 @@ import com.tinkernorth.dish.DishApplication
 import com.tinkernorth.dish.composer.CONTROLLER_TYPE_PLAYSTATION
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.core.model.DiscoveredServer
+import com.tinkernorth.dish.di.InputLifecycleObserversInitializer
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.input.Transport
 import com.tinkernorth.dish.integration.fieldValue
@@ -73,15 +74,8 @@ class DishScreenshots {
             .putBoolean("onboarding_welcome_completed", true)
             .putLong("donate_pill_dismissed_at", System.currentTimeMillis())
             .commit()
-        registry = app.physicalGamepadRegistry
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.onActivity { activity ->
-                satellite = activity.satellite
-                hub = activity.hub
-                val vm =
-                    androidx.lifecycle.ViewModelProvider(activity)[MainViewModel::class.java]
-                batteryStore = vm.fieldValue("batteryStatusStore") as BatteryStatusStore
-            }
+            scenario.onActivity(::captureMainActivitySingletons)
         }
         bindingStore = hub.fieldValue("bindingStore") as SlotBindingStore
         typeStore = hub.fieldValue("typeStore") as ControllerTypeStore
@@ -102,9 +96,16 @@ class DishScreenshots {
         pushFlow(registry, "_devices", emptyMap<Int, PhysicalGamepadRegistry.Device>())
         batteryClear("virtual")
         batteryClear("1001")
-        pushFlow(app.wakeStateController, "_streamingSlotCount", 0)
+        pushFlow(wakeStateController(), "_streamingSlotCount", 0)
         settle()
     }
+
+    private fun wakeStateController(): Any =
+        app.nativeInitializers
+            .get()
+            .filterIsInstance<InputLifecycleObserversInitializer>()
+            .single()
+            .fieldValue("wakeStateController")
 
     private val gamingServer =
         DiscoveredServer(name = "Gaming PC", ip = "192.168.1.50", machineId = "gaming-pc")
@@ -153,7 +154,7 @@ class DishScreenshots {
         )
         batteryPut("virtual", 91, BatteryValidator.STATUS_DISCHARGING)
         batteryPut("1001", 78, BatteryValidator.STATUS_DISCHARGING)
-        pushFlow(app.wakeStateController, "_streamingSlotCount", 2)
+        pushFlow(wakeStateController(), "_streamingSlotCount", 2)
     }
 
     private fun seedInGame() {
@@ -161,7 +162,7 @@ class DishScreenshots {
         pushFlow(satellite, "_connections", mapOf(gamingId to liveSession(gamingServer)))
         bindingStore.bind("virtual", gamingId)
         batteryPut("virtual", 91, BatteryValidator.STATUS_DISCHARGING)
-        pushFlow(app.wakeStateController, "_streamingSlotCount", 1)
+        pushFlow(wakeStateController(), "_streamingSlotCount", 1)
     }
 
     private fun seedMixedConnections() {
@@ -186,40 +187,50 @@ class DishScreenshots {
         }
     }
 
+    private fun captureMainActivitySingletons(activity: MainActivity) {
+        satellite = activity.satellite
+        hub = activity.hub
+        registry = activity.gamepadRegistry
+        val vm = androidx.lifecycle.ViewModelProvider(activity)[MainViewModel::class.java]
+        batteryStore = vm.fieldValue("batteryStatusStore") as BatteryStatusStore
+    }
+
     private fun freezeHeroUi(scenario: ActivityScenario<MainActivity>) {
         waitForScanToFinish()
         pushFlow(satellite, "_discoveredServers", emptyList<DiscoveredServer>())
         settle(600)
-        scenario.onActivity { activity ->
-            val vm = androidx.lifecycle.ViewModelProvider(activity)[MainViewModel::class.java]
-            vm.viewModelScope.cancel()
-            val current = vm.uiState.value
-            val frozenConnections =
-                current.connections.map { summary ->
-                    summary.copy(
-                        live =
-                            if (summary.id == gamingId) {
-                                com.tinkernorth.dish.composer.LinkState.Connected
-                            } else {
-                                com.tinkernorth.dish.composer.LinkState.Saved
-                            },
-                    )
-                }
-            val frozenSlots =
-                current.slots.map { slot ->
-                    slot.copy(
-                        boundStatus = frozenConnections.firstOrNull { it.id == slot.boundConnectionId },
-                        battery =
-                            when (slot.id) {
-                                "virtual" -> BatteryUi(level = 91, charging = false)
-                                "1001" -> BatteryUi(level = 78, charging = false)
-                                else -> slot.battery
-                            },
-                    )
-                }
-            pushFlow(vm, "_uiState", current.copy(slots = frozenSlots, connections = frozenConnections))
-        }
+        scenario.onActivity(::applyFrozenHeroState)
         settle(600)
+    }
+
+    private fun applyFrozenHeroState(activity: MainActivity) {
+        val vm = androidx.lifecycle.ViewModelProvider(activity)[MainViewModel::class.java]
+        vm.viewModelScope.cancel()
+        val current = vm.uiState.value
+        val frozenConnections =
+            current.connections.map { summary ->
+                summary.copy(
+                    live =
+                        if (summary.id == gamingId) {
+                            com.tinkernorth.dish.composer.LinkState.Connected
+                        } else {
+                            com.tinkernorth.dish.composer.LinkState.Saved
+                        },
+                )
+            }
+        val frozenSlots =
+            current.slots.map { slot ->
+                slot.copy(
+                    boundStatus = frozenConnections.firstOrNull { it.id == slot.boundConnectionId },
+                    battery =
+                        when (slot.id) {
+                            "virtual" -> BatteryUi(level = 91, charging = false)
+                            "1001" -> BatteryUi(level = 78, charging = false)
+                            else -> slot.battery
+                        },
+                )
+            }
+        pushFlow(vm, "_uiState", current.copy(slots = frozenSlots, connections = frozenConnections))
     }
 
     @Test
@@ -260,16 +271,18 @@ class DishScreenshots {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             settle(1500)
             freezeHeroUi(scenario)
-            scenario.onActivity { activity ->
-                val rv =
-                    activity.findViewById<androidx.recyclerview.widget.RecyclerView>(
-                        targetContext.resources.getIdentifier("rvControllers", "id", targetContext.packageName),
-                    )
-                rv?.scrollToPosition(1)
-            }
+            scenario.onActivity(::scrollControllersToSecondSlot)
             settle(800)
             shoot("05_slot_detail")
         }
+    }
+
+    private fun scrollControllersToSecondSlot(activity: MainActivity) {
+        val rv =
+            activity.findViewById<androidx.recyclerview.widget.RecyclerView>(
+                targetContext.resources.getIdentifier("rvControllers", "id", targetContext.packageName),
+            )
+        rv?.scrollToPosition(1)
     }
 
     @Test

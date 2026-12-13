@@ -6,6 +6,7 @@ import com.tinkernorth.dish.core.jni.PhysicalInputNative
 import com.tinkernorth.dish.repository.TrackpadPick
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -15,12 +16,15 @@ import javax.inject.Singleton
 class TrackpadPickGateway
     @Inject
     constructor(
-        composer: CapabilityComposer,
+        private val composer: CapabilityComposer,
         private val native: PhysicalInputNative,
-        scope: CoroutineScope,
+        private val scope: CoroutineScope,
     ) {
-        init {
-            scope.launch { composer.trackpadPicks.collect { picks -> push(picks) } }
+        private val started = AtomicBoolean(false)
+
+        fun start() {
+            if (!started.compareAndSet(false, true)) return
+            scope.launch { composer.trackpadPicks.collect(::push) }
         }
 
         private fun push(picks: Map<Int, TrackpadPick>) {

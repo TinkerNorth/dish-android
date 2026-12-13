@@ -3,6 +3,12 @@
 
 package com.tinkernorth.dish.ui.common
 
+import com.tinkernorth.dish.core.model.ControlPlacement
+import com.tinkernorth.dish.core.model.DEFAULT_SIZE_PERCENT
+import com.tinkernorth.dish.core.model.PadArrangement
+import com.tinkernorth.dish.core.model.PadControl
+import com.tinkernorth.dish.core.model.PadPoint
+
 private const val PERCENT = 100f
 
 // Where a control of [bounds]' size goes when a finger asks for its centre at (wantedX, wantedY):

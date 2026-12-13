@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """Center-crop captured screenshots to Play's accepted dimensions.
 
 Usage: crop_play_screenshots.py <dir> <target_width> <target_height>

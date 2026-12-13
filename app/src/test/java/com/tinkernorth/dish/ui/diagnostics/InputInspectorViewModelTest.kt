@@ -5,6 +5,7 @@ package com.tinkernorth.dish.ui.diagnostics
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.hotpath.input.FeedbackRouter
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.input.RumbleRouter
@@ -22,7 +23,6 @@ import com.tinkernorth.dish.source.store.TestOutcome
 import com.tinkernorth.dish.source.store.TestOutcomeStore
 import com.tinkernorth.dish.source.store.stickHistoryKeyFor
 import com.tinkernorth.dish.source.system.MicPermissionGate
-import com.tinkernorth.dish.ui.main.VIRTUAL_SLOT_ID
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every

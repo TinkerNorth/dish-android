@@ -36,9 +36,7 @@ private const val SHORT_WRITE = -1
 
 // {recorded, route, endpoint, reportId, ok, err, ageMs}; null when nothing was written yet.
 fun writeVerdictOf(fields: LongArray?): WriteVerdict? {
-    fields ?: return null
-    if (fields.size < FIELD_COUNT) return null
-    if (fields[FIELD_RECORDED] != TRUE) return null
+    if (fields == null || fields.size < FIELD_COUNT || fields[FIELD_RECORDED] != TRUE) return null
     val route = WriteRoute.entries.firstOrNull { it.native.toLong() == fields[FIELD_ROUTE] } ?: return null
     return WriteVerdict(
         route = route,

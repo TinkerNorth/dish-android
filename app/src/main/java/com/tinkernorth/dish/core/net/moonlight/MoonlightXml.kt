@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.core.net.moonlight
 
+import com.tinkernorth.dish.core.bestEffort
 import org.w3c.dom.Element
 import org.xml.sax.InputSource
 import java.io.ByteArrayInputStream
@@ -164,7 +165,7 @@ private fun DocumentBuilderFactory.harden(
     feature: String,
     value: Boolean,
 ) {
-    runCatching { setFeature(feature, value) }
+    bestEffort { setFeature(feature, value) }
 }
 
 // A reply that names no status_code is a plain success.

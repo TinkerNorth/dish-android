@@ -87,8 +87,8 @@ class SatelliteConnectionTest {
                 SatelliteConnection.Hooks(
                     wireCapsFor = wireCapsFor,
                     touchpadModeFor = { touchpadModes[it] ?: ControllerDescriptor.TOUCHPAD_MODE_OFF },
-                    onSlotChanged = { slotSyncs += it },
-                    onSlotRemoved = { slotRemovals += it },
+                    onSlotChanged = slotSyncs::add,
+                    onSlotRemoved = slotRemovals::add,
                 ),
             motionBackendStatusStore = store,
         )
@@ -495,18 +495,22 @@ class SatelliteConnectionTest {
     @Test
     fun `a failed apply keeps the slot unregistered and surfaces the failure`() {
         conn.attachSlot("slot-1", controllerType = 0)
-        var surfaced: List<ControllerApplyDto>? = null
+        val recorder = SessionCallbackRecorder()
 
-        conn.applyResults(listOf(failedApply(0, result = "noSlots")), conn.desiredDescriptors(), onApplyFailures = { surfaced = it })
+        conn.applyResults(
+            listOf(failedApply(0, result = "noSlots")),
+            conn.desiredDescriptors(),
+            onApplyFailures = recorder::onApplyFailures,
+        )
 
         assertEquals(false, conn.slots.value["slot-1"]?.registered)
-        assertEquals("noSlots", surfaced?.single()?.result)
+        assertEquals("noSlots", recorder.applyFailures?.single()?.result)
     }
 
     @Test
     fun `replugFailed keeps streaming to the still-working previous pad`() {
         conn.attachSlot("slot-1", controllerType = 1) // wanted PlayStation
-        var surfaced: List<ControllerApplyDto>? = null
+        val recorder = SessionCallbackRecorder()
 
         // The satellite kept the old Xbox pad (transactional replug failed).
         conn.applyResults(
@@ -519,11 +523,11 @@ class SatelliteConnectionTest {
                 ),
             ),
             sent = conn.desiredDescriptors(),
-            onApplyFailures = { surfaced = it },
+            onApplyFailures = recorder::onApplyFailures,
         )
 
         assertEquals(true, conn.slots.value["slot-1"]?.registered)
-        assertEquals(ControllerApplyDto.APPLY_REPLUG_FAILED, surfaced?.single()?.result)
+        assertEquals(ControllerApplyDto.APPLY_REPLUG_FAILED, recorder.applyFailures?.single()?.result)
     }
 
     @Test
@@ -756,12 +760,12 @@ class SatelliteConnectionTest {
             every { repo.getServerEpoch(any()) } returns 9 // server moved past us
             every { repo.getActiveBitmap(any()) } returns 0
 
-            var reconciles = 0
+            val recorder = SessionCallbackRecorder()
             conn.attachSlot("slot-1", controllerType = 0)
-            connectLive(epoch = 5, applied = listOf(okApply(0)), callbacks = callbacks(onReconcileNeeded = { reconciles++ }))
+            connectLive(epoch = 5, applied = listOf(okApply(0)), callbacks = recorder.toCallbacks())
 
             scope.advanceTimeBy(1100)
-            assertTrue(reconciles > 0)
+            assertTrue(recorder.reconciles > 0)
         }
 
     @Test
@@ -772,12 +776,12 @@ class SatelliteConnectionTest {
             // Server says slot 0 is gone (failed replug / reap).
             every { repo.getActiveBitmap(any()) } returns 0
 
-            var reconciles = 0
+            val recorder = SessionCallbackRecorder()
             conn.attachSlot("slot-1", controllerType = 0)
-            connectLive(epoch = 5, applied = listOf(okApply(0)), callbacks = callbacks(onReconcileNeeded = { reconciles++ }))
+            connectLive(epoch = 5, applied = listOf(okApply(0)), callbacks = recorder.toCallbacks())
 
             scope.advanceTimeBy(1100)
-            assertTrue(reconciles > 0)
+            assertTrue(recorder.reconciles > 0)
         }
 
     @Test
@@ -787,12 +791,12 @@ class SatelliteConnectionTest {
             every { repo.getServerEpoch(any()) } returns 5
             every { repo.getActiveBitmap(any()) } returns 0b1
 
-            var reconciles = 0
+            val recorder = SessionCallbackRecorder()
             conn.attachSlot("slot-1", controllerType = 0)
-            connectLive(epoch = 5, applied = listOf(okApply(0)), callbacks = callbacks(onReconcileNeeded = { reconciles++ }))
+            connectLive(epoch = 5, applied = listOf(okApply(0)), callbacks = recorder.toCallbacks())
 
             scope.advanceTimeBy(3100)
-            assertEquals(0, reconciles)
+            assertEquals(0, recorder.reconciles)
         }
 
     @Test
@@ -801,12 +805,12 @@ class SatelliteConnectionTest {
             every { repo.isConnectionAlive(any()) } returns true
             every { repo.getServerEpoch(any()) } returns -1
 
-            var reconciles = 0
+            val recorder = SessionCallbackRecorder()
             conn.attachSlot("slot-1", controllerType = 0)
-            connectLive(epoch = 5, applied = listOf(okApply(0)), callbacks = callbacks(onReconcileNeeded = { reconciles++ }))
+            connectLive(epoch = 5, applied = listOf(okApply(0)), callbacks = recorder.toCallbacks())
 
             scope.advanceTimeBy(3100)
-            assertEquals(0, reconciles)
+            assertEquals(0, recorder.reconciles)
         }
 
     @Test
@@ -823,13 +827,13 @@ class SatelliteConnectionTest {
             every { repo.isConnectionAlive(any()) } returns true
             every { repo.getSendCounter(any()) } returns COUNTER_REPUSH_THRESHOLD
 
-            var rekeys = 0
-            connectLive(callbacks = callbacks(onRekeyNeeded = { rekeys++ }))
+            val recorder = SessionCallbackRecorder()
+            connectLive(callbacks = recorder.toCallbacks())
 
             // Several alive-poll ticks: the latch must not re-fire while the
             // rotation is still in flight (a re-PUT per tick would storm the server).
             scope.advanceTimeBy(4100)
-            assertEquals(1, rekeys)
+            assertEquals(1, recorder.rekeys)
         }
 
     @Test
@@ -838,11 +842,11 @@ class SatelliteConnectionTest {
             every { repo.isConnectionAlive(any()) } returns true
             every { repo.getSendCounter(any()) } returns COUNTER_REPUSH_THRESHOLD - 1
 
-            var rekeys = 0
-            connectLive(callbacks = callbacks(onRekeyNeeded = { rekeys++ }))
+            val recorder = SessionCallbackRecorder()
+            connectLive(callbacks = recorder.toCallbacks())
 
             scope.advanceTimeBy(3100)
-            assertEquals(0, rekeys)
+            assertEquals(0, recorder.rekeys)
         }
 
     @Test
@@ -852,17 +856,17 @@ class SatelliteConnectionTest {
             var counter = COUNTER_REPUSH_THRESHOLD
             every { repo.getSendCounter(any()) } answers { counter }
 
-            var rekeys = 0
-            connectLive(callbacks = callbacks(onRekeyNeeded = { rekeys++ }))
+            val recorder = SessionCallbackRecorder()
+            connectLive(callbacks = recorder.toCallbacks())
 
             scope.advanceTimeBy(2100)
-            assertEquals(1, rekeys)
+            assertEquals(1, recorder.rekeys)
 
             counter = 1L // rotation installed fresh params, counter restarted
             scope.advanceTimeBy(1100)
             counter = COUNTER_REPUSH_THRESHOLD
             scope.advanceTimeBy(1100)
-            assertEquals(2, rekeys)
+            assertEquals(2, recorder.rekeys)
         }
 
     @Test
@@ -871,14 +875,13 @@ class SatelliteConnectionTest {
             every { repo.isConnectionAlive(any()) } returns true
             every { repo.getSessionCloseReason(any()) } returns SatelliteConnection.CLOSE_REASON_UNPAIRED
 
-            var closedReason = -1
-            var died = false
-            connectLive(callbacks = callbacks(onDead = { died = true }, onClosedByServer = { closedReason = it }))
+            val recorder = SessionCallbackRecorder()
+            connectLive(callbacks = recorder.toCallbacks())
 
             // One alive-poll tick, not the 5-miss death window.
             scope.advanceTimeBy(1100)
-            assertEquals(SatelliteConnection.CLOSE_REASON_UNPAIRED, closedReason)
-            assertFalse(died)
+            assertEquals(SatelliteConnection.CLOSE_REASON_UNPAIRED, recorder.closedReason)
+            assertFalse(recorder.died)
         }
 
     @Test
@@ -886,12 +889,49 @@ class SatelliteConnectionTest {
         connTest {
             every { repo.isConnectionAlive(any()) } returns false
 
-            var died = false
-            connectLive(callbacks = callbacks(onDead = { died = true }))
+            val recorder = SessionCallbackRecorder()
+            connectLive(callbacks = recorder.toCallbacks())
 
             scope.advanceTimeBy(5100)
-            assertTrue(died)
+            assertTrue(recorder.died)
         }
+
+    private class SessionCallbackRecorder {
+        var died: Boolean = false
+        var closedReason: Int = -1
+        var reconciles: Int = 0
+        var rekeys: Int = 0
+        var applyFailures: List<ControllerApplyDto>? = null
+
+        fun onDead() {
+            died = true
+        }
+
+        fun onClosedByServer(reason: Int) {
+            closedReason = reason
+        }
+
+        fun onReconcileNeeded() {
+            reconciles++
+        }
+
+        fun onRekeyNeeded() {
+            rekeys++
+        }
+
+        fun onApplyFailures(failures: List<ControllerApplyDto>) {
+            applyFailures = failures
+        }
+
+        fun toCallbacks(): SatelliteConnection.SessionCallbacks =
+            SatelliteConnection.SessionCallbacks(
+                onDead = ::onDead,
+                onClosedByServer = ::onClosedByServer,
+                onReconcileNeeded = ::onReconcileNeeded,
+                onRekeyNeeded = ::onRekeyNeeded,
+                onApplyFailures = ::onApplyFailures,
+            )
+    }
 
     @Test
     fun `matchesAppliedView is true when applied set equals desired set`() {
@@ -1158,8 +1198,8 @@ class SatelliteConnectionTest {
     fun `an alive tick after Faltering returns to Live and resets the miss count`() =
         connTest {
             every { repo.isConnectionAlive(any()) } returns false
-            var died = false
-            connectLive(callbacks = callbacks(onDead = { died = true }))
+            val recorder = SessionCallbackRecorder()
+            connectLive(callbacks = recorder.toCallbacks())
             scope.advanceTimeBy(2100)
             assertEquals(SatelliteSessionState.Faltering, conn.state.value)
 
@@ -1172,7 +1212,7 @@ class SatelliteConnectionTest {
             scope.advanceTimeBy(1000)
             assertEquals(SatelliteSessionState.Live, conn.state.value)
             scope.advanceTimeBy(2000)
-            assertFalse(died)
+            assertFalse(recorder.died)
         }
 
     @Test

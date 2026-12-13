@@ -69,14 +69,22 @@ class HostCapabilitiesProbe
             id: String,
             conn: SatelliteConnection,
         ) {
-            var probedHandle: Int? = null
-            conn.state.collect { state ->
-                if (state != SatelliteSessionState.Live) return@collect
+            conn.state.collect(LiveSessionProber(id, conn)::onState)
+        }
+
+        private inner class LiveSessionProber(
+            private val id: String,
+            private val conn: SatelliteConnection,
+        ) {
+            private var probedHandle: Int? = null
+
+            suspend fun onState(state: SatelliteSessionState) {
+                if (state != SatelliteSessionState.Live) return
                 // The session's own handle, which markConnected publishes BEFORE flipping the
                 // state, so a Live reading always has one. A negative handle is a session already
                 // gone; leaving it unrecorded lets the next emission try again.
                 val handle = conn.handle
-                if (handle < 0 || handle == probedHandle) return@collect
+                if (handle < 0 || handle == probedHandle) return
                 probedHandle = handle
                 capabilitiesRepo.refresh(conn.server.value, id)
             }

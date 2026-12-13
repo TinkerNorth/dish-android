@@ -67,11 +67,16 @@ internal fun ConnectionsActivity.showAddSatelliteDialog() {
             .create()
     // The positive button is wired after show() so a failed validation keeps the dialog open.
     dialog.setOnShowListener {
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            if (connectToTypedSatellite(fields)) dialog.dismiss()
-        }
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { submitAddSatellite(fields, dialog) }
     }
     dialog.show()
+}
+
+private fun ConnectionsActivity.submitAddSatellite(
+    fields: AddSatelliteFields,
+    dialog: AlertDialog,
+) {
+    if (connectToTypedSatellite(fields)) dialog.dismiss()
 }
 
 /** Answers whether the typed host was accepted, and so whether the dialog may close. */
@@ -121,12 +126,18 @@ internal fun ConnectionsActivity.showAddMoonlightDialog(): AlertDialog {
             .create()
     // The positive button is wired after show() so a failed validation keeps the dialog open.
     dialog.setOnShowListener {
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            if (addTypedMoonlightHost(input, layout)) dialog.dismiss()
-        }
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { submitAddMoonlight(input, layout, dialog) }
     }
     dialog.show()
     return dialog
+}
+
+private fun ConnectionsActivity.submitAddMoonlight(
+    input: TextInputEditText,
+    layout: TextInputLayout,
+    dialog: AlertDialog,
+) {
+    if (addTypedMoonlightHost(input, layout)) dialog.dismiss()
 }
 
 /** Answers whether the dialog may close: an address it cannot use keeps it open, marked. */

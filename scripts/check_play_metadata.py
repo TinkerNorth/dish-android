@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """Lint play/metadata against Play Console limits before anything ships.
 
 Errors (exit 1): text over Play's length caps, screenshot counts outside

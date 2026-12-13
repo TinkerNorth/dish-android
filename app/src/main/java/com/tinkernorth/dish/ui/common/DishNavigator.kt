@@ -12,6 +12,7 @@ import androidx.navigation.NavGraphNavigator
 import androidx.navigation.NavInflater
 import androidx.navigation.NavigatorProvider
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.core.model.GamepadSkin
 import com.tinkernorth.dish.ui.connections.ConnectionsActivity
 import com.tinkernorth.dish.ui.diagnostics.BindingInspectorViewModel
 import com.tinkernorth.dish.ui.diagnostics.HostInspectorViewModel

@@ -10,6 +10,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.util.Log
 import androidx.annotation.RequiresPermission
+import com.tinkernorth.dish.core.bestEffort
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -178,7 +179,7 @@ class AudioRecordMicSource
 
             override fun close() {
                 // stop() throws if the recorder already died under us; release() still has to run.
-                runCatching { record.stop() }
+                bestEffort { record.stop() }
                 record.release()
             }
         }

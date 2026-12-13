@@ -9,7 +9,8 @@
 #   scripts/ci-local.sh                      every gate that needs no device
 #   scripts/ci-local.sh --quick              the fast gates: format, metadata, translations, script
 #                                            tests, Gradle deprecations, ktlint, detekt, JVM unit tests
-#   scripts/ci-local.sh --with-instrumented  also run the integration tests on the attached
+#   scripts/ci-local.sh --arch               only the architecture, code-shape, and boundary tests
+#   scripts/ci-local.sh --with-instrumented  also run the instrumented tests on the attached
 #                                            device or emulator (start one with
 #                                            `-read-only -dns-server 8.8.8.8,1.1.1.1`)
 #   scripts/ci-local.sh --with-gmd           also run them on the pixel6Api34 managed device
@@ -43,6 +44,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 QUICK=0
+ARCH_ONLY=0
 INSTRUMENTED=0
 GMD=0
 ARMV7=0
@@ -50,6 +52,7 @@ ALLOW_MISSING=0
 for arg in "$@"; do
   case "$arg" in
     --quick) QUICK=1 ;;
+    --arch) ARCH_ONLY=1 ;;
     --with-instrumented) INSTRUMENTED=1 ;;
     --with-gmd) GMD=1 ;;
     --with-armv7) ARMV7=1 ;;
@@ -84,6 +87,12 @@ need python3 "every script gate" || true
 . scripts/tools.sh
 export GRADLE_FLAGS="--no-daemon --console=plain"
 read -r -a GRADLE <<< "./gradlew $GRADLE_FLAGS"
+
+if [ "$ARCH_ONLY" -eq 1 ]; then
+  step "Architecture, code-shape, and boundary tests"
+  "${GRADLE[@]}" :app:checkArchitecture
+  exit 0
+fi
 
 step "clang-format (JNI, check only)"
 scripts/check-format.sh
@@ -164,6 +173,9 @@ fi
 step "Debug APKs (github, play, amazon): each carries its flavor's ABIs"
 scripts/check-builds.sh debug
 
+step "Baseline profile generator APK"
+"${GRADLE[@]}" :baselineprofile:assembleBenchmarkRelease
+
 step "clang-tidy (JNI, against the debug build's compile database)"
 scripts/check-tidy.sh
 
@@ -176,9 +188,8 @@ scripts/check-builds.sh stage
 step "libsodium uses 128-bit arithmetic on 64-bit ABIs only"
 python3 scripts/check_sodium_ti_mode.py app/.cxx
 
-# The integration package is the gate: the screenshots harness has its own per-locale workflow and
-# the ad-hoc launch tests predate the guided-setup redirect.
-INTEGRATION_FILTER="-Pandroid.testInstrumentationRunnerArguments.package=com.tinkernorth.dish.integration"
+# Everything outside the per-locale screenshots harness runs on the emulator.
+INTEGRATION_FILTER="-Pandroid.testInstrumentationRunnerArguments.notPackage=com.tinkernorth.dish.screenshots"
 
 if [ "$GMD" -eq 1 ]; then
   step "Instrumented tests (pixel6Api34 managed device)"

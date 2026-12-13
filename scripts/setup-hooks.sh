@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: LGPL-3.0-or-later
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

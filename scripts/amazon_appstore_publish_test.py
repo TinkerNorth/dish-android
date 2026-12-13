@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """The App Submission API flow against a scripted transport, so the order of calls, the headers
 Amazon insists on (fileName, If-Match, the octet-stream body) and the failure stops are pinned
 without an Amazon account."""

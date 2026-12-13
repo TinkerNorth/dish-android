@@ -196,6 +196,8 @@ android {
             // the tree carries none, and the few deprecated platform calls that have no
             // replacement below their API gate are each marked in place with the reason.
             allWarningsAsErrors.set(true)
+            extraWarnings.set(true)
+            freeCompilerArgs.add("-Xreturn-value-checker=check")
         }
     }
     buildFeatures {
@@ -311,6 +313,7 @@ dependencies {
     testImplementation(libs.okhttp.tls)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
+    androidTestImplementation(libs.androidx.espresso.accessibility)
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.rules)
@@ -332,22 +335,16 @@ val nativeTestConfigure =
     tasks.register<Exec>("nativeTestConfigure") {
         group = "verification"
         description = "Configure the host CMake build for the native unit tests."
-        inputs.file(nativeTestSrcDir.file("CMakeLists.txt"))
-        inputs.file(nativeTestSrcDir.file("gamepad_input_test.cpp"))
-        inputs.file(nativeTestSrcDir.file("wire_encoders_test.cpp"))
-        inputs.file(nativeTestSrcDir.file("audio_jitter_test.cpp"))
-        inputs.file(nativeTestSrcDir.file("audio_codec_test.cpp"))
-        inputs.file(nativeTestSrcDir.file("heartbeat_thread_test.cpp"))
-        inputs.file(nativeTestSrcDir.file("bridge_connection_ids_test.cpp"))
-        inputs.file(layout.projectDirectory.file("src/main/cpp/heartbeat_thread.h"))
-        inputs.file(layout.projectDirectory.file("src/main/cpp/gamepad_input.h"))
-        inputs.file(layout.projectDirectory.file("src/main/cpp/gamepad_input.cpp"))
-        inputs.file(layout.projectDirectory.file("src/main/cpp/wire_encoders.h"))
-        inputs.file(layout.projectDirectory.file("src/main/cpp/audio_jitter.h"))
-        inputs.file(layout.projectDirectory.file("src/main/cpp/bridge_connection_ids.h"))
-        inputs.file(layout.projectDirectory.file("src/main/cpp/audio_codec.h"))
-        inputs.file(layout.projectDirectory.file("src/main/cpp/audio_codec.cpp"))
-        inputs.file(layout.projectDirectory.file("src/main/cpp/controller_tables.cmake"))
+        inputs
+            .files(
+                fileTree(nativeTestSrcDir) { include("CMakeLists.txt", "**/*.cpp", "**/*.h") },
+                fileTree(layout.projectDirectory.dir("src/main/cpp")) {
+                    include("CMakeLists.txt", "controller_tables.cmake", "**/*.cpp", "**/*.h")
+                },
+                layout.projectDirectory.file("src/main/assets/controllers/v1/controllers.json"),
+                layout.projectDirectory.file("src/main/assets/controllers/v1/strings/en.json"),
+                rootProject.layout.projectDirectory.file("scripts/gen_controller_tables.py"),
+            ).withPathSensitivity(PathSensitivity.RELATIVE)
         outputs.dir(nativeTestBuildDir)
         // Ninja on Windows (no make in a stock environment); Make everywhere else, matching CI.
         val generator =
@@ -416,8 +413,9 @@ val generateControllerTablesForTests =
 tasks.withType<Test>().configureEach {
     dependsOn(generateControllerTablesForTests)
     systemProperty("dish.controllerTablesHeader", controllerTablesHeader.get().asFile.absolutePath)
-    // The documents, build files and resource files DocumentationAgreesWithCodeTest reads back, so
-    // a change to one of them re-runs the test instead of being served from the up-to-date check.
+    // The documents, build files and resource files DocumentationAgreesWithCodeTest,
+    // SuppressionRulesTest, and SpdxHeaderRulesTest read back, so a change to one of them
+    // re-runs the tests instead of being served from the up-to-date check.
     inputs
         .files(
             rootProject.layout.projectDirectory.files(
@@ -427,7 +425,9 @@ tasks.withType<Test>().configureEach {
                 "README.md",
                 "CHANGELOG.md",
             ),
+            rootProject.fileTree("scripts") { include("*.sh", "*.py") },
             layout.projectDirectory.files(
+                "src/test/PARITY.md",
                 "src/main/cpp/CMakeLists.txt",
                 "src/test/cpp/CMakeLists.txt",
                 "src/main/res/navigation/nav_graph.xml",
@@ -453,6 +453,24 @@ tasks.withType<Test>().configureEach {
     // test whose code earlier test classes had warmed would pass on a path the phone allocates on
     // (ThreadAllocationTest).
     jvmArgs("-XX:-DoEscapeAnalysis")
+}
+
+afterEvaluate {
+    val unitTest = tasks.named<Test>("testGithubDebugUnitTest").get()
+    tasks.register<Test>("checkArchitecture") {
+        group = "verification"
+        description = "Run architecture, code-shape, suppression, singleton, boundary, UI, SPDX, and doc invariant tests."
+        testClassesDirs = unitTest.testClassesDirs
+        classpath = unitTest.classpath
+        filter {
+            includeTestsMatching("com.tinkernorth.dish.architecture.*")
+            includeTestsMatching("com.tinkernorth.dish.res.LayoutResourceRulesTest")
+            includeTestsMatching("com.tinkernorth.dish.ui.common.StreamingScreenCoverageTest")
+            includeTestsMatching("com.tinkernorth.dish.core.jni.NativeLookupKeepRulesTest")
+            includeTestsMatching("com.tinkernorth.dish.docs.DocumentationAgreesWithCodeTest")
+            includeTestsMatching("com.tinkernorth.dish.source.store.BackupRulesTest")
+        }
+    }
 }
 
 // Dependency locking for what ships: the three flavors' release runtime classpaths, whose resolved

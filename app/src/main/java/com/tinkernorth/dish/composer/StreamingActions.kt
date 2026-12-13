@@ -16,8 +16,8 @@ import javax.inject.Singleton
 internal val STREAMING_BUTTON_ACTIONS =
     listOf(StreamingService.ACTION_STOP_ALL, StreamingService.ACTION_TOGGLE_MIC, StreamingService.ACTION_NOTICE_DISMISSED)
 
-// A button's intent: a broadcast to Dish's own package, which reaches only a process that is up and
-// never starts the service.
+// A button's intent: a foreground-priority broadcast to Dish's own package, which reaches only a
+// process that is up, never starts the service, and does not queue behind background broadcasts.
 internal fun streamingButtonIntent(
     context: Context,
     action: String,
@@ -26,7 +26,7 @@ internal fun streamingButtonIntent(
     PendingIntent.getBroadcast(
         context,
         requestCode,
-        Intent(action).setPackage(context.packageName),
+        Intent(action).setPackage(context.packageName).addFlags(Intent.FLAG_RECEIVER_FOREGROUND),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 

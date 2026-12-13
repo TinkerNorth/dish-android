@@ -19,7 +19,7 @@ class TrackpadPickGatewayTest {
             val picks = MutableStateFlow(mapOf(-1000 to TrackpadPick.STICK, -1001 to TrackpadPick.PAD))
             val composer: CapabilityComposer = mockk { every { trackpadPicks } returns picks }
             val native: PhysicalInputNative = mockk { justRun { setTrackpadPick(any(), any()) } }
-            TrackpadPickGateway(composer, native, backgroundScope)
+            TrackpadPickGateway(composer, native, backgroundScope).start()
             testScheduler.runCurrent()
             verify(exactly = 1) { native.setTrackpadPick(-1000, TrackpadPick.STICK) }
             verify(exactly = 1) { native.setTrackpadPick(-1001, TrackpadPick.PAD) }

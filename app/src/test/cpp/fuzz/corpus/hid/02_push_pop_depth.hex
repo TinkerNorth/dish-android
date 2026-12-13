@@ -1,0 +1,4 @@
+# Deeply nested HID Global Push/Pop items + long item marker (0xFE)
+14
+A4 A4 A4 A4 A4 A4 A4 A4 A4 A4 B4 B4 B4 B4 FE 02 00 12 34 C0
+00 FF 80 7F

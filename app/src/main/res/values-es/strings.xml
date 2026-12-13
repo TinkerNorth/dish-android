@@ -33,7 +33,6 @@
 
     <!-- row_connection.xml + etiquetas dinámicas de fila en ConnectionsActivity. -->
     <string name="action_connect">Conectar</string>
-    <string name="action_disconnect">Desconectar</string>
     <string name="action_repair_short">Reemparejar</string>
     <string name="action_forget_short">Olvidar</string>
     <string name="action_cancel">Cancelar</string>
@@ -64,15 +63,10 @@
 
     <!-- Tarjeta item_controller (item_controller.xml). -->
     <string name="action_unbind">Desenlazar</string>
-    <string name="action_open_gamepad">Abrir el mando</string>
-    <string name="action_open_touchpad">Abrir el panel táctil</string>
-    <string name="action_open_mouse">Abrir el ratón</string>
 
     <!-- Selector de modo del panel táctil. -->
     <string name="touchpad_mode_pad">Pad</string>
     <string name="touchpad_mode_mouse">Ratón</string>
-    <string name="touchpad_needs_direct">El panel táctil requiere el modo Directo</string>
-    <string name="card_switch_to_direct">Cambiar a Directo</string>
 
     <!-- Vocabulario de etiquetas/filas para LinkState. -->
     <string name="chip_status_found">Encontrado</string>
@@ -123,7 +117,7 @@
     <string name="chip_app_update_required">Actualización de Dish obligatoria</string>
 
     <!-- Etiquetas por defecto de slot/conexión. -->
-    <string name="default_virtual_controller_name">Mando virtual</string>
+    <string name="default_virtual_controller_name">Mando en pantalla</string>
     <string name="default_bluetooth_gamepad_label">Mando Bluetooth</string>
 
     <!-- Subtítulo de fila Bluetooth y estado transitorio del slot durante el
@@ -160,12 +154,6 @@
     <string name="ml_session_live_body">%1$s · mando %2$d de 4</string>
     <string name="ml_trust_paired">Emparejado</string>
     <string name="ml_trust_not_paired">Sin emparejar</string>
-    <string name="ml_host_in_use">En uso por %1$s</string>
-    <plurals name="ml_host_in_use_count">
-        <item quantity="one">%1$d mando</item>
-        <item quantity="many">%1$d mandos</item>
-        <item quantity="other">%1$d mandos</item>
-    </plurals>
     <string name="ml_state_checking">Comprobando %1$s…</string>
     <string name="ml_state_unpaired_title">Aún sin emparejar</string>
     <string name="ml_state_unpaired_body">%1$s necesita un PIN de un solo uso antes de que Dish pueda iniciar una sesión. Empareja ahora, o añade el mando y empareja más tarde.</string>
@@ -208,7 +196,6 @@
     <string name="ml_action_try_again">Intentar de nuevo</string>
     <string name="ml_action_retry">Reintentar</string>
     <string name="ml_action_quit_app">Cerrar la app en %1$s</string>
-    <string name="ml_action_quit_session">Terminar sesión</string>
     <string name="ml_action_reconnect">Reconectar</string>
     <string name="ml_action_start_session">Iniciar una sesión</string>
     <string name="ml_action_see_bindings">Ver mandos en %1$s</string>
@@ -268,7 +255,6 @@
 
     <!-- Subtítulo de fila descubierta y chip de estado. -->
     <string name="discovered_row_detail">%1$s • UDP %2$d</string>
-    <string name="discovered_row_status">Encontrado · %1$s</string>
 
     <!-- Lista de conexiones: cómo se detectó un satélite. -->
     <string name="discovery_source_broadcast">Difusión UDP</string>
@@ -532,7 +518,6 @@
     <string name="binding_edge_host_lost_title">Conexión perdida</string>
     <string name="binding_edge_host_lost_detail">%1$s dejó de responder. La entrada no está llegando. Puede estar en suspensión o fuera de tu red.</string>
     <string name="binding_edge_input_lost_title">Mando desconectado</string>
-    <string name="binding_edge_input_lost_detail">Se mantiene la vinculación para que puedas reconectar. Vuelve a conectarlo para conservarla.</string>
     <string name="binding_edge_unsteady_title">Conexión inestable</string>
     <string name="binding_edge_unsteady_detail">Sigue enrutando, pero se pierden paquetes. Acércate o cambia a USB.</string>
     <string name="binding_edge_action_reconnect">Reconectar</string>
@@ -547,12 +532,10 @@
     <string name="binding_label_functions">Funciones</string>
     <string name="binding_label_input">Entrada</string>
     <string name="binding_label_binding">Vinculación</string>
-    <string name="binding_link_usb">USB</string>
     <string name="binding_link_bluetooth">Bluetooth</string>
     <string name="binding_link_onscreen">En pantalla</string>
     <string name="binding_mode_direct">Directo</string>
     <string name="binding_mode_standard">Estándar</string>
-    <string name="binding_usb_available">USB disponible</string>
     <string name="binding_func_rumble">Vibración</string>
     <string name="binding_func_motion">Movimiento</string>
     <string name="binding_func_touchpad">Panel táctil</string>
@@ -586,9 +569,7 @@
     <string name="binding_rate_pending">…</string>
     <string name="binding_card_not_bound">Sin vincular</string>
     <string name="binding_card_no_functions">Ninguna</string>
-    <string name="binding_action_configure">Configurar vínculos</string>
-    <string name="binding_action_find_hosts">Buscar hosts</string>
-    <string name="binding_action_use_wired">Usar cable</string>
+    <string name="binding_action_configure">Configurar vínculo</string>
     <string name="binding_activity_title">Configurar vínculos</string>
     <string name="binding_activity_title_bind">Vincular el mando</string>
     <string name="binding_activity_apply">Aplicar</string>

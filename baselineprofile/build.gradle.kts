@@ -29,6 +29,8 @@ android {
             jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
             // Same bar as :app: a Kotlin warning here fails the build too.
             allWarningsAsErrors.set(true)
+            extraWarnings.set(true)
+            freeCompilerArgs.add("-Xreturn-value-checker=check")
         }
     }
 

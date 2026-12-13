@@ -12,6 +12,7 @@ import com.tinkernorth.dish.composer.InputFunctions
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.jni.PhysicalInputNative
 import com.tinkernorth.dish.core.model.SlotCapabilities
+import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.core.net.moonlight.AUTO
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.core.net.moonlight.XBOX
@@ -125,40 +126,47 @@ class ConfigureBindingsMoonlightActionsTest {
         val satellite = mockk<SatelliteConnectionManager>(relaxed = true)
         every { satellite.get(any()) } returns null
 
-        vm =
-            ConfigureBindingsViewModel(
-                context = mockk<Context>(relaxed = true),
-                hub = hub,
-                pads =
-                    PhysicalPadSources(
-                        registry,
-                        mockk<PhysicalInputNative>(relaxed = true),
-                        usb,
-                        mockk(relaxed = true),
-                        mockk(relaxed = true),
-                    ),
-                toggles =
-                    SlotToggleStores(
-                        motion = mockk<MotionEnabledStore>(relaxed = true),
-                        rumble = mockk<RumbleEnabledStore>(relaxed = true),
-                        mic = mockk<MicEnabledStore>(relaxed = true),
-                        speaker = mockk<SpeakerEnabledStore>(relaxed = true),
-                        trackpadPick = mockk<TrackpadPickStore> { every { pickFor(any()) } returns null },
-                    ),
-                micPermission = mockk<MicPermissionGate>(relaxed = true),
-                capabilityComposer = capabilities,
-                satellite = satellite,
-                moonlight = moonlight,
-                hostFacts =
-                    SatelliteHostFacts(
-                        features = SatelliteHostFeaturesStore(),
-                        runtime = mockk(),
-                        motionBackend = mockk(),
-                        catalog = mockk<SatelliteCatalogRepository>(relaxed = true),
-                        capabilities = mockk<SatelliteCapabilitiesRepository>(relaxed = true),
-                    ),
-            )
+        vm = buildViewModel(capabilities, registry, usb, satellite)
     }
+
+    private fun buildViewModel(
+        capabilities: CapabilityComposer,
+        registry: PhysicalGamepadRegistry,
+        usb: UsbGamepadManager,
+        satellite: SatelliteConnectionManager,
+    ): ConfigureBindingsViewModel =
+        ConfigureBindingsViewModel(
+            context = mockk<Context>(relaxed = true),
+            hub = hub,
+            pads =
+                PhysicalPadSources(
+                    registry,
+                    mockk<PhysicalInputNative>(relaxed = true),
+                    usb,
+                    mockk(relaxed = true),
+                    mockk(relaxed = true),
+                ),
+            toggles =
+                SlotToggleStores(
+                    motion = mockk<MotionEnabledStore>(relaxed = true),
+                    rumble = mockk<RumbleEnabledStore>(relaxed = true),
+                    mic = mockk<MicEnabledStore>(relaxed = true),
+                    speaker = mockk<SpeakerEnabledStore>(relaxed = true),
+                    trackpadPick = mockk<TrackpadPickStore> { every { pickFor(any()) } returns null },
+                ),
+            micPermission = mockk<MicPermissionGate>(relaxed = true),
+            capabilityComposer = capabilities,
+            satellite = satellite,
+            moonlight = moonlight,
+            hostFacts =
+                SatelliteHostFacts(
+                    features = SatelliteHostFeaturesStore(),
+                    runtime = mockk(),
+                    motionBackend = mockk(),
+                    catalog = mockk<SatelliteCatalogRepository>(relaxed = true),
+                    capabilities = mockk<SatelliteCapabilitiesRepository>(relaxed = true),
+                ),
+        )
 
     @After
     fun tearDown() {

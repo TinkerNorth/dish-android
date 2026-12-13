@@ -3,7 +3,7 @@
 
 package com.tinkernorth.dish.ui.main
 
-import com.tinkernorth.dish.ui.common.TouchpadSurfaceView
+import com.tinkernorth.dish.hotpath.overlay.TouchpadState
 
 private const val LEFT_HELD = 1
 private const val RIGHT_HELD = 2
@@ -31,30 +31,30 @@ private fun heldBits(
 // then resends the settled state. A resend can trail a fresher frame the UI thread sent
 // meanwhile by one tick; that was so when each frame published an immutable holder too.
 internal class MouseReportLatch {
-    @Volatile private var reportedFingers: TouchpadSurfaceView.TouchpadState? = null
+    @Volatile private var reportedFingers: TouchpadState? = null
 
     @Volatile private var reportedButtons = 0
 
     // UI-thread only: the frame a button or scroll event sends, rebuilt from the last fingers.
-    private val buttonFrame = TouchpadSurfaceView.TouchpadState()
-    private val noFingers = TouchpadSurfaceView.TouchpadState()
+    private val buttonFrame = TouchpadState()
+    private val noFingers = TouchpadState()
 
     // Resend-thread only.
-    private val snapshotFingers = TouchpadSurfaceView.TouchpadState()
+    private val snapshotFingers = TouchpadState()
     private var snapshotButtons = 0
     private var snapshotTaken = false
 
     val hasReported: Boolean get() = reportedFingers != null
 
     // The snapshot the last refreshResendSnapshot took; read on the resend thread only.
-    val resentFingers: TouchpadSurfaceView.TouchpadState get() = snapshotFingers
+    val resentFingers: TouchpadState get() = snapshotFingers
     val resentLeftHeld: Boolean get() = snapshotButtons and LEFT_HELD != 0
     val resentRightHeld: Boolean get() = snapshotButtons and RIGHT_HELD != 0
     val resentMiddleHeld: Boolean get() = snapshotButtons and MIDDLE_HELD != 0
 
     // UI thread: [fingers] is kept, not copied, so the surface's object is read live.
     fun record(
-        fingers: TouchpadSurfaceView.TouchpadState,
+        fingers: TouchpadState,
         leftHeld: Boolean,
         rightHeld: Boolean,
         middleHeld: Boolean,
@@ -65,7 +65,7 @@ internal class MouseReportLatch {
 
     // UI thread: the last fingers (none before the first frame) stamped [nowMs], in the latch's
     // one button frame. The reported object itself is left as it was.
-    fun latestFingersAt(nowMs: Long): TouchpadSurfaceView.TouchpadState {
+    fun latestFingersAt(nowMs: Long): TouchpadState {
         buttonFrame.copyFrom(reportedFingers ?: noFingers)
         buttonFrame.eventTimeMs = nowMs
         return buttonFrame

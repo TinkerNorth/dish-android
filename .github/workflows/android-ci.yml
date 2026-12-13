@@ -91,6 +91,9 @@ jobs:
       - name: Build the debug APKs (all three distribution flavors); each carries its flavor's ABIs
         run: scripts/check-builds.sh debug
 
+      - name: Assemble baseline profile generator APK
+        run: ./gradlew :baselineprofile:assembleBenchmarkRelease
+
       # The pinned clang-tidy (scripts/tools.sh) over the JNI layer, against the compile database the debug
       # build above just wrote, so it checks what the NDK compiles.
       - name: clang-tidy (JNI)
@@ -211,20 +214,23 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build app + test APKs
-        run: ./gradlew :app:assembleGithubDebug :app:assembleGithubDebugAndroidTest
+        run: ./gradlew :app:assembleGithubDebug :app:assembleGithubDebugAndroidTest :app:assemblePlayDebug :app:assemblePlayDebugAndroidTest
 
       # The manifest merger warns that app/src/androidTest/AndroidManifest.xml removes nothing. It
       # removes the provider that kills the test process; this fails if it ever stops doing so.
-      - name: The test APK declares no provider its own process cannot load
-        run: python3 scripts/check_test_apk_manifest.py app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk
+      - name: The test APKs declare no provider their own process cannot load
+        run: |
+          python3 scripts/check_test_apk_manifest.py app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk
+          python3 scripts/check_test_apk_manifest.py app/build/outputs/apk/androidTest/play/debug/app-play-debug-androidTest.apk
 
-      - name: Run integration tests
+      - name: Run instrumented tests (GitHub full suite + Play flavor smoke)
         # Same emulator path the screenshots workflow uses (google_apis, KVM):
-        # a known-good CI image for this app's GameActivity. Scoped to the
-        # integration package. The pixel6Api34 managed device stays for local
-        # runs (scripts/ci-local.sh --with-gmd). Android's error dialogs are
-        # hidden first, and one the boot put up is dismissed, or it takes the
-        # tests' taps (scripts/ci_system_dialogs.sh).
+        # a known-good CI image for this app's GameActivity. Runs every
+        # instrumented test outside the per-locale screenshots harness. The
+        # pixel6Api34 managed device stays for local runs (scripts/ci-local.sh
+        # --with-gmd). Android's error dialogs are hidden first, and one the
+        # boot put up is dismissed, or it takes the tests' taps
+        # (scripts/ci_system_dialogs.sh).
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 35
@@ -235,7 +241,10 @@ jobs:
           emulator-options: -no-snapshot-save -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
           script: |
             bash scripts/ci_system_dialogs.sh
-            ./gradlew :app:connectedGithubDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.package=com.tinkernorth.dish.integration
+            ./gradlew :app:connectedGithubDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notPackage=com.tinkernorth.dish.screenshots
+            adb uninstall com.tinkernorth.dish || true
+            adb uninstall com.tinkernorth.dish.test || true
+            ./gradlew :app:connectedPlayDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.tinkernorth.dish.integration.DonationSurfacesTest,com.tinkernorth.dish.MainActivityLaunchTest
 
       - name: Upload instrumented test results
         if: always()
@@ -279,6 +288,24 @@ jobs:
 
       - name: Build, run the host tests and the bench smoke, then the measurements report tests
         run: scripts/native-tests.sh host
+
+  # The same C++ host tests and parser fuzz-corpus replay under AddressSanitizer + UBSan and
+  # ThreadSanitizer so memory errors, UB, and cross-thread data races fail every PR.
+  native-sanitizers:
+    name: C++ host tests (ASan+UBSan and TSan)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build and run under ASan + UBSan
+        run: scripts/native-tests.sh host-asan
+
+      - name: Build and run under TSan
+        run: scripts/native-tests.sh host-tsan
 
   # The amazon APK has no 32-bit x86 library, so this x86 image (ABIs x86, armeabi-v7a, armeabi)
   # installs it as armeabi-v7a and runs libsatellite.so through its ARM translation, as on a 32-bit
@@ -337,7 +364,7 @@ jobs:
           script: |
             bash scripts/ci_system_dialogs.sh
             bash scripts/ci_arm_translation_proof.sh app/build/outputs/apk/amazon/debug/app-amazon-debug.apk
-            ./gradlew :app:connectedAmazonDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.package=com.tinkernorth.dish.integration
+            ./gradlew :app:connectedAmazonDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notPackage=com.tinkernorth.dish.screenshots
 
       - name: Upload instrumented test results
         if: always()

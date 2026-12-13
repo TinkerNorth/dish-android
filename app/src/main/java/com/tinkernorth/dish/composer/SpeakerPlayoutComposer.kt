@@ -45,23 +45,26 @@ class SpeakerPlayoutComposer
         @OptIn(ExperimentalCoroutinesApi::class)
         override fun upstream(): Flow<SpeakerPlayoutPlan> =
             satellite.connections
-                .flatMapLatest { conns ->
-                    // The outer map only re-emits on session add/remove; a slot's controller index
-                    // and its registered flag live on the connection, so those flows have to ride
-                    // the combine too (same shape as PhysicalSlotBindingObserver).
-                    val slotFlows = conns.values.map { it.slots }
-                    val slotsTrigger: Flow<Unit> =
-                        if (slotFlows.isEmpty()) flowOf(Unit) else combine(slotFlows) { }
-                    combine(
-                        hub.bindings,
-                        hub.connections,
-                        capabilities.state,
-                        routing.changes,
-                        slotsTrigger,
-                    ) { bindings, summaries, caps, _, _ ->
-                        speakerPlayoutPlanFor(speakerSlotInputsFor(bindings, summaries, caps, conns))
-                    }
-                }.distinctUntilChanged()
+                .flatMapLatest(::speakerPlayoutPlanFlow)
+                .distinctUntilChanged()
+
+        // The outer map only re-emits on session add/remove; a slot's controller index
+        // and its registered flag live on the connection, so those flows have to ride
+        // the combine too (same shape as PhysicalSlotBindingObserver).
+        private fun speakerPlayoutPlanFlow(conns: Map<String, SatelliteConnection>): Flow<SpeakerPlayoutPlan> {
+            val slotFlows = conns.values.map { it.slots }
+            val slotsTrigger: Flow<Unit> =
+                if (slotFlows.isEmpty()) flowOf(Unit) else combine(slotFlows) { }
+            return combine(
+                hub.bindings,
+                hub.connections,
+                capabilities.state,
+                routing.changes,
+                slotsTrigger,
+            ) { bindings, summaries, caps, _, _ ->
+                speakerPlayoutPlanFor(speakerSlotInputsFor(bindings, summaries, caps, conns))
+            }
+        }
 
         private fun speakerSlotInputsFor(
             bindings: Map<String, String>,

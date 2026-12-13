@@ -4,13 +4,13 @@
 package com.tinkernorth.dish.source.store
 
 import app.cash.turbine.test
+import com.tinkernorth.dish.core.model.GamepadSkin
+import com.tinkernorth.dish.core.model.PadArrangement
+import com.tinkernorth.dish.core.model.PadControl
+import com.tinkernorth.dish.core.model.PadPoint
 import com.tinkernorth.dish.di.AppModule
 import com.tinkernorth.dish.repository.PadArrangementRepository
 import com.tinkernorth.dish.repository.mapBackedPrefs
-import com.tinkernorth.dish.ui.common.GamepadSkin
-import com.tinkernorth.dish.ui.common.PadArrangement
-import com.tinkernorth.dish.ui.common.PadControl
-import com.tinkernorth.dish.ui.common.PadPoint
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

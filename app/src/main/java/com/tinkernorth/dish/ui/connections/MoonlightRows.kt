@@ -23,6 +23,8 @@ fun moonlightRows(
     discovered: List<MoonlightHost>,
     pairedIds: Set<String> = emptySet(),
     verifiedIds: Set<String> = emptySet(),
+    padNames: Map<String, String> = emptyMap(),
+    rttMsById: Map<String, Long> = emptyMap(),
 ): List<MoonlightRow> {
     val known = conns.filter { it.kind == ConnectionKind.MOONLIGHT }
     val knownIds = known.mapTo(mutableSetOf()) { it.id }
@@ -33,6 +35,8 @@ fun moonlightRows(
                     summary = summary,
                     trust = moonlightTrustFor(summary, summary.id in pairedIds, summary.id in verifiedIds),
                     controllerCount = summary.boundSlotIds.size,
+                    boundPadNames = summary.boundSlotIds.mapNotNull { padNames[it] },
+                    rttMs = rttMsById[summary.id],
                 ),
             )
         }

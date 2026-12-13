@@ -11,9 +11,6 @@ enum class TrackpadPick(
     PAD("pad"),
     MOUSE("mouse"),
     OFF("off"),
-    ;
-
-    companion object {
-        fun fromWire(wire: String?): TrackpadPick? = entries.firstOrNull { it.wire == wire }
-    }
 }
+
+fun trackpadPickFromWire(wire: String?): TrackpadPick? = TrackpadPick.entries.firstOrNull { it.wire == wire }

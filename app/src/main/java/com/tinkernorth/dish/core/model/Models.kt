@@ -7,6 +7,8 @@ import com.tinkernorth.dish.R
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 
+const val VIRTUAL_SLOT_ID = "virtual"
+
 // Not a wire field, assigned client-side by the discovery merge.
 enum class DiscoverySource(
     @param:StringRes val labelRes: Int,

@@ -5,6 +5,7 @@ package com.tinkernorth.dish.ui.main
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.SlotCapabilities
+import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.core.net.DishProtocolCompat
 import com.tinkernorth.dish.source.connection.ConnectionError
 import com.tinkernorth.dish.source.inputrate.SlotInputRates
@@ -76,6 +77,7 @@ data class MainUiState(
     val screenPeakHz: Int = 0,
     // Per-connection protocol verdict (satellite hosts only), for the update chips.
     val hostCompat: Map<String, DishProtocolCompat> = emptyMap(),
+    val slotAssignments: Map<String, SlotAssignment> = emptyMap(),
 ) {
     val virtualSlot get() = slots.first { it.id == VIRTUAL_SLOT_ID }
     val physicalSlots get() = slots.filter { it.inputType == SlotInputType.PHYSICAL }
@@ -92,8 +94,6 @@ private fun ControllerSlot.isStreaming(): Boolean {
     val hasAnInput = inputType == SlotInputType.VIRTUAL || physicalDeviceId >= 0
     return !isDisconnecting && isBound && hostIsConnected && hasAnInput
 }
-
-const val VIRTUAL_SLOT_ID = "virtual"
 
 sealed class MainEvent {
     data class ShowConnectionError(

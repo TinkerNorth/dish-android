@@ -32,6 +32,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionCoordinator
+import com.tinkernorth.dish.composer.EXTRA_FLOAT_TILE
 import com.tinkernorth.dish.composer.MicIndicatorCoordinator
 import com.tinkernorth.dish.composer.PlayComposer
 import com.tinkernorth.dish.composer.StreamingService
@@ -98,10 +99,6 @@ class StreamTiles
                 .also { it.install() }
     }
 
-// On the intent that opens the main screen: shrink to the tile as soon as the screen is up. The
-// streaming notification's tile button sets it.
-const val EXTRA_FLOAT_TILE = "com.tinkernorth.dish.extra.FLOAT_TILE"
-
 // Whether an intent asks for the tile, answered once: the ask is taken off the intent, so a
 // rotation or a return to the screen does not float it again.
 internal fun takeFloatRequest(intent: Intent): Boolean {
@@ -155,10 +152,24 @@ class StreamTileController internal constructor(
     private val support =
         tileSupportFor(Build.VERSION.SDK_INT, activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE))
     private val tileChanges = Consumer(::onTileChanged)
-    private val rootResized =
-        View.OnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+    private val rootResized: View.OnLayoutChangeListener = RootLayoutWatcher()
+
+    private inner class RootLayoutWatcher : View.OnLayoutChangeListener {
+        override fun onLayoutChange(
+            view: View,
+            left: Int,
+            top: Int,
+            right: Int,
+            bottom: Int,
+            oldLeft: Int,
+            oldTop: Int,
+            oldRight: Int,
+            oldBottom: Int,
+        ) {
             if (hasMoved(left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom)) tellAndroid(plan)
         }
+    }
+
     private var plan = TilePlan(floatsOnLeave = false, actions = listOf(TileAction.STOP))
 
     internal fun install() {

@@ -4,12 +4,15 @@ package com.tinkernorth.dish.hotpath.overlay
 
 import android.view.InputDevice
 import android.view.MotionEvent
+import com.tinkernorth.dish.architecture.testing.fewestAllocatedBytesDuring
+import com.tinkernorth.dish.architecture.testing.freshAppInstanceOf
 import com.tinkernorth.dish.hotpath.input.KnownPadIds
 import com.tinkernorth.dish.hotpath.input.knownPadIdsOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.function.LongSupplier
 
 class OverlayPerformanceHintsTest {
     @Test
@@ -218,6 +221,18 @@ class OverlayPerformanceHintsTest {
         assertFalse(shouldResetInactivity(keepScreenOn = false, actionMasked = MotionEvent.ACTION_DOWN))
     }
 
+    @Test
+    fun `per-event input routing predicates allocate nothing`() {
+        val cycle = freshAppInstanceOf(OverlayInputPredicateCycle::class.java)
+        val run = cycle as Runnable
+        repeat(WARMUP_CYCLES) { run.run() }
+
+        val allocated = fewestAllocatedBytesDuring(MEASURED_RUNS, run::run)
+
+        assertTrue("predicates ran", (cycle as LongSupplier).asLong > 0)
+        assertEquals("expected zero bytes allocated across $OVERLAY_PREDICATE_CYCLES events", 0L, allocated)
+    }
+
     private fun padIds(vararg ids: Int): KnownPadIds = knownPadIdsOf(ids.associateWith { it })
 
     private fun mode(
@@ -230,5 +245,27 @@ class OverlayPerformanceHintsTest {
     private companion object {
         const val KNOWN_PAD = 7
         const val STRANGER = 8
+        const val WARMUP_CYCLES = 20
+        const val MEASURED_RUNS = 3
     }
+}
+
+private const val OVERLAY_PREDICATE_CYCLES = 2000
+
+private class OverlayInputPredicateCycle :
+    Runnable,
+    LongSupplier {
+    private val known = knownPadIdsOf(mapOf(7 to 7, 11 to 11))
+    private var accepted = 0L
+
+    override fun run() {
+        repeat(OVERLAY_PREDICATE_CYCLES) { i ->
+            val deviceId = if ((i and 1) == 0) 7 else 99
+            if (acceptsGamepadKey(InputDevice.SOURCE_KEYBOARD, deviceId, known)) accepted++
+            if (isJoystickEvent(InputDevice.SOURCE_MOUSE) { deviceId in known }) accepted++
+            if (shouldResetInactivity(keepScreenOn = true, actionMasked = MotionEvent.ACTION_MOVE)) accepted++
+        }
+    }
+
+    override fun getAsLong(): Long = accepted
 }

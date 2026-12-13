@@ -4,12 +4,12 @@
 package com.tinkernorth.dish.repository
 
 import android.content.Context
+import com.tinkernorth.dish.core.model.GamepadSkin
+import com.tinkernorth.dish.core.model.MAX_SIZE_PERCENT
+import com.tinkernorth.dish.core.model.PadArrangement
+import com.tinkernorth.dish.core.model.PadControl
+import com.tinkernorth.dish.core.model.PadPoint
 import com.tinkernorth.dish.di.AppModule
-import com.tinkernorth.dish.ui.common.GamepadSkin
-import com.tinkernorth.dish.ui.common.MAX_SIZE_PERCENT
-import com.tinkernorth.dish.ui.common.PadArrangement
-import com.tinkernorth.dish.ui.common.PadControl
-import com.tinkernorth.dish.ui.common.PadPoint
 import io.mockk.verify
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """detekt reads every Kotlin file of every module, so a new module, flavor or source set cannot fall outside it.
 
     python3 -m unittest discover -s scripts -p 'detekt_sources_test.py' -t scripts

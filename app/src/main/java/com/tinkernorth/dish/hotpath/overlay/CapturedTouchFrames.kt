@@ -8,8 +8,6 @@ import com.tinkernorth.dish.hotpath.input.CapturedTouchpadEvent
 import com.tinkernorth.dish.hotpath.input.PadTouchFrame
 import com.tinkernorth.dish.hotpath.input.frame
 import com.tinkernorth.dish.source.connection.TelemetrySink
-import com.tinkernorth.dish.ui.common.ResendPacer
-import com.tinkernorth.dish.ui.common.TouchpadReportBuffer
 import java.util.concurrent.locks.StampedLock
 
 /** Where a slot's frames go: its sink while the slot is reachable, none while it is not. */

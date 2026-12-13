@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """check_test_apk_manifest reads the providers out of aapt2's manifest dump.
 
     python3 -m unittest discover -s scripts -p 'check_test_apk_manifest_test.py' -t scripts

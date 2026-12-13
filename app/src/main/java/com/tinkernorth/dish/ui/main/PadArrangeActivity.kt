@@ -11,9 +11,9 @@ import androidx.activity.viewModels
 import androidx.core.view.WindowCompat
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.core.model.GamepadSkin
 import com.tinkernorth.dish.databinding.ActivityPadArrangeBinding
 import com.tinkernorth.dish.ui.common.BaseGamepadHostActivity
-import com.tinkernorth.dish.ui.common.GamepadSkin
 import com.tinkernorth.dish.ui.common.GamepadTouchView
 import com.tinkernorth.dish.ui.common.installFoldAwareContent
 import com.tinkernorth.dish.ui.common.installImmersiveFrame

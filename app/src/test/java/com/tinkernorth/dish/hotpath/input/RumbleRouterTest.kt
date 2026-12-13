@@ -9,14 +9,16 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.view.InputDevice
+import com.tinkernorth.dish.architecture.testing.fewestAllocatedBytesDuring
+import com.tinkernorth.dish.architecture.testing.freshAppInstanceOf
 import com.tinkernorth.dish.core.jni.PhysicalInputNative
+import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.source.connection.SatelliteConnection
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.SatelliteSessionState
 import com.tinkernorth.dish.source.store.FeedbackActivityStore
 import com.tinkernorth.dish.source.store.FeedbackKind
 import com.tinkernorth.dish.source.store.RumbleEnabledStore
-import com.tinkernorth.dish.ui.main.VIRTUAL_SLOT_ID
 import io.mockk.Called
 import io.mockk.every
 import io.mockk.mockk
@@ -34,6 +36,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.function.LongSupplier
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RumbleRouterTest {
@@ -660,6 +663,18 @@ class RumbleRouterTest {
 
     private fun padWithMotor(motor: Vibrator): InputDevice = mockk<InputDevice>().also { stubLegacyVibrator(it, motor) }
 
+    @Test
+    fun `rumble scaling, stop checks, and duration clamping allocate nothing per datagram`() {
+        val cycle = freshAppInstanceOf(RumbleMathCycle::class.java)
+        val run = cycle as Runnable
+        repeat(WARMUP_CYCLES) { run.run() }
+
+        val allocated = fewestAllocatedBytesDuring(MEASURED_RUNS, run::run)
+
+        assertTrue("rumble packets ran", (cycle as LongSupplier).asLong > 0)
+        assertEquals("expected zero bytes allocated across $RUMBLE_MATH_CYCLES packets", 0L, allocated)
+    }
+
     private companion object {
         // The hold a host's trigger level gets, and a refresh well inside it.
         const val TRIGGER_HOLD_MS = 1500
@@ -669,5 +684,30 @@ class RumbleRouterTest {
         const val PAD_WEAK = 11
         const val FULL = 65_535
         const val HALF = 32_768
+        const val WARMUP_CYCLES = 20
+        const val MEASURED_RUNS = 3
     }
+}
+
+private const val RUMBLE_MATH_CYCLES = 2000
+
+private class RumbleMathCycle :
+    Runnable,
+    LongSupplier {
+    private var checksum = 0L
+
+    override fun run() {
+        repeat(RUMBLE_MATH_CYCLES) { i ->
+            val strong = (i * 31) and 0xFFFF
+            val weak = (i * 17) and 0xFFFF
+            val duration = (i and 0x7FF)
+            if (!isRumbleStop(strong, weak, duration)) {
+                checksum += rumbleMagnitudeTo255(strong)
+                checksum += rumbleMagnitudeTo255(weak)
+                checksum += rumbleSafeDurationMs(duration)
+            }
+        }
+    }
+
+    override fun getAsLong(): Long = checksum
 }

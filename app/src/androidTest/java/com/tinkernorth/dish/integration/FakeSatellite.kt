@@ -2,6 +2,7 @@
 
 package com.tinkernorth.dish.integration
 
+import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.net.bytesToHex
 import com.tinkernorth.dish.core.net.deriveSessionKey
@@ -210,14 +211,14 @@ class FakeSatellite(
 
     override fun close() {
         running = false
-        runCatching { https.close() }
-        runCatching { udp.close() }
+        bestEffort { https.close() }
+        bestEffort { udp.close() }
         // Snapshot under the lock: the accept loop can register one last handler thread while
         // close() runs, and joining a live-mutating list throws ConcurrentModificationException.
         // A thread registered after the snapshot is a daemon whose sockets just closed, so
         // skipping its join keeps the same best-effort semantics the 2 s timeout already has.
         val toJoin = synchronized(threads) { threads.toList() }
-        toJoin.forEach { runCatching { it.join(2_000) } }
+        toJoin.forEach { bestEffort { it.join(2_000) } }
     }
 
     private fun thread(
@@ -560,7 +561,7 @@ class FakeSatellite(
             } catch (_: SocketException) {
                 return
             }
-            runCatching { onDatagram(packet) }
+            bestEffort { onDatagram(packet) }
         }
     }
 

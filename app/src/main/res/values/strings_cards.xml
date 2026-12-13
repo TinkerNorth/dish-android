@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="card_conn_this_phone">This phone</string>
+    <string name="card_conn_bluetooth">Bluetooth</string>
+    <string name="card_conn_usb_direct">USB · Direct</string>
+    <string name="card_conn_usb_standard">USB · Standard</string>
+    <string name="card_battery_full">Full</string>
+
+    <string name="card_status_streaming">Streaming</string>
+    <string name="card_status_connected">Connected</string>
+    <string name="card_status_not_connected">Not connected</string>
+    <string name="card_status_not_responding">Not responding</string>
+    <string name="card_status_checking_pc">Checking the PC…</string>
+    <string name="card_status_layout_guessed">Layout guessed</string>
+    <string name="card_status_touchpad_needs_direct">Touchpad needs Direct</string>
+    <string name="card_status_motion_needs_direct">Motion needs Direct</string>
+    <string name="card_status_rumble_needs_direct">Rumble needs Direct</string>
+    <plurals name="card_status_n_features_need_direct">
+        <item quantity="one">%1$d feature needs Direct</item>
+        <item quantity="other">%1$d features need Direct</item>
+    </plurals>
+    <string name="card_status_mic_needs_access">Microphone needs access</string>
+    <string name="card_status_motion_stopped">Motion stopped</string>
+    <string name="card_status_speaker_not_playing">Speaker isn\'t playing</string>
+    <string name="card_status_haptics_not_playing">Haptic audio isn\'t playing</string>
+    <plurals name="card_status_n_problems">
+        <item quantity="one">%1$d problem</item>
+        <item quantity="other">%1$d problems</item>
+    </plurals>
+
+    <string name="card_fix_use_direct">Use Direct</string>
+    <string name="card_fix_check_buttons">Check buttons</string>
+    <string name="card_fix_allow">Allow</string>
+    <string name="card_fix_see_why">See why</string>
+    <string name="card_fix_see_all">See all</string>
+
+    <string name="card_label_sends_to">Sends to</string>
+    <string name="card_label_emulate_as">Emulate as</string>
+    <string name="card_label_rates">Rates</string>
+    <string name="card_value_not_set">Not set</string>
+    <string name="card_value_not_streaming">Not streaming</string>
+    <string name="card_value_not_available">Not available</string>
+
+    <string name="card_sends_slot_of">Slot %1$d of %2$d</string>
+    <string name="card_sends_slot_of_held">Slot %1$d of %2$d, held</string>
+    <string name="card_sends_held">Held</string>
+    <string name="card_sends_applying">Applying…</string>
+    <string name="card_sends_waiting">Waiting</string>
+    <string name="card_sends_no_free_slot">No free slot</string>
+    <string name="card_sends_couldnt_bind">Couldn\'t bind</string>
+    <string name="card_prefix_and_name" translatable="false">%1$s · %2$s</string>
+
+    <string name="card_action_bind">Bind</string>
+    <string name="card_action_bind_elsewhere">Bind elsewhere</string>
+    <string name="card_action_try_again">Try again</string>
+    <string name="card_action_open_gamepad">Open gamepad</string>
+    <string name="card_action_open_touchpad">Open touchpad</string>
+    <string name="card_action_open_mouse">Open mouse</string>
+
+    <string name="pc_kind_satellite">Satellite</string>
+    <string name="pc_kind_moonlight">Moonlight host</string>
+    <string name="pc_kind_bluetooth">Bluetooth host</string>
+
+    <string name="pc_status_found">Found</string>
+    <string name="pc_status_ready">Ready</string>
+    <string name="pc_status_connecting">Connecting…</string>
+    <string name="pc_status_online">Online</string>
+    <string name="pc_status_streaming">Streaming</string>
+    <string name="pc_status_stopped_responding">Stopped responding</string>
+    <string name="pc_status_offline">Offline</string>
+    <string name="pc_status_needs_pairing">Needs pairing</string>
+    <string name="pc_status_update_needed">Update needed</string>
+    <string name="pc_status_update_ready">Update ready</string>
+    <string name="pc_status_latency_ms" translatable="false">%1$d ms</string>
+
+    <string name="pc_label_session">Session</string>
+    <string name="pc_label_pointer">Pointer</string>
+
+    <plurals name="pc_session_slots_free">
+        <item quantity="one">%1$d slot free</item>
+        <item quantity="other">%1$d slots free</item>
+    </plurals>
+    <string name="pc_session_n_of_m_one">%1$d of %2$d · %3$s</string>
+    <plurals name="pc_session_n_of_m_yours">
+        <item quantity="one">%1$d of %2$d · %3$d yours</item>
+        <item quantity="other">%1$d of %2$d · %3$d yours</item>
+    </plurals>
+    <string name="pc_session_bt_ready">Ready for a pad</string>
+    <plurals name="pc_session_bt_one">
+        <item quantity="one">%1$d pad, as a gamepad</item>
+        <item quantity="other">%1$d pads, as gamepads</item>
+    </plurals>
+    <string name="pc_session_not_paired">Not paired yet</string>
+    <string name="pc_session_paired_not_connected">Paired, not connected</string>
+    <string name="pc_session_reaching">Reaching the PC</string>
+    <string name="pc_session_offline_detail">Asleep or off the network</string>
+    <string name="pc_session_needs_pairing">The PC forgot this device</string>
+    <string name="pc_session_retrying">Retrying · slots held</string>
+    <string name="pc_session_update_satellite">Satellite update needed</string>
+    <string name="pc_session_update_dish">Dish update needed</string>
+
+    <string name="pc_pointer_free">Free</string>
+    <string name="pc_pointer_this_phone">This phone</string>
+    <plurals name="pc_pointer_sources">
+        <item quantity="one">%1$d source</item>
+        <item quantity="other">%1$d sources</item>
+    </plurals>
+    <string name="pc_pointer_mouse_off">Mouse control is off</string>
+
+    <string name="pc_action_pair">Pair</string>
+    <string name="pc_action_cancel">Cancel</string>
+    <string name="pc_action_connect">Connect</string>
+    <string name="pc_action_reconnect">Reconnect</string>
+    <string name="pc_action_pair_again">Pair again</string>
+    <string name="pc_action_how_to_update">How to update</string>
+    <string name="pc_action_update_dish">Update Dish</string>
+    <string name="pc_action_disabled_desc">%1$s, disabled, %2$s</string>
+
+    <string name="pc_menu_inspect">Inspect host</string>
+    <string name="pc_menu_disconnect">Disconnect</string>
+    <string name="pc_menu_quit_session">Quit session</string>
+    <string name="pc_menu_pair_again">Pair again</string>
+    <string name="pc_menu_forget">Forget</string>
+
+    <string name="card_empty_controllers_title">No controllers yet</string>
+
+    <string name="card_a11y_for_target">%1$s for %2$s</string>
+    <string name="card_a11y_rates_input">Input %1$s</string>
+    <string name="card_a11y_rates_motion">Motion %1$s</string>
+</resources>

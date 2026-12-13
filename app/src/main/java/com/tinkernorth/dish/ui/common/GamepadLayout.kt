@@ -2,35 +2,9 @@
 
 package com.tinkernorth.dish.ui.common
 
-import com.tinkernorth.dish.ui.common.ABXY_BTN_RADIUS_FRACTION
-import com.tinkernorth.dish.ui.common.BOTTOM_ROW_Y_FRACTION
-import com.tinkernorth.dish.ui.common.CENTER_BTN_HALF_GAP_DP
-import com.tinkernorth.dish.ui.common.CENTER_BTN_TOP_OFFSET_FACTOR
-import com.tinkernorth.dish.ui.common.CLUSTER_HEIGHT_FRACTION
-import com.tinkernorth.dish.ui.common.CLUSTER_X_FRACTION_OF_QUARTER
-import com.tinkernorth.dish.ui.common.CONTENT_GAP_DP
-import com.tinkernorth.dish.ui.common.DPAD_INNER_PAD_DP
-import com.tinkernorth.dish.ui.common.HOME_VERTICAL_OFFSET_FACTOR
-import com.tinkernorth.dish.ui.common.L3_STICK_GAP_DP
-import com.tinkernorth.dish.ui.common.L3_STICK_RADIUS_FRACTION
-import com.tinkernorth.dish.ui.common.MIC_MUTE_GAP_DP
-import com.tinkernorth.dish.ui.common.MIC_MUTE_HEIGHT_DP
-import com.tinkernorth.dish.ui.common.MIC_MUTE_WIDTH_DP
-import com.tinkernorth.dish.ui.common.SAFE_AREA_CUSHION_DP
-import com.tinkernorth.dish.ui.common.SHOULDER_BAND_HEIGHT_DP
-import com.tinkernorth.dish.ui.common.SHOULDER_CENTER_HALF_GAP_DP
-import com.tinkernorth.dish.ui.common.SHOULDER_CORNER_INSET_FRACTION
-import com.tinkernorth.dish.ui.common.SMALL_BTN_RADIUS_DP
-import com.tinkernorth.dish.ui.common.STICK_RADIUS_H_FRACTION
-import com.tinkernorth.dish.ui.common.STICK_RADIUS_QW_FRACTION
-import com.tinkernorth.dish.ui.common.STICK_X_FRACTION_OF_QUARTER
-import com.tinkernorth.dish.ui.common.TOP_ROW_Y_FRACTION
-import com.tinkernorth.dish.ui.common.TRACKPAD_ASPECT
-import com.tinkernorth.dish.ui.common.TRACKPAD_FLANK_BTN_GAP_DP
-import com.tinkernorth.dish.ui.common.TRACKPAD_HOME_GAP_DP
-import com.tinkernorth.dish.ui.common.TRACKPAD_MAX_HEIGHT_FRACTION
-import com.tinkernorth.dish.ui.common.TRACKPAD_WIDTH_FRACTION
-import com.tinkernorth.dish.ui.common.TRIGGER_WIDTH_DP
+import com.tinkernorth.dish.core.model.GamepadSkin
+import com.tinkernorth.dish.core.model.PadArrangement
+import com.tinkernorth.dish.core.model.PadControl
 import kotlin.math.min
 
 internal data class GamepadLayout(
@@ -104,6 +78,11 @@ internal fun GamepadLayout.shapeOf(control: PadControl): PadShape? =
         PadControl.FACE_BUTTONS -> abxyRect
         PadControl.LB -> lbRect
         PadControl.RB -> rbRect
+        else -> auxiliaryShapeOf(control)
+    }
+
+private fun GamepadLayout.auxiliaryShapeOf(control: PadControl): PadShape? =
+    when (control) {
         PadControl.LT -> ltRect
         PadControl.RT -> rtRect
         PadControl.SELECT -> select
@@ -111,6 +90,7 @@ internal fun GamepadLayout.shapeOf(control: PadControl): PadShape? =
         PadControl.HOME -> home
         PadControl.TRACKPAD -> trackpadRect
         PadControl.MIC_MUTE -> micMuteRect
+        else -> null
     }
 
 internal fun GamepadLayout.boundsOf(control: PadControl): Box? = shapeOf(control)?.bounds
@@ -133,82 +113,37 @@ internal fun computeGamepadLayout(
     // Only the PlayStation family flips the d-pad above the left stick; Switch keeps the Xbox arrangement.
     val psLayout = skin == GamepadSkin.PlayStation || skin == GamepadSkin.DualSense
     val safe = padSafeArea(width, height, density, safeInsets)
-    val safeTop = safe.top
-    val safeLeft = safe.left
-    val safeRight = safe.right
-    val safeBottom = safe.bottom
-
     val sbH = SHOULDER_BAND_HEIGHT_DP * density
-    val sbCornerInset = (safeRight - safeLeft) * SHOULDER_CORNER_INSET_FRACTION
+    val sbCornerInset = (safe.right - safe.left) * SHOULDER_CORNER_INSET_FRACTION
     val tW = TRIGGER_WIDTH_DP * density
     val gap = CONTENT_GAP_DP * density
-    val centreX = (safeLeft + safeRight) / 2f
+    val centreX = (safe.left + safe.right) / 2f
     val sbHalfGap = SHOULDER_CENTER_HALF_GAP_DP * density
 
-    val lbRect = Box(safeLeft + sbCornerInset, safeTop, centreX - sbHalfGap, safeTop + sbH)
-    val rbRect = Box(centreX + sbHalfGap, safeTop, safeRight - sbCornerInset, safeTop + sbH)
+    val lbRect = Box(safe.left + sbCornerInset, safe.top, centreX - sbHalfGap, safe.top + sbH)
+    val rbRect = Box(centreX + sbHalfGap, safe.top, safe.right - sbCornerInset, safe.top + sbH)
 
-    val contentTop = safeTop + sbH + gap
-    val contentBottom = safeBottom
-    val ltRect = Box(safeLeft, contentTop, safeLeft + tW, contentBottom)
-    val rtRect = Box(safeRight - tW, contentTop, safeRight, contentBottom)
+    val contentTop = safe.top + sbH + gap
+    val ltRect = Box(safe.left, contentTop, safe.left + tW, safe.bottom)
+    val rtRect = Box(safe.right - tW, contentTop, safe.right, safe.bottom)
+    val content = Box(ltRect.right + gap, contentTop, rtRect.left - gap, safe.bottom)
 
-    val contentLeft = ltRect.right + gap
-    val contentRight = rtRect.left - gap
-    val contentW = contentRight - contentLeft
-    val contentH = contentBottom - contentTop
-    val qw = contentW / 4f
-
-    val topRowCy = contentTop + contentH * TOP_ROW_Y_FRACTION
-    val bottomRowCy = contentTop + contentH * BOTTOM_ROW_Y_FRACTION
-
-    val pad = DPAD_INNER_PAD_DP * density
-    val clusterSize = min(qw * 2f - pad * 2, contentH * CLUSTER_HEIGHT_FRACTION)
-
-    val dpadCx = contentLeft + qw * CLUSTER_X_FRACTION_OF_QUARTER
-    val dpadCy = if (psLayout) topRowCy else bottomRowCy
-    val dpadRect =
-        Box(dpadCx - clusterSize / 2, dpadCy - clusterSize / 2, dpadCx + clusterSize / 2, dpadCy + clusterSize / 2)
-
-    val stickRadius = min(qw * STICK_RADIUS_QW_FRACTION, contentH * STICK_RADIUS_H_FRACTION)
-    val l3StickRadius = stickRadius * L3_STICK_RADIUS_FRACTION
-    val l3Gap = L3_STICK_GAP_DP * density
-    val leftStickCx = contentLeft + qw * STICK_X_FRACTION_OF_QUARTER
-    val leftStickCy = if (psLayout) bottomRowCy else topRowCy
-    val l3StickCx = leftStickCx + stickRadius + l3StickRadius + l3Gap
-    val l3StickCy = leftStickCy
-
-    val abxyCx = contentRight - qw * CLUSTER_X_FRACTION_OF_QUARTER
-    val abxyRect =
-        Box(abxyCx - clusterSize / 2, topRowCy - clusterSize / 2, abxyCx + clusterSize / 2, topRowCy + clusterSize / 2)
-    val btnRadius = clusterSize * ABXY_BTN_RADIUS_FRACTION
-
-    val rightStickCx = contentRight - qw * STICK_X_FRACTION_OF_QUARTER
-    val rightStickCy = bottomRowCy
-    val r3StickCx = rightStickCx - stickRadius - l3StickRadius - l3Gap
-    val r3StickCy = rightStickCy
-
-    val centre =
-        computeCentreCluster(
-            content = Box(contentLeft, contentTop, contentRight, contentBottom),
-            density = density,
-            trackpad = psLayout && trackpad,
-            micMute = skin.hasMicMute,
-        )
+    val sides = computeSideClusters(content, density, psLayout)
+    val centre = computeCentreCluster(content, density, trackpad = psLayout && trackpad, micMute = skin.hasMicMute)
 
     val skinLayout =
         GamepadLayout(
-            dpadRect = dpadRect,
-            abxyRect = abxyRect,
+            dpadRect = sides.dpadRect,
+            abxyRect = sides.abxyRect,
             lbRect = lbRect,
             rbRect = rbRect,
             ltRect = ltRect,
             rtRect = rtRect,
-            leftStick = Circle(leftStickCx, leftStickCy, stickRadius),
-            rightStick = Circle(rightStickCx, rightStickCy, stickRadius),
-            l3Stick = Circle(l3StickCx, l3StickCy, l3StickRadius),
-            r3Stick = Circle(r3StickCx, r3StickCy, l3StickRadius),
-            btnRadius = btnRadius,
+            leftStick = sides.leftStick,
+            rightStick = sides.rightStick,
+            l3Stick = sides.l3Stick,
+            r3Stick = sides.r3Stick,
+            btnRadius = sides.btnRadius,
             select = centre.select,
             start = centre.start,
             home = centre.home,
@@ -216,6 +151,57 @@ internal fun computeGamepadLayout(
             micMuteRect = centre.micMuteRect,
         )
     return skinLayout.arrangedBy(arrangement, safe)
+}
+
+private class SideClusters(
+    val dpadRect: Box,
+    val abxyRect: Box,
+    val leftStick: Circle,
+    val rightStick: Circle,
+    val l3Stick: Circle,
+    val r3Stick: Circle,
+    val btnRadius: Float,
+)
+
+private fun computeSideClusters(
+    content: Box,
+    density: Float,
+    psLayout: Boolean,
+): SideClusters {
+    val qw = content.width / 4f
+    val topRowCy = content.top + content.height * TOP_ROW_Y_FRACTION
+    val bottomRowCy = content.top + content.height * BOTTOM_ROW_Y_FRACTION
+    val pad = DPAD_INNER_PAD_DP * density
+    val clusterSize = min(qw * 2f - pad * 2, content.height * CLUSTER_HEIGHT_FRACTION)
+
+    val dpadCx = content.left + qw * CLUSTER_X_FRACTION_OF_QUARTER
+    val dpadCy = if (psLayout) topRowCy else bottomRowCy
+    val dpadRect =
+        Box(dpadCx - clusterSize / 2, dpadCy - clusterSize / 2, dpadCx + clusterSize / 2, dpadCy + clusterSize / 2)
+
+    val stickRadius = min(qw * STICK_RADIUS_QW_FRACTION, content.height * STICK_RADIUS_H_FRACTION)
+    val l3StickRadius = stickRadius * L3_STICK_RADIUS_FRACTION
+    val l3Gap = L3_STICK_GAP_DP * density
+    val leftStickCx = content.left + qw * STICK_X_FRACTION_OF_QUARTER
+    val leftStickCy = if (psLayout) bottomRowCy else topRowCy
+    val l3StickCx = leftStickCx + stickRadius + l3StickRadius + l3Gap
+
+    val abxyCx = content.right - qw * CLUSTER_X_FRACTION_OF_QUARTER
+    val abxyRect =
+        Box(abxyCx - clusterSize / 2, topRowCy - clusterSize / 2, abxyCx + clusterSize / 2, topRowCy + clusterSize / 2)
+
+    val rightStickCx = content.right - qw * STICK_X_FRACTION_OF_QUARTER
+    val r3StickCx = rightStickCx - stickRadius - l3StickRadius - l3Gap
+
+    return SideClusters(
+        dpadRect = dpadRect,
+        abxyRect = abxyRect,
+        leftStick = Circle(leftStickCx, leftStickCy, stickRadius),
+        rightStick = Circle(rightStickCx, bottomRowCy, stickRadius),
+        l3Stick = Circle(l3StickCx, leftStickCy, l3StickRadius),
+        r3Stick = Circle(r3StickCx, bottomRowCy, l3StickRadius),
+        btnRadius = clusterSize * ABXY_BTN_RADIUS_FRACTION,
+    )
 }
 
 // The controls between the two stick/cluster columns: the trackpad (PlayStation skins only),

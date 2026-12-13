@@ -215,16 +215,16 @@ class SatelliteConnection(
                         consecutiveMisses = 0
                         checkReconcile(onReconcileNeeded)
                         rekeyRequested = checkRekey(rekeyRequested, onRekeyNeeded)
-                        continue
-                    }
-                    consecutiveMisses += 1
-                    when {
-                        consecutiveMisses >= FALTER_TO_DEAD -> {
-                            onDead()
-                            break
+                    } else {
+                        consecutiveMisses += 1
+                        when {
+                            consecutiveMisses >= FALTER_TO_DEAD -> {
+                                onDead()
+                                break
+                            }
+                            consecutiveMisses >= FALTER_THRESHOLD ->
+                                if (_state.value == SatelliteSessionState.Live) _state.value = SatelliteSessionState.Faltering
                         }
-                        consecutiveMisses >= FALTER_THRESHOLD ->
-                            if (_state.value == SatelliteSessionState.Live) _state.value = SatelliteSessionState.Faltering
                     }
                 }
             }
@@ -388,6 +388,11 @@ class SatelliteConnection(
             }
             onSlotChanged(slotId)
         }
+    }
+
+    internal fun retrySlot(slotId: String) {
+        if (_state.value != SatelliteSessionState.Live) return
+        if (slotId in _slots.value) onSlotChanged(slotId)
     }
 
     internal fun detachSlot(slotId: String) {

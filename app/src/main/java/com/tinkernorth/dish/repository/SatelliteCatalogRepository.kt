@@ -61,10 +61,12 @@ class SatelliteCatalogRepository
                 cached?.catalog?.let { hostFeaturesStore.setFeatures(satelliteId, hostFeaturesFromCatalog(it)) }
                 return cached?.catalog
             }
-            if (reply.status != HttpURLConnection.HTTP_OK || reply.body.isBlank()) return cached?.catalog
             val catalog =
-                runCatching { json.decodeFromString(CatalogDto.serializer(), reply.body) }
-                    .getOrNull() ?: return cached?.catalog
+                if (reply.status == HttpURLConnection.HTTP_OK && reply.body.isNotBlank()) {
+                    runCatching { json.decodeFromString(CatalogDto.serializer(), reply.body) }.getOrNull()
+                } else {
+                    null
+                } ?: return cached?.catalog
             // All catalogVersion handling is the translator's: legacy/absent is substituted for a
             // known catalog here, so the cache, host features and every caller see the normalized
             // shape and the rest of the app never branches on the version.

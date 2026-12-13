@@ -17,6 +17,7 @@ import com.tinkernorth.dish.repository.SatelliteCatalogRepository
 import com.tinkernorth.dish.source.connection.HeartbeatReader
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.store.ControllerTypeStore
+import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.store.LeaveBehaviorStore
 import com.tinkernorth.dish.source.store.SatelliteHostFacts
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
@@ -96,14 +97,7 @@ object AppSingletons {
             .clear()
             .commit()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.onActivity { activity ->
-                satellite = activity.satellite
-                hub = activity.hub
-                registry = activity.gamepadRegistry
-                play = activity.play
-                streaming = activity.backgroundPlayLedger.fieldValue("streaming") as StreamingLifecycle
-                heartbeats = activity.awayMeter.fieldValue("heartbeats") as HeartbeatReader
-            }
+            scenario.onActivity(::captureActivitySingletons)
         }
         leaveBehavior = play.fieldValue("leaveBehavior") as LeaveBehaviorStore
         serviceLiveness = streaming.fieldValue("serviceLiveness") as StreamingServiceLiveness
@@ -124,6 +118,15 @@ object AppSingletons {
         grabbed = true
     }
 
+    private fun captureActivitySingletons(activity: MainActivity) {
+        satellite = activity.satellite
+        hub = activity.hub
+        registry = activity.gamepadRegistry
+        play = activity.play
+        streaming = activity.backgroundPlayLedger.fieldValue("streaming") as StreamingLifecycle
+        heartbeats = activity.awayMeter.fieldValue("heartbeats") as HeartbeatReader
+    }
+
     // Android 17 asks a person before Dish reaches a host on the local network. Until they agree,
     // the main screen shows that dialog over itself and the reconnects Dish makes on its own wait.
     // The suite stands in for the person who agreed; an older Android has nothing to grant.
@@ -142,10 +145,24 @@ object AppSingletons {
         val ids = (satellite.connections.value.keys + store.remembered().map { it.id }).toSet()
         ids.forEach { id -> satellite.forget(id) }
         await(timeoutMs = 5_000) { satellite.connections.value.isEmpty() }
+        // Each test spins up a fresh FakeSatellite on 127.0.0.1 with a new self-signed cert.
+        // Drop any pin left from an un-remembered loopback probe (e.g. GET /api/catalog) and
+        // clear the process-local dropped-pin history so Unpinned.LAST_PIN does not reject the
+        // next test's fresh FakeSatellite as a mismatch against an earlier test's cert.
+        resetLoopbackPinHistory()
+        leaveBehavior.setBehavior(LeaveBehavior.BACKGROUND)
         bindingStore.state.value.keys
             .toList()
             .forEach { bindingStore.unbind(it) }
-        Thread.sleep(300)
+        await(timeoutMs = 5_000) { bindingStore.state.value.isEmpty() && !streaming.run.value.running }
+    }
+
+    private fun resetLoopbackPinHistory() {
+        val pins = store.satellitePins
+        pins.forget("127.0.0.1")
+        val lock = pins.fieldValue("lock")
+        val dropped = pins.fieldValue("dropped") as MutableMap<*, *>
+        synchronized(lock) { dropped.clear() }
     }
 }
 

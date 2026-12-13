@@ -77,24 +77,33 @@
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:orientation="horizontal"
                         android:gravity="center_vertical"
-                        android:padding="@dimen/card_padding">
+                        android:orientation="horizontal"
+                        android:paddingStart="@dimen/card_padding"
+                        android:paddingTop="@dimen/card_padding_bottom"
+                        android:paddingEnd="@dimen/card_padding"
+                        android:paddingBottom="@dimen/card_padding_bottom">
 
-                        <ImageView
-                            android:layout_width="@dimen/icon_controller"
-                            android:layout_height="@dimen/icon_controller"
-                            android:src="@drawable/ic_overlay_link"
-                            android:importantForAccessibility="no"
-                            app:tint="@color/colorPrimary" />
+                        <FrameLayout
+                            android:layout_width="@dimen/card_tile_size"
+                            android:layout_height="@dimen/card_tile_size"
+                            android:background="@drawable/bg_glyph_tile">
+
+                            <ImageView
+                                android:layout_width="@dimen/card_tile_glyph"
+                                android:layout_height="@dimen/card_tile_glyph"
+                                android:layout_gravity="center"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_satellite" />
+                        </FrameLayout>
 
                         <TextView
                             android:id="@+id/tvConnectionsSummary"
-                            style="@style/TextAppearance.Dish.BodyLarge.Bold"
+                            style="@style/TextAppearance.Dish.CardHeading"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
+                            android:layout_marginStart="@dimen/spacing_3xl"
                             android:layout_weight="1"
-                            android:layout_marginStart="@dimen/spacing_2xl"
                             android:text="@string/dashboard_connections_empty" />
 
                         <ImageView
@@ -108,7 +117,7 @@
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnManageConnections"
-                            style="@style/Widget.Dish.Button.Outlined"
+                            style="@style/Widget.Dish.Button.Card.Tonal"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/action_manage" />

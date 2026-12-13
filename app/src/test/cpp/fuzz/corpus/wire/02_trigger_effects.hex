@@ -1,0 +1,4 @@
+# MSG_TRIGGER_EFFECTS (0x0010) + ctrlIdx + 22B left/right blocks
+00 10 00
+02 01 02 03 04 05 06 07 08 09 0A
+06 0A 09 08 07 06 05 04 03 02 01

@@ -9,6 +9,7 @@ import com.tinkernorth.dish.repository.TOUCHPAD_MODE_DS4
 import com.tinkernorth.dish.repository.TOUCHPAD_MODE_MOUSE
 import com.tinkernorth.dish.repository.TOUCHPAD_MODE_OFF
 import com.tinkernorth.dish.repository.TrackpadPick
+import com.tinkernorth.dish.repository.trackpadPickFromWire
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -177,7 +178,7 @@ class TouchpadRoutingTest {
         assertEquals(SteamTrackpads.RIGHT_STICK_BY_DEFAULT, steamTrackpadsOf(1))
         assertEquals(SteamTrackpads.TWO_PADS, steamTrackpadsOf(2))
         assertEquals(SteamTrackpads.NONE, steamTrackpadsOf(9))
-        assertEquals(TrackpadPick.MOUSE, TrackpadPick.fromWire("mouse"))
-        assertEquals(null, TrackpadPick.fromWire("warp-drive"))
+        assertEquals(TrackpadPick.MOUSE, trackpadPickFromWire("mouse"))
+        assertEquals(null, trackpadPickFromWire("warp-drive"))
     }
 }

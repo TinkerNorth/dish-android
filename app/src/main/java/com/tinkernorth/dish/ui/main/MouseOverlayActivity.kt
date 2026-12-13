@@ -11,14 +11,16 @@ import com.google.android.material.appbar.MaterialToolbar
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
+import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.databinding.ActivityMouseOverlayBasicBinding
 import com.tinkernorth.dish.databinding.ActivityMouseOverlayBinding
+import com.tinkernorth.dish.hotpath.overlay.TouchpadReportBuffer
+import com.tinkernorth.dish.hotpath.overlay.TouchpadState
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnection
 import com.tinkernorth.dish.source.store.MouseSurfaceStore
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.ui.common.HoldButtonView
 import com.tinkernorth.dish.ui.common.ScrollStripView
-import com.tinkernorth.dish.ui.common.TouchpadReportBuffer
 import com.tinkernorth.dish.ui.common.TouchpadSurfaceView
 import com.tinkernorth.dish.ui.common.paintConnectionMenuItem
 import com.tinkernorth.dish.ui.common.setupDishToolbar
@@ -114,7 +116,7 @@ class MouseOverlayActivity : BaseInputOverlayActivity() {
     }
 
     private inner class MovePadListener : TouchpadSurfaceView.Listener {
-        override fun onTouchpadStateChanged(state: TouchpadSurfaceView.TouchpadState) {
+        override fun onTouchpadStateChanged(state: TouchpadState) {
             report(state)
         }
     }
@@ -188,7 +190,7 @@ class MouseOverlayActivity : BaseInputOverlayActivity() {
         mouseMover.releaseButtons(moonlightMouseSinkOn(conn))
     }
 
-    private fun latestFingers(): TouchpadSurfaceView.TouchpadState = reportLatch.latestFingersAt(SystemClock.uptimeMillis())
+    private fun latestFingers(): TouchpadState = reportLatch.latestFingersAt(SystemClock.uptimeMillis())
 
     // A middle tap replays as a short press-and-release so the edge survives frame pacing.
     private fun pulseMiddleClick() {
@@ -203,7 +205,7 @@ class MouseOverlayActivity : BaseInputOverlayActivity() {
     }
 
     private fun report(
-        fingers: TouchpadSurfaceView.TouchpadState,
+        fingers: TouchpadState,
         scrollNotches: Int = 0,
     ) {
         inputRateStore.recordScreenSample()
@@ -255,7 +257,7 @@ class MouseOverlayActivity : BaseInputOverlayActivity() {
     // The mover only learns of a frame the host will hear about: with no connection the
     // held buttons stay unsent, so the next live frame carries their edges.
     private fun sendMoonlightMouse(
-        fingers: TouchpadSurfaceView.TouchpadState,
+        fingers: TouchpadState,
         scrollNotches: Int,
     ) {
         val conn = moonlight.get(connectionId) ?: return
@@ -270,7 +272,7 @@ class MouseOverlayActivity : BaseInputOverlayActivity() {
 
     private fun sendMouseReport(
         buffer: TouchpadReportBuffer,
-        fingers: TouchpadSurfaceView.TouchpadState,
+        fingers: TouchpadState,
         left: Boolean,
         right: Boolean,
         middle: Boolean,

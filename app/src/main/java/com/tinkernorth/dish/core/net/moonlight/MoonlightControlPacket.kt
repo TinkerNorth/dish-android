@@ -54,8 +54,7 @@ class MoonlightControlPacket(
         val type = buf.short.toInt() and 0xFFFF
         if (type != PACKET_TYPE_ENCRYPTED) return null
         val len = buf.short.toInt() and 0xFFFF
-        if (len < SEQ_LEN + GCM_TAG_LEN) return null
-        if (buf.remaining() < len) return null
+        if (len < SEQ_LEN + GCM_TAG_LEN || buf.remaining() < len) return null
         val seq = buf.int
         val tagThenCt = ByteArray(len - SEQ_LEN)
         buf.get(tagThenCt)

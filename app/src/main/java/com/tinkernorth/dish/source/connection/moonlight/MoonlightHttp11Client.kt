@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.source.connection.moonlight
 
 import android.util.Log
+import com.tinkernorth.dish.core.bestEffort
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -349,7 +350,7 @@ internal class CallLine {
 
 // Runs inside a completion handler, which must not throw.
 private fun closeQuietly(socket: Closeable) {
-    runCatching { socket.close() }
+    bestEffort { socket.close() }
 }
 
 /**

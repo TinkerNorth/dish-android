@@ -268,22 +268,23 @@ class PhysicalSlotBindingObserver
         }
 
         @OptIn(ExperimentalCoroutinesApi::class)
-        private fun stream(): Flow<BindingState> =
-            satellite.connections.flatMapLatest { conns ->
-                // Outer Map only re-emits on session add/remove; slotsTrigger re-pushes when a session's slot flips `registered`.
-                val slotFlows = conns.values.map { it.slots }
-                val slotsTrigger: Flow<Unit> =
-                    if (slotFlows.isEmpty()) flowOf(Unit) else combine(slotFlows) { }
-                combine(
-                    registry.devices,
-                    hub.bindings,
-                    hub.connections,
-                    presence.state,
-                    slotsTrigger,
-                ) { devs, bindings, summaries, where, _ ->
-                    BindingState(devs, bindings, summaries, windowOpen = where == DishPresence.ON_SCREEN)
-                }
+        private fun stream(): Flow<BindingState> = satellite.connections.flatMapLatest(::bindingStateForConnections)
+
+        // Outer Map only re-emits on session add/remove; slotsTrigger re-pushes when a session's slot flips `registered`.
+        private fun bindingStateForConnections(conns: Map<String, SatelliteConnection>): Flow<BindingState> {
+            val slotFlows = conns.values.map { it.slots }
+            val slotsTrigger: Flow<Unit> =
+                if (slotFlows.isEmpty()) flowOf(Unit) else combine(slotFlows) { }
+            return combine(
+                registry.devices,
+                hub.bindings,
+                hub.connections,
+                presence.state,
+                slotsTrigger,
+            ) { devs, bindings, summaries, where, _ ->
+                BindingState(devs, bindings, summaries, windowOpen = where == DishPresence.ON_SCREEN)
             }
+        }
 
         // Read each live source once into a flat snapshot so reconcileSlots is pure; the resolved
         // ops are then executed against the native/hub side effects exactly as before.

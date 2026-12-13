@@ -2,6 +2,7 @@
 
 package com.tinkernorth.dish.source.store
 
+import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.source.sensor.BatteryValidator
 import com.tinkernorth.dish.source.sensor.BatteryValidator.BatterySample
 import org.junit.Assert.assertEquals
@@ -52,12 +53,7 @@ class BatteryStatusStoreTest {
         val barrier = CyclicBarrier(threads)
 
         val workers =
-            (0 until threads).map { t ->
-                Thread {
-                    runCatching { barrier.await() }
-                    repeat(perThread) { i -> store.put("slot-$t-$i", sample(t)) }
-                }
-            }
+            (0 until threads).map { t -> Thread { runConcurrentPuts(barrier, store, t, perThread) } }
         workers.forEach(Thread::start)
         workers.forEach(Thread::join)
 
@@ -77,12 +73,7 @@ class BatteryStatusStoreTest {
         val barrier = CyclicBarrier(threads)
 
         val workers =
-            (0 until threads).map { t ->
-                Thread {
-                    runCatching { barrier.await() }
-                    repeat(perThread) { i -> store.clear("slot-$t-$i") }
-                }
-            }
+            (0 until threads).map { t -> Thread { runConcurrentClears(barrier, store, t, perThread) } }
         workers.forEach(Thread::start)
         workers.forEach(Thread::join)
 
@@ -91,5 +82,25 @@ class BatteryStatusStoreTest {
             0,
             store.samples.value.size,
         )
+    }
+
+    private fun runConcurrentPuts(
+        barrier: CyclicBarrier,
+        store: BatteryStatusStore,
+        workerIndex: Int,
+        count: Int,
+    ) {
+        bestEffort { barrier.await() }
+        repeat(count) { i -> store.put("slot-$workerIndex-$i", sample(workerIndex)) }
+    }
+
+    private fun runConcurrentClears(
+        barrier: CyclicBarrier,
+        store: BatteryStatusStore,
+        workerIndex: Int,
+        count: Int,
+    ) {
+        bestEffort { barrier.await() }
+        repeat(count) { i -> store.clear("slot-$workerIndex-$i") }
     }
 }

@@ -91,28 +91,31 @@ class ConnectionsComposer
     ) : AbstractComposer<List<ConnectionSummary>>(scope, emptyList()) {
         @OptIn(ExperimentalCoroutinesApi::class)
         private val flatSatConnections: Flow<Map<String, SatelliteConnection>> =
-            satellite.connections.flatMapLatest { satMap ->
-                // Outer map only re-emits on add/remove; flatten so state transitions surface.
-                if (satMap.isEmpty()) {
-                    flowOf(satMap)
-                } else {
-                    combine(satMap.values.map { it.state }) { satMap }
-                }
-            }
+            satellite.connections.flatMapLatest(::flattenSatelliteStates)
 
         // The Moonlight world folded into one flow (live sessions + discovered + remembered) so it can
         // ride the combine as a single source, mirroring how the satellite side is assembled.
         @OptIn(ExperimentalCoroutinesApi::class)
         private val moonlightWorld: Flow<MoonlightWorld> =
-            moonlight.connections.flatMapLatest { connMap ->
-                val stateTrigger: Flow<Unit> =
-                    if (connMap.isEmpty()) flowOf(Unit) else combine(connMap.values.map { it.state }) { }
-                combine(
-                    stateTrigger,
-                    moonlight.discovered,
-                    moonlight.remembered,
-                ) { _, discovered, remembered -> MoonlightWorld(connMap, discovered, remembered) }
+            moonlight.connections.flatMapLatest(::moonlightWorldFor)
+
+        // Outer map only re-emits on add/remove; flatten so state transitions surface.
+        private fun flattenSatelliteStates(satMap: Map<String, SatelliteConnection>): Flow<Map<String, SatelliteConnection>> =
+            if (satMap.isEmpty()) {
+                flowOf(satMap)
+            } else {
+                combine(satMap.values.map { it.state }) { satMap }
             }
+
+        private fun moonlightWorldFor(connMap: Map<String, MoonlightConnection>): Flow<MoonlightWorld> {
+            val stateTrigger: Flow<Unit> =
+                if (connMap.isEmpty()) flowOf(Unit) else combine(connMap.values.map { it.state }) { }
+            return combine(
+                stateTrigger,
+                moonlight.discovered,
+                moonlight.remembered,
+            ) { _, discovered, remembered -> MoonlightWorld(connMap, discovered, remembered) }
+        }
 
         // The persisted "known" universe rides each world's combine so a remember/forget re-derives
         // the list instead of an out-of-band store read that could leave a ghost or a missing row.

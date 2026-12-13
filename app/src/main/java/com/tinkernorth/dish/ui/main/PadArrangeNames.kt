@@ -5,8 +5,8 @@ package com.tinkernorth.dish.ui.main
 
 import androidx.annotation.StringRes
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.ui.common.GamepadSkin
-import com.tinkernorth.dish.ui.common.PadControl
+import com.tinkernorth.dish.core.model.GamepadSkin
+import com.tinkernorth.dish.core.model.PadControl
 
 // Skin-neutral names: the arranger keeps one set of words whichever style it shows.
 @StringRes

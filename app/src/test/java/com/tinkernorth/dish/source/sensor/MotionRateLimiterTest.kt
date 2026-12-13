@@ -18,7 +18,7 @@ class MotionRateLimiterTest {
 
     @Test
     fun `first sample emits with delta zero`() {
-        var now = 1_000_000L
+        val now = 1_000_000L
         val rl = limiter { now }
 
         assertTrue(rl.publish(0, anySample, emit))
@@ -94,7 +94,7 @@ class MotionRateLimiterTest {
 
     @Test
     fun `sample data passes through verbatim`() {
-        var now = 0L
+        val now = 0L
         val rl = limiter { now }
 
         val s = MotionSample(100, -200, 300, -400, 500, -600)

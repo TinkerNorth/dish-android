@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """scripts/check_version_consistency.py: the CHANGELOG heading, the tag and the version code.
 
     python3 -m unittest discover -s scripts -p 'check_version_consistency_test.py' -t scripts

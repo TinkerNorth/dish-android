@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """The pins repeated across scripts/tools.sh, the shared workflows and THIRD_PARTY.md agree.
 
     python3 -m unittest discover -s scripts -p 'tools_pins_test.py' -t scripts

@@ -1,0 +1,2 @@
+# MSG_HEARTBEAT_ACK (0x0003) + enriched 6B tail
+00 03 01 04 00 2A 00 0F

@@ -4,8 +4,8 @@ package com.tinkernorth.dish.ui.diagnostics
 
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.core.model.Feature
+import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.core.net.ControllerDescriptor
-import com.tinkernorth.dish.ui.main.VIRTUAL_SLOT_ID
 
 internal fun bindingDiag(
     slotId: String,

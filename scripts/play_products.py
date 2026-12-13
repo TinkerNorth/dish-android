@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """Create or update the Play tip-jar products from play/products.json.
 
 Idempotent against the Play Developer API: one-time tips are created or

@@ -9,6 +9,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import androidx.lifecycle.LifecycleOwner
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
+import com.tinkernorth.dish.core.bestEffort
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -73,13 +74,12 @@ class NetworkStateObserver
                     .Builder()
                     .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                     .build()
-            runCatching { cm.registerNetworkCallback(request, callback) }
-            registered = true
+            registered = runCatching { cm.registerNetworkCallback(request, callback) }.isSuccess
         }
 
         override fun onStop(owner: LifecycleOwner) {
             if (!registered) return
-            runCatching { cm.unregisterNetworkCallback(callback) }
+            bestEffort { cm.unregisterNetworkCallback(callback) }
             registered = false
         }
 

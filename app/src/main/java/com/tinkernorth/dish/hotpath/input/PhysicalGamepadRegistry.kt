@@ -12,8 +12,6 @@ import android.util.Log
 import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.annotation.ChecksSdkIntAtLeast
-import com.tinkernorth.dish.core.input.ReportedAxes
-import com.tinkernorth.dish.core.input.resolveGamepadQuirk
 import com.tinkernorth.dish.core.input.vidPidKey
 import com.tinkernorth.dish.core.jni.PhysicalInputNative
 import com.tinkernorth.dish.source.bluetooth.BluetoothConnections
@@ -36,27 +34,6 @@ import java.util.concurrent.CountDownLatch
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private data class LoggedAxis(
-    val code: Int,
-    val label: String,
-)
-
-private val LOGGED_AXES =
-    listOf(
-        LoggedAxis(MotionEvent.AXIS_X, "X"),
-        LoggedAxis(MotionEvent.AXIS_Y, "Y"),
-        LoggedAxis(MotionEvent.AXIS_Z, "Z"),
-        LoggedAxis(MotionEvent.AXIS_RZ, "RZ"),
-        LoggedAxis(MotionEvent.AXIS_RX, "RX"),
-        LoggedAxis(MotionEvent.AXIS_RY, "RY"),
-        LoggedAxis(MotionEvent.AXIS_HAT_X, "HX"),
-        LoggedAxis(MotionEvent.AXIS_HAT_Y, "HY"),
-        LoggedAxis(MotionEvent.AXIS_LTRIGGER, "LT"),
-        LoggedAxis(MotionEvent.AXIS_RTRIGGER, "RT"),
-        LoggedAxis(MotionEvent.AXIS_BRAKE, "BR"),
-        LoggedAxis(MotionEvent.AXIS_GAS, "GS"),
-    )
-
 @Singleton
 class PhysicalGamepadRegistry
     internal constructor(
@@ -73,7 +50,7 @@ class PhysicalGamepadRegistry
             scope: CoroutineScope,
             native: PhysicalInputNative,
             btConnections: BluetoothConnections,
-        ) : this(context, scope, native, btConnections, Build.VERSION.SDK_INT, { listenerThreadHandler() })
+        ) : this(context, scope, native, btConnections, Build.VERSION.SDK_INT, ::listenerThreadHandler)
 
         data class Device(
             val id: Int,
@@ -86,17 +63,10 @@ class PhysicalGamepadRegistry
             // Presence only. The lights API can write a uhid pad's LEDs and not a USB one's, so
             // the capability layer is what gates this on transport.
             val hasLightbar: Boolean = false,
-            // The pad's own touch surface on the framework path: its merged device where the
-            // kernel driver folded the touchpad node in (hid-playstation, hid-sony share phys and
-            // uniq, so Android merges them), a sibling of the same identity otherwise. Android
-            // reads such a surface as a system mouse until a view captures the pointer, which is
-            // how the app reads it as fingers (hotpath/overlay/PadTouchpadCapture).
             val touchpadDeviceId: Int? = null,
             val isUsbSynthetic: Boolean = false,
             val transitioning: Boolean = false,
             val needsReplug: Boolean = false,
-            // The toggle stays live here so the user picks Direct / retry / replug rather than the
-            // app silently reverting.
             val restoreStuck: Boolean = false,
             val directFailure: DirectClaimFailure? = null,
             val pollRateHz: Int = 0,
@@ -114,7 +84,6 @@ class PhysicalGamepadRegistry
             val hasGyro: Boolean,
             val hasRumble: Boolean,
             val hasLightbar: Boolean = false,
-            // The framework exposed the pad's touch surface (see Device.touchpadDeviceId).
             val hasTouchpad: Boolean = false,
         )
 
@@ -150,6 +119,8 @@ class PhysicalGamepadRegistry
         private val usbManager =
             context.getSystemService(Context.USB_SERVICE) as? UsbManager
 
+        private val inputProber = FrameworkInputProber()
+
         private val listenerHandler: Handler? by lazy(listenerHandler)
 
         private val _devices = MutableStateFlow<Map<Int, Device>>(emptyMap())
@@ -171,6 +142,9 @@ class PhysicalGamepadRegistry
         @Volatile private var installed = false
 
         private val disconnectJobs = ConcurrentHashMap<Int, Job>()
+        private val directFailed = ConcurrentHashMap<Int, DirectClaimFailure>()
+        private val lastFrameworkCaps = ConcurrentHashMap<Int, FrameworkCaps>()
+        private val transitioningModels = ConcurrentHashMap.newKeySet<Int>()
 
         fun install() {
             if (installed) return
@@ -183,11 +157,18 @@ class PhysicalGamepadRegistry
         private fun onListenerThread(block: () -> Unit) {
             val handler = listenerHandler ?: return block()
             val done = CountDownLatch(1)
-            handler.post {
+            handler.post(LatchedWork(block, done))
+            done.await()
+        }
+
+        private class LatchedWork(
+            private val block: () -> Unit,
+            private val done: CountDownLatch,
+        ) : Runnable {
+            override fun run() {
                 block()
                 done.countDown()
             }
-            done.await()
         }
 
         private fun syncAll() {
@@ -202,8 +183,6 @@ class PhysicalGamepadRegistry
             val dev = InputDevice.getDevice(deviceId) ?: return
             if (!isGamepad(dev)) {
                 noteIgnored(deviceId, dev)
-                // A pad's touch surface can enumerate as a device of its own, a beat after the
-                // pad: re-resolve the surfaces so the pad it belongs to picks it up.
                 if (hasPointerSource(dev.sources)) refreshTouchpadSurfaces()
                 return
             }
@@ -213,8 +192,6 @@ class PhysicalGamepadRegistry
             adopt(deviceId, makeRoutedDevice(deviceId, dev))
         }
 
-        // A pad that comes back under a new id takes over the placeholder its old id left behind,
-        // so a model swap or a replug shows one pad rather than two.
         private fun adopt(
             deviceId: Int,
             device: Device,
@@ -238,10 +215,6 @@ class PhysicalGamepadRegistry
             return isAnotherSlot && isAPlaceholder && !held.isUsbSynthetic && isTheSameModel
         }
 
-        private fun InputDevice.vendorIdOrZero(): Int = runCatching { vendorId }.getOrDefault(0)
-
-        private fun InputDevice.productIdOrZero(): Int = runCatching { productId }.getOrDefault(0)
-
         private fun noteIgnored(
             deviceId: Int,
             dev: InputDevice,
@@ -258,50 +231,38 @@ class PhysicalGamepadRegistry
             deviceId: Int,
             dev: InputDevice,
         ): IgnoredInputDevice? {
-            val vid = dev.vendorIdOrZero()
-            val pid = dev.productIdOrZero()
+            val vid = inputProber.vendorIdOrZero(dev)
+            val pid = inputProber.productIdOrZero(dev)
             val listed = isListableIgnoredDevice(dev.isVirtual, externalOrUnknown(dev), vid, pid)
             return if (listed) IgnoredInputDevice(deviceId, dev.name, vid, pid, dev.sources, dev.keyboardType) else null
         }
 
-        // InputDevice.isExternal arrived with API 29; older releases cannot say.
         private fun externalOrUnknown(dev: InputDevice): Boolean? = if (atLeast(Build.VERSION_CODES.Q)) dev.isExternal else null
 
         private fun isFrameworkCardOfModel(
             d: Device,
             vendorId: Int,
             productId: Int,
-        ): Boolean {
-            val isAFrameworkCard = !d.isUsbSynthetic
-            val isTheModel = d.vendorId == vendorId && d.productId == productId
-            return isAFrameworkCard && isTheModel
-        }
+        ): Boolean = !d.isUsbSynthetic && d.vendorId == vendorId && d.productId == productId
 
         private fun isSyntheticOfModel(
             d: Device,
             vendorId: Int,
             productId: Int,
-        ): Boolean {
-            val isTheModel = d.vendorId == vendorId && d.productId == productId
-            return d.isUsbSynthetic && isTheModel
-        }
+        ): Boolean = d.isUsbSynthetic && d.vendorId == vendorId && d.productId == productId
 
-        // A framework card standing in for a device the OS took away: the loader or the replug ask.
         private fun isFrameworkPlaceholderOfModel(
             d: Device,
             vendorId: Int,
             productId: Int,
-        ): Boolean {
-            val isAPlaceholder = d.transitioning || d.needsReplug
-            return isAPlaceholder && isFrameworkCardOfModel(d, vendorId, productId)
-        }
+        ): Boolean = (d.transitioning || d.needsReplug) && isFrameworkCardOfModel(d, vendorId, productId)
 
         private fun makeRoutedDevice(
             deviceId: Int,
             dev: InputDevice,
         ): Device {
-            val vid = dev.vendorIdOrZero()
-            val pid = dev.productIdOrZero()
+            val vid = inputProber.vendorIdOrZero(dev)
+            val pid = inputProber.productIdOrZero(dev)
             val hasGyro = hasGyro(deviceId, sdkInt)
             val hasRumble = probeRumble(dev)
             val hasLightbar = hasLightbar(dev, sdkInt)
@@ -321,24 +282,8 @@ class PhysicalGamepadRegistry
                 directFailure = directFailed[vidPidKey(vid, pid)],
                 vendorId = vid,
                 productId = pid,
-                quirk = quirkFor(dev),
+                quirk = inputProber.quirkFor(dev),
                 transport = resolveTransport(dev.name, vid, pid),
-            )
-        }
-
-        private fun quirkFor(dev: InputDevice): Int = resolveGamepadQuirk(dev.vendorIdOrZero(), dev.productIdOrZero(), reportedAxesOf(dev))
-
-        private fun reportedAxesOf(dev: InputDevice): ReportedAxes {
-            fun reports(axis: Int): Boolean = dev.getMotionRange(axis, InputDevice.SOURCE_JOYSTICK) != null
-            return ReportedAxes(
-                z = reports(MotionEvent.AXIS_Z),
-                rz = reports(MotionEvent.AXIS_RZ),
-                rx = reports(MotionEvent.AXIS_RX),
-                ry = reports(MotionEvent.AXIS_RY),
-                lTrigger = reports(MotionEvent.AXIS_LTRIGGER),
-                rTrigger = reports(MotionEvent.AXIS_RTRIGGER),
-                brake = reports(MotionEvent.AXIS_BRAKE),
-                gas = reports(MotionEvent.AXIS_GAS),
             )
         }
 
@@ -347,28 +292,8 @@ class PhysicalGamepadRegistry
             dev: InputDevice,
             vid: Int,
             pid: Int,
-        ): Int? = resolveTouchpadSurface(sdkInt, deviceId, dev.sources, vid, pid, ::siblingDevices)
+        ): Int? = resolveTouchpadSurface(sdkInt, deviceId, dev.sources, vid, pid, inputProber::siblingInputDevices)
 
-        // Every InputDevice Android lists, flattened to the facts the surface resolution reads.
-        private fun siblingDevices(): List<SiblingDevice> =
-            buildList {
-                for (id in InputDevice.getDeviceIds()) {
-                    val dev = InputDevice.getDevice(id) ?: continue
-                    add(siblingFacts(dev))
-                }
-            }
-
-        private fun siblingFacts(dev: InputDevice): SiblingDevice =
-            SiblingDevice(
-                id = dev.id,
-                sources = dev.sources,
-                isGamepad = isGamepad(dev),
-                vendorId = dev.vendorIdOrZero(),
-                productId = dev.productIdOrZero(),
-            )
-
-        // Re-resolve every framework pad's surface; cheap (a few devices) and only on a
-        // pointer-bearing device's arrival or departure.
         private fun refreshTouchpadSurfaces() {
             _devices.update { map ->
                 map.mapValues { (id, d) ->
@@ -381,9 +306,8 @@ class PhysicalGamepadRegistry
         }
 
         private fun probeRumble(dev: InputDevice): Boolean {
-            val vid = dev.vendorIdOrZero()
-            val pid = dev.productIdOrZero()
-            // The Switch Pro protocol exposes a framework vibrator Android can't drive; only Direct can.
+            val vid = inputProber.vendorIdOrZero(dev)
+            val pid = inputProber.productIdOrZero(dev)
             if (native.modelFrameworkRumbleUnreliable(vid, pid)) return false
             return if (atLeast(Build.VERSION_CODES.S)) {
                 dev.vibratorManager.vibratorIds.isNotEmpty()
@@ -392,7 +316,6 @@ class PhysicalGamepadRegistry
             }
         }
 
-        // The release the probes branch on, through the one gate lint reads as an API check.
         @ChecksSdkIntAtLeast(parameter = 0)
         private fun atLeast(api: Int): Boolean = sdkInt >= api
 
@@ -416,17 +339,11 @@ class PhysicalGamepadRegistry
             }
         }
 
-        private val directFailed = ConcurrentHashMap<Int, DirectClaimFailure>()
-
-        private val lastFrameworkCaps = ConcurrentHashMap<Int, FrameworkCaps>()
-
         fun frameworkCapsFor(
             vendorId: Int,
             productId: Int,
         ): FrameworkCaps? = lastFrameworkCaps[vidPidKey(vendorId, productId)]
 
-        // Record why a Direct claim failed: shown on the model's card and consulted so the model is not
-        // auto-retried into Direct on the next plug-in (an explicit user pick still claims).
         fun markDirectFailed(
             vendorId: Int,
             productId: Int,
@@ -435,11 +352,7 @@ class PhysicalGamepadRegistry
             directFailed[vidPidKey(vendorId, productId)] = reason
             _devices.update { map ->
                 map.mapValues { (_, d) ->
-                    if (isFrameworkCardOfModel(d, vendorId, productId)) {
-                        d.copy(directFailure = reason)
-                    } else {
-                        d
-                    }
+                    if (isFrameworkCardOfModel(d, vendorId, productId)) d.copy(directFailure = reason) else d
                 }
             }
         }
@@ -465,11 +378,6 @@ class PhysicalGamepadRegistry
             productId: Int,
         ): DirectClaimFailure? = directFailed[vidPidKey(vendorId, productId)]
 
-        // The manager marks a model "transitioning" around a path switch so the disconnect reaper does
-        // not silently remove the framework device when claiming force-detaches the kernel HID driver.
-        // Instead the slot is held as a loader placeholder until the manager ends the transition.
-        private val transitioningModels = ConcurrentHashMap.newKeySet<Int>()
-
         fun beginModelTransition(
             vendorId: Int,
             productId: Int,
@@ -485,8 +393,6 @@ class PhysicalGamepadRegistry
             _devices.update { map -> map.filterNot { (_, d) -> isFrameworkPlaceholderOfModel(d, vendorId, productId) } }
         }
 
-        // Settle a held loader placeholder into a visible "needs replug" card (the OS never returned
-        // the device). Kept until the device re-enumerates (onInputDeviceAdded) or is unplugged.
         fun markNeedsReplug(
             vendorId: Int,
             productId: Int,
@@ -503,8 +409,6 @@ class PhysicalGamepadRegistry
             }
         }
 
-        // A held synthetic whose return-to-Standard never came back: keep it visible as an actionable
-        // "Standard isn't responding" card (toggle stays live) instead of silently re-claiming Direct.
         fun markRestoreStuck(
             vendorId: Int,
             productId: Int,
@@ -520,7 +424,6 @@ class PhysicalGamepadRegistry
             }
         }
 
-        // Back to the held-loader look while a retry waits for the framework device to re-enumerate.
         fun clearRestoreStuck(
             vendorId: Int,
             productId: Int,
@@ -542,7 +445,6 @@ class PhysicalGamepadRegistry
         ) {
             _devices.update { map ->
                 val cur = map[deviceId] ?: return@update map
-                // Same idempotent short-circuit as before: if the flag is unchanged, do not re-emit.
                 if (cur.transitioning == value) {
                     map
                 } else {
@@ -558,7 +460,6 @@ class PhysicalGamepadRegistry
         private fun isModelTransitioning(d: Device): Boolean =
             d.vendorId != 0 && d.productId != 0 && vidPidKey(d.vendorId, d.productId) in transitioningModels
 
-        // Hold a removed framework device as a visible loader placeholder instead of reaping it.
         private fun holdAsTransitioning(deviceId: Int) {
             disconnectJobs.remove(deviceId)?.cancel()
             _devices.update { map ->
@@ -572,7 +473,6 @@ class PhysicalGamepadRegistry
             forgetIgnored(deviceId)
             val current = _devices.value[deviceId]
             if (current == null) {
-                // Not a pad: perhaps a pad's separately enumerated surface going away.
                 if (_devices.value.values.any { it.touchpadDeviceId == deviceId }) refreshTouchpadSurfaces()
                 return
             }
@@ -590,8 +490,6 @@ class PhysicalGamepadRegistry
             }
             forgetIgnored(deviceId)
             cancelDisconnect(deviceId)
-            // Sensors and lights can enumerate after onInputDeviceAdded (a Bluetooth Switch Pro's
-            // gyro; a pad's light bar as its merged device gains a sub-device), so re-probe.
             val current = _devices.value[deviceId]
             val probed = probeCapabilities(deviceId, dev, current)
             if (!frameworkPadChanged(current, dev.name, probed)) return
@@ -710,37 +608,14 @@ class PhysicalGamepadRegistry
                 dev.getMotionRange(MotionEvent.AXIS_Z, src)?.flat ?: 0f,
                 dev.getMotionRange(MotionEvent.AXIS_RZ, src)?.flat ?: 0f,
             )
-            native.setDeviceQuirk(dev.id, quirkFor(dev))
-            logDeviceCapabilities(dev)
+            native.setDeviceQuirk(dev.id, inputProber.quirkFor(dev))
+            Log.i("SatelliteJNI", inputProber.deviceCapabilitiesLine(dev))
         }
 
-        private fun logDeviceCapabilities(dev: InputDevice) {
-            Log.i("SatelliteJNI", deviceCapabilitiesLine(dev))
-        }
-
-        private fun deviceCapabilitiesLine(dev: InputDevice): String =
-            buildString {
-                append("DEVCAPS id=").append(dev.id)
-                append(" name=\"").append(dev.name).append('"')
-                append(" sources=0x").append(Integer.toHexString(dev.sources))
-                append(" ranges=[").append(motionRangesLine(dev)).append(']')
-            }
-
-        private fun motionRangesLine(dev: InputDevice): String =
-            LOGGED_AXES
-                .mapNotNull { axis ->
-                    val range = dev.getMotionRange(axis.code, InputDevice.SOURCE_JOYSTICK)
-                    range?.let { "${axis.label}(${it.min}..${it.max},flat=${it.flat})" }
-                }.joinToString(",")
-
-        // Generic HID joysticks expose buttons as KEYCODE_BUTTON_1..16; gating on hasKeys would hide them.
         private fun isGamepad(d: InputDevice): Boolean = isGamepadDeviceFromCapabilities(d.sources)
 
         companion object {
             private const val TAG = "PhysicalGamepadRegistry"
-            private const val LISTENER_THREAD = "dish-gamepad-registry"
-
-            private fun listenerThreadHandler(): Handler = Handler(HandlerThread(LISTENER_THREAD).apply { start() }.looper)
 
             // Covers a USB cable jiggle / re-enumeration without holding state long enough that a real removal feels stuck.
             private const val DISCONNECT_GRACE_SEC = 5
@@ -749,99 +624,6 @@ class PhysicalGamepadRegistry
         }
     }
 
-// A Direct-claimed pad is registered under a negative synthetic id; framework ids are Android's own.
-internal fun isSyntheticId(deviceId: Int): Boolean = deviceId < 0
+private const val LISTENER_THREAD = "dish-gamepad-registry"
 
-// A device Android reads as a pointer: a touchpad in its default (system mouse) mode reports
-// SOURCE_MOUSE, and only switches to SOURCE_TOUCHPAD while a view holds pointer capture, so the
-// mouse bit is the presence test and the touchpad bit the captured-event test. Lifted out so it
-// is JVM-testable like the gamepad classifier.
-internal fun hasPointerSource(sources: Int): Boolean =
-    (sources and InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE ||
-        (sources and InputDevice.SOURCE_TOUCHPAD) == InputDevice.SOURCE_TOUCHPAD
-
-// Lifted out so the classifier is JVM-testable without mocking InputDevice (final class with many native methods).
-internal fun isGamepadDeviceFromCapabilities(sources: Int): Boolean =
-    (sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
-        (sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
-
-// A null isExternal is a release before API 29, where InputDevice.isExternal does not exist.
-internal fun isListableIgnoredDevice(
-    isVirtual: Boolean,
-    isExternal: Boolean?,
-    vendorId: Int,
-    productId: Int,
-): Boolean {
-    if (isVirtual) return false
-    return isExternal ?: (vendorId != 0 || productId != 0)
-}
-
-// Pure projection of a device's transient ("placeholder") fields plus the identity flag that gates
-// them. Mutators compute the next value via placeholderTransition and copy it back onto the Device
-// unchanged. Keeping the booleans (not a single enum) is deliberate: transitioning, needsReplug,
-// restoreStuck and the disconnect countdown are independent fields on Device that consumers read
-// directly, so collapsing them would be lossy.
-internal data class PlaceholderState(
-    val transitioning: Boolean,
-    val needsReplug: Boolean,
-    val restoreStuck: Boolean,
-    val disconnectingTimeLeftSec: Int?,
-    val isUsbSynthetic: Boolean,
-)
-
-internal sealed interface PlaceholderEvent {
-    // A removed framework device held as a loader placeholder rather than reaped.
-    data object HoldAsTransitioning : PlaceholderEvent
-
-    // setUsbSyntheticTransitioning(value): flips only the loader flag.
-    data class SetSyntheticTransitioning(
-        val value: Boolean,
-    ) : PlaceholderEvent
-
-    // The OS never returned a held framework device: settle the loader into a replug card.
-    data object MarkNeedsReplug : PlaceholderEvent
-
-    // A held synthetic's return-to-Standard never re-enumerated: keep it actionable.
-    data object MarkRestoreStuck : PlaceholderEvent
-
-    // Retry: drop the stuck look and go back to the held-loader look.
-    data object ClearRestoreStuck : PlaceholderEvent
-}
-
-// Pure (state, event) -> state for the per-device placeholder phase. No StateFlow, native, or map
-// access. Each imperative mutator matches the same device subset it did before and applies this
-// result; events are never dispatched to a device the mutator's filter excludes.
-internal fun placeholderTransition(
-    current: PlaceholderState,
-    event: PlaceholderEvent,
-): PlaceholderState =
-    when (event) {
-        // Entering the loader look also clears any in-flight disconnect countdown, exactly as
-        // holdAsTransitioning did inline.
-        PlaceholderEvent.HoldAsTransitioning ->
-            current.copy(transitioning = true, disconnectingTimeLeftSec = null)
-
-        is PlaceholderEvent.SetSyntheticTransitioning ->
-            current.copy(transitioning = event.value)
-
-        // Contradictory-combo guard: a device cannot be both transitioning and needsReplug, so
-        // settling to needsReplug clears the loader flag.
-        PlaceholderEvent.MarkNeedsReplug ->
-            current.copy(transitioning = false, needsReplug = true)
-
-        // restoreStuck only applies to a synthetic; on anything else this is a no-op. Callers already
-        // filter to synthetics, the guard makes the invariant explicit in the reducer.
-        PlaceholderEvent.MarkRestoreStuck ->
-            if (current.isUsbSynthetic) {
-                current.copy(transitioning = false, restoreStuck = true)
-            } else {
-                current
-            }
-
-        PlaceholderEvent.ClearRestoreStuck ->
-            if (current.isUsbSynthetic) {
-                current.copy(restoreStuck = false, transitioning = true)
-            } else {
-                current
-            }
-    }
+private fun listenerThreadHandler(): Handler = Handler(HandlerThread(LISTENER_THREAD).apply { start() }.looper)

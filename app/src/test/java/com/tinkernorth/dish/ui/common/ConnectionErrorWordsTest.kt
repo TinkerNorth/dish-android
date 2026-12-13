@@ -291,6 +291,6 @@ private data class Lookup(
 private fun lookupOf(text: (StringLookup) -> String): Lookup {
     var asked: Lookup? = null
     val recorder = StringLookup { res, args -> "".also { asked = Lookup(res, args.toList()) } }
-    text(recorder)
+    check(text(recorder).isEmpty())
     return checkNotNull(asked)
 }

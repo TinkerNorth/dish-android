@@ -37,19 +37,27 @@ fun deviceEvents(
         if (before == null) {
             val path = if (device.isUsbSynthetic) "USB direct" else device.transport.toString()
             out += "${device.name}: attached ($path, ${vidPid(device)})"
-            continue
+        } else {
+            appendDeviceChanges(before, device, out)
         }
-        if (!before.needsReplug && device.needsReplug) out += "${device.name}: needs replug"
-        if (!before.restoreStuck && device.restoreStuck) out += "${device.name}: restore stuck"
-        if (before.directFailure == null && device.directFailure != null) {
-            out += "${device.name}: direct claim failed (${device.directFailure})"
-        }
-        if (!before.isDisconnecting && device.isDisconnecting) out += "${device.name}: disconnecting"
     }
     for ((id, device) in prev) {
         if (id !in next) out += "${device.name}: detached"
     }
     return out
+}
+
+private fun appendDeviceChanges(
+    before: PhysicalGamepadRegistry.Device,
+    device: PhysicalGamepadRegistry.Device,
+    out: MutableList<String>,
+) {
+    if (!before.needsReplug && device.needsReplug) out += "${device.name}: needs replug"
+    if (!before.restoreStuck && device.restoreStuck) out += "${device.name}: restore stuck"
+    if (before.directFailure == null && device.directFailure != null) {
+        out += "${device.name}: direct claim failed (${device.directFailure})"
+    }
+    if (!before.isDisconnecting && device.isDisconnecting) out += "${device.name}: disconnecting"
 }
 
 private fun vidPid(device: PhysicalGamepadRegistry.Device): String = "%04x:%04x".format(device.vendorId, device.productId)

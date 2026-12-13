@@ -18,12 +18,12 @@ import androidx.test.runner.lifecycle.Stage
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.core.model.GamepadSkin
+import com.tinkernorth.dish.core.model.PadControl
 import com.tinkernorth.dish.source.store.PadArrangementStore
 import com.tinkernorth.dish.source.store.PadTitleBarStore
 import com.tinkernorth.dish.ui.common.GamepadLayout
-import com.tinkernorth.dish.ui.common.GamepadSkin
 import com.tinkernorth.dish.ui.common.GamepadTouchView
-import com.tinkernorth.dish.ui.common.PadControl
 import com.tinkernorth.dish.ui.main.GamepadOverlayActivity
 import com.tinkernorth.dish.ui.main.PadArrangeActivity
 import com.tinkernorth.dish.ui.main.PadArrangeViewModel
@@ -307,12 +307,14 @@ class PadArrangeIntegrationTest {
 
     private fun <A : Activity> landscapeLayout(scenario: ActivityScenario<A>): GamepadLayout? {
         val seen = AtomicReference<GamepadLayout?>()
-        scenario.onActivity { activity ->
-            val view = pad(activity)
-            val isLandscape = activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-            if (isLandscape && view.width > view.height) seen.set(view.laidOut)
-        }
+        scenario.onActivity { seen.set(readLandscapeLayout(it)) }
         return seen.get()
+    }
+
+    private fun readLandscapeLayout(activity: Activity): GamepadLayout? {
+        val view = pad(activity)
+        val isLandscape = activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        return if (isLandscape && view.width > view.height) view.laidOut else null
     }
 
     private fun near(
@@ -375,12 +377,11 @@ class PadArrangeIntegrationTest {
 
     private fun arrangerSubtitle(): String? {
         val seen = AtomicReference<String?>()
-        instrumentation.runOnMainSync {
-            val arranger = resumedArranger()
-            seen.set(arranger?.let(::arrangerToolbar)?.subtitle?.toString())
-        }
+        instrumentation.runOnMainSync { seen.set(readArrangerSubtitle()) }
         return seen.get()
     }
+
+    private fun readArrangerSubtitle(): String? = resumedArranger()?.let(::arrangerToolbar)?.subtitle?.toString()
 
     private companion object {
         const val TRAVEL_PX = 150f

@@ -11,6 +11,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
+import androidx.window.layout.WindowLayoutInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,15 +43,17 @@ class FoldAwareSession(
     init {
         owner.lifecycleScope.launch {
             owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                tracker.windowLayoutInfo(activity).collect { info ->
-                    val fold =
-                        info.displayFeatures
-                            .filterIsInstance<FoldingFeature>()
-                            .firstOrNull()
-                    _posture.value = fold?.toPosture() ?: Posture.Flat
-                }
+                tracker.windowLayoutInfo(activity).collect(::applyWindowLayout)
             }
         }
+    }
+
+    private fun applyWindowLayout(info: WindowLayoutInfo) {
+        val fold =
+            info.displayFeatures
+                .filterIsInstance<FoldingFeature>()
+                .firstOrNull()
+        _posture.value = fold?.toPosture() ?: Posture.Flat
     }
 }
 

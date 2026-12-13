@@ -1,158 +1,397 @@
 <?xml version="1.0" encoding="utf-8"?>
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:id="@+id/cardRoot"
+    android:id="@+id/cardController"
     style="@style/Widget.Dish.Card"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="@dimen/card_margin_bottom">
+    android:layout_marginBottom="@dimen/card_margin_bottom"
+    android:clickable="true"
+    android:focusable="true"
+    android:foreground="?attr/selectableItemBackground">
 
     <LinearLayout
+        android:id="@+id/cardBody"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical">
+        android:orientation="vertical"
+        android:paddingStart="@dimen/card_bleed_inset"
+        android:paddingTop="@dimen/card_padding"
+        android:paddingEnd="@dimen/card_bleed_inset"
+        android:paddingBottom="@dimen/card_padding_bottom">
 
         <LinearLayout
+            android:id="@+id/headerRow"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:baselineAligned="false"
             android:gravity="center_vertical"
+            android:minHeight="@dimen/card_header_min_height"
             android:orientation="horizontal"
-            android:padding="@dimen/card_padding">
+            android:paddingStart="@dimen/card_bleed_inset"
+            android:paddingEnd="@dimen/card_bleed_inset">
 
-            <ImageView
-                android:id="@+id/ivControllerType"
-                android:layout_width="@dimen/icon_controller"
-                android:layout_height="@dimen/icon_controller"
-                android:importantForAccessibility="no"
-                android:src="@drawable/ic_gamepad"
-                app:tint="@color/colorPrimary" />
+            <FrameLayout
+                android:id="@+id/glyphTile"
+                android:layout_width="@dimen/card_tile_size"
+                android:layout_height="@dimen/card_tile_size"
+                android:layout_marginEnd="@dimen/spacing_3xl"
+                android:background="@drawable/bg_glyph_tile">
 
-            <TextView
-                android:id="@+id/tvControllerName"
-                style="@style/TextAppearance.Dish.Title"
+                <ImageView
+                    android:id="@+id/ivControllerIcon"
+                    android:layout_width="@dimen/card_tile_glyph"
+                    android:layout_height="@dimen/card_tile_glyph"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_gamepad"
+                    app:tint="@color/colorBrandGlyph" />
+            </FrameLayout>
+
+            <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:layout_marginStart="@dimen/spacing_2xl"
-                android:ellipsize="end"
-                android:maxLines="1" />
+                android:orientation="vertical">
 
-            <TextView
-                android:id="@+id/tvBattery"
-                style="@style/TextAppearance.Dish.BodySmall"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="@dimen/spacing_lg"
-                android:drawablePadding="@dimen/size_3"
-                android:gravity="center_vertical"
-                android:visibility="gone" />
+                <TextView
+                    android:id="@+id/tvControllerName"
+                    style="@style/TextAppearance.Dish.CardHeading"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1" />
+
+                <androidx.constraintlayout.widget.ConstraintLayout
+                    android:id="@+id/headerDetailRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/spacing_xs">
+
+                    <androidx.constraintlayout.helper.widget.Flow
+                        android:id="@+id/headerDetailFlow"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        app:constraint_referenced_ids="tvConnectionDetail,tvBattery"
+                        app:flow_horizontalBias="0"
+                        app:flow_horizontalGap="@dimen/spacing_md"
+                        app:flow_horizontalStyle="spread_inside"
+                        app:flow_verticalAlign="center"
+                        app:flow_verticalGap="@dimen/card_stacked_fact_gap"
+                        app:flow_wrapMode="chain"
+                        app:layout_constraintBottom_toBottomOf="parent"
+                        app:layout_constraintEnd_toEndOf="parent"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintTop_toTopOf="parent" />
+
+                    <TextView
+                        android:id="@+id/tvConnectionDetail"
+                        style="@style/TextAppearance.Dish.CardDetail"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        app:layout_constrainedWidth="true" />
+
+                    <TextView
+                        android:id="@+id/tvBattery"
+                        style="@style/TextAppearance.Dish.CardDetail"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:drawablePadding="@dimen/spacing_xs"
+                        android:fontFeatureSettings="tnum"
+                        android:gravity="center_vertical|end"
+                        android:maxLines="1"
+                        android:visibility="gone" />
+                </androidx.constraintlayout.widget.ConstraintLayout>
+            </LinearLayout>
         </LinearLayout>
 
-        <View style="@style/Widget.Dish.Divider" />
-
-        <LinearLayout
-            android:id="@+id/llDecisions"
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:id="@+id/statusBand"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:paddingStart="@dimen/binding_zone_padding"
-            android:paddingTop="@dimen/binding_decisions_padding_top"
-            android:paddingEnd="@dimen/binding_zone_padding"
-            android:paddingBottom="@dimen/binding_zone_gap" />
+            android:layout_marginTop="@dimen/spacing_md"
+            android:minHeight="@dimen/card_status_min_height"
+            android:paddingStart="@dimen/card_bleed_inset"
+            android:paddingTop="@dimen/spacing_sm"
+            android:paddingEnd="@dimen/card_bleed_inset"
+            android:paddingBottom="@dimen/spacing_sm">
 
-        <View style="@style/Widget.Dish.Divider" />
+            <FrameLayout
+                android:id="@+id/statusMarkFrame"
+                android:layout_width="@dimen/card_status_mark_col"
+                android:layout_height="@dimen/card_status_mark_col"
+                app:layout_constraintBottom_toBottomOf="@id/tvStatusWords"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="@id/tvStatusWords">
+
+                <ImageView
+                    android:id="@+id/ivStatusMark"
+                    android:layout_width="@dimen/card_status_mark_size"
+                    android:layout_height="@dimen/card_status_mark_size"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_mark_ring" />
+
+                <ProgressBar
+                    android:id="@+id/pbStatusSpinner"
+                    style="?android:attr/progressBarStyleSmall"
+                    android:layout_width="@dimen/card_status_mark_size"
+                    android:layout_height="@dimen/card_status_mark_size"
+                    android:layout_gravity="center"
+                    android:indeterminateTint="@color/colorPrimary"
+                    android:visibility="gone" />
+            </FrameLayout>
+
+            <androidx.constraintlayout.helper.widget.Flow
+                android:id="@+id/statusFlow"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/spacing_md"
+                app:constraint_referenced_ids="tvStatusWords,btnStatusFix"
+                app:flow_horizontalBias="0"
+                app:flow_horizontalGap="@dimen/spacing_md"
+                app:flow_horizontalStyle="spread_inside"
+                app:flow_verticalAlign="center"
+                app:flow_verticalGap="@dimen/spacing_xs"
+                app:flow_wrapMode="chain"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toEndOf="@id/statusMarkFrame"
+                app:layout_constraintTop_toTopOf="parent" />
+
+            <TextView
+                android:id="@+id/tvStatusWords"
+                style="@style/TextAppearance.Dish.CardStatus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                app:layout_constrainedWidth="true" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnStatusFix"
+                style="@style/Widget.Dish.Button.Card.Fix"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:visibility="gone"
+                app:layout_constrainedWidth="true" />
+        </androidx.constraintlayout.widget.ConstraintLayout>
 
         <LinearLayout
-            android:id="@+id/llActions"
+            android:id="@+id/factsRegion"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:divider="@drawable/binding_gap_vertical"
+            android:layout_marginTop="@dimen/spacing_md"
             android:orientation="vertical"
-            android:paddingStart="@dimen/binding_zone_padding"
-            android:paddingTop="@dimen/binding_zone_gap"
-            android:paddingEnd="@dimen/binding_zone_padding"
-            android:paddingBottom="@dimen/binding_zone_padding"
-            android:showDividers="middle" />
-    </LinearLayout>
+            android:paddingStart="@dimen/card_bleed_inset"
+            android:paddingEnd="@dimen/card_bleed_inset">
 
-    <LinearLayout
-        android:id="@+id/edgeOverlay"
-        style="@style/Widget.Dish.Scrim"
-        android:gravity="center"
-        android:orientation="vertical"
-        android:padding="@dimen/binding_edge_padding">
+            <androidx.constraintlayout.widget.ConstraintLayout
+                android:id="@+id/factSendsToRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/card_fact_min_height">
 
-        <ImageView
-            android:id="@+id/ivEdgeIcon"
-            android:layout_width="@dimen/binding_edge_icon_size"
-            android:layout_height="@dimen/binding_edge_icon_size"
-            android:importantForAccessibility="no" />
+                <androidx.constraintlayout.helper.widget.Flow
+                    android:id="@+id/factSendsToFlow"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    app:constraint_referenced_ids="tvSendsToLabel,tvSendsToValue"
+                    app:flow_horizontalBias="0"
+                    app:flow_horizontalGap="@dimen/spacing_xl"
+                    app:flow_horizontalStyle="packed"
+                    app:flow_verticalAlign="center"
+                    app:flow_verticalGap="@dimen/card_stacked_fact_gap"
+                    app:flow_wrapMode="chain"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintEnd_toEndOf="parent"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintTop_toTopOf="parent" />
 
-        <TextView
-            android:id="@+id/tvEdgeTitle"
-            style="@style/TextAppearance.Dish.Title"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/binding_edge_gap"
-            android:gravity="center" />
+                <TextView
+                    android:id="@+id/tvSendsToLabel"
+                    style="@style/TextAppearance.Dish.CardLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="@dimen/binding_label_column_width"
+                    android:text="@string/card_label_sends_to"
+                    app:layout_constrainedWidth="true" />
+
+                <TextView
+                    android:id="@+id/tvSendsToValue"
+                    style="@style/TextAppearance.Dish.CardValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:drawablePadding="@dimen/spacing_md"
+                    android:ellipsize="end"
+                    android:gravity="center_vertical"
+                    android:maxLines="2"
+                    app:layout_constrainedWidth="true" />
+            </androidx.constraintlayout.widget.ConstraintLayout>
+
+            <androidx.constraintlayout.widget.ConstraintLayout
+                android:id="@+id/factEmulateRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/spacing_md"
+                android:minHeight="@dimen/card_fact_min_height">
+
+                <androidx.constraintlayout.helper.widget.Flow
+                    android:id="@+id/factEmulateFlow"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    app:constraint_referenced_ids="tvEmulateLabel,tvEmulateValue"
+                    app:flow_horizontalBias="0"
+                    app:flow_horizontalGap="@dimen/spacing_xl"
+                    app:flow_horizontalStyle="packed"
+                    app:flow_verticalAlign="center"
+                    app:flow_verticalGap="@dimen/card_stacked_fact_gap"
+                    app:flow_wrapMode="chain"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintEnd_toEndOf="parent"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintTop_toTopOf="parent" />
+
+                <TextView
+                    android:id="@+id/tvEmulateLabel"
+                    style="@style/TextAppearance.Dish.CardLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="@dimen/binding_label_column_width"
+                    android:text="@string/card_label_emulate_as"
+                    app:layout_constrainedWidth="true" />
+
+                <TextView
+                    android:id="@+id/tvEmulateValue"
+                    style="@style/TextAppearance.Dish.CardValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    app:layout_constrainedWidth="true" />
+            </androidx.constraintlayout.widget.ConstraintLayout>
+
+            <androidx.constraintlayout.widget.ConstraintLayout
+                android:id="@+id/factRatesRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/spacing_md"
+                android:minHeight="@dimen/card_fact_min_height">
+
+                <androidx.constraintlayout.helper.widget.Flow
+                    android:id="@+id/factRatesFlow"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    app:constraint_referenced_ids="tvRatesLabel,ratesValueGroup"
+                    app:flow_horizontalBias="0"
+                    app:flow_horizontalGap="@dimen/spacing_xl"
+                    app:flow_horizontalStyle="packed"
+                    app:flow_verticalAlign="center"
+                    app:flow_verticalGap="@dimen/card_stacked_fact_gap"
+                    app:flow_wrapMode="chain"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintEnd_toEndOf="parent"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintTop_toTopOf="parent" />
+
+                <TextView
+                    android:id="@+id/tvRatesLabel"
+                    style="@style/TextAppearance.Dish.CardLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="@dimen/binding_label_column_width"
+                    android:text="@string/card_label_rates"
+                    app:layout_constrainedWidth="true" />
+
+                <androidx.constraintlayout.widget.ConstraintLayout
+                    android:id="@+id/ratesValueGroup"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    app:layout_constrainedWidth="true">
+
+                    <androidx.constraintlayout.helper.widget.Flow
+                        android:id="@+id/ratesValueFlow"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        app:constraint_referenced_ids="tvRatesEmpty,tvRateInput,tvRateMotion"
+                        app:flow_horizontalBias="0"
+                        app:flow_horizontalGap="@dimen/spacing_xl"
+                        app:flow_horizontalStyle="packed"
+                        app:flow_verticalAlign="center"
+                        app:flow_verticalGap="@dimen/card_stacked_fact_gap"
+                        app:flow_wrapMode="chain"
+                        app:layout_constrainedWidth="true"
+                        app:layout_constraintBottom_toBottomOf="parent"
+                        app:layout_constraintEnd_toEndOf="parent"
+                        app:layout_constraintHorizontal_bias="0"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintTop_toTopOf="parent" />
+
+                    <TextView
+                        android:id="@+id/tvRatesEmpty"
+                        style="@style/TextAppearance.Dish.CardDetail"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:visibility="gone"
+                        app:layout_constrainedWidth="true" />
+
+                    <TextView
+                        android:id="@+id/tvRateInput"
+                        style="@style/TextAppearance.Dish.CardMono"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:drawablePadding="@dimen/spacing_xs"
+                        android:fontFeatureSettings="tnum"
+                        android:gravity="center_vertical"
+                        android:maxLines="1"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/tvRateMotion"
+                        style="@style/TextAppearance.Dish.CardMono"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:drawablePadding="@dimen/spacing_xs"
+                        android:fontFeatureSettings="tnum"
+                        android:gravity="center_vertical"
+                        android:maxLines="1"
+                        android:visibility="gone" />
+                </androidx.constraintlayout.widget.ConstraintLayout>
+            </androidx.constraintlayout.widget.ConstraintLayout>
+        </LinearLayout>
 
         <LinearLayout
-            android:id="@+id/edgeCountdownRow"
-            android:layout_width="wrap_content"
+            android:id="@+id/actionBar"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/binding_edge_gap"
-            android:gravity="center"
+            android:layout_marginTop="@dimen/spacing_md"
+            android:gravity="center_vertical"
+            android:minHeight="@dimen/card_action_bar_height"
             android:orientation="horizontal"
-            android:visibility="gone">
+            android:paddingStart="@dimen/card_bleed_inset"
+            android:paddingEnd="@dimen/card_bleed_inset">
 
-            <TextView
-                android:id="@+id/tvEdgeCountdown"
-                style="@style/TextAppearance.Dish.Display"
-                android:layout_width="wrap_content"
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnPrimaryFilled"
+                style="@style/Widget.Dish.Button.Card.Filled"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:textColor="@color/colorWarning" />
+                android:layout_weight="1"
+                android:visibility="gone" />
 
-            <TextView
-                style="@style/TextAppearance.Dish.Body.Mono"
-                android:layout_width="wrap_content"
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnPrimaryTonal"
+                style="@style/Widget.Dish.Button.Card.Tonal"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="@dimen/spacing_xs"
-                android:text="@string/binding_edge_seconds"
-                android:textColor="@color/colorOnSurfaceVariant" />
+                android:layout_weight="1"
+                android:visibility="gone" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnConfigure"
+                style="@style/Widget.Dish.Button.Card.Icon"
+                android:layout_width="@dimen/card_action_icon_width"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/spacing_md"
+                android:contentDescription="@string/binding_action_configure"
+                android:visibility="gone"
+                app:icon="@drawable/ic_tune" />
         </LinearLayout>
-
-        <TextView
-            android:id="@+id/tvEdgeDetail"
-            style="@style/TextAppearance.Dish.BodySmall"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/binding_edge_gap"
-            android:gravity="center"
-            android:textColor="@color/colorOnSurfaceVariant" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnEdgePrimary"
-            style="@style/Widget.Dish.Button.Tonal"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/binding_edge_actions_gap"
-            app:iconGravity="textStart" />
-
-        <ProgressBar
-            android:id="@+id/pbEdgeReconnect"
-            android:layout_width="@dimen/binding_edge_spinner_size"
-            android:layout_height="@dimen/binding_edge_spinner_size"
-            android:layout_marginTop="@dimen/binding_edge_actions_gap"
-            android:indeterminate="true"
-            android:indeterminateTint="@color/colorPrimary"
-            android:visibility="gone" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnEdgeSecondary"
-            style="@style/Widget.Dish.Button.Text"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/binding_edge_actions_gap"
-            android:visibility="gone" />
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

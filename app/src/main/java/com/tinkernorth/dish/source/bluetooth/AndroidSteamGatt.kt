@@ -114,8 +114,9 @@ internal class AndroidSteamGatt(
     override fun enableNotifications(characteristic: UUID): Boolean {
         val client = gatt ?: return false
         val input = client.getService(STEAM_BLE_SERVICE)?.getCharacteristic(characteristic) ?: return false
-        val config = input.getDescriptor(CLIENT_CHARACTERISTIC_CONFIG) ?: return false
-        val value = subscriptionValueFor(input.properties) ?: return false
+        val config = input.getDescriptor(CLIENT_CHARACTERISTIC_CONFIG)
+        val value = subscriptionValueFor(input.properties)
+        if (config == null || value == null) return false
         return notifyLocally(client, input) && writeDescriptor(client, config, value)
     }
 

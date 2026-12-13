@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.source.connection.moonlight
 
+import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.core.net.moonlight.enet.EnetProtocol
 import com.tinkernorth.dish.core.net.moonlight.enet.EnetWriter
 import com.tinkernorth.dish.core.net.moonlight.enet.commandHeader
@@ -24,7 +25,7 @@ internal class EnetHandshakeHost : Closeable {
 
     init {
         Thread {
-            runCatching {
+            bestEffort {
                 while (true) answer(receive())
             }
         }.apply {

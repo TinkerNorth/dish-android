@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="card_conn_this_phone">Ovaj telefon</string>
+    <string name="card_conn_bluetooth">Bluetooth</string>
+    <string name="card_conn_usb_direct">USB · Direct</string>
+    <string name="card_conn_usb_standard">USB · Standard</string>
+    <string name="card_battery_full">Puna</string>
+
+    <string name="card_status_streaming">Strimuje</string>
+    <string name="card_status_connected">Povezan</string>
+    <string name="card_status_not_connected">Nije povezan</string>
+    <string name="card_status_not_responding">Ne odgovara</string>
+    <string name="card_status_checking_pc">Provjeravam računar…</string>
+    <string name="card_status_layout_guessed">Raspored pogođen</string>
+    <string name="card_status_touchpad_needs_direct">Dodirna ploča traži Direct</string>
+    <string name="card_status_motion_needs_direct">Pokret traži Direct</string>
+    <string name="card_status_rumble_needs_direct">Vibracija traži Direct</string>
+    <plurals name="card_status_n_features_need_direct">
+        <item quantity="one">%1$d funkcija traži Direct</item>
+        <item quantity="few">%1$d funkcije traže Direct</item>
+        <item quantity="other">%1$d funkcija traži Direct</item>
+    </plurals>
+    <string name="card_status_mic_needs_access">Mikrofon traži pristup</string>
+    <string name="card_status_motion_stopped">Pokret zaustavljen</string>
+    <string name="card_status_speaker_not_playing">Zvučnik ne svira</string>
+    <string name="card_status_haptics_not_playing">Haptički zvuk ne svira</string>
+    <plurals name="card_status_n_problems">
+        <item quantity="one">%1$d problem</item>
+        <item quantity="few">%1$d problema</item>
+        <item quantity="other">%1$d problema</item>
+    </plurals>
+
+    <string name="card_fix_use_direct">Koristi Direct</string>
+    <string name="card_fix_check_buttons">Provjeri dugmad</string>
+    <string name="card_fix_allow">Dozvoli</string>
+    <string name="card_fix_see_why">Vidi zašto</string>
+    <string name="card_fix_see_all">Vidi sve</string>
+
+    <string name="card_label_sends_to">Šalje na</string>
+    <string name="card_label_emulate_as">Emulira kao</string>
+    <string name="card_label_rates">Brzine</string>
+    <string name="card_value_not_set">Nije postavljeno</string>
+    <string name="card_value_not_streaming">Ne strimuje</string>
+    <string name="card_value_not_available">Nije dostupno</string>
+
+    <string name="card_sends_slot_of">Slot %1$d od %2$d</string>
+    <string name="card_sends_slot_of_held">Slot %1$d od %2$d, zadržan</string>
+    <string name="card_sends_held">Zadržan</string>
+    <string name="card_sends_applying">Primjenjuje se…</string>
+    <string name="card_sends_waiting">Čeka</string>
+    <string name="card_sends_no_free_slot">Nema slobodnog slota</string>
+    <string name="card_sends_couldnt_bind">Povezivanje nije uspjelo</string>
+
+    <string name="card_action_bind">Poveži</string>
+    <string name="card_action_bind_elsewhere">Poveži drugdje</string>
+    <string name="card_action_try_again">Pokušaj ponovo</string>
+    <string name="card_action_open_gamepad">Otvori gamepad</string>
+    <string name="card_action_open_touchpad">Otvori dodirnu ploču</string>
+    <string name="card_action_open_mouse">Otvori miš</string>
+
+    <string name="pc_kind_satellite">Satellite</string>
+    <string name="pc_kind_moonlight">Moonlight host</string>
+    <string name="pc_kind_bluetooth">Bluetooth host</string>
+
+    <string name="pc_status_found">Pronađen</string>
+    <string name="pc_status_ready">Spreman</string>
+    <string name="pc_status_connecting">Povezivanje…</string>
+    <string name="pc_status_online">Na mreži</string>
+    <string name="pc_status_streaming">Strimuje</string>
+    <string name="pc_status_stopped_responding">Prestao odgovarati</string>
+    <string name="pc_status_offline">Van mreže</string>
+    <string name="pc_status_needs_pairing">Potrebno uparivanje</string>
+    <string name="pc_status_update_needed">Potrebno ažuriranje</string>
+    <string name="pc_status_update_ready">Ažuriranje spremno</string>
+
+    <string name="pc_label_session">Sesija</string>
+    <string name="pc_label_pointer">Pokazivač</string>
+
+    <plurals name="pc_session_slots_free">
+        <item quantity="one">%1$d slobodan slot</item>
+        <item quantity="few">%1$d slobodna slota</item>
+        <item quantity="other">%1$d slobodnih slotova</item>
+    </plurals>
+    <string name="pc_session_n_of_m_one">%1$d od %2$d · %3$s</string>
+    <plurals name="pc_session_n_of_m_yours">
+        <item quantity="one">%1$d od %2$d · %3$d tvoj</item>
+        <item quantity="few">%1$d od %2$d · %3$d tvoja</item>
+        <item quantity="other">%1$d od %2$d · %3$d tvojih</item>
+    </plurals>
+    <string name="pc_session_bt_ready">Spreman za kontroler</string>
+    <plurals name="pc_session_bt_one">
+        <item quantity="one">%1$d kontroler, kao gamepad</item>
+        <item quantity="few">%1$d kontrolera, kao gamepadovi</item>
+        <item quantity="other">%1$d kontrolera, kao gamepadovi</item>
+    </plurals>
+    <string name="pc_session_not_paired">Još nije uparen</string>
+    <string name="pc_session_paired_not_connected">Uparen, nije povezan</string>
+    <string name="pc_session_reaching">Tražim računar</string>
+    <string name="pc_session_offline_detail">Uspavan ili van mreže</string>
+    <string name="pc_session_needs_pairing">Računar je zaboravio ovaj uređaj</string>
+    <string name="pc_session_retrying">Pokušavam ponovo · slotovi zadržani</string>
+    <string name="pc_session_update_satellite">Potrebno ažuriranje Satellite-a</string>
+    <string name="pc_session_update_dish">Potrebno ažuriranje Dish-a</string>
+
+    <string name="pc_pointer_free">Slobodan</string>
+    <string name="pc_pointer_this_phone">Ovaj telefon</string>
+    <plurals name="pc_pointer_sources">
+        <item quantity="one">%1$d izvor</item>
+        <item quantity="few">%1$d izvora</item>
+        <item quantity="other">%1$d izvora</item>
+    </plurals>
+    <string name="pc_pointer_mouse_off">Upravljanje mišem je isključeno</string>
+
+    <string name="pc_action_pair">Upari</string>
+    <string name="pc_action_cancel">Otkaži</string>
+    <string name="pc_action_connect">Poveži</string>
+    <string name="pc_action_reconnect">Poveži ponovo</string>
+    <string name="pc_action_pair_again">Upari ponovo</string>
+    <string name="pc_action_how_to_update">Kako ažurirati</string>
+    <string name="pc_action_update_dish">Ažuriraj Dish</string>
+    <string name="pc_action_disabled_desc">%1$s, onemogućeno, %2$s</string>
+
+    <string name="pc_menu_inspect">Provjeri host</string>
+    <string name="pc_menu_disconnect">Prekini vezu</string>
+    <string name="pc_menu_quit_session">Zatvori sesiju</string>
+    <string name="pc_menu_pair_again">Upari ponovo</string>
+    <string name="pc_menu_forget">Zaboravi</string>
+
+    <string name="card_empty_controllers_title">Još nema kontrolera</string>
+
+    <string name="card_a11y_for_target">%1$s za %2$s</string>
+    <string name="card_a11y_rates_input">Ulaz %1$s</string>
+    <string name="card_a11y_rates_motion">Pokret %1$s</string>
+</resources>

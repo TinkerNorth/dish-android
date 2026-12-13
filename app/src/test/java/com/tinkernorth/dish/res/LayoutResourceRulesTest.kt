@@ -83,9 +83,50 @@ class LayoutResourceRulesTest {
         assertEquals(emptyList<String>(), missing.distinct())
     }
 
+    private fun nonVectorDrawables(): List<File> =
+        resRoots
+            .filter { it.isDirectory }
+            .flatMap { root -> root.listFiles().orEmpty().filter { it.name.startsWith("drawable") } }
+            .flatMap { it.listFiles().orEmpty().toList() }
+            .filter {
+                it.extension == "xml" &&
+                    !it.readText().trimStart().startsWith("<vector") &&
+                    !XML_VECTOR_TAG.containsMatchIn(it.readText())
+            }
+
+    @Test
+    fun `the raw hex colour rule catches short, 6-digit, and 8-digit hex literals while letting colour tokens through`() {
+        for (hex in RAW_HEX_LITERALS) {
+            assertEquals(hex, listOf("=\"$hex\""), rawHexColours("android:color=\"$hex\""))
+        }
+        assertEquals(emptyList<String>(), rawHexColours("""android:color="@color/colorSurface" android:tint="?attr/colorPrimary""""))
+    }
+
+    @Test
+    fun `no layout or non-vector drawable carries a raw hex colour, because every colour is a named token`() {
+        val checked = layouts() + nonVectorDrawables()
+        assertTrue("expected non-vector drawables in sweep", nonVectorDrawables().isNotEmpty())
+        val offenders =
+            checked.flatMap { file ->
+                val dirName = file.parentFile?.name.orEmpty()
+                rawHexColours(file.readText()).map { "$dirName/${file.name}: $it" }
+            }
+        assertEquals(
+            "a colour in a layout or drawable must be a @color or ?attr token, not a raw hex literal",
+            emptyList<String>(),
+            offenders,
+        )
+    }
+
     private fun rawSizes(xml: String): List<String> =
         RAW_SIZE
             .findAll(xml)
+            .map { it.value }
+            .toList()
+
+    private fun rawHexColours(xml: String): List<String> =
+        RAW_HEX_COLOUR
+            .findAll(XML_COMMENT.replace(xml, ""))
             .map { it.value }
             .toList()
 
@@ -93,10 +134,14 @@ class LayoutResourceRulesTest {
         val SWEPT_RES_DIRS = setOf("src/main/res", "src/github/res", "src/play/res", "src/donate/res")
 
         val RAW_LITERALS = listOf("16dp", "-4dp", "0.5dp", ".5dp", "3dip", "14sp", "12px", "1pt", "2mm", "1in", "0px", "0sp")
+        val RAW_HEX_LITERALS = listOf("#FFF", "#0000", "#123456", "#80FFFFFF")
 
         // 0dp is how a constrained or weighted child asks its parent for the size, not a magic
         // number, so it is the one literal allowed.
         val RAW_SIZE = Regex("""="(?!0dp")-?(?:\d+(?:\.\d+)?|\.\d+)(?:dp|dip|sp|px|pt|mm|in)"""")
+        val RAW_HEX_COLOUR = Regex("""="#[0-9a-fA-F]{3,8}"""")
+        val XML_COMMENT = Regex("""<!--[\s\S]*?-->""")
+        val XML_VECTOR_TAG = Regex("""<vector\b""")
         val DIMEN_REF = Regex("""@dimen/([a-zA-Z0-9_]+)""")
         val DIMEN_DECL = Regex("""<dimen name="([a-zA-Z0-9_]+)"""")
     }

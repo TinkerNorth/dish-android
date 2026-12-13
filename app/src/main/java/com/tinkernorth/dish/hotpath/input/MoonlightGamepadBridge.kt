@@ -2,8 +2,8 @@
 
 package com.tinkernorth.dish.hotpath.input
 
+import com.tinkernorth.dish.hotpath.overlay.TouchpadReportBuffer
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
-import com.tinkernorth.dish.ui.common.TouchpadReportBuffer
 
 /**
  * Native -> Kotlin upcall target for physical pads bound to a Moonlight host,

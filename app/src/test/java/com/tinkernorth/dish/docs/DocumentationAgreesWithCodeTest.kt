@@ -263,22 +263,6 @@ class DocumentationAgreesWithCodeTest {
         assertEquals(listOf("first\nblock", "second block"), sharedBlocksIn(fixture))
     }
 
-    private data class TypeRow(
-        val style: String,
-        val size: String,
-        val colour: String,
-        val family: String,
-        val weight: String,
-        val letterSpacing: String,
-        val lineSpacing: String,
-    )
-
-    private data class ColourRow(
-        val token: String,
-        val day: String,
-        val night: String,
-    )
-
     private companion object {
         const val FEWEST_DESTINATIONS = 15
         const val FEWEST_SHARED_BLOCKS = 7
@@ -293,158 +277,175 @@ class DocumentationAgreesWithCodeTest {
         const val SP_PREFIX = "text_"
         const val COLOURS = "app/src/main/res/values/colors.xml"
         const val NIGHT_COLOURS = "app/src/main/res/values-night/colors.xml"
-        const val TYPE_HEADER = "| Style | size | color | family | weight | spacing | line × |"
-        const val COLOUR_HEADER = "| Token | Light | Dark | Role |"
-        const val STYLE_PREFIX = "TextAppearance.Dish."
-        const val DIMEN_REFERENCE = "@dimen/"
-        const val REFERENCE = "@color/"
-        const val NONE = "none"
-
-        fun tokenNamed(words: String): String =
-            "color" + words.split('-', ' ').joinToString("") { it.replaceFirstChar(Char::uppercaseChar) }
-
-        fun tableLinesAfter(
-            document: String,
-            header: String,
-        ): List<String> =
-            document
-                .substringAfter(header)
-                .lineSequence()
-                .drop(2)
-                .takeWhile { it.startsWith("|") }
-                .toList()
-
-        fun typeLinesIn(document: String): List<String> = tableLinesAfter(document, TYPE_HEADER)
-
-        fun scaleListedIn(
-            document: String,
-            scale: String,
-        ): List<String> {
-            val list = Regex("""^- ${Regex.escape(scale)} scale: `([^`]+)`""", RegexOption.MULTILINE)
-            val names =
-                list
-                    .find(document)
-                    ?.groupValues
-                    ?.get(1)
-                    ?.split(',')
-                    ?.map(String::trim)
-                    .orEmpty()
-            val prefix = names.firstOrNull()?.substringBefore('_').orEmpty()
-            return names.map { if (it.startsWith('_')) prefix + it else it }
-        }
-
-        fun typeRowOf(line: String): TypeRow? {
-            val cells = TYPE_ROW.find(line)?.groupValues ?: return null
-            return TypeRow(cells[1], cells[2], tokenNamed(cells[3]), cells[4], cells[5], cells[6], cells[7])
-        }
-
-        fun dimensIn(xml: String): Map<String, String> = DIMEN.findAll(xml).associate { it.groupValues[1] to it.groupValues[2] }
-
-        fun resolvedDimen(
-            value: String,
-            dimens: Map<String, String>,
-        ): String {
-            val named = value.removePrefix(DIMEN_REFERENCE)
-            val isAReference = named != value
-            return if (isAReference) resolvedDimen(checkNotNull(dimens[named]) { "no dimen named $named" }, dimens) else value
-        }
-
-        fun typeDeclaredBy(
-            xml: String,
-            dimens: Map<String, String>,
-        ): Set<TypeRow> =
-            STYLE
-                .findAll(xml)
-                .map { style ->
-                    val items = ITEM.findAll(style.groupValues[2]).associate { it.groupValues[1] to it.groupValues[2] }
-                    TypeRow(
-                        style = style.groupValues[1],
-                        size = resolvedDimen(items["textSize"] ?: NONE, dimens),
-                        colour = (items["textColor"] ?: NONE).removePrefix(REFERENCE),
-                        family = items["fontFamily"] ?: NONE,
-                        weight = items["textStyle"] ?: NONE,
-                        letterSpacing = items["letterSpacing"] ?: NONE,
-                        lineSpacing = items["lineSpacingMultiplier"] ?: NONE,
-                    )
-                }.toSet()
-
-        fun colourLinesIn(document: String): List<String> = tableLinesAfter(document, COLOUR_HEADER)
-
-        fun colourRowOf(line: String): ColourRow? {
-            val cells = COLOUR_ROW.find(line)?.groupValues ?: return null
-            val day = cells[2]
-            val night = cells[3].ifEmpty { day }
-            return ColourRow(cells[1], day, night)
-        }
-
-        fun coloursIn(xml: String): Map<String, String> = COLOUR.findAll(xml).associate { it.groupValues[1] to it.groupValues[2].trim() }
-
-        val STYLE = Regex("""<style name="${Regex.escape(STYLE_PREFIX)}([\w.]+)"[^>]*>(.*?)</style>""", RegexOption.DOT_MATCHES_ALL)
-        val ITEM = Regex("""<item name="android:(\w+)">([^<]*)</item>""")
-        val DIMEN = Regex("""<dimen name="(\w+)">\s*([^<\s]+)\s*</dimen>""")
-        val COLOUR = Regex("""<color name="(\w+)">([^<]+)</color>""")
-        val TYPE_ROW =
-            Regex(
-                """^\|\s*`([\w.]+)`\s*\|\s*(\d+sp)\s*\|\s*([\w -]+?)\s*\|\s*([\w-]+)\s*\|\s*(\w+)\s*\|\s*([\w.]+)\s*\|\s*([\w.]+)\s*\|$""",
-            )
-        val COLOUR_ROW = Regex("""^\|\s*`(color\w+)`\s*\|\s*`(\w+)`\s*\|\s*(?:`(\w+)`|\(same\))\s*\|[^|]*\|$""")
-
-        fun newestReleasedIn(changelog: String): String? =
-            Regex("""^## \[(\d+\.\d+\.\d+)]""", RegexOption.MULTILINE).find(changelog)?.groupValues?.get(1)
-
-        fun currentReleaseNamedBy(readme: String): String? =
-            Regex("""Dish for Android (\d+\.\d+\.\d+) is the current release""").find(readme)?.groupValues?.get(1)
-
-        fun relativeLinksIn(readme: String): List<String> =
-            Regex("""]\(([^)\s]+)\)|<img\s[^>]*?src="([^"]+)"""")
-                .findAll(readme)
-                .map { match -> match.groupValues.drop(1).first { it.isNotEmpty() } }
-                .filterNot { it.startsWith("#") || Regex("""^[a-z]+:""").containsMatchIn(it) }
-                .map { it.substringBefore('#') }
-                .toList()
-
-        fun sharedBlocksIn(fixture: String): List<String> =
-            fixture
-                .split("<!-- shared block -->")
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-
-        fun protocolClaimedBy(document: String): Int? =
-            Regex("""implements\s+protocol\s+(\d+)""")
-                .find(document)
-                ?.groupValues
-                ?.get(1)
-                ?.toInt()
-
-        fun pinnedVersion(
-            cmake: String,
-            artifact: String,
-        ): String? =
-            Regex("""$artifact([0-9]+\.[0-9]+(?:\.[0-9]+)?)(?:-stable)?\.tar\.gz""")
-                .find(cmake)
-                ?.groupValues
-                ?.get(1)
-
-        fun versionStringOf(cmake: String): String? = Regex("""SODIUM_VERSION_STRING \\"([0-9.]+)\\"""").find(cmake)?.groupValues?.get(1)
-
-        fun hashOf(
-            cmake: String,
-            artifact: String,
-        ): String? =
-            Regex("""$artifact[0-9.]+(?:-stable)?\.tar\.gz[\s\S]*?URL_HASH SHA256=([0-9a-f]{64})""")
-                .find(cmake)
-                ?.groupValues
-                ?.get(1)
-
-        fun destinationsOf(graph: String): Set<String> =
-            Regex("""<activity\s[^>]*?android:id="@\+id/(\w+)"""")
-                .findAll(graph)
-                .map { it.groupValues[1] }
-                .toSet()
-
-        fun destinationsDocumentedIn(document: String): Set<String> =
-            tableLinesAfter(document, "| Destination | Activity | Args |")
-                .mapNotNull { Regex("""^\|\s*`(\w+)`""").find(it)?.groupValues?.get(1) }
-                .toSet()
     }
 }
+
+private data class TypeRow(
+    val style: String,
+    val size: String,
+    val colour: String,
+    val family: String,
+    val weight: String,
+    val letterSpacing: String,
+    val lineSpacing: String,
+)
+
+private data class ColourRow(
+    val token: String,
+    val day: String,
+    val night: String,
+)
+
+private const val TYPE_HEADER = "| Style | size | color | family | weight | spacing | line × |"
+private const val COLOUR_HEADER = "| Token | Light | Dark | Role |"
+private const val STYLE_PREFIX = "TextAppearance.Dish."
+private const val DIMEN_REFERENCE = "@dimen/"
+private const val REFERENCE = "@color/"
+private const val NONE = "none"
+
+private val STYLE = Regex("""<style name="${Regex.escape(STYLE_PREFIX)}([\w.]+)"[^>]*>(.*?)</style>""", RegexOption.DOT_MATCHES_ALL)
+private val ITEM = Regex("""<item name="android:(\w+)">([^<]*)</item>""")
+private val DIMEN = Regex("""<dimen name="(\w+)">\s*([^<\s]+)\s*</dimen>""")
+private val COLOUR = Regex("""<color name="(\w+)">([^<]+)</color>""")
+private val TYPE_ROW =
+    Regex(
+        """^\|\s*`([\w.]+)`\s*\|\s*(\d+sp)\s*\|\s*([\w -]+?)\s*\|\s*([\w-]+)\s*\|\s*(\w+)\s*\|\s*([\w.]+)\s*\|\s*([\w.]+)\s*\|$""",
+    )
+private val COLOUR_ROW = Regex("""^\|\s*`(color\w+)`\s*\|\s*`(\w+)`\s*\|\s*(?:`(\w+)`|\(same\))\s*\|[^|]*\|$""")
+
+private fun tokenNamed(words: String): String =
+    "color" + words.split('-', ' ').joinToString("") { it.replaceFirstChar(Char::uppercaseChar) }
+
+private fun tableLinesAfter(
+    document: String,
+    header: String,
+): List<String> =
+    document
+        .substringAfter(header)
+        .lineSequence()
+        .drop(2)
+        .takeWhile { it.startsWith("|") }
+        .toList()
+
+private fun typeLinesIn(document: String): List<String> = tableLinesAfter(document, TYPE_HEADER)
+
+private fun scaleListedIn(
+    document: String,
+    scale: String,
+): List<String> {
+    val list = Regex("""^- ${Regex.escape(scale)} scale: `([^`]+)`""", RegexOption.MULTILINE)
+    val names =
+        list
+            .find(document)
+            ?.groupValues
+            ?.get(1)
+            ?.split(',')
+            ?.map(String::trim)
+            .orEmpty()
+    val prefix = names.firstOrNull()?.substringBefore('_').orEmpty()
+    return names.map { if (it.startsWith('_')) prefix + it else it }
+}
+
+private fun typeRowOf(line: String): TypeRow? {
+    val cells = TYPE_ROW.find(line)?.groupValues ?: return null
+    return TypeRow(cells[1], cells[2], tokenNamed(cells[3]), cells[4], cells[5], cells[6], cells[7])
+}
+
+private fun dimensIn(xml: String): Map<String, String> = DIMEN.findAll(xml).associate { it.groupValues[1] to it.groupValues[2] }
+
+private fun resolvedDimen(
+    value: String,
+    dimens: Map<String, String>,
+): String {
+    val named = value.removePrefix(DIMEN_REFERENCE)
+    val isAReference = named != value
+    return if (isAReference) resolvedDimen(checkNotNull(dimens[named]) { "no dimen named $named" }, dimens) else value
+}
+
+private fun typeDeclaredBy(
+    xml: String,
+    dimens: Map<String, String>,
+): Set<TypeRow> =
+    STYLE
+        .findAll(xml)
+        .map { style ->
+            val items = ITEM.findAll(style.groupValues[2]).associate { it.groupValues[1] to it.groupValues[2] }
+            TypeRow(
+                style = style.groupValues[1],
+                size = resolvedDimen(items["textSize"] ?: NONE, dimens),
+                colour = (items["textColor"] ?: NONE).removePrefix(REFERENCE),
+                family = items["fontFamily"] ?: NONE,
+                weight = items["textStyle"] ?: NONE,
+                letterSpacing = items["letterSpacing"] ?: NONE,
+                lineSpacing = items["lineSpacingMultiplier"] ?: NONE,
+            )
+        }.toSet()
+
+private fun colourLinesIn(document: String): List<String> = tableLinesAfter(document, COLOUR_HEADER)
+
+private fun colourRowOf(line: String): ColourRow? {
+    val cells = COLOUR_ROW.find(line)?.groupValues ?: return null
+    val day = cells[2]
+    val night = cells[3].ifEmpty { day }
+    return ColourRow(cells[1], day, night)
+}
+
+private fun coloursIn(xml: String): Map<String, String> = COLOUR.findAll(xml).associate { it.groupValues[1] to it.groupValues[2].trim() }
+
+private fun newestReleasedIn(changelog: String): String? =
+    Regex("""^## \[(\d+\.\d+\.\d+)]""", RegexOption.MULTILINE).find(changelog)?.groupValues?.get(1)
+
+private fun currentReleaseNamedBy(readme: String): String? =
+    Regex("""Dish for Android (\d+\.\d+\.\d+) is the current release""").find(readme)?.groupValues?.get(1)
+
+private fun relativeLinksIn(readme: String): List<String> =
+    Regex("""]\(([^)\s]+)\)|<img\s[^>]*?src="([^"]+)"""")
+        .findAll(readme)
+        .map { match -> match.groupValues.drop(1).first { it.isNotEmpty() } }
+        .filterNot { it.startsWith("#") || Regex("""^[a-z]+:""").containsMatchIn(it) }
+        .map { it.substringBefore('#') }
+        .toList()
+
+private fun sharedBlocksIn(fixture: String): List<String> =
+    fixture
+        .split("<!-- shared block -->")
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+
+private fun protocolClaimedBy(document: String): Int? =
+    Regex("""implements\s+protocol\s+(\d+)""")
+        .find(document)
+        ?.groupValues
+        ?.get(1)
+        ?.toInt()
+
+private fun pinnedVersion(
+    cmake: String,
+    artifact: String,
+): String? =
+    Regex("""$artifact([0-9]+\.[0-9]+(?:\.[0-9]+)?)(?:-stable)?\.tar\.gz""")
+        .find(cmake)
+        ?.groupValues
+        ?.get(1)
+
+private fun versionStringOf(cmake: String): String? = Regex("""SODIUM_VERSION_STRING \\"([0-9.]+)\\"""").find(cmake)?.groupValues?.get(1)
+
+private fun hashOf(
+    cmake: String,
+    artifact: String,
+): String? =
+    Regex("""$artifact[0-9.]+(?:-stable)?\.tar\.gz[\s\S]*?URL_HASH SHA256=([0-9a-f]{64})""")
+        .find(cmake)
+        ?.groupValues
+        ?.get(1)
+
+private fun destinationsOf(graph: String): Set<String> =
+    Regex("""<activity\s[^>]*?android:id="@\+id/(\w+)"""")
+        .findAll(graph)
+        .map { it.groupValues[1] }
+        .toSet()
+
+private fun destinationsDocumentedIn(document: String): Set<String> =
+    tableLinesAfter(document, "| Destination | Activity | Args |")
+        .mapNotNull { Regex("""^\|\s*`(\w+)`""").find(it)?.groupValues?.get(1) }
+        .toSet()

@@ -2,12 +2,6 @@
 
 package com.tinkernorth.dish.core.update
 
-import com.tinkernorth.dish.core.update.BACKOFF_BASE_MS
-import com.tinkernorth.dish.core.update.BACKOFF_CAP_MS
-import com.tinkernorth.dish.core.update.PERIODIC_INTERVAL_MS
-import com.tinkernorth.dish.core.update.RECONNECT_CHECK_DELAY_MS
-import com.tinkernorth.dish.core.update.STARTUP_DELAY_MS
-import com.tinkernorth.dish.core.update.reduce
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

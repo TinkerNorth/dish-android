@@ -6,6 +6,7 @@ import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
 import com.tinkernorth.dish.repository.TrackpadPick
 import com.tinkernorth.dish.repository.TrackpadPickPreference
 import com.tinkernorth.dish.repository.TrackpadPickRepository
+import com.tinkernorth.dish.repository.trackpadPickFromWire
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -18,7 +19,7 @@ class TrackpadPickStore
         private val repo: TrackpadPickRepository,
     ) : AbstractStateSource<Map<String, TrackpadPick>>(initialState = emptyMap()) {
         init {
-            setState(repo.all().mapNotNull { stored -> TrackpadPick.fromWire(stored.pick)?.let { stored.slotId to it } }.toMap())
+            setState(repo.all().mapNotNull { stored -> trackpadPickFromWire(stored.pick)?.let { stored.slotId to it } }.toMap())
         }
 
         fun setPick(

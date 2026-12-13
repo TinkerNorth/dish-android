@@ -3,48 +3,40 @@
 package com.tinkernorth.dish.ui.common
 
 import android.view.MotionEvent
-import com.tinkernorth.dish.ui.common.ABXY_BTN_SPACING_FACTOR
-import com.tinkernorth.dish.ui.common.ABXY_CENTER_ZONE_FRACTION
-import com.tinkernorth.dish.ui.common.CENTER_BTN_PICKUP_FACTOR
-import com.tinkernorth.dish.ui.common.DPAD_DIAGONAL_THRESHOLD
-import com.tinkernorth.dish.ui.common.PICKUP_RADIUS_FACTOR
-import com.tinkernorth.dish.ui.common.TRACKPAD_TAP_MAX_MS
-import com.tinkernorth.dish.ui.common.TRIGGER_MAX
-import kotlin.math.abs
-import kotlin.math.hypot
-import kotlin.math.max
-import kotlin.math.min
+import com.tinkernorth.dish.core.model.PadControl
+import com.tinkernorth.dish.hotpath.overlay.TouchpadState
 
 internal class GamepadGestureRecognizer {
     var state: GamepadTouchView.GamepadState = GamepadTouchView.GamepadState()
         private set
 
-    var trackpadMode: GamepadTouchView.TrackpadMode = GamepadTouchView.TrackpadMode.NONE
+    private val trackpad = GamepadTrackpadTracker()
+
+    var trackpadMode: GamepadTouchView.TrackpadMode
+        get() = trackpad.mode
+        set(value) {
+            trackpad.mode = value
+        }
 
     // False for emulated types without analog triggers (Switch Pro): a rail
     // touch is then a plain full press, the way it always was.
     var analogTriggers: Boolean = true
 
-    var trackpadTapSlopPx: Float = 0f
+    var trackpadTapSlopPx: Float
+        get() = trackpad.tapSlopPx
+        set(value) {
+            trackpad.tapSlopPx = value
+        }
 
     // Wire-shaped trackpad snapshot, mutated in place like [state]; the view forwards it
     // whenever [consumeTrackpadDirty] reports a change.
-    val trackpadState = TouchpadSurfaceView.TouchpadState()
+    val trackpadState: TouchpadState get() = trackpad.state
 
     data class TrackpadTap(
         val x: Short,
         val y: Short,
         val trackingId: Int,
         val eventTimeMs: Long,
-    )
-
-    private class TrackpadTouch(
-        val downX: Float,
-        val downY: Float,
-        val downTimeMs: Long,
-        val xNorm: Short,
-        val yNorm: Short,
-        var moved: Boolean = false,
     )
 
     var leftStickDx = 0f
@@ -81,24 +73,9 @@ internal class GamepadGestureRecognizer {
         GamepadTouchView.BTN_A or GamepadTouchView.BTN_B or
             GamepadTouchView.BTN_X or GamepadTouchView.BTN_Y
 
-    private val trackpadSlotForPointer = HashMap<Int, Int>(4)
-    private val trackpadTouches = HashMap<Int, TrackpadTouch>(4)
-    private val trackpadClickPointers = mutableSetOf<Int>()
-    private var nextTrackpadTrackingId = 0
-    private var trackpadDirty = false
-    private var pendingTrackpadTap: TrackpadTap? = null
+    fun consumeTrackpadDirty(): Boolean = trackpad.consumeDirty()
 
-    fun consumeTrackpadDirty(): Boolean {
-        val dirty = trackpadDirty
-        trackpadDirty = false
-        return dirty
-    }
-
-    fun takePendingTrackpadTap(): TrackpadTap? {
-        val tap = pendingTrackpadTap
-        pendingTrackpadTap = null
-        return tap
-    }
+    fun takePendingTrackpadTap(): TrackpadTap? = trackpad.takePendingTap()
 
     fun onTouchEvent(
         event: MotionEvent,
@@ -113,7 +90,7 @@ internal class GamepadGestureRecognizer {
             MotionEvent.ACTION_MOVE -> {
                 // Drain historical samples (oldest to newest) so vsync-coalesced intermediate finger positions each become a wire report.
                 // Event times ride only while a trackpad finger is down; they stamp the touch frames.
-                val trackpadLive = trackpadSlotForPointer.isNotEmpty()
+                val trackpadLive = trackpad.hasActiveTouch
                 val historySize = event.historySize
                 for (h in 0 until historySize) {
                     val historicalTimeMs = if (trackpadLive) event.getHistoricalEventTime(h) else 0L
@@ -155,7 +132,7 @@ internal class GamepadGestureRecognizer {
         state = GamepadTouchView.GamepadState()
         resetStickDeltas()
         resetPointerIds()
-        resetTrackpad()
+        trackpad.reset()
     }
 
     private fun resetStickDeltas() {
@@ -180,25 +157,6 @@ internal class GamepadGestureRecognizer {
         lbPointerId = INVALID_POINTER
         rbPointerId = INVALID_POINTER
         abxyPointerBits.clear()
-    }
-
-    private fun resetTrackpad() {
-        trackpadSlotForPointer.clear()
-        trackpadTouches.clear()
-        trackpadClickPointers.clear()
-        pendingTrackpadTap = null
-
-        val hadFingersDown = trackpadState.anyFingerDown()
-        if (!hadFingersDown) return
-        // Clean lift so the receiver never keeps a finger the screen no longer holds.
-        trackpadState.finger0Active = false
-        trackpadState.finger1Active = false
-        trackpadState.finger0X = 0
-        trackpadState.finger0Y = 0
-        trackpadState.finger1X = 0
-        trackpadState.finger1Y = 0
-        trackpadState.buttonPressed = false
-        trackpadDirty = true
     }
 
     // The controls a finger can land on, in hit-test precedence.
@@ -321,10 +279,10 @@ internal class GamepadGestureRecognizer {
             }
             Region.DPAD -> {
                 dpadPointerId = pid
-                updateDpad(x, y, l)
+                state.hatSwitch = dpadHatSwitchFor(x, y, l)
             }
             Region.ABXY -> {
-                abxyPointerBits[pid] = computeAbxyZone(x, y, l)
+                abxyPointerBits[pid] = abxyZoneBitsFor(x, y, l, abxyMask)
                 refreshAbxyButtons()
             }
             // Momentary like the pad's own mute button: the press is an edge, and what it
@@ -333,60 +291,15 @@ internal class GamepadGestureRecognizer {
             Region.SELECT -> state.buttons = state.buttons or GamepadTouchView.BTN_SELECT
             Region.START -> state.buttons = state.buttons or GamepadTouchView.BTN_START
             Region.HOME -> state.buttons = state.buttons or GamepadTouchView.BTN_HOME
-            Region.TRACKPAD -> l.trackpadRect?.let { tp -> trackpadPointerDown(pid, x, y, tp, event.eventTime) }
+            Region.TRACKPAD ->
+                l.trackpadRect?.let { tp ->
+                    if (trackpad.pointerDown(pid, x, y, tp, event.eventTime)) {
+                        state.buttons = state.buttons or GamepadTouchView.BTN_TOUCHPAD_CLICK
+                    }
+                }
             // A click pointer is only ever assigned on the release side; regionAt never yields it.
             Region.TRACKPAD_CLICK, Region.NONE -> Unit
         }
-    }
-
-    private fun trackpadPointerDown(
-        pid: Int,
-        x: Float,
-        y: Float,
-        tp: Box,
-        timeMs: Long,
-    ) {
-        if (trackpadMode == GamepadTouchView.TrackpadMode.CLICK) {
-            trackpadClickPointers += pid
-            state.buttons = state.buttons or GamepadTouchView.BTN_TOUCHPAD_CLICK
-            return
-        }
-        val slot =
-            when {
-                !trackpadState.finger0Active -> 0
-                !trackpadState.finger1Active -> 1
-                else -> return
-            }
-        trackpadSlotForPointer[pid] = slot
-        val trackingId = nextTrackpadTrackingId++ and TRACKING_ID_WRAP_MASK
-        val xNorm = trackpadNorm(x, tp.centerX, tp.width)
-        val yNorm = trackpadNorm(y, tp.centerY, tp.height)
-        if (slot == 0) {
-            trackpadState.finger0Active = true
-            trackpadState.finger0TrackingId = trackingId
-            trackpadState.finger0X = xNorm
-            trackpadState.finger0Y = yNorm
-        } else {
-            trackpadState.finger1Active = true
-            trackpadState.finger1TrackingId = trackingId
-            trackpadState.finger1X = xNorm
-            trackpadState.finger1Y = yNorm
-        }
-        trackpadState.eventTimeMs = timeMs
-        trackpadTouches[pid] = TrackpadTouch(x, y, timeMs, xNorm, yNorm)
-        trackpadDirty = true
-    }
-
-    // Same int16 normalisation as TouchpadSurfaceView, rect-relative; the receiver owns
-    // the mapping to the emulated pad's own coordinate space.
-    private fun trackpadNorm(
-        v: Float,
-        center: Float,
-        span: Float,
-    ): Short {
-        val s = max(span, 1f)
-        val lo = center - s / 2f
-        return spanToWire(v - lo, s)
     }
 
     private fun applyPointerMove(
@@ -424,53 +337,28 @@ internal class GamepadGestureRecognizer {
             state.rightX = r.axisX
             state.rightY = r.axisY
         }
-        // A claimed trigger rail keeps following the finger for the whole gesture,
-        // clamped to the rail's span, so a slide off the edge holds its value.
         if (pid == ltPointerId) {
             state.leftTrigger = triggerRailValue(y, l.ltRect.top, l.ltRect.bottom, analogTriggers)
         }
         if (pid == rtPointerId) {
             state.rightTrigger = triggerRailValue(y, l.rtRect.top, l.rtRect.bottom, analogTriggers)
         }
-        // Once a pointer claims the d-pad, the angle from its centre drives the hat for the
-        // rest of the gesture, even when dragged outside the rect.
         if (pid == dpadPointerId) {
-            updateDpad(x, y, l)
+            state.hatSwitch = dpadHatSwitchFor(x, y, l)
         }
         val currentBits = abxyPointerBits[pid]
         if (currentBits != null) {
-            val newBits = computeAbxyZone(x, y, l)
+            val newBits = abxyZoneBitsFor(x, y, l, abxyMask)
             if (newBits != currentBits) {
                 abxyPointerBits[pid] = newBits
                 refreshAbxyButtons()
             }
         }
-        val trackpadSlot = trackpadSlotForPointer[pid]
-        val tp = l.trackpadRect
-        if (trackpadSlot != null && tp != null) {
-            val xNorm = trackpadNorm(x, tp.centerX, tp.width)
-            val yNorm = trackpadNorm(y, tp.centerY, tp.height)
-            if (trackpadSlot == 0) {
-                trackpadState.finger0X = xNorm
-                trackpadState.finger0Y = yNorm
-            } else {
-                trackpadState.finger1X = xNorm
-                trackpadState.finger1Y = yNorm
-            }
-            trackpadState.eventTimeMs = eventTimeMs
-            trackpadDirty = true
-            trackpadTouches[pid]?.let { touch ->
-                if (!touch.moved && hypot(x - touch.downX, y - touch.downY) > trackpadTapSlopPx) {
-                    touch.moved = true
-                }
-            }
-        }
+        trackpad.pointerMove(pid, x, y, l.trackpadRect, eventTimeMs)
     }
 
     // The control a lifted pointer was holding. Button regions clear by pointer ID (never by
-    // position) so a drag-off before release doesn't leave the bit stuck. The stick clicks are
-    // tracked like the rest; only the centre buttons and the mute pill are not, which is what
-    // NONE ends up meaning.
+    // position) so a drag-off before release doesn't leave the bit stuck.
     private fun ownerOf(pid: Int): Region =
         when {
             pid == leftStickPointerId -> Region.LEFT_STICK
@@ -483,8 +371,8 @@ internal class GamepadGestureRecognizer {
             abxyPointerBits.containsKey(pid) -> Region.ABXY
             pid == lbPointerId -> Region.LB
             pid == rbPointerId -> Region.RB
-            pid in trackpadClickPointers -> Region.TRACKPAD_CLICK
-            trackpadSlotForPointer.containsKey(pid) -> Region.TRACKPAD
+            trackpad.isClickPointer(pid) -> Region.TRACKPAD_CLICK
+            trackpad.isTouchPointer(pid) -> Region.TRACKPAD
             else -> Region.NONE
         }
 
@@ -523,7 +411,7 @@ internal class GamepadGestureRecognizer {
                 state.buttons = state.buttons and GamepadTouchView.BTN_RB.inv()
             }
             Region.TRACKPAD_CLICK -> releaseTrackpadClick(pid)
-            Region.TRACKPAD -> trackpadPointerUp(pid, event.eventTime)
+            Region.TRACKPAD -> trackpad.pointerUp(pid, event.eventTime)
             // The centre buttons and the mute pill aren't pointer-tracked: drop them all on any
             // unmatched up. The stick clicks are, and only their own pointer releases them.
             Region.MIC_MUTE, Region.SELECT, Region.START, Region.HOME, Region.NONE -> releaseCentreButtons()
@@ -565,104 +453,13 @@ internal class GamepadGestureRecognizer {
     }
 
     private fun releaseTrackpadClick(pid: Int) {
-        trackpadClickPointers.remove(pid)
-        if (trackpadClickPointers.isEmpty()) {
+        if (trackpad.releaseClick(pid)) {
             state.buttons = state.buttons and GamepadTouchView.BTN_TOUCHPAD_CLICK.inv()
         }
     }
 
     private fun releaseCentreButtons() {
         state.buttons = state.buttons and UNTRACKED_BUTTONS.inv()
-    }
-
-    private fun trackpadPointerUp(
-        pid: Int,
-        eventTimeMs: Long,
-    ) {
-        val trackpadSlot = trackpadSlotForPointer.remove(pid) ?: return
-        if (trackpadSlot == 0) {
-            trackpadState.finger0Active = false
-            trackpadState.finger0X = 0
-            trackpadState.finger0Y = 0
-        } else {
-            trackpadState.finger1Active = false
-            trackpadState.finger1X = 0
-            trackpadState.finger1Y = 0
-        }
-        trackpadState.eventTimeMs = eventTimeMs
-        trackpadDirty = true
-        val touch = trackpadTouches.remove(pid) ?: return
-        // A quick, still touch is the pad click; the view replays it as a press pulse
-        // once this lift frame has gone out.
-        val isQuickStillLift = !touch.moved && eventTimeMs - touch.downTimeMs <= TRACKPAD_TAP_MAX_MS
-        val padIsClear = !trackpadState.anyFingerDown()
-        if (isQuickStillLift && padIsClear) {
-            pendingTrackpadTap =
-                TrackpadTap(
-                    x = touch.xNorm,
-                    y = touch.yNorm,
-                    trackingId = nextTrackpadTrackingId++ and TRACKING_ID_WRAP_MASK,
-                    eventTimeMs = eventTimeMs,
-                )
-        }
-    }
-
-    private fun updateDpad(
-        x: Float,
-        y: Float,
-        l: GamepadLayout,
-    ) {
-        val dx = x - l.dpadRect.centerX
-        val dy = y - l.dpadRect.centerY
-        if (dx == 0f && dy == 0f) {
-            state.hatSwitch = GamepadTouchView.HAT_NONE
-            return
-        }
-        val absDx = abs(dx)
-        val absDy = abs(dy)
-        val major = max(absDx, absDy)
-        val minor = min(absDx, absDy)
-        val isDiagonal = (minor / major) >= DPAD_DIAGONAL_THRESHOLD
-        val east = dx > 0
-        val south = dy > 0
-        state.hatSwitch =
-            when {
-                isDiagonal && east && south -> GamepadTouchView.HAT_SE
-                isDiagonal && east && !south -> GamepadTouchView.HAT_NE
-                isDiagonal && !east && south -> GamepadTouchView.HAT_SW
-                isDiagonal && !east && !south -> GamepadTouchView.HAT_NW
-                absDx >= absDy -> if (east) GamepadTouchView.HAT_E else GamepadTouchView.HAT_W
-                else -> if (south) GamepadTouchView.HAT_S else GamepadTouchView.HAT_N
-            }
-    }
-
-    private fun computeAbxyZone(
-        x: Float,
-        y: Float,
-        l: GamepadLayout,
-    ): Int {
-        val dx = x - l.abxyRect.centerX
-        val dy = y - l.abxyRect.centerY
-        val sp = l.btnRadius * ABXY_BTN_SPACING_FACTOR
-        val centerR = sp * ABXY_CENTER_ZONE_FRACTION
-        if ((dx * dx + dy * dy) < centerR * centerR) {
-            return abxyMask
-        }
-        val absDx = abs(dx)
-        val absDy = abs(dy)
-        val major = max(absDx, absDy)
-        val minor = min(absDx, absDy)
-        val isDiagonal = (minor / major) >= DPAD_DIAGONAL_THRESHOLD
-        val east = dx > 0
-        val south = dy > 0
-        return when {
-            isDiagonal && east && south -> GamepadTouchView.BTN_A or GamepadTouchView.BTN_B
-            isDiagonal && east && !south -> GamepadTouchView.BTN_Y or GamepadTouchView.BTN_B
-            isDiagonal && !east && south -> GamepadTouchView.BTN_A or GamepadTouchView.BTN_X
-            isDiagonal && !east && !south -> GamepadTouchView.BTN_Y or GamepadTouchView.BTN_X
-            absDx >= absDy -> if (east) GamepadTouchView.BTN_B else GamepadTouchView.BTN_X
-            else -> if (south) GamepadTouchView.BTN_A else GamepadTouchView.BTN_Y
-        }
     }
 
     private fun refreshAbxyButtons() {
@@ -676,9 +473,7 @@ internal class GamepadGestureRecognizer {
 
         // First match wins. The mic-mute pill is checked before the three centre circles, not just
         // before the trackpad: the pill hangs directly below the home button, and on a short screen
-        // the layout clamps it up into the home pickup halo. The halo is a forgiveness zone around
-        // an invisible boundary; the pill is a drawn rect, so a finger inside it means the pill,
-        // always.
+        // the layout clamps it up into the home pickup halo.
         private val HIT_ORDER: List<PadControl> =
             listOf(
                 PadControl.LEFT_STICK,
@@ -703,35 +498,4 @@ internal class GamepadGestureRecognizer {
             GamepadTouchView.BTN_SELECT or GamepadTouchView.BTN_START or
                 GamepadTouchView.BTN_HOME or GamepadTouchView.BTN_MIC_MUTE
     }
-}
-
-// A finger at (x, y) on [stick], as the stick's own deflection.
-private fun stickAxesAt(
-    x: Float,
-    y: Float,
-    stick: Circle,
-): StickAxes {
-    val fromCentreX = (x - stick.cx) / stick.radius
-    val fromCentreY = (y - stick.cy) / stick.radius
-    return computeStickAxes(fromCentreX, fromCentreY)
-}
-
-// Analog trigger rail value for a finger at [y]: the top TRIGGER_FULL_ZONE_FRACTION
-// of the rail is full pull (and a plain tap target); below it the value ramps from
-// 0 at the rail's bottom edge to TRIGGER_MAX at the zone boundary, so the fill
-// under the finger reads as "this far in". Clamped, so a drag past either edge
-// pins to that edge's value.
-internal fun triggerRailValue(
-    y: Float,
-    top: Float,
-    bottom: Float,
-    analog: Boolean,
-): Int {
-    if (!analog) return TRIGGER_MAX
-    if (bottom <= top) return TRIGGER_MAX
-    val clamped = y.coerceIn(top, bottom)
-    val boundary = top + (bottom - top) * TRIGGER_FULL_ZONE_FRACTION
-    if (clamped <= boundary) return TRIGGER_MAX
-    val ramp = (bottom - clamped) / (bottom - boundary)
-    return (ramp * TRIGGER_MAX).toInt().coerceIn(0, TRIGGER_MAX)
 }

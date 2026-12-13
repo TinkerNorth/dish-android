@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.source.connection.moonlight
 
+import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.core.net.moonlight.MoonlightIdentity
 import com.tinkernorth.dish.core.net.moonlight.identityOf
 import com.tinkernorth.dish.core.net.moonlight.opaqueIdentityOf
@@ -249,7 +250,7 @@ class MoonlightHttpGatewayTest {
         init {
             server.needClientAuth = true
             Thread {
-                runCatching {
+                bestEffort {
                     while (true) serve(server.accept() as SSLSocket)
                 }
             }.apply {
@@ -260,7 +261,7 @@ class MoonlightHttpGatewayTest {
 
         private fun serve(socket: SSLSocket) {
             socket.use {
-                runCatching {
+                bestEffort {
                     clientPrincipals += socket.session.peerPrincipal.name
                     heads += readHead(socket)
                     socket.getOutputStream().apply {
@@ -318,7 +319,7 @@ class MoonlightHttpGatewayTest {
         }
 
         fun close() {
-            runCatching { server.close() }
+            bestEffort { server.close() }
         }
     }
 

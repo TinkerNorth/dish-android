@@ -157,7 +157,7 @@ class MoonlightControlSessionTest {
         val transport = FakeTransport()
         transport.inbound.addLast(verifyConnectDatagram())
         val events = mutableListOf<MoonlightEvent>()
-        val session = MoonlightControlSession(key, 0x1234, transport, { clock }, onEvent = { events += it }, enetRandom = { CONNECT_ID })
+        val session = MoonlightControlSession(key, 0x1234, transport, { clock }, onEvent = events::add, enetRandom = { CONNECT_ID })
         session.connect()
 
         // The host seals a RUMBLE_DATA event with its own seq 0.

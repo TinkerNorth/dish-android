@@ -58,24 +58,20 @@
     <color name="colorOnSurfaceInverse">@color/navy_900</color>
     <color name="colorPrimaryInverse">@color/signal_cyan_700</color>
 
-    <!-- ===== Primary + variants =====
-         Brand cyan reads on both themes; restated for one-place lookups. -->
+    <!-- ===== Primary + variants ===== -->
     <color name="colorPrimary">@color/signal_cyan_500</color>
     <color name="colorPrimaryDark">@color/signal_cyan_700</color>
     <color name="colorPrimaryMid">@color/signal_cyan_700</color>
+    <color name="colorPrimaryFill">@color/signal_cyan_250</color>
+    <color name="colorOnPrimaryFill">@color/signal_cyan_500</color>
 
-    <!-- ===== M3 tonal containers =====
-         OPAQUE deep tones (the *_900 family) rather than alpha-composited
-         tints: M3's on/container contrast guarantee assumes a
-         fully-resolved container colour. -->
+    <!-- ===== M3 tonal containers ===== -->
     <color name="colorPrimaryContainer">@color/signal_cyan_900</color>
     <color name="colorOnPrimaryContainer">@color/paper_50</color>
     <color name="colorErrorContainer">@color/red_900</color>
     <color name="colorOnErrorContainer">@color/paper_50</color>
 
-    <!-- ===== M3 tertiary role =====
-         Amber pairs warm against the cool cyan primary; the M3 tertiary
-         role and the warning severity share a single source of truth. -->
+    <!-- ===== M3 tertiary role ===== -->
     <color name="colorTertiary">@color/amber_500</color>
     <color name="colorOnTertiary">@color/navy_900</color>
     <color name="colorTertiaryContainer">@color/amber_900</color>
@@ -83,18 +79,26 @@
 
     <!-- ===== Secondary chrome ===== -->
     <color name="colorMuted">@color/slate_300</color>
-    <!-- signal_cyan_300 = signal cyan @ ~18% alpha (rgba(79,227,255,0.18)). -->
     <color name="colorOutline">@color/signal_cyan_300</color>
-    <!-- signal_cyan_200 = signal cyan @ ~12% alpha. -->
-    <color name="colorCardStroke">@color/signal_cyan_200</color>
-    <!-- signal_cyan_100 = signal cyan @ ~6% alpha. -->
+    <color name="colorCardStroke">@color/signal_cyan_300</color>
     <color name="colorIconContainerFill">@color/signal_cyan_100</color>
-    <!-- Subtle surface variant for empty states + the touchpad-stick
-         recessed background. Distinct from `colorM3SurfaceDim` (which
-         backs the M3 attr per spec); this is the brand-specific
-         "slightly lifted from surface" role. -->
     <color name="colorSurfaceDim">@color/navy_700</color>
+    <color name="colorBrandGlyph">@color/signal_cyan_400</color>
+    <color name="colorDisabled">@color/slate_550</color>
+    <color name="colorDisabledFill">@color/paper_50_a12</color>
 
-<color name="colorPulse">@color/pulse_pink_500</color>
+    <!-- ===== Severity ===== -->
+    <color name="colorSuccess">@color/green_500</color>
+    <color name="colorSuccessFill">@color/green_500_a16</color>
+    <color name="colorError">@color/red_400</color>
+    <color name="colorErrorFill">@color/red_400_a16</color>
+    <color name="colorWarning">@color/amber_500</color>
+    <color name="colorWarningFill">@color/amber_500_a16</color>
+
+    <!-- ===== Touchpad surface ===== -->
+    <color name="colorTouchpadOutline">#B24FE3FF</color>
+    <color name="colorTouchpadFinger">#DB4FE3FF</color>
+
+    <color name="colorPulse">@color/pulse_pink_500</color>
     <color name="colorPulseFill">@color/pulse_pink_200</color>
 </resources>

@@ -19,12 +19,12 @@ import com.tinkernorth.dish.composer.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.composer.STREAMING_NOTIFICATION_ID
 import com.tinkernorth.dish.composer.ServiceLife
 import com.tinkernorth.dish.core.jni.PhysicalSlotNative
+import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.source.connection.SatelliteSessionState
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.system.BackgroundPlayMarker
 import com.tinkernorth.dish.source.system.DishPresence
-import com.tinkernorth.dish.ui.main.VIRTUAL_SLOT_ID
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -225,6 +225,20 @@ abstract class DirectPadDeviceTest {
     protected fun stopButton(): Notification.Action? {
         val stop = context.getString(R.string.streaming_notification_stop)
         return streamingNotification()?.actions?.firstOrNull { it.title.toString() == stop }
+    }
+
+    // Waits for the Stop button and returns the same instance observed, avoiding a second read
+    // racing with a concurrent notification update.
+    protected fun awaitStopButton(): Notification.Action {
+        val button = AtomicReference<Notification.Action?>()
+        assertTrue("the notification should carry a Stop button", await { captureStopButton(button) })
+        return checkNotNull(button.get())
+    }
+
+    private fun captureStopButton(target: AtomicReference<Notification.Action?>): Boolean {
+        val found = stopButton()
+        target.set(found)
+        return found != null
     }
 
     protected fun backgroundBody(): String {

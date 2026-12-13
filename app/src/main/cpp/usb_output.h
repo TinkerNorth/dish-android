@@ -70,10 +70,9 @@ template <typename T> class Mailbox {
                 break;
             }
         }
-        std::atomic_thread_fence(std::memory_order_release);
         uint64_t raw[WORDS] = {};
         memcpy(raw, &value, sizeof(value));
-        for (size_t i = 0; i < WORDS; i++) words_[i].store(raw[i], std::memory_order_relaxed);
+        for (size_t i = 0; i < WORDS; i++) words_[i].store(raw[i], std::memory_order_release);
         gen_.store(gen + 2, std::memory_order_release);
     }
 
@@ -85,8 +84,7 @@ template <typename T> class Mailbox {
                 continue;
             }
             uint64_t raw[WORDS];
-            for (size_t i = 0; i < WORDS; i++) raw[i] = words_[i].load(std::memory_order_relaxed);
-            std::atomic_thread_fence(std::memory_order_acquire);
+            for (size_t i = 0; i < WORDS; i++) raw[i] = words_[i].load(std::memory_order_acquire);
             if (gen_.load(std::memory_order_relaxed) != before) continue;
             T value;
             memcpy(&value, raw, sizeof(value));

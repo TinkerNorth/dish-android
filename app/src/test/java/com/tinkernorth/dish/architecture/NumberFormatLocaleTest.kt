@@ -138,8 +138,7 @@ class NumberFormatLocaleTest {
     private companion object {
         const val MOST_FILES_A_BROKEN_SCAN_FINDS = 100
 
-        // Eight %d formats name Locale.ROOT or Locale.getDefault(); the ninth, in SteamBleModel, is hex.
-        const val NUMBER_FORMATS_NAMING_A_LOCALE = 8
+        const val NUMBER_FORMATS_NAMING_A_LOCALE = 7
     }
 }
 
@@ -266,17 +265,14 @@ private fun splitTopLevel(inner: String): List<String> {
     var index = 0
     while (index < inner.length) {
         val c = inner[index]
-        val isEscaped = inString && c == '\\'
-        if (isEscaped) {
+        if (inString && c == '\\') {
             current.append(c).append(inner.getOrElse(index + 1) { ' ' })
             index += 2
             continue
         }
         if (c == '"') inString = !inString
-        if (!inString && (c == '(' || c == '[' || c == '{')) depth++
-        if (!inString && (c == ')' || c == ']' || c == '}')) depth--
-        val isASeparator = !inString && depth == 0 && c == ','
-        if (isASeparator) {
+        if (!inString) depth += bracketDelta(c)
+        if (!inString && depth == 0 && c == ',') {
             parts += current.toString()
             current.clear()
         } else {
@@ -287,3 +283,10 @@ private fun splitTopLevel(inner: String): List<String> {
     parts += current.toString()
     return parts
 }
+
+private fun bracketDelta(c: Char): Int =
+    when (c) {
+        '(', '[', '{' -> 1
+        ')', ']', '}' -> -1
+        else -> 0
+    }

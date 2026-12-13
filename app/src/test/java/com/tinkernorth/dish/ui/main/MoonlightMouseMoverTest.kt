@@ -7,8 +7,8 @@ import com.tinkernorth.dish.architecture.testing.allocatedBytesDuring
 import com.tinkernorth.dish.core.net.moonlight.MOUSE_BUTTON_LEFT
 import com.tinkernorth.dish.core.net.moonlight.MOUSE_BUTTON_MIDDLE
 import com.tinkernorth.dish.core.net.moonlight.MOUSE_BUTTON_RIGHT
+import com.tinkernorth.dish.hotpath.overlay.TouchpadState
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnection
-import com.tinkernorth.dish.ui.common.TouchpadSurfaceView
 import io.mockk.mockk
 import io.mockk.verify
 import org.junit.Assert.assertEquals
@@ -91,13 +91,13 @@ class MoonlightMouseMoverTest {
     private val mover = MoonlightMouseMover()
     private val sink = RecordingSink()
 
-    private fun lifted() = TouchpadSurfaceView.TouchpadState()
+    private fun lifted() = TouchpadState()
 
     private fun finger(
         x: Int,
         y: Int,
         trackingId: Int = 1,
-    ) = TouchpadSurfaceView.TouchpadState(
+    ) = TouchpadState(
         finger0Active = true,
         finger0TrackingId = trackingId,
         finger0X = x.toShort(),
@@ -105,7 +105,7 @@ class MoonlightMouseMoverTest {
     )
 
     private fun frame(
-        fingers: TouchpadSurfaceView.TouchpadState = lifted(),
+        fingers: TouchpadState = lifted(),
         scrollNotches: Int = 0,
         left: Boolean = false,
         right: Boolean = false,
@@ -220,9 +220,9 @@ class MoonlightMouseMoverTest {
     // button down and up, a lift, and a release with buttons held.
     private fun runFrameCycle(
         counter: CountingSink,
-        anchor: TouchpadSurfaceView.TouchpadState,
-        drag: TouchpadSurfaceView.TouchpadState,
-        lifted: TouchpadSurfaceView.TouchpadState,
+        anchor: TouchpadState,
+        drag: TouchpadState,
+        lifted: TouchpadState,
     ) {
         mover.onFrame(counter, anchor, 1, leftHeld = true, rightHeld = false, middleHeld = false)
         mover.onFrame(counter, drag, 0, leftHeld = false, rightHeld = true, middleHeld = true)

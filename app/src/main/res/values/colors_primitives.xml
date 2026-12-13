@@ -28,12 +28,20 @@
          M3 container slot is opaque (alpha-composited container colors
          break the on/container contrast guarantee under any non-default
          surface). -->
+    <color name="signal_cyan_400">#FF8FCFE3</color>
     <color name="signal_cyan_500">#FF4FE3FF</color>
     <color name="signal_cyan_700">#FF2C93AD</color>
     <color name="signal_cyan_900">#FF0C3D48</color>
     <color name="signal_cyan_100">#0F4FE3FF</color>
-    <color name="signal_cyan_200">#1F4FE3FF</color>
+    <color name="signal_cyan_250">#244FE3FF</color>
     <color name="signal_cyan_300">#2E4FE3FF</color>
+
+    <color name="teal_500">#FF2F7E96</color>
+    <color name="teal_600">#FF0D748E</color>
+    <color name="teal_700">#FF0A5E73</color>
+    <color name="teal_600_a12">#1F0D748E</color>
+    <color name="teal_600_a14">#240D748E</color>
+    <color name="teal_600_a20">#330D748E</color>
 
     <!-- ===== Navy: deep-space surface scale. =====
          900 is the app background (darkest); 800 is the elevated surface
@@ -56,6 +64,9 @@
 
     <!-- ===== Slate: muted text + secondary chrome. ===== -->
     <color name="slate_300">#FF93A0C8</color>
+    <color name="slate_450">#FF8A93A6</color>
+    <color name="slate_550">#FF6C7799</color>
+    <color name="slate_600">#FF5A6680</color>
 
     <!-- ===== Paper: high-contrast on-surface text. =====
          paper_50 backs `colorOnSurface` in DARK mode (the high-contrast
@@ -64,75 +75,50 @@
          surface): the same pale blue-white role, just on the inverse
          side of the palette. -->
     <color name="paper_50">#FFE6ECFF</color>
+    <color name="paper_50_a12">#1FE6ECFF</color>
 
-    <!-- ===== Cloud: light-theme surface ramp. =====
-         New family added with the light-theme rollout. Anchors the
-         light-mode page background + the M3 surface container hierarchy
-         (Lowest → Highest + Dim/Bright) when `values-night/` is NOT
-         active. Lower numbers brighter (cloud_50 = pure white),
-         higher numbers darker (cloud_500 = the most-lifted container
-         tone, used as `colorSurfaceContainerHighest` and the new
-         `colorSurfaceVariant` companion).
-
-         The scale is intentionally cool-tinted (the hex hovers around
-         #F2F4F8 / #ECEFF5) rather than truly neutral grey: pairs the
-         navy chrome of dark mode with a faintly-cool light mode so the
-         brand voice carries across both. A pure-neutral light palette
-         would read disconnected from the deep-space cyan accent.
-
-         Dark mode does NOT consume this family; its surface ramp is
-         the navy_* primitives above. -->
+    <!-- ===== Cloud: light-theme surface ramp. ===== -->
     <color name="cloud_50">#FFFFFFFF</color>
     <color name="cloud_100">#FFF7F9FC</color>
     <color name="cloud_200">#FFF2F4F8</color>
     <color name="cloud_300">#FFECEFF5</color>
     <color name="cloud_400">#FFE5E9F1</color>
+    <color name="cloud_450">#FFE7ECF6</color>
 
-    <!-- ===== Slate: extended muted-text scale. =====
-         slate_300 (existing) is the muted text tone on dark surfaces.
-         slate_500 / slate_700 are added for light mode: slate_500 is
-         the secondary body text on cloud surfaces (medium tone with
-         enough contrast against the cloud_* ramp), slate_700 is the
-         outline-variant divider tone for the same surfaces. -->
-    <color name="slate_500">#FF6E7894</color>
-
-    <!-- ===== Light-mode tonal containers. =====
-         The M3 `colorPrimaryContainer` / `colorErrorContainer` /
-         `colorTertiaryContainer` slots need a light-tinted opaque
-         backing in light mode (the existing *_900 primitives below
-         are the dark-mode counterparts). Each pairs with a dark
-         on-container text colour (`colorOnPrimaryContainer` etc.
-         resolve to `navy_900` in `values/colors.xml`) for WCAG-AA
-         contrast on the light fill. -->
+    <!-- ===== Light-mode tonal containers. ===== -->
     <color name="signal_cyan_50">#FFD8F5FB</color>
     <color name="red_100">#FFFCE2DE</color>
     <color name="amber_100">#FFFCEDD0</color>
 
-    <!-- ===== Severity palette: used for status indicators. =====
-         500s are the saturated severity colors used for foreground tints
-         (status dots, error text, warning text). The 900 tonals back the
-         M3 container slots (colorErrorContainer / colorTertiaryContainer)
-         opaquely: the same alpha-composition concern as
-         signal_cyan_900 / colorPrimaryContainer above. -->
+    <!-- ===== Severity palette: used for status indicators. ===== -->
     <color name="green_500">#FF22C55E</color>
-    <color name="green_100">#0F22C55E</color>
+    <color name="green_500_a16">#2922C55E</color>
+    <color name="green_700">#FF197B39</color>
+    <color name="green_700_a16">#29197B39</color>
     <color name="green_300">#2E22C55E</color>
-    <color name="red_500">#FFE74C3C</color>
+    <color name="red_400">#FFFF6B5C</color>
+    <color name="red_400_a16">#29FF6B5C</color>
+    <color name="red_700">#FFC0392B</color>
+    <color name="red_700_a16">#29C0392B</color>
     <color name="red_900">#FF491614</color>
     <color name="amber_500">#FFF59E0B</color>
+    <color name="amber_500_a16">#29F59E0B</color>
+    <color name="amber_700">#FF916019</color>
+    <color name="amber_700_a16">#29916019</color>
     <color name="amber_900">#FF3D2606</color>
 
-    <!-- ===== Ink: black. =====
-         ink_900 is pure black, the low-power dim's background: on an OLED
-         panel a black pixel is switched off. ink_900_a80 is its
-         translucent sibling (≈80% alpha), the scrim modal surfaces dim
-         what is behind them with. -->
+    <!-- ===== Pulse pink ===== -->
+    <color name="pulse_pink_500">#FFFF6FB5</color>
+    <color name="pulse_pink_200">#1FFF6FB5</color>
+    <color name="pulse_pink_700">#FFB83B77</color>
+    <color name="pulse_pink_700_a12">#1FB83B77</color>
+
+    <!-- ===== Ink: black and dark light-mode ink. ===== -->
+    <color name="ink_on_light">#FF0C1430</color>
+    <color name="ink_on_light_a12">#1F0C1430</color>
     <color name="ink_900">#FF000000</color>
     <color name="ink_900_a80">#CC000000</color>
 
-    <!-- ===== Ash: warm grey. =====
-         ash_500 is the low-power dim's text: a grey that leans warm, so
-         it lights the panel's blue subpixels, the ones that wear fastest,
-         no more than its red and green. -->
+    <!-- ===== Ash: warm grey. ===== -->
     <color name="ash_500">#FF8F8A80</color>
 </resources>

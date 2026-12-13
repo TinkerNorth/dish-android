@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """Refuse a capture set that carries a foreign light surface.
 
 Usage: check_capture_clean.py <dir>

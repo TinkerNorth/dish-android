@@ -14,7 +14,7 @@ package com.tinkernorth.dish.source.connection
  * value so the receiver can drop duplicates by equality.
  *
  * Mutable because a per-frame sender refills one it owns rather than building one a frame
- * ([com.tinkernorth.dish.ui.common.TouchpadReportBuffer]); a sink reads it during the call and
+ * ([com.tinkernorth.dish.hotpath.overlay.TouchpadReportBuffer]); a sink reads it during the call and
  * keeps nothing of it ([TelemetrySink.sendTouchpad]).
  */
 data class TouchpadReport(

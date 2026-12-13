@@ -20,9 +20,9 @@ import org.junit.Test
 class SatelliteForgetTrustTest {
     private val pins = SatellitePinRepository(mapBackedPrefs().first)
     private val client = SatelliteHttpClient(pins)
-    private val forgottenCertificate = LoopbackSatellite.certificate()
+    private val forgottenCertificate = loopbackCertificate()
     private val forgotten = LoopbackSatellite(forgottenCertificate)
-    private val nextCertificate = LoopbackSatellite.certificate()
+    private val nextCertificate = loopbackCertificate()
     private val next = LoopbackSatellite(nextCertificate)
 
     @After

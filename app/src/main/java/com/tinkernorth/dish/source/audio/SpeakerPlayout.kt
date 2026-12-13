@@ -8,6 +8,7 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.util.Log
+import com.tinkernorth.dish.core.bestEffort
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -252,7 +253,7 @@ class AudioTrackSpeakerSink
                     if (closed) return
                     closed = true
                     // stop() throws if the track already died under us; release() still has to run.
-                    runCatching { track.stop() }
+                    bestEffort { track.stop() }
                     track.release()
                 }
             }

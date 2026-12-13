@@ -7,6 +7,8 @@ import android.hardware.input.InputManager
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.view.InputDevice
+import com.tinkernorth.dish.architecture.testing.fewestAllocatedBytesDuring
+import com.tinkernorth.dish.architecture.testing.freshAppInstanceOf
 import com.tinkernorth.dish.source.usb.DirectClaimFailure
 import io.mockk.every
 import io.mockk.mockk
@@ -20,6 +22,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.function.LongSupplier
 
 class PhysicalGamepadRegistryTest {
     @Test
@@ -398,9 +401,67 @@ class PhysicalGamepadRegistryTest {
         )
     }
 
+    @Test
+    fun `steady-state knownPadIds lookups allocate nothing per input event`() {
+        val cycle = freshAppInstanceOf(RegistryKnownPadLookupCycle::class.java)
+        val run = cycle as Runnable
+        repeat(WARMUP_CYCLES) { run.run() }
+
+        val allocated = fewestAllocatedBytesDuring(MEASURED_RUNS, run::run)
+
+        assertTrue("lookups hit the cached snapshot", (cycle as LongSupplier).asLong > 0)
+        assertEquals("expected zero bytes allocated across $KNOWN_ID_LOOKUPS lookups", 0L, allocated)
+    }
+
     private companion object {
         const val VID = 0x054C
         const val PID = 0x0CE6
         const val OTHER_PID = 0x09CC
+        const val WARMUP_CYCLES = 20
+        const val MEASURED_RUNS = 3
     }
+}
+
+private const val KNOWN_ID_LOOKUPS = 2000
+
+private class RegistryKnownPadLookupCycle :
+    Runnable,
+    LongSupplier {
+    private val registry: PhysicalGamepadRegistry
+    private var hits = 0L
+
+    init {
+        val inputManager = mockk<InputManager>(relaxed = true)
+        val context =
+            mockk<Context>(relaxed = true) {
+                every { getSystemService(Context.INPUT_SERVICE) } returns inputManager
+                every { getSystemService(Context.USB_SERVICE) } returns null
+            }
+        registry =
+            PhysicalGamepadRegistry(
+                context,
+                CoroutineScope(SupervisorJob()),
+                mockk(relaxed = true),
+                mockk(relaxed = true),
+            )
+        registry.addUsbSynthetic(
+            deviceId = -1000,
+            name = "DualSense",
+            hasGyro = true,
+            pollRateHz = 250,
+            vendorId = 0x054C,
+            productId = 0x0CE6,
+        )
+        // Warm cache once after device attach.
+        check(-1000 in registry.knownPadIds())
+    }
+
+    override fun run() {
+        repeat(KNOWN_ID_LOOKUPS) { i ->
+            val probe = if ((i and 1) == 0) -1000 else 42
+            if (probe in registry.knownPadIds()) hits++
+        }
+    }
+
+    override fun getAsLong(): Long = hits
 }

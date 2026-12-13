@@ -18,6 +18,29 @@ endif()
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# Optional sanitizer instrumentation for first-party test targets:
+#   -DDISH_SANITIZERS=off        (default)
+#   -DDISH_SANITIZERS=asan_ubsan (AddressSanitizer + UndefinedBehaviorSanitizer, fatal on UB)
+#   -DDISH_SANITIZERS=tsan       (ThreadSanitizer for cross-thread data-race detection)
+set(DISH_SANITIZERS "off" CACHE STRING "Sanitizer mode: off, asan_ubsan, or tsan")
+set_property(CACHE DISH_SANITIZERS PROPERTY STRINGS "off" "asan_ubsan" "tsan")
+
+function(dish_apply_sanitizers target)
+    if(DISH_SANITIZERS STREQUAL "off")
+        return()
+    elseif(DISH_SANITIZERS STREQUAL "asan_ubsan")
+        target_compile_options(${target} PRIVATE
+            -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all -g)
+        target_link_options(${target} PRIVATE -fsanitize=address,undefined)
+    elseif(DISH_SANITIZERS STREQUAL "tsan")
+        target_compile_options(${target} PRIVATE
+            -fsanitize=thread -fno-omit-frame-pointer -g)
+        target_link_options(${target} PRIVATE -fsanitize=thread)
+    else()
+        message(FATAL_ERROR "Unsupported DISH_SANITIZERS='${DISH_SANITIZERS}' (expected off, asan_ubsan, or tsan)")
+    endif()
+endfunction()
+
 # Pull in googletest. Pinned to a specific tag. Bump deliberately, the
 # action-pin lint in CI doesn't gate FetchContent but supply-chain hygiene
 # still applies.
@@ -146,10 +169,18 @@ target_compile_options(message_tally_test PRIVATE -Wall -Wextra -Wpedantic -Werr
 target_link_libraries(message_tally_test PRIVATE GTest::gtest_main)
 
 # usb_parsers.cpp fences its USB I/O behind __ANDROID__, so the decoders and rumble
-# builders build and test host-side.
+# builders build and test host-side across their per-family translation units.
+set(USB_PARSER_SOURCES
+    "${SATELLITE_CPP}/usb_parsers.cpp"
+    "${SATELLITE_CPP}/usb_parser_xbox.cpp"
+    "${SATELLITE_CPP}/usb_parser_sony.cpp"
+    "${SATELLITE_CPP}/usb_parser_nintendo.cpp"
+    "${SATELLITE_CPP}/usb_parser_steam.cpp"
+    "${SATELLITE_CPP}/usb_parser_generic.cpp"
+)
 add_executable(usb_parsers_test
     usb_parsers_test.cpp
-    "${SATELLITE_CPP}/usb_parsers.cpp"
+    ${USB_PARSER_SOURCES}
     "${SATELLITE_CPP}/usb_hid_descriptor.cpp"
     "${SATELLITE_CPP}/gamepad_input.cpp"
 )
@@ -318,13 +349,47 @@ endforeach()
 # position, across the wire encoders, both paths, the USB decoders and the HID descriptor reader.
 add_executable(byte_boundaries_test
     byte_boundaries_test.cpp
-    "${SATELLITE_CPP}/usb_parsers.cpp"
+    ${USB_PARSER_SOURCES}
     "${SATELLITE_CPP}/usb_hid_descriptor.cpp"
 )
 target_include_directories(byte_boundaries_test PRIVATE "${SATELLITE_CPP}")
 target_compile_options(byte_boundaries_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
 target_link_libraries(byte_boundaries_test PRIVATE GTest::gtest_main fake_satellite dish_core)
 dish_use_controller_tables(byte_boundaries_test)
+
+# Deterministic parser fuzz corpus + mutation replay over HID descriptors, all USB/BLE controller
+# decoders, and raw + authenticated wire datagrams (always runs under normal, ASan+UBSan, TSan,
+# and ARMv7 builds).
+add_executable(fuzz_corpus_test
+    fuzz/fuzz_corpus_test.cpp
+    ${USB_PARSER_SOURCES}
+    "${SATELLITE_CPP}/usb_hid_descriptor.cpp"
+)
+target_include_directories(fuzz_corpus_test PRIVATE "${SATELLITE_CPP}" "${CMAKE_SOURCE_DIR}")
+target_compile_definitions(fuzz_corpus_test PRIVATE
+    DISH_FUZZ_CORPUS_DIR="${CMAKE_SOURCE_DIR}/fuzz/corpus")
+target_compile_options(fuzz_corpus_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+target_link_libraries(fuzz_corpus_test PRIVATE GTest::gtest_main fake_satellite dish_core)
+dish_use_controller_tables(fuzz_corpus_test)
+
+# Optional Clang libFuzzer harnesses for long-running local fuzzing campaigns:
+#   cmake -S app/src/test/cpp -B build/fuzz -DCMAKE_CXX_COMPILER=clang++ -DDISH_FUZZ=ON
+option(DISH_FUZZ "Build Clang libFuzzer targets for HID, USB, and wire parsers" OFF)
+if(DISH_FUZZ)
+    foreach(fuzz_target fuzz_hid_descriptor fuzz_usb_parsers fuzz_receive_datagram)
+        add_executable(${fuzz_target}
+            "fuzz/${fuzz_target}.cpp"
+            ${USB_PARSER_SOURCES}
+            "${SATELLITE_CPP}/usb_hid_descriptor.cpp"
+        )
+        target_include_directories(${fuzz_target} PRIVATE "${SATELLITE_CPP}" "${CMAKE_SOURCE_DIR}")
+        target_compile_options(${fuzz_target} PRIVATE
+            -Wall -Wextra -Wpedantic -Werror -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer -g)
+        target_link_options(${fuzz_target} PRIVATE -fsanitize=fuzzer,address,undefined)
+        target_link_libraries(${fuzz_target} PRIVATE fake_satellite dish_core)
+        dish_use_controller_tables(${fuzz_target})
+    endforeach()
+endif()
 
 # Which locks each thread role takes on the hot path, held to lists that only shrink.
 add_executable(lock_laws_test lock_laws_test.cpp)
@@ -351,6 +416,47 @@ endif()
 foreach(bench bench_send_path bench_send_path_lockstats)
     if(TARGET ${bench})
         target_compile_options(${bench} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+endforeach()
+
+set(DISH_ALL_FIRST_PARTY_TARGETS
+    dish_core
+    dish_core_lockstats
+    fake_satellite
+    gamepad_input_test
+    wire_encoders_test
+    message_tally_test
+    usb_parsers_test
+    usb_hid_descriptor_test
+    send_counter_test
+    audio_jitter_test
+    bridge_connection_ids_test
+    heartbeat_thread_test
+    hotpath_latency_test
+    audio_codec_test
+    tracked_mutex_test
+    tracked_mutex_stats_test
+    mpmc_ring_test
+    worker_wake_test
+    udp_socket_test
+    session_table_test
+    send_path_test
+    slot_table_test
+    receive_path_test
+    bridge_queue_test
+    speaker_queue_test
+    usb_device_table_test
+    usb_output_test
+    byte_boundaries_test
+    fuzz_corpus_test
+    lock_laws_test
+)
+foreach(t ${DISH_ALL_FIRST_PARTY_TARGETS})
+    dish_apply_sanitizers(${t})
+endforeach()
+foreach(bench bench_send_path bench_send_path_lockstats)
+    if(TARGET ${bench})
+        dish_apply_sanitizers(${bench})
     endif()
 endforeach()
 
@@ -391,3 +497,4 @@ gtest_discover_tests(hotpath_latency_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(audio_codec_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(bridge_connection_ids_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(byte_boundaries_test DISCOVERY_MODE PRE_TEST)
+gtest_discover_tests(fuzz_corpus_test DISCOVERY_MODE PRE_TEST)

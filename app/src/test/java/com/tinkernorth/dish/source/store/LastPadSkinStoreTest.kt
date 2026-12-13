@@ -3,8 +3,8 @@
 
 package com.tinkernorth.dish.source.store
 
+import com.tinkernorth.dish.core.model.GamepadSkin
 import com.tinkernorth.dish.repository.mapBackedPrefs
-import com.tinkernorth.dish.ui.common.GamepadSkin
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

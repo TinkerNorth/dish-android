@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.source.connection.moonlight
 
 import android.util.Log
+import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.core.input.WBUTTON_MIC_MUTE
 import com.tinkernorth.dish.core.net.moonlight.BTN_TOUCHPAD
 import com.tinkernorth.dish.core.net.moonlight.FIRST_FINGER
@@ -243,7 +244,7 @@ class MoonlightConnection(
         pingJob =
             scope.launch(ioDispatcher) {
                 while (isActive) {
-                    runCatching {
+                    bestEffort {
                         pinger.ping()
                         pinger.drain()
                     }
@@ -571,7 +572,7 @@ class MoonlightConnection(
         pingJob = null
         pinger?.close()
         pinger = null
-        session?.let { s -> scope.launch(ioDispatcher) { runCatching { s.stop() } } }
+        session?.let { s -> scope.launch(ioDispatcher) { bestEffort { s.stop() } } }
         session = null
     }
 

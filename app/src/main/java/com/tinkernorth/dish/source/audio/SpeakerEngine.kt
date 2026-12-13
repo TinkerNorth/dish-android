@@ -242,19 +242,19 @@ class SpeakerEngine
                 if (existing != null) {
                     // Same endpoint, possibly a renamed slot: keep the track, take the new target.
                     open[key] = Voice(target, existing.session)
-                    continue
+                } else {
+                    val session = sink.open(FRAME_SAMPLES, target.playbackDeviceId, target.deviceChannels, target.lane)
+                    if (session == null) {
+                        refused++
+                        refusals.record(
+                            PadAudioRefusal(target.slotId, target.lane, target.playbackDeviceId, target.deviceChannels),
+                        )
+                    } else {
+                        refusals.clear(target.slotId, target.lane)
+                        created += session
+                        open[key] = Voice(target, session)
+                    }
                 }
-                val session = sink.open(FRAME_SAMPLES, target.playbackDeviceId, target.deviceChannels, target.lane)
-                if (session == null) {
-                    refused++
-                    refusals.record(
-                        PadAudioRefusal(target.slotId, target.lane, target.playbackDeviceId, target.deviceChannels),
-                    )
-                    continue
-                }
-                refusals.clear(target.slotId, target.lane)
-                created += session
-                open[key] = Voice(target, session)
             }
             return OpenedVoices(open, refused, created)
         }

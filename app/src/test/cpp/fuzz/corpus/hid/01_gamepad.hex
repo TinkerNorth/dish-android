@@ -1,0 +1,8 @@
+# Length byte (0x3D = 61 bytes descriptor) + standard HID gamepad descriptor + 12-byte report
+3D
+05 01 09 05 A1 01 85 01
+05 01 09 30 09 31 09 32 09 35 15 00 26 FF 00 75 08 95 04 81 02
+09 39 15 00 25 07 75 04 95 01 81 42
+05 09 19 01 29 0C 15 00 25 01 75 01 95 0C 81 02
+C0
+01 80 80 80 80 08 FF 0F 00 00 00 00

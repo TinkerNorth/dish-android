@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """Code scanning holds the app's own code: what the build fetches and generates is filtered out.
 
     python3 -m unittest discover -s scripts -p 'codeql_config_test.py' -t scripts
