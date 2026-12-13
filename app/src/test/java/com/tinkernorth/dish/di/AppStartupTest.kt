@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+package com.tinkernorth.dish.di
+
+import android.app.Application
+import androidx.lifecycle.Lifecycle
+import com.tinkernorth.dish.composer.CrashReportingController
+import com.tinkernorth.dish.composer.StreamingActions
+import com.tinkernorth.dish.composer.StreamingLifecycle
+import com.tinkernorth.dish.source.audio.MicEngine
+import com.tinkernorth.dish.source.audio.SpeakerEngine
+import com.tinkernorth.dish.source.notification.NotificationAccessSource
+import com.tinkernorth.dish.source.notification.NotificationChannels
+import com.tinkernorth.dish.source.notification.StoppedNotice
+import com.tinkernorth.dish.source.store.ThemePreferenceStore
+import com.tinkernorth.dish.source.system.BackgroundPlayLedger
+import com.tinkernorth.dish.source.system.MicPermissionGate
+import com.tinkernorth.dish.source.system.PresenceSource
+import com.tinkernorth.dish.source.update.UpdateNotices
+import io.mockk.mockk
+import io.mockk.verifyOrder
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private class RecordingProcessInitializer(
+    override val order: Int,
+    private val label: String,
+    private val log: MutableList<String>,
+) : ProcessInitializer {
+    override fun install(screens: Lifecycle) {
+        log.add(label)
+    }
+}
+
+private class RecordingNativeInitializer(
+    override val order: Int,
+    private val label: String,
+    private val log: MutableList<String>,
+) : NativeStartupInitializer {
+    override fun install(context: NativeStartupContext) {
+        log.add(label)
+    }
+}
+
+private class AlphaTiedNativeInitializer(
+    private val log: MutableList<String>,
+) : NativeStartupInitializer {
+    override val order: Int = 50
+
+    override fun install(context: NativeStartupContext) {
+        log.add("alpha")
+    }
+}
+
+private class BetaTiedNativeInitializer(
+    private val log: MutableList<String>,
+) : NativeStartupInitializer {
+    override val order: Int = 50
+
+    override fun install(context: NativeStartupContext) {
+        log.add("beta")
+    }
+}
+
+class AppStartupTest {
+    private val runner = StartupRunner()
+
+    @Test
+    fun `process initializers run in ascending order regardless of set iteration order`() {
+        val log = mutableListOf<String>()
+        val screens = mockk<Lifecycle>(relaxed = true)
+        val initializers: Set<ProcessInitializer> =
+            linkedSetOf(
+                RecordingProcessInitializer(30, "third", log),
+                RecordingProcessInitializer(10, "first", log),
+                RecordingProcessInitializer(20, "second", log),
+            )
+
+        runner.runProcessDefaults(initializers, screens)
+
+        assertEquals(listOf("first", "second", "third"), log)
+    }
+
+    @Test
+    fun `native initializers run in ascending order with deterministic class-name tie breaking`() {
+        val log = mutableListOf<String>()
+        val context =
+            NativeStartupContext(
+                application = mockk<Application>(relaxed = true),
+                screens = mockk<Lifecycle>(relaxed = true),
+                streaming = mockk<Lifecycle>(relaxed = true),
+                processScope = CoroutineScope(SupervisorJob()),
+            )
+        val initializers: Set<NativeStartupInitializer> =
+            linkedSetOf(
+                RecordingNativeInitializer(70, "last", log),
+                BetaTiedNativeInitializer(log),
+                AlphaTiedNativeInitializer(log),
+                RecordingNativeInitializer(10, "first", log),
+            )
+
+        runner.runNativeBacked(initializers, context)
+
+        assertEquals(listOf("first", "alpha", "beta", "last"), log)
+    }
+
+    @Test
+    fun `process defaults apply theme and channels before registering screen observers`() {
+        val theme = mockk<ThemePreferenceStore>(relaxed = true)
+        val channels = mockk<NotificationChannels>(relaxed = true)
+        val access = mockk<NotificationAccessSource>(relaxed = true)
+        val stopped = mockk<StoppedNotice>(relaxed = true)
+        val crash = mockk<CrashReportingController>(relaxed = true)
+        val updates = mockk<UpdateNotices>(relaxed = true)
+        val screens = mockk<Lifecycle>(relaxed = true)
+
+        ProcessDefaultsInitializer(theme, channels, access, stopped, crash, updates).install(screens)
+
+        verifyOrder {
+            theme.applyPersistedMode()
+            channels.declare()
+            access.install()
+            screens.addObserver(access)
+            screens.addObserver(stopped)
+            screens.addObserver(crash)
+            screens.addObserver(updates)
+        }
+    }
+
+    @Test
+    fun `streaming core installs streamingLifecycle before streamingActions and backgroundPlayLedger`() {
+        val presence = mockk<PresenceSource>(relaxed = true)
+        val lifecycle = mockk<StreamingLifecycle>(relaxed = true)
+        val actions = mockk<StreamingActions>(relaxed = true)
+        val ledger = mockk<BackgroundPlayLedger>(relaxed = true)
+        val screens = mockk<Lifecycle>(relaxed = true)
+        val context =
+            NativeStartupContext(
+                application = mockk<Application>(relaxed = true),
+                screens = screens,
+                streaming = mockk<Lifecycle>(relaxed = true),
+                processScope = CoroutineScope(SupervisorJob()),
+            )
+
+        StreamingCoreInitializer(presence, lifecycle, actions, ledger).install(context)
+
+        verifyOrder {
+            screens.addObserver(presence)
+            lifecycle.install()
+            actions.install()
+            ledger.install()
+        }
+    }
+
+    @Test
+    fun `audio engines register micPermissionGate before micEngine and speakerEngine`() {
+        val gate = mockk<MicPermissionGate>(relaxed = true)
+        val mic = mockk<MicEngine>(relaxed = true)
+        val speaker = mockk<SpeakerEngine>(relaxed = true)
+        val screens = mockk<Lifecycle>(relaxed = true)
+        val context =
+            NativeStartupContext(
+                application = mockk<Application>(relaxed = true),
+                screens = screens,
+                streaming = mockk<Lifecycle>(relaxed = true),
+                processScope = CoroutineScope(SupervisorJob()),
+            )
+
+        AudioEnginesInitializer(gate, mic, speaker).install(context)
+
+        verifyOrder {
+            screens.addObserver(gate)
+            screens.addObserver(mic)
+            screens.addObserver(speaker)
+        }
+    }
+
+    @Test
+    fun `real initializers declare strictly ordered phases`() {
+        val streamingCore = StreamingCoreInitializer(mockk(), mockk(), mockk(), mockk())
+        val sessions = SessionObserversInitializer(mockk(), mockk(), mockk(), mockk())
+        val hardware = HardwareInputInitializer(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk())
+        val inputLifecycle = InputLifecycleObserversInitializer(mockk(), mockk(), mockk(), mockk(), mockk())
+        val bluetooth = BluetoothObserversInitializer(mockk(), mockk(), mockk())
+        val audio = AudioEnginesInitializer(mockk(), mockk(), mockk())
+        val bridges = NativeBridgesInitializer(mockk(), mockk(), mockk(), mockk(), mockk())
+        val background = BackgroundLifecycleInitializer(mockk(), mockk(), mockk(), mockk(), mockk())
+        val diagnostics = DiagnosticsAndDatabaseInitializer(mockk(), mockk(), mockk(), mockk(), mockk(), mockk())
+
+        val orders =
+            listOf(
+                streamingCore.order,
+                sessions.order,
+                hardware.order,
+                inputLifecycle.order,
+                bluetooth.order,
+                audio.order,
+                bridges.order,
+                background.order,
+                diagnostics.order,
+            )
+        assertTrue("native startup phases must be strictly ordered: $orders", orders.zipWithNext().all { (a, b) -> a < b })
+    }
+}

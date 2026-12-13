@@ -13,6 +13,7 @@ import com.tinkernorth.dish.DishApplication
 import com.tinkernorth.dish.composer.CONTROLLER_TYPE_PLAYSTATION
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.core.model.DiscoveredServer
+import com.tinkernorth.dish.di.InputLifecycleObserversInitializer
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.input.Transport
 import com.tinkernorth.dish.integration.fieldValue
@@ -73,7 +74,6 @@ class DishScreenshots {
             .putBoolean("onboarding_welcome_completed", true)
             .putLong("donate_pill_dismissed_at", System.currentTimeMillis())
             .commit()
-        registry = app.physicalGamepadRegistry
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity(::captureMainActivitySingletons)
         }
@@ -96,9 +96,16 @@ class DishScreenshots {
         pushFlow(registry, "_devices", emptyMap<Int, PhysicalGamepadRegistry.Device>())
         batteryClear("virtual")
         batteryClear("1001")
-        pushFlow(app.wakeStateController, "_streamingSlotCount", 0)
+        pushFlow(wakeStateController(), "_streamingSlotCount", 0)
         settle()
     }
+
+    private fun wakeStateController(): Any =
+        app.nativeInitializers
+            .get()
+            .filterIsInstance<InputLifecycleObserversInitializer>()
+            .single()
+            .fieldValue("wakeStateController")
 
     private val gamingServer =
         DiscoveredServer(name = "Gaming PC", ip = "192.168.1.50", machineId = "gaming-pc")
@@ -147,7 +154,7 @@ class DishScreenshots {
         )
         batteryPut("virtual", 91, BatteryValidator.STATUS_DISCHARGING)
         batteryPut("1001", 78, BatteryValidator.STATUS_DISCHARGING)
-        pushFlow(app.wakeStateController, "_streamingSlotCount", 2)
+        pushFlow(wakeStateController(), "_streamingSlotCount", 2)
     }
 
     private fun seedInGame() {
@@ -155,7 +162,7 @@ class DishScreenshots {
         pushFlow(satellite, "_connections", mapOf(gamingId to liveSession(gamingServer)))
         bindingStore.bind("virtual", gamingId)
         batteryPut("virtual", 91, BatteryValidator.STATUS_DISCHARGING)
-        pushFlow(app.wakeStateController, "_streamingSlotCount", 1)
+        pushFlow(wakeStateController(), "_streamingSlotCount", 1)
     }
 
     private fun seedMixedConnections() {
@@ -183,6 +190,7 @@ class DishScreenshots {
     private fun captureMainActivitySingletons(activity: MainActivity) {
         satellite = activity.satellite
         hub = activity.hub
+        registry = activity.gamepadRegistry
         val vm = androidx.lifecycle.ViewModelProvider(activity)[MainViewModel::class.java]
         batteryStore = vm.fieldValue("batteryStatusStore") as BatteryStatusStore
     }
