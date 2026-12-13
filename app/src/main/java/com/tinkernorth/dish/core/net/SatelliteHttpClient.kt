@@ -353,12 +353,14 @@ class SatelliteHttpClient
                 // Fully drained: leave the socket in the keep-alive pool so the approval poll reuses the TLS session.
                 pooled = true
                 HttpReply(status, text, conn.getHeaderField(HEADER_ETAG))
-            } catch (e: SocketTimeoutException) {
-                Log.e(TAG, "$method $path timed out: ${e.message}")
-                HttpReply(0, requestFailedBody(e.message), null, pinMismatch.mismatched, timedOut = true)
             } catch (e: IOException) {
-                Log.e(TAG, "$method $path failed: ${e.message}")
-                HttpReply(0, requestFailedBody(e.message), null, pinMismatch.mismatched)
+                val timedOut = isTimeoutCause(e)
+                if (timedOut) {
+                    Log.e(TAG, "$method $path timed out: ${e.message}")
+                } else {
+                    Log.e(TAG, "$method $path failed: ${e.message}")
+                }
+                HttpReply(0, requestFailedBody(e.message), null, pinMismatch.mismatched, timedOut = timedOut)
             } finally {
                 if (!pooled) conn?.disconnect()
             }
@@ -430,3 +432,12 @@ class SatelliteHttpClient
             val SUCCESS_STATUSES = HttpURLConnection.HTTP_OK until HttpURLConnection.HTTP_MULT_CHOICE
         }
     }
+
+internal fun isTimeoutCause(error: Throwable): Boolean {
+    var current: Throwable? = error
+    while (current != null) {
+        if (current is SocketTimeoutException) return true
+        current = current.cause
+    }
+    return false
+}

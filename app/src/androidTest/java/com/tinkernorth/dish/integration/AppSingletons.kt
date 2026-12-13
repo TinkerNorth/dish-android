@@ -147,7 +147,7 @@ object AppSingletons {
         bindingStore.state.value.keys
             .toList()
             .forEach { bindingStore.unbind(it) }
-        Thread.sleep(300)
+        await(timeoutMs = 5_000) { bindingStore.state.value.isEmpty() && !streaming.run.value.running }
     }
 }
 

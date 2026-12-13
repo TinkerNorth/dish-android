@@ -21,6 +21,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 // Fifteen quiet seconds, then the five-second countdown, on the slowest emulator CI runs.
 internal const val DIM_TIMEOUT_MS = 40_000L
+private const val WINDOW_FOCUS_TIMEOUT_MS = 10_000L
 private const val TAP_MS = 50L
 
 // What a look saw, how often the window drew while it looked, and how many frames reached the
@@ -122,7 +123,12 @@ internal fun onScreen(view: View): Rect {
 
 internal fun <A : Activity> tapTheMiddleOf(scenario: ActivityScenario<A>) {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
-    val window = scenario.read { onScreen(it.window.decorView) }
+    check(
+        await(WINDOW_FOCUS_TIMEOUT_MS) {
+            scenario.readNow(::isFocusedAndLaidOut)
+        },
+    ) { "Activity window never gained focus and layout before tapping" }
+    val window = scenario.readNow { onScreen(it.window.decorView) }
     val x = window.exactCenterX()
     val y = window.exactCenterY()
     val downAt = SystemClock.uptimeMillis()
@@ -132,4 +138,9 @@ internal fun <A : Activity> tapTheMiddleOf(scenario: ActivityScenario<A>) {
     instrumentation.sendPointerSync(up)
     down.recycle()
     up.recycle()
+}
+
+private fun isFocusedAndLaidOut(activity: Activity): Boolean {
+    val decor = activity.window.decorView
+    return activity.hasWindowFocus() && decor.width > 0 && decor.height > 0
 }
