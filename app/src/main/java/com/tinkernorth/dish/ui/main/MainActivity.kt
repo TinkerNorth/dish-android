@@ -6,6 +6,8 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -147,6 +149,8 @@ class MainActivity :
     // the splash forever.
     @Volatile
     private var splashHoldUntilFirstRender = true
+    private val splashHandler = Handler(Looper.getMainLooper())
+    private val releaseSplashHold = Runnable { splashHoldUntilFirstRender = false }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Must run before super.onCreate so core-splashscreen can flip the
@@ -196,7 +200,7 @@ class MainActivity :
         setupUI()
         observeViewModel()
         // Fallback splash release: the happy path is updateUI()'s first emission.
-        binding.root.postDelayed({ splashHoldUntilFirstRender = false }, SPLASH_HOLD_MAX_MS)
+        splashHandler.postDelayed(releaseSplashHold, SPLASH_HOLD_MAX_MS)
     }
 
     private fun attachHost() =
@@ -215,6 +219,11 @@ class MainActivity :
     override fun onStop() {
         super.onStop()
         gamepadHost.cancelDimOnStop()
+    }
+
+    override fun onDestroy() {
+        splashHandler.removeCallbacks(releaseSplashHold)
+        super.onDestroy()
     }
 
     override fun onResume() {
@@ -358,9 +367,10 @@ class MainActivity :
 
     private fun updateUI(s: MainUiState) {
         // First emission has been rendered: release the splash hold so the system splash exits
-        // and MainActivity becomes interactive. Idempotent, since the postDelayed safety net may
-        // also flip it.
+        // and MainActivity becomes interactive, and cancel the fallback timer so the main looper
+        // does not pin this activity past destroy.
         splashHoldUntilFirstRender = false
+        splashHandler.removeCallbacks(releaseSplashHold)
         renderConnectionsSummary(s)
         submitSlots(s)
     }
