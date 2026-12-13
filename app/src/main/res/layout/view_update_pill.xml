@@ -75,7 +75,7 @@
             android:layout_height="@dimen/icon_settings_button"
             android:src="@drawable/ic_close"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:padding="@dimen/spacing_md"
+            android:padding="@dimen/spacing_xl"
             android:scaleType="fitCenter"
             app:tint="@color/colorMuted"
             android:contentDescription="@string/update_pill_dismiss" />

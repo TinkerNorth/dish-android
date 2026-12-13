@@ -63,7 +63,7 @@
     <dimen name="icon_card_container">@dimen/size_36</dimen> <!-- rounded-square icon container (Settings cards) -->
     <dimen name="icon_card_glyph">@dimen/size_18</dimen>     <!-- icon nested inside icon_card_container -->
     <dimen name="icon_chevron_lg">@dimen/size_20</dimen>   <!-- expand/collapse caret on slot card -->
-    <dimen name="icon_settings_button">@dimen/size_40</dimen> <!-- header settings ImageButton -->
+    <dimen name="icon_settings_button">@dimen/size_48</dimen> <!-- header icon buttons (48dp touch target) -->
 
     <!-- ============================================================
          SECTION HEADER (section_header.xml)
