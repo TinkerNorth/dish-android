@@ -162,7 +162,14 @@ class StreamingLifecycle
         }
 
         private fun settle(next: StreamingRun) {
-            _run.value = next
-            registry.currentState = if (next.running) Lifecycle.State.STARTED else Lifecycle.State.CREATED
+            if (next.running) {
+                _run.value = next
+                registry.currentState = Lifecycle.State.STARTED
+            } else {
+                // Stop observers (including clearing native physical slots) before exposing
+                // running == false to cross-thread collectors of [run].
+                registry.currentState = Lifecycle.State.CREATED
+                _run.value = next
+            }
         }
     }

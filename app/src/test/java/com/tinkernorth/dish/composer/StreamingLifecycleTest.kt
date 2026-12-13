@@ -277,6 +277,29 @@ class StreamingLifecycleTest {
         assertEquals(listOf(STARTED), follower.seen)
     }
 
+    private class RunSnapshotOnStop(
+        private val run: () -> StreamingRun,
+    ) : DefaultLifecycleObserver {
+        var runningDuringOnStop: Boolean? = null
+
+        override fun onStop(owner: LifecycleOwner) {
+            runningDuringOnStop = run().running
+        }
+    }
+
+    @Test
+    fun `stopping notifies lifecycle observers before exposing running as false`() {
+        installed()
+        playingAwayInTheBackground()
+        val probe = RunSnapshotOnStop(streaming.run::value)
+        streaming.lifecycle.addObserver(probe)
+
+        streaming.stopByThePerson()
+
+        assertEquals(true, probe.runningDuringOnStop)
+        assertFalse(streaming.run.value.running)
+    }
+
     private companion object {
         const val PC = "sat:pc"
         const val DIRECT_PAD = -1000

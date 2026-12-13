@@ -189,9 +189,14 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
             awaitStopButton().actionIntent.send()
 
             assertTrue("background play should end with the service", await { !isStreaming() })
+            assertTrue("the service should end", await { AppSingletons.serviceLiveness.state.value == ServiceLife.GONE })
             val notificationWent = await { streamingNotificationById() == null }
             assertTrue("the streaming notification should go; it still reads: ${streamingNotificationText()}", notificationWent)
             assertTrue("no mark is left for play that was stopped", await { !markerFile().exists() })
+            assertTrue(
+                "the button the pad held should be released on the satellite",
+                await { satellite.gamepadButtons.lastOrNull() == NEUTRAL },
+            )
             val reportsBefore = satellite.gamepadButtons.size
             key(KeyEvent.KEYCODE_BUTTON_B, KeyEvent.ACTION_DOWN)
             Thread.sleep(QUIET_MS)
