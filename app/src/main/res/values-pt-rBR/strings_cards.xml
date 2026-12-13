@@ -76,23 +76,8 @@
     <string name="pc_label_session">Sessão</string>
     <string name="pc_label_pointer">Ponteiro</string>
 
-    <plurals name="pc_session_slots_free">
-        <item quantity="one">%1$d slot livre</item>
-        <item quantity="many">%1$d slots livres</item>
-        <item quantity="other">%1$d slots livres</item>
-    </plurals>
     <string name="pc_session_n_of_m_one">%1$d de %2$d · %3$s</string>
-    <plurals name="pc_session_n_of_m_yours">
-        <item quantity="one">%1$d de %2$d · %3$d seu</item>
-        <item quantity="many">%1$d de %2$d · %3$d seus</item>
-        <item quantity="other">%1$d de %2$d · %3$d seus</item>
-    </plurals>
     <string name="pc_session_bt_ready">Pronto para um controle</string>
-    <plurals name="pc_session_bt_one">
-        <item quantity="one">%1$d controle, como gamepad</item>
-        <item quantity="many">%1$d controles, como gamepads</item>
-        <item quantity="other">%1$d controles, como gamepads</item>
-    </plurals>
     <string name="pc_session_not_paired">Ainda não pareado</string>
     <string name="pc_session_paired_not_connected">Pareado, não conectado</string>
     <string name="pc_session_reaching">Alcançando o PC</string>
@@ -109,7 +94,6 @@
         <item quantity="many">%1$d fontes</item>
         <item quantity="other">%1$d fontes</item>
     </plurals>
-    <string name="pc_pointer_mouse_off">O controle do mouse está desativado</string>
 
     <string name="pc_action_pair">Parear</string>
     <string name="pc_action_cancel">Cancelar</string>

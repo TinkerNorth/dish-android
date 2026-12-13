@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="donate_bar_ask">Laissez un pourboire via Google Play pour que cela continue →</string>
     <string name="donate_lead">Dish, Satellite et chaque client Dish sont gratuits, open source, sans publicité et sans analyse. Pas de fonctionnalités payantes, pas d\'upsell et aucun projet en ce sens. Les pourboires sont ce qui les garde ainsi.</string>
     <string name="settings_support_body">Laissez un pourboire au développeur via Google Play, une fois ou chaque mois.</string>
     <string name="donate_tip_title">Pourboire unique</string>

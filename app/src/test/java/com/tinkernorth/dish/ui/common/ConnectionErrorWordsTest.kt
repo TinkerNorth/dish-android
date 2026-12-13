@@ -23,6 +23,7 @@ private const val MOVED_PORT = 48000
 private val EVERY_CONNECTION_ERROR: List<ConnectionError> =
     listOf(
         ConnectionError.ServerUnreachable,
+        ConnectionError.ServerBusy,
         ConnectionError.RepairNeeded,
         ConnectionError.IdentityChanged,
         ConnectionError.WireFailed,
@@ -61,6 +62,14 @@ class ConnectionErrorWordsTest {
         assertEquals(
             Words(R.string.notif_server_unreachable_title, Lookup(R.string.conn_error_server_unreachable)),
             wordsOf(ConnectionError.ServerUnreachable),
+        )
+    }
+
+    @Test
+    fun `a busy server says the PC is busy and asks to try again in a moment`() {
+        assertEquals(
+            Words(R.string.conn_error_title_server_busy, Lookup(R.string.conn_error_server_busy)),
+            wordsOf(ConnectionError.ServerBusy),
         )
     }
 

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    PRIMITIVE COLOUR TOKENS only the donate screens use.
+    Only the flavours that take tips (github, play) build these screens.
+-->
+<resources>
+    <color name="pulse_pink_500">#FFFF6FB5</color>
+    <color name="pulse_pink_200">#1FFF6FB5</color>
+    <color name="pulse_pink_700">#FFB83B77</color>
+    <color name="pulse_pink_700_a12">#1FB83B77</color>
+</resources>

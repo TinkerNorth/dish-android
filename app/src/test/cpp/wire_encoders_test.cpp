@@ -573,3 +573,28 @@ TEST(DecodePlayerLedsPayload, FullByteRangePassesThroughUnmasked) {
     EXPECT_EQ(leds.ctrlIdx, 0xFF);
     EXPECT_EQ(leds.ledMask, 0xFF);
 }
+
+// ---- Protocol 5: MSG_POINTER & MSG_POINTER_REFUSED --------------------------
+
+TEST(EncodePointerPayload, MatchesTouchpadV2BytesAfterCtrlIdx) {
+    uint8_t v2[dish_wire::TOUCHPAD_V2_PAYLOAD_BYTES]{};
+    uint8_t ptr[dish_wire::POINTER_PAYLOAD_BYTES]{};
+    dish_wire::encodeTouchpadPayloadV2(v2, 7, true, false, true, true, false, 44, 111, -222, 99,
+                                       333, -444, 0x12345678u, -120);
+    dish_wire::encodePointerPayload(ptr, true, false, true, true, false, 44, 111, -222, 99, 333,
+                                    -444, 0x12345678u, -120);
+    for (size_t i = 0; i < dish_wire::POINTER_PAYLOAD_BYTES; i++) {
+        EXPECT_EQ(ptr[i], v2[i + 1]) << "byte " << i;
+    }
+}
+
+TEST(DecodePointerRefusedPayload, ValidatesClearedAndActiveOnly) {
+    const uint8_t cleared[1] = {dish_wire::POINTER_REFUSED_CLEARED};
+    const uint8_t active[1] = {dish_wire::POINTER_REFUSED_ACTIVE};
+    const uint8_t unknown[1] = {2};
+    EXPECT_EQ(dish_wire::decodePointerRefusedPayload(cleared).state, 0);
+    EXPECT_EQ(dish_wire::decodePointerRefusedPayload(active).state, 1);
+    EXPECT_TRUE(dish_wire::pointerRefusedStateValid(cleared[0]));
+    EXPECT_TRUE(dish_wire::pointerRefusedStateValid(active[0]));
+    EXPECT_FALSE(dish_wire::pointerRefusedStateValid(unknown[0]));
+}

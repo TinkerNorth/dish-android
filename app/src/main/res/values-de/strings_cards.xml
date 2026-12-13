@@ -74,20 +74,8 @@
     <string name="pc_label_session">Sitzung</string>
     <string name="pc_label_pointer">Zeiger</string>
 
-    <plurals name="pc_session_slots_free">
-        <item quantity="one">%1$d Slot frei</item>
-        <item quantity="other">%1$d Slots frei</item>
-    </plurals>
     <string name="pc_session_n_of_m_one">%1$d von %2$d · %3$s</string>
-    <plurals name="pc_session_n_of_m_yours">
-        <item quantity="one">%1$d von %2$d · %3$d eigenes</item>
-        <item quantity="other">%1$d von %2$d · %3$d eigene</item>
-    </plurals>
     <string name="pc_session_bt_ready">Bereit für ein Pad</string>
-    <plurals name="pc_session_bt_one">
-        <item quantity="one">%1$d Pad, als Gamepad</item>
-        <item quantity="other">%1$d Pads, als Gamepads</item>
-    </plurals>
     <string name="pc_session_not_paired">Noch nicht gekoppelt</string>
     <string name="pc_session_paired_not_connected">Gekoppelt, nicht verbunden</string>
     <string name="pc_session_reaching">PC wird erreicht</string>
@@ -103,7 +91,6 @@
         <item quantity="one">%1$d Quelle</item>
         <item quantity="other">%1$d Quellen</item>
     </plurals>
-    <string name="pc_pointer_mouse_off">Maussteuerung ist aus</string>
 
     <string name="pc_action_pair">Koppeln</string>
     <string name="pc_action_cancel">Abbrechen</string>

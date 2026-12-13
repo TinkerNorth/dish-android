@@ -30,6 +30,7 @@ import com.tinkernorth.dish.ui.common.BaseGamepadHostActivity
 import com.tinkernorth.dish.ui.common.connectionErrorWords
 import com.tinkernorth.dish.ui.common.installFoldAwareContent
 import com.tinkernorth.dish.ui.common.installImmersiveFrame
+import com.tinkernorth.dish.ui.theme.applyDishRoleOverlay
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.android.asCoroutineDispatcher
 import kotlinx.coroutines.delay
@@ -79,15 +80,18 @@ abstract class BaseInputOverlayActivity : BaseGamepadHostActivity() {
     // The slot this overlay drives; the link guard watches its binding and its controller.
     protected open val guardSlotId: String get() = VIRTUAL_SLOT_ID
 
+    // False for Protocol 5 session-scoped mouse overlays that operate with 0 bound controllers.
+    protected open val requiresBoundSlot: Boolean get() = true
+
     // Physical-controller presence behind the slot; null for slots with no controller.
     protected open fun slotDeviceStates(): Flow<SlotDeviceState?> = flowOf(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Every input surface is drawn for landscape (pad skin, trackpad, mouse pad), and each
-        // subclass declares the orientation config changes so the turn never recreates it.
-        // Requested here, before the first layout, rather than fixed in the manifest.
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        applyDishRoleOverlay(this)
+        // D-73: play surfaces adapt across compact landscape, regular landscape, and upright
+        // portrait metrics rather than hard-locking orientation.
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
     }
 
     protected fun installBaseScaffolding() {
@@ -149,7 +153,7 @@ abstract class BaseInputOverlayActivity : BaseGamepadHostActivity() {
             slotDeviceStates(),
             networkState.state,
         ) { summary, bound, device, network ->
-            overlayGuardFor(summary, bound, connectionId, device, network)
+            overlayGuardFor(summary, bound, connectionId, device, network, requiresBoundSlot = requiresBoundSlot)
         }.distinctUntilChanged()
 
     private suspend fun renderGuardAfterGrace(ui: OverlayGuardUi) {

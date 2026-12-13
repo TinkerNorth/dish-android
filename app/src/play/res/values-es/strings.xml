@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="donate_bar_ask">Deja una propina en Google Play para que siga así →</string>
     <string name="donate_lead">Dish, Satellite y cada cliente de Dish son gratis, código abierto, sin anuncios y sin analíticas. Sin funciones de pago, sin upselling y sin planes de nada de eso. Las propinas son lo que los mantiene así.</string>
     <string name="settings_support_body">Deja una propina al desarrollador en Google Play, una vez o cada mes.</string>
     <string name="donate_tip_title">Propina única</string>

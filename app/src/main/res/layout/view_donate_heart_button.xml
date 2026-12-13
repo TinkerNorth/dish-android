@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<ImageButton xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/btnDonate"
-    style="@style/Widget.Dish.IconButton"
-    android:contentDescription="@string/donate_title"
-    android:src="@drawable/ic_heart" />

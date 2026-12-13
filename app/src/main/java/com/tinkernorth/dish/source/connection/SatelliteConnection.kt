@@ -8,6 +8,8 @@ import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.SessionViewDto
 import com.tinkernorth.dish.core.model.stableKey
 import com.tinkernorth.dish.core.net.ControllerDescriptor
+import com.tinkernorth.dish.core.net.DISH_PROTOCOL_SESSION_POINTER
+import com.tinkernorth.dish.source.store.PointerRefusedStore
 import com.tinkernorth.dish.source.store.SatelliteMotionBackendStatus
 import com.tinkernorth.dish.source.store.SatelliteMotionBackendStatusStore
 import kotlinx.coroutines.CoroutineScope
@@ -42,6 +44,7 @@ class SatelliteConnection(
     private val controllerRepo: ControllerRepository,
     private val hooks: Hooks = Hooks(),
     private val motionBackendStatusStore: SatelliteMotionBackendStatusStore? = null,
+    private val pointerRefusedStore: PointerRefusedStore? = null,
 ) : TelemetrySink {
     /** What the owning manager lends a connection: descriptor-time lookups and REST sync hooks. */
     class Hooks(
@@ -149,6 +152,9 @@ class SatelliteConnection(
     private val _sessionFacts = MutableStateFlow<SessionFacts?>(null)
     val sessionFacts: StateFlow<SessionFacts?> = _sessionFacts.asStateFlow()
 
+    private val _occupancy = MutableStateFlow<SatelliteLiveOccupancy?>(null)
+    val occupancy: StateFlow<SatelliteLiveOccupancy?> = _occupancy.asStateFlow()
+
     fun noteSessionFacts(
         maxControllers: Int,
         protocolVersion: Int,
@@ -213,6 +219,7 @@ class SatelliteConnection(
                             _state.value = SatelliteSessionState.Live
                         }
                         consecutiveMisses = 0
+                        pollOccupancy(handle)
                         checkReconcile(onReconcileNeeded)
                         rekeyRequested = checkRekey(rekeyRequested, onRekeyNeeded)
                     } else {
@@ -229,6 +236,23 @@ class SatelliteConnection(
                 }
             }
         return true
+    }
+
+    private fun pollOccupancy(handle: Int) {
+        val total = controllerRepo.getActiveControllerCount(handle)
+        val bitmap = controllerRepo.getActiveBitmap(handle)
+        val vigemRaw = controllerRepo.getVigemAvailable(handle)
+        val pointerRefused = controllerRepo.isPointerRefused(handle)
+        val noTelemetry = total < 0 && bitmap < 0 && vigemRaw < 0
+        if (noTelemetry && !pointerRefused) return
+        val next =
+            SatelliteLiveOccupancy(
+                totalActiveControllers = total.coerceAtLeast(0),
+                activeBitmap = bitmap.coerceAtLeast(0),
+                vigemAvailable = if (vigemRaw < 0) null else vigemRaw != 0,
+                pointerRefused = pointerRefused,
+            )
+        if (_occupancy.value != next) _occupancy.value = next
     }
 
     // Heartbeat acks carry the server's (epoch, active-bitmap). A mismatch with
@@ -282,7 +306,9 @@ class SatelliteConnection(
         aliveJob = null
         lastAppliedEpoch = -1
         mouseControlGranted = false
+        _occupancy.value = null
         if (snap != null) {
+            pointerRefusedStore?.clearSession(snap.handle)
             controllerRepo.stopHeartbeat(snap.handle)
             controllerRepo.closeSocket(snap.handle)
         }
@@ -444,7 +470,9 @@ class SatelliteConnection(
             .firstOrNull { it.value.controllerIndex == ctrlIdx }
             ?.key
 
-    internal fun wantsMouseControl(): Boolean = _slots.value.keys.any { touchpadModeFor(it) == ControllerDescriptor.TOUCHPAD_MODE_MOUSE }
+    internal fun wantsMouseControl(): Boolean =
+        protocolVersion >= DISH_PROTOCOL_SESSION_POINTER ||
+            _slots.value.keys.any { touchpadModeFor(it) == ControllerDescriptor.TOUCHPAD_MODE_MOUSE }
 
     /**
      * Failures surface through [onApplyFailures], never swallowed: input
@@ -586,6 +614,13 @@ class SatelliteConnection(
         val info = _slots.value[slotId] ?: return
         if (!info.registered) return
         controllerRepo.sendTouchpad(snap.handle, info.controllerIndex, report)
+    }
+
+    /** Protocol 5 session-scoped pointer (MSG_POINTER 0x0016); works with 0 bound pads. */
+    fun sendPointer(report: TouchpadReport) {
+        val snap = live.get() ?: return
+        if (protocolVersion < DISH_PROTOCOL_SESSION_POINTER) return
+        controllerRepo.sendPointer(snap.handle, report)
     }
 
     companion object {

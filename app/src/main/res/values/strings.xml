@@ -6,38 +6,21 @@
 
     <!-- MainActivity dashboard. Vocabulary aligns with LinkState chips:
          a remembered/paired entry is "paired"; a Connected entry is "online". -->
-    <plurals name="status_remembered">
-        <item quantity="one">%1$d paired</item>
-        <item quantity="other">%1$d paired</item>
-    </plurals>
-    <string name="status_tap_manage">Tap Manage to add one</string>
     <!-- Quantity is selected on the *total* count (the "of N" number): "1 of 1
          online" reads singular, "2 of 5 online" reads plural. Pass total as the
          quantity arg first, then both `online` and `total` as positional args. -->
-    <plurals name="status_connected_of">
-        <item quantity="one">%1$d of %2$d online</item>
-        <item quantity="other">%1$d of %2$d online</item>
-    </plurals>
     <!-- Dashboard chrome (activity_main.xml). -->
     <string name="section_connections">CONNECTIONS</string>
     <string name="section_controllers">CONTROLLERS</string>
-    <string name="dashboard_connections_empty">No connections yet</string>
-    <string name="action_manage">Manage</string>
 
     <!-- Connections page (activity_connections.xml). -->
     <string name="title_connections">Connections</string>
-    <string name="section_satellites">SATELLITES</string>
-    <string name="section_bluetooth_hosts">BLUETOOTH HOSTS</string>
     <string name="action_scan">Scan</string>
     <string name="action_scanning">Scanning…</string>
     <string name="action_add">Add</string>
-    <string name="scan_all_hint">One scan finds satellites and Moonlight hosts</string>
-    <string name="bt_hosts_empty">No remembered hosts. Tap Add to register a new one</string>
 
     <!-- row_connection.xml + ConnectionsActivity dynamic row labels. -->
-    <string name="action_connect">Connect</string>
     <string name="action_repair_short">Re-pair</string>
-    <string name="action_forget_short">Forget</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_close">Close</string>
     <string name="bt_row_pair_from_host">Pair from host</string>
@@ -45,10 +28,6 @@
     <string name="bt_row_waiting">Waiting…</string>
 
     <!-- Confirm-forget Bluetooth host dialog. -->
-    <string name="dialog_forget_bt_title">Forget %1$s?</string>
-    <string name="dialog_forget_bt_message">Dish will stop remembering this host. The phone keeps the system-level pairing record. Open Bluetooth settings to fully unpair.</string>
-    <string name="dialog_forget_bt_positive">Open settings</string>
-    <string name="dialog_forget_bt_negative">Not now</string>
 
     <!-- Bluetooth-profile picker dialog. -->
     <string name="dialog_controller_profile_title">Controller Profile</string>
@@ -65,17 +44,12 @@
     <string name="bt_open_bluetooth_settings">Bluetooth settings</string>
 
     <!-- Add-custom-satellite dialog (manual IP + ports). -->
-    <string name="action_add_custom_satellite">Add custom satellite</string>
-    <string name="add_satellite_host_hint">IP address or hostname</string>
-    <string name="add_satellite_https_hint">HTTPS port</string>
-    <string name="add_satellite_udp_hint">UDP port</string>
     <string name="add_satellite_error_host">Enter an IP address or hostname</string>
     <string name="add_satellite_error_port">Enter a port from 1 to 65535</string>
 
     <!-- Discoverability-expired banner posted from ConnectionsActivity. -->
     <string name="notif_discoverability_expired_title">Discoverability expired</string>
     <string name="notif_discoverability_expired_body">No host paired in time. Re-extend to keep trying.</string>
-    <string name="action_re_extend">Re-extend</string>
 
     <!-- PIN dialog subtitle when a server name is known. -->
     <string name="pair_dialog_subtitle_named">Enter the PIN shown on %1$s.</string>
@@ -84,7 +58,6 @@
     <string name="satellite_fallback_name">satellite</string>
 
     <!-- Item controller card (item_controller.xml). -->
-    <string name="action_unbind">Unbind</string>
 
     <!-- Touchpad routing values, client-side. Wire values match satellite/src/core/types.h. -->
     <string name="touchpad_mode_pad">Pad</string>
@@ -165,12 +138,8 @@
     <string name="bt_row_detail">%1$s • %2$s</string>
     <string name="moonlight_row_detail">Moonlight • %1$s</string>
     <string name="section_moonlight_hosts">MOONLIGHT HOSTS</string>
-    <string name="moonlight_hosts_empty">No Moonlight hosts yet. Scan your network or add one by address.</string>
     <string name="moonlight_pin_title">Pair with %1$s</string>
-    <string name="action_add_moonlight_host">Add Moonlight host</string>
-    <string name="add_moonlight_host_hint">Host IP or name</string>
     <string name="add_moonlight_error_host">Enter the host address</string>
-    <string name="add_moonlight_host_helper">If the host uses a port other than 47989, add it after a colon: 192.168.1.20:48000</string>
     <string name="add_moonlight_error_port">After the colon, enter a port from 1 to 65535</string>
     <string name="add_moonlight_error_ipv6">Use the host\'s IPv4 address (such as 192.168.1.20) or its name. An IPv6 address does not work here.</string>
 
@@ -250,9 +219,6 @@
 
     <string name="ml_paired_title">Paired with %1$s</string>
     <string name="ml_paired_body">Dish starts a session on this host as soon as a controller is bound to it.</string>
-    <string name="ml_host_gone_body">Dish can no longer find this host. Scan again, or add it by address.</string>
-    <string name="dialog_forget_moonlight_title">Forget %1$s?</string>
-    <string name="dialog_forget_moonlight_message">Dish deletes its pairing and you will need the PIN again. %1$s keeps its own record of this device until you remove it there.</string>
 
     <string name="ml_service_channel_name">Moonlight session</string>
     <string name="ml_service_channel_description">Keeps a Moonlight session alive while a controller is bound to it.</string>
@@ -324,7 +290,6 @@
     <!-- DishNotification action labels. Short, imperative, sentence-case
          to match the modern (M3) button label convention. -->
     <string name="action_open_settings">Settings</string>
-    <string name="action_retry">Retry</string>
     <string name="action_open">Open</string>
     <string name="action_turn_on">Turn on</string>
     <string name="action_grant">Grant</string>
@@ -338,8 +303,6 @@
     <string name="notif_steam_ble_permission_body">Dish needs Bluetooth access to use it as a controller. Grant it under Connections.</string>
     <string name="notif_bt_scan_permission_title">Allow Bluetooth scanning</string>
     <string name="notif_bt_scan_permission_body">Grant the Nearby devices permission to find new hosts. Paired devices still work without it.</string>
-    <string name="notif_bt_discoverability_denied_title">Discoverability denied</string>
-    <string name="notif_bt_discoverability_denied_body">Your host can\'t see this phone until you make it discoverable.</string>
     <string name="notif_bt_adapter_off_title">Bluetooth is off</string>
     <string name="notif_bt_adapter_off_body">Turn on Bluetooth to use a controller host.</string>
     <string name="notif_bt_unsupported_title">Bluetooth HID requires Android 9+</string>
@@ -361,6 +324,8 @@
 
     <!-- Why a connection failed, one string per kind the connection managers report. -->
     <string name="conn_error_server_unreachable">Server unreachable. Check it\'s powered on and on the same Wi-Fi.</string>
+    <string name="conn_error_title_server_busy">%1$s is busy</string>
+    <string name="conn_error_server_busy">Too many devices are connecting right now. Try again in a moment.</string>
     <string name="conn_error_repair_needed">This satellite no longer recognizes this device. Re-pair needed.</string>
     <string name="conn_error_identity_changed">This satellite\'s security identity changed. If it was reinstalled, forget it here and pair again.</string>
     <string name="conn_error_wire_failed">The satellite accepted, but the controller link would not open. Try again.</string>
@@ -391,8 +356,6 @@
     <string name="ml_notice_app_close_requested">Asked %1$s to close the app it is running.</string>
 
     <!-- Dynamic empty state for the satellites list. -->
-    <string name="discovery_empty_never_scanned">Tap Scan to find satellites on your network</string>
-    <string name="discovery_empty_no_results">No satellites found at %1$s. Check Wi-Fi and that your host is powered.</string>
 
     <!-- Custom PIN dialog. -->
     <string name="pair_dialog_title">Pair with satellite</string>
@@ -495,7 +458,6 @@
 
     <!-- Connections screen overflow menu. -->
     <string name="menu_privacy_policy">Privacy policy</string>
-    <string name="menu_settings">Settings</string>
     <string name="error_open_url">Couldn\'t open browser</string>
 
     <!-- Settings screen. Two sections: Diagnostics (crash reports, on by default
@@ -505,13 +467,11 @@
     <string name="settings_title">Settings</string>
     <string name="settings_section_appearance">APPEARANCE</string>
     <string name="settings_section_diagnostics">DIAGNOSTICS</string>
-    <string name="settings_section_about">ABOUT</string>
     <string name="settings_appearance_title">Theme</string>
     <string name="settings_appearance_body">Choose how Dish looks. System matches your device\'s light or dark setting.</string>
     <string name="settings_appearance_system">System</string>
     <string name="settings_appearance_light">Light</string>
     <string name="settings_appearance_dark">Dark</string>
-    <string name="settings_section_leave">WHEN YOU LEAVE DISH</string>
     <string name="settings_leave_title">Leaving Dish</string>
     <string name="settings_leave_body">Choose what your controllers do when Dish is not the app on screen.</string>
     <string name="settings_leave_pause">Pause</string>
@@ -520,9 +480,7 @@
     <string name="settings_leave_pause_detail">Controllers pause until you open Dish again.</string>
     <string name="settings_leave_tile_detail">Dish shrinks to a small tile when you leave it. Controllers in Direct mode keep streaming and the screen stays on. Other controllers pause until Dish is full screen again.</string>
     <string name="settings_leave_tile_detail_by_hand">Tap the streaming pill to shrink Dish to a small tile before you leave. Controllers in Direct mode keep streaming and the screen stays on. Other controllers pause until Dish is full screen again.</string>
-    <string name="settings_section_notifications">NOTIFICATIONS</string>
     <string name="settings_notifications_title">Notifications</string>
-    <string name="settings_notifications_body">While a controller plays in the background, Dish shows what is streaming, for how long, and a Stop button.</string>
     <string name="settings_notifications_on">On. Dish shows its streaming notification.</string>
     <string name="settings_notifications_off">Off. Dish cannot show that it is still streaming.</string>
     <string name="settings_notifications_streaming_off">Dish\'s streaming notification is switched off in Android\'s settings.</string>
@@ -541,7 +499,6 @@
     </plurals>
     <string name="settings_crash_reporting_title">Share crash reports</string>
     <string name="settings_crash_reporting_body">Share anonymized crash logs and stack traces with TinkerNorth to help fix bugs. No gameplay or controller input is included.</string>
-    <string name="settings_section_updates">UPDATES</string>
     <string name="settings_update_checks_title">Check for updates automatically</string>
     <string name="settings_update_checks_body">Once an hour at most, Dish asks GitHub whether a newer release exists. The request carries no identifier.</string>
     <string name="settings_update_check_now_title">Check for updates</string>
@@ -926,7 +883,6 @@
     <string name="settings_version_label">VERSION</string>
     <!-- Brand wordmark in the footer. Not translated: stylistic constant
          across all locales, matching the rest of TinkerNorth's brand usage. -->
-    <string name="settings_brand_footer" translatable="false">TINKERNORTH · DISH</string>
 
     <!-- Privacy policy URL. Not translatable: the policy itself is in English on
          the canonical TinkerNorth domain. The page covers all jurisdictions
@@ -947,7 +903,6 @@
 
     <!-- Input-path chooser in the expanded controller card: a Standard/Direct toggle plus the
          per-device trade-off and risk copy. capMark passes ✓/✗ into the %s slots. -->
-    <string name="path_risk_guessed">Not recognised. Direct mode guesses this controller\'s layout, so some inputs may read wrong. You can switch back anytime.</string>
     <string name="direct_restore_failed">Couldn\'t restore Standard mode for %1$s. Unplug and replug it.</string>
     <string name="direct_revert_to_direct">Couldn\'t switch %1$s to Standard. Still on Direct mode.</string>
     <string name="path_needs_replug">Disconnected. Unplug and replug to use this controller.</string>
@@ -956,12 +911,9 @@
     <string name="binding_label_connection">Connection</string>
     <string name="binding_label_destination">Destination</string>
     <string name="binding_label_emulate">Emulate as</string>
-    <string name="binding_emulate_load_failed">Couldn\'t load types. Tap to retry</string>
     <string name="binding_label_functions">Functions</string>
     <string name="binding_label_input">Input</string>
-    <string name="binding_label_binding">Binding</string>
     <!-- The controller name after the link label on the input row: a middle dot, then the name. -->
-    <string name="binding_input_name_after_link" translatable="false">" · %1$s"</string>
 
     <string name="binding_link_bluetooth">Bluetooth</string>
     <string name="binding_link_onscreen">On-screen</string>
@@ -981,11 +933,9 @@
     <string name="binding_func_gyro">Gyro</string>
     <string name="binding_func_mic">Microphone</string>
     <string name="binding_func_speaker">Controller sound</string>
-    <string name="binding_mic_permission_needed">Needs microphone permission. Tap to allow.</string>
     <string name="binding_mic_permission_title">Microphone permission</string>
     <string name="binding_mic_permission_rationale">Dish uses the phone microphone as the emulated controller\'s own microphone, so voice chat on your PC hears you through the pad. Audio goes only to the PC you paired with, only while you are streaming, and it is never stored.</string>
     <string name="binding_mic_permission_blocked">Microphone permission is off for Dish. Turn it on in system settings to use the controller microphone.</string>
-    <string name="binding_mic_mute_hint">Mute anytime with the mute button on the on-screen controller, or the one on a connected DualSense. Muted means nothing is sent at all.</string>
 
     <!-- App-wide mic surfaces: the floating chip on every screen and the streaming
          notification's mic line + action. One state and one control for the whole device. -->
@@ -996,7 +946,6 @@
     <string name="mic_chip_live_desc">Microphone is live. Tap to mute it.</string>
     <string name="mic_chip_muted_desc">Microphone muted. Tap to unmute it.</string>
     <string name="binding_state_off">Off</string>
-    <string name="binding_state_unknown" translatable="false">?</string>
     <string name="binding_func_value">%1$s · %2$s</string>
 
     <string name="binding_rate_hz">%1$d Hz</string>
@@ -1004,49 +953,27 @@
     <string name="binding_rate_pending">…</string>
 
     <string name="binding_card_not_bound">Not bound</string>
-    <string name="binding_card_no_functions">None</string>
 
     <string name="binding_action_configure">Configure binding</string>
 
     <string name="binding_activity_title">Configure bindings</string>
-    <string name="binding_activity_title_bind">Bind controller</string>
     <string name="binding_activity_apply">Apply</string>
-    <string name="binding_activity_bind">Bind</string>
 
-    <string name="binding_dest_carries">Carries</string>
-    <string name="binding_dest_no_channel">No channel</string>
-    <string name="binding_dest_host">Host</string>
-    <string name="binding_dest_bt_note">Phone pairs as a Bluetooth gamepad. Gyro, touchpad and mouse need a Satellite host.</string>
-    <string name="binding_choose_destination">Choose a destination</string>
 
     <string name="binding_edge_host_lost_title">Connection lost</string>
     <string name="binding_edge_host_lost_detail">%1$s stopped responding. Input isn\'t getting through. It may be asleep or off your network.</string>
     <string name="binding_edge_input_lost_title">Controller unplugged</string>
-    <string name="binding_edge_unsteady_title">Unsteady link</string>
-    <string name="binding_edge_unsteady_detail">Still routing, but packets are dropping. Move closer or switch to USB.</string>
     <string name="binding_edge_action_reconnect">Reconnect</string>
-    <string name="binding_edge_action_dismiss">Dismiss</string>
-    <string name="binding_blocker_input_lost_body">Reconnect the controller to keep configuring, or close this screen.</string>
     <string name="binding_apply_error_slot_gone">%1$s is no longer available. Unplug and reconnect it, then try again.</string>
     <string name="binding_apply_error_no_connect">Couldn\'t reach %1$s. Make sure it\'s on and on your network, then try again.</string>
     <string name="binding_apply_warn_title">Direct mode unavailable</string>
     <string name="binding_apply_warn_detail">%1$s is bound to %2$s on Standard mode instead.</string>
     <string name="binding_edge_seconds" translatable="false">s</string>
 
-    <string name="binding_manage_destinations">Manage destinations</string>
-    <string name="binding_no_hosts_title">No hosts found</string>
-    <string name="binding_no_hosts_body">Scan your network for a Satellite host, or pair one over Bluetooth. Once a host appears, come back to bind %1$s.</string>
 
-    <string name="binding_apply_title">Applying binding…</string>
-    <string name="binding_apply_subtitle">Sending each setting to the host.</string>
     <string name="binding_apply_success_title">Binding applied</string>
     <string name="binding_apply_success_detail">%1$s is live on %2$s.</string>
-    <string name="binding_apply_error_title">Some settings didn\'t apply</string>    <string name="binding_apply_action_retry">Retry</string>
 
-    <string name="binding_desc_back">Back</string>
-
-    <string name="donate_bar_headline">Dish is free and open source.</string>
-    <string name="donate_bar_dismiss">Dismiss donation banner</string>
     <string name="donate_title">Support Dish</string>
     <string name="settings_support_title">Support Dish</string>
     <string name="settings_section_controller_db">CONTROLLER DATABASE</string>
@@ -1161,10 +1088,8 @@
     <string name="overlay_action_hide_title_bar">Hide title bar</string>
     <string name="overlay_title_bar_hidden_title">Title bar hidden</string>
     <string name="overlay_title_bar_hidden_body">To show it again, open Settings, then On-screen controller.</string>
-    <string name="settings_section_pad">ON-SCREEN CONTROLLER</string>
     <string name="settings_pad_title_bar_title">Title bar</string>
     <string name="settings_pad_title_bar_body">Shows the name, readouts and menu above the controls. Turn it off to give the controls that room.</string>
-    <string name="settings_pad_arrange_body">Move, resize or hide each control, style by style.</string>
     <string name="pad_control_left_stick">Left stick</string>
     <string name="pad_control_right_stick">Right stick</string>
     <string name="pad_control_left_stick_click">Left stick click</string>

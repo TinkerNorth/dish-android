@@ -36,6 +36,8 @@ class CodeShapeRulesTest {
         val source = "fun menu(actions: List<Pair<Int, () -> Unit>>) = actions\n"
         val kinds = scanCodeShape(source).map(ShapeFinding::kind)
         assertTrue(ShapeViolationKind.CALLBACK_TYPE_IN_COLLECTION in kinds)
+        val adjacent = "fun dialog(names: List<String>, onDismiss: () -> Unit) = Unit\n"
+        assertEquals(emptyList<ShapeFinding>(), scanCodeShape(adjacent))
     }
 
     @Test
@@ -92,6 +94,33 @@ class CodeShapeRulesTest {
             val doc = "object : Foo { fun() } List<Pair<Int, () -> Unit>>"
             """.trimIndent()
         assertEquals(emptyList<ShapeFinding>(), scanCodeShape(source))
+    }
+
+    @Test
+    fun `single-expression named callbacks inside Composable functions are allowed while branching ones are caught`() {
+        val good =
+            """
+            @Composable
+            fun Card(onTap: (String) -> Unit) {
+                Button(onClick = { onTap("id") }) {
+                    Text("Connect")
+                }
+            }
+            """.trimIndent()
+        assertEquals(emptyList<ShapeFinding>(), scanCodeShape(good))
+
+        val bad =
+            """
+            @Composable
+            fun Card(enabled: Boolean, onTap: () -> Unit) {
+                Button(onClick = {
+                    if (enabled) onTap()
+                }) {
+                    Text("Connect")
+                }
+            }
+            """.trimIndent()
+        assertEquals(listOf(ShapeViolationKind.CALLBACK_WITH_BODY), scanCodeShape(bad).map(ShapeFinding::kind))
     }
 
     @Test
@@ -178,10 +207,11 @@ internal fun scanCodeShape(source: String): List<ShapeFinding> {
     val matchingClose = matchBraces(tokens)
     val matchingParen = matchParens(tokens)
 
+    val composableRanges = findComposableBodyRanges(tokens, matchingClose)
     scanAnonymousFunctions(tokens, findings)
     scanAnonymousObjects(tokens, findings)
     scanCallbackCollections(tokens, findings)
-    scanCallbacks(tokens, matchingClose, matchingParen, findings)
+    scanCallbacks(tokens, matchingClose, matchingParen, composableRanges, findings)
 
     return findings.sortedBy(ShapeFinding::line)
 }
@@ -245,23 +275,42 @@ private fun inspectCallbackCollectionAt(
 ) {
     val tok = tokens[index]
     if (tok.kind != TokKind.WORD || tok.text !in COLLECTION_TYPE_NAMES) return
-    val next = nextSignificant(tokens, index + 1) ?: return
-    if (tokens[next].text != "<") return
-    val windowEnd = minOf(tokens.size, index + CALLBACK_TYPE_LOOKAHEAD)
-    val slice = tokens.subList(index, windowEnd).joinToString("") { it.text }
+    val openAngle = nextSignificant(tokens, index + 1) ?: return
+    val closeAngle = if (tokens[openAngle].text == "<") findMatchingAngleClose(tokens, openAngle) else null
+    if (closeAngle == null) return
+    val slice = tokens.subList(openAngle, closeAngle + 1).joinToString("") { it.text }
     if (slice.contains("()->")) {
         out.add(ShapeFinding(tok.line, ShapeViolationKind.CALLBACK_TYPE_IN_COLLECTION, "${tok.text}<... () -> ...>"))
     }
+}
+
+private fun findMatchingAngleClose(
+    tokens: List<Tok>,
+    openAngleIdx: Int,
+): Int? {
+    var depth = 0
+    val limit = minOf(tokens.size, openAngleIdx + CALLBACK_TYPE_LOOKAHEAD)
+    for (i in openAngleIdx until limit) {
+        when (tokens[i].text) {
+            "<" -> depth++
+            ">" -> {
+                depth--
+                if (depth == 0) return i
+            }
+        }
+    }
+    return null
 }
 
 private fun scanCallbacks(
     tokens: List<Tok>,
     matchingClose: Map<Int, Int>,
     matchingParen: Map<Int, Int>,
+    composableRanges: List<IntRange>,
     out: MutableList<ShapeFinding>,
 ) {
     for (i in tokens.indices) {
-        inspectCallbackBraceAt(tokens, i, matchingClose, matchingParen, out)
+        inspectCallbackBraceAt(tokens, i, matchingClose, matchingParen, composableRanges, out)
     }
 }
 
@@ -270,6 +319,7 @@ private fun inspectCallbackBraceAt(
     openIdx: Int,
     matchingClose: Map<Int, Int>,
     matchingParen: Map<Int, Int>,
+    composableRanges: List<IntRange>,
     out: MutableList<ShapeFinding>,
 ) {
     if (tokens[openIdx].kind != TokKind.LBRACE) return
@@ -279,12 +329,134 @@ private fun inspectCallbackBraceAt(
 
     val site = describeLambdaCallSite(tokens, prevIdx, matchingParen)
     val hasBody = lambdaHasAlgorithmBody(tokens, openIdx, closeIdx)
+    val insideComposable = composableRanges.any { openIdx in it }
     if (hasBody && isBodyCheckedCallback(site)) {
         out.add(ShapeFinding(tokens[openIdx].line, ShapeViolationKind.CALLBACK_WITH_BODY, site.label))
-    } else if (isStoredCallbackSite(site)) {
+    } else if (isStoredCallbackSite(site) && !(insideComposable && isNamedCallbackParam(site.paramName))) {
         out.add(ShapeFinding(tokens[openIdx].line, ShapeViolationKind.STORED_CALLBACK_LAMBDA, site.label))
     }
 }
+
+private fun findComposableBodyRanges(
+    tokens: List<Tok>,
+    matchingClose: Map<Int, Int>,
+): List<IntRange> = tokens.indices.mapNotNull { i -> composableBodyRangeAt(tokens, i, matchingClose) }
+
+private fun composableBodyRangeAt(
+    tokens: List<Tok>,
+    index: Int,
+    matchingClose: Map<Int, Int>,
+): IntRange? {
+    if (tokens[index].text != "@") return null
+    val ann = nextSignificant(tokens, index + 1) ?: return null
+    val isComposable = tokens[ann].kind == TokKind.WORD && tokens[ann].text == "Composable"
+    val funIdx = if (isComposable) findDecoratedFunIndex(tokens, ann + 1) else null
+    return funIdx?.let { findAnnotatedFunctionRange(tokens, it + 1, matchingClose) }
+}
+
+private fun findDecoratedFunIndex(
+    tokens: List<Tok>,
+    startIdx: Int,
+): Int? {
+    var i = startIdx
+    while (i < tokens.size) {
+        val tok = tokens[i]
+        when {
+            tok.kind == TokKind.NEWLINE -> i++
+            tok.kind == TokKind.WORD && tok.text == "fun" -> return i
+            tok.kind == TokKind.WORD && tok.text in FUN_MODIFIERS -> i++
+            tok.text == "@" -> i = skipAnnotation(tokens, i + 1)
+            else -> return null
+        }
+    }
+    return null
+}
+
+private fun skipAnnotation(
+    tokens: List<Tok>,
+    startIdx: Int,
+): Int {
+    val nameIdx = nextSignificant(tokens, startIdx) ?: return tokens.size
+    if (tokens[nameIdx].kind != TokKind.WORD) return nameIdx
+    val afterName = nextSignificant(tokens, nameIdx + 1)
+    return if (afterName != null && tokens[afterName].kind == TokKind.LPAREN) {
+        skipParenGroup(tokens, afterName)
+    } else {
+        nameIdx + 1
+    }
+}
+
+private fun skipParenGroup(
+    tokens: List<Tok>,
+    openParenIdx: Int,
+): Int {
+    var depth = 0
+    var cur = openParenIdx
+    while (cur < tokens.size) {
+        if (tokens[cur].kind == TokKind.LPAREN) depth++
+        if (tokens[cur].kind == TokKind.RPAREN) {
+            depth--
+            if (depth == 0) return cur + 1
+        }
+        cur++
+    }
+    return tokens.size
+}
+
+private val FUN_MODIFIERS = setOf("public", "private", "internal", "protected", "inline", "override", "open", "final")
+
+private fun findAnnotatedFunctionRange(
+    tokens: List<Tok>,
+    startIdx: Int,
+    matchingClose: Map<Int, Int>,
+): IntRange? {
+    var i = startIdx
+    var parenDepth = 0
+    while (i < tokens.size) {
+        val tok = tokens[i]
+        when {
+            tok.kind == TokKind.LPAREN -> parenDepth++
+            tok.kind == TokKind.RPAREN && parenDepth > 0 -> parenDepth--
+            parenDepth == 0 && tok.kind == TokKind.LBRACE -> return matchingClose[i]?.let { i..it }
+            parenDepth == 0 && tok.kind == TokKind.EQ -> return findExpressionFunctionEnd(tokens, i + 1, matchingClose)
+            parenDepth == 0 && tok.kind == TokKind.RBRACE -> break
+        }
+        i++
+    }
+    return null
+}
+
+private fun findExpressionFunctionEnd(
+    tokens: List<Tok>,
+    startIdx: Int,
+    matchingClose: Map<Int, Int>,
+): IntRange {
+    var i = startIdx
+    var parenDepth = 0
+    var braceDepth = 0
+    while (i < tokens.size) {
+        val tok = tokens[i]
+        when {
+            tok.kind == TokKind.LPAREN -> parenDepth++
+            tok.kind == TokKind.RPAREN && parenDepth > 0 -> parenDepth--
+            tok.kind == TokKind.LBRACE -> {
+                val close = matchingClose[i]
+                if (close != null) {
+                    i = close
+                } else {
+                    braceDepth++
+                }
+            }
+            tok.kind == TokKind.RBRACE && braceDepth == 0 && parenDepth == 0 -> return startIdx until i
+            parenDepth == 0 && braceDepth == 0 && tok.kind == TokKind.WORD && tok.text in TOP_DECL_STARTERS ->
+                return startIdx until i
+        }
+        i++
+    }
+    return startIdx until tokens.size
+}
+
+private val TOP_DECL_STARTERS = setOf("fun", "class", "interface", "object", "val", "var")
 
 private fun describeLambdaCallSite(
     tokens: List<Tok>,

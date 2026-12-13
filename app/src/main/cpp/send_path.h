@@ -97,6 +97,15 @@ void sendTouchpadFrame(const dish_session::SessionRef& session, uint8_t idx,
                        const gamepad::TouchpadState& t, bool rightPressed, bool middlePressed,
                        uint32_t eventTimeMs, int16_t scrollDelta);
 
+// Protocol 5: session-scoped pointer (MSG_POINTER 0x0016, 18B, no ctrlIdx). Works with 0 bound
+// pads; returns false without sending on protocol < 5 or a closed session.
+void framePointer(Framed& out, const gamepad::TouchpadState& t, bool rightPressed,
+                  bool middlePressed, uint32_t eventTimeMs, int16_t scrollDelta);
+
+bool sendPointerFrame(const dish_session::SessionRef& session, const gamepad::TouchpadState& t,
+                      bool rightPressed, bool middlePressed, uint32_t eventTimeMs,
+                      int16_t scrollDelta);
+
 // One 20 ms mono window (dish_audio::AUDIO_FRAME_SAMPLES samples) encoded and sent as
 // MSG_MIC_AUDIO; false when nothing left the device.
 bool sendMicFrame(const dish_session::SessionRef& session, uint8_t idx, const int16_t* pcm);

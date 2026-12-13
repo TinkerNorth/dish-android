@@ -85,6 +85,10 @@ class MoonlightConnectionManager
         /** Hosts this device is holding a session open for; the foreground service follows it. */
         val sessionHostIds: StateFlow<Set<String>> = _sessionHostIds.asStateFlow()
 
+        /** Hosts whose active session was ended / taken over by another client (P28). */
+        private val _takenOverHostIds = MutableStateFlow<Set<String>>(emptySet())
+        val takenOverHostIds: StateFlow<Set<String>> = _takenOverHostIds.asStateFlow()
+
         private val _events =
             MutableSharedFlow<MoonlightConnectionEvent>(
                 replay = 0,
@@ -103,6 +107,21 @@ class MoonlightConnectionManager
         private val convergeLock = Mutex()
 
         @Volatile private var desired: Map<String, List<MoonlightPadRequest>> = emptyMap()
+
+        init {
+            scope.launch {
+                _events.collect(::trackTakeoverEvent)
+            }
+        }
+
+        private fun trackTakeoverEvent(event: MoonlightConnectionEvent) {
+            when (event) {
+                is MoonlightConnectionEvent.EndedByHost -> _takenOverHostIds.value += event.host.id
+                is MoonlightConnectionEvent.AppAlreadyRunning ->
+                    if (!event.resumable) _takenOverHostIds.value += event.host.id
+                else -> Unit
+            }
+        }
 
         private val pairingCoordinator =
             MoonlightPairingCoordinator(
@@ -322,10 +341,12 @@ class MoonlightConnectionManager
         }
 
         private fun publishSessionHosts() {
-            _sessionHostIds.value =
+            val active =
                 _connections.value
                     .filterValues { it.pads.value.isNotEmpty() && it.state.value != MoonlightSessionState.Idle }
                     .keys
+            _sessionHostIds.value = active
+            if (active.isNotEmpty()) _takenOverHostIds.value -= active
         }
 
         private fun hostFor(hostId: String): MoonlightHost? =
@@ -373,6 +394,7 @@ class MoonlightConnectionManager
                     _connections.updateAndGet { it - id }
                     _discovered.value = _discovered.value.filterNot { it.id == id }
                     _verifiedHostIds.value = _verifiedHostIds.value - id
+                    _takenOverHostIds.value = _takenOverHostIds.value - id
                     epochs.bump(id)
                     publishSessionHosts()
                 }

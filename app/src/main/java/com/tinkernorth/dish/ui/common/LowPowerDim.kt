@@ -161,9 +161,29 @@ class LowPowerDim internal constructor(
         showText(dim.tvLowPowerDetail, tileDetailFor(tile, activity.resources))
         showText(dim.tvLowPowerPaused, tilePausedFor(tile, activity.resources))
         paintMicGlyph(dim.ivLowPowerMic, micChipPaintFor(face.tile.mic))
-        dim.tvLowPowerTapToWake.isVisible = face.showsTapToWake
+        updateTapToWakeHint(face.showsTapToWake)
         val note = face.note?.let(::lowPowerNoteTextFor)?.let(activity::getString)
         showText(dim.tvLowPowerDimBody, note)
+    }
+
+    private fun updateTapToWakeHint(show: Boolean) {
+        val hint = dim.tvLowPowerTapToWake
+        hint.animate().cancel()
+        if (show) {
+            hint.alpha = 1f
+            hint.isVisible = true
+        } else if (hint.isVisible) {
+            hint
+                .animate()
+                .alpha(0f)
+                .setDuration(HINT_FADE_MS)
+                .withEndAction(::hideTapToWakeHint)
+                .start()
+        }
+    }
+
+    private fun hideTapToWakeHint() {
+        dim.tvLowPowerTapToWake.isVisible = false
     }
 
     private suspend fun drift() {
@@ -199,6 +219,7 @@ class LowPowerDim internal constructor(
 
     private companion object {
         const val HINTS_SHOWN_MS = 10_000L
+        const val HINT_FADE_MS = 300L
     }
 }
 

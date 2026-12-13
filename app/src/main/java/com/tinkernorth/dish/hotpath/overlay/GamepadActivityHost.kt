@@ -26,6 +26,7 @@ import com.tinkernorth.dish.hotpath.input.windowFedPadIds
 import com.tinkernorth.dish.source.inputrate.FrameworkInputTimingStore
 import com.tinkernorth.dish.source.lowpower.LowPowerManager
 import com.tinkernorth.dish.source.notification.DishNotifications
+import com.tinkernorth.dish.source.store.DimTimeout
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -106,6 +107,14 @@ class GamepadActivityHost(
 
     fun cancelDimOnStop() {
         lowPowerManager.cancel()
+    }
+
+    fun setDimTimeout(timeout: DimTimeout) {
+        lowPowerManager.setInactivityDelayMs(timeout.delayMs)
+    }
+
+    fun dimNow() {
+        lowPowerManager.dimNow()
     }
 
     fun setScreenHold(active: Boolean) {

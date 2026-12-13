@@ -18,6 +18,7 @@ import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.overlay.GamepadActivityHost
 import com.tinkernorth.dish.source.inputrate.FrameworkInputTimingStore
 import com.tinkernorth.dish.source.notification.DishNotifications
+import com.tinkernorth.dish.source.store.DimTimeoutStore
 import javax.inject.Inject
 
 // The rootView passed to installGamepadHost must include @layout/overlay_low_power_chip,
@@ -44,6 +45,8 @@ abstract class BaseGamepadHostActivity : AppCompatActivity() {
 
     @Inject lateinit var notificationsOffers: NotificationsOffers
 
+    @Inject lateinit var dimTimeoutStore: DimTimeoutStore
+
     private var gamepadHost: GamepadActivityHost? = null
 
     // The app-wide mic chip rides the same scaffolding as the low-power chrome, so a hot (or
@@ -66,9 +69,16 @@ abstract class BaseGamepadHostActivity : AppCompatActivity() {
                 inputTiming,
                 reachability,
                 capabilityComposer,
-            ).also { it.setScreenHold(holdsScreenAwake) }
+            ).also { host ->
+                host.setScreenHold(holdsScreenAwake)
+                observeWhileStarted(dimTimeoutStore.state, host::setDimTimeout)
+            }
         streamTiles.attach(this, rootView)
         notificationsOffers.attach(this)
+    }
+
+    protected fun triggerDimNow() {
+        gamepadHost?.dimNow()
     }
 
     protected fun openExternalUrl(url: String) = openExternalLink(url, notifications)

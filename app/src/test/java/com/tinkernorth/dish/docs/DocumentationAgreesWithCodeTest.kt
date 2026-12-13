@@ -120,8 +120,8 @@ class DocumentationAgreesWithCodeTest {
 
     @Test
     fun `every row of the design document's colour table maps its token as the colour files do`() {
-        val day = coloursIn(text(COLOURS))
-        val night = day + coloursIn(text(NIGHT_COLOURS))
+        val day = coloursIn(text(COLOURS)) + coloursIn(text(DONATE_COLOURS))
+        val night = day + coloursIn(text(NIGHT_COLOURS)) + coloursIn(text(DONATE_NIGHT_COLOURS))
         val lines = colourLinesIn(text("DESIGN.md"))
         val unreadable = lines.filter { colourRowOf(it) == null }
         val rows = lines.mapNotNull(::colourRowOf)
@@ -277,6 +277,8 @@ class DocumentationAgreesWithCodeTest {
         const val SP_PREFIX = "text_"
         const val COLOURS = "app/src/main/res/values/colors.xml"
         const val NIGHT_COLOURS = "app/src/main/res/values-night/colors.xml"
+        const val DONATE_COLOURS = "app/src/donate/res/values/colors.xml"
+        const val DONATE_NIGHT_COLOURS = "app/src/donate/res/values-night/colors.xml"
     }
 }
 

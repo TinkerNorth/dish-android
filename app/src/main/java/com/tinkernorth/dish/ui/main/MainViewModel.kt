@@ -165,7 +165,7 @@ class MainViewModel
             slots: Map<String, SatelliteConnection.SlotBinding>,
             facts: SatelliteConnection.SessionFacts?,
         ): Map<String, SlotAssignment> {
-            val max = facts?.maxControllers?.takeIf { it > 0 } ?: DEFAULT_MAX_SLOTS
+            val max = facts?.maxControllers?.takeIf { it > 0 } ?: DEFAULT_SATELLITE_MAX_SLOTS
             return slots.mapValues { (_, binding) ->
                 SlotAssignment(
                     slotNumber = binding.controllerIndex + 1,

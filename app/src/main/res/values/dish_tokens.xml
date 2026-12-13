@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: LGPL-3.0-or-later -->
+<!-- Copyright (C) 2026 Dish contributors. -->
+<!-- Generated from the Dish design tokens (tokens/src/dish.resolver.json). Do not edit by hand. -->
+<!-- values/ holds the light theme (Android default); values-night/ the dark. -->
+<resources>
+    <color name="dish_background">#FFF2F4F8</color>
+    <color name="dish_surface">#FFFFFFFF</color>
+    <color name="dish_surface_dim">#FFE7ECF6</color>
+    <color name="dish_control_fill">#FFE7ECF6</color>
+    <color name="dish_on_surface">#FF0C1430</color>
+    <color name="dish_muted">#FF5A6680</color>
+    <color name="dish_muted_strong">#FF4B566E</color>
+    <color name="dish_disabled">#FF8A93A6</color>
+    <color name="dish_disabled_fill">#1F0C1430</color>
+    <color name="dish_primary">#FF0D748E</color>
+    <color name="dish_primary_strong">#FF0A5E73</color>
+    <color name="dish_on_primary">#FFFFFFFF</color>
+    <color name="dish_primary_fill">#240D748E</color>
+    <color name="dish_on_primary_fill">#FF0A5E73</color>
+    <color name="dish_outline">#330D748E</color>
+    <color name="dish_outline_strong">#FF7E889D</color>
+    <color name="dish_outline_subtle">#1F0D748E</color>
+    <color name="dish_success">#FF197B39</color>
+    <color name="dish_success_fill">#29197B39</color>
+    <color name="dish_warning">#FF916019</color>
+    <color name="dish_warning_fill">#29916019</color>
+    <color name="dish_error">#FFC0392B</color>
+    <color name="dish_error_fill">#29C0392B</color>
+    <color name="dish_pulse">#FFB83B77</color>
+    <color name="dish_pulse_fill">#1FB83B77</color>
+    <color name="dish_brand_glyph">#FF2F7E96</color>
+    <color name="dish_scrim">#8F060818</color>
+    <color name="dish_hover_wash">#140C1430</color>
+    <color name="dish_press_wash">#1F0C1430</color>
+    <color name="dish_dim_background">#FF000000</color>
+    <color name="dish_dim_text">#FF8F8A80</color>
+    <color name="dish_dim_card">#FF0A0E1C</color>
+    <color name="dish_pad_face_green">#FF7DB82A</color>
+    <color name="dish_pad_face_red">#FFE8492F</color>
+    <color name="dish_pad_face_blue">#FF1E9BEA</color>
+    <color name="dish_pad_face_yellow">#FFF5A623</color>
+    <color name="dish_pad_face_pink">#FFE86AA8</color>
+    <color name="dish_pad_thumb">#FF283160</color>
+    <color name="dish_pad_glow">#474FE3FF</color>
+    <color name="dish_touchpad_outline">#B20D748E</color>
+    <color name="dish_touchpad_finger">#DB0D748E</color>
+    <color name="dish_session_pill_fill">#29197B39</color>
+    <color name="dish_session_pill_text">#FF0C1430</color>
+    <color name="dish_mic_chip_live">#FFC0392B</color>
+
+    <dimen name="dish_s0">0dp</dimen>
+    <dimen name="dish_s1">2dp</dimen>
+    <dimen name="dish_s2">4dp</dimen>
+    <dimen name="dish_s3">6dp</dimen>
+    <dimen name="dish_s4">8dp</dimen>
+    <dimen name="dish_s5">10dp</dimen>
+    <dimen name="dish_s6">12dp</dimen>
+    <dimen name="dish_s8">16dp</dimen>
+    <dimen name="dish_s10">20dp</dimen>
+    <dimen name="dish_s12">24dp</dimen>
+    <dimen name="dish_s16">32dp</dimen>
+    <dimen name="dish_s20">40dp</dimen>
+    <dimen name="dish_s24">48dp</dimen>
+    <dimen name="dish_page_inset">16dp</dimen>
+    <dimen name="dish_card_inset">16dp</dimen>
+    <dimen name="dish_card_inset_dense">12dp</dimen>
+    <dimen name="dish_card_gap">12dp</dimen>
+    <dimen name="dish_section_gap">24dp</dimen>
+    <dimen name="dish_row_gap">4dp</dimen>
+    <dimen name="dish_cluster_gap">8dp</dimen>
+    <dimen name="dish_page_inset_medium">24dp</dimen>
+    <dimen name="dish_radius_chip">6dp</dimen>
+    <dimen name="dish_radius_control">6dp</dimen>
+    <dimen name="dish_radius_card">12dp</dimen>
+    <dimen name="dish_radius_tile">10dp</dimen>
+    <dimen name="dish_radius_dialog">10dp</dimen>
+    <dimen name="dish_radius_pill">999dp</dimen>
+    <dimen name="dish_radius_bar">2dp</dimen>
+    <dimen name="dish_radius_large">16dp</dimen>
+    <dimen name="dish_text_display">28sp</dimen>
+    <dimen name="dish_line_display">36sp</dimen>
+    <dimen name="dish_text_title">22sp</dimen>
+    <dimen name="dish_line_title">28sp</dimen>
+    <dimen name="dish_text_heading">16sp</dimen>
+    <dimen name="dish_line_heading">24sp</dimen>
+    <dimen name="dish_text_body">16sp</dimen>
+    <dimen name="dish_line_body">24sp</dimen>
+    <dimen name="dish_text_detail">14sp</dimen>
+    <dimen name="dish_line_detail">20sp</dimen>
+    <dimen name="dish_text_caption">12sp</dimen>
+    <dimen name="dish_line_caption">16sp</dimen>
+    <dimen name="dish_text_eyebrow">11sp</dimen>
+    <dimen name="dish_line_eyebrow">16sp</dimen>
+    <dimen name="dish_text_mono">14sp</dimen>
+    <dimen name="dish_line_mono">20sp</dimen>
+    <dimen name="dish_text_mono_detail">12sp</dimen>
+    <dimen name="dish_line_mono_detail">16sp</dimen>
+    <dimen name="dish_text_numeric">24sp</dimen>
+    <dimen name="dish_line_numeric">32sp</dimen>
+    <integer name="dish_duration_instant">80</integer>
+    <integer name="dish_duration_fast">120</integer>
+    <integer name="dish_duration_normal">250</integer>
+    <integer name="dish_duration_pulse">750</integer>
+    <integer name="dish_duration_busy">1200</integer>
+    <integer name="dish_duration_toast">4000</integer>
+    <dimen name="dish_target">48dp</dimen>
+    <dimen name="dish_status_dot">8dp</dimen>
+    <dimen name="dish_glyph_sm">16dp</dimen>
+    <dimen name="dish_glyph_md">20dp</dimen>
+    <dimen name="dish_glyph_lg">28dp</dimen>
+    <dimen name="dish_glyph_xl">40dp</dimen>
+    <dimen name="dish_elevation_floating">6dp</dimen>
+    <dimen name="dish_window_medium">600dp</dimen>
+    <dimen name="dish_window_expanded">840dp</dimen>
+    <dimen name="dish_window_large">1200dp</dimen>
+    <dimen name="dish_window_xlarge">1600dp</dimen>
+    <dimen name="dish_setup_column">600dp</dimen>
+    <item name="dish_opacity_hover" format="float" type="dimen">0.08</item>
+    <item name="dish_opacity_pressed" format="float" type="dimen">0.12</item>
+    <item name="dish_opacity_dragged" format="float" type="dimen">0.16</item>
+    <item name="dish_opacity_disabled" format="float" type="dimen">0.38</item>
+    <item name="dish_press_scale" format="float" type="dimen">0.97</item>
+</resources>

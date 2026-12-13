@@ -84,7 +84,7 @@ class PcCardModelTest {
                 ),
             )
 
-        assertEquals(R.plurals.pc_session_n_of_m_yours, model.session.text?.resId)
+        assertEquals(R.plurals.dish_n_of_n_n_yours, model.session.text?.resId)
         assertEquals(2, model.session.text?.intArg1)
         assertEquals(4, model.session.text?.intArg2)
         assertEquals(2, model.session.text?.intArg3)
@@ -102,11 +102,11 @@ class PcCardModelTest {
                 ),
             )
 
-        assertEquals(R.string.pc_pointer_mouse_off, model.pointer.text?.resId)
+        assertEquals(R.string.dish_mouse_control_is_off, model.pointer.text?.resId)
         assertEquals(StatusTone.WARNING, model.pointer.tone)
         assertEquals(R.string.card_action_open_mouse, model.action?.labelRes)
         assertFalse(model.action?.enabled ?: true)
-        assertEquals(R.string.pc_pointer_mouse_off, model.action?.disabledReasonRes)
+        assertEquals(R.string.dish_mouse_control_is_off, model.action?.disabledReasonRes)
     }
 
     @Test
@@ -203,7 +203,7 @@ class PcCardModelTest {
         assertNull(model.address)
         assertEquals(StatusMarkKind.DOT, model.status.mark)
         assertEquals(R.string.pc_status_streaming, model.status.stateRes)
-        assertEquals(R.plurals.pc_session_bt_one, model.session.text?.resId)
+        assertEquals(R.string.dish_one_pad_as_a_gamepad, model.session.text?.resId)
         assertEquals(R.string.card_value_not_available, model.pointer.text?.resId)
         assertNull(model.action)
     }

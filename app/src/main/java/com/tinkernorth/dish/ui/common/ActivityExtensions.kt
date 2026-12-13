@@ -24,12 +24,10 @@ import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.overlay.GamepadActivityHost
 import com.tinkernorth.dish.source.inputrate.FrameworkInputTimingStore
 import com.tinkernorth.dish.source.notification.DishNotifications
-import com.tinkernorth.dish.ui.donate.wireDonateButton
 
 fun AppCompatActivity.setupDishToolbar(toolbar: Toolbar) {
     setSupportActionBar(toolbar)
     toolbar.setNavigationOnClickListener { finish() }
-    wireDonateButton()
 }
 
 // micIndicator null means the screen suppresses the app-wide mic chip; every screen but the

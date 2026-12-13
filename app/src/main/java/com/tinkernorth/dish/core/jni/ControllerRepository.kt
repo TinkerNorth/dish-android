@@ -52,6 +52,8 @@ class ControllerRepository
 
         fun getActiveControllerCount(handle: Int): Int = SessionNative.getActiveControllerCount(handle)
 
+        fun isPointerRefused(handle: Int): Boolean = SessionNative.isPointerRefused(handle)
+
         fun getServerEpoch(handle: Int): Int = SessionNative.getServerEpoch(handle)
 
         fun getActiveBitmap(handle: Int): Int = SessionNative.getActiveBitmap(handle)
@@ -131,6 +133,35 @@ class ControllerRepository
             )
         }
 
+        fun sendPointer(
+            handle: Int,
+            report: TouchpadReport,
+        ) {
+            var flags = 0
+            if (report.finger0Active) flags = flags or FLAG_F0
+            if (report.finger1Active) flags = flags or FLAG_F1
+            if (report.buttonPressed) flags = flags or FLAG_LEFT
+            if (report.rightPressed) flags = flags or FLAG_RIGHT
+            if (report.middlePressed) flags = flags or FLAG_MIDDLE
+            val trackingIds =
+                (report.finger0TrackingId and BYTE_MASK) or ((report.finger1TrackingId and BYTE_MASK) shl BYTE_SHIFT)
+            if (
+                !SlotReportNative.sendPointer(
+                    handle = handle,
+                    flagsAndButtons = flags,
+                    trackingIds = trackingIds,
+                    finger0X = report.finger0X,
+                    finger0Y = report.finger0Y,
+                    finger1X = report.finger1X,
+                    finger1Y = report.finger1Y,
+                    eventTimeMs = report.eventTimeMs,
+                    scrollDelta = report.scrollDelta,
+                )
+            ) {
+                return
+            }
+        }
+
         fun startHeartbeat(handle: Int) {
             SessionNative.startHeartbeat(handle)
         }
@@ -143,5 +174,15 @@ class ControllerRepository
 
         fun startReceive(handle: Int) {
             SessionNative.startReceive(handle)
+        }
+
+        private companion object {
+            const val FLAG_F0 = 0x01
+            const val FLAG_F1 = 0x02
+            const val FLAG_LEFT = 0x04
+            const val FLAG_RIGHT = 0x08
+            const val FLAG_MIDDLE = 0x10
+            const val BYTE_MASK = 0xFF
+            const val BYTE_SHIFT = 8
         }
     }

@@ -3,6 +3,7 @@
 package com.tinkernorth.dish.core.model
 
 import com.tinkernorth.dish.core.net.DISH_PROTOCOL_EXTENDED_MOUSE
+import com.tinkernorth.dish.core.net.DISH_PROTOCOL_SESSION_POINTER
 import com.tinkernorth.dish.core.net.DishProtocolCompat
 import com.tinkernorth.dish.core.net.dishProtocolCompatFor
 
@@ -139,8 +140,14 @@ data class HostFeatureSet(
     val controllerHapticAudio: Boolean = false,
     // The version the satellite advertised; 0 = never fetched.
     val protocolVersion: Int = 0,
+    // Machine-readable mouse-control deny cause: "disabledByHost" (P17) vs "notSupported" (P25).
+    val mouseControlDenyReason: String? = null,
+    // True when the host reported a virtual-controller backend that is currently unavailable.
+    val backendUnavailable: Boolean = false,
 ) {
     val extendedMouse: Boolean get() = mouseControl && protocolVersion >= DISH_PROTOCOL_EXTENDED_MOUSE
+
+    val sessionScopedPointer: Boolean get() = mouseControl && protocolVersion >= DISH_PROTOCOL_SESSION_POINTER
 
     val compat: DishProtocolCompat get() = dishProtocolCompatFor(protocolVersion.takeIf { it > 0 })
 
@@ -168,20 +175,33 @@ data class HostFeatureSet(
                 controllerMic = false,
                 controllerSpeaker = false,
             )
+
+        const val MOUSE_DENY_DISABLED_BY_HOST = "disabledByHost"
+        const val MOUSE_DENY_NOT_SUPPORTED = "notSupported"
     }
 }
 
-internal fun hostFeaturesFromCatalog(catalog: CatalogDto): HostFeatureSet =
-    HostFeatureSet(
+internal fun hostFeaturesFromCatalog(catalog: CatalogDto): HostFeatureSet {
+    val mouse = catalog.hostFeatures["mouseControl"]
+    val mouseSupported = mouse?.supported == true
+    val denyReason =
+        when {
+            mouseSupported -> null
+            !mouse?.reason.isNullOrBlank() -> mouse.reason
+            else -> HostFeatureSet.MOUSE_DENY_DISABLED_BY_HOST
+        }
+    return HostFeatureSet(
         hasCatalog = true,
-        mouseControl = catalog.hostFeatures["mouseControl"]?.supported == true,
+        mouseControl = mouseSupported,
         keyboardControl = catalog.hostFeatures["keyboardControl"]?.supported == true,
         rumbleReturn = catalog.hostFeatures["rumble"]?.supported ?: true,
         // No audio here: the catalog is cached on server version + locale, so an
         // install-time switch must not move it. SatelliteHostFeaturesStore carries
         // the probed directions across a catalog write instead.
         protocolVersion = catalog.protocolVersion,
+        mouseControlDenyReason = denyReason,
     )
+}
 
 // Pre-bind, pre-catalog host read (GET /api/server/capabilities). Caller must
 // gate on host.catalog.supported first: an older satellite omits the block, and
@@ -191,14 +211,31 @@ internal fun hostFeaturesFromServerCapabilities(caps: ServerCapabilitiesDto): Ho
     val perBackend = caps.backends.any { it.available && it.audio }
     // Nullable because an ABSENT block is unknown, not off.
     val block = caps.controllerAudio
+    val mouseDto = caps.host.mouseControl
+    val mouseAllowed = mouseDto.supported
+    val denyReason = resolveMouseDenyReason(mouseDto, hasHostBlock = caps.host.catalog.supported)
+    val backendDown = caps.backend.id.isNotBlank() && !caps.backend.available
     return HostFeatureSet(
         hasCatalog = caps.host.catalog.supported,
-        mouseControl = caps.host.mouseControl.supported,
+        mouseControl = mouseAllowed,
         keyboardControl = caps.host.keyboardControl.supported,
         rumbleReturn = caps.host.rumble.supported,
         controllerMic = block?.let { it.enabled && it.mic } ?: perBackend,
         controllerSpeaker = block?.let { it.enabled && it.speaker } ?: perBackend,
         controllerHapticAudio = block?.let { it.enabled && it.hapticAudio } ?: false,
         protocolVersion = caps.protocolVersion,
+        mouseControlDenyReason = denyReason,
+        backendUnavailable = backendDown,
     )
 }
+
+internal fun resolveMouseDenyReason(
+    feature: ServerHostFeatureDto,
+    hasHostBlock: Boolean = true,
+): String? =
+    when {
+        !hasHostBlock -> null
+        !feature.reason.isNullOrBlank() -> feature.reason
+        feature.supported -> null
+        else -> HostFeatureSet.MOUSE_DENY_DISABLED_BY_HOST
+    }

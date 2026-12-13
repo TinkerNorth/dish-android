@@ -318,6 +318,9 @@ class QueueingFeedback final : public dish_receive::FeedbackSink {
                const uint8_t* opus, const size_t opusLen) override {
         speaker_.push(handle, lane, header, opus, opusLen);
     }
+    void pointerRefused(const int handle, const bool refused) override {
+        recorded.pointerRefused(handle, refused);
+    }
 
     recording::Feedback recorded;
 
@@ -338,6 +341,7 @@ class CountingBridge final : public dish_bridge::BridgeConsumer {
         lastResolved_ = r.connection;
     }
     void micMute(int32_t, bool) override { tally_.muteEdges++; }
+    void pointerRefused(int32_t, bool) override {}
 
   private:
     dish_slots::SlotTable& slots_;

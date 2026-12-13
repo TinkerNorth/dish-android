@@ -54,6 +54,14 @@ class SatelliteHostFeaturesStore
             setState { withControllerAudio(it, connectionId, mic, speaker, hapticAudio) }
         }
 
+        fun noteHostRuntime(
+            connectionId: String,
+            mouseControlDenyReason: String?,
+            backendUnavailable: Boolean,
+        ) {
+            setState { withHostRuntime(it, connectionId, mouseControlDenyReason, backendUnavailable) }
+        }
+
         fun clearConnection(connectionId: String) {
             setState { if (connectionId in it) it - connectionId else it }
         }
@@ -75,6 +83,8 @@ internal fun withCatalogFeatures(
                 controllerMic = prior.controllerMic,
                 controllerSpeaker = prior.controllerSpeaker,
                 controllerHapticAudio = prior.controllerHapticAudio,
+                mouseControlDenyReason = catalog.mouseControlDenyReason ?: prior.mouseControlDenyReason,
+                backendUnavailable = prior.backendUnavailable,
             )
         }
     return features + (connectionId to merged)
@@ -106,5 +116,28 @@ internal fun withControllerAudio(
         base.controllerMic == mic && base.controllerSpeaker == speaker && base.controllerHapticAudio == hapticAudio
     if (isUnchanged) return features
     val moved = base.copy(controllerMic = mic, controllerSpeaker = speaker, controllerHapticAudio = hapticAudio)
+    return features + (connectionId to moved)
+}
+
+internal fun withHostRuntime(
+    features: Map<String, HostFeatureSet>,
+    connectionId: String,
+    mouseControlDenyReason: String?,
+    backendUnavailable: Boolean,
+): Map<String, HostFeatureSet> {
+    val base = features[connectionId] ?: HostFeatureSet.SATELLITE_DEFAULT
+    val nextMouseControl =
+        if (mouseControlDenyReason != null) false else base.mouseControl
+    val isUnchanged =
+        base.mouseControl == nextMouseControl &&
+            base.mouseControlDenyReason == mouseControlDenyReason &&
+            base.backendUnavailable == backendUnavailable
+    if (isUnchanged) return features
+    val moved =
+        base.copy(
+            mouseControl = nextMouseControl,
+            mouseControlDenyReason = mouseControlDenyReason,
+            backendUnavailable = backendUnavailable,
+        )
     return features + (connectionId to moved)
 }

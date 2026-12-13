@@ -66,6 +66,12 @@
         android:theme="@style/Theme.Dish"
         tools:targetApi="33">
 
+        <!-- Opt-in crash reporting (D-72): keep Firebase Crashlytics disabled at FirebaseInitProvider
+             startup before DishApplication.onCreate() applies the user's persisted preference. -->
+        <meta-data
+            android:name="firebase_crashlytics_collection_enabled"
+            android:value="false" />
+
         <activity
             android:name=".ui.main.MainActivity"
             android:exported="true"

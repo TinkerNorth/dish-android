@@ -184,6 +184,9 @@ class ConfigureBindingsViewModel
 
         fun setType(type: Int) = _ui.update { it.copy(draft = it.draft?.copy(type = type)).withCapabilities() }
 
+        /** D-5: returns the last used emulated controller type for this slot on [hostId], if known. */
+        fun lastUsedTypeFor(hostId: String): Int? = loadedSlotId?.let { hub.satTypes.value[hostId to it] }
+
         // Re-runs the catalog fetch for the current host after a load error (the type-row retry affordance).
         fun retryTypeLoad() {
             val hostId = _ui.value.draft?.hostId ?: return

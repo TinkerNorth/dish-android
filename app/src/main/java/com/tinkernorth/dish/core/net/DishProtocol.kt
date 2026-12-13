@@ -23,11 +23,18 @@ const val DISH_PROTOCOL_MIN = 1
 // the native send path from the session's settled version) and the descriptor cap
 // `extendedButtons`, the client's claim that a slot's pad sources that word. Nothing the
 // satellite sends changed shape.
-const val DISH_PROTOCOL_CURRENT = 4
+//
+// 5 added session-scoped MSG_POINTER (0x0016, 18-byte TouchpadReportV2 payload without ctrlIdx,
+// usable with 0 bound controllers) and server-to-client MSG_POINTER_REFUSED (0x0017, 1-byte UIPI
+// state: 1 = refused active, 0 = cleared).
+const val DISH_PROTOCOL_CURRENT = 5
 
 // v2 replaced the appended touchpad fields with the pointer frame that carries the
 // mouse buttons and the wheel, so extended mouse is exactly "the satellite is v2+".
 const val DISH_PROTOCOL_EXTENDED_MOUSE = 2
+
+// v5 adds session-scoped pointer (MSG_POINTER 0x0016), so Open mouse works with 0 bound pads.
+const val DISH_PROTOCOL_SESSION_POINTER = 5
 
 enum class DishProtocolCompat {
     UNKNOWN,

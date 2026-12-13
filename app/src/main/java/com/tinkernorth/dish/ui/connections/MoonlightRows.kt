@@ -25,6 +25,7 @@ fun moonlightRows(
     verifiedIds: Set<String> = emptySet(),
     padNames: Map<String, String> = emptyMap(),
     rttMsById: Map<String, Long> = emptyMap(),
+    takenOverIds: Set<String> = emptySet(),
 ): List<MoonlightRow> {
     val known = conns.filter { it.kind == ConnectionKind.MOONLIGHT }
     val knownIds = known.mapTo(mutableSetOf()) { it.id }
@@ -37,6 +38,7 @@ fun moonlightRows(
                     controllerCount = summary.boundSlotIds.size,
                     boundPadNames = summary.boundSlotIds.mapNotNull { padNames[it] },
                     rttMs = rttMsById[summary.id],
+                    takenOver = summary.id in takenOverIds,
                 ),
             )
         }

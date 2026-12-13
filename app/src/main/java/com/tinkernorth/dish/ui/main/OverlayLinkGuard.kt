@@ -40,12 +40,14 @@ internal fun overlayGuardFor(
     connectionId: String,
     device: SlotDeviceState?,
     network: NetworkState,
+    requiresBoundSlot: Boolean = true,
 ): OverlayGuardUi {
     summary ?: return OverlayGuardUi(GuardKind.GONE, autoClose = true)
     val deviceGuard = deviceGuardFor(device, summary.label)
     return when {
         deviceGuard != null -> deviceGuard
-        boundConnectionId != connectionId -> OverlayGuardUi(GuardKind.UNBOUND, hostLabel = summary.label, autoClose = true)
+        requiresBoundSlot && boundConnectionId != connectionId ->
+            OverlayGuardUi(GuardKind.UNBOUND, hostLabel = summary.label, autoClose = true)
         summary.live.isLiveLink() -> OverlayGuardUi(GuardKind.NONE)
         else -> linkGuardFor(summary, network)
     }

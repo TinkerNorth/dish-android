@@ -76,23 +76,8 @@
     <string name="pc_label_session">Sesión</string>
     <string name="pc_label_pointer">Puntero</string>
 
-    <plurals name="pc_session_slots_free">
-        <item quantity="one">%1$d ranura libre</item>
-        <item quantity="many">%1$d ranuras libres</item>
-        <item quantity="other">%1$d ranuras libres</item>
-    </plurals>
     <string name="pc_session_n_of_m_one">%1$d de %2$d · %3$s</string>
-    <plurals name="pc_session_n_of_m_yours">
-        <item quantity="one">%1$d de %2$d · %3$d tuyo</item>
-        <item quantity="many">%1$d de %2$d · %3$d tuyos</item>
-        <item quantity="other">%1$d de %2$d · %3$d tuyos</item>
-    </plurals>
     <string name="pc_session_bt_ready">Listo para un mando</string>
-    <plurals name="pc_session_bt_one">
-        <item quantity="one">%1$d mando, como gamepad</item>
-        <item quantity="many">%1$d mandos, como gamepads</item>
-        <item quantity="other">%1$d mandos, como gamepads</item>
-    </plurals>
     <string name="pc_session_not_paired">Aún sin emparejar</string>
     <string name="pc_session_paired_not_connected">Emparejado, sin conectar</string>
     <string name="pc_session_reaching">Contactando con el PC</string>
@@ -109,7 +94,6 @@
         <item quantity="many">%1$d fuentes</item>
         <item quantity="other">%1$d fuentes</item>
     </plurals>
-    <string name="pc_pointer_mouse_off">El control de ratón está desactivado</string>
 
     <string name="pc_action_pair">Emparejar</string>
     <string name="pc_action_cancel">Cancelar</string>

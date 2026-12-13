@@ -40,6 +40,8 @@ class LowPowerManager(
     enum class State { IDLE, COUNTDOWN, ACTIVE }
 
     private var isStreaming = false
+    private var dimsEnabled = false
+    private var inactivityDelayMs: Long? = INACTIVITY_DELAY_MS
 
     private var savedBrightness = -1f
     private val inactivityHandler = Handler(Looper.getMainLooper())
@@ -47,10 +49,27 @@ class LowPowerManager(
 
     private val inactivityRunnable = Runnable { startCountdown() }
 
+    fun setInactivityDelayMs(delayMs: Long?) {
+        inactivityDelayMs = delayMs
+        if (state.value == State.IDLE && dimsEnabled) {
+            resetInactivityTimer()
+        }
+    }
+
+    /** Manually enters the OLED dim overlay right away (e.g. from the session bar's Dim button). */
+    fun dimNow() {
+        if (!isStreaming) return
+        inactivityHandler.removeCallbacks(inactivityRunnable)
+        countdownTimer?.cancel()
+        countdownTimer = null
+        enter()
+    }
+
     fun onLockStateChanged(
         active: Boolean,
         streaming: Boolean = active,
     ) {
+        dimsEnabled = active
         isStreaming = streaming
         if (active && state.value == State.IDLE) {
             resetInactivityTimer()
@@ -87,8 +106,9 @@ class LowPowerManager(
 
     private fun resetInactivityTimer() {
         inactivityHandler.removeCallbacks(inactivityRunnable)
+        val delay = inactivityDelayMs ?: return
         if (state.value == State.IDLE) {
-            inactivityHandler.postDelayed(inactivityRunnable, INACTIVITY_DELAY_MS)
+            inactivityHandler.postDelayed(inactivityRunnable, delay)
         }
     }
 

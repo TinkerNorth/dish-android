@@ -8,8 +8,8 @@ import org.junit.Test
 
 class DishProtocolTest {
     @Test
-    fun `the client speaks protocol 4, the INPUT frame with the extended-buttons word`() {
-        assertEquals(4, DISH_PROTOCOL_CURRENT)
+    fun `the client speaks protocol 5 with session-scoped pointer and refusal notifications`() {
+        assertEquals(5, DISH_PROTOCOL_CURRENT)
     }
 
     @Test

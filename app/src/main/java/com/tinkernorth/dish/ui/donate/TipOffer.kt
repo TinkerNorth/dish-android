@@ -21,7 +21,6 @@ sealed interface TipOffer {
     data object None : TipOffer
 
     class Ask(
-        @StringRes val pillAsk: Int,
         @StringRes val settingsBody: Int,
         val supporters: SupporterCheck,
     ) : TipOffer

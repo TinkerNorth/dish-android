@@ -186,6 +186,7 @@ data class CatalogTypeDto(
 data class CatalogHostFeatureDto(
     val supported: Boolean = false,
     val modes: List<String> = emptyList(),
+    val reason: String? = null,
 )
 
 @Serializable
@@ -232,6 +233,8 @@ data class ServerHostFeatureDto(
     // Runtime read: present (`supported`) but currently down (e.g. backend driver
     // missing). Absent on features with no runtime distinction (catalog, keyboard).
     val available: Boolean = false,
+    // Machine-readable denial reason when disabled or unsupported ("disabledByHost" vs "notSupported").
+    val reason: String? = null,
 )
 
 @Serializable

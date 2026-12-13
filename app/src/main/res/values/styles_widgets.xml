@@ -327,22 +327,7 @@
         <item name="android:drawablePadding">@dimen/binding_pill_icon_gap</item>
     </style>
 
-    <style name="Widget.Dish.Pill.Icon" parent="">
-        <item name="android:layout_width">@dimen/binding_pill_icon_size</item>
-        <item name="android:layout_height">@dimen/binding_pill_icon_size</item>
-        <item name="android:layout_marginEnd">@dimen/binding_pill_icon_gap</item>
-        <item name="android:importantForAccessibility">no</item>
-    </style>
 
-    <style name="Widget.Dish.Pill.Text" parent="">
-        <item name="android:layout_width">wrap_content</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:textAppearance">@style/TextAppearance.Dish.BodySmall</item>
-        <item name="android:includeFontPadding">false</item>
-        <!-- Pills are one-line labels: a squeezed pill must trim, never wrap into a column. -->
-        <item name="android:maxLines">1</item>
-        <item name="android:ellipsize">end</item>
-    </style>
 
     <style name="Widget.Dish.MicroLabel" parent="">
         <item name="android:layout_height">wrap_content</item>
@@ -352,13 +337,6 @@
 
     <!-- Borderless icon button in a header row: the donate heart and the settings cog are
          the same shape, and any future one should be too. -->
-    <style name="Widget.Dish.IconButton" parent="">
-        <item name="android:layout_width">@dimen/icon_settings_button</item>
-        <item name="android:layout_height">@dimen/icon_settings_button</item>
-        <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
-        <item name="android:padding">@dimen/spacing_xl</item>
-        <item name="android:scaleType">fitCenter</item>
-    </style>
 
     <!-- Full-bleed modal scrim: the link guard, the bindings blocker and apply sheets, and the
          controller card's edge state all dim what is behind them with the same translucent

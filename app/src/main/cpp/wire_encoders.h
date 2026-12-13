@@ -50,6 +50,10 @@ inline constexpr uint16_t MSG_SPEAKER_AUDIO = 0x0013;
 inline constexpr uint16_t MSG_MIC_LED = 0x0014;
 // Protocol 3: the DualSense's haptic lanes, the speaker stream's exact shape.
 inline constexpr uint16_t MSG_HAPTIC_AUDIO = 0x0015;
+// Protocol 5: session-scoped pointer (no ctrlIdx byte; works with 0 bound pads)
+// and UIPI pointer-refused notification (1-byte state: 1 = refused, 0 = cleared).
+inline constexpr uint16_t MSG_POINTER = 0x0016;
+inline constexpr uint16_t MSG_POINTER_REFUSED = 0x0017;
 
 // Nonce direction byte: the two directions of one session key never share a
 // nonce (contract §Crypto).
@@ -60,6 +64,8 @@ inline constexpr uint8_t CRYPTO_DIR_SERVER_TO_CLIENT = 0x01;
 inline constexpr int32_t PROTOCOL_VERSION_TOUCHPAD_V2 = 2;
 // Protocol 4 carries the extended-buttons word behind the report in MSG_GAMEPAD_DATA.
 inline constexpr int32_t PROTOCOL_VERSION_EXTENDED_BUTTONS = 4;
+// Protocol 5 adds session-scoped MSG_POINTER (0x0016) and MSG_POINTER_REFUSED (0x0017).
+inline constexpr int32_t PROTOCOL_VERSION_SESSION_POINTER = 5;
 
 // Inner payload sizes (satellite docs/contract.md §Messages): the encoders below take arrays of
 // exactly these lengths, the send path sizes its buffers from them, and the receive arms match
@@ -72,6 +78,8 @@ inline constexpr size_t MOTION_PAYLOAD_BYTES = 17;
 inline constexpr size_t BATTERY_PAYLOAD_BYTES = 3;
 inline constexpr size_t TOUCHPAD_V1_PAYLOAD_BYTES = 16;
 inline constexpr size_t TOUCHPAD_V2_PAYLOAD_BYTES = 19;
+inline constexpr size_t POINTER_PAYLOAD_BYTES = 18;
+inline constexpr size_t POINTER_REFUSED_PAYLOAD_BYTES = 1;
 inline constexpr size_t LIGHTBAR_PAYLOAD_BYTES = 4;
 inline constexpr size_t PLAYER_LEDS_PAYLOAD_BYTES = 2;
 // MSG_RUMBLE 0x0009 inner, 7B: ctrlIdx, strong u16 BE, weak u16 BE, durationMs u16 BE.
@@ -165,10 +173,36 @@ inline void encodeTouchpadPayloadV1(uint8_t out[TOUCHPAD_V1_PAYLOAD_BYTES], cons
     putLE32(out + 12, eventTimeMs);
 }
 
-// MSG_TOUCHPAD 0x000C inner, protocol v2, 19B: ctrlIdx, fingerFlags(f0|f1),
-// buttons(left|right|middle), f0Id, f0xy i16 LE, f1Id, f1xy i16 LE, eventTimeMs u32 LE,
-// scrollV i16 LE (120 = one wheel notch). The click moved out of the finger flags into
-// its own buttons byte; a v2 satellite decodes exactly this shape and nothing else.
+// MSG_POINTER 0x0016 inner, protocol v5, 18B: identical byte layout to MSG_TOUCHPAD v2
+// after ctrlIdx — fingerFlags(f0|f1), buttons(left|right|middle), f0Id, f0xy i16 LE,
+// f1Id, f1xy i16 LE, eventTimeMs u32 LE, scrollV i16 LE. Session-scoped (no ctrlIdx).
+inline void encodePointerPayload(uint8_t out[POINTER_PAYLOAD_BYTES], const bool f0Active,
+                                 const bool f1Active, const bool leftPressed,
+                                 const bool rightPressed, const bool middlePressed,
+                                 const uint8_t f0Id, const int16_t f0x, const int16_t f0y,
+                                 const uint8_t f1Id, const int16_t f1x, const int16_t f1y,
+                                 const uint32_t eventTimeMs, const int16_t scrollV) {
+    uint8_t fingers = 0;
+    if (f0Active) fingers |= TOUCHPAD_FLAG_F0;
+    if (f1Active) fingers |= TOUCHPAD_FLAG_F1;
+    out[0] = fingers;
+    uint8_t buttons = 0;
+    if (leftPressed) buttons |= TOUCHPAD_BUTTON_LEFT;
+    if (rightPressed) buttons |= TOUCHPAD_BUTTON_RIGHT;
+    if (middlePressed) buttons |= TOUCHPAD_BUTTON_MIDDLE;
+    out[1] = buttons;
+    out[2] = f0Id;
+    putLE16(out + 3, static_cast<uint16_t>(f0x));
+    putLE16(out + 5, static_cast<uint16_t>(f0y));
+    out[7] = f1Id;
+    putLE16(out + 8, static_cast<uint16_t>(f1x));
+    putLE16(out + 10, static_cast<uint16_t>(f1y));
+    putLE32(out + 12, eventTimeMs);
+    putLE16(out + 16, static_cast<uint16_t>(scrollV));
+}
+
+// MSG_TOUCHPAD 0x000C inner, protocol v2, 19B: ctrlIdx followed by the exact 18B pointer
+// payload above.
 inline void encodeTouchpadPayloadV2(uint8_t out[TOUCHPAD_V2_PAYLOAD_BYTES], const uint8_t ctrlIdx,
                                     const bool f0Active, const bool f1Active,
                                     const bool leftPressed, const bool rightPressed,
@@ -177,23 +211,8 @@ inline void encodeTouchpadPayloadV2(uint8_t out[TOUCHPAD_V2_PAYLOAD_BYTES], cons
                                     const int16_t f1y, const uint32_t eventTimeMs,
                                     const int16_t scrollV) {
     out[0] = ctrlIdx;
-    uint8_t fingers = 0;
-    if (f0Active) fingers |= TOUCHPAD_FLAG_F0;
-    if (f1Active) fingers |= TOUCHPAD_FLAG_F1;
-    out[1] = fingers;
-    uint8_t buttons = 0;
-    if (leftPressed) buttons |= TOUCHPAD_BUTTON_LEFT;
-    if (rightPressed) buttons |= TOUCHPAD_BUTTON_RIGHT;
-    if (middlePressed) buttons |= TOUCHPAD_BUTTON_MIDDLE;
-    out[2] = buttons;
-    out[3] = f0Id;
-    putLE16(out + 4, static_cast<uint16_t>(f0x));
-    putLE16(out + 6, static_cast<uint16_t>(f0y));
-    out[8] = f1Id;
-    putLE16(out + 9, static_cast<uint16_t>(f1x));
-    putLE16(out + 11, static_cast<uint16_t>(f1y));
-    putLE32(out + 13, eventTimeMs);
-    putLE16(out + 17, static_cast<uint16_t>(scrollV));
+    encodePointerPayload(out + 1, f0Active, f1Active, leftPressed, rightPressed, middlePressed,
+                         f0Id, f0x, f0y, f1Id, f1x, f1y, eventTimeMs, scrollV);
 }
 
 // MSG_TRIGGER_EFFECTS 0x0010 inner, 23B: ctrlIdx, then the two blocks this names: left (11B
@@ -279,5 +298,23 @@ inline MicLedPayload decodeMicLedPayload(const uint8_t in[MIC_LED_PAYLOAD_BYTES]
 }
 
 inline bool micLedStateValid(const uint8_t state) { return state < MIC_LED_STATE_COUNT; }
+
+// MSG_POINTER_REFUSED 0x0017 inner, protocol v5, 1B: 1 = UIPI refused active, 0 = cleared.
+inline constexpr uint8_t POINTER_REFUSED_CLEARED = 0;
+inline constexpr uint8_t POINTER_REFUSED_ACTIVE = 1;
+inline constexpr uint8_t POINTER_REFUSED_STATE_COUNT = 2;
+
+struct PointerRefusedPayload {
+    uint8_t state;
+};
+
+inline PointerRefusedPayload
+decodePointerRefusedPayload(const uint8_t in[POINTER_REFUSED_PAYLOAD_BYTES]) {
+    return PointerRefusedPayload{in[0]};
+}
+
+inline bool pointerRefusedStateValid(const uint8_t state) {
+    return state < POINTER_REFUSED_STATE_COUNT;
+}
 
 } // namespace dish_wire

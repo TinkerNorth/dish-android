@@ -61,6 +61,18 @@ class UiDisciplineRulesTest {
             emptyList<UiFinding>(),
             scanUiDiscipline("app/src/main/java/com/tinkernorth/dish/ui/Good.kt", good),
         )
+        val composeGood =
+            """
+            import androidx.compose.material3.Button
+            @Composable
+            fun Action(onTap: () -> Unit) {
+                Button(onClick = onTap) {}
+            }
+            """.trimIndent()
+        assertEquals(
+            emptyList<UiFinding>(),
+            scanUiDiscipline("app/src/main/java/com/tinkernorth/dish/ui/GoodCompose.kt", composeGood),
+        )
     }
 
     @Test
@@ -126,8 +138,12 @@ internal fun scanUiDiscipline(
     source: String,
 ): List<UiFinding> {
     val tokens = tokenizeKotlin(source)
+    val imports = extractImports(source)
+    val usesComposeButton =
+        ("androidx.compose.material3.Button" in imports || "androidx.compose.material3.*" in imports) &&
+            "android.widget.Button" !in imports
     val findings = mutableListOf<UiFinding>()
-    scanProgrammaticViews(tokens, findings)
+    scanProgrammaticViews(tokens, usesComposeButton, findings)
     if (relativePath !in CANVAS_VIEW_DENSITY_ALLOWLIST) {
         scanDensityMath(tokens, findings)
     }
@@ -154,24 +170,27 @@ internal fun scanActivityNavigation(
 
 private fun scanProgrammaticViews(
     tokens: List<Tok>,
+    usesComposeButton: Boolean,
     out: MutableList<UiFinding>,
 ) {
     for (i in tokens.indices) {
-        inspectProgrammaticViewAt(tokens, i, out)
+        inspectProgrammaticViewAt(tokens, i, usesComposeButton, out)
     }
 }
 
 private fun inspectProgrammaticViewAt(
     tokens: List<Tok>,
     index: Int,
+    usesComposeButton: Boolean,
     out: MutableList<UiFinding>,
 ) {
     val tok = tokens[index]
-    if (tok.kind != TokKind.WORD || tok.text !in FORBIDDEN_VIEW_CONSTRUCTORS) return
+    val isComposeButton = usesComposeButton && tok.text == "Button"
+    if (tok.kind != TokKind.WORD || tok.text !in FORBIDDEN_VIEW_CONSTRUCTORS || isComposeButton) return
     val next = nextSignificant(tokens, index + 1) ?: return
-    if (tokens[next].kind != TokKind.LPAREN) return
-    if (isSupertypeDelegation(tokens, index)) return
-    out.add(UiFinding(tok.line, UiViolationKind.PROGRAMMATIC_VIEW, "${tok.text}(...)"))
+    if (tokens[next].kind == TokKind.LPAREN && !isSupertypeDelegation(tokens, index)) {
+        out.add(UiFinding(tok.line, UiViolationKind.PROGRAMMATIC_VIEW, "${tok.text}(...)"))
+    }
 }
 
 private fun isSupertypeDelegation(

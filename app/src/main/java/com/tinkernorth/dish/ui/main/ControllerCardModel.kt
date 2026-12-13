@@ -40,16 +40,17 @@ internal sealed interface CardTextSpec {
     val intArg1: Int?
     val intArg2: Int?
     val intArg3: Int?
+    val intArg4: Int?
     val stringArg: String?
 
     data class Text(
         @StringRes override val resId: Int,
         override val intArg1: Int? = null,
         override val intArg2: Int? = null,
+        override val intArg3: Int? = null,
+        override val intArg4: Int? = null,
         override val stringArg: String? = null,
-    ) : CardTextSpec {
-        override val intArg3: Int? = null
-    }
+    ) : CardTextSpec
 
     data class Plural(
         @PluralsRes override val resId: Int,
@@ -57,6 +58,7 @@ internal sealed interface CardTextSpec {
         override val intArg1: Int = quantity,
         override val intArg2: Int? = null,
         override val intArg3: Int? = null,
+        override val intArg4: Int? = null,
     ) : CardTextSpec {
         override val stringArg: String? = null
     }
@@ -76,6 +78,10 @@ private fun resolveTextSpec(
     spec: CardTextSpec.Text,
 ): String =
     when {
+        spec.intArg1 != null && spec.intArg2 != null && spec.intArg3 != null && spec.intArg4 != null ->
+            ctx.getString(spec.resId, spec.intArg1, spec.intArg2, spec.intArg3, spec.intArg4)
+        spec.intArg1 != null && spec.intArg2 != null && spec.intArg3 != null ->
+            ctx.getString(spec.resId, spec.intArg1, spec.intArg2, spec.intArg3)
         spec.intArg1 != null && spec.intArg2 != null && spec.stringArg != null ->
             ctx.getString(spec.resId, spec.intArg1, spec.intArg2, spec.stringArg)
         spec.intArg1 != null && spec.intArg2 != null ->
@@ -92,6 +98,8 @@ private fun resolvePluralSpec(
     spec: CardTextSpec.Plural,
 ): String =
     when {
+        spec.intArg2 != null && spec.intArg3 != null && spec.intArg4 != null ->
+            ctx.resources.getQuantityString(spec.resId, spec.quantity, spec.intArg1, spec.intArg2, spec.intArg3, spec.intArg4)
         spec.intArg2 != null && spec.intArg3 != null ->
             ctx.resources.getQuantityString(spec.resId, spec.quantity, spec.intArg1, spec.intArg2, spec.intArg3)
         spec.intArg2 != null ->

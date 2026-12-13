@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="donate_bar_ask">Spende über Google Play, damit es so bleibt →</string>
     <string name="donate_lead">Dish, Satellite und jeder Dish-Client sind kostenlos, Open Source, werbefrei und analysefrei. Keine Paywall-Features, keine Upsells und keine Pläne in diese Richtung. Trinkgelder sind das, was dafür sorgt, dass es so bleibt.</string>
     <string name="settings_support_body">Gib dem Entwickler über Google Play ein Trinkgeld, einmalig oder monatlich.</string>
     <string name="donate_tip_title">Einmaliges Trinkgeld</string>

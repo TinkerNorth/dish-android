@@ -243,7 +243,7 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
             assertTrue("background play should end", await { !isStreaming() })
             comeBackToDish()
 
-            scenario.onActivity { it.findViewById<View>(R.id.btnManageConnections).performClick() }
+            scenario.onActivity { it.startActivity(Intent(it, ConnectionsActivity::class.java)) }
             assertTrue("Connections should open", await { resumedScreens().any { it is ConnectionsActivity } })
             assertTrue("the PC card should offer Connect after Stop", await(condition = ::tapConnectOnConnectionsScreen))
 
@@ -644,7 +644,7 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             assertTrue("the pad should play while Dish is on screen", await(condition = ::isPlaying))
 
-            scenario.onActivity { it.findViewById<View>(R.id.btnSettings).performClick() }
+            scenario.onActivity { it.startActivity(Intent(it, SettingsActivity::class.java)) }
 
             assertTrue("Settings should open", await { resumedScreens().any { it is SettingsActivity } })
             Thread.sleep(QUIET_MS)

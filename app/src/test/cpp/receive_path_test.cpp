@@ -320,3 +320,22 @@ TEST_F(ReceivePath, TheReceiveThreadHandsOnWhatArrivesAndEndsWithItsSession) {
     ASSERT_EQ(sink.rumbles.size(), 1u);
     EXPECT_EQ(sink.rumbles[0].strong, 9);
 }
+
+TEST_F(ReceivePath, PointerRefusedFlipsSessionFlagNotifiesSinkAndDropsUnknownStates) {
+    EXPECT_EQ(session->pointerRefused.load(), 0);
+    EXPECT_EQ(deliver(fromSatellite(1, dish_wire::MSG_POINTER_REFUSED, {1})), 1);
+    EXPECT_EQ(session->pointerRefused.load(), 1);
+    ASSERT_EQ(sink.pointerRefusedSeen.size(), 1u);
+    EXPECT_TRUE(sink.pointerRefusedSeen[0].refused);
+    EXPECT_EQ(session->receivedByKind[dish_tally::RECEIVED_POINTER_REFUSED].load(), 1u);
+
+    // Unknown state > 1 is ignored without clearing the active refusal.
+    EXPECT_EQ(deliver(fromSatellite(2, dish_wire::MSG_POINTER_REFUSED, {2})), 1);
+    EXPECT_EQ(session->pointerRefused.load(), 1);
+    ASSERT_EQ(sink.pointerRefusedSeen.size(), 1u);
+
+    EXPECT_EQ(deliver(fromSatellite(3, dish_wire::MSG_POINTER_REFUSED, {0})), 1);
+    EXPECT_EQ(session->pointerRefused.load(), 0);
+    ASSERT_EQ(sink.pointerRefusedSeen.size(), 2u);
+    EXPECT_FALSE(sink.pointerRefusedSeen[1].refused);
+}

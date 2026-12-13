@@ -35,11 +35,11 @@ policy, as do the desktop clients; do not read one as describing another.
   (section 2.7).
 - We do not sell, share, or rent your data. We do not show ads. We do not
   profile you for marketing.
-- We collect **crash reports** via Google Firebase Crashlytics so we can
-  diagnose bugs. Crash reports contain stack traces, device model,
-  Android version, and an auto-generated install ID. They do not contain
-  the names of the satellites you pair with, your IP address, or your
-  controller input.
+- If you choose to opt in, we collect **crash reports** via Google Firebase
+  Crashlytics so we can diagnose bugs (off by default). Crash reports contain
+  stack traces, device model, Android version, and an auto-generated install
+  ID. They do not contain the names of the satellites you pair with, your IP
+  address, or your controller input.
 - The **GitHub build** (the APK from our releases page) checks for a newer
   release by fetching one small file from GitHub while the app is open, at
   most once an hour, and sends nothing about you. You can turn that off in
@@ -55,11 +55,12 @@ policy, as do the desktop clients; do not read one as describing another.
   all. The one other time the microphone opens is the controller inspector's
   microphone test, which you start yourself: it shows a level meter for up to
   eight seconds, and what it hears is not recorded, kept or sent.
-- You can opt out of crash reporting at any time from the gear icon on
-  the main screen → *Share crash reports*. The choice persists across
-  launches and is honoured before any crash can be uploaded on the next
-  start. Reports already collected before you opt out are retained by
-  Firebase for 90 days, then deleted.
+- Crash reporting is **off by default (opt-in)**. You can turn it on or off at
+  any time from Settings → *Diagnostics and support* → *Share crash reports*.
+  The app manifest keeps Crashlytics disabled at process start until you opt
+  in; your choice persists across launches and is honoured before any crash
+  can be uploaded on the next start. Any reports uploaded while enabled are
+  retained by Firebase for 90 days, then deleted.
 
 ---
 
@@ -212,11 +213,12 @@ section 2.2, and nowhere else.
   and Moonlight hosts carry no controller audio at all: neither protocol
   has a microphone channel, so the switches are not offered for them.
 
-### 2.3 Sent to Google (Crashlytics)
+### 2.3 Sent to Google (Crashlytics, opt-in only)
 
-When the app crashes (an unhandled exception in Kotlin, a fatal signal in
-the native JNI layer, or an ANR), it uploads a crash report to Firebase
-Crashlytics. The report contains:
+Only if you explicitly enable *Share crash reports* in Settings (off by
+default), when the app crashes (an unhandled exception in Kotlin, a fatal
+signal in the native JNI layer, or an ANR), it uploads a crash report to
+Firebase Crashlytics. The report contains:
 
 - Stack trace (Kotlin and/or native)
 - Device model, manufacturer, Android version, locale, free RAM, free disk
@@ -467,14 +469,14 @@ or comparable laws in other jurisdictions.
 
 ## 5. Your choices
 
-- **Crash reporting opt-out:** tap the gear icon on the main screen,
-  then flip *Share crash reports* off. The switch is on by default;
-  flipping it off calls
-  `FirebaseCrashlytics.setCrashlyticsCollectionEnabled(false)` and
-  persists the choice (in app-private storage, included in cloud
-  backup so it survives device transfers). The next app start applies
-  the saved preference before any code path that could produce a crash
-  report.
+- **Crash reporting (opt-in, off by default):** open Settings → *Diagnostics
+  and support* → *Share crash reports*. The switch is **off by default**, and
+  the app manifest declares `firebase_crashlytics_collection_enabled="false"`
+  so no crash data is collected on first launch before you opt in. Toggling it
+  calls `FirebaseCrashlytics.setCrashlyticsCollectionEnabled(...)` and persists
+  the choice (in app-private storage, included in cloud backup so it survives
+  device transfers). The next app start applies the saved preference before
+  any code path that could produce a crash report.
 - **Update check opt-out (GitHub build):** tap the gear icon on the main
   screen, then flip *Check for updates automatically* off. Off means no
   update-related request at all, including from the *Check for updates*

@@ -21,11 +21,18 @@ struct MicMuteEdge {
     bool muted = false;
 };
 
+// A session's UIPI pointer-refused state flipped (protocol 5 MSG_POINTER_REFUSED).
+struct PointerRefusedEdge {
+    int32_t handle = 0;
+    bool refused = false;
+};
+
 // What the bridge thread does with each item, in the order drain hands them over.
 class BridgeConsumer {
   public:
     virtual void report(const dish_slots::BridgeReport& report) = 0;
     virtual void micMute(int32_t deviceId, bool muted) = 0;
+    virtual void pointerRefused(int32_t handle, bool refused) = 0;
 
   protected:
     ~BridgeConsumer() = default;
@@ -37,6 +44,8 @@ class BridgeQueue final : public dish_slots::BridgeSink {
     static constexpr size_t REPORTS = 64;
     // One per button press; a full ring makes the presser wait rather than lose an edge.
     static constexpr size_t MIC_MUTE_EDGES = 16;
+    // Coalesced UIPI pointer-refused edges; dropping oldest keeps the receive thread wait-free.
+    static constexpr size_t POINTER_REFUSED_EDGES = 16;
 
     BridgeQueue() = default;
     BridgeQueue(const BridgeQueue&) = delete;
@@ -47,6 +56,9 @@ class BridgeQueue final : public dish_slots::BridgeSink {
 
     // Never drops: a lost mute edge would leave the app believing a muted pad is live.
     void pushMicMute(int32_t deviceId, bool muted);
+
+    // Wait-free for the receive thread: drops oldest edge if unconsumed.
+    void pushPointerRefused(int32_t handle, bool refused);
 
     // The bridge thread: sleeps until there is something to drain or stop is called. False once
     // stopped with both rings empty.
@@ -65,6 +77,7 @@ class BridgeQueue final : public dish_slots::BridgeSink {
 
     dish_hot::MpmcRing<dish_slots::BridgeReport, REPORTS> reports_;
     dish_hot::MpmcRing<MicMuteEdge, MIC_MUTE_EDGES> mutes_;
+    dish_hot::MpmcRing<PointerRefusedEdge, POINTER_REFUSED_EDGES> pointerRefused_;
     dish_hot::WorkerWake wake_;
     std::atomic<bool> stopping_{false};
     std::atomic<uint64_t> dropped_{0};

@@ -52,7 +52,9 @@ class ExternalLinkGuardTest {
 
     @Test
     fun `the main screen's update notice opens through the helper`() {
-        val main = File(sourceRoot, "ui/main/MainActivity.kt").readText()
-        assertTrue(main.contains("attachUpdatePill(updateNotices) { openExternalLink(it, notifications) }"))
+        val shellHost = File(sourceRoot, "ui/screens/MainShellHost.kt").readText()
+        val mainActivity = File(sourceRoot, "ui/main/MainActivity.kt").readText()
+        assertTrue(shellHost.contains("hooks.openExternalUrl(url)"))
+        assertTrue(mainActivity.contains("override fun openExternalUrl(url: String) = openExternalLink(url, notifications)"))
     }
 }

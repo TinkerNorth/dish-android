@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: LGPL-3.0-or-later -->
+<!-- Copyright (C) 2026 Dish contributors. -->
+<!-- Generated from the Dish design tokens (tokens/src/dish.resolver.json). Do not edit by hand. -->
+<!-- Dark theme. -->
+<resources>
+    <color name="dish_background">#FF060818</color>
+    <color name="dish_surface">#FF0C1027</color>
+    <color name="dish_surface_dim">#FF131A3A</color>
+    <color name="dish_control_fill">#FF33384E</color>
+    <color name="dish_on_surface">#FFE6ECFF</color>
+    <color name="dish_muted">#FF93A0C8</color>
+    <color name="dish_muted_strong">#FF7E8CB4</color>
+    <color name="dish_disabled">#FF6C7799</color>
+    <color name="dish_disabled_fill">#1FE6ECFF</color>
+    <color name="dish_primary">#FF4FE3FF</color>
+    <color name="dish_primary_strong">#FF2C93AD</color>
+    <color name="dish_on_primary">#FF060818</color>
+    <color name="dish_primary_fill">#244FE3FF</color>
+    <color name="dish_on_primary_fill">#FF4FE3FF</color>
+    <color name="dish_outline">#2E4FE3FF</color>
+    <color name="dish_outline_strong">#FF6C7799</color>
+    <color name="dish_outline_subtle">#1F4FE3FF</color>
+    <color name="dish_success">#FF22C55E</color>
+    <color name="dish_success_fill">#2922C55E</color>
+    <color name="dish_warning">#FFF59E0B</color>
+    <color name="dish_warning_fill">#29F59E0B</color>
+    <color name="dish_error">#FFFF6B5C</color>
+    <color name="dish_error_fill">#29FF6B5C</color>
+    <color name="dish_pulse">#FFFF6FB5</color>
+    <color name="dish_pulse_fill">#1FFF6FB5</color>
+    <color name="dish_brand_glyph">#FF8FCFE3</color>
+    <color name="dish_scrim">#CC060818</color>
+    <color name="dish_hover_wash">#14E6ECFF</color>
+    <color name="dish_press_wash">#1FE6ECFF</color>
+    <color name="dish_dim_background">#FF000000</color>
+    <color name="dish_dim_text">#FF8F8A80</color>
+    <color name="dish_dim_card">#FF0A0E1C</color>
+    <color name="dish_pad_face_green">#FF7DB82A</color>
+    <color name="dish_pad_face_red">#FFE8492F</color>
+    <color name="dish_pad_face_blue">#FF1E9BEA</color>
+    <color name="dish_pad_face_yellow">#FFF5A623</color>
+    <color name="dish_pad_face_pink">#FFE86AA8</color>
+    <color name="dish_pad_thumb">#FF283160</color>
+    <color name="dish_pad_glow">#474FE3FF</color>
+    <color name="dish_touchpad_outline">#B24FE3FF</color>
+    <color name="dish_touchpad_finger">#DB4FE3FF</color>
+    <color name="dish_session_pill_fill">#2922C55E</color>
+    <color name="dish_session_pill_text">#FFE6ECFF</color>
+    <color name="dish_mic_chip_live">#FFFF6B5C</color>
+</resources>

@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="donate_bar_ask">Deixe uma gorjeta pelo Google Play para que continue assim →</string>
     <string name="donate_lead">Dish, Satellite e todo cliente Dish são gratuitos, de código aberto, sem anúncios e sem analytics. Nada de recursos pagos, nada de upsell, e nenhum plano para isso. As gorjetas são o que os mantém assim.</string>
     <string name="settings_support_body">Deixe uma gorjeta para o desenvolvedor pelo Google Play, uma vez ou todo mês.</string>
     <string name="donate_tip_title">Gorjeta única</string>

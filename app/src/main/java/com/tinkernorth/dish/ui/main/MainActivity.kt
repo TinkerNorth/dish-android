@@ -2,8 +2,8 @@
 
 package com.tinkernorth.dish.ui.main
 
+import android.Manifest
 import android.content.Intent
-import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -11,17 +11,16 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.MotionEvent
-import android.view.View
-import android.widget.LinearLayout
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import androidx.core.view.isVisible
-import androidx.core.view.updateLayoutParams
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.recyclerview.widget.ConcatAdapter
 import com.google.androidgamesdk.GameActivity
 import com.tinkernorth.dish.DishApplication
 import com.tinkernorth.dish.R
@@ -33,23 +32,28 @@ import com.tinkernorth.dish.composer.MicIndicatorCoordinator
 import com.tinkernorth.dish.composer.PhysicalReachabilityComposer
 import com.tinkernorth.dish.composer.PlayComposer
 import com.tinkernorth.dish.core.model.DishNotification
+import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.databinding.ActivityMainBinding
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.overlay.GamepadActivityHost
+import com.tinkernorth.dish.source.connection.ConnectionEvent
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
+import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.inputrate.FrameworkInputTimingStore
 import com.tinkernorth.dish.source.notification.DishNotifications
+import com.tinkernorth.dish.source.store.DimTimeoutStore
 import com.tinkernorth.dish.source.store.OnboardingPreferenceStore
+import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.system.BackgroundPlayLedger
 import com.tinkernorth.dish.source.system.PERMISSION
 import com.tinkernorth.dish.source.system.StoppedInBackground
 import com.tinkernorth.dish.source.system.isGranted
 import com.tinkernorth.dish.source.update.UpdateNotices
-import com.tinkernorth.dish.source.usb.PathChoice
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
 import com.tinkernorth.dish.ui.common.DishNavigator
-import com.tinkernorth.dish.ui.common.DishSpinnerDrawable
 import com.tinkernorth.dish.ui.common.LowPowerDims
+import com.tinkernorth.dish.ui.common.NotificationsAsk
+import com.tinkernorth.dish.ui.common.NotificationsAsks
 import com.tinkernorth.dish.ui.common.NotificationsOffers
 import com.tinkernorth.dish.ui.common.StreamTileController
 import com.tinkernorth.dish.ui.common.StreamTiles
@@ -61,9 +65,17 @@ import com.tinkernorth.dish.ui.common.dropReplayedFloatRequest
 import com.tinkernorth.dish.ui.common.observeWhileStarted
 import com.tinkernorth.dish.ui.common.openExternalLink
 import com.tinkernorth.dish.ui.common.takeFloatRequest
-import com.tinkernorth.dish.ui.donate.attachDonatePill
-import com.tinkernorth.dish.ui.donate.wireDonateButton
-import com.tinkernorth.dish.ui.update.attachUpdatePill
+import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
+import com.tinkernorth.dish.ui.screens.ControllerDetailViewModel
+import com.tinkernorth.dish.ui.screens.DishSettingsViewModel
+import com.tinkernorth.dish.ui.screens.MainShellActivityHooks
+import com.tinkernorth.dish.ui.screens.MainShellComposeRoot
+import com.tinkernorth.dish.ui.screens.MainShellComposeSources
+import com.tinkernorth.dish.ui.screens.MainShellController
+import com.tinkernorth.dish.ui.screens.MainShellDeps
+import com.tinkernorth.dish.ui.screens.MainShellViewModels
+import com.tinkernorth.dish.ui.screens.UnboundUndoToken
+import com.tinkernorth.dish.ui.theme.applyDishRoleOverlay
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -71,12 +83,16 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class MainActivity :
     GameActivity(),
-    SlotActionListener {
+    MainShellActivityHooks {
     private lateinit var binding: ActivityMainBinding
     private val viewModel: MainViewModel by viewModels()
-    private lateinit var controllerAdapter: ControllerAdapter
+    private val connectionsViewModel: ConnectionsViewModel by viewModels()
+    private val detailViewModel: ControllerDetailViewModel by viewModels()
+    private val settingsViewModel: DishSettingsViewModel by viewModels()
 
     @Inject lateinit var satellite: SatelliteConnectionManager
+
+    @Inject lateinit var moonlight: MoonlightConnectionManager
 
     @Inject lateinit var hub: ConnectionCoordinator
 
@@ -87,6 +103,8 @@ class MainActivity :
     @Inject lateinit var notifications: DishNotifications
 
     @Inject lateinit var lowPowerDims: LowPowerDims
+
+    @Inject lateinit var dimTimeoutStore: DimTimeoutStore
 
     @Inject lateinit var micIndicator: MicIndicatorCoordinator
 
@@ -102,6 +120,8 @@ class MainActivity :
 
     @Inject lateinit var notificationsOffers: NotificationsOffers
 
+    @Inject lateinit var notificationsAsks: NotificationsAsks
+
     @Inject lateinit var backgroundPlayLedger: BackgroundPlayLedger
 
     @Inject lateinit var awayMeter: AwayMeter
@@ -110,65 +130,38 @@ class MainActivity :
 
     @Inject lateinit var updateNotices: UpdateNotices
 
-    private lateinit var gamepadHost: GamepadActivityHost
+    @Inject lateinit var hostFeatures: SatelliteHostFeaturesStore
 
+    private lateinit var gamepadHost: GamepadActivityHost
     private lateinit var streamTile: StreamTileController
+    private lateinit var notificationsAsk: NotificationsAsk
+    private lateinit var shellController: MainShellController
 
     private val nav by lazy { DishNavigator(this) }
-
-    private val connectionsSpinner by lazy {
-        DishSpinnerDrawable(this, resources.getDimensionPixelSize(R.dimen.icon_battery))
-    }
-
+    private val snackbarHostState = SnackbarHostState()
     private var localNetworkRequested = false
 
     private val localNetworkPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission(), ::onLocalNetworkPermission)
 
-    // A grant lets the remembered satellites reconnect; a refusal is said once, with the way
-    // to the connections screen.
-    private fun onLocalNetworkPermission(granted: Boolean) {
-        if (granted) {
-            hub.autoReconnectAll()
-            return
-        }
-        notifications.warn(
-            glyph = R.drawable.ic_satellite_off,
-            title = getString(R.string.notif_local_network_title),
-            body = getString(R.string.notif_local_network_body),
-            action =
-                DishNotification.Action(
-                    label = getString(R.string.action_open),
-                ) { nav.toConnections() },
-            key = "local-network-permission",
-        )
-    }
+    private val micPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { detailViewModel.refreshMicPermission() }
 
-    // Held by installSplashScreen()'s keep-on-screen gate; cleared either by the first
-    // MainUiState render or the SPLASH_HOLD_MAX_MS fallback so a stalled ViewModel can't pin
-    // the splash forever.
     @Volatile
     private var splashHoldUntilFirstRender = true
     private val splashHandler = Handler(Looper.getMainLooper())
     private val releaseSplashHold = Runnable { splashHoldUntilFirstRender = false }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Must run before super.onCreate so core-splashscreen can flip the
-        // activity theme from Theme.App.Starting (declared in the manifest)
-        // back to Theme.Dish (postSplashScreenTheme) before any content view
-        // inflates against the wrong attrs. Same call also wires the system
-        // splash window so the launcher icon stays on screen until the
-        // keep-on-screen condition below releases it.
         val splash = installSplashScreen()
         splash.setKeepOnScreenCondition { splashHoldUntilFirstRender }
         super.onCreate(savedInstanceState)
+        applyDishRoleOverlay(this)
         dropReplayedFloatRequest(intent, isRecreated = savedInstanceState != null)
         if (redirectedAwayFromTheDashboard()) return
         installDashboard()
     }
 
-    // Either redirect releases the splash hold at once: this activity is finishing and the
-    // screen it hands off to needs to draw itself.
     private fun redirectedAwayFromTheDashboard(): Boolean {
         val redirect =
             dashboardRedirect(
@@ -185,22 +178,55 @@ class MainActivity :
     }
 
     private fun installDashboard() {
+        notificationsAsk = notificationsAsks.register(this)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        applyPaneLayout(resources.configuration)
         gamepadHost = attachHost()
         streamTile = streamTiles.attach(this, binding.root)
         notificationsOffers.attach(this)
         applyDishSystemBars(binding.root)
         applyDishActivityTransitions()
-        attachDonatePill()
-        wireDonateButton()
-        attachUpdatePill(updateNotices) { openExternalLink(it, notifications) }
-        controllerAdapter = ControllerAdapter(this)
-        setupUI()
-        observeViewModel()
-        // Fallback splash release: the happy path is updateUI()'s first emission.
+        shellController =
+            MainShellController(
+                deps =
+                    MainShellDeps(
+                        context = this,
+                        mainViewModel = viewModel,
+                        detailViewModel = detailViewModel,
+                        settingsViewModel = settingsViewModel,
+                        satellite = satellite,
+                        moonlight = moonlight,
+                        hub = hub,
+                        notifications = notifications,
+                        nav = nav,
+                    ),
+                hooks = this,
+            )
+        installComposeShell()
+        observeActivityStreams()
         splashHandler.postDelayed(releaseSplashHold, SPLASH_HOLD_MAX_MS)
+    }
+
+    private fun installComposeShell() {
+        val sources =
+            MainShellComposeSources(
+                viewModels = MainShellViewModels(viewModel, connectionsViewModel, detailViewModel, settingsViewModel),
+                controller = shellController,
+                play = play,
+                micIndicator = micIndicator,
+                hostFeatures = hostFeatures,
+                updateNotices = updateNotices,
+                snackbarHostState = snackbarHostState,
+            )
+        binding.composeMainShell.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+        binding.composeMainShell.setContent {
+            MainShellComposeRoot(sources = sources, onFirstStateRendered = ::onFirstComposeFrame)
+        }
+    }
+
+    private fun onFirstComposeFrame() {
+        splashHoldUntilFirstRender = false
+        splashHandler.removeCallbacks(releaseSplashHold)
     }
 
     private fun attachHost() =
@@ -216,9 +242,21 @@ class MainActivity :
             capabilityComposer,
         )
 
+    private fun observeActivityStreams() {
+        observeWhileStarted(dimTimeoutStore.state, gamepadHost::setDimTimeout)
+        observeWhileStarted(backgroundPlayLedger.state, ::tellOfAStopInTheBackground)
+        observeWhileStarted(awayMeter.state, ::tellOfTheTimeAway)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.events.collect(::handleMainEvent) }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) { satellite.events.collect(::handleSatelliteEvent) }
+        }
+    }
+
     override fun onStop() {
         super.onStop()
-        gamepadHost.cancelDimOnStop()
+        if (::gamepadHost.isInitialized) gamepadHost.cancelDimOnStop()
     }
 
     override fun onDestroy() {
@@ -228,6 +266,10 @@ class MainActivity :
 
     override fun onResume() {
         super.onResume()
+        if (::notificationsAsk.isInitialized) {
+            settingsViewModel.refreshNotificationState(notificationsAsk.routeNow())
+        }
+        detailViewModel.refreshMicPermission()
         if (!DishApplication.nativeLoadFailed) {
             usbGamepadManager.reconcileForeground()
             ensureLocalNetworkForReconnect()
@@ -240,13 +282,11 @@ class MainActivity :
         setIntent(intent)
     }
 
-    // The streaming notification's tile button opens this screen with the ask on its intent.
     private fun floatIfAsked() {
         if (!::streamTile.isInitialized || !takeFloatRequest(intent)) return
         streamTile.floatOnceDrawn()
     }
 
-    // The reconnect observer runs off an Activity and can't prompt; ask here or Android 17 fails it silently.
     private fun ensureLocalNetworkForReconnect() {
         if (localNetworkRequested || isGranted(this)) return
         if (satellite.remembered().isEmpty()) return
@@ -254,79 +294,61 @@ class MainActivity :
         localNetworkPermissionLauncher.launch(PERMISSION)
     }
 
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        if (::binding.isInitialized) applyPaneLayout(newConfig)
-    }
-
-    private fun applyPaneLayout(config: Configuration) {
-        val panes = binding.llPanes ?: return
-        val infoPane = binding.llInfoPane ?: return
-        val controllersPane = binding.llControllersPane ?: return
-        val landscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
-        panes.orientation = if (landscape) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-        movePaneToFront(panes, controllersPane, landscape)
-        weightPanes(infoPane, controllersPane, landscape)
-    }
-
-    // Controllers lead in landscape and follow in portrait, so the pane is re-parented rather
-    // than laid out twice.
-    private fun movePaneToFront(
-        panes: LinearLayout,
-        controllersPane: View,
-        landscape: Boolean,
-    ) {
-        val controllersIndex = if (landscape) 0 else 1
-        if (panes.indexOfChild(controllersPane) == controllersIndex) return
-        panes.removeView(controllersPane)
-        panes.addView(controllersPane, controllersIndex)
-    }
-
-    // Landscape splits the width 2:3; portrait gives the info pane its content height and lets
-    // the controllers take the rest.
-    private fun weightPanes(
-        infoPane: View,
-        controllersPane: View,
-        landscape: Boolean,
-    ) {
-        infoPane.updateLayoutParams<LinearLayout.LayoutParams> {
-            width = if (landscape) 0 else LinearLayout.LayoutParams.MATCH_PARENT
-            height = LinearLayout.LayoutParams.WRAP_CONTENT
-            weight = if (landscape) 2f else 0f
+    private fun onLocalNetworkPermission(granted: Boolean) {
+        if (granted) {
+            hub.autoReconnectAll()
+            satellite.startDiscovery()
+            moonlight.startDiscovery()
+            return
         }
-        controllersPane.updateLayoutParams<LinearLayout.LayoutParams> {
-            width = if (landscape) 0 else LinearLayout.LayoutParams.MATCH_PARENT
-            height = if (landscape) LinearLayout.LayoutParams.MATCH_PARENT else 0
-            weight = if (landscape) 3f else 1f
+        notifications.warn(
+            glyph = R.drawable.ic_satellite_off,
+            title = getString(R.string.notif_local_network_title),
+            body = getString(R.string.notif_local_network_body),
+            action = DishNotification.Action(label = getString(R.string.action_open)) { nav.toConnections() },
+            key = "local-network-permission",
+        )
+    }
+
+    private fun handleMainEvent(event: MainEvent) {
+        when (event) {
+            is MainEvent.ShowConnectionError -> {
+                val words = connectionErrorWords(event.error, ContextStringLookup(this))
+                shellController.onPairingError(words.body)
+                notifications.warn(title = words.body, glyph = R.drawable.ic_satellite_off)
+            }
+            is MainEvent.ShowPairingDialog -> openPairingForId(event.connectionId)
+            MainEvent.ShowSteamBlePermissionNeeded -> showSteamBlePermissionNeeded()
         }
     }
 
-    private fun setupUI() {
-        binding.sectionConnections.labelSection.setText(R.string.section_connections)
-        binding.sectionControllers.labelSection.setText(R.string.section_controllers)
-        binding.ivConnectionsLoading.setImageDrawable(connectionsSpinner)
-        // The "Add a controller" invite rides after the controller list as a permanent
-        // last row, so the route into setup never disappears.
-        binding.rvControllers.adapter =
-            ConcatAdapter(controllerAdapter, AddControllerAdapter { nav.toSetupInput() })
-        binding.rvControllers.setHasFixedSize(true)
-        (binding.rvControllers.itemAnimator as? androidx.recyclerview.widget.SimpleItemAnimator)
-            ?.supportsChangeAnimations = false
-        binding.btnManageConnections.setOnClickListener { nav.toConnections() }
-        binding.btnSettings.setOnClickListener { nav.toSettings() }
-    }
-
-    private fun observeViewModel() {
-        observeWhileStarted(viewModel.uiState) { updateUI(it) }
-        observeWhileStarted(backgroundPlayLedger.state) { tellOfAStopInTheBackground(it) }
-        observeWhileStarted(awayMeter.state) { tellOfTheTimeAway(it) }
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.events.collect { handleEvent(it) } }
+    private fun handleSatelliteEvent(event: ConnectionEvent) {
+        when (event) {
+            is ConnectionEvent.PairingRequired -> shellController.openPairing(event.server)
+            is ConnectionEvent.Error ->
+                shellController.onPairingError(connectionErrorWords(event.error, ContextStringLookup(this)).body)
         }
     }
 
-    // A process that died while Dish was streaming in the background is told once, on the next
-    // screen a person sees, with the way to the settings that usually decide it.
+    private fun openPairingForId(connectionId: String) {
+        val remembered = satellite.remembered().firstOrNull { it.id == connectionId }
+        if (remembered != null) {
+            shellController.openPairing(remembered.toDiscovered())
+            return
+        }
+        nav.toConnectionsForPairing(connectionId)
+    }
+
+    private fun showSteamBlePermissionNeeded() {
+        notifications.warn(
+            glyph = R.drawable.ic_gamepad,
+            title = getString(R.string.notif_steam_ble_permission_title),
+            body = getString(R.string.notif_steam_ble_permission_body),
+            action = DishNotification.Action(label = getString(R.string.action_open)) { nav.toConnections() },
+            key = "steam-ble-permission",
+        )
+    }
+
     private fun tellOfAStopInTheBackground(stopped: StoppedInBackground?) {
         if (stopped == null) return
         notifications.warn(
@@ -339,7 +361,6 @@ class MainActivity :
         backgroundPlayLedger.acknowledge()
     }
 
-    // What Dish counted while it streamed off screen, told once when a person is back.
     private fun tellOfTheTimeAway(numbers: AwayNumbers?) {
         if (numbers == null) return
         notifications.info(
@@ -365,132 +386,47 @@ class MainActivity :
         startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
     }
 
-    private fun updateUI(s: MainUiState) {
-        // First emission has been rendered: release the splash hold so the system splash exits
-        // and MainActivity becomes interactive, and cancel the fallback timer so the main looper
-        // does not pin this activity past destroy.
-        splashHoldUntilFirstRender = false
-        splashHandler.removeCallbacks(releaseSplashHold)
-        renderConnectionsSummary(s)
-        submitSlots(s)
+    override fun dimNow() {
+        if (::gamepadHost.isInitialized) gamepadHost.dimNow()
     }
 
-    private fun renderConnectionsSummary(s: MainUiState) {
-        val checking = s.anyConnecting
-        binding.ivConnectionsLoading.isVisible = checking
-        if (checking) connectionsSpinner.start() else connectionsSpinner.stop()
-        binding.tvConnectionsSummary.text = connectionsSummaryText(s)
-    }
+    override fun toggleMicMute() = micIndicator.toggleAll()
 
-    private fun connectionsSummaryText(s: MainUiState): String =
-        when (val summary = connectionsSummary(s.connections)) {
-            ConnectionsSummary.TapToManage -> getString(R.string.status_tap_manage)
-            is ConnectionsSummary.Remembered ->
-                resources.getQuantityString(R.plurals.status_remembered, summary.totalCount, summary.totalCount)
-            is ConnectionsSummary.ConnectedOf ->
-                resources.getQuantityString(
-                    R.plurals.status_connected_of,
-                    summary.totalCount,
-                    summary.liveCount,
-                    summary.totalCount,
-                )
-        }
-
-    private fun submitSlots(s: MainUiState) {
-        controllerAdapter.submitSlots(
-            s.slots,
-            s.connections,
-            s.motionCapabilities,
-            s.pointerBySlot,
-            s.pathCards,
-            s.inputRates,
-            s.screenPeakHz,
-            s.hostCompat,
-            s.slotAssignments,
-        )
-    }
-
-    private fun handleEvent(event: MainEvent) {
-        when (event) {
-            is MainEvent.ShowConnectionError ->
-                notifications.warn(
-                    title = connectionErrorWords(event.error, ContextStringLookup(this)).body,
-                    glyph = R.drawable.ic_satellite_off,
-                )
-            is MainEvent.ShowPairingDialog ->
-                notifications.warn(
-                    glyph = R.drawable.ic_satellite_off,
-                    title = getString(R.string.notif_pairing_needed_title),
-                    body = getString(R.string.notif_pairing_needed_body, event.connectionId),
-                    action =
-                        DishNotification.Action(
-                            label = getString(R.string.action_open),
-                        ) { openConnectionsForPairing(event.connectionId) },
-                    // Same-key replacement so repeat pair-required events for the same id don't stack.
-                    key = "pair-required:${event.connectionId}",
-                )
-            MainEvent.ShowSteamBlePermissionNeeded -> showSteamBlePermissionNeeded()
+    override fun scanConnections() {
+        if (isGranted(this)) {
+            satellite.startDiscovery()
+            moonlight.startDiscovery()
+        } else {
+            localNetworkPermissionLauncher.launch(PERMISSION)
         }
     }
 
-    // The grant itself is the connections screen's, where the Bluetooth permission banner asks.
-    private fun showSteamBlePermissionNeeded() {
-        notifications.warn(
-            glyph = R.drawable.ic_gamepad,
-            title = getString(R.string.notif_steam_ble_permission_title),
-            body = getString(R.string.notif_steam_ble_permission_body),
-            action =
-                DishNotification.Action(
-                    label = getString(R.string.action_open),
-                ) { nav.toConnections() },
-            key = "steam-ble-permission",
-        )
+    override fun onBlockerAction(blockerId: String) = nav.toConnections()
+
+    override fun turnOnNotifications() {
+        if (::notificationsAsk.isInitialized) notificationsAsk.turnOn()
     }
 
-    private fun openConnectionsForPairing(connectionId: String) {
-        nav.toConnectionsForPairing(connectionId)
+    override fun requestMicPermission() {
+        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
 
-    override fun onConfigure(slotId: String) {
-        nav.toConfigureBindings(slotId)
-    }
+    override fun pairMoonlight(host: MoonlightHost) = connectionsViewModel.pairMoonlight(host)
 
-    override fun onOpenTouchpad(slotId: String) {
-        val state = viewModel.uiState.value
-        val slot = state.slots.firstOrNull { it.id == slotId } ?: return
-        val cid = slot.boundConnectionId ?: return
-        if (state.pointerBySlot[slotId]?.touchpadOpenable != true) return
-        nav.toTouchpad(connectionId = cid, slotId = slotId)
-    }
+    override fun openExternalUrl(url: String) = openExternalLink(url, notifications)
 
-    override fun onSwitchToDirect(slotId: String) {
-        viewModel.setInputPath(slotId, PathChoice.Direct)
-    }
-
-    override fun onCheckButtons(
-        slotId: String,
-        deviceName: String,
-    ) {
-        nav.toInputInspector(slotId = slotId, deviceName = deviceName)
-    }
-
-    override fun onRetryBind(slotId: String) {
-        viewModel.retryBind(slotId)
-    }
-
-    override fun onOpenGamepad(slotId: String) {
-        val state = viewModel.uiState.value
-        val slot = state.slots.firstOrNull { it.id == slotId } ?: return
-        val cid =
-            slot.boundConnectionId ?: run {
-                notifications.info(
-                    glyph = R.drawable.ic_gamepad,
-                    title = getString(R.string.notif_bind_first_title),
-                    key = "bind-first",
+    override fun showUnbindUndoToast(token: UnboundUndoToken) {
+        lifecycleScope.launch {
+            val result =
+                snackbarHostState.showSnackbar(
+                    message = getString(R.string.unbind_idle_toast),
+                    actionLabel = getString(R.string.action_undo),
+                    duration = SnackbarDuration.Short,
                 )
-                return
+            if (result == SnackbarResult.ActionPerformed) {
+                detailViewModel.undoUnbind(token)
             }
-        nav.toGamepad(connectionId = cid, skin = viewModel.gamepadSkinFor(slotId))
+        }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean = gamepadHost.dispatchKeyEvent(event) || super.dispatchKeyEvent(event)
@@ -506,11 +442,6 @@ class MainActivity :
     }
 
     private companion object {
-        // Upper bound on how long the system splash is held past the
-        // installSplashScreen() call, even if the first MainUiState never
-        // arrives. Chosen for "feels like an intro, not a hang": long
-        // enough that the splash is perceived on a healthy device, short
-        // enough that a stalled cold boot doesn't trap the user.
         const val SPLASH_HOLD_MAX_MS = 1500L
     }
 }

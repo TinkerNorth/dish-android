@@ -34,8 +34,8 @@ class PadArrangeActivity : BaseGamepadHostActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Framed as the gamepad overlay is, so a control sits here where it sits while playing.
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        // D-73: arranger follows the same upright + landscape orientation support as play surfaces.
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
         binding = ActivityPadArrangeBinding.inflate(layoutInflater)
         setContentView(binding.root)
         WindowCompat.setDecorFitsSystemWindows(window, false)

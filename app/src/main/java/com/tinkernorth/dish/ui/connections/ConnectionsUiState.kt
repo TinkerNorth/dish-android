@@ -6,9 +6,12 @@ import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.HostFeatureSet
+import com.tinkernorth.dish.core.net.DISH_PROTOCOL_SESSION_POINTER
 import com.tinkernorth.dish.core.net.DishProtocolCompat
 import com.tinkernorth.dish.core.net.dishProtocolCompatFor
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
+import com.tinkernorth.dish.source.connection.SatelliteLinkDiagnostics
+import com.tinkernorth.dish.source.connection.SatelliteLiveOccupancy
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightTrustState
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 
@@ -17,12 +20,24 @@ sealed interface SatelliteRow {
         val summary: ConnectionSummary,
         val compat: DishProtocolCompat = DishProtocolCompat.UNKNOWN,
         val mouseControlSupported: Boolean = true,
+        val mouseControlDenyReason: String? = null,
+        val protocolVersion: Int = 0,
         val boundPadNames: List<String> = emptyList(),
-        val maxSlots: Int = DEFAULT_PC_SLOTS,
+        val maxSlots: Int = DEFAULT_SATELLITE_SLOTS,
+        val otherSlots: Int = 0,
         val pointerActiveOnPhone: Boolean = false,
         val pointerPadNames: List<String> = emptyList(),
         val rttMs: Long? = null,
-    ) : SatelliteRow
+        val backendUnavailable: Boolean = false,
+        val retryRemainingSec: Int? = null,
+        val closeReason: Int? = null,
+        val busy503: Boolean = false,
+        val identityChanged: Boolean = false,
+        val awaitingApproval: Boolean = false,
+    ) : SatelliteRow {
+        val sessionScopedPointer: Boolean
+            get() = mouseControlSupported && protocolVersion >= DISH_PROTOCOL_SESSION_POINTER
+    }
 
     data class Discovered(
         val server: DiscoveredServer,
@@ -63,8 +78,9 @@ sealed interface MoonlightRow {
         val trust: MoonlightTrustState,
         val controllerCount: Int,
         val boundPadNames: List<String> = emptyList(),
-        val maxSlots: Int = DEFAULT_PC_SLOTS,
+        val maxSlots: Int = DEFAULT_MOONLIGHT_SLOTS,
         val rttMs: Long? = null,
+        val takenOver: Boolean = false,
     ) : MoonlightRow
 
     data class Discovered(
@@ -76,7 +92,8 @@ sealed interface MoonlightRow {
     ) : MoonlightRow
 }
 
-const val DEFAULT_PC_SLOTS = 4
+const val DEFAULT_SATELLITE_SLOTS = 16
+const val DEFAULT_MOONLIGHT_SLOTS = 4
 
 data class ConnectionsUiState(
     val satelliteRows: List<SatelliteRow>,
@@ -101,6 +118,16 @@ data class ConnectionsUiState(
     }
 }
 
+data class SatelliteRowsContext(
+    val padNames: Map<String, String> = emptyMap(),
+    val maxSlotsById: Map<String, Int> = emptyMap(),
+    val openMouseSlots: Set<String> = emptySet(),
+    val pointerPadNamesById: Map<String, List<String>> = emptyMap(),
+    val occupancyById: Map<String, SatelliteLiveOccupancy> = emptyMap(),
+    val diagnosticsById: Map<String, SatelliteLinkDiagnostics> = emptyMap(),
+    val nowMs: Long = System.currentTimeMillis(),
+)
+
 // Known connections first, then discovered servers not already known under their stable id.
 // The compat chip reads the advertised (or negotiated) protocol version; satellites the
 // client never probed stay UNKNOWN and show nothing.
@@ -108,10 +135,7 @@ fun satelliteRows(
     conns: List<ConnectionSummary>,
     discovered: List<DiscoveredServer>,
     features: Map<String, HostFeatureSet> = emptyMap(),
-    padNames: Map<String, String> = emptyMap(),
-    maxSlotsById: Map<String, Int> = emptyMap(),
-    openMouseSlots: Set<String> = emptySet(),
-    pointerPadNamesById: Map<String, List<String>> = emptyMap(),
+    context: SatelliteRowsContext = SatelliteRowsContext(),
 ): List<SatelliteRow> {
     val satConns = conns.filter { it.kind == ConnectionKind.SATELLITE }
     val knownIds = satConns.mapTo(mutableSetOf()) { it.id }
@@ -120,15 +144,30 @@ fun satelliteRows(
             val feat = features[summary.id]
             val version = feat?.protocolVersion?.takeIf { v -> v > 0 }
             val mouseSupported = feat?.mouseControl ?: HostFeatureSet.SATELLITE_DEFAULT.mouseControl
+            val occ = context.occupancyById[summary.id]
+            val diag = context.diagnosticsById[summary.id]
+            val otherSlots = otherSlotsFor(occ, summary.boundSlotIds.size)
+            val backendDown = feat?.backendUnavailable == true || occ?.vigemAvailable == false
+            val retrySec = remainingRetrySeconds(diag?.retryAtMs, context.nowMs)
             add(
                 SatelliteRow.Known(
                     summary = summary,
                     compat = dishProtocolCompatFor(version),
                     mouseControlSupported = mouseSupported,
-                    boundPadNames = summary.boundSlotIds.mapNotNull { padNames[it] },
-                    maxSlots = maxSlotsById[summary.id] ?: DEFAULT_PC_SLOTS,
-                    pointerActiveOnPhone = summary.boundSlotIds.any { it in openMouseSlots },
-                    pointerPadNames = pointerPadNamesById[summary.id].orEmpty(),
+                    mouseControlDenyReason = feat?.mouseControlDenyReason,
+                    protocolVersion = version ?: 0,
+                    boundPadNames = summary.boundSlotIds.mapNotNull { context.padNames[it] },
+                    maxSlots = context.maxSlotsById[summary.id] ?: DEFAULT_SATELLITE_SLOTS,
+                    otherSlots = otherSlots,
+                    pointerActiveOnPhone =
+                        summary.id in context.openMouseSlots || summary.boundSlotIds.any { it in context.openMouseSlots },
+                    pointerPadNames = context.pointerPadNamesById[summary.id].orEmpty(),
+                    backendUnavailable = backendDown,
+                    retryRemainingSec = retrySec,
+                    closeReason = diag?.closeReason,
+                    busy503 = diag?.busy503 == true,
+                    identityChanged = diag?.identityChanged == true,
+                    awaitingApproval = diag?.awaitingApproval == true,
                 ),
             )
         }
@@ -137,5 +176,27 @@ fun satelliteRows(
         }
     }
 }
+
+internal fun otherSlotsFor(
+    occupancy: SatelliteLiveOccupancy?,
+    boundCount: Int,
+): Int {
+    occupancy ?: return 0
+    val ownActive = if (occupancy.activeBitmap > 0) occupancy.activeBitmap.countOneBits() else boundCount
+    return maxOf(0, occupancy.totalActiveControllers - ownActive)
+}
+
+internal fun remainingRetrySeconds(
+    retryAtMs: Long?,
+    nowMs: Long,
+): Int? {
+    val target = retryAtMs ?: return null
+    val remainingMs = target - nowMs
+    if (remainingMs <= 0L) return null
+    return ((remainingMs + RETRY_ROUND_MS) / MS_PER_SECOND).toInt().coerceAtLeast(1)
+}
+
+private const val MS_PER_SECOND = 1000L
+private const val RETRY_ROUND_MS = 999L
 
 fun bluetoothSummaries(conns: List<ConnectionSummary>): List<ConnectionSummary> = conns.filter { it.kind == ConnectionKind.BLUETOOTH }

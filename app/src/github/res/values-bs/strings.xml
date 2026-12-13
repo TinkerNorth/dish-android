@@ -6,7 +6,6 @@
     donation copy lives in src/main and src/donate.
 -->
 <resources>
-    <string name="donate_bar_ask">Donirajte da tako i ostane →</string>
     <string name="donate_lead">Dish, Satellite i svaki Dish klijent su besplatni, otvorenog koda, bez reklama i bez analitike. Bez funkcija iza paywalla, bez upsellova i bez planova za bilo šta od toga. Donacije su ono što ih drži takvima.</string>
     <string name="donate_cta_recommended">Sponzorišite na %1$s (preporučeno)</string>
     <string name="donate_badge_recommended">Preporučeno</string>

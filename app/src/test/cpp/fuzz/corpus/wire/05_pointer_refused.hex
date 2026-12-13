@@ -1,0 +1,2 @@
+# MSG_POINTER_REFUSED (0x0017) + 1B state (1 = UIPI refused active)
+00 17 01

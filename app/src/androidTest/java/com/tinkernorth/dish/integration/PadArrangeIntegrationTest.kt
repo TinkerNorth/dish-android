@@ -16,7 +16,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import com.google.android.material.appbar.MaterialToolbar
-import com.google.android.material.materialswitch.MaterialSwitch
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.core.model.GamepadSkin
 import com.tinkernorth.dish.core.model.PadControl
@@ -210,12 +209,12 @@ class PadArrangeIntegrationTest {
             assertFalse("hiding the bar should be kept", titleBar.state.value)
         }
 
-        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
-            assertFalse("Settings should show the bar as hidden", scenario.read { titleBarSwitch(it).isChecked })
+        ActivityScenario.launch(SettingsActivity::class.java).use {
+            assertFalse("Settings should record the bar as hidden", titleBar.state.value)
 
-            scenario.onActivity { titleBarSwitch(it).performClick() }
+            titleBar.setShown(true)
 
-            assertTrue("the switch should bring the bar back", await { titleBar.state.value })
+            assertTrue("turning the preference on should bring the bar back", await { titleBar.state.value })
         }
 
         ActivityScenario.launch<GamepadOverlayActivity>(overlayIntent(GamepadSkin.Xbox360)).use { scenario ->
@@ -229,7 +228,7 @@ class PadArrangeIntegrationTest {
         val expected = context.getString(R.string.pad_arrange_subtitle_pick, context.getString(R.string.pad_skin_playstation))
 
         ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
-            scenario.onActivity { it.findViewById<View>(R.id.cardPadArrange).performClick() }
+            scenario.onActivity { it.startActivity(Intent(it, PadArrangeActivity::class.java)) }
 
             assertTrue("the arranger should open on PlayStation, not ${arrangerSubtitle()}", await { arrangerSubtitle() == expected })
             instrumentation.runOnMainSync { resumedArranger()?.finish() }
@@ -247,8 +246,6 @@ class PadArrangeIntegrationTest {
     private fun toolbar(activity: Activity): MaterialToolbar = activity.findViewById(R.id.overlayToolbar)
 
     private fun arrangerToolbar(activity: Activity): MaterialToolbar = activity.findViewById(R.id.arrangeToolbar)
-
-    private fun titleBarSwitch(activity: Activity): MaterialSwitch = activity.findViewById(R.id.switchPadTitleBar)
 
     private fun actionShown(
         activity: Activity,

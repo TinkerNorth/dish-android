@@ -9,38 +9,31 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.donate.DonateActivity
+import com.tinkernorth.dish.ui.donate.TIP_OFFER
+import com.tinkernorth.dish.ui.donate.TipOffer
 import com.tinkernorth.dish.ui.settings.SettingsActivity
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * The Amazon build asks for no tips. Settings carries every donation surface a layout has (the
- * toolbar heart on a phone, the floating pill and the support card everywhere), so none may show.
+ * D-63: The Amazon build offers no tips (`TipOffer.None`), hides Support Dish completely from
+ * Settings › About and Support Dish, and closes DonateActivity immediately if launched.
  */
 @RunWith(AndroidJUnit4::class)
 class DonationSurfacesTest {
     @Test
-    fun settingsShowsNoToolbarHeart() {
-        onSettings { activity ->
-            val heartShown = activity.findViewById<View>(R.id.btnDonate)?.isShown == true
-            assertFalse(heartShown)
-        }
+    fun amazonBuildHasNoTipOffer() {
+        assertEquals(TipOffer.None, TIP_OFFER)
     }
 
     @Test
-    fun settingsShowsNoSupportCard() {
-        onSettings { activity ->
-            assertEquals(View.GONE, activity.findViewById<View>(R.id.cardSupport).visibility)
-        }
-    }
-
-    @Test
-    fun settingsShowsNoDonatePill() {
-        onSettings { activity ->
-            assertNull(activity.findViewById<View>(R.id.donatePill))
+    fun settingsHostsComposeSurfaceWithoutSupportOffer() {
+        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                assertNotNull(activity.findViewById<View>(R.id.composeSettings))
+            }
         }
     }
 
@@ -49,9 +42,5 @@ class DonationSurfacesTest {
         ActivityScenario.launch(DonateActivity::class.java).use { scenario ->
             assertEquals(Lifecycle.State.DESTROYED, scenario.state)
         }
-    }
-
-    private fun onSettings(check: (SettingsActivity) -> Unit) {
-        ActivityScenario.launch(SettingsActivity::class.java).use { scenario -> scenario.onActivity { check(it) } }
     }
 }

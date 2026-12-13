@@ -6,7 +6,6 @@
     donation copy lives in src/main and src/donate.
 -->
 <resources>
-    <string name="donate_bar_ask">Donate to keep it that way →</string>
     <string name="donate_lead">Dish, Satellite, and every Dish client are free, open source, ad-free, and analytics-free. No paywalled features, no upsells, and no plans for any of that. Donations are what keep them true.</string>
     <string name="donate_cta_recommended">Sponsor on %1$s (recommended)</string>
     <string name="donate_badge_recommended">Recommended</string>

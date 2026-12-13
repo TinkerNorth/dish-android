@@ -8,7 +8,6 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.databinding.ActivityLicensesBinding
 import com.tinkernorth.dish.ui.common.BaseGamepadHostActivity
 import com.tinkernorth.dish.ui.common.setupDishToolbar
-import com.tinkernorth.dish.ui.donate.attachDonatePill
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.serialization.json.Json
 
@@ -20,7 +19,6 @@ class LicensesActivity : BaseGamepadHostActivity() {
         super.onCreate(savedInstanceState)
         binding = setScaffoldContent(ActivityLicensesBinding::inflate)
         setupDishToolbar(binding.toolbar)
-        attachDonatePill()
 
         binding.toolbar.title = getString(R.string.settings_open_source_licenses_title)
 

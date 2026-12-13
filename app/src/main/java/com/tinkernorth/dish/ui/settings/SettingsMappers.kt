@@ -3,57 +3,16 @@
 
 package com.tinkernorth.dish.ui.settings
 
-import androidx.annotation.IdRes
 import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.IDLE_STOP_MINUTES
 import com.tinkernorth.dish.source.store.LeaveBehavior
-import com.tinkernorth.dish.source.store.ThemeMode
 import com.tinkernorth.dish.source.system.TileSupport
 
 private const val SCHEME_HTTPS = "https://"
 private const val SCHEME_HTTP = "http://"
 private const val PATH_SEPARATOR = "/"
-
-// Null for an id that is not a theme chip, which a configuration-change rebind can briefly hand
-// over as an empty selection.
-internal fun themeModeForChip(
-    @IdRes chipId: Int?,
-): ThemeMode? =
-    when (chipId) {
-        R.id.chipThemeLight -> ThemeMode.LIGHT
-        R.id.chipThemeDark -> ThemeMode.DARK
-        R.id.chipThemeSystem -> ThemeMode.SYSTEM
-        else -> null
-    }
-
-@IdRes
-internal fun chipForThemeMode(mode: ThemeMode): Int =
-    when (mode) {
-        ThemeMode.LIGHT -> R.id.chipThemeLight
-        ThemeMode.DARK -> R.id.chipThemeDark
-        ThemeMode.SYSTEM -> R.id.chipThemeSystem
-    }
-
-// Null for an id that is not a leave chip, for the same rebind reason as the theme chips.
-internal fun leaveBehaviorForChip(
-    @IdRes chipId: Int?,
-): LeaveBehavior? =
-    when (chipId) {
-        R.id.chipLeavePause -> LeaveBehavior.PAUSE
-        R.id.chipLeaveTile -> LeaveBehavior.TILE
-        R.id.chipLeaveBackground -> LeaveBehavior.BACKGROUND
-        else -> null
-    }
-
-@IdRes
-internal fun chipForLeaveBehavior(behavior: LeaveBehavior): Int =
-    when (behavior) {
-        LeaveBehavior.PAUSE -> R.id.chipLeavePause
-        LeaveBehavior.TILE -> R.id.chipLeaveTile
-        LeaveBehavior.BACKGROUND -> R.id.chipLeaveBackground
-    }
 
 // A tile chosen on another phone and restored onto one with no picture-in-picture pauses when
 // Dish is left, so pause is what the screen shows.

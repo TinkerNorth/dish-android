@@ -19,4 +19,22 @@ class SatelliteHostFacts
         val motionBackend: SatelliteMotionBackendStatusStore,
         val catalog: SatelliteCatalogRepository,
         val capabilities: SatelliteCapabilitiesRepository,
-    )
+        val deviceName: DeviceNameStore,
+        val pointerRefused: PointerRefusedStore,
+    ) {
+        internal constructor(
+            features: SatelliteHostFeaturesStore,
+            runtime: SatelliteHostRuntimeStore,
+            motionBackend: SatelliteMotionBackendStatusStore,
+            catalog: SatelliteCatalogRepository,
+            capabilities: SatelliteCapabilitiesRepository,
+        ) : this(
+            features = features,
+            runtime = runtime,
+            motionBackend = motionBackend,
+            catalog = catalog,
+            capabilities = capabilities,
+            deviceName = DeviceNameStore(null, DeviceNameStore.DEFAULT_FALLBACK),
+            pointerRefused = PointerRefusedStore(),
+        )
+    }

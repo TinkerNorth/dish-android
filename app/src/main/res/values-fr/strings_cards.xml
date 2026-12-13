@@ -76,23 +76,8 @@
     <string name="pc_label_session">Session</string>
     <string name="pc_label_pointer">Pointeur</string>
 
-    <plurals name="pc_session_slots_free">
-        <item quantity="one">%1$d emplacement libre</item>
-        <item quantity="many">%1$d emplacements libres</item>
-        <item quantity="other">%1$d emplacements libres</item>
-    </plurals>
     <string name="pc_session_n_of_m_one">%1$d sur %2$d · %3$s</string>
-    <plurals name="pc_session_n_of_m_yours">
-        <item quantity="one">%1$d sur %2$d · %3$d à vous</item>
-        <item quantity="many">%1$d sur %2$d · %3$d à vous</item>
-        <item quantity="other">%1$d sur %2$d · %3$d à vous</item>
-    </plurals>
     <string name="pc_session_bt_ready">Prêt pour une manette</string>
-    <plurals name="pc_session_bt_one">
-        <item quantity="one">%1$d manette, en mode gamepad</item>
-        <item quantity="many">%1$d manettes, en mode gamepad</item>
-        <item quantity="other">%1$d manettes, en mode gamepad</item>
-    </plurals>
     <string name="pc_session_not_paired">Pas encore associé</string>
     <string name="pc_session_paired_not_connected">Associé, non connecté</string>
     <string name="pc_session_reaching">Contact du PC</string>
@@ -109,7 +94,6 @@
         <item quantity="many">%1$d sources</item>
         <item quantity="other">%1$d sources</item>
     </plurals>
-    <string name="pc_pointer_mouse_off">Le contrôle souris est désactivé</string>
 
     <string name="pc_action_pair">Associer</string>
     <string name="pc_action_cancel">Annuler</string>

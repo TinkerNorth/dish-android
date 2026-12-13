@@ -16,7 +16,10 @@ import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.repository.ConnectionStore
 import com.tinkernorth.dish.repository.TOUCHPAD_MODE_MOUSE
+import com.tinkernorth.dish.source.connection.SatelliteConnection
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
+import com.tinkernorth.dish.source.connection.SatelliteLinkDiagnostics
+import com.tinkernorth.dish.source.connection.SatelliteLiveOccupancy
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionEvent
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.store.MouseSurfaceStore
@@ -24,14 +27,21 @@ import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -81,6 +91,7 @@ class ConnectionsViewModel
             val scanning: Boolean,
             val pairedIds: Set<String>,
             val verifiedIds: Set<String>,
+            val takenOverIds: Set<String>,
         )
 
         private val moonlightSlice =
@@ -89,18 +100,43 @@ class ConnectionsViewModel
                 moonlight.isScanning,
                 moonlight.remembered,
                 moonlight.verifiedHostIds,
-            ) { discovered, scanning, remembered, verified ->
+                moonlight.takenOverHostIds,
+            ) { discovered, scanning, remembered, verified, takenOver ->
                 MoonlightSlice(
                     discovered = discovered,
                     scanning = scanning,
                     pairedIds = remembered.filter { it.paired }.mapTo(mutableSetOf()) { it.id },
                     verifiedIds = verified,
+                    takenOverIds = takenOver,
                 )
             }
+
+        private data class SatelliteLiveSlice(
+            val occupancyById: Map<String, SatelliteLiveOccupancy>,
+            val diagnosticsById: Map<String, SatelliteLinkDiagnostics>,
+            val nowMs: Long,
+        )
+
+        @OptIn(ExperimentalCoroutinesApi::class)
+        private val satelliteOccupancyFlow: Flow<Map<String, SatelliteLiveOccupancy>> =
+            satellite.connections.flatMapLatest(::occupancyMapFlow)
+
+        @OptIn(ExperimentalCoroutinesApi::class)
+        private val retryClockFlow: Flow<Long> =
+            satellite.linkDiagnostics.flatMapLatest(::retryTickerFor)
+
+        private val satelliteLiveSlice: Flow<SatelliteLiveSlice> =
+            combine(
+                satelliteOccupancyFlow,
+                satellite.linkDiagnostics,
+                retryClockFlow,
+                ::SatelliteLiveSlice,
+            )
 
         private data class CardContextSlice(
             val padNames: Map<String, String>,
             val openMouseSlots: Set<String>,
+            val liveSlice: SatelliteLiveSlice,
         )
 
         private val cardContext =
@@ -108,18 +144,20 @@ class ConnectionsViewModel
                 gamepadRegistry.devices,
                 mouseSurfaceStore.state,
                 capabilityComposer.state,
-            ) { devices, openMouse, _ -> cardContextOf(devices, openMouse) }
+                satelliteLiveSlice,
+            ) { devices, openMouse, _, liveSlice -> cardContextOf(devices, openMouse, liveSlice) }
 
         private fun cardContextOf(
             devices: Map<Int, PhysicalGamepadRegistry.Device>,
             openMouse: Set<String>,
+            liveSlice: SatelliteLiveSlice,
         ): CardContextSlice {
             val names =
                 buildMap {
                     put(VIRTUAL_SLOT_ID, context.getString(R.string.default_virtual_controller_name))
                     devices.values.forEach { dev -> put(dev.id.toString(), dev.name) }
                 }
-            return CardContextSlice(padNames = names, openMouseSlots = openMouse)
+            return CardContextSlice(padNames = names, openMouseSlots = openMouse, liveSlice = liveSlice)
         }
 
         val ui: StateFlow<ConnectionsUiState> =
@@ -136,10 +174,16 @@ class ConnectionsViewModel
                             conns = conns,
                             discovered = slice.discovered,
                             features = features,
-                            padNames = ctxSlice.padNames,
-                            maxSlotsById = satelliteMaxSlots(conns),
-                            openMouseSlots = ctxSlice.openMouseSlots,
-                            pointerPadNamesById = satellitePointerPads(conns, ctxSlice),
+                            context =
+                                SatelliteRowsContext(
+                                    padNames = ctxSlice.padNames,
+                                    maxSlotsById = satelliteMaxSlots(conns),
+                                    openMouseSlots = ctxSlice.openMouseSlots,
+                                    pointerPadNamesById = satellitePointerPads(conns, ctxSlice),
+                                    occupancyById = ctxSlice.liveSlice.occupancyById,
+                                    diagnosticsById = ctxSlice.liveSlice.diagnosticsById,
+                                    nowMs = ctxSlice.liveSlice.nowMs,
+                                ),
                         ),
                     bluetoothSummaries = slice.bluetoothSummaries,
                     moonlightRows =
@@ -150,6 +194,7 @@ class ConnectionsViewModel
                             verifiedIds = ml.verifiedIds,
                             padNames = ctxSlice.padNames,
                             rttMsById = moonlightRttMs(conns),
+                            takenOverIds = ml.takenOverIds,
                         ),
                     rememberedBtIds = slice.rememberedBtIds,
                     scanning = slice.scanning,
@@ -242,3 +287,25 @@ class ConnectionsViewModel
             if (isItsPin) _moonlightPin.value = MoonlightPinPrompt(hostName = event.host.name, pin = event.pin)
         }
     }
+
+private fun occupancyMapFlow(conns: Map<String, SatelliteConnection>): Flow<Map<String, SatelliteLiveOccupancy>> {
+    if (conns.isEmpty()) return flowOf(emptyMap())
+    val flows =
+        conns.map { (id, conn) ->
+            conn.occupancy.map { occ -> if (occ != null) id to occ else null }
+        }
+    return combine(flows) { pairs -> pairs.filterNotNull().toMap() }
+}
+
+private fun retryTickerFor(diagnostics: Map<String, SatelliteLinkDiagnostics>): Flow<Long> {
+    val hasActiveRetry = diagnostics.values.any { it.retryAtMs != null }
+    if (!hasActiveRetry) return flowOf(System.currentTimeMillis())
+    return flow {
+        while (true) {
+            emit(System.currentTimeMillis())
+            delay(RETRY_TICK_MS)
+        }
+    }
+}
+
+private const val RETRY_TICK_MS = 1000L

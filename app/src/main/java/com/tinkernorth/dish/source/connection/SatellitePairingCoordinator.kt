@@ -182,6 +182,7 @@ internal class SatellitePairingCoordinator(
         error: ConnectionError,
         generation: Int,
     ) {
+        gate.noteAwaitingApproval(conn.id, false)
         if (gate.finishCurrentApprovalPoll(conn, currentCoroutineContext().job, generation)) {
             host.onApprovalError(error)
         }

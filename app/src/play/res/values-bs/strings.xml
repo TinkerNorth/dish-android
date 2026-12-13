@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="donate_bar_ask">Ostavite bakšiš preko Google Playa da tako i ostane →</string>
     <string name="donate_lead">Dish, Satellite i svaki Dish klijent su besplatni, otvorenog koda, bez reklama i bez analitike. Bez funkcija iza paywalla, bez upsellova i bez planova za bilo šta od toga. Bakšiši su ono što ih drži takvima.</string>
     <string name="settings_support_body">Ostavite bakšiš programeru preko Google Playa, jednom ili mjesečno.</string>
     <string name="donate_tip_title">Jednokratni bakšiš</string>

@@ -6,6 +6,7 @@ import javax.inject.Inject
 
 plugins {
     alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
@@ -91,7 +92,7 @@ android {
     }
 
     // Distribution channel decides how the app takes tips and who updates it. Every flavor ships the
-    // donation touchpoints from src/main (toolbar heart, pill, Settings card), which show only where
+    // donation touchpoints from src/main (Settings › About › Support Dish), which show only where
     // the flavor's TIP_OFFER asks for tips: github links out to external payment rails, play sells
     // tips through Play Billing, which Google Play's Payments policy requires of Play-distributed
     // apps, and amazon takes none, since the Amazon Appstore allows digital sales only through
@@ -201,6 +202,7 @@ android {
         }
     }
     buildFeatures {
+        compose = true
         viewBinding = true
         prefab = true
         // SettingsActivity reads BuildConfig.VERSION_* directly; AGP 8 makes this opt-in.
@@ -287,9 +289,22 @@ dependencies {
     implementation(libs.material)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.ktx)
     implementation(libs.androidx.lifecycle.process)
     implementation(libs.androidx.activity.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.compose.foundation)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.material3.adaptive)
+    implementation(libs.androidx.compose.material3.adaptive.layout)
+    implementation(libs.androidx.compose.material3.adaptive.navigation)
+    implementation(libs.androidx.compose.material3.adaptive.navigation.suite)
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.ui.graphics)
+    implementation(libs.androidx.compose.ui.tooling.preview)
+    debugImplementation(libs.androidx.compose.ui.tooling)
     implementation(libs.androidx.navigation.runtime.ktx)
     implementation(libs.androidx.games.activity)
     implementation(libs.kotlinx.serialization.json)
