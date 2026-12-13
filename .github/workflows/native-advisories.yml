@@ -1,0 +1,84 @@
+name: Native Advisories
+
+# Watches advisories for the native C libraries CMake fetches at configure time (libsodium,
+# libopus) and the locked Maven components between releases by generating the components SBOM
+# (scripts/sbom.py) and scanning it with SHA-256-pinned Grype. Runs weekly alongside security.yml
+# and on any change that updates native pins, shipped locks, or SBOM generation.
+
+on:
+  schedule:
+    - cron: "0 6 * * 1" # weekly, Monday 06:00 UTC
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "app/src/main/cpp/CMakeLists.txt"
+      - "app/gradle.lockfile"
+      - "app/src/main/assets/licenses/licenses.json"
+      - "scripts/sbom.py"
+      - ".github/workflows/native-advisories.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "app/src/main/cpp/CMakeLists.txt"
+      - "app/gradle.lockfile"
+      - "app/src/main/assets/licenses/licenses.json"
+      - "scripts/sbom.py"
+      - ".github/workflows/native-advisories.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  grype-components:
+    name: Native + components SBOM scan (Grype)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Generate and verify components SBOM
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/sbom.py write "$RUNNER_TEMP/dish-android-components.spdx.json" --version "${GITHUB_SHA}"
+          python3 scripts/sbom.py check "$RUNNER_TEMP/dish-android-components.spdx.json"
+
+      - name: Install Grype (SHA-256 verified)
+        shell: bash
+        env:
+          GRYPE_VERSION: "0.122.1"
+          # grype_0.122.1_linux_amd64.tar.gz, from grype_0.122.1_checksums.txt.
+          GRYPE_SHA256: "f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538"
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/bin"
+          mkdir -p "$bin"
+          curl -fsSL -o "$RUNNER_TEMP/grype.tar.gz" \
+            "https://github.com/anchore/grype/releases/download/v${GRYPE_VERSION}/grype_${GRYPE_VERSION}_linux_amd64.tar.gz"
+          echo "${GRYPE_SHA256}  ${RUNNER_TEMP}/grype.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/grype.tar.gz" -C "$bin" grype
+          echo "$bin" >> "$GITHUB_PATH"
+          "$bin/grype" version
+
+      - name: Scan components SBOM (libsodium, opus, shipped Maven)
+        shell: bash
+        run: |
+          set -euo pipefail
+          grype "sbom:${RUNNER_TEMP}/dish-android-components.spdx.json" \
+            --name dish-android \
+            --add-cpes-if-none \
+            --fail-on high \
+            --output table

@@ -173,6 +173,9 @@ fi
 step "Debug APKs (github, play, amazon): each carries its flavor's ABIs"
 scripts/check-builds.sh debug
 
+step "Baseline profile generator APK"
+"${GRADLE[@]}" :baselineprofile:assembleBenchmarkRelease
+
 step "clang-tidy (JNI, against the debug build's compile database)"
 scripts/check-tidy.sh
 
