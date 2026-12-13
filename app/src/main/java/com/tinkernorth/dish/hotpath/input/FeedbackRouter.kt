@@ -390,7 +390,7 @@ class FeedbackRouter
     }
 
 // A block whose mode byte is present and non-zero holds an effect; a truncated array reads as off.
-private fun triggerEffectActive(
+internal fun triggerEffectActive(
     blocks: ByteArray,
     offset: Int,
 ): Boolean = blocks.size > offset && blocks[offset].toInt() != 0

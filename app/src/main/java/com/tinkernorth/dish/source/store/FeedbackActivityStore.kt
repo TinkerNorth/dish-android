@@ -8,7 +8,16 @@ import java.util.concurrent.atomic.AtomicLongArray
 import javax.inject.Inject
 import javax.inject.Singleton
 
-enum class FeedbackKind { RUMBLE, TRIGGER_RUMBLE, LIGHTBAR, PLAYER_LEDS, TRIGGER_EFFECTS, MIC_LED }
+enum class FeedbackKind(
+    internal val lane: Int,
+) {
+    RUMBLE(0),
+    TRIGGER_RUMBLE(1),
+    LIGHTBAR(2),
+    PLAYER_LEDS(3),
+    TRIGGER_EFFECTS(4),
+    MIC_LED(5),
+}
 
 data class FeedbackActivity(
     val lastKind: FeedbackKind,
@@ -82,12 +91,17 @@ class FeedbackActivityStore
             nowMs: Long = System.currentTimeMillis(),
         ) {
             if (slotId.isEmpty()) return
-            val slot = bySlot.computeIfAbsent(slotId) { SlotFeedback() }
-            val lane = kind.ordinal
+            val slot = bySlot[slotId] ?: createSlotFeedback(slotId)
+            val lane = kind.lane
             slot.values.lazySet(lane, value)
             slot.atMs.lazySet(lane, nowMs)
             slot.counts.incrementAndGet(lane)
             slot.lastKind.lazySet(lane)
+        }
+
+        private fun createSlotFeedback(slotId: String): SlotFeedback {
+            val created = SlotFeedback()
+            return bySlot.putIfAbsent(slotId, created) ?: created
         }
 
         fun snapshot(): Map<String, FeedbackActivity> = bySlot.mapNotNull { (id, slot) -> activityOf(slot)?.let { id to it } }.toMap()
@@ -100,12 +114,12 @@ class FeedbackActivityStore
 
         private fun activityOf(slot: SlotFeedback): FeedbackActivity? {
             val last = FeedbackKind.entries.getOrNull(slot.lastKind.get()) ?: return null
-            val total = FeedbackKind.entries.sumOf { slot.counts.get(it.ordinal) }
-            return FeedbackActivity(last, slot.atMs.get(last.ordinal), total)
+            val total = FeedbackKind.entries.sumOf { slot.counts.get(it.lane) }
+            return FeedbackActivity(last, slot.atMs.get(last.lane), total)
         }
 
         private fun lanesOf(slot: SlotFeedback): Map<FeedbackKind, LaneActivity> =
             FeedbackKind.entries
-                .filter { slot.counts.get(it.ordinal) > 0L }
-                .associateWith { LaneActivity(slot.counts.get(it.ordinal), slot.values.get(it.ordinal), slot.atMs.get(it.ordinal)) }
+                .filter { slot.counts.get(it.lane) > 0L }
+                .associateWith { LaneActivity(slot.counts.get(it.lane), slot.values.get(it.lane), slot.atMs.get(it.lane)) }
     }

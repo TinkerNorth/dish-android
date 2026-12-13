@@ -2,13 +2,40 @@
 
 package com.tinkernorth.dish.hotpath.overlay
 
+import com.tinkernorth.dish.architecture.testing.fewestAllocatedBytesDuring
+import com.tinkernorth.dish.architecture.testing.freshAppInstanceOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.function.LongSupplier
+
+private const val RESEND_TICKS_PER_CYCLE = 2000
+private const val RESEND_TICK_NS = 50_000_000L
+
+private class ResendPacerCycle :
+    Runnable,
+    LongSupplier {
+    private var nowNs = 1_000_000_000L
+    private val pacer = ResendPacer(LongSupplier(::currentTimeNs))
+    private var sends = 0L
+
+    private fun currentTimeNs(): Long = nowNs
+
+    override fun run() {
+        var deadline = nowNs
+        repeat(RESEND_TICKS_PER_CYCLE) { tick ->
+            nowNs += RESEND_TICK_NS
+            deadline = resendDeadlineFor(deadline, nowNs, RESEND_TICK_NS)
+            if (pacer.resendDue(changed = (tick % 10) == 0)) sends++
+        }
+    }
+
+    override fun getAsLong(): Long = sends
+}
 
 class ResendPacerTest {
-    private val tickNs = 50_000_000L // the overlays' scheduler interval
+    private val tickNs = RESEND_TICK_NS // the overlays' scheduler interval
 
     private var nowNs = 1_000_000_000L // non-zero so "never sent" ≠ "sent at t=0"
     private val pacer = ResendPacer { nowNs }
@@ -84,5 +111,22 @@ class ResendPacerTest {
         val deadlineNs = nowNs
         val runawayNow = deadlineNs + ResendPacer.MAX_BACKLOG_FACTOR * tickNs + 1
         assertEquals(runawayNow + tickNs, resendDeadlineFor(deadlineNs, nowNs = runawayNow, intervalNs = tickNs))
+    }
+
+    @Test
+    fun `resend pacing allocates nothing across steady-state ticks`() {
+        val cycle = freshAppInstanceOf(ResendPacerCycle::class.java)
+        val run = cycle as Runnable
+        repeat(WARMUP_CYCLES) { run.run() }
+
+        val allocated = fewestAllocatedBytesDuring(MEASURED_RUNS, run::run)
+
+        assertTrue("ticks drove sends", (cycle as LongSupplier).asLong > 0)
+        assertEquals("expected zero bytes allocated across $RESEND_TICKS_PER_CYCLE ticks", 0L, allocated)
+    }
+
+    private companion object {
+        const val WARMUP_CYCLES = 20
+        const val MEASURED_RUNS = 3
     }
 }

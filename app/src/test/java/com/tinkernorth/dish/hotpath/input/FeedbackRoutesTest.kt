@@ -2,6 +2,8 @@
 
 package com.tinkernorth.dish.hotpath.input
 
+import com.tinkernorth.dish.architecture.testing.fewestAllocatedBytesDuring
+import com.tinkernorth.dish.architecture.testing.freshAppInstanceOf
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.source.connection.SatelliteConnection
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
@@ -15,6 +17,7 @@ import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Test
+import java.util.function.LongSupplier
 
 class FeedbackRoutesTest {
     private class Live(
@@ -123,4 +126,57 @@ class FeedbackRoutesTest {
         assertNull(reopened.routeFor(7, 0))
         assertEquals(RumbleTarget.Framework(42), reopened.routeFor(8, 0)?.target)
     }
+
+    @Test
+    fun `steady-state route lookup and freshness checks allocate nothing per feedback datagram`() {
+        val cycle = freshAppInstanceOf(FeedbackRouteLookupCycle::class.java)
+        val run = cycle as Runnable
+        repeat(WARMUP_CYCLES) { run.run() }
+
+        val allocated = fewestAllocatedBytesDuring(MEASURED_RUNS, run::run)
+
+        assertEquals(FEEDBACK_ROUTE_CYCLES.toLong(), (cycle as LongSupplier).asLong)
+        assertEquals("expected zero bytes allocated across $FEEDBACK_ROUTE_CYCLES lookups", 0L, allocated)
+    }
+
+    private companion object {
+        const val WARMUP_CYCLES = 20
+        const val MEASURED_RUNS = 3
+    }
+}
+
+private const val FEEDBACK_ROUTE_CYCLES = 2000
+
+private class FeedbackRouteLookupCycle :
+    Runnable,
+    LongSupplier {
+    private val sessions = emptyMap<String, SatelliteConnection>()
+    private val routes =
+        FeedbackRoutes(
+            sessions = sessions,
+            connections = emptyArray(),
+            states = emptyArray(),
+            slots = emptyArray(),
+            handles = IntArray(0),
+            routeHandles = intArrayOf(7, 7, 9),
+            routeControllers = intArrayOf(0, 1, 2),
+            routes =
+                arrayOf(
+                    FeedbackRoute(RumbleTarget.Phone, VIRTUAL_SLOT_ID, LightSource("a", 0)),
+                    FeedbackRoute(RumbleTarget.DirectUsb(-1000), "-1000", LightSource("a", 1)),
+                    FeedbackRoute(RumbleTarget.Framework(12), "12", LightSource("b", 2)),
+                ),
+        )
+    private var hits = 0L
+
+    override fun run() {
+        hits = 0L
+        repeat(FEEDBACK_ROUTE_CYCLES) { i ->
+            val current = routes.isCurrentFor(sessions)
+            val route = routes.routeFor(7, i and 1)
+            if (current && route != null) hits++
+        }
+    }
+
+    override fun getAsLong(): Long = hits
 }

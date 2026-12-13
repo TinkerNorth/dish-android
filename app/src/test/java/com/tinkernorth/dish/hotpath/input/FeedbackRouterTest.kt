@@ -2,6 +2,8 @@
 
 package com.tinkernorth.dish.hotpath.input
 
+import com.tinkernorth.dish.architecture.testing.fewestAllocatedBytesDuring
+import com.tinkernorth.dish.architecture.testing.freshAppInstanceOf
 import com.tinkernorth.dish.core.jni.PhysicalInputNative
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.source.connection.SatelliteConnection
@@ -16,6 +18,10 @@ import com.tinkernorth.dish.source.store.MIC_LED_ON
 import com.tinkernorth.dish.source.store.MIC_LED_PULSE
 import com.tinkernorth.dish.source.store.RumbleEnabledStore
 import com.tinkernorth.dish.source.store.VirtualPadFeedbackStore
+import com.tinkernorth.dish.source.store.feedbackRgb
+import com.tinkernorth.dish.source.store.rgbBlue
+import com.tinkernorth.dish.source.store.rgbGreen
+import com.tinkernorth.dish.source.store.rgbRed
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -24,6 +30,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.function.LongSupplier
 
 private const val CONNECTION_ID = "c"
 private val MOONLIGHT_PAD = LightSource("moonlight:pc", 0)
@@ -655,4 +662,54 @@ class FeedbackRouterTest {
         assertFalse(store.state.value.leftTriggerEffect)
         assertFalse(store.state.value.rightTriggerEffect)
     }
+
+    @Test
+    fun `steady-state feedback noting, surface state update, and trigger block inspection allocate nothing`() {
+        val cycle = freshAppInstanceOf(FeedbackHotPathCycle::class.java)
+        val run = cycle as Runnable
+        repeat(WARMUP_CYCLES) { run.run() }
+
+        val allocated = fewestAllocatedBytesDuring(MEASURED_RUNS, run::run)
+
+        assertTrue("feedback packets ran", (cycle as LongSupplier).asLong > 0)
+        assertEquals("expected zero bytes allocated across $FEEDBACK_ROUTER_CYCLES packets", 0L, allocated)
+    }
+
+    private companion object {
+        const val WARMUP_CYCLES = 20
+        const val MEASURED_RUNS = 3
+    }
+}
+
+private const val FEEDBACK_ROUTER_CYCLES = 1000
+
+private class FeedbackHotPathCycle :
+    Runnable,
+    LongSupplier {
+    private val activity = FeedbackActivityStore()
+    private val direct = DirectSurfacesBySlot()
+    private val blocks = ByteArray(TRIGGER_EFFECT_BLOCK_BYTES * 2).also { it[0] = 0x21 }
+    private var landed = 0L
+
+    init {
+        // Warm the per-slot maps once (attach time), then measure steady-state per-packet cost.
+        activity.note(DIRECT_SLOT, FeedbackKind.LIGHTBAR, feedbackRgb(1, 2, 3), nowMs = 1L)
+        direct.of(DIRECT_SLOT).gameLightbar(feedbackRgb(1, 2, 3))
+        direct.of(DIRECT_SLOT).landed(StateSurface.LIGHTBAR)
+    }
+
+    override fun run() {
+        repeat(FEEDBACK_ROUTER_CYCLES) { i ->
+            val rgb = feedbackRgb(i and 0xFF, (i shr 1) and 0xFF, (i shr 2) and 0xFF)
+            activity.note(DIRECT_SLOT, FeedbackKind.LIGHTBAR, rgb, nowMs = i.toLong())
+            val surfaces = direct.of(DIRECT_SLOT)
+            if (surfaces.gameLightbar(rgb)) {
+                surfaces.landed(StateSurface.LIGHTBAR)
+                landed += rgbRed(rgb) + rgbGreen(rgb) + rgbBlue(rgb)
+            }
+            if (triggerEffectActive(blocks, 0)) landed++
+        }
+    }
+
+    override fun getAsLong(): Long = landed
 }
