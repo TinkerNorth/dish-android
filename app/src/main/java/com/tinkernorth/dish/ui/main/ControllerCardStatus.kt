@@ -227,71 +227,44 @@ private fun slottedSendsToDisplay(
     bound: ConnectionSummary,
     assignment: SlotAssignment?,
 ): SendsToDisplay {
+    fun sendsTo(
+        mark: StatusMarkKind,
+        tone: StatusTone,
+        prefix: CardTextSpec,
+    ): SendsToDisplay = SendsToDisplay(mark = mark, tone = tone, prefix = prefix, hostName = bound.label, muted = false)
+
     val error = assignment?.applyError?.takeIf { it != APPLY_ERROR_OK }
     val slotHeld = slot.isDisconnecting || bound.live == LinkState.Unstable
     val awaitingRegistration = bound.live == LinkState.Connected && assignment != null && !assignment.registered
     val isApplying = bound.live == LinkState.Connecting || awaitingRegistration
     return when {
         error == APPLY_ERROR_SLOTS_FULL ->
-            SendsToDisplay(
-                mark = StatusMarkKind.CROSS,
-                tone = StatusTone.ERROR,
-                prefix = CardTextSpec.Text(R.string.card_sends_no_free_slot),
-                hostName = bound.label,
-                muted = false,
-            )
+            sendsTo(StatusMarkKind.CROSS, StatusTone.ERROR, CardTextSpec.Text(R.string.card_sends_no_free_slot))
 
         error != null ->
-            SendsToDisplay(
-                mark = StatusMarkKind.CROSS,
-                tone = StatusTone.ERROR,
-                prefix = CardTextSpec.Text(R.string.card_sends_couldnt_bind),
-                hostName = bound.label,
-                muted = false,
-            )
+            sendsTo(StatusMarkKind.CROSS, StatusTone.ERROR, CardTextSpec.Text(R.string.card_sends_couldnt_bind))
 
         slotHeld ->
-            SendsToDisplay(
-                mark = StatusMarkKind.RING,
-                tone = StatusTone.WARNING,
-                prefix =
-                    if (assignment != null) {
-                        CardTextSpec.Text(R.string.card_sends_slot_of_held, assignment.slotNumber, assignment.maxSlots)
-                    } else {
-                        CardTextSpec.Text(R.string.card_sends_held)
-                    },
-                hostName = bound.label,
-                muted = false,
+            sendsTo(
+                StatusMarkKind.RING,
+                StatusTone.WARNING,
+                if (assignment != null) {
+                    CardTextSpec.Text(R.string.card_sends_slot_of_held, assignment.slotNumber, assignment.maxSlots)
+                } else {
+                    CardTextSpec.Text(R.string.card_sends_held)
+                },
             )
 
         isApplying ->
-            SendsToDisplay(
-                mark = StatusMarkKind.SPINNER,
-                tone = StatusTone.PRIMARY,
-                prefix = CardTextSpec.Text(R.string.card_sends_applying),
-                hostName = bound.label,
-                muted = false,
-            )
+            sendsTo(StatusMarkKind.SPINNER, StatusTone.PRIMARY, CardTextSpec.Text(R.string.card_sends_applying))
 
         bound.live == LinkState.Connected -> {
             val number = assignment?.slotNumber ?: 1
             val max = assignment?.maxSlots ?: DEFAULT_MAX_SLOTS
-            SendsToDisplay(
-                mark = StatusMarkKind.DOT,
-                tone = StatusTone.SUCCESS,
-                prefix = CardTextSpec.Text(R.string.card_sends_slot_of, number, max),
-                hostName = bound.label,
-                muted = false,
-            )
+            sendsTo(StatusMarkKind.DOT, StatusTone.SUCCESS, CardTextSpec.Text(R.string.card_sends_slot_of, number, max))
         }
 
         else ->
-            SendsToDisplay(
-                mark = StatusMarkKind.RING,
-                tone = StatusTone.MUTED,
-                prefix = CardTextSpec.Text(R.string.card_sends_waiting),
-                hostName = bound.label,
-                muted = false,
-            )
+            sendsTo(StatusMarkKind.RING, StatusTone.MUTED, CardTextSpec.Text(R.string.card_sends_waiting))
     }
 }

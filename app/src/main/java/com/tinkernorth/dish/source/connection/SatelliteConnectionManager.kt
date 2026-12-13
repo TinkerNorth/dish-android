@@ -8,7 +8,6 @@ import com.tinkernorth.dish.core.jni.ControllerRepository
 import com.tinkernorth.dish.core.model.ControllerApplyDto
 import com.tinkernorth.dish.core.model.ControllerPutResponse
 import com.tinkernorth.dish.core.model.DiscoveredServer
-import com.tinkernorth.dish.core.model.PairResponse
 import com.tinkernorth.dish.core.model.SessionResponse
 import com.tinkernorth.dish.core.net.ControllerDescriptor
 import com.tinkernorth.dish.core.net.DiscoveryGateway
@@ -28,7 +27,6 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,7 +36,6 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
-import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -65,7 +62,7 @@ class SatelliteConnectionManager
         // Provider (not direct injection) breaks the Hilt cycle: composer → hub → this manager.
         private val capabilityProvider: Provider<CapabilityComposer>,
         private val hostFacts: SatelliteHostFacts,
-    ) {
+    ) : SatellitePairingHost {
         private val _connections = MutableStateFlow<Map<String, SatelliteConnection>>(emptyMap())
         val connections: StateFlow<Map<String, SatelliteConnection>> = _connections.asStateFlow()
 
@@ -93,6 +90,7 @@ class SatelliteConnectionManager
 
         private val identity = SatelliteDeviceIdentity(context)
         private val protocol = SatelliteProtocolNegotiator(discoveryRepo, json, hostFacts, identity)
+        private val pairing = SatellitePairingCoordinator(discoveryRepo, store, protocol, gate, identity, json, scope, this)
 
         // Session PUT preserves the server connection id, so it shares the controller mutation queue.
         private val mutationLocks = ConcurrentHashMap<String, Mutex>()
@@ -225,45 +223,9 @@ class SatelliteConnectionManager
                 if (store.satelliteSharedKey(id) != null) {
                     openSession(conn, server, intent, generation)
                 } else {
-                    pairAndConnect(conn, server, intent, generation)
+                    pairing.pairAndConnect(conn, server, intent, generation)
                 }
             }
-        }
-
-        private suspend fun pairAndConnect(
-            conn: SatelliteConnection,
-            server: DiscoveredServer,
-            intent: ConnectIntent,
-            generation: Int,
-        ) {
-            val id = satelliteConnectionIdFor(server)
-            val reply = protocol.pair(id, server, pin = "")
-            if (reply == null || reply.unreachable) {
-                return failSession(conn, server, intent, unreachableMessage(reply), retry = false, generation)
-            }
-            if (reply.status == SatelliteProtocolNegotiator.HTTP_CONFLICT) {
-                return failSession(conn, server, intent, protocol.protocolRejectMessage(reply.body), retry = false, generation)
-            }
-            val pair = runCatching { json.decodeFromString(PairResponse.serializer(), reply.body) }.getOrNull()
-            if (pair == null) {
-                return failSession(conn, server, intent, ConnectionError.ServerUnreachable, retry = false, generation)
-            }
-            if (!pair.ok || pair.sharedKey == null) {
-                // Reachable but no key and no PIN sent: first-time pair / server forgot us.
-                if (gate.markDisconnectedIfCurrent(conn, generation)) {
-                    when (intent) {
-                        ConnectIntent.USER_INITIATED -> _events.emit(ConnectionEvent.PairingRequired(server))
-                        ConnectIntent.AUTO_RECONNECT,
-                        ConnectIntent.RETRY_AFTER_DEATH,
-                        -> gate.markStale(id)
-                    }
-                }
-                return
-            }
-            if (gate.isSuperseded(id, generation)) return
-            gate.clearStale(id)
-            store.setSatelliteSharedKey(id, pair.sharedKey)
-            openSession(conn, server, intent, generation)
         }
 
         fun pairWithPin(
@@ -276,26 +238,7 @@ class SatelliteConnectionManager
             val conn = findOrCreate(id, server)
             if (conn.state.value == SatelliteSessionState.Live) return
             val generation = gate.beginHandshake(conn, server)
-            scope.launch {
-                val reply = protocol.pair(id, server, pin)
-                if (reply == null || reply.unreachable) {
-                    return@launch failUserHandshake(conn, server, unreachableMessage(reply), generation)
-                }
-                if (reply.status == SatelliteProtocolNegotiator.HTTP_CONFLICT) {
-                    return@launch failUserHandshake(conn, server, protocol.protocolRejectMessage(reply.body), generation)
-                }
-                val pair = runCatching { json.decodeFromString(PairResponse.serializer(), reply.body) }.getOrNull()
-                if (pair == null) {
-                    return@launch failUserHandshake(conn, server, ConnectionError.ServerUnreachable, generation)
-                }
-                if (!pair.ok || pair.sharedKey == null) {
-                    return@launch failUserHandshake(conn, server, pairingRefusal(pair.error), generation)
-                }
-                if (gate.isSuperseded(id, generation)) return@launch
-                gate.clearStale(id)
-                store.setSatelliteSharedKey(id, pair.sharedKey)
-                openSession(conn, server, ConnectIntent.USER_INITIATED, generation)
-            }
+            scope.launch { pairing.pairWithPin(conn, server, pin, generation) }
         }
 
         /**
@@ -314,59 +257,31 @@ class SatelliteConnectionManager
             gate.noteUserAttempt(id)
             val conn = findOrCreate(id, server)
             gate.startApprovalPoll(scope, conn, server) { generation ->
-                awaitApproval(conn, server, clientPin, generation)
+                pairing.awaitApproval(conn, server, clientPin, generation)
             }
         }
 
-        private suspend fun awaitApproval(
+        override suspend fun openPairedSession(
             conn: SatelliteConnection,
             server: DiscoveredServer,
-            clientPin: String,
+            intent: ConnectIntent,
             generation: Int,
-        ) {
-            val id = conn.id
-            val reply = protocol.pair(id, server, pin = "", clientPin = clientPin)
-            val pairFailure =
-                when {
-                    reply == null || reply.unreachable -> unreachableMessage(reply)
-                    reply.status == SatelliteProtocolNegotiator.HTTP_CONFLICT -> protocol.protocolRejectMessage(reply.body)
-                    else -> null
-                }
-            if (pairFailure != null) return failApprovalRequest(conn, pairFailure, generation)
-            if (gate.isSuperseded(id, generation)) return
-            var waited = 0L
-            while (waited < APPROVAL_TIMEOUT_MS && conn.state.value != SatelliteSessionState.Live) {
-                delay(APPROVAL_POLL_INTERVAL_MS)
-                waited += APPROVAL_POLL_INTERVAL_MS
-                val statusRaw =
-                    replyOrNull { discoveryRepo.pairStatus(server.ip, server.httpPort, identity.deviceId) }
-                        ?.takeIf { !it.unreachable }
-                        ?.body
-                val st = if (statusRaw.isNullOrBlank()) Status.Pending else classifyStatus(statusRaw)
-                if (conn.state.value == SatelliteSessionState.Live) return
-                if (st is Status.Approved) {
-                    gate.clearStale(id)
-                    store.setSatelliteSharedKey(id, st.sharedKeyHex)
-                    scope.launch { openSession(conn, server, ConnectIntent.USER_INITIATED, generation) }
-                    return
-                }
-                if (st is Status.Declined) {
-                    return failApprovalRequest(conn, ConnectionError.ApprovalDeclined, generation)
-                }
-            }
-            if (conn.state.value != SatelliteSessionState.Live) {
-                failApprovalRequest(conn, ConnectionError.ApprovalTimedOut, generation)
-            }
-        }
+        ) = openSession(conn, server, intent, generation)
 
-        private suspend fun failApprovalRequest(
+        override suspend fun failPairingSession(
             conn: SatelliteConnection,
+            server: DiscoveredServer,
+            intent: ConnectIntent,
             error: ConnectionError,
             generation: Int,
-        ) {
-            if (gate.finishCurrentApprovalPoll(conn, currentCoroutineContext().job, generation)) {
-                emitErrorIfUserInitiated(ConnectIntent.USER_INITIATED, error)
-            }
+        ) = failSession(conn, server, intent, error, retry = false, generation)
+
+        override suspend fun onPairingRequired(server: DiscoveredServer) {
+            _events.emit(ConnectionEvent.PairingRequired(server))
+        }
+
+        override suspend fun onApprovalError(error: ConnectionError) {
+            emitErrorIfUserInitiated(ConnectIntent.USER_INITIATED, error)
         }
 
         private fun credentialsFor(id: String): SatelliteCredentials? {
@@ -437,27 +352,12 @@ class SatelliteConnectionManager
                             generation,
                         )
                     }
-                    val reply = put.reply
-                    if (reply?.status == SatelliteProtocolNegotiator.HTTP_CONFLICT) {
-                        return@withContext failSession(
-                            conn,
-                            server,
-                            intent,
-                            protocol.protocolRejectMessage(reply.body),
-                            retry = false,
-                            generation,
-                        )
-                    }
-                    if (reply?.pinMismatch == true) {
-                        return@withContext failSession(conn, server, intent, ConnectionError.IdentityChanged, retry = false, generation)
-                    }
-                    if (reply == null || reply.unreachable) {
-                        return@withContext failSession(conn, server, intent, ConnectionError.ServerUnreachable, retry = true, generation)
-                    }
-                    val resp = runCatching { json.decodeFromString(SessionResponse.serializer(), reply.body) }.getOrNull()
-                    if (resp == null) {
-                        return@withContext failSession(conn, server, intent, ConnectionError.ServerUnreachable, retry = true, generation)
-                    }
+                    val resp =
+                        when (val parsed = protocol.parseSessionPutReply(put)) {
+                            is SatelliteProtocolNegotiator.PutReply.Failed ->
+                                return@withContext failSession(conn, server, intent, parsed.error, parsed.retry, generation)
+                            is SatelliteProtocolNegotiator.PutReply.Ready -> parsed.response
+                        }
                     if (resp.unauthorized) return@withContext dropUntrustedKey(conn, intent, generation)
                     val adopted = adoptSessionResponse(id, conn, server, intent, generation, creds, descriptors, put.speak, resp)
                     if (!adopted) return@withContext
@@ -771,13 +671,6 @@ class SatelliteConnectionManager
             if (ended) emitErrorIfUserInitiated(intent, error)
         }
 
-        private suspend fun failUserHandshake(
-            conn: SatelliteConnection,
-            server: DiscoveredServer,
-            error: ConnectionError,
-            generation: Int,
-        ) = failSession(conn, server, ConnectIntent.USER_INITIATED, error, retry = false, generation)
-
         private suspend fun emitErrorIfUserInitiated(
             intent: ConnectIntent,
             error: ConnectionError,
@@ -849,10 +742,5 @@ class SatelliteConnectionManager
         companion object {
             private const val DISC_PORT = 9879
             private const val DISC_TIMEOUT_MS = 4000
-            private const val APPROVAL_POLL_INTERVAL_MS = 2000L
-
-            // Matches the satellite's 2-minute pairing-request TTL. Stop waiting
-            // once the request can no longer be accepted on the other side.
-            private const val APPROVAL_TIMEOUT_MS = 120_000L
         }
     }

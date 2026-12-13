@@ -189,8 +189,8 @@ class PhysicalMotionSource
             handler: Handler,
         ): PadListener? {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
-            val deviceId = slotId.toIntOrNull() ?: return null
-            val device = InputDevice.getDevice(deviceId) ?: return null
+            val deviceId = slotId.toIntOrNull()
+            val device = deviceId?.let(InputDevice::getDevice) ?: return null
             val sensorManager = device.sensorManager
             val gyro = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE) ?: return null
             val accel = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)

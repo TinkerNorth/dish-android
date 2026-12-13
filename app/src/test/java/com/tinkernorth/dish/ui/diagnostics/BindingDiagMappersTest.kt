@@ -28,16 +28,7 @@ import org.junit.Test
 class BindingDiagMappersTest {
     private val touchpadMode: (String) -> String = { "ds4" }
 
-    private fun world(): DiagnosticsWorld {
-        val device =
-            PhysicalGamepadRegistry.Device(
-                id = -5,
-                name = "DualSense",
-                isUsbSynthetic = true,
-                vendorId = 0x054C,
-                productId = 0x0CE6,
-                pollRateHz = 250,
-            )
+    private fun sampleSnapshot(): SatelliteSnapshot {
         val binding =
             SatelliteConnection.SlotBinding(
                 controllerIndex = 1,
@@ -56,14 +47,25 @@ class BindingDiagMappersTest {
                 acks = 10,
                 missed = 0,
             )
-        val snapshot =
-            SatelliteSnapshot(
-                live = true,
-                slots = mapOf("-5" to binding),
-                telemetry = SatelliteTelemetry(vigemAvailable = true, activeControllers = 1, epoch = 1, activeBitmap = 0b10),
-                stats = stats,
-                slotSends = mapOf(1 to 4200L),
-                slotMotion = mapOf(1 to 300L),
+        return SatelliteSnapshot(
+            live = true,
+            slots = mapOf("-5" to binding),
+            telemetry = SatelliteTelemetry(vigemAvailable = true, activeControllers = 1, epoch = 1, activeBitmap = 0b10),
+            stats = stats,
+            slotSends = mapOf(1 to 4200L),
+            slotMotion = mapOf(1 to 300L),
+        )
+    }
+
+    private fun world(): DiagnosticsWorld {
+        val device =
+            PhysicalGamepadRegistry.Device(
+                id = -5,
+                name = "DualSense",
+                isUsbSynthetic = true,
+                vendorId = 0x054C,
+                productId = 0x0CE6,
+                pollRateHz = 250,
             )
         val summary =
             ConnectionSummary(
@@ -80,7 +82,7 @@ class BindingDiagMappersTest {
             virtualName = "Virtual Controller",
             bindings = mapOf("-5" to "sat"),
             summaries = listOf(summary),
-            satellites = mapOf("sat" to snapshot),
+            satellites = mapOf("sat" to sampleSnapshot()),
             rates = mapOf("-5" to SlotInputRates(controllerHz = 250)),
             batteries = emptyMap(),
             caps = emptyMap(),

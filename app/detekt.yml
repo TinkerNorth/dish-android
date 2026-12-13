@@ -30,21 +30,21 @@ comments:
     excludes: *testSources
 
 complexity:
-  LongMethod:
-    threshold: 100
   CyclomaticComplexMethod:
-    threshold: 20
+    threshold: 15
+    ignoreSimpleWhenEntries: true
   LargeClass:
-    threshold: 1500
+    threshold: 600
+    excludes: *testSources
   TooManyFunctions:
-    thresholdInClasses: 60
+    thresholdInClasses: 55
     thresholdInObjects: 20
     excludes: *testSources
+  # Zero-allocation hot-path primitive parameter lists (sendReport, sendMotion, dispatchReport)
+  # and Hilt constructor injection legitimately need up to 9 parameters without boxing into DTOs.
   LongParameterList:
     functionThreshold: 10
     constructorThreshold: 10
-  ComplexCondition:
-    threshold: 5
   StringLiteralDuplication:
     excludes: *testSources
 
@@ -84,8 +84,8 @@ style:
     active: false
     excludes: *testSources
   ReturnCount:
-    max: 5
+    max: 4
   LoopWithTooManyJumpStatements:
-    maxJumpCount: 3
+    maxJumpCount: 2
   MaxLineLength:
     maxLineLength: 140

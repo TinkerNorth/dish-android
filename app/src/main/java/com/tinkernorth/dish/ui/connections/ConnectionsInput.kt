@@ -40,7 +40,9 @@ internal fun parseTypedSatellite(
     val udp = parsePort(udpPort)
     val hostMissing = trimmedHost.isEmpty()
     val hostIsIpv6 = isIpv6Literal(trimmedHost)
-    if (hostMissing || hostIsIpv6 || https == null || udp == null) {
+    val hostInvalid = hostMissing || hostIsIpv6
+    val portsInvalid = https == null || udp == null
+    if (hostInvalid || portsInvalid) {
         return TypedSatelliteResult.Rejected(
             hostMissing = hostMissing,
             httpsPortInvalid = https == null,

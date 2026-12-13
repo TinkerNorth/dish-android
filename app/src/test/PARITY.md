@@ -61,14 +61,15 @@ row. Remove a row's suppression in the change that does the fix.
 | `core/net/TofuTrustManager.kt` | `CustomX509TrustManager` | none short of a CA: a Satellite's certificate is self-signed and pinned on first use, which the platform's network security config cannot express | the pairing design; a lint rule that cannot be satisfied |
 | `core/net/moonlight/MoonlightCrypto.kt` | `GetInstance` | a protocol revision upstream: the Moonlight pairing prescribes AES-128-ECB blobs | a protocol this client does not own |
 | `core/jni/PhysicalSlotNative.kt`, `core/jni/SlotReportNative.kt`, `hotpath/input/MoonlightGamepadBridge.kt` | `LongParameterList` | a parameter object, which costs an allocation or a `GetFieldID` per field per event on the input hot path | the JNI signature is the contract with `satellite_jni.cpp`; changing hot-path code to satisfy detekt is not a safe change in this wave |
-| `res/layout/activity_setup_usb.xml`, `activity_setup_bluetooth_host.xml`, `help_faq_row.xml` | `UseCompoundDrawables` (`tools:ignore`) | restructure each row so the glyph and label are not a `LinearLayout` of an `ImageView` and a `TextView` (a `ConstraintLayout` keeps the top alignment and the independent animation) | needs a before and after screenshot on a device for three screens; not done blind |
 | `app/src/main/cpp/CMakeLists.txt` (`sodium_static`) | `-Wno-unused-function`, `-Wno-unused-variable` | none in this tree: the warnings are in libsodium's own sources, which this build compiles without its configure step | third-party code |
 | `app/build.gradle.kts` (`lint { informational += ... }`) | `AndroidGradlePluginVersion`, `GradleDependency`, `NewerVersionAvailable` lowered to informational | none: they fire when someone else publishes a release and say nothing about this code; Dependabot acts on them weekly | a maintainer decision: gating on them turns a green pull request red with nothing changed |
-| `app/detekt.yml` | thresholds raised (`LongMethod` 100, `CyclomaticComplexMethod` 20, `LargeClass` 1500, `TooManyFunctions` 60 and 20, `LongParameterList` 10, `ComplexCondition` 5, `ReturnCount` 5, `LoopWithTooManyJumpStatements` 3, `MaxLineLength` 140), `MagicNumber` off, `SwallowedException` ignoring `SerializationException` and `IllegalArgumentException` | meet detekt's defaults and name every constant | a tree-wide refactor; the configuration predates the rule |
+| `app/detekt.yml` | thresholds still above defaults (`TooManyFunctions` 55 and 20, `LongParameterList` 10, `ReturnCount` 4, `LoopWithTooManyJumpStatements` 2, `MaxLineLength` 140, `CyclomaticComplexMethod` with `ignoreSimpleWhenEntries: true`), `LargeClass` (default 600) excluding tests, `MagicNumber` off, `SwallowedException` ignoring `SerializationException` and `IllegalArgumentException` | name every constant; reduce remaining `ReturnCount` / `TooManyFunctions` counts where possible without boxing hot-path primitive parameter lists | `LongParameterList` protects zero-allocation hot-path signatures; `LongMethod` (60), `ComplexCondition` (4), `CyclomaticComplexMethod` (15), and production `LargeClass` (600) now meet detekt's defaults |
 
 Fixed in this wave, each proven by the lint run that used to need it: `BluetoothPadLinkReader`'s two
 `@SuppressLint("MissingPermission")`, by making each read do its permission-gated calls inside its own
-`try` that catches `SecurityException`.
+`try` that catches `SecurityException`; and the three `tools:ignore="UseCompoundDrawables"` rows
+(`activity_setup_usb.xml`, `activity_setup_bluetooth_host.xml`, `help_faq_row.xml`), by replacing each
+`LinearLayout` row with `ConstraintLayout`.
 
 ## 4. Build tool warnings that are not ours to fix
 

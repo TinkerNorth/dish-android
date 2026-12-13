@@ -55,7 +55,9 @@ internal class ConfigureBindingsApplier(
         val draft = state.draft
         val type = draft?.type
         val host = state.hosts.firstOrNull { it.id == draft?.hostId }
-        if (snapshot == null || draft == null || type == null || host == null) {
+        val hasCoreInputs = snapshot != null && draft != null
+        val hasTargetSelection = type != null && host != null
+        if (!hasCoreInputs || !hasTargetSelection) {
             Log.w(
                 TAG,
                 "apply refused: snapshot=${snapshot != null} draft=${draft != null} " +
@@ -237,11 +239,12 @@ internal class ConfigureBindingsApplier(
             } ?: false
         if (!hostUp) return false
         if (host.kind != ConnectionKind.SATELLITE) return true
-        val conn = satellite.get(host.id) ?: return false
-        return withTimeoutOrNull(APPLY_TIMEOUT_MS) {
-            conn.slots.first { it[slotId]?.registered == true }
-            true
-        } ?: false
+        val conn = satellite.get(host.id)
+        return conn != null &&
+            withTimeoutOrNull(APPLY_TIMEOUT_MS) {
+                conn.slots.first { it[slotId]?.registered == true }
+                true
+            } == true
     }
 
     private companion object {

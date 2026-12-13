@@ -82,7 +82,7 @@ internal fun sameSubnet(
     prefixLength: Int,
     hostIp: String,
 ): Boolean? {
-    val phone = parseIpv4(phoneIpv4 ?: return null) ?: return null
+    val phone = phoneIpv4?.let(::parseIpv4) ?: return null
     val host = parseIpv4(hostIp) ?: return null
     if (prefixLength <= 0 || prefixLength > IPV4_BITS) return null
     val mask = if (prefixLength == IPV4_BITS) -1 else (-1 shl (IPV4_BITS - prefixLength))

@@ -127,31 +127,8 @@ internal fun composerFor(
             every { satTypes } returns stores.satTypes
             every { moonlightSessions } returns stores.moonlightConnections
         }
-    val native: PhysicalInputNative =
-        mockk {
-            every { modelHasImu(any(), any()) } returns model.modelHasImu
-            every { modelHasRumble(any(), any()) } returns model.modelHasRumble
-            every { modelHasTouchpad(any(), any()) } returns model.modelHasTouchpad
-            every { modelHasLightbar(any(), any()) } returns model.modelHasLightbar
-            every { modelHasPlayerLeds(any(), any()) } returns model.modelHasPlayerLeds
-            every { modelHasTriggerEffects(any(), any()) } returns model.modelHasTriggerEffects
-            every { modelHasTriggerRumble(any(), any()) } returns model.modelHasTriggerRumble
-            every { modelHasExtendedButtons(any(), any()) } returns model.modelHasExtendedButtons
-            every { modelSteamTrackpads(any(), any()) } returns model.steamTrackpads
-            every { isKnownFastLaneModel(any(), any()) } returns model.knownFastLane
-        }
-    val toggles =
-        SlotToggleStores(
-            motion = mockk { every { state } returns stores.motionEnabled },
-            rumble = mockk { every { state } returns stores.rumbleEnabled },
-            mic = mockk { every { state } returns stores.micEnabled },
-            speaker = mockk { every { state } returns stores.speakerEnabled },
-            trackpadPick =
-                mockk {
-                    every { state } returns stores.trackpadPicks
-                    every { pickFor(any()) } answers { stores.trackpadPicks.value[firstArg()] }
-                },
-        )
+    val native = mockNative(model)
+    val toggles = mockToggles(stores)
     val routes: PadAudioRoutes =
         mockk {
             every { state } returns stores.padAudioRoutes
@@ -165,18 +142,7 @@ internal fun composerFor(
             every { state } returns stores.mouseSurface
             every { isOpen(any()) } answers { firstArg<String>() in stores.mouseSurface.value }
         }
-    val hostFacts =
-        SatelliteHostFacts(
-            features =
-                mockk {
-                    every { state } returns stores.hostFeaturesState
-                    every { featuresFor(any()) } answers { stores.hostFeaturesState.value[firstArg()] }
-                },
-            runtime = mockk { every { runtimeFor(any()) } answers { stores.hostRuntime.value[firstArg()] } },
-            motionBackend = mockk { every { state } returns stores.backendStatus },
-            catalog = mockk { every { cached(any()) } returns stores.cachedCatalog },
-            capabilities = mockk(),
-        )
+    val hostFacts = mockHostFacts(stores)
     return CapabilityComposer(
         availability,
         registry,
@@ -189,3 +155,43 @@ internal fun composerFor(
         scope,
     )
 }
+
+private fun mockNative(model: ModelFacts): PhysicalInputNative =
+    mockk {
+        every { modelHasImu(any(), any()) } returns model.modelHasImu
+        every { modelHasRumble(any(), any()) } returns model.modelHasRumble
+        every { modelHasTouchpad(any(), any()) } returns model.modelHasTouchpad
+        every { modelHasLightbar(any(), any()) } returns model.modelHasLightbar
+        every { modelHasPlayerLeds(any(), any()) } returns model.modelHasPlayerLeds
+        every { modelHasTriggerEffects(any(), any()) } returns model.modelHasTriggerEffects
+        every { modelHasTriggerRumble(any(), any()) } returns model.modelHasTriggerRumble
+        every { modelHasExtendedButtons(any(), any()) } returns model.modelHasExtendedButtons
+        every { modelSteamTrackpads(any(), any()) } returns model.steamTrackpads
+        every { isKnownFastLaneModel(any(), any()) } returns model.knownFastLane
+    }
+
+private fun mockToggles(stores: StoreStates): SlotToggleStores =
+    SlotToggleStores(
+        motion = mockk { every { state } returns stores.motionEnabled },
+        rumble = mockk { every { state } returns stores.rumbleEnabled },
+        mic = mockk { every { state } returns stores.micEnabled },
+        speaker = mockk { every { state } returns stores.speakerEnabled },
+        trackpadPick =
+            mockk {
+                every { state } returns stores.trackpadPicks
+                every { pickFor(any()) } answers { stores.trackpadPicks.value[firstArg()] }
+            },
+    )
+
+private fun mockHostFacts(stores: StoreStates): SatelliteHostFacts =
+    SatelliteHostFacts(
+        features =
+            mockk {
+                every { state } returns stores.hostFeaturesState
+                every { featuresFor(any()) } answers { stores.hostFeaturesState.value[firstArg()] }
+            },
+        runtime = mockk { every { runtimeFor(any()) } answers { stores.hostRuntime.value[firstArg()] } },
+        motionBackend = mockk { every { state } returns stores.backendStatus },
+        catalog = mockk { every { cached(any()) } returns stores.cachedCatalog },
+        capabilities = mockk(),
+    )

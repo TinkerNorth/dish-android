@@ -148,19 +148,18 @@ private fun inspectObjectAt(
     matchingClose: Map<Int, Int>,
     out: MutableList<SingletonFinding>,
 ) {
-    val prevIdx = prevSignificant(tokens, objectIdx - 1)
-    val prevWord = prevIdx?.let { tokens[it].text }
+    val prevWord = prevSignificant(tokens, objectIdx - 1)?.let { tokens[it].text }
     if (prevWord == "data") return
 
     val isCompanion = prevWord == "companion"
     val nextIdx = nextSignificant(tokens, objectIdx + 1) ?: return
     // Anonymous `object : Super` and `object { ... }` are enforced by CodeShapeRulesTest, not here.
-    if (!isCompanion && (tokens[nextIdx].kind == TokKind.COLON || tokens[nextIdx].kind == TokKind.LBRACE)) return
+    val isAnonymous = !isCompanion && (tokens[nextIdx].kind == TokKind.COLON || tokens[nextIdx].kind == TokKind.LBRACE)
+    val openBraceIdx = if (isAnonymous) null else findObjectBodyBrace(tokens, objectIdx + 1)
+    val closeBraceIdx = openBraceIdx?.let(matchingClose::get)
+    if (openBraceIdx == null || closeBraceIdx == null) return
 
     val objectName = if (isCompanion) "companion object" else tokens[nextIdx].text
-    val openBraceIdx = findObjectBodyBrace(tokens, objectIdx + 1) ?: return
-    val closeBraceIdx = matchingClose[openBraceIdx] ?: return
-
     if (isCompanion) {
         scanCompanionBody(relativePath, tokens, openBraceIdx, closeBraceIdx, matchingClose, out)
     } else if (!isExemptNamedObject(tokens, objectIdx, objectName, openBraceIdx, closeBraceIdx, matchingClose)) {
@@ -178,10 +177,11 @@ private fun findObjectBodyBrace(
             TokKind.LBRACE -> return i
             TokKind.SEMI -> return null
             TokKind.NEWLINE -> {
-                val next = nextSignificant(tokens, i + 1) ?: return null
-                if (tokens[next].kind != TokKind.LBRACE && tokens[next].kind != TokKind.COLON && tokens[next].kind != TokKind.COMMA) {
-                    return null
-                }
+                val next = nextSignificant(tokens, i + 1)
+                val continuesHeader =
+                    next != null &&
+                        (tokens[next].kind == TokKind.LBRACE || tokens[next].kind == TokKind.COLON || tokens[next].kind == TokKind.COMMA)
+                if (!continuesHeader) return null
             }
             else -> Unit
         }
@@ -198,12 +198,10 @@ private fun isExemptNamedObject(
     closeBraceIdx: Int,
     matchingClose: Map<Int, Int>,
 ): Boolean {
-    if (objectName in DOCUMENTED_PROCESS_HOLDERS) return true
-    if (hasModuleAnnotationBefore(tokens, objectIdx)) return true
+    if (objectName in DOCUMENTED_PROCESS_HOLDERS || hasModuleAnnotationBefore(tokens, objectIdx)) return true
     if (hasDirectNativeEntryPoint(tokens, openBraceIdx, closeBraceIdx, matchingClose)) return true
     val hasSupertype = tokens.subList(objectIdx + 1, openBraceIdx).any { it.kind == TokKind.COLON }
-    if (hasSupertype && !hasDirectMutableOrNonOverrideMember(tokens, openBraceIdx, closeBraceIdx, matchingClose)) return true
-    return false
+    return hasSupertype && !hasDirectMutableOrNonOverrideMember(tokens, openBraceIdx, closeBraceIdx, matchingClose)
 }
 
 private fun hasModuleAnnotationBefore(

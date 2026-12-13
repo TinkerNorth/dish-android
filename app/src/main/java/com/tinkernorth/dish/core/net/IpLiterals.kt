@@ -64,9 +64,9 @@ private fun parseIpv4(host: String): IntArray? {
     val octets = IntArray(IPV4_OCTETS)
     for (i in 0 until IPV4_OCTETS) {
         val p = parts[i]
-        if (p.isEmpty() || p.length > OCTET_MAX_DIGITS || !p.all { it in '0'..'9' }) return null
-        val v = p.toIntOrNull() ?: return null
-        if (v > OCTET_MAX) return null
+        val validSyntax = p.isNotEmpty() && p.length <= OCTET_MAX_DIGITS && p.all { it in '0'..'9' }
+        val v = if (validSyntax) p.toIntOrNull() else null
+        if (v == null || v > OCTET_MAX) return null
         octets[i] = v
     }
     return octets
@@ -128,8 +128,8 @@ private fun ipv6Groups(host: String): IntArray? {
     val tailStr = if (doubleColon == -1) "" else host.substring(doubleColon + 2)
     val head = splitHextets(headStr) ?: return null
     val tail = splitHextets(tailStr) ?: return null
-    val groups = expandGroups(head, tail, doubleColon != -1) ?: return null
-    return if (groups.size == IPV6_GROUPS) groups.toIntArray() else null
+    val groups = expandGroups(head, tail, doubleColon != -1)
+    return if (groups != null && groups.size == IPV6_GROUPS) groups.toIntArray() else null
 }
 
 private fun splitHextets(fragment: String): List<Int>? {
@@ -138,9 +138,8 @@ private fun splitHextets(fragment: String): List<Int>? {
     val groups = ArrayList<Int>(tokens.size + 1)
     for ((index, token) in tokens.withIndex()) {
         if (token.contains('.')) {
-            val isLastToken = index == tokens.size - 1
-            if (!isLastToken) return null
-            val v4 = parseIpv4(token) ?: return null
+            val v4 = if (index == tokens.size - 1) parseIpv4(token) else null
+            if (v4 == null) return null
             groups.add((v4[0] shl Byte.SIZE_BITS) or v4[1])
             groups.add((v4[2] shl Byte.SIZE_BITS) or v4[3])
         } else {

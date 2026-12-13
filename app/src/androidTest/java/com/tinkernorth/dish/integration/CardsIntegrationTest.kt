@@ -285,27 +285,42 @@ class CardsIntegrationTest {
             )
         }
 
+        assertAbsentControllerViewsCollapsed(scale, vhStreaming.itemView, vhUnbound.itemView)
+        assertControllerCardScaleSpecificGeometry(scale, vhStreaming.itemView, vhEscalated.itemView)
+    }
+
+    private fun assertAbsentControllerViewsCollapsed(
+        scale: Float,
+        streamingCard: View,
+        unboundCard: View,
+    ) {
         assertEquals(
             "absent fix button must collapse with View.GONE at fontScale=$scale",
             View.GONE,
-            vhStreaming.itemView.findViewById<View>(R.id.btnStatusFix).visibility,
+            streamingCard.findViewById<View>(R.id.btnStatusFix).visibility,
         )
         assertEquals(
             "absent configure button must collapse with View.GONE at fontScale=$scale",
             View.GONE,
-            vhUnbound.itemView.findViewById<View>(R.id.btnConfigure).visibility,
+            unboundCard.findViewById<View>(R.id.btnConfigure).visibility,
         )
         assertEquals(
             "absent battery must collapse with View.GONE at fontScale=$scale",
             View.GONE,
-            vhUnbound.itemView.findViewById<View>(R.id.tvBattery).visibility,
+            unboundCard.findViewById<View>(R.id.tvBattery).visibility,
         )
+    }
 
-        val streamingDetail = vhStreaming.itemView.findViewById<View>(R.id.tvConnectionDetail)
-        val streamingBattery = vhStreaming.itemView.findViewById<View>(R.id.tvBattery)
-        val streamingDetailRow = vhStreaming.itemView.findViewById<View>(R.id.headerDetailRow)
-        val escalatedWords = vhEscalated.itemView.findViewById<View>(R.id.tvStatusWords)
-        val escalatedFix = vhEscalated.itemView.findViewById<View>(R.id.btnStatusFix)
+    private fun assertControllerCardScaleSpecificGeometry(
+        scale: Float,
+        streamingCard: View,
+        escalatedCard: View,
+    ) {
+        val streamingDetail = streamingCard.findViewById<View>(R.id.tvConnectionDetail)
+        val streamingBattery = streamingCard.findViewById<View>(R.id.tvBattery)
+        val streamingDetailRow = streamingCard.findViewById<View>(R.id.headerDetailRow)
+        val escalatedWords = escalatedCard.findViewById<View>(R.id.tvStatusWords)
+        val escalatedFix = escalatedCard.findViewById<View>(R.id.btnStatusFix)
 
         if (scale == 1.0f) {
             assertTrue(
@@ -325,7 +340,7 @@ class CardsIntegrationTest {
             )
             assertTrue(
                 "at $scale card without fix collapses shorter than escalated card with wrapped fix",
-                vhStreaming.itemView.measuredHeight < vhEscalated.itemView.measuredHeight,
+                streamingCard.measuredHeight < escalatedCard.measuredHeight,
             )
         }
     }

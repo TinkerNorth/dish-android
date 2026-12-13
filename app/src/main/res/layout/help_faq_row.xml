@@ -18,33 +18,35 @@
         android:orientation="vertical"
         android:padding="@dimen/card_padding">
 
-        <!-- The chevron is rotated through 180 degrees as the answer opens and closes, and a
-             view animation needs a view of its own: a compound drawable has no rotation.
-             tools:ignore reason: the glyph animates independently of the label. -->
-        <LinearLayout
+        <!-- The chevron is rotated through 180 degrees as the answer opens and closes, so it
+             remains its own view inside ConstraintLayout rather than a compound drawable. -->
+        <androidx.constraintlayout.widget.ConstraintLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            tools:ignore="UseCompoundDrawables">
+            android:layout_height="wrap_content">
 
             <TextView
                 android:id="@+id/faqQuestion"
                 style="@style/TextAppearance.Dish.Title"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
+                android:layout_marginEnd="@dimen/spacing_xl"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toStartOf="@id/faqChevron"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent"
                 tools:text="What is Satellite?" />
 
             <ImageView
                 android:id="@+id/faqChevron"
                 android:layout_width="@dimen/icon_chevron_lg"
                 android:layout_height="@dimen/icon_chevron_lg"
-                android:layout_marginStart="@dimen/spacing_xl"
-                android:src="@drawable/ic_chevron_down"
                 android:importantForAccessibility="no"
+                android:src="@drawable/ic_chevron_down"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintTop_toTopOf="parent"
                 app:tint="@color/colorMuted" />
-        </LinearLayout>
+        </androidx.constraintlayout.widget.ConstraintLayout>
 
         <TextView
             android:id="@+id/faqAnswer"

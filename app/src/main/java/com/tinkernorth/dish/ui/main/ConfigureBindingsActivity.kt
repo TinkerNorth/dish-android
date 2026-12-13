@@ -17,6 +17,7 @@ import androidx.core.view.isEmpty
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.CONTROLLER_TYPE_XBOX
+import com.tinkernorth.dish.composer.InputFunctions
 import com.tinkernorth.dish.core.model.DishNotification
 import com.tinkernorth.dish.core.model.Feature
 import com.tinkernorth.dish.core.net.DishProtocolCompat
@@ -218,32 +219,40 @@ class ConfigureBindingsActivity : BaseGamepadHostActivity() {
         }
 
         s.guessedCallout.visibility = if (guessed) View.VISIBLE else View.GONE
+        bindInputFunctionPills(s.functionsContainer, state.inputFuncs)
+    }
 
-        val fc = s.functionsContainer
-        fc.removeAllViews()
-        val funcs = state.inputFuncs
+    private fun bindInputFunctionPills(
+        container: ViewGroup,
+        funcs: InputFunctions,
+    ) {
+        container.removeAllViews()
         if (!funcs.known) {
             listOf(
                 R.string.binding_func_rumble to R.drawable.ic_rumble,
                 R.string.binding_func_gyro to R.drawable.ic_motion,
                 R.string.binding_func_touchpad to R.drawable.ic_touchpad,
             ).forEach { (label, icon) ->
-                fc.addView(fc.inflateBindingPill(unknownFuncLabel(label), icon, PillTone.OFF))
+                container.addView(container.inflateBindingPill(unknownFuncLabel(label), icon, PillTone.OFF))
             }
             return
         }
         if (funcs.rumble) {
-            fc.addView(
-                fc.inflateBindingPill(getString(R.string.binding_func_rumble), R.drawable.ic_rumble, PillTone.CAP),
+            container.addView(
+                container.inflateBindingPill(getString(R.string.binding_func_rumble), R.drawable.ic_rumble, PillTone.CAP),
             )
         }
-        if (funcs.gyro) fc.addView(fc.inflateBindingPill(getString(R.string.binding_func_gyro), R.drawable.ic_motion, PillTone.CAP))
+        if (funcs.gyro) {
+            container.addView(
+                container.inflateBindingPill(getString(R.string.binding_func_gyro), R.drawable.ic_motion, PillTone.CAP),
+            )
+        }
         if (funcs.touchpad) {
-            fc.addView(
-                fc.inflateBindingPill(getString(R.string.binding_func_touchpad), R.drawable.ic_touchpad, PillTone.CAP),
+            container.addView(
+                container.inflateBindingPill(getString(R.string.binding_func_touchpad), R.drawable.ic_touchpad, PillTone.CAP),
             )
         }
-        if (fc.isEmpty()) fc.addView(noneValue(fc))
+        if (container.isEmpty()) container.addView(noneValue(container))
     }
 
     private fun unknownFuncLabel(

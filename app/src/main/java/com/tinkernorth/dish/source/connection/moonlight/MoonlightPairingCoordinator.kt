@@ -138,14 +138,15 @@ internal class MoonlightPairingCoordinator(
         val secure = gateway.getHttps(serverInfoHttps(host.address, host.httpsPort, deviceId), host.id)
         if (epochs.forgottenSince(host.id, epoch)) return FORGOTTEN
         val untrusted = if (holdsAPairing) MoonlightTrustState.TRUST_LOST else MoonlightTrustState.NOT_PAIRED
-        if (!secure.ok) {
-            Log.i(TAG, "${host.address} refused mutual TLS (HTTP ${secure.status}): $untrusted")
-            return MoonlightProbe(trust = untrusted)
-        }
-        val info = parseServerInfo(secure.body)
-        info?.let { hostFacts.note(host.id, it) }
+        val info =
+            if (!secure.ok) {
+                Log.i(TAG, "${host.address} refused mutual TLS (HTTP ${secure.status}): $untrusted")
+                null
+            } else {
+                parseServerInfo(secure.body)?.also { hostFacts.note(host.id, it) }
+            }
         if (info?.paired != true) {
-            Log.i(TAG, "${host.address} answered mutual TLS unpaired: $untrusted")
+            if (secure.ok) Log.i(TAG, "${host.address} answered mutual TLS unpaired: $untrusted")
             return MoonlightProbe(trust = untrusted)
         }
         val apps = runCatching { fetchAppList(host) }.getOrNull()

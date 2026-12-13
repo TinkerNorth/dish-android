@@ -153,6 +153,37 @@ internal class SatelliteProtocolNegotiator(
             )
         }
 
+    internal sealed interface PutReply {
+        data class Ready(
+            val response: SessionResponse,
+        ) : PutReply
+
+        data class Failed(
+            val error: ConnectionError,
+            val retry: Boolean,
+        ) : PutReply
+    }
+
+    fun parseSessionPutReply(put: NegotiatedPut): PutReply {
+        val reply = put.reply ?: return PutReply.Failed(ConnectionError.ServerUnreachable, retry = true)
+        val terminalError =
+            when {
+                reply.status == HTTP_CONFLICT -> protocolRejectMessage(reply.body)
+                reply.pinMismatch -> ConnectionError.IdentityChanged
+                else -> null
+            }
+        if (terminalError != null) return PutReply.Failed(terminalError, retry = false)
+        if (reply.unreachable) {
+            return PutReply.Failed(ConnectionError.ServerUnreachable, retry = true)
+        }
+        val decoded = runCatching { json.decodeFromString(SessionResponse.serializer(), reply.body) }.getOrNull()
+        return if (decoded == null) {
+            PutReply.Failed(ConnectionError.ServerUnreachable, retry = true)
+        } else {
+            PutReply.Ready(decoded)
+        }
+    }
+
     internal companion object {
         const val HTTP_CONFLICT = 409
     }

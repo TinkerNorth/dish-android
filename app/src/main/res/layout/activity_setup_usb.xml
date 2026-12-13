@@ -219,38 +219,38 @@
                             android:layout_marginTop="@dimen/spacing_sm"
                             tools:text="Reads the controller directly. Lowest latency. One-time permission." />
 
-                        <!-- The warning triangle sits on the first line of a note that wraps,
-                             which a compound drawable cannot do: it is centred against the
-                             whole block. Collapsing these two views would mean giving that
-                             alignment up.
-                             tools:ignore reason: no compound-drawable form of a top-aligned glyph. -->
-                        <LinearLayout
+                        <!-- The warning triangle sits on the first line of a note that wraps, so
+                             ConstraintLayout anchors it to the top edge rather than centering a
+                             compound drawable. -->
+                        <androidx.constraintlayout.widget.ConstraintLayout
                             android:id="@+id/directWarningRow"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:orientation="horizontal"
                             android:layout_marginTop="@dimen/spacing_md"
-                            android:gravity="top"
                             android:visibility="gone"
-                            tools:ignore="UseCompoundDrawables"
                             tools:visibility="visible">
 
                             <ImageView
+                                android:id="@+id/ivDirectWarningIcon"
                                 android:layout_width="@dimen/config_section_icon_size"
                                 android:layout_height="@dimen/config_section_icon_size"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_warning"
+                                app:layout_constraintStart_toStartOf="parent"
+                                app:layout_constraintTop_toTopOf="parent"
                                 app:tint="@color/colorWarning" />
 
                             <TextView
                                 style="@style/TextAppearance.Dish.BodySmall"
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
-                                android:layout_weight="1"
                                 android:layout_marginStart="@dimen/spacing_sm"
+                                android:text="@string/setup_usb_direct_warning"
                                 android:textColor="@color/colorWarning"
-                                android:text="@string/setup_usb_direct_warning" />
-                        </LinearLayout>
+                                app:layout_constraintEnd_toEndOf="parent"
+                                app:layout_constraintStart_toEndOf="@id/ivDirectWarningIcon"
+                                app:layout_constraintTop_toTopOf="parent" />
+                        </androidx.constraintlayout.widget.ConstraintLayout>
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 

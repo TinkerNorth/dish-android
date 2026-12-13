@@ -143,12 +143,9 @@ internal fun scanActivityNavigation(
     val findings = mutableListOf<UiFinding>()
     for (i in 0 until tokens.size - 2) {
         val tok = tokens[i]
-        if (
-            tok.kind == TokKind.WORD &&
-            tok.text.endsWith("Activity") &&
-            tokens[i + 1].text == "::" &&
-            tokens[i + 2].text == "class"
-        ) {
+        val isActivityWord = tok.kind == TokKind.WORD && tok.text.endsWith("Activity")
+        val isClassLiteral = tokens[i + 1].text == "::" && tokens[i + 2].text == "class"
+        if (isActivityWord && isClassLiteral) {
             findings.add(UiFinding(tok.line, UiViolationKind.DIRECT_ACTIVITY_NAV, "${tok.text}::class"))
         }
     }
@@ -209,20 +206,32 @@ private fun isPrecededByClassHeader(
     var angleDepth = 0
     while (i >= 0) {
         val tok = tokens[i]
-        when {
-            tok.kind == TokKind.RPAREN -> parenDepth++
-            tok.kind == TokKind.LPAREN && parenDepth > 0 -> parenDepth--
-            tok.text == ">" -> angleDepth++
-            tok.text == "<" && angleDepth > 0 -> angleDepth--
-            parenDepth > 0 || angleDepth > 0 -> Unit
-            tok.kind == TokKind.WORD && tok.text == "class" -> return true
-            tok.kind == TokKind.LBRACE || tok.kind == TokKind.RBRACE || tok.kind == TokKind.SEMI || tok.kind == TokKind.EQ -> return false
-            tok.kind == TokKind.WORD && tok.text in NON_CLASS_HEADER_STOPS -> return false
+        parenDepth = adjustBackwardDepth(parenDepth, tok.kind == TokKind.RPAREN, tok.kind == TokKind.LPAREN)
+        angleDepth = adjustBackwardDepth(angleDepth, tok.text == ">", tok.text == "<")
+        if (parenDepth == 0 && angleDepth == 0) {
+            if (tok.kind == TokKind.WORD && tok.text == "class") return true
+            if (isClassHeaderStop(tok)) return false
         }
         i--
     }
     return false
 }
+
+private fun adjustBackwardDepth(
+    depth: Int,
+    closes: Boolean,
+    opens: Boolean,
+): Int =
+    when {
+        closes -> depth + 1
+        opens && depth > 0 -> depth - 1
+        else -> depth
+    }
+
+private fun isClassHeaderStop(tok: Tok): Boolean =
+    tok.kind in CLASS_HEADER_STOP_KINDS || (tok.kind == TokKind.WORD && tok.text in NON_CLASS_HEADER_STOPS)
+
+private val CLASS_HEADER_STOP_KINDS = setOf(TokKind.LBRACE, TokKind.RBRACE, TokKind.SEMI, TokKind.EQ)
 
 private fun scanDensityMath(
     tokens: List<Tok>,
@@ -235,7 +244,9 @@ private fun scanDensityMath(
         } else if (tok.kind == TokKind.WORD && tok.text == "displayMetrics") {
             val dot = nextSignificant(tokens, i + 1)
             val prop = dot?.let { nextSignificant(tokens, it + 1) }
-            if (dot != null && tokens[dot].kind == TokKind.DOT && prop != null && tokens[prop].text in DENSITY_PROPS) {
+            val hasDot = dot != null && tokens[dot].kind == TokKind.DOT
+            val isDensityProp = prop != null && tokens[prop].text in DENSITY_PROPS
+            if (hasDot && isDensityProp) {
                 out.add(UiFinding(tok.line, UiViolationKind.RAW_DENSITY_MATH, "displayMetrics.${tokens[prop].text}"))
             }
         }

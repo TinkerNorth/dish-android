@@ -115,6 +115,11 @@ class ConfigureBindingsAudioTogglesTest {
         micPermission = mockk(relaxed = true)
         every { micPermission.granted } answers { granted }
 
+        val satellite = fakeSatellite()
+        vm = buildViewModel(registry, usb, satellite)
+    }
+
+    private fun fakeSatellite(): SatelliteConnectionManager {
         val satellite: SatelliteConnectionManager = mockk(relaxed = true)
         val conn: SatelliteConnection = mockk(relaxed = true)
         every { conn.server } returns MutableStateFlow(mockk(relaxed = true))
@@ -132,44 +137,50 @@ class ConfigureBindingsAudioTogglesTest {
                 ),
             )
         every { satellite.get(any()) } returns conn
+        return satellite
+    }
+
+    private fun buildViewModel(
+        registry: PhysicalGamepadRegistry,
+        usb: UsbGamepadManager,
+        satellite: SatelliteConnectionManager,
+    ): ConfigureBindingsViewModel {
         val catalogRepo: SatelliteCatalogRepository = mockk(relaxed = true)
         every { catalogRepo.cached(any()) } returns null
         val capabilitiesRepo: SatelliteCapabilitiesRepository = mockk(relaxed = true)
         coEvery { capabilitiesRepo.refresh(any(), any()) } returns null
-
-        vm =
-            ConfigureBindingsViewModel(
-                context = mockk<Context>(relaxed = true),
-                hub = hub,
-                pads =
-                    PhysicalPadSources(
-                        registry,
-                        mockk<PhysicalInputNative>(relaxed = true),
-                        usb,
-                        mockk(relaxed = true),
-                        mockk(relaxed = true),
-                    ),
-                toggles =
-                    SlotToggleStores(
-                        motion = mockk<MotionEnabledStore>(relaxed = true),
-                        rumble = mockk<RumbleEnabledStore>(relaxed = true),
-                        mic = micStore,
-                        speaker = speakerStore,
-                        trackpadPick = mockk<TrackpadPickStore> { every { pickFor(any()) } returns null },
-                    ),
-                micPermission = micPermission,
-                capabilityComposer = composer,
-                satellite = satellite,
-                moonlight = mockk<MoonlightConnectionManager>(relaxed = true),
-                hostFacts =
-                    SatelliteHostFacts(
-                        features = SatelliteHostFeaturesStore(),
-                        runtime = mockk(),
-                        motionBackend = mockk(),
-                        catalog = catalogRepo,
-                        capabilities = capabilitiesRepo,
-                    ),
-            )
+        return ConfigureBindingsViewModel(
+            context = mockk<Context>(relaxed = true),
+            hub = hub,
+            pads =
+                PhysicalPadSources(
+                    registry,
+                    mockk<PhysicalInputNative>(relaxed = true),
+                    usb,
+                    mockk(relaxed = true),
+                    mockk(relaxed = true),
+                ),
+            toggles =
+                SlotToggleStores(
+                    motion = mockk<MotionEnabledStore>(relaxed = true),
+                    rumble = mockk<RumbleEnabledStore>(relaxed = true),
+                    mic = micStore,
+                    speaker = speakerStore,
+                    trackpadPick = mockk<TrackpadPickStore> { every { pickFor(any()) } returns null },
+                ),
+            micPermission = micPermission,
+            capabilityComposer = composer,
+            satellite = satellite,
+            moonlight = mockk<MoonlightConnectionManager>(relaxed = true),
+            hostFacts =
+                SatelliteHostFacts(
+                    features = SatelliteHostFeaturesStore(),
+                    runtime = mockk(),
+                    motionBackend = mockk(),
+                    catalog = catalogRepo,
+                    capabilities = capabilitiesRepo,
+                ),
+        )
     }
 
     @After

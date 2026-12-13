@@ -26,70 +26,37 @@ internal fun satelliteStatusDisplay(
             banded = true,
         )
     }
-    val updateReady = compat == DishProtocolCompat.SATELLITE_UPDATE_AVAILABLE && row.summary.live == LinkState.Connected
     return when (row.summary.live) {
-        LinkState.Connected ->
-            PcStatusDisplay(
-                mark = if (streaming) StatusMarkKind.DOT else StatusMarkKind.RING,
-                tone = if (streaming) StatusTone.SUCCESS else StatusTone.PRIMARY,
-                stateRes = if (streaming) R.string.pc_status_streaming else R.string.pc_status_online,
-                latencyMs = if (streaming) row.rttMs else null,
-                showUpdateReady = updateReady,
-            )
-
-        LinkState.Connecting ->
-            PcStatusDisplay(
-                mark = StatusMarkKind.SPINNER,
-                tone = StatusTone.PRIMARY,
-                stateRes = R.string.pc_status_connecting,
-            )
-
+        LinkState.Connected -> satelliteConnectedStatus(row, streaming)
+        LinkState.Connecting -> PcStatusDisplay(StatusMarkKind.SPINNER, StatusTone.PRIMARY, R.string.pc_status_connecting)
         LinkState.Unstable ->
-            PcStatusDisplay(
-                mark = StatusMarkKind.TRIANGLE,
-                tone = StatusTone.WARNING,
-                stateRes = R.string.pc_status_stopped_responding,
-                banded = true,
-            )
-
+            PcStatusDisplay(StatusMarkKind.TRIANGLE, StatusTone.WARNING, R.string.pc_status_stopped_responding, banded = true)
         LinkState.Stale ->
-            PcStatusDisplay(
-                mark = StatusMarkKind.TRIANGLE,
-                tone = StatusTone.WARNING,
-                stateRes = R.string.pc_status_needs_pairing,
-                banded = true,
-            )
-
-        LinkState.Ready ->
-            PcStatusDisplay(
-                mark = StatusMarkKind.RING,
-                tone = StatusTone.PRIMARY,
-                stateRes = R.string.pc_status_ready,
-            )
-
-        LinkState.Found ->
-            PcStatusDisplay(
-                mark = StatusMarkKind.RING,
-                tone = StatusTone.PRIMARY,
-                stateRes = R.string.pc_status_found,
-            )
-
-        LinkState.Saved ->
-            if (row.summary.closedByThePerson) {
-                PcStatusDisplay(
-                    mark = StatusMarkKind.RING,
-                    tone = StatusTone.PRIMARY,
-                    stateRes = R.string.pc_status_ready,
-                )
-            } else {
-                PcStatusDisplay(
-                    mark = StatusMarkKind.DASH,
-                    tone = StatusTone.MUTED,
-                    stateRes = R.string.pc_status_offline,
-                )
-            }
+            PcStatusDisplay(StatusMarkKind.TRIANGLE, StatusTone.WARNING, R.string.pc_status_needs_pairing, banded = true)
+        LinkState.Ready -> PcStatusDisplay(StatusMarkKind.RING, StatusTone.PRIMARY, R.string.pc_status_ready)
+        LinkState.Found -> PcStatusDisplay(StatusMarkKind.RING, StatusTone.PRIMARY, R.string.pc_status_found)
+        LinkState.Saved -> satelliteSavedStatus(row.summary.closedByThePerson)
     }
 }
+
+private fun satelliteConnectedStatus(
+    row: SatelliteRow.Known,
+    streaming: Boolean,
+): PcStatusDisplay =
+    PcStatusDisplay(
+        mark = if (streaming) StatusMarkKind.DOT else StatusMarkKind.RING,
+        tone = if (streaming) StatusTone.SUCCESS else StatusTone.PRIMARY,
+        stateRes = if (streaming) R.string.pc_status_streaming else R.string.pc_status_online,
+        latencyMs = if (streaming) row.rttMs else null,
+        showUpdateReady = row.compat == DishProtocolCompat.SATELLITE_UPDATE_AVAILABLE,
+    )
+
+private fun satelliteSavedStatus(closedByThePerson: Boolean): PcStatusDisplay =
+    if (closedByThePerson) {
+        PcStatusDisplay(StatusMarkKind.RING, StatusTone.PRIMARY, R.string.pc_status_ready)
+    } else {
+        PcStatusDisplay(StatusMarkKind.DASH, StatusTone.MUTED, R.string.pc_status_offline)
+    }
 
 internal fun satellitePointerDisplay(
     row: SatelliteRow.Known,

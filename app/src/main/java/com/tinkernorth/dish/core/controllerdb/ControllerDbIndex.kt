@@ -100,9 +100,7 @@ private const val USB_ID_MASK = 0xFFFF
 
 fun parseIdentity(identity: String): Pair<Int, Int>? {
     val parts = identity.split(":")
-    if (parts.size != IDENTITY_PARTS) return null
-    val isFourDigits = parts.all { it.length == USB_ID_DIGITS }
-    if (!isFourDigits) return null
+    if (parts.size != IDENTITY_PARTS || !parts.all { it.length == USB_ID_DIGITS }) return null
     val vid = parts[0].toIntOrNull(HEX_RADIX) ?: return null
     val pid = parts[1].toIntOrNull(HEX_RADIX) ?: return null
     return vid to pid

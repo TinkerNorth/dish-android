@@ -5,23 +5,12 @@ package com.tinkernorth.dish.composer
 
 import com.tinkernorth.dish.architecture.testing.composerTest
 import com.tinkernorth.dish.architecture.testing.probe
-import com.tinkernorth.dish.core.jni.PhysicalInputNative
 import com.tinkernorth.dish.core.model.Feature
 import com.tinkernorth.dish.core.net.ControllerDescriptor
 import com.tinkernorth.dish.core.net.moonlight.CAP_RGB_LED
 import com.tinkernorth.dish.core.net.moonlight.PLAYSTATION
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.input.Transport
-import com.tinkernorth.dish.source.audio.PadAudioRoute
-import com.tinkernorth.dish.source.audio.PadAudioRoutes
-import com.tinkernorth.dish.source.sensor.PhoneMotionAvailability
-import com.tinkernorth.dish.source.store.MouseSurfaceStore
-import com.tinkernorth.dish.source.store.PadAudioRefusalStore
-import com.tinkernorth.dish.source.store.PadAudioStores
-import com.tinkernorth.dish.source.store.SatelliteHostFacts
-import com.tinkernorth.dish.source.store.SlotToggleStores
-import io.mockk.every
-import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
@@ -64,80 +53,15 @@ class CapabilityComposerLightbarTest {
         connections: List<ConnectionSummary> = emptyList(),
         scope: CoroutineScope,
         modelHasLightbar: Boolean = false,
-    ): CapabilityComposer {
-        val availability: PhoneMotionAvailability = mockk { every { hasGyro } returns false }
-        val registry: PhysicalGamepadRegistry =
-            mockk {
-                every { this@mockk.devices } returns MutableStateFlow(devices)
-                every { frameworkCapsFor(any(), any()) } returns null
-            }
-        val hub: ConnectionCoordinator =
-            mockk {
-                every { this@mockk.bindings } returns MutableStateFlow(bindings)
-                every { this@mockk.connections } returns MutableStateFlow(connections)
-                every { satTypes } returns MutableStateFlow(emptyMap())
-                every { moonlightSessions } returns MutableStateFlow(emptyMap())
-            }
-        val native: PhysicalInputNative =
-            mockk {
-                every { modelHasImu(any(), any()) } returns false
-                every { modelHasRumble(any(), any()) } returns false
-                every { modelHasTouchpad(any(), any()) } returns false
-                every { modelHasLightbar(any(), any()) } returns modelHasLightbar
-                every { modelHasPlayerLeds(any(), any()) } returns false
-                every { modelHasTriggerEffects(any(), any()) } returns false
-                every { modelHasTriggerRumble(any(), any()) } returns false
-                every { modelHasExtendedButtons(any(), any()) } returns false
-                every { modelSteamTrackpads(any(), any()) } returns 0
-                every { isKnownFastLaneModel(any(), any()) } returns true
-            }
-        val routes: PadAudioRoutes =
-            mockk {
-                every { state } returns MutableStateFlow(emptyMap())
-                every { routeFor(any(), any()) } returns PadAudioRoute.NONE
-            }
-        val refusals: PadAudioRefusalStore = mockk { every { state } returns MutableStateFlow(emptyMap()) }
-        val mouseSurface: MouseSurfaceStore =
-            mockk {
-                every { state } returns MutableStateFlow(emptySet())
-                every { isOpen(any()) } returns false
-            }
-        val hostFacts =
-            SatelliteHostFacts(
-                features =
-                    mockk {
-                        every { state } returns MutableStateFlow(emptyMap())
-                        every { featuresFor(any()) } returns null
-                    },
-                runtime = mockk { every { runtimeFor(any()) } returns null },
-                motionBackend = mockk { every { state } returns MutableStateFlow(emptyMap()) },
-                catalog = mockk { every { cached(any()) } returns null },
-                capabilities = mockk(),
-            )
-        val toggles =
-            SlotToggleStores(
-                motion = mockk { every { state } returns MutableStateFlow(emptyMap()) },
-                rumble = mockk { every { state } returns MutableStateFlow(emptyMap()) },
-                mic = mockk { every { state } returns MutableStateFlow(emptyMap()) },
-                speaker = mockk { every { state } returns MutableStateFlow(emptyMap()) },
-                trackpadPick =
-                    mockk {
-                        every { state } returns MutableStateFlow(emptyMap())
-                        every { pickFor(any()) } returns null
-                    },
-            )
-        return CapabilityComposer(
-            availability,
-            registry,
-            hub,
-            native,
-            toggles,
-            PadAudioStores(routes, refusals),
-            mouseSurface,
-            hostFacts,
-            scope,
+    ): CapabilityComposer =
+        composerFor(
+            phoneAvailable = false,
+            devices = MutableStateFlow(devices),
+            bindings = MutableStateFlow(bindings),
+            connections = MutableStateFlow(connections),
+            scope = scope,
+            model = ModelFacts(modelHasLightbar = modelHasLightbar, knownFastLane = true),
         )
-    }
 
     @Test
     fun `a Bluetooth framework pad with an RGB light advertises the light bar`() =

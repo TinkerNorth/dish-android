@@ -89,36 +89,52 @@ internal fun scanProductionBoundaries(
 ): List<String> {
     val pkg = extractPackageName(source) ?: return emptyList()
     val imports = extractImports(source)
-    val findings = mutableListOf<String>()
+    return when {
+        pkg.startsWith("com.tinkernorth.dish.core") || pkg.startsWith("com.tinkernorth.dish.composer") ->
+            scanCoreAndComposerImports(relativePath, pkg, imports)
+        pkg.startsWith("com.tinkernorth.dish.repository") || pkg.startsWith("com.tinkernorth.dish.source") ->
+            scanSourceAndRepoImports(relativePath, pkg, imports)
+        pkg.startsWith("com.tinkernorth.dish.hotpath") ->
+            scanHotpathBoundaries(relativePath, source, imports)
+        else -> emptyList()
+    }
+}
 
-    when {
-        pkg.startsWith("com.tinkernorth.dish.core") || pkg.startsWith("com.tinkernorth.dish.composer") -> {
-            for (imp in imports) {
-                if (CORE_AND_COMPOSER_FORBIDDEN_IMPORTS.any(imp::startsWith)) {
-                    findings.add("$relativePath: $pkg must not import $imp")
-                }
-            }
+private fun scanCoreAndComposerImports(
+    relativePath: String,
+    pkg: String,
+    imports: List<String>,
+): List<String> =
+    imports
+        .filter { imp -> CORE_AND_COMPOSER_FORBIDDEN_IMPORTS.any(imp::startsWith) }
+        .map { imp -> "$relativePath: $pkg must not import $imp" }
+
+private fun scanSourceAndRepoImports(
+    relativePath: String,
+    pkg: String,
+    imports: List<String>,
+): List<String> =
+    imports
+        .filter { imp -> imp.startsWith("com.tinkernorth.dish.ui.") && !isAllowedSourceUiImport(relativePath, imp) }
+        .map { imp -> "$relativePath: $pkg must not import $imp" }
+
+private fun scanHotpathBoundaries(
+    relativePath: String,
+    source: String,
+    imports: List<String>,
+): List<String> {
+    val findings = mutableListOf<String>()
+    val allowsColdLog = relativePath in HOTPATH_COLD_LOG_ALLOWLIST
+    for (imp in imports) {
+        if (imp.startsWith("com.tinkernorth.dish.ui.")) {
+            findings.add("$relativePath: hotpath must not import $imp")
         }
-        pkg.startsWith("com.tinkernorth.dish.repository") || pkg.startsWith("com.tinkernorth.dish.source") -> {
-            for (imp in imports) {
-                if (imp.startsWith("com.tinkernorth.dish.ui.") && !isAllowedSourceUiImport(relativePath, imp)) {
-                    findings.add("$relativePath: $pkg must not import $imp")
-                }
-            }
+        if (imp == "android.util.Log" && !allowsColdLog) {
+            findings.add("$relativePath: per-event hotpath file must not import android.util.Log")
         }
-        pkg.startsWith("com.tinkernorth.dish.hotpath") -> {
-            for (imp in imports) {
-                if (imp.startsWith("com.tinkernorth.dish.ui.")) {
-                    findings.add("$relativePath: hotpath must not import $imp")
-                }
-                if (imp == "android.util.Log" && relativePath !in HOTPATH_COLD_LOG_ALLOWLIST) {
-                    findings.add("$relativePath: per-event hotpath file must not import android.util.Log")
-                }
-            }
-            if (relativePath !in HOTPATH_COLD_LOG_ALLOWLIST && hasFullyQualifiedAndroidLog(source)) {
-                findings.add("$relativePath: per-event hotpath file must not call android.util.Log")
-            }
-        }
+    }
+    if (!allowsColdLog && hasFullyQualifiedAndroidLog(source)) {
+        findings.add("$relativePath: per-event hotpath file must not call android.util.Log")
     }
     return findings
 }

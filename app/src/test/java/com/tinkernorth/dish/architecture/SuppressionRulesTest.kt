@@ -238,8 +238,5 @@ private val LEGACY_SUPPRESSIONS: Map<String, List<String>> =
         "app/src/main/java/com/tinkernorth/dish/source/connection/NsdServiceResolver.kt" to listOf("@Suppress", "@Suppress"),
         "app/src/main/java/com/tinkernorth/dish/source/system/WifiLinkSource.kt" to listOf("@Suppress"),
         "app/src/main/java/com/tinkernorth/dish/ui/common/ActivityExtensions.kt" to listOf("@Suppress"),
-        "app/src/main/res/layout/activity_setup_bluetooth_host.xml" to listOf("tools:ignore"),
-        "app/src/main/res/layout/activity_setup_usb.xml" to listOf("tools:ignore"),
-        "app/src/main/res/layout/help_faq_row.xml" to listOf("tools:ignore"),
         "app/src/test/java/com/tinkernorth/dish/hotpath/input/LegacyVibratorApi.kt" to listOf("@Suppress", "@Suppress"),
     )
