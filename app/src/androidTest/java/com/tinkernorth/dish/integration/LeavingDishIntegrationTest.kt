@@ -186,9 +186,7 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
             goHome()
             assertTrue("Dish should read as off screen", await { presence() == DishPresence.OFF_SCREEN })
             assertTrue("streaming should carry on", isStreaming())
-            assertTrue("the notification should carry a Stop button", await { stopButton() != null })
-
-            stopButton()?.actionIntent?.send()
+            awaitStopButton().actionIntent.send()
 
             assertTrue("background play should end with the service", await { !isStreaming() })
             val notificationWent = await { streamingNotificationById() == null }
@@ -211,9 +209,7 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
             assertTrue(await(condition = ::isPlaying))
             goHome()
             assertTrue(await { presence() == DishPresence.OFF_SCREEN })
-            assertTrue("the notification should carry a Stop button", await { stopButton() != null })
-
-            stopButton()?.actionIntent?.send()
+            awaitStopButton().actionIntent.send()
 
             assertTrue("background play should end", await { !isStreaming() })
             val nobodyWaits =
@@ -238,8 +234,7 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
             assertTrue(await(condition = ::isPlaying))
             goHome()
             assertTrue(await { presence() == DishPresence.OFF_SCREEN })
-            assertTrue("the notification should carry a Stop button", await { stopButton() != null })
-            stopButton()?.actionIntent?.send()
+            awaitStopButton().actionIntent.send()
             assertTrue("background play should end", await { !isStreaming() })
             comeBackToDish()
 
@@ -262,9 +257,7 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
             assertTrue(await(condition = ::isPlaying))
             scenario.tapThePill()
             assertTrue(await { scenario.isATile() })
-            assertTrue("the notification should carry a Stop button", await { stopButton() != null })
-
-            stopButton()?.actionIntent?.send()
+            awaitStopButton().actionIntent.send()
 
             val nothing = context.getString(R.string.tile_nothing_to_stream)
             val saysNothing = await { scenario.tileStatus() == nothing }
@@ -286,8 +279,7 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
             assertTrue(await(condition = ::isPlaying))
             goHome()
             assertTrue(await { presence() == DishPresence.OFF_SCREEN })
-            assertTrue("the notification should carry a Stop button", await { stopButton() != null })
-            val stop = checkNotNull(stopButton()).actionIntent
+            val stop = awaitStopButton().actionIntent
             stop.send()
             assertTrue("the first Stop should end the service", await { AppSingletons.serviceLiveness.state.value == ServiceLife.GONE })
 

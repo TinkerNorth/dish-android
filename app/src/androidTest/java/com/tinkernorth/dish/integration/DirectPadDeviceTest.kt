@@ -227,6 +227,20 @@ abstract class DirectPadDeviceTest {
         return streamingNotification()?.actions?.firstOrNull { it.title.toString() == stop }
     }
 
+    // Waits for the Stop button and returns the same instance observed, avoiding a second read
+    // racing with a concurrent notification update.
+    protected fun awaitStopButton(): Notification.Action {
+        val button = AtomicReference<Notification.Action?>()
+        assertTrue("the notification should carry a Stop button", await { captureStopButton(button) })
+        return checkNotNull(button.get())
+    }
+
+    private fun captureStopButton(target: AtomicReference<Notification.Action?>): Boolean {
+        val found = stopButton()
+        target.set(found)
+        return found != null
+    }
+
     protected fun backgroundBody(): String {
         val host =
             AppSingletons.hub.connections.value
