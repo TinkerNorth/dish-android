@@ -5,10 +5,13 @@ package com.tinkernorth.dish.ui.connections
 import android.app.Dialog
 import android.content.Context
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.Window
+import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
+import android.widget.TextView
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.databinding.DialogPairPinBinding
 import com.tinkernorth.dish.ui.common.setLoading
@@ -65,11 +68,14 @@ class PairPinDialog(
     }
 
     // The layout draws its own card, so the dialog window itself must not draw a second one
-    // behind it.
+    // behind it. Width is capped to the D-080 sheet maximum so wide screens never stretch the card.
     private fun applyWindowChrome() {
         window?.setBackgroundDrawableResource(android.R.color.transparent)
+        val screenWidth = context.resources.displayMetrics.widthPixels
+        val maxWidth = context.resources.getDimensionPixelSize(R.dimen.dish_sheet_max_width)
+        val dialogWidth = if (screenWidth > 0) minOf(screenWidth, maxWidth) else FrameLayout.LayoutParams.MATCH_PARENT
         window?.setLayout(
-            FrameLayout.LayoutParams.MATCH_PARENT,
+            dialogWidth,
             FrameLayout.LayoutParams.WRAP_CONTENT,
         )
     }
@@ -78,6 +84,19 @@ class PairPinDialog(
         binding.btnPairCancel.setOnClickListener { cancel() }
         binding.btnPairSubmit.setOnClickListener { submitTypedPin() }
         binding.btnPairApprove.setOnClickListener { onRequestApproval() }
+        binding.etPin.setOnEditorActionListener(PinDoneActionListener())
+    }
+
+    private inner class PinDoneActionListener : TextView.OnEditorActionListener {
+        override fun onEditorAction(
+            v: TextView?,
+            actionId: Int,
+            event: KeyEvent?,
+        ): Boolean {
+            if (actionId != EditorInfo.IME_ACTION_DONE) return false
+            submitTypedPin()
+            return true
+        }
     }
 
     private fun submitTypedPin() {

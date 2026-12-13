@@ -60,7 +60,7 @@ private fun applyMirroredInsets(
         )
     val mirror = max(insets.left, insets.right)
     view.updatePadding(left = mirror, top = insets.top, right = mirror, bottom = insets.bottom)
-    return windowInsets
+    return WindowInsetsCompat.CONSUMED
 }
 
 // The surface's content frame keeps clear of a half-folded phone's hinge.

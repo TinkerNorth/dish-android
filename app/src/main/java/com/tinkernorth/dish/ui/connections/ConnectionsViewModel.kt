@@ -20,10 +20,12 @@ import com.tinkernorth.dish.source.connection.SatelliteConnection
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.SatelliteLinkDiagnostics
 import com.tinkernorth.dish.source.connection.SatelliteLiveOccupancy
+import com.tinkernorth.dish.source.connection.generatePin
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionEvent
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.store.MouseSurfaceStore
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
+import com.tinkernorth.dish.ui.screens.ActivePairingState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineStart
@@ -43,6 +45,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -249,6 +252,56 @@ class ConnectionsViewModel
                 .mapNotNull { conn -> moonlight.get(conn.id)?.controlRoundTripMs()?.let { conn.id to it } }
                 .toMap()
 
+        private val activePairingState = MutableStateFlow<ActivePairingState?>(null)
+        internal val activePairing: StateFlow<ActivePairingState?> = activePairingState.asStateFlow()
+
+        internal fun openSatellitePairing(server: DiscoveredServer) {
+            val pin = generatePin()
+            activePairingState.value = ActivePairingState(server = server, clientPin = pin)
+            satellite.requestApproval(server, pin)
+        }
+
+        internal fun submitSatellitePairingPin(pin: String) {
+            val current = activePairingState.value ?: return
+            activePairingState.value = current.copy(submittingPin = true, errorMessage = null)
+            satellite.pairWithPin(current.server, pin)
+        }
+
+        internal fun retrySatellitePairingApproval() {
+            val current = activePairingState.value ?: return
+            activePairingState.value =
+                current.copy(
+                    awaitingApproval = true,
+                    remainingSec = PAIRING_COUNTDOWN_SECONDS,
+                    errorMessage = null,
+                )
+            satellite.requestApproval(current.server, current.clientPin)
+        }
+
+        internal fun onSatellitePairingError(message: String): Boolean {
+            val current = activePairingState.value ?: return false
+            activePairingState.value =
+                current.copy(
+                    submittingPin = false,
+                    awaitingApproval = false,
+                    wrongPinCount = current.wrongPinCount + 1,
+                    errorMessage = message,
+                )
+            return true
+        }
+
+        internal fun dismissSatellitePairing() {
+            activePairingState.value = null
+        }
+
+        internal fun tickSatellitePairing() {
+            activePairingState.update { current ->
+                if (current == null || !current.awaitingApproval || current.remainingSec <= 0) return@update current
+                val next = current.remainingSec - 1
+                current.copy(remainingSec = next, awaitingApproval = next > 0)
+            }
+        }
+
         private val _moonlightPin = MutableStateFlow<MoonlightPinPrompt?>(null)
 
         val moonlightPin: StateFlow<MoonlightPinPrompt?> = _moonlightPin.asStateFlow()
@@ -309,3 +362,4 @@ private fun retryTickerFor(diagnostics: Map<String, SatelliteLinkDiagnostics>): 
 }
 
 private const val RETRY_TICK_MS = 1000L
+private const val PAIRING_COUNTDOWN_SECONDS = 120

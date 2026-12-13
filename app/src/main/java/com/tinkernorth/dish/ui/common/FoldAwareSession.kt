@@ -57,7 +57,7 @@ class FoldAwareSession(
     }
 }
 
-private fun FoldingFeature.toPosture(): Posture {
+internal fun FoldingFeature.toPosture(): Posture {
     val halfOpened = state == FoldingFeature.State.HALF_OPENED
     return when (orientation) {
         FoldingFeature.Orientation.HORIZONTAL -> Posture.Tabletop(bounds, halfOpened)
@@ -78,11 +78,25 @@ data class HingeInsets(
 }
 
 fun Posture.hingeInsetsFor(view: View): HingeInsets {
-    if (this !is Posture.Tabletop) return HingeInsets.NONE
+    if (this !is Posture.Tabletop || !isHalfOpened) return HingeInsets.NONE
     val loc = IntArray(2)
     view.getLocationInWindow(loc)
-    val viewTop = loc[1]
-    val hingeBottomInView = hingeBounds.bottom - viewTop
+    return tabletopHingeInsets(hingeBottom = hingeBounds.bottom, viewTop = loc[1])
+}
+
+internal fun Posture.hingeInsetsForViewTop(
+    hingeBottom: Int,
+    viewTop: Int,
+): HingeInsets {
+    if (this !is Posture.Tabletop || !isHalfOpened) return HingeInsets.NONE
+    return tabletopHingeInsets(hingeBottom = hingeBottom, viewTop = viewTop)
+}
+
+internal fun tabletopHingeInsets(
+    hingeBottom: Int,
+    viewTop: Int,
+): HingeInsets {
+    val hingeBottomInView = hingeBottom - viewTop
     if (hingeBottomInView <= 0) return HingeInsets.NONE
     return HingeInsets(top = hingeBottomInView)
 }

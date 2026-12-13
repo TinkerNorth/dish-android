@@ -22,9 +22,13 @@ import com.tinkernorth.dish.core.input.hidToXusb
 import com.tinkernorth.dish.core.input.withMicMute
 import com.tinkernorth.dish.core.model.Feature
 import com.tinkernorth.dish.core.model.GamepadSkin
+import com.tinkernorth.dish.core.model.PadArrangement
+import com.tinkernorth.dish.core.model.PadArrangementKey
+import com.tinkernorth.dish.core.model.PadOrientation
 import com.tinkernorth.dish.core.model.SlotCapabilities
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.core.model.gamepadSkinFromName
+import com.tinkernorth.dish.core.model.padOrientationFor
 import com.tinkernorth.dish.core.net.moonlight.BTN_TOUCHPAD
 import com.tinkernorth.dish.databinding.ActivityGamepadOverlayBinding
 import com.tinkernorth.dish.hotpath.overlay.ResendPacer
@@ -42,6 +46,7 @@ import com.tinkernorth.dish.source.store.PadTitleBarStore
 import com.tinkernorth.dish.source.store.VirtualPadFeedback
 import com.tinkernorth.dish.ui.common.DishNavigator
 import com.tinkernorth.dish.ui.common.GamepadTouchView
+import com.tinkernorth.dish.ui.common.PadFrame
 import com.tinkernorth.dish.ui.common.observeWhileStarted
 import com.tinkernorth.dish.ui.common.paintConnectionMenuItem
 import com.tinkernorth.dish.ui.common.setupDishToolbar
@@ -108,6 +113,7 @@ class GamepadOverlayActivity :
 
     private var optionsMenu: Menu? = null
     private val currentPaint = MutableStateFlow<OverlayMotionPaint?>(null)
+    private val padOrientation = MutableStateFlow(PadOrientation.LANDSCAPE)
     private var currentMotionState: MotionIndicatorState? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -118,6 +124,7 @@ class GamepadOverlayActivity :
 
         binding.gamepadTouchView.listener = this
         binding.gamepadTouchView.skin = skin
+        binding.gamepadTouchView.onPadFrame = ::onPadFrameChanged
         lastPadSkin.played(skin)
         setupDishToolbar(binding.overlayToolbar)
         binding.overlayToolbar.setTitle(R.string.overlay_title_gamepad)
@@ -139,9 +146,18 @@ class GamepadOverlayActivity :
         observeTitleBar()
     }
 
-    // As this style's controls were arranged, followed live so the arranger's changes show on return.
+    private fun onPadFrameChanged(frame: PadFrame) {
+        padOrientation.value = padOrientationFor(frame.width, frame.height, frame.density)
+    }
+
+    // As this style's controls were arranged for the current orientation bucket, followed live so
+    // rotating or returning from the arranger updates the pad immediately.
     private fun observeArrangement() {
-        observeWhileStarted(padArrangements.arrangementOf(skin)) { arrangement ->
+        val arrangements =
+            combine(padArrangements.state, padOrientation) { all, orientation ->
+                all[PadArrangementKey(skin, orientation)] ?: PadArrangement()
+            }.distinctUntilChanged()
+        observeWhileStarted(arrangements) { arrangement ->
             binding.gamepadTouchView.arrangement = arrangement
         }
     }

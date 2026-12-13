@@ -4,15 +4,20 @@ package com.tinkernorth.dish.ui.main
 
 import android.content.Context
 import android.os.Bundle
+import android.view.View
 import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updatePadding
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionKind
@@ -22,7 +27,7 @@ import com.tinkernorth.dish.source.store.ThemePreferenceStore
 import com.tinkernorth.dish.ui.common.BaseGamepadHostActivity
 import com.tinkernorth.dish.ui.common.DishNavigator
 import com.tinkernorth.dish.ui.common.applyDishActivityTransitions
-import com.tinkernorth.dish.ui.common.applyDishSystemBars
+import com.tinkernorth.dish.ui.common.enableDishEdgeToEdge
 import com.tinkernorth.dish.ui.screens.BindingEditorScreen
 import com.tinkernorth.dish.ui.screens.BindingEditorUi
 import com.tinkernorth.dish.ui.screens.BindingHostOptionUi
@@ -47,12 +52,18 @@ class ConfigureBindingsActivity : BaseGamepadHostActivity() {
     private val viewModel: ConfigureBindingsViewModel by viewModels()
     private val nav by lazy { DishNavigator(this) }
 
+    override val showsStreamingPill: Boolean get() = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityConfigureBindingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
         installGamepadHost(binding.root)
-        applyDishSystemBars(binding.root)
+        enableDishEdgeToEdge()
+        ViewCompat.setOnApplyWindowInsetsListener(binding.lowPowerChipContainer, ::padOverlayForSystemBars)
+        binding.root.findViewById<View>(R.id.llMicChip)?.let { micChip ->
+            ViewCompat.setOnApplyWindowInsetsListener(micChip, ::padOverlayForSystemBars)
+        }
         applyDishActivityTransitions()
 
         val slotId = intent.getStringExtra(EXTRA_SLOT_ID)
@@ -77,6 +88,17 @@ class ConfigureBindingsActivity : BaseGamepadHostActivity() {
         super.onStart()
         viewModel.refreshMoonlight()
         viewModel.refreshMicPermission()
+    }
+
+    private fun padOverlayForSystemBars(
+        view: View,
+        insets: WindowInsetsCompat,
+    ): WindowInsetsCompat {
+        val bars = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars())
+        val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+        val edges = Insets.max(bars, cutout)
+        view.updatePadding(left = edges.left, top = edges.top, right = edges.right, bottom = edges.bottom)
+        return insets
     }
 
     private fun finishWithSuccessToast(state: ApplyState.Finished) {
@@ -115,9 +137,9 @@ private fun ConfigureBindingsComposeRoot(
     val applyState by viewModel.applyState.collectAsStateWithLifecycle()
     val themeMode by themePreferenceStore.state.collectAsStateWithLifecycle()
 
-    var initialHostId by remember { mutableStateOf<String?>(null) }
-    var initialType by remember { mutableStateOf<Int?>(null) }
-    var seeded by remember { mutableStateOf(false) }
+    var initialHostId by rememberSaveable { mutableStateOf<String?>(null) }
+    var initialType by rememberSaveable { mutableStateOf<Int?>(null) }
+    var seeded by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(state.loaded) {
         if (state.loaded && !seeded) {

@@ -13,6 +13,7 @@ import com.tinkernorth.dish.core.model.GamepadSkin
 import com.tinkernorth.dish.core.model.PadArrangement
 import com.tinkernorth.dish.core.model.PadControl
 import com.tinkernorth.dish.hotpath.overlay.TouchpadState
+import kotlin.math.max
 
 class GamepadTouchView
     @JvmOverloads
@@ -221,7 +222,8 @@ class GamepadTouchView
             wi: WindowInsetsCompat,
         ): WindowInsetsCompat {
             val ins = wi.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            val next = EdgeInsets(ins.left, ins.top, ins.right, ins.bottom)
+            val mirror = max(ins.left, ins.right)
+            val next = EdgeInsets(mirror, ins.top, mirror, ins.bottom)
             val unchanged = next == safeInsets
             if (unchanged) return wi
             safeInsets = next

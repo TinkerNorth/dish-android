@@ -6,7 +6,9 @@ package com.tinkernorth.dish.source.store
 import app.cash.turbine.test
 import com.tinkernorth.dish.core.model.GamepadSkin
 import com.tinkernorth.dish.core.model.PadArrangement
+import com.tinkernorth.dish.core.model.PadArrangementKey
 import com.tinkernorth.dish.core.model.PadControl
+import com.tinkernorth.dish.core.model.PadOrientation
 import com.tinkernorth.dish.core.model.PadPoint
 import com.tinkernorth.dish.di.AppModule
 import com.tinkernorth.dish.repository.PadArrangementRepository
@@ -37,7 +39,7 @@ class PadArrangementStoreTest {
 
         store.save(GamepadSkin.PlayStation, arranged)
 
-        assertEquals(arranged, store.state.value[GamepadSkin.PlayStation])
+        assertEquals(arranged, store.state.value[PadArrangementKey(GamepadSkin.PlayStation, PadOrientation.LANDSCAPE)])
         assertEquals(arranged, newStore().arrangementFor(GamepadSkin.PlayStation))
     }
 
@@ -48,7 +50,7 @@ class PadArrangementStoreTest {
 
         store.save(GamepadSkin.Xbox, PadArrangement())
 
-        assertFalse(GamepadSkin.Xbox in store.state.value)
+        assertFalse(PadArrangementKey(GamepadSkin.Xbox, PadOrientation.LANDSCAPE) in store.state.value)
         assertEquals(emptyMap<String, Any?>(), backing)
     }
 
@@ -77,7 +79,25 @@ class PadArrangementStoreTest {
 
         store.reset(GamepadSkin.Xbox)
 
-        assertEquals(mapOf(GamepadSkin.Switch to arranged), store.state.value)
-        assertEquals(mapOf(GamepadSkin.Switch to arranged), newStore().state.value)
+        val expected = mapOf(PadArrangementKey(GamepadSkin.Switch, PadOrientation.LANDSCAPE) to arranged)
+        assertEquals(expected, store.state.value)
+        assertEquals(expected, newStore().state.value)
+    }
+
+    @Test
+    fun `landscape and upright arrangements stay isolated per skin`() {
+        val store = newStore()
+        val upright = PadArrangement().withSize(PadControl.FACE_BUTTONS, 130)
+
+        store.save(GamepadSkin.DualSense, arranged, PadOrientation.LANDSCAPE)
+        store.save(GamepadSkin.DualSense, upright, PadOrientation.UPRIGHT)
+
+        assertEquals(arranged, store.arrangementFor(GamepadSkin.DualSense, PadOrientation.LANDSCAPE))
+        assertEquals(upright, store.arrangementFor(GamepadSkin.DualSense, PadOrientation.UPRIGHT))
+
+        store.reset(GamepadSkin.DualSense, PadOrientation.UPRIGHT)
+
+        assertEquals(arranged, store.arrangementFor(GamepadSkin.DualSense, PadOrientation.LANDSCAPE))
+        assertEquals(PadArrangement(), store.arrangementFor(GamepadSkin.DualSense, PadOrientation.UPRIGHT))
     }
 }

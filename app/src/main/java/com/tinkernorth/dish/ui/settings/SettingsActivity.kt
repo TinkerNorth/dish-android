@@ -7,6 +7,7 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.databinding.ActivitySettingsBinding
@@ -100,6 +101,13 @@ private fun SettingsActivityComposeBody(
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     DishTheme(darkTheme = resolveDarkTheme(ui.themeMode)) {
-        SettingsScreen(ui = ui, onIntent = onIntent)
+        SettingsScreen(
+            ui = ui,
+            onIntent = onIntent,
+            showTitle = false,
+            extraBottomPadding = STANDALONE_PILL_CLEARANCE,
+        )
     }
 }
+
+private val STANDALONE_PILL_CLEARANCE = 96.dp

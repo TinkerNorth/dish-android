@@ -31,11 +31,13 @@ fun mapSessionBar(
     micState: MicIndicatorState,
     playState: PlayState,
     strings: SessionBarStrings,
+    canFloatTile: Boolean = false,
 ): DishSessionBarUi {
     val entries = buildSessionEntries(connections, features, strings)
     if (entries.isEmpty()) return DishSessionBarUi(visible = false)
 
     val totalPads = entries.sumOf(DishSessionEntryUi::padCount)
+    val hasDirectPad = playState.playingWithoutTheWindow.isNotEmpty()
     val single = entries.singleOrNull()
     val summary =
         when {
@@ -52,6 +54,8 @@ fun mapSessionBar(
         micMuted = micState == MicIndicatorState.MUTED,
         canOpenMouse = entries.any(DishSessionEntryUi::canOpenMouse),
         canDim = playState.playing.isNotEmpty() || totalPads > 0,
+        canFloatTile = canFloatTile && hasDirectPad,
+        canKeepInBackground = hasDirectPad,
         entries = entries,
     )
 }

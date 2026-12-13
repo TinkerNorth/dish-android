@@ -19,10 +19,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
@@ -43,7 +44,6 @@ import com.tinkernorth.dish.source.bluetooth.BluetoothDeviceScanner
 import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
 import com.tinkernorth.dish.source.connection.ConnectionEvent
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
-import com.tinkernorth.dish.source.connection.generatePin
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionEvent
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
@@ -84,9 +84,7 @@ import com.tinkernorth.dish.ui.theme.DishTheme
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -127,7 +125,6 @@ class ConnectionsActivity :
     private lateinit var btPermissionBanner: BtPermissionBannerHost
     private lateinit var moonlightPinHost: MoonlightPinDialogHost
 
-    private val activePairing = MutableStateFlow<ActivePairingState?>(null)
     private var localNetworkPrompted = false
     private var pendingBtRegistration: PendingBtRegistration? = null
     private var addAfterPermission = false
@@ -181,7 +178,6 @@ class ConnectionsActivity :
         binding.composeConnections.setContent {
             ConnectionsActivityComposeBody(
                 viewModel = viewModel,
-                activePairing = activePairing,
                 deviceNameStore = deviceNameStore,
                 themePreferenceStore = themePreferenceStore,
                 actions = ConnectionsComposeActions(this),
@@ -265,31 +261,15 @@ class ConnectionsActivity :
         }
     }
 
-    internal fun submitPairingPin(pin: String) {
-        val current = activePairing.value ?: return
-        activePairing.value = current.copy(submittingPin = true, errorMessage = null)
-        satellite.pairWithPin(current.server, pin)
-    }
+    internal fun submitPairingPin(pin: String) = viewModel.submitSatellitePairingPin(pin)
 
-    internal fun retryPairingApproval() {
-        val current = activePairing.value ?: return
-        activePairing.value = current.copy(awaitingApproval = true, remainingSec = PAIRING_COUNTDOWN_SECONDS, errorMessage = null)
-        satellite.requestApproval(current.server, current.clientPin)
-    }
+    internal fun retryPairingApproval() = viewModel.retrySatellitePairingApproval()
 
     internal fun saveDeviceName(name: String) = deviceNameStore.setName(name)
 
-    internal fun dismissPairing() {
-        activePairing.value = null
-    }
+    internal fun dismissPairing() = viewModel.dismissSatellitePairing()
 
-    internal fun tickPairing() {
-        activePairing.update { current ->
-            if (current == null || !current.awaitingApproval || current.remainingSec <= 0) return@update current
-            val next = current.remainingSec - 1
-            current.copy(remainingSec = next, awaitingApproval = next > 0)
-        }
-    }
+    internal fun tickPairing() = viewModel.tickSatellitePairing()
 
     private fun handleSatelliteRowAction(row: SatelliteRow.Known) {
         val action = mapSatelliteKnownCard(row).action ?: return
@@ -323,11 +303,7 @@ class ConnectionsActivity :
         openPairing(remembered.toDiscovered())
     }
 
-    private fun openPairing(server: DiscoveredServer) {
-        val pin = generatePin()
-        activePairing.value = ActivePairingState(server = server, clientPin = pin)
-        satellite.requestApproval(server, pin)
-    }
+    private fun openPairing(server: DiscoveredServer) = viewModel.openSatellitePairing(server)
 
     private fun onSatelliteEvent(ev: ConnectionEvent) {
         when (ev) {
@@ -337,17 +313,7 @@ class ConnectionsActivity :
     }
 
     private fun onConnectionError(message: String) {
-        val current = activePairing.value
-        if (current != null) {
-            activePairing.value =
-                current.copy(
-                    submittingPin = false,
-                    awaitingApproval = false,
-                    wrongPinCount = current.wrongPinCount + 1,
-                    errorMessage = message,
-                )
-            return
-        }
+        if (viewModel.onSatellitePairingError(message)) return
         notifications.error(glyph = R.drawable.ic_satellite_off, title = getString(R.string.satellite_fallback_name), body = message)
     }
 
@@ -566,7 +532,6 @@ class ConnectionsActivity :
         const val EXTRA_PAIR_PROMPT_FOR_ID = "extra_pair_prompt_for_id"
         private const val TAG = "ConnectionsActivity"
         private const val DISCOVERABLE_SECONDS = 120
-        private const val PAIRING_COUNTDOWN_SECONDS = 120
         private const val MS_PER_SECOND = 1000L
         private const val ACTION_BT_DEVICE_DETAILS = "android.settings.BLUETOOTH_DEVICE_DETAILS_SETTINGS"
         private const val EXTRA_DEVICE_ADDRESS = "device_address"
@@ -609,17 +574,16 @@ private class ConnectionsComposeActions(
 @Composable
 private fun ConnectionsActivityComposeBody(
     viewModel: ConnectionsViewModel,
-    activePairing: MutableStateFlow<ActivePairingState?>,
     deviceNameStore: DeviceNameStore,
     themePreferenceStore: ThemePreferenceStore,
     actions: ConnectionsComposeActions,
 ) {
     val state by viewModel.ui.collectAsStateWithLifecycle()
-    val pairing by activePairing.collectAsStateWithLifecycle()
+    val pairing by viewModel.activePairing.collectAsStateWithLifecycle()
     val deviceName by deviceNameStore.state.collectAsStateWithLifecycle()
     val themeMode by themePreferenceStore.state.collectAsStateWithLifecycle()
-    var selectedId by remember { mutableStateOf<String?>(null) }
-    var showAddSheet by remember { mutableStateOf(false) }
+    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showAddSheet by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(pairing?.awaitingApproval) {
         while (pairing?.awaitingApproval == true) {
@@ -677,6 +641,8 @@ private fun ConnectionsActivityScreenContent(
         onSelectConnection = onSelectId,
         onPrimaryAction = { id -> actions.primaryAction(id, state) },
         onSecondaryAction = onSelectId,
+        showTitle = false,
+        extraBottomPadding = STANDALONE_CONNECTIONS_PILL_CLEARANCE,
         detailPane = { showBack ->
             val detail = selectedId?.let { pcDetailUiFor(context, state, it) }
             if (detail != null) {
@@ -728,3 +694,4 @@ private fun ConnectionsActivitySheets(
 }
 
 private const val PAIRING_TICK_MS = 1_000L
+private val STANDALONE_CONNECTIONS_PILL_CLEARANCE = 96.dp

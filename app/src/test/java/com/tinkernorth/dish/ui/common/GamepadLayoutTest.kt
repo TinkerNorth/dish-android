@@ -7,7 +7,9 @@ import com.tinkernorth.dish.core.model.GamepadSkin
 import com.tinkernorth.dish.core.model.MAX_SIZE_PERCENT
 import com.tinkernorth.dish.core.model.PadArrangement
 import com.tinkernorth.dish.core.model.PadControl
+import com.tinkernorth.dish.core.model.PadOrientation
 import com.tinkernorth.dish.core.model.PadPoint
+import com.tinkernorth.dish.core.model.padOrientationFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -322,6 +324,192 @@ class GamepadLayoutTest {
 
         assertEquals(PadControl.DPAD, l.controlAt(l.dpadRect.centerX, l.dpadRect.centerY))
     }
+
+    // ── D-080 2D viewports: zero overlap, safe-area containment, tablet caps ──
+
+    @Test
+    fun `upright layout triggers on portrait and narrow split-screen widths`() {
+        assertEquals(PadOrientation.UPRIGHT, padOrientationFor(360 * 2, 800 * 2, DENSITY))
+        assertEquals(PadOrientation.UPRIGHT, padOrientationFor(412 * 2, 915 * 2, DENSITY))
+        assertEquals(PadOrientation.UPRIGHT, padOrientationFor(673 * 2, 841 * 2, DENSITY))
+        assertEquals(PadOrientation.UPRIGHT, padOrientationFor(360 * 2, 400 * 2, DENSITY))
+        assertEquals(PadOrientation.UPRIGHT, padOrientationFor(500 * 2, 360 * 2, DENSITY))
+
+        assertEquals(PadOrientation.LANDSCAPE, padOrientationFor(640 * 2, 360 * 2, DENSITY))
+        assertEquals(PadOrientation.LANDSCAPE, padOrientationFor(892 * 2, 412 * 2, DENSITY))
+        assertEquals(PadOrientation.LANDSCAPE, padOrientationFor(1280 * 2, 800 * 2, DENSITY))
+    }
+
+    @Test
+    fun `tablet viewports cap stick radius, face cluster size, and trackpad width ergonomically`() {
+        for ((wDp, hDp) in listOf(1024 to 768, 1280 to 800)) {
+            val l =
+                computeGamepadLayout(
+                    width = wDp * 2,
+                    height = hDp * 2,
+                    density = DENSITY,
+                    safeInsets = NO_INSETS,
+                    skin = GamepadSkin.DualSense,
+                    trackpad = true,
+                )
+            assertTrue("left stick radius capped on ${wDp}x$hDp", l.leftStick.radius <= MAX_STICK_RADIUS_DP * DENSITY + EPSILON)
+            assertTrue("right stick radius capped on ${wDp}x$hDp", l.rightStick.radius <= MAX_STICK_RADIUS_DP * DENSITY + EPSILON)
+            assertTrue("dpad cluster capped on ${wDp}x$hDp", l.dpadRect.width <= MAX_CLUSTER_SIZE_DP * DENSITY + EPSILON)
+            assertTrue("abxy cluster capped on ${wDp}x$hDp", l.abxyRect.width <= MAX_CLUSTER_SIZE_DP * DENSITY + EPSILON)
+            val tp = l.trackpadRect ?: error("expected DualSense trackpad")
+            assertTrue("trackpad width capped on ${wDp}x$hDp", tp.width <= MAX_TRACKPAD_WIDTH_DP * DENSITY + EPSILON)
+        }
+    }
+
+    @Test
+    fun `tall upright tablets anchor controls inside a 440 dp bottom thumb-reach band with zero overlap`() {
+        val tallTablets =
+            listOf(
+                ViewportCase("tablet-upright-800x1280", 800, 1280, NO_INSETS),
+                ViewportCase("tablet-upright-800x1280-insets", 800, 1280, EdgeInsets(0, 48, 0, 24)),
+                ViewportCase("tablet-upright-1024x1366", 1024, 1366, NO_INSETS),
+            )
+        for (case in tallTablets) {
+            assertTallTabletThumbBand(case)
+        }
+
+        // Portrait phones, foldables, and narrow Split View continue scaling across full safe bounds.
+        for ((wDp, hDp) in listOf(360 to 800, 412 to 915, 673 to 841, 360 to 400)) {
+            val widthPx = wDp * DENSITY.toInt()
+            val heightPx = hDp * DENSITY.toInt()
+            val safeArea = padSafeArea(widthPx, heightPx, DENSITY, NO_INSETS)
+            val layout = computeGamepadLayout(widthPx, heightPx, DENSITY, NO_INSETS, GamepadSkin.Xbox)
+            assertEquals("${wDp}x$hDp uses full safe top", safeArea.top, layout.ltRect.top, EPSILON)
+        }
+    }
+
+    private fun assertTallTabletThumbBand(case: ViewportCase) {
+        val widthPx = case.widthDp * DENSITY.toInt()
+        val heightPx = case.heightDp * DENSITY.toInt()
+        val insetsPx =
+            EdgeInsets(
+                left = case.insetsDp.left * DENSITY.toInt(),
+                top = case.insetsDp.top * DENSITY.toInt(),
+                right = case.insetsDp.right * DENSITY.toInt(),
+                bottom = case.insetsDp.bottom * DENSITY.toInt(),
+            )
+        assertEquals(case.name, PadOrientation.UPRIGHT, padOrientationFor(widthPx, heightPx, DENSITY))
+        val safeArea = padSafeArea(widthPx, heightPx, DENSITY, insetsPx)
+        val bandTop = safeArea.bottom - UPRIGHT_TABLET_BAND_HEIGHT_DP * DENSITY
+
+        for (skin in GamepadSkin.entries) {
+            for (trackpad in listOf(false, true)) {
+                val layout = computeGamepadLayout(widthPx, heightPx, DENSITY, insetsPx, skin, trackpad)
+                assertAllControlsContainedAndDisjoint(case.name, skin, trackpad, layout, safeArea)
+                assertControlsWithinBottomBand(case.name, skin, trackpad, layout, bandTop)
+            }
+        }
+    }
+
+    private fun assertControlsWithinBottomBand(
+        viewportName: String,
+        skin: GamepadSkin,
+        trackpad: Boolean,
+        layout: GamepadLayout,
+        bandTop: Float,
+    ) {
+        val boxes = PadControl.entries.mapNotNull { control -> layout.boundsOf(control)?.let { control to it } }
+        for ((control, box) in boxes) {
+            assertTrue(
+                "$viewportName/$skin(tp=$trackpad) $control top=${box.top} sits above 440 dp bandTop=$bandTop",
+                box.top >= bandTop - EPSILON,
+            )
+        }
+    }
+
+    @Test
+    fun `all 7 canonical viewports plus cutouts and tablets have zero pairwise control overlap and stay inside safe bounds`() {
+        val scenarios =
+            listOf(
+                ViewportCase("phone-portrait-360x800", 360, 800, EdgeInsets(0, 48, 0, 24)),
+                ViewportCase("phone-portrait-412x915", 412, 915, EdgeInsets(0, 48, 0, 24)),
+                ViewportCase("phone-landscape-640x360", 640, 360, NO_INSETS),
+                ViewportCase("phone-landscape-640x360-cutout", 640, 360, EdgeInsets(48, 0, 48, 0)),
+                ViewportCase("phone-landscape-892x412", 892, 412, NO_INSETS),
+                ViewportCase("phone-landscape-892x412-cutout", 892, 412, EdgeInsets(48, 0, 48, 0)),
+                ViewportCase("foldable-unfolded-673x841", 673, 841, EdgeInsets(0, 32, 0, 24)),
+                ViewportCase("split-screen-360x400", 360, 400, NO_INSETS),
+                ViewportCase("narrow-landscape-500x360", 500, 360, NO_INSETS),
+                ViewportCase("tablet-1024x768", 1024, 768, NO_INSETS),
+                ViewportCase("tablet-1280x800", 1280, 800, NO_INSETS),
+            )
+
+        for (case in scenarios) {
+            val widthPx = case.widthDp * DENSITY.toInt()
+            val heightPx = case.heightDp * DENSITY.toInt()
+            val insetsPx =
+                EdgeInsets(
+                    left = case.insetsDp.left * DENSITY.toInt(),
+                    top = case.insetsDp.top * DENSITY.toInt(),
+                    right = case.insetsDp.right * DENSITY.toInt(),
+                    bottom = case.insetsDp.bottom * DENSITY.toInt(),
+                )
+            val safeArea = padSafeArea(widthPx, heightPx, DENSITY, insetsPx)
+
+            for (skin in GamepadSkin.entries) {
+                for (trackpad in listOf(false, true)) {
+                    val layout = computeGamepadLayout(widthPx, heightPx, DENSITY, insetsPx, skin, trackpad)
+                    assertAllControlsContainedAndDisjoint(case.name, skin, trackpad, layout, safeArea)
+                }
+            }
+        }
+    }
+
+    private fun assertAllControlsContainedAndDisjoint(
+        viewportName: String,
+        skin: GamepadSkin,
+        trackpad: Boolean,
+        layout: GamepadLayout,
+        safeArea: Box,
+    ) {
+        val boxes = PadControl.entries.mapNotNull { control -> layout.boundsOf(control)?.let { control to it } }
+        for ((control, box) in boxes) {
+            assertTrue(
+                "$viewportName/$skin(tp=$trackpad) $control must have positive size: $box",
+                box.width > 0f && box.height > 0f,
+            )
+            assertTrue(
+                "$viewportName/$skin(tp=$trackpad) $control left=${box.left} < safe.left=${safeArea.left}",
+                box.left >= safeArea.left - EPSILON,
+            )
+            assertTrue(
+                "$viewportName/$skin(tp=$trackpad) $control top=${box.top} < safe.top=${safeArea.top}",
+                box.top >= safeArea.top - EPSILON,
+            )
+            assertTrue(
+                "$viewportName/$skin(tp=$trackpad) $control right=${box.right} > safe.right=${safeArea.right}",
+                box.right <= safeArea.right + EPSILON,
+            )
+            assertTrue(
+                "$viewportName/$skin(tp=$trackpad) $control bottom=${box.bottom} > safe.bottom=${safeArea.bottom}",
+                box.bottom <= safeArea.bottom + EPSILON,
+            )
+        }
+        for (i in boxes.indices) {
+            for (j in i + 1 until boxes.size) {
+                val (c1, b1) = boxes[i]
+                val (c2, b2) = boxes[j]
+                val overlapsX = b1.left < b2.right - EPSILON && b2.left < b1.right - EPSILON
+                val overlapsY = b1.top < b2.bottom - EPSILON && b2.top < b1.bottom - EPSILON
+                assertTrue(
+                    "$viewportName/$skin(tp=$trackpad) overlap between $c1 ($b1) and $c2 ($b2)",
+                    !(overlapsX && overlapsY),
+                )
+            }
+        }
+    }
+
+    private data class ViewportCase(
+        val name: String,
+        val widthDp: Int,
+        val heightDp: Int,
+        val insetsDp: EdgeInsets,
+    )
 
     private companion object {
         const val WIDTH = 2000

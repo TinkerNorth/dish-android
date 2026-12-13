@@ -12,15 +12,22 @@
      own .setError(msg) drives the error stroke + the helper-text row + the
      a11y live-region announcement in one call, which is both spec-correct
      and announces failures to TalkBack users (the prior TextView did not). -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:orientation="vertical"
     android:background="@drawable/bg_pill"
-    android:paddingHorizontal="@dimen/spacing_6xl"
-    android:paddingVertical="@dimen/size_22">
+    android:clipToPadding="false"
+    android:fillViewport="true"
+    android:overScrollMode="ifContentScrolls">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="@dimen/spacing_6xl"
+        android:paddingVertical="@dimen/size_22">
 
     <TextView
         style="@style/TextAppearance.Dish.Label.Accent"
@@ -57,6 +64,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:hint="@string/pair_dialog_pin_hint"
+            android:imeOptions="actionDone"
             android:inputType="numberPassword"
             android:maxLength="8"
             android:autofillHints="@null"
@@ -121,4 +129,5 @@
             android:layout_marginTop="@dimen/spacing_lg"
             android:text="@string/pair_dialog_request_approval" />
     </LinearLayout>
-</LinearLayout>
+    </LinearLayout>
+</androidx.core.widget.NestedScrollView>

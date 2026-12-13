@@ -117,6 +117,10 @@ class GamepadActivityHost(
         lowPowerManager.dimNow()
     }
 
+    fun suppressStreamingPill() {
+        lowPowerManager.suppressStreamingHint()
+    }
+
     fun setScreenHold(active: Boolean) {
         screenHold.value = active
     }

@@ -87,6 +87,7 @@ class LowPowerDim internal constructor(
     private val insetsController = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
     private val step = activity.resources.getDimensionPixelSize(R.dimen.low_power_drift_step)
     private val margin = activity.resources.getDimensionPixelSize(R.dimen.low_power_drift_margin)
+    private val compactMargin = activity.resources.getDimensionPixelSize(R.dimen.spacing_md)
 
     internal fun install() {
         ViewCompat.setOnApplyWindowInsetsListener(dim.root, ::keepClearOfTheEdges)
@@ -213,13 +214,21 @@ class LowPowerDim internal constructor(
         val bars = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars())
         val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
         val edges = Insets.max(bars, cutout)
-        view.setPadding(edges.left + margin, edges.top + margin, edges.right + margin, edges.bottom + margin)
-        return insets
+        val verticalMargin =
+            if (activity.resources.configuration.screenHeightDp < COMPACT_HEIGHT_DP) compactMargin else margin
+        view.setPadding(
+            edges.left + margin,
+            edges.top + verticalMargin,
+            edges.right + margin,
+            edges.bottom + verticalMargin,
+        )
+        return WindowInsetsCompat.CONSUMED
     }
 
     private companion object {
         const val HINTS_SHOWN_MS = 10_000L
         const val HINT_FADE_MS = 300L
+        const val COMPACT_HEIGHT_DP = 480
     }
 }
 

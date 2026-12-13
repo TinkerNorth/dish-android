@@ -4,7 +4,7 @@
 package com.tinkernorth.dish.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.FilledTonalButton
@@ -24,13 +25,15 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishBlockerCard
 import com.tinkernorth.dish.ui.kit.DishEmptyCard
 import com.tinkernorth.dish.ui.kit.DishPcCard
 import com.tinkernorth.dish.ui.kit.DishPcCardUi
 import com.tinkernorth.dish.ui.kit.DishTone
+import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
+import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
@@ -53,9 +56,9 @@ data class ConnectionsScreenUi(
 )
 
 /**
- * Connections place (D-62, D-66, D-68, D-70): adaptive single-pane (< 840 dp) / two-pane (>= 840 dp)
- * list-detail surface with Scan, + Add (unified single-field host[:port] sheet), blocker cards,
- * PC cards with slot meters, and unified PC detail pane.
+ * Connections place (D-62, D-66, D-68, D-70, D-80): strict 2D two-pane gate (`>= 840 dp × >= 480 dp`),
+ * reading/grid width caps (`680 dp` / `1440 dp`), optional title suppression when hosted under a
+ * standalone activity toolbar, and inline compact update accessory support.
  */
 @Composable
 fun ConnectionsScreen(
@@ -69,41 +72,62 @@ fun ConnectionsScreen(
     onSecondaryAction: (String) -> Unit,
     detailPane: @Composable (showBackButton: Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    showTitle: Boolean = true,
+    extraBottomPadding: Dp = DishSpace.s0,
+    headerAccessory: (@Composable () -> Unit)? = null,
 ) {
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val twoPane = maxWidth >= CONNECTIONS_LIST_DETAIL_BREAKPOINT
-        if (twoPane) {
-            Row(modifier = Modifier.fillMaxSize()) {
-                ConnectionsListPane(
-                    ui = ui,
-                    onScan = onScan,
-                    onAddByAddress = onAddByAddress,
-                    onAddBluetooth = onAddBluetooth,
-                    onBlockerAction = onBlockerAction,
-                    onSelectConnection = onSelectConnection,
-                    onPrimaryAction = onPrimaryAction,
-                    onSecondaryAction = onSecondaryAction,
-                    modifier = Modifier.weight(CONNECTIONS_LIST_WEIGHT),
-                )
-                VerticalDivider(color = DishTheme.colors.outlineSubtle)
-                Column(modifier = Modifier.weight(CONNECTIONS_DETAIL_WEIGHT).fillMaxHeight()) {
-                    detailPane(false)
+    val metrics = currentDishWindowMetrics()
+    val twoPane = metrics.supportsTwoPane
+    val listPageInset = metrics.listPanePageInset
+    val verticalPad = if (metrics.isCompactHeight) DishSpace.s4 else DishSpace.s8
+    val listPane: @Composable (Modifier) -> Unit = { paneModifier ->
+        ConnectionsListPane(
+            ui = ui,
+            showTitle = showTitle,
+            pageInset = listPageInset,
+            verticalPad = verticalPad,
+            extraBottomPadding = extraBottomPadding,
+            compactHeight = metrics.isCompactHeight,
+            headerAccessory = headerAccessory,
+            onScan = onScan,
+            onAddByAddress = onAddByAddress,
+            onAddBluetooth = onAddBluetooth,
+            onBlockerAction = onBlockerAction,
+            onSelectConnection = onSelectConnection,
+            onPrimaryAction = onPrimaryAction,
+            onSecondaryAction = onSecondaryAction,
+            modifier = paneModifier,
+        )
+    }
+    ConnectionsPaneScaffold(
+        twoPane = twoPane,
+        hasSelection = ui.selectedConnectionId != null,
+        listPane = listPane,
+        detailPane = detailPane,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun ConnectionsPaneScaffold(
+    twoPane: Boolean,
+    hasSelection: Boolean,
+    listPane: @Composable (Modifier) -> Unit,
+    detailPane: @Composable (showBackButton: Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(contentAlignment = Alignment.TopCenter, modifier = modifier.fillMaxSize()) {
+        when {
+            twoPane ->
+                Row(modifier = Modifier.widthIn(max = DishLayout.contentMaxGrid).fillMaxSize()) {
+                    listPane(Modifier.weight(CONNECTIONS_LIST_WEIGHT))
+                    VerticalDivider(color = DishTheme.colors.outlineSubtle)
+                    Column(modifier = Modifier.weight(CONNECTIONS_DETAIL_WEIGHT).fillMaxHeight()) {
+                        detailPane(false)
+                    }
                 }
-            }
-        } else if (ui.selectedConnectionId != null) {
-            detailPane(true)
-        } else {
-            ConnectionsListPane(
-                ui = ui,
-                onScan = onScan,
-                onAddByAddress = onAddByAddress,
-                onAddBluetooth = onAddBluetooth,
-                onBlockerAction = onBlockerAction,
-                onSelectConnection = onSelectConnection,
-                onPrimaryAction = onPrimaryAction,
-                onSecondaryAction = onSecondaryAction,
-                modifier = Modifier.fillMaxSize(),
-            )
+            hasSelection -> detailPane(true)
+            else -> listPane(Modifier.widthIn(max = DishLayout.contentMaxReading).fillMaxSize())
         }
     }
 }
@@ -111,6 +135,12 @@ fun ConnectionsScreen(
 @Composable
 private fun ConnectionsListPane(
     ui: ConnectionsScreenUi,
+    showTitle: Boolean,
+    pageInset: Dp,
+    verticalPad: Dp,
+    extraBottomPadding: Dp,
+    compactHeight: Boolean,
+    headerAccessory: (@Composable () -> Unit)?,
     onScan: () -> Unit,
     onAddByAddress: () -> Unit,
     onAddBluetooth: () -> Unit,
@@ -121,13 +151,22 @@ private fun ConnectionsListPane(
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
-        contentPadding = PaddingValues(horizontal = DishSpace.s8, vertical = DishSpace.s8),
-        verticalArrangement = Arrangement.spacedBy(DishSpace.s6),
+        contentPadding =
+            PaddingValues(
+                start = pageInset,
+                top = verticalPad,
+                end = pageInset,
+                bottom = verticalPad + extraBottomPadding,
+            ),
+        verticalArrangement = Arrangement.spacedBy(DishSpace.cardGap),
         modifier = modifier.fillMaxSize(),
     ) {
         item(key = "hdr") {
             ConnectionsHeaderBar(
+                showTitle = showTitle,
+                compactHeight = compactHeight,
                 scanning = ui.scanning,
+                headerAccessory = headerAccessory,
                 onScan = onScan,
                 onAddByAddress = onAddByAddress,
                 onAddBluetooth = onAddBluetooth,
@@ -167,7 +206,10 @@ private fun ConnectionsListPane(
 
 @Composable
 private fun ConnectionsHeaderBar(
+    showTitle: Boolean,
+    compactHeight: Boolean,
     scanning: Boolean,
+    headerAccessory: (@Composable () -> Unit)?,
     onScan: () -> Unit,
     onAddByAddress: () -> Unit,
     onAddBluetooth: () -> Unit,
@@ -176,11 +218,23 @@ private fun ConnectionsHeaderBar(
         verticalArrangement = Arrangement.spacedBy(DishSpace.s4),
         modifier = Modifier.fillMaxWidth().padding(bottom = DishSpace.s2),
     ) {
-        Text(
-            text = stringResource(id = R.string.nav_connections),
-            style = DishType.display,
-            color = DishTheme.colors.onSurface,
-        )
+        if (showTitle) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(DishSpace.s4),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = stringResource(id = R.string.nav_connections),
+                    style = if (compactHeight) DishType.title else DishType.display,
+                    color = DishTheme.colors.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                headerAccessory?.invoke()
+            }
+        } else if (headerAccessory != null) {
+            headerAccessory()
+        }
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
             verticalArrangement = Arrangement.spacedBy(DishSpace.s3),
@@ -199,6 +253,5 @@ private fun ConnectionsHeaderBar(
     }
 }
 
-private val CONNECTIONS_LIST_DETAIL_BREAKPOINT = 840.dp
 private const val CONNECTIONS_LIST_WEIGHT = 0.44f
 private const val CONNECTIONS_DETAIL_WEIGHT = 0.56f

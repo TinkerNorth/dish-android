@@ -11,13 +11,18 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.View
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.graphics.Insets
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updatePadding
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -58,10 +63,10 @@ import com.tinkernorth.dish.ui.common.NotificationsOffers
 import com.tinkernorth.dish.ui.common.StreamTileController
 import com.tinkernorth.dish.ui.common.StreamTiles
 import com.tinkernorth.dish.ui.common.applyDishActivityTransitions
-import com.tinkernorth.dish.ui.common.applyDishSystemBars
 import com.tinkernorth.dish.ui.common.attachGamepadHost
 import com.tinkernorth.dish.ui.common.connectionErrorWords
 import com.tinkernorth.dish.ui.common.dropReplayedFloatRequest
+import com.tinkernorth.dish.ui.common.enableDishEdgeToEdge
 import com.tinkernorth.dish.ui.common.observeWhileStarted
 import com.tinkernorth.dish.ui.common.openExternalLink
 import com.tinkernorth.dish.ui.common.takeFloatRequest
@@ -73,7 +78,9 @@ import com.tinkernorth.dish.ui.screens.MainShellComposeRoot
 import com.tinkernorth.dish.ui.screens.MainShellComposeSources
 import com.tinkernorth.dish.ui.screens.MainShellController
 import com.tinkernorth.dish.ui.screens.MainShellDeps
+import com.tinkernorth.dish.ui.screens.MainShellNavigationViewModel
 import com.tinkernorth.dish.ui.screens.MainShellViewModels
+import com.tinkernorth.dish.ui.screens.SessionLeaveMode
 import com.tinkernorth.dish.ui.screens.UnboundUndoToken
 import com.tinkernorth.dish.ui.theme.applyDishRoleOverlay
 import dagger.hilt.android.AndroidEntryPoint
@@ -89,6 +96,7 @@ class MainActivity :
     private val connectionsViewModel: ConnectionsViewModel by viewModels()
     private val detailViewModel: ControllerDetailViewModel by viewModels()
     private val settingsViewModel: DishSettingsViewModel by viewModels()
+    private val shellNavViewModel: MainShellNavigationViewModel by viewModels()
 
     @Inject lateinit var satellite: SatelliteConnectionManager
 
@@ -181,10 +189,11 @@ class MainActivity :
         notificationsAsk = notificationsAsks.register(this)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        gamepadHost = attachHost()
+        gamepadHost = attachHost().also(GamepadActivityHost::suppressStreamingPill)
         streamTile = streamTiles.attach(this, binding.root)
         notificationsOffers.attach(this)
-        applyDishSystemBars(binding.root)
+        enableDishEdgeToEdge()
+        ViewCompat.setOnApplyWindowInsetsListener(binding.lowPowerChipContainer, ::padCountdownOverlay)
         applyDishActivityTransitions()
         shellController =
             MainShellController(
@@ -200,6 +209,7 @@ class MainActivity :
                         notifications = notifications,
                         nav = nav,
                     ),
+                navViewModel = shellNavViewModel,
                 hooks = this,
             )
         installComposeShell()
@@ -229,6 +239,8 @@ class MainActivity :
         splashHandler.removeCallbacks(releaseSplashHold)
     }
 
+    // DishSessionBar owns the live microphone indicator on MainActivity, so suppress the legacy
+    // floating XML mic chip here to prevent collisions with Compose chrome.
     private fun attachHost() =
         attachGamepadHost(
             binding.root,
@@ -236,11 +248,22 @@ class MainActivity :
             gamepadRegistry,
             notifications,
             lowPowerDims,
-            micIndicator,
+            micIndicator = null,
             inputTiming,
             reachability,
             capabilityComposer,
         )
+
+    private fun padCountdownOverlay(
+        view: View,
+        insets: WindowInsetsCompat,
+    ): WindowInsetsCompat {
+        val bars = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars())
+        val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+        val edges = Insets.max(bars, cutout)
+        view.updatePadding(left = edges.left, top = edges.top, right = edges.right, bottom = edges.bottom)
+        return insets
+    }
 
     private fun observeActivityStreams() {
         observeWhileStarted(dimTimeoutStore.state, gamepadHost::setDimTimeout)
@@ -388,6 +411,14 @@ class MainActivity :
 
     override fun dimNow() {
         if (::gamepadHost.isInitialized) gamepadHost.dimNow()
+    }
+
+    override fun leaveSession(mode: SessionLeaveMode) {
+        if (!::streamTile.isInitialized) return
+        when (mode) {
+            SessionLeaveMode.FLOAT_TILE -> streamTile.float()
+            SessionLeaveMode.BACKGROUND -> streamTile.keepPlayingInTheBackground()
+        }
     }
 
     override fun toggleMicMute() = micIndicator.toggleAll()

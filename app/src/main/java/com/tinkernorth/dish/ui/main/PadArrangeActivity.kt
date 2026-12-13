@@ -32,6 +32,11 @@ class PadArrangeActivity : BaseGamepadHostActivity() {
 
     private lateinit var binding: ActivityPadArrangeBinding
 
+    // Floating mic and streaming pills would sit over live controls being positioned in the arranger.
+    override val showsMicChip: Boolean get() = false
+
+    override val showsStreamingPill: Boolean get() = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // D-73: arranger follows the same upright + landscape orientation support as play surfaces.

@@ -55,6 +55,8 @@ abstract class BaseGamepadHostActivity : AppCompatActivity() {
     // control surface would steal pad touches.
     protected open val showsMicChip: Boolean get() = true
 
+    protected open val showsStreamingPill: Boolean get() = true
+
     protected open val holdsScreenAwake: Boolean get() = false
 
     protected fun installGamepadHost(rootView: View) {
@@ -70,6 +72,7 @@ abstract class BaseGamepadHostActivity : AppCompatActivity() {
                 reachability,
                 capabilityComposer,
             ).also { host ->
+                if (!showsStreamingPill) host.suppressStreamingPill()
                 host.setScreenHold(holdsScreenAwake)
                 observeWhileStarted(dimTimeoutStore.state, host::setDimTimeout)
             }

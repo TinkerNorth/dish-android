@@ -4,7 +4,7 @@
 package com.tinkernorth.dish.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.FilledTonalButton
@@ -21,18 +22,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishControllerCard
 import com.tinkernorth.dish.ui.kit.DishControllerCardUi
 import com.tinkernorth.dish.ui.kit.DishEmptyCard
+import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
+import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
 
 /**
- * Controllers place (D-62, D-70): adaptive single-pane (< 840 dp) or two-pane (>= 840 dp)
- * list-detail surface hosting controller cards and the active detail pane.
+ * Controllers place (D-62, D-70, D-80): strict 2D two-pane gate (`>= 840 dp × >= 480 dp`).
+ * Landscape phones stay single-pane push navigation; single-column lists clamp to
+ * `contentMaxReading` (`680 dp`), and two-pane views clamp to `contentMaxGrid` (`1440 dp`).
  */
 @Composable
 fun ControllersScreen(
@@ -46,15 +50,28 @@ fun ControllersScreen(
     onAddController: () -> Unit,
     detailPane: @Composable (showBackButton: Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    headerAccessory: (@Composable () -> Unit)? = null,
 ) {
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val twoPane = maxWidth >= LIST_DETAIL_BREAKPOINT
+    val metrics = currentDishWindowMetrics()
+    val twoPane = metrics.supportsTwoPane
+    val listPageInset = metrics.listPanePageInset
+    val verticalPad = if (metrics.isCompactHeight) DishSpace.s4 else DishSpace.s8
+    Box(contentAlignment = Alignment.TopCenter, modifier = modifier.fillMaxSize()) {
         if (twoPane) {
-            Row(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier =
+                    Modifier
+                        .widthIn(max = DishLayout.contentMaxGrid)
+                        .fillMaxSize(),
+            ) {
                 ControllersListPane(
                     controllers = controllers,
                     selectedSlotId = selectedSlotId,
                     showNoControllersEmpty = showNoControllersEmpty,
+                    pageInset = listPageInset,
+                    verticalPad = verticalPad,
+                    compactHeight = metrics.isCompactHeight,
+                    headerAccessory = headerAccessory,
                     onSelectSlot = onSelectSlot,
                     onPrimaryAction = onPrimaryAction,
                     onSecondaryAction = onSecondaryAction,
@@ -74,12 +91,16 @@ fun ControllersScreen(
                 controllers = controllers,
                 selectedSlotId = null,
                 showNoControllersEmpty = showNoControllersEmpty,
+                pageInset = listPageInset,
+                verticalPad = verticalPad,
+                compactHeight = metrics.isCompactHeight,
+                headerAccessory = headerAccessory,
                 onSelectSlot = onSelectSlot,
                 onPrimaryAction = onPrimaryAction,
                 onSecondaryAction = onSecondaryAction,
                 onFixAction = onFixAction,
                 onAddController = onAddController,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.widthIn(max = DishLayout.contentMaxReading).fillMaxSize(),
             )
         }
     }
@@ -90,6 +111,10 @@ private fun ControllersListPane(
     controllers: List<DishControllerCardUi>,
     selectedSlotId: String?,
     showNoControllersEmpty: Boolean,
+    pageInset: Dp,
+    verticalPad: Dp,
+    compactHeight: Boolean,
+    headerAccessory: (@Composable () -> Unit)?,
     onSelectSlot: (String) -> Unit,
     onPrimaryAction: (String) -> Unit,
     onSecondaryAction: (String) -> Unit,
@@ -98,21 +123,23 @@ private fun ControllersListPane(
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
-        contentPadding = PaddingValues(horizontal = DishSpace.s8, vertical = DishSpace.s8),
-        verticalArrangement = Arrangement.spacedBy(DishSpace.s6),
+        contentPadding = PaddingValues(horizontal = pageInset, vertical = verticalPad),
+        verticalArrangement = Arrangement.spacedBy(DishSpace.cardGap),
         modifier = modifier.fillMaxSize(),
     ) {
         item(key = "hdr") {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
                 modifier = Modifier.fillMaxWidth().padding(bottom = DishSpace.s2),
             ) {
                 Text(
                     text = stringResource(id = R.string.nav_controllers),
-                    style = DishType.display,
+                    style = if (compactHeight) DishType.title else DishType.display,
                     color = DishTheme.colors.onSurface,
                     modifier = Modifier.weight(1f),
                 )
+                headerAccessory?.invoke()
                 FilledTonalButton(onClick = onAddController) {
                     Text(text = stringResource(id = R.string.action_add))
                 }
@@ -142,6 +169,5 @@ private fun ControllersListPane(
     }
 }
 
-private val LIST_DETAIL_BREAKPOINT = 840.dp
 private const val LIST_PANE_WEIGHT = 0.44f
 private const val DETAIL_PANE_WEIGHT = 0.56f

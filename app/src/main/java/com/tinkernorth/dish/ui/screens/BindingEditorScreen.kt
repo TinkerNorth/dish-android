@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,10 +12,17 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -28,7 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +49,7 @@ import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishErrorBanner
 import com.tinkernorth.dish.ui.kit.DishEyebrow
 import com.tinkernorth.dish.ui.kit.DishTone
+import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
@@ -97,13 +106,19 @@ fun BindingEditorScreen(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var confirmDiscard by remember { mutableStateOf(false) }
+    var confirmDiscard by rememberSaveable { mutableStateOf(false) }
     val requestLeave = { handleLeaveRequest(ui.isDirty, onConfirmPrompt = { confirmDiscard = true }, onLeave = onNavigateBack) }
     BackHandler(enabled = ui.isDirty && ui.applyingMessage == null) {
         confirmDiscard = true
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(
+        contentAlignment = Alignment.TopCenter,
+        modifier =
+            modifier
+                .fillMaxSize()
+                .background(DishTheme.colors.background),
+    ) {
         BindingEditorScaffold(
             ui = ui,
             onSelectHost = onSelectHost,
@@ -134,7 +149,14 @@ private fun BindingEditorScaffold(
     onManageConnections: () -> Unit,
     onRequestLeave: () -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxSize()) {
+    val safeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout).union(WindowInsets.ime)
+    Column(
+        modifier =
+            Modifier
+                .windowInsetsPadding(safeInsets)
+                .widthIn(max = DishLayout.contentMaxReading)
+                .fillMaxSize(),
+    ) {
         BindingEditorTopBar(
             title = stringResource(id = if (ui.isBound) R.string.dish_configure_binding else R.string.dish_bind),
             subtitle = ui.controllerName,

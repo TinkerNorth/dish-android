@@ -41,6 +41,7 @@ class LowPowerManager(
 
     private var isStreaming = false
     private var dimsEnabled = false
+    private var streamingHintSuppressed = false
     private var inactivityDelayMs: Long? = INACTIVITY_DELAY_MS
 
     private var savedBrightness = -1f
@@ -54,6 +55,12 @@ class LowPowerManager(
         if (state.value == State.IDLE && dimsEnabled) {
             resetInactivityTimer()
         }
+    }
+
+    /** Suppresses the legacy XML streaming pill on screens whose Compose chrome owns session actions. */
+    fun suppressStreamingHint() {
+        streamingHintSuppressed = true
+        views?.llStreamingHint?.visibility = View.GONE
     }
 
     /** Manually enters the OLED dim overlay right away (e.g. from the session bar's Dim button). */
@@ -149,7 +156,7 @@ class LowPowerManager(
     private fun applyStreamingHintVisibility() {
         val v = views ?: return
         v.llStreamingHint.visibility =
-            if (isStreaming && state.value == State.IDLE) View.VISIBLE else View.GONE
+            if (!streamingHintSuppressed && isStreaming && state.value == State.IDLE) View.VISIBLE else View.GONE
     }
 
     companion object {

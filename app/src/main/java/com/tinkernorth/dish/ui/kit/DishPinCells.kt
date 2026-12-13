@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,6 +19,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.ui.theme.DishShape
@@ -42,13 +46,31 @@ fun DishPinCells(
     isError: Boolean = false,
 ) {
     val sanitized = sanitizePinDigits(value)
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     BasicTextField(
         value = sanitized,
         onValueChange = { incoming -> dispatchPinInput(incoming, sanitized, onValueChange, onComplete) },
         enabled = enabled,
         singleLine = true,
         cursorBrush = SolidColor(DishTheme.colors.primary),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+        keyboardOptions =
+            KeyboardOptions(
+                keyboardType = KeyboardType.NumberPassword,
+                imeAction = ImeAction.Done,
+            ),
+        keyboardActions =
+            KeyboardActions(
+                onDone = {
+                    completePinOnImeDone(
+                        digits = sanitized,
+                        onComplete = onComplete,
+                        dismissKeyboard = {
+                            dismissPinKeyboard(focusManager::clearFocus, keyboard)
+                        },
+                    )
+                },
+            ),
         modifier = modifier,
         decorationBox = { PinCellRow(digits = sanitized, isError = isError) },
     )
@@ -102,6 +124,25 @@ private fun dispatchPinInput(
     if (cleaned.length == PIN_CELL_COUNT && cleaned != previous) {
         onComplete(cleaned)
     }
+}
+
+private fun completePinOnImeDone(
+    digits: String,
+    onComplete: (String) -> Unit,
+    dismissKeyboard: () -> Unit,
+) {
+    if (digits.length == PIN_CELL_COUNT) {
+        onComplete(digits)
+    }
+    dismissKeyboard()
+}
+
+private fun dismissPinKeyboard(
+    clearFocus: () -> Unit,
+    keyboard: androidx.compose.ui.platform.SoftwareKeyboardController?,
+) {
+    clearFocus()
+    keyboard?.hide()
 }
 
 internal fun sanitizePinDigits(raw: String): String = raw.filter(Char::isDigit).take(PIN_CELL_COUNT)

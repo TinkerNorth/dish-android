@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.util.AttributeSet
+import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
 import androidx.core.content.ContextCompat
@@ -50,6 +51,11 @@ class TouchpadSurfaceView
                 invalidate()
             }
 
+        private val insetPx: Float = dpToPx(INSET_DP)
+        private val labelLiftPx: Float = dpToPx(LABEL_LIFT_DP)
+        private val hintGapPx: Float = dpToPx(HINT_GAP_DP)
+        private val fingerRadiusPx: Float = dpToPx(FINGER_RADIUS_DP)
+
         private val bgPaint =
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = ContextCompat.getColor(context, R.color.colorSurfaceDim)
@@ -59,7 +65,7 @@ class TouchpadSurfaceView
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = ContextCompat.getColor(context, R.color.colorTouchpadOutline)
                 style = Paint.Style.STROKE
-                strokeWidth = OUTLINE_STROKE_PX
+                strokeWidth = dpToPx(OUTLINE_STROKE_DP)
             }
         private val fingerPaint =
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -69,15 +75,19 @@ class TouchpadSurfaceView
         private val labelPaint =
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = ContextCompat.getColor(context, R.color.colorOnSurface)
-                textSize = LABEL_TEXT_PX
+                textSize = spToPx(LABEL_TEXT_SP)
                 textAlign = Paint.Align.CENTER
             }
         private val hintPaint =
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = ContextCompat.getColor(context, R.color.colorOnSurfaceVariant)
-                textSize = HINT_TEXT_PX
+                textSize = spToPx(HINT_TEXT_SP)
                 textAlign = Paint.Align.CENTER
             }
+
+        private fun dpToPx(dp: Float): Float = dp * resources.displayMetrics.density
+
+        private fun spToPx(sp: Float): Float = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, resources.displayMetrics)
 
         var label: String = ""
             set(value) {
@@ -158,13 +168,13 @@ class TouchpadSurfaceView
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            canvas.drawRect(INSET_PX, INSET_PX, width - INSET_PX, height - INSET_PX, bgPaint)
-            canvas.drawRect(INSET_PX, INSET_PX, width - INSET_PX, height - INSET_PX, outlinePaint)
+            canvas.drawRect(insetPx, insetPx, width - insetPx, height - insetPx, bgPaint)
+            canvas.drawRect(insetPx, insetPx, width - insetPx, height - insetPx, outlinePaint)
 
             val cx = width / 2f
-            val labelY = height / 2f - LABEL_LIFT_PX
+            val labelY = height / 2f - labelLiftPx
             if (label.isNotEmpty()) canvas.drawText(label, cx, labelY, labelPaint)
-            if (hint.isNotEmpty()) canvas.drawText(hint, cx, labelY + HINT_OFFSET_PX, hintPaint)
+            if (hint.isNotEmpty()) canvas.drawText(hint, cx, labelY + hintPaint.fontSpacing + hintGapPx, hintPaint)
 
             val state = fingers.state
             if (state.finger0Active) drawFinger(canvas, state.finger0X, state.finger0Y)
@@ -178,7 +188,7 @@ class TouchpadSurfaceView
         ) {
             val px = ((x.toInt() + HALF_INT16).toFloat() / NORM_INT16_SPAN) * width
             val py = ((y.toInt() + HALF_INT16).toFloat() / NORM_INT16_SPAN) * height
-            canvas.drawCircle(px, py, FINGER_RADIUS_PX, fingerPaint)
+            canvas.drawCircle(px, py, fingerRadiusPx, fingerPaint)
         }
 
         companion object {
@@ -186,15 +196,12 @@ class TouchpadSurfaceView
 
             const val DIM_ALPHA: Float = 0.4f
 
-            // Raw pixels, as this view has always drawn them. A @dimen would scale them with
-            // density, which is a visual change to make with a device in hand, and lint refuses
-            // a px token, so the sizes stay here as the view's own drawing constants.
-            private const val INSET_PX: Float = 8f
-            private const val OUTLINE_STROKE_PX: Float = 4f
-            private const val LABEL_TEXT_PX: Float = 56f
-            private const val HINT_TEXT_PX: Float = 28f
-            private const val LABEL_LIFT_PX: Float = 8f
-            private const val HINT_OFFSET_PX: Float = 44f
-            private const val FINGER_RADIUS_PX: Float = 32f
+            private const val INSET_DP: Float = 4f
+            private const val OUTLINE_STROKE_DP: Float = 1.5f
+            private const val LABEL_TEXT_SP: Float = 20f
+            private const val HINT_TEXT_SP: Float = 12f
+            private const val LABEL_LIFT_DP: Float = 4f
+            private const val HINT_GAP_DP: Float = 6f
+            private const val FINGER_RADIUS_DP: Float = 14f
         }
     }

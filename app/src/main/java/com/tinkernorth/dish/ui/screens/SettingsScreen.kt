@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -12,7 +13,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
@@ -22,10 +26,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.Dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.source.store.DimTimeout
 import com.tinkernorth.dish.source.store.GlobalFeatureSettings
@@ -36,6 +44,8 @@ import com.tinkernorth.dish.source.store.UsbDefaultPath
 import com.tinkernorth.dish.source.store.UsbInputPreferences
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishEyebrow
+import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
+import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
@@ -173,46 +183,72 @@ fun SettingsScreen(
     ui: SettingsScreenUi,
     onIntent: (SettingsIntent) -> Unit,
     modifier: Modifier = Modifier,
+    showTitle: Boolean = true,
+    extraBottomPadding: Dp = DishSpace.s0,
+    headerAccessory: (@Composable () -> Unit)? = null,
 ) {
-    LazyColumn(
-        contentPadding = PaddingValues(horizontal = DishSpace.s8, vertical = DishSpace.s8),
-        verticalArrangement = Arrangement.spacedBy(DishSpace.s6),
-        modifier = modifier.fillMaxSize(),
+    val metrics = currentDishWindowMetrics()
+    val pageInset = metrics.pageInset
+    val verticalPad = if (metrics.isCompactHeight) DishSpace.s4 else DishSpace.s8
+    Box(contentAlignment = Alignment.TopCenter, modifier = modifier.fillMaxSize()) {
+        LazyColumn(
+            contentPadding =
+                PaddingValues(
+                    start = pageInset,
+                    top = verticalPad,
+                    end = pageInset,
+                    bottom = verticalPad + extraBottomPadding,
+                ),
+            verticalArrangement = Arrangement.spacedBy(DishSpace.s6),
+            modifier =
+                Modifier
+                    .widthIn(max = DishLayout.contentMaxReading)
+                    .fillMaxSize(),
+        ) {
+            if (showTitle || headerAccessory != null) {
+                item(key = "title") {
+                    SettingsHeaderRow(
+                        showTitle = showTitle,
+                        compactHeight = metrics.isCompactHeight,
+                        headerAccessory = headerAccessory,
+                    )
+                }
+            }
+            item(key = "s1_device") { SettingsThisDeviceSection(ui = ui, onIntent = onIntent) }
+            item(key = "s2_appearance") { SettingsAppearanceSection(themeMode = ui.themeMode, onIntent = onIntent) }
+            item(key = "s3_forwarded") { SettingsForwardedFeaturesSection(ui = ui, onIntent = onIntent) }
+            item(key = "s4_power") { SettingsPowerAndScreenSection(ui = ui, onIntent = onIntent) }
+            item(key = "s5_platform") { SettingsPlatformAndInputSection(ui = ui, onIntent = onIntent) }
+            item(key = "s6_updates") { SettingsUpdatesAndDbSection(ui = ui, onIntent = onIntent) }
+            item(key = "s7_setup") { SettingsSetupAndHelpSection(ui = ui, onIntent = onIntent) }
+            item(key = "s8_diagnostics") {
+                SettingsDiagnosticsSection(crashReportingEnabled = ui.crashReportingEnabled, onIntent = onIntent)
+            }
+            item(key = "s9_about") { SettingsAboutAndSupportSection(ui = ui, onIntent = onIntent) }
+        }
+    }
+}
+
+@Composable
+private fun SettingsHeaderRow(
+    showTitle: Boolean,
+    compactHeight: Boolean,
+    headerAccessory: (@Composable () -> Unit)?,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(DishSpace.s4),
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        item(key = "title") {
+        if (showTitle) {
             Text(
                 text = stringResource(id = R.string.settings_title),
-                style = DishType.display,
+                style = if (compactHeight) DishType.title else DishType.display,
                 color = DishTheme.colors.onSurface,
+                modifier = Modifier.weight(1f),
             )
         }
-        item(key = "s1_device") {
-            SettingsThisDeviceSection(ui = ui, onIntent = onIntent)
-        }
-        item(key = "s2_appearance") {
-            SettingsAppearanceSection(themeMode = ui.themeMode, onIntent = onIntent)
-        }
-        item(key = "s3_forwarded") {
-            SettingsForwardedFeaturesSection(ui = ui, onIntent = onIntent)
-        }
-        item(key = "s4_power") {
-            SettingsPowerAndScreenSection(ui = ui, onIntent = onIntent)
-        }
-        item(key = "s5_platform") {
-            SettingsPlatformAndInputSection(ui = ui, onIntent = onIntent)
-        }
-        item(key = "s6_updates") {
-            SettingsUpdatesAndDbSection(ui = ui, onIntent = onIntent)
-        }
-        item(key = "s7_setup") {
-            SettingsSetupAndHelpSection(ui = ui, onIntent = onIntent)
-        }
-        item(key = "s8_diagnostics") {
-            SettingsDiagnosticsSection(crashReportingEnabled = ui.crashReportingEnabled, onIntent = onIntent)
-        }
-        item(key = "s9_about") {
-            SettingsAboutAndSupportSection(ui = ui, onIntent = onIntent)
-        }
+        headerAccessory?.invoke()
     }
 }
 
@@ -221,8 +257,9 @@ private fun SettingsThisDeviceSection(
     ui: SettingsScreenUi,
     onIntent: (SettingsIntent) -> Unit,
 ) {
-    var draft by remember(ui.deviceName) { mutableStateOf(ui.deviceName) }
+    var draft by rememberSaveable(ui.deviceName) { mutableStateOf(ui.deviceName) }
     val changed = draft.trim() != ui.deviceName
+    val focusManager = LocalFocusManager.current
     Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
         DishEyebrow(text = stringResource(id = R.string.settings_section_this_device))
         DishCard {
@@ -230,6 +267,13 @@ private fun SettingsThisDeviceSection(
                 value = draft,
                 onValueChange = { draft = it },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions =
+                    KeyboardActions(
+                        onDone = {
+                            submitDeviceNameOnDone(changed, draft, onIntent, focusManager::clearFocus)
+                        },
+                    ),
                 label = { Text(text = stringResource(id = R.string.settings_device_name_label)) },
                 supportingText = { Text(text = stringResource(id = R.string.settings_device_name_body)) },
                 modifier = Modifier.fillMaxWidth(),
@@ -250,6 +294,16 @@ private fun SettingsThisDeviceSection(
             }
         }
     }
+}
+
+private fun submitDeviceNameOnDone(
+    changed: Boolean,
+    draft: String,
+    onIntent: (SettingsIntent) -> Unit,
+    clearFocus: () -> Unit,
+) {
+    if (changed) onIntent(SettingsIntent.SetDeviceName(draft))
+    clearFocus()
 }
 
 @Composable

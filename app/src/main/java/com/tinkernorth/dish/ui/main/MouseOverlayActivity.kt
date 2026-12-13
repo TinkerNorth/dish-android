@@ -7,6 +7,8 @@ import android.os.SystemClock
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
+import android.widget.LinearLayout
+import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.view.isVisible
 import com.google.android.material.appbar.MaterialToolbar
 import com.tinkernorth.dish.R
@@ -24,10 +26,12 @@ import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.ui.common.HoldButtonView
 import com.tinkernorth.dish.ui.common.ScrollStripView
 import com.tinkernorth.dish.ui.common.TouchpadSurfaceView
+import com.tinkernorth.dish.ui.common.installAdaptiveOverlaySplit
 import com.tinkernorth.dish.ui.common.observeWhileStarted
 import com.tinkernorth.dish.ui.common.paintConnectionMenuItem
 import com.tinkernorth.dish.ui.common.setupDishToolbar
 import com.tinkernorth.dish.ui.common.showConnectionDialog
+import com.tinkernorth.dish.ui.common.updateExtendedMouseButtonsLayout
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -47,6 +51,8 @@ class MouseOverlayActivity : BaseInputOverlayActivity() {
     // button or a scroll wheel the receiver would ignore.
     private class MouseViews(
         val root: View,
+        val surfaceRoot: ConstraintLayout,
+        val buttons: LinearLayout,
         val toolbar: MaterialToolbar,
         val uipiBanner: View,
         val left: HoldButtonView,
@@ -123,7 +129,19 @@ class MouseOverlayActivity : BaseInputOverlayActivity() {
 
         wireMouseButtons()
         wireMovePad()
+        installAdaptiveOverlaySplit(
+            surfaceRoot = views.surfaceRoot,
+            controlsId = R.id.mouseButtons,
+            padId = R.id.mouseMovePad,
+            onModeChanged = ::applyMouseButtonOrientation,
+        )
         observePointerRefused()
+    }
+
+    private fun applyMouseButtonOrientation(upright: Boolean) {
+        val right = views.right ?: return
+        val strip = views.strip ?: return
+        updateExtendedMouseButtonsLayout(views.buttons, views.left, strip, right, upright)
     }
 
     private fun observePointerRefused() {
@@ -174,6 +192,8 @@ class MouseOverlayActivity : BaseInputOverlayActivity() {
             val b = ActivityMouseOverlayBinding.inflate(layoutInflater)
             MouseViews(
                 root = b.root,
+                surfaceRoot = b.mouseSurfaceRoot,
+                buttons = b.mouseButtons,
                 toolbar = b.overlayToolbar,
                 uipiBanner = b.mouseUipiBanner,
                 left = b.btnMouseLeft,
@@ -185,6 +205,8 @@ class MouseOverlayActivity : BaseInputOverlayActivity() {
             val b = ActivityMouseOverlayBasicBinding.inflate(layoutInflater)
             MouseViews(
                 root = b.root,
+                surfaceRoot = b.mouseSurfaceRoot,
+                buttons = b.mouseButtons,
                 toolbar = b.overlayToolbar,
                 uipiBanner = b.mouseUipiBanner,
                 left = b.btnMouseLeft,

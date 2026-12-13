@@ -7,7 +7,9 @@ import android.content.Context
 import com.tinkernorth.dish.core.model.GamepadSkin
 import com.tinkernorth.dish.core.model.MAX_SIZE_PERCENT
 import com.tinkernorth.dish.core.model.PadArrangement
+import com.tinkernorth.dish.core.model.PadArrangementKey
 import com.tinkernorth.dish.core.model.PadControl
+import com.tinkernorth.dish.core.model.PadOrientation
 import com.tinkernorth.dish.core.model.PadPoint
 import com.tinkernorth.dish.di.AppModule
 import io.mockk.verify
@@ -165,5 +167,26 @@ class PadArrangementRepositoryTest {
         val all = repository.all()
 
         assertEquals(mapOf(GamepadSkin.Switch to PadArrangement().withHidden(PadControl.LB, hidden = true)), all)
+    }
+
+    @Test
+    fun `upright arrangements store under an orientation-qualified key without colliding with legacy landscape keys`() {
+        val backing = mutableMapOf<String, Any?>()
+        val (writer, _) = repositoryOver(backing)
+        val uprightArrangement = PadArrangement().withSize(PadControl.DPAD, 120)
+
+        writer.put(GamepadSkin.Switch, arranged, PadOrientation.LANDSCAPE)
+        writer.put(GamepadSkin.Switch, uprightArrangement, PadOrientation.UPRIGHT)
+        val (reader, _) = repositoryOver(backing)
+
+        assertEquals(setOf("arrangement_switch", "arrangement_switch_upright"), backing.keys)
+        assertEquals(
+            mapOf(
+                PadArrangementKey(GamepadSkin.Switch, PadOrientation.LANDSCAPE) to arranged,
+                PadArrangementKey(GamepadSkin.Switch, PadOrientation.UPRIGHT) to uprightArrangement,
+            ),
+            reader.allByOrientation(),
+        )
+        assertEquals(mapOf(GamepadSkin.Switch to arranged), reader.all())
     }
 }

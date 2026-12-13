@@ -169,6 +169,7 @@ private fun buildShellUi(
             micState = snapshot.micState,
             playState = snapshot.playState,
             strings = sessionBarStringsFrom(context),
+            canFloatTile = snapshot.settingsUi.canFloatTile,
         )
     return DishMainShellUi(
         place = navState.place,

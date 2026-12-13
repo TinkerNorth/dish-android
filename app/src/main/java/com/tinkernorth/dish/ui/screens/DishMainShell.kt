@@ -58,6 +58,10 @@ sealed interface ShellIntent {
 
     data object DimNow : ShellIntent
 
+    data object FloatTile : ShellIntent
+
+    data object KeepInBackground : ShellIntent
+
     data object ToggleMicMute : ShellIntent
 
     data object OpenUpdateDownload : ShellIntent
@@ -171,11 +175,13 @@ fun DishMainShell(
         onSelectPlace = { onIntent(ShellIntent.SelectPlace(it)) },
         onOpenMouse = { onIntent(ShellIntent.OpenSessionMouse(it)) },
         onDimNow = { onIntent(ShellIntent.DimNow) },
+        onFloatTile = { onIntent(ShellIntent.FloatTile) },
+        onKeepInBackground = { onIntent(ShellIntent.KeepInBackground) },
         onToggleMicMute = { onIntent(ShellIntent.ToggleMicMute) },
         onOpenUpdate = { onIntent(ShellIntent.OpenUpdateDownload) },
         onDismissUpdate = { onIntent(ShellIntent.DismissUpdateChip) },
-    ) {
-        DishMainShellPlaceContent(ui = ui, onIntent = onIntent)
+    ) { compactUpdateSlot ->
+        DishMainShellPlaceContent(ui = ui, compactUpdateSlot = compactUpdateSlot, onIntent = onIntent)
     }
 
     DishMainShellSheets(ui = ui, onIntent = onIntent)
@@ -184,6 +190,7 @@ fun DishMainShell(
 @Composable
 private fun DishMainShellPlaceContent(
     ui: DishMainShellUi,
+    compactUpdateSlot: (@Composable () -> Unit)?,
     onIntent: (ShellIntent) -> Unit,
 ) {
     when (ui.place) {
@@ -196,15 +203,17 @@ private fun DishMainShellPlaceContent(
                         showNoControllersEmpty = ui.showNoControllersEmpty,
                     ),
                 onIntent = { home -> onIntent(mapHomeIntent(home)) },
+                headerAccessory = compactUpdateSlot,
             )
         DishPlace.CONTROLLERS ->
-            ControllersPlaceBody(ui = ui, onIntent = onIntent)
+            ControllersPlaceBody(ui = ui, compactUpdateSlot = compactUpdateSlot, onIntent = onIntent)
         DishPlace.CONNECTIONS ->
-            ConnectionsPlaceBody(ui = ui, onIntent = onIntent)
+            ConnectionsPlaceBody(ui = ui, compactUpdateSlot = compactUpdateSlot, onIntent = onIntent)
         DishPlace.SETTINGS ->
             SettingsScreen(
                 ui = ui.settings,
                 onIntent = { onIntent(ShellIntent.Settings(it)) },
+                headerAccessory = compactUpdateSlot,
             )
     }
 }
@@ -212,6 +221,7 @@ private fun DishMainShellPlaceContent(
 @Composable
 private fun ControllersPlaceBody(
     ui: DishMainShellUi,
+    compactUpdateSlot: (@Composable () -> Unit)?,
     onIntent: (ShellIntent) -> Unit,
 ) {
     ControllersScreen(
@@ -223,6 +233,7 @@ private fun ControllersPlaceBody(
         onSecondaryAction = { onIntent(ShellIntent.ControllerSecondary(it)) },
         onFixAction = { onIntent(ShellIntent.ControllerFix(it)) },
         onAddController = { onIntent(ShellIntent.AddController) },
+        headerAccessory = compactUpdateSlot,
         detailPane = { showBack ->
             ControllersDetailPane(ui = ui, showBack = showBack, onIntent = onIntent)
         },
@@ -260,6 +271,7 @@ private fun ControllersDetailPane(
 @Composable
 private fun ConnectionsPlaceBody(
     ui: DishMainShellUi,
+    compactUpdateSlot: (@Composable () -> Unit)?,
     onIntent: (ShellIntent) -> Unit,
 ) {
     ConnectionsScreen(
@@ -277,6 +289,7 @@ private fun ConnectionsPlaceBody(
         onSelectConnection = { onIntent(ShellIntent.SelectConnection(it)) },
         onPrimaryAction = { onIntent(ShellIntent.ConnectionPrimary(it)) },
         onSecondaryAction = { onIntent(ShellIntent.ConnectionSecondary(it)) },
+        headerAccessory = compactUpdateSlot,
         detailPane = { showBack ->
             ConnectionsDetailPane(ui = ui, showBack = showBack, onIntent = onIntent)
         },

@@ -52,6 +52,7 @@
                  that split without a weight above the column, whose own children divide its
                  height: one weighted level, so nothing inside is measured twice over. -->
             <androidx.constraintlayout.widget.ConstraintLayout
+                android:id="@+id/mouseSurfaceRoot"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:paddingHorizontal="@dimen/spacing_2xl"

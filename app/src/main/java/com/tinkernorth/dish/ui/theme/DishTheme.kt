@@ -520,12 +520,23 @@ object DishSize {
     val glyphXl = 40.dp
 }
 
-/** Window size classes and readable column widths in dp. */
+/** Window size classes, adaptive layout caps and desktop window bounds in dp. */
 object DishLayout {
     val windowMedium = 600.dp
     val windowExpanded = 840.dp
     val windowLarge = 1200.dp
     val windowXlarge = 1600.dp
+    val windowHeightCompact = 480.dp
+    val windowHeightMedium = 900.dp
+    val cardMinWidth = 328.dp
+    val contentMaxReading = 680.dp
+    val contentMaxGrid = 1440.dp
+    val sheetMaxWidth = 560.dp
+    val windowMinWidth = 640.dp
+    val windowMinHeight = 560.dp
+    val windowDefaultWidth = 1040.dp
+    val windowDefaultHeight = 660.dp
+    val desktopCardWidth = 340.dp
     val setupColumn = 600.dp
 }
 

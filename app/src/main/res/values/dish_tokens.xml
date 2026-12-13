@@ -115,6 +115,17 @@
     <dimen name="dish_window_expanded">840dp</dimen>
     <dimen name="dish_window_large">1200dp</dimen>
     <dimen name="dish_window_xlarge">1600dp</dimen>
+    <dimen name="dish_window_height_compact">480dp</dimen>
+    <dimen name="dish_window_height_medium">900dp</dimen>
+    <dimen name="dish_card_min_width">328dp</dimen>
+    <dimen name="dish_content_max_reading">680dp</dimen>
+    <dimen name="dish_content_max_grid">1440dp</dimen>
+    <dimen name="dish_sheet_max_width">560dp</dimen>
+    <dimen name="dish_window_min_width">640dp</dimen>
+    <dimen name="dish_window_min_height">560dp</dimen>
+    <dimen name="dish_window_default_width">1040dp</dimen>
+    <dimen name="dish_window_default_height">660dp</dimen>
+    <dimen name="dish_desktop_card_width">340dp</dimen>
     <dimen name="dish_setup_column">600dp</dimen>
     <item name="dish_opacity_hover" format="float" type="dimen">0.08</item>
     <item name="dish_opacity_pressed" format="float" type="dimen">0.12</item>

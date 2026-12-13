@@ -112,6 +112,8 @@ data class DishSessionBarUi(
     val micMuted: Boolean = false,
     val canOpenMouse: Boolean = false,
     val canDim: Boolean = false,
+    val canFloatTile: Boolean = false,
+    val canKeepInBackground: Boolean = false,
     val entries: List<DishSessionEntryUi> = emptyList(),
 )
 

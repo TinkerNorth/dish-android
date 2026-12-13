@@ -5,11 +5,23 @@ package com.tinkernorth.dish.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -17,22 +29,26 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishCallout
 import com.tinkernorth.dish.ui.kit.DishErrorBanner
 import com.tinkernorth.dish.ui.kit.DishEyebrow
 import com.tinkernorth.dish.ui.kit.DishPinCells
 import com.tinkernorth.dish.ui.kit.DishTone
+import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
+import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
@@ -58,11 +74,12 @@ enum class AddHostTargetKind {
 }
 
 /**
- * Dual-path Satellite pairing sheet (D-68):
- * - Path A: 4 discrete PIN cells via [DishPinCells] with auto-submit on digit 4 and 3-wrong-PIN
- *   rotation hint.
- * - Path B: concurrent live `m:ss` countdown showing this device's confirmation PIN + retry trigger.
- * - Inline device rename backed by [com.tinkernorth.dish.source.store.DeviceNameStore].
+ * Dual-path Satellite pairing sheet (D-68, D-80 Law 4):
+ * - Capped to `sheetMaxWidth` (`560 dp`) with scrollable body and single-applied
+ *   `navigationBars | displayCutout | ime` insets.
+ * - Switches to a side-by-side 2-column layout (`Path A | Path B`) in phone landscape
+ *   (`CompactHeight && width >= 600 dp`) so both paths stay visible above the keyboard.
+ * - Retains typed PIN and device-name draft across rotation and theme changes.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -77,6 +94,8 @@ fun PairingModalSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        sheetMaxWidth = DishLayout.sheetMaxWidth,
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         containerColor = DishTheme.colors.surface,
     ) {
         PairingModalBody(
@@ -95,44 +114,131 @@ private fun PairingModalBody(
     onRetryApproval: () -> Unit,
     onSaveDeviceName: (String) -> Unit,
 ) {
-    var typedPin by remember(ui.pcName) { mutableStateOf("") }
-    var editingName by remember { mutableStateOf(false) }
-    var draftName by remember(ui.deviceName) { mutableStateOf(ui.deviceName) }
+    val sideBySide = currentDishWindowMetrics().supportsSideBySidePairing
+    val sheetInsets = WindowInsets.navigationBars.union(WindowInsets.displayCutout).union(WindowInsets.ime)
+
+    var typedPin by rememberSaveable(ui.pcName) { mutableStateOf("") }
+    var editingName by rememberSaveable { mutableStateOf(false) }
+    var draftName by rememberSaveable(ui.deviceName) { mutableStateOf(ui.deviceName) }
 
     Column(
-        verticalArrangement = Arrangement.spacedBy(DishSpace.s6),
+        verticalArrangement = Arrangement.spacedBy(if (sideBySide) DishSpace.s4 else DishSpace.s6),
         modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = DishSpace.s10, vertical = DishSpace.s6),
+                .verticalScroll(rememberScrollState())
+                .windowInsetsPadding(sheetInsets)
+                .padding(
+                    horizontal = if (sideBySide) DishSpace.s8 else DishSpace.s10,
+                    vertical = if (sideBySide) DishSpace.s4 else DishSpace.s6,
+                ),
     ) {
-        Text(text = stringResource(id = R.string.pair_dialog_title), style = DishType.heading, color = DishTheme.colors.onSurface)
-        Text(text = stringResource(id = R.string.pair_sheet_subtitle, ui.pcName), style = DishType.detail, color = DishTheme.colors.muted)
-        PairingPathBCard(
-            clientPin = ui.clientPin,
-            remainingSec = ui.pathBRemainingSec,
-            awaitingApproval = ui.awaitingApproval,
-            onRetryApproval = onRetryApproval,
-        )
-        HorizontalDivider(color = DishTheme.colors.outlineSubtle)
-        PairingPathASection(
-            typedPin = typedPin,
-            submitting = ui.submittingPin,
-            wrongPinCount = ui.wrongPinCount,
-            errorMessage = ui.errorMessage,
-            onPinChange = { typedPin = it },
-            onSubmitPin = onSubmitPin,
-        )
+        PairingModalHeader(pcName = ui.pcName)
+        if (sideBySide) {
+            PairingSideBySidePaths(
+                ui = ui,
+                typedPin = typedPin,
+                onPinChange = { typedPin = it },
+                onSubmitPin = onSubmitPin,
+                onRetryApproval = onRetryApproval,
+            )
+        } else {
+            PairingStackedPaths(
+                ui = ui,
+                typedPin = typedPin,
+                onPinChange = { typedPin = it },
+                onSubmitPin = onSubmitPin,
+                onRetryApproval = onRetryApproval,
+            )
+        }
         PairingDeviceNameRow(
             deviceName = ui.deviceName,
             editing = editingName,
             draftName = draftName,
             onDraftChange = { draftName = it },
             onStartEdit = { editingName = true },
-            onSave = { saveDeviceNameDraft(draft = draftName, onSave = onSaveDeviceName, closeEditor = { editingName = false }) },
+            onSave = { saveDeviceNameDraft(draftName, onSaveDeviceName) { editingName = false } },
         )
-        Spacer(modifier = Modifier.height(DishSpace.s4))
+        Spacer(modifier = Modifier.height(DishSpace.s2))
     }
+}
+
+@Composable
+private fun PairingModalHeader(pcName: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s1)) {
+        Text(
+            text = stringResource(id = R.string.pair_dialog_title),
+            style = DishType.heading,
+            color = DishTheme.colors.onSurface,
+        )
+        Text(
+            text = stringResource(id = R.string.pair_sheet_subtitle, pcName),
+            style = DishType.detail,
+            color = DishTheme.colors.muted,
+        )
+    }
+}
+
+@Composable
+private fun PairingSideBySidePaths(
+    ui: PairingSheetUi,
+    typedPin: String,
+    onPinChange: (String) -> Unit,
+    onSubmitPin: (String) -> Unit,
+    onRetryApproval: () -> Unit,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(DishSpace.s6),
+        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            PairingPathASection(
+                typedPin = typedPin,
+                submitting = ui.submittingPin,
+                wrongPinCount = ui.wrongPinCount,
+                errorMessage = ui.errorMessage,
+                onPinChange = onPinChange,
+                onSubmitPin = onSubmitPin,
+            )
+        }
+        VerticalDivider(
+            color = DishTheme.colors.outlineSubtle,
+            modifier = Modifier.fillMaxHeight(),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            PairingPathBCard(
+                clientPin = ui.clientPin,
+                remainingSec = ui.pathBRemainingSec,
+                awaitingApproval = ui.awaitingApproval,
+                onRetryApproval = onRetryApproval,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PairingStackedPaths(
+    ui: PairingSheetUi,
+    typedPin: String,
+    onPinChange: (String) -> Unit,
+    onSubmitPin: (String) -> Unit,
+    onRetryApproval: () -> Unit,
+) {
+    PairingPathBCard(
+        clientPin = ui.clientPin,
+        remainingSec = ui.pathBRemainingSec,
+        awaitingApproval = ui.awaitingApproval,
+        onRetryApproval = onRetryApproval,
+    )
+    HorizontalDivider(color = DishTheme.colors.outlineSubtle)
+    PairingPathASection(
+        typedPin = typedPin,
+        submitting = ui.submittingPin,
+        wrongPinCount = ui.wrongPinCount,
+        errorMessage = ui.errorMessage,
+        onPinChange = onPinChange,
+        onSubmitPin = onSubmitPin,
+    )
 }
 
 @Composable
@@ -223,6 +329,8 @@ private fun PairingDeviceNameRow(
                 value = draftName,
                 onValueChange = onDraftChange,
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { onSave() }),
                 label = { Text(text = stringResource(id = R.string.settings_device_name_label)) },
                 modifier = Modifier.weight(1f),
             )

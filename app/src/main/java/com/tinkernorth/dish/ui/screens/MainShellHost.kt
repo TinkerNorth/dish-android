@@ -31,10 +31,7 @@ import com.tinkernorth.dish.ui.main.MainUiState
 import com.tinkernorth.dish.ui.main.MainViewModel
 import com.tinkernorth.dish.ui.main.MouseOverlayActivity
 import com.tinkernorth.dish.ui.main.mapControllerCard
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 
 private const val PAIRING_COUNTDOWN_SECONDS = 120
 
@@ -72,19 +69,19 @@ internal class MainShellDeps(
 
 internal class MainShellController(
     private val deps: MainShellDeps,
+    private val navViewModel: MainShellNavigationViewModel,
     private val hooks: MainShellActivityHooks,
 ) {
-    private val _state = MutableStateFlow(ShellNavigationState())
-    val state: StateFlow<ShellNavigationState> = _state.asStateFlow()
+    val state: StateFlow<ShellNavigationState> get() = navViewModel.state
 
     fun openPairing(server: DiscoveredServer) {
         val pin = generatePin()
-        _state.update { it.copy(activePairing = ActivePairingState(server = server, clientPin = pin)) }
+        navViewModel.update { it.copy(activePairing = ActivePairingState(server = server, clientPin = pin)) }
         deps.satellite.requestApproval(server, pin)
     }
 
     fun onPairingError(message: String) {
-        _state.update { current ->
+        navViewModel.update { current ->
             val active = current.activePairing ?: return@update current
             current.copy(
                 activePairing =
@@ -99,17 +96,17 @@ internal class MainShellController(
     }
 
     fun dismissPairingIfConnected(connections: ConnectionsUiState) {
-        val active = _state.value.activePairing ?: return
+        val active = state.value.activePairing ?: return
         val id = satelliteConnectionIdFor(active.server)
         val connected =
             connections.satelliteRows.any {
                 it is SatelliteRow.Known && it.summary.id == id && it.summary.live == LinkState.Connected
             }
-        if (connected) _state.update { it.copy(activePairing = null) }
+        if (connected) navViewModel.update { it.copy(activePairing = null) }
     }
 
     fun tickPairingCountdown() {
-        _state.update { current ->
+        navViewModel.update { current ->
             val active = current.activePairing ?: return@update current
             if (!active.awaitingApproval || active.remainingSec <= 0) return@update current
             val next = active.remainingSec - 1
@@ -133,12 +130,14 @@ internal class MainShellController(
         connectionsUi: ConnectionsUiState,
     ): Boolean {
         when (intent) {
-            is ShellIntent.SelectPlace -> _state.update { it.copy(place = intent.place, showingRemapForSlotId = null) }
+            is ShellIntent.SelectPlace -> navViewModel.update { it.copy(place = intent.place, showingRemapForSlotId = null) }
             is ShellIntent.OpenSessionMouse -> openMouseForConnection(intent.connectionId, connectionsUi)
             ShellIntent.DimNow -> hooks.dimNow()
+            ShellIntent.FloatTile -> hooks.leaveSession(SessionLeaveMode.FLOAT_TILE)
+            ShellIntent.KeepInBackground -> hooks.leaveSession(SessionLeaveMode.BACKGROUND)
             ShellIntent.ToggleMicMute -> hooks.toggleMicMute()
             ShellIntent.OpenUpdateDownload -> openUpdateDownload()
-            ShellIntent.DismissUpdateChip -> _state.update { it.copy(updateChipDismissed = true) }
+            ShellIntent.DismissUpdateChip -> navViewModel.update { it.copy(updateChipDismissed = true) }
             else -> return false
         }
         return true
@@ -157,7 +156,7 @@ internal class MainShellController(
             is ShellIntent.Detail -> handleDetailIntent(intent.slotId, intent.intent, mainUi)
             is ShellIntent.SetRemap -> deps.detailViewModel.setRemap(intent.slotId, intent.source, intent.target)
             is ShellIntent.ResetRemaps -> deps.detailViewModel.resetRemaps(intent.slotId)
-            ShellIntent.CloseRemap -> _state.update { it.copy(showingRemapForSlotId = null) }
+            ShellIntent.CloseRemap -> navViewModel.update { it.copy(showingRemapForSlotId = null) }
             else -> return false
         }
         return true
@@ -169,8 +168,8 @@ internal class MainShellController(
     ): Boolean {
         when (intent) {
             ShellIntent.ScanConnections -> hooks.scanConnections()
-            ShellIntent.OpenAddAddressSheet -> _state.update { it.copy(showAddAddressSheet = true) }
-            ShellIntent.DismissAddAddressSheet -> _state.update { it.copy(showAddAddressSheet = false) }
+            ShellIntent.OpenAddAddressSheet -> navViewModel.update { it.copy(showAddAddressSheet = true) }
+            ShellIntent.DismissAddAddressSheet -> navViewModel.update { it.copy(showAddAddressSheet = false) }
             is ShellIntent.SubmitManualSatellite -> connectManualSatellite(intent.address)
             is ShellIntent.SubmitManualMoonlight -> connectManualMoonlight(intent.hostPort)
             ShellIntent.AddBluetoothHost -> deps.nav.toConnections()
@@ -189,14 +188,14 @@ internal class MainShellController(
             is ShellIntent.SubmitPairingPin -> submitPairingPin(intent.pin)
             ShellIntent.RetryPairingApproval -> retryPairingApproval()
             is ShellIntent.SaveDeviceName -> deps.settingsViewModel.setDeviceName(intent.name)
-            ShellIntent.DismissPairingSheet -> _state.update { it.copy(activePairing = null) }
+            ShellIntent.DismissPairingSheet -> navViewModel.update { it.copy(activePairing = null) }
             is ShellIntent.Settings -> handleSettingsIntent(intent.intent)
             else -> Unit
         }
     }
 
     private fun selectController(slotId: String?) {
-        _state.update {
+        navViewModel.update {
             it.copy(
                 place = if (slotId != null) DishPlace.CONTROLLERS else it.place,
                 selectedSlotId = slotId,
@@ -206,7 +205,7 @@ internal class MainShellController(
     }
 
     private fun selectConnection(connectionId: String?) {
-        _state.update {
+        navViewModel.update {
             it.copy(
                 place = if (connectionId != null) DishPlace.CONNECTIONS else it.place,
                 selectedConnectionId = connectionId,
@@ -249,12 +248,12 @@ internal class MainShellController(
         when (intent) {
             ControllerDetailIntent.OpenBindingEditor -> deps.nav.toConfigureBindings(slotId)
             ControllerDetailIntent.UnbindConfirmed -> performUnbind(slotId, mainUi)
-            ControllerDetailIntent.OpenButtonRemap -> _state.update { it.copy(showingRemapForSlotId = slotId) }
+            ControllerDetailIntent.OpenButtonRemap -> navViewModel.update { it.copy(showingRemapForSlotId = slotId) }
             ControllerDetailIntent.CheckButtons -> {
                 val slot = mainUi.slots.firstOrNull { it.id == slotId }
                 deps.nav.toInputInspector(slotId, slot?.name.orEmpty())
             }
-            ControllerDetailIntent.OpenSettingsForwardedFeatures -> _state.update { it.copy(place = DishPlace.SETTINGS) }
+            ControllerDetailIntent.OpenSettingsForwardedFeatures -> navViewModel.update { it.copy(place = DishPlace.SETTINGS) }
             ControllerDetailIntent.RequestMicPermission -> hooks.requestMicPermission()
             else -> Unit
         }
@@ -344,7 +343,7 @@ internal class MainShellController(
             }
             PcDetailIntent.ForgetConfirmed -> {
                 deps.hub.forgetConnection(connectionId)
-                _state.update { it.copy(selectedConnectionId = null) }
+                navViewModel.update { it.copy(selectedConnectionId = null) }
             }
             PcDetailIntent.InspectHost -> {
                 val label = deps.hub.summary(connectionId)?.label ?: connectionId
@@ -394,14 +393,14 @@ internal class MainShellController(
     }
 
     private fun submitPairingPin(pin: String) {
-        val active = _state.value.activePairing ?: return
-        _state.update { it.copy(activePairing = active.copy(submittingPin = true, errorMessage = null)) }
+        val active = state.value.activePairing ?: return
+        navViewModel.update { it.copy(activePairing = active.copy(submittingPin = true, errorMessage = null)) }
         deps.satellite.pairWithPin(active.server, pin)
     }
 
     private fun retryPairingApproval() {
-        val active = _state.value.activePairing ?: return
-        _state.update {
+        val active = state.value.activePairing ?: return
+        navViewModel.update {
             it.copy(
                 activePairing =
                     active.copy(
@@ -494,8 +493,15 @@ internal class MainShellController(
     ): ControllerRow? = controllerRowsFrom(mainUi).firstOrNull { it.slot.id == slotId }
 }
 
+enum class SessionLeaveMode {
+    FLOAT_TILE,
+    BACKGROUND,
+}
+
 internal interface MainShellActivityHooks {
     fun dimNow()
+
+    fun leaveSession(mode: SessionLeaveMode)
 
     fun toggleMicMute()
 

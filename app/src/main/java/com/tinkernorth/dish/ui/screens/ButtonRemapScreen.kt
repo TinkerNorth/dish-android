@@ -3,14 +3,17 @@
 
 package com.tinkernorth.dish.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -22,7 +25,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,6 +34,7 @@ import androidx.compose.ui.res.stringResource
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.source.store.RemapButton
 import com.tinkernorth.dish.ui.kit.DishCard
+import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
@@ -47,38 +51,41 @@ fun ButtonRemapScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var pickingFor by remember { mutableStateOf<RemapButton?>(null) }
-    Column(modifier = modifier.fillMaxSize()) {
-        RemapTopBar(
-            controllerName = controllerName,
-            hasOverrides = overrides.isNotEmpty(),
-            onBack = onBack,
-            onResetAll = onResetAll,
-        )
-        LazyColumn(
-            contentPadding = PaddingValues(horizontal = DishSpace.s8, vertical = DishSpace.s6),
-            verticalArrangement = Arrangement.spacedBy(DishSpace.s4),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            items(RemapButton.entries, key = { it.wireKey }) { source ->
-                val target = overrides[source] ?: source
-                val remapped = target != source
-                DishCard(onClick = { pickingFor = source }) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = source.label,
-                            style = DishType.detail,
-                            color = DishTheme.colors.onSurface,
-                        )
-                        Text(
-                            text = target.label,
-                            style = DishType.monoDetail,
-                            color = if (remapped) DishTheme.colors.primary else DishTheme.colors.muted,
-                        )
+    var pickingFor by rememberSaveable { mutableStateOf<RemapButton?>(null) }
+    BackHandler(onBack = onBack)
+    Box(contentAlignment = Alignment.TopCenter, modifier = modifier.fillMaxSize()) {
+        Column(modifier = Modifier.widthIn(max = DishLayout.contentMaxReading).fillMaxSize()) {
+            RemapTopBar(
+                controllerName = controllerName,
+                hasOverrides = overrides.isNotEmpty(),
+                onBack = onBack,
+                onResetAll = onResetAll,
+            )
+            LazyColumn(
+                contentPadding = PaddingValues(horizontal = DishSpace.s8, vertical = DishSpace.s6),
+                verticalArrangement = Arrangement.spacedBy(DishSpace.s4),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                items(RemapButton.entries, key = { it.wireKey }) { source ->
+                    val target = overrides[source] ?: source
+                    val remapped = target != source
+                    DishCard(onClick = { pickingFor = source }) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = source.label,
+                                style = DishType.detail,
+                                color = DishTheme.colors.onSurface,
+                            )
+                            Text(
+                                text = target.label,
+                                style = DishType.monoDetail,
+                                color = if (remapped) DishTheme.colors.primary else DishTheme.colors.muted,
+                            )
+                        }
                     }
                 }
             }
