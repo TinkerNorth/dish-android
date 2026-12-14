@@ -21,10 +21,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,6 +42,8 @@ import com.tinkernorth.dish.ui.kit.DishActionUi
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishErrorBanner
 import com.tinkernorth.dish.ui.kit.DishEyebrow
+import com.tinkernorth.dish.ui.kit.DishPrimaryButton
+import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.kit.DishSlotMeter
 import com.tinkernorth.dish.ui.kit.DishStatusMark
 import com.tinkernorth.dish.ui.kit.DishStatusUi
@@ -87,6 +87,7 @@ data class PcDetailUi(
     val openMouseDisabledReason: String? = null,
     val primaryAction: DishActionUi? = null,
     val canDisconnect: Boolean = false,
+    val disconnectLabelRes: Int = R.string.dish_disconnect,
     val canForget: Boolean = false,
 )
 
@@ -193,6 +194,7 @@ private fun PcDetailBody(
         item(key = "actions", contentType = "pc_management_card") {
             PcManagementCard(
                 canDisconnect = ui.canDisconnect,
+                disconnectLabelRes = ui.disconnectLabelRes,
                 canForget = ui.canForget,
                 onDisconnect = { onIntent(PcDetailIntent.Disconnect) },
                 onInspect = { onIntent(PcDetailIntent.InspectHost) },
@@ -267,9 +269,11 @@ private fun PcStatusAndSlotsCard(
         val primary = ui.primaryAction
         if (primary != null) {
             Spacer(modifier = Modifier.height(DishSpace.s6))
-            Button(onClick = { onIntent(PcDetailIntent.PrimaryAction) }, enabled = primary.enabled) {
-                Text(text = primary.label)
-            }
+            DishPrimaryButton(
+                text = primary.label,
+                onClick = { onIntent(PcDetailIntent.PrimaryAction) },
+                enabled = primary.enabled,
+            )
         }
     }
 }
@@ -318,9 +322,11 @@ private fun PcPointerCard(
         Text(text = ui.pointerSummary, style = DishType.detail, color = DishTheme.colors.onSurface)
         if (ui.canOpenMouse || ui.openMouseDisabledReason != null) {
             Spacer(modifier = Modifier.height(DishSpace.s4))
-            Button(onClick = onOpenMouse, enabled = ui.canOpenMouse) {
-                Text(text = stringResource(id = R.string.dish_open_mouse))
-            }
+            DishPrimaryButton(
+                text = stringResource(id = R.string.dish_open_mouse),
+                onClick = onOpenMouse,
+                enabled = ui.canOpenMouse,
+            )
             if (!ui.canOpenMouse && ui.openMouseDisabledReason != null) {
                 Spacer(modifier = Modifier.height(DishSpace.s2))
                 Text(text = ui.openMouseDisabledReason, style = DishType.caption, color = DishTheme.colors.muted)
@@ -341,6 +347,7 @@ private fun PcSecurityCard(fingerprint: String) {
 @Composable
 private fun PcManagementCard(
     canDisconnect: Boolean,
+    disconnectLabelRes: Int,
     canForget: Boolean,
     onDisconnect: () -> Unit,
     onInspect: () -> Unit,
@@ -349,13 +356,15 @@ private fun PcManagementCard(
     DishCard {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(DishSpace.s4)) {
             if (canDisconnect) {
-                OutlinedButton(onClick = onDisconnect) {
-                    Text(text = stringResource(id = R.string.dish_disconnect))
-                }
+                DishSecondaryButton(
+                    text = stringResource(id = disconnectLabelRes),
+                    onClick = onDisconnect,
+                )
             }
-            OutlinedButton(onClick = onInspect) {
-                Text(text = stringResource(id = R.string.pc_detail_inspect))
-            }
+            DishSecondaryButton(
+                text = stringResource(id = R.string.pc_detail_inspect),
+                onClick = onInspect,
+            )
             if (canForget) {
                 TextButton(onClick = onRequestForget) {
                     Text(text = stringResource(id = R.string.dish_forget), color = DishTheme.colors.error)

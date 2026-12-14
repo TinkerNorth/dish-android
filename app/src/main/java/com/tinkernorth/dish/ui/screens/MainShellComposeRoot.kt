@@ -20,8 +20,10 @@ import com.tinkernorth.dish.composer.PlayComposer
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.store.ThemeMode
 import com.tinkernorth.dish.source.update.UpdateNotices
+import com.tinkernorth.dish.ui.connections.BluetoothHostPairingViewModel
 import com.tinkernorth.dish.ui.connections.ConnectionsBlockerFeed
 import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
+import com.tinkernorth.dish.ui.connections.bluetoothHostSheetActions
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
 import com.tinkernorth.dish.ui.main.ConfigureBindingsViewModel
 import com.tinkernorth.dish.ui.main.MainViewModel
@@ -34,6 +36,7 @@ internal class MainShellViewModels(
     val detail: ControllerDetailViewModel,
     val settings: DishSettingsViewModel,
     val binding: ConfigureBindingsViewModel,
+    val btPairing: BluetoothHostPairingViewModel,
 )
 
 internal class MainShellComposeSources(
@@ -59,6 +62,8 @@ internal fun MainShellComposeRoot(
     val themeMode = settingsUi.themeMode
     val deviceName = settingsUi.deviceName
     val navState by sources.controller.state.collectAsStateWithLifecycle()
+    val btSheetUi by vms.btPairing.ui.collectAsStateWithLifecycle()
+    val btSheetActions = remember(vms.btPairing) { bluetoothHostSheetActions(vms.btPairing) }
     val updateStatus by sources.updateNotices.status.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) { onFirstStateRendered() }
@@ -89,6 +94,8 @@ internal fun MainShellComposeRoot(
                 place = navState.place,
                 updateChip = updateChip,
                 pairingSheet = pairingSheet,
+                btSheetUi = btSheetUi,
+                btSheetActions = btSheetActions,
                 showAddAddressSheet = navState.showAddAddressSheet,
                 showDiscardNavDialog = navState.pendingNavigation != null,
                 snackbarHostState = sources.snackbarHostState,

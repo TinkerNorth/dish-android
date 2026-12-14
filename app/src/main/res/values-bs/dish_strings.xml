@@ -31,6 +31,7 @@
     <string name="dish_enter_the_pin_from_the_pc">Unesite PIN sa računara</string>
     <string name="dish_forget">Zaboravi</string>
     <string name="dish_found">Pronađeno</string>
+    <string name="dish_found_on_network">Pronađeno na mreži</string>
     <string name="dish_free">Slobodno</string>
     <string name="dish_full">Puno</string>
     <string name="dish_held">Zauzeto</string>
@@ -69,6 +70,8 @@
     <string name="dish_open_touchpad">Otvori touchpad</string>
     <string name="dish_pair">Upari</string>
     <string name="dish_pair_again">Upari ponovo</string>
+    <string name="dish_pair_bluetooth">Upari Bluetooth</string>
+    <string name="dish_paired">Upareno</string>
     <string name="dish_paired_not_connected">Upareno, nije povezano</string>
     <string name="dish_pairing">Uparivanje…</string>
     <string name="dish_pc">Računar</string>
@@ -85,6 +88,7 @@
     <string name="dish_satellite_stopped">Satellite je zaustavljen</string>
     <string name="dish_satellite_v_needed">Potreban Satellite %1$s</string>
     <string name="dish_satellite_moonlight_or_bluetooth">Satellite, Moonlight ili Bluetooth.</string>
+    <string name="dish_scan_again">Skeniraj ponovo</string>
     <string name="dish_security_identity_changed">Sigurnosni identitet promijenjen</string>
     <string name="dish_see_all">Prikaži sve</string>
     <string name="dish_see_why">Pogledaj</string>

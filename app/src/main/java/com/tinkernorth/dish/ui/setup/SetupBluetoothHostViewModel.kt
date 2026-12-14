@@ -16,6 +16,8 @@ import com.tinkernorth.dish.repository.RememberedBt
 import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
 import com.tinkernorth.dish.source.bluetooth.bluetoothConnectionIdFor
 import com.tinkernorth.dish.source.sensor.PhoneMotionAvailability
+import com.tinkernorth.dish.source.system.BluetoothAdapterState
+import com.tinkernorth.dish.source.system.BluetoothAdapterStateObserver
 import com.tinkernorth.dish.source.system.BluetoothPermissionStateObserver
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -48,6 +50,7 @@ class SetupBluetoothHostViewModel
     constructor(
         private val registry: BluetoothGamepadRegistry,
         private val permission: BluetoothPermissionStateObserver,
+        private val adapterState: BluetoothAdapterStateObserver,
         private val store: ConnectionStore,
         private val hub: ConnectionCoordinator,
         private val capabilityComposer: CapabilityComposer,
@@ -73,6 +76,8 @@ class SetupBluetoothHostViewModel
             // Set once advertising starts so the screen can name the committed type.
             val advertisingProfile: GamepadProfile? = null,
             val discoverable: Boolean = false,
+            val errorMessage: String? = null,
+            val advertisingStopped: Boolean = false,
         )
 
         sealed interface Event {
@@ -80,12 +85,19 @@ class SetupBluetoothHostViewModel
             // routes back through onDiscoverableResult.
             data object RequestDiscoverable : Event
 
+            // Prompts the Activity to ask the user to enable Bluetooth when the adapter is off.
+            data object RequestEnableBluetooth : Event
+
             // The host bonded; the input is already bound, so the wizard finishes to
             // the dashboard. Carries what the success toast needs.
             data class Done(
                 val hostName: String,
                 val profile: GamepadProfile,
                 val bound: Boolean,
+            ) : Event
+
+            data class Error(
+                val message: String,
             ) : Event
         }
 
@@ -98,6 +110,9 @@ class SetupBluetoothHostViewModel
         // The connId currently driving the registry session (transient until the
         // host bonds, then the registry rewrites it to "bt:<mac>").
         private var activeConnId: String? = null
+        private var seenActiveInRegistry = false
+        private var pendingNewProfile: GamepadProfile? = null
+        private var lastSelectedHost: HostRow? = null
         private var slotId: String = ""
         private var proceeded = false
 
@@ -107,6 +122,7 @@ class SetupBluetoothHostViewModel
 
         init {
             permission.refresh()
+            adapterState.refresh()
             combine(
                 store.rememberedBtFlow,
                 permission.state,
@@ -123,6 +139,20 @@ class SetupBluetoothHostViewModel
             // A registry slot reaching connected for our active session means the PC
             // finished the bond; bind the input and finish.
             registry.states.onEach { onRegistryStates(it) }.launchIn(viewModelScope)
+            registry.errors.onEach(::onRegistryError).launchIn(viewModelScope)
+        }
+
+        private suspend fun onRegistryError(message: String) {
+            if (proceeded || activeConnId == null) return
+            stopActive()
+            _state.update {
+                it.copy(
+                    discoverable = false,
+                    errorMessage = message,
+                    advertisingStopped = true,
+                )
+            }
+            _events.emit(Event.Error(message))
         }
 
         fun bindArgs(slotId: String) {
@@ -143,21 +173,37 @@ class SetupBluetoothHostViewModel
 
         // Refresh the grant snapshot on every foreground; the OS never broadcasts
         // a revoke, and a grant landed in the Activity launcher needs reflecting.
-        fun refresh() = permission.refresh()
+        fun refresh() {
+            permission.refresh()
+            adapterState.refresh()
+        }
 
         // Tapping a known host: its type is already locked, so skip the picker and
-        // advertise straight away (gated only by the BT permission).
+        // connect straight away without forcing discoverability.
         fun onHostSelected(row: HostRow) {
             if (_state.value.permissionMissing) {
                 _state.update { it.copy(stage = Stage.PERMISSION) }
                 return
             }
-            beginAdvertising(row.profile, autoConnectMac = row.mac)
+            adapterState.refresh()
+            val adapter = adapterState.state.value
+            if (adapter != BluetoothAdapterState.ON) {
+                emitAdapterBlocked(adapter)
+                return
+            }
+            lastSelectedHost = row
+            prepareAdvertising(row.profile, discoverable = true)
+            startRegistry(
+                connId = bluetoothConnectionIdFor(row.mac),
+                profile = row.profile,
+                autoConnectMac = row.mac,
+            )
         }
 
         // "Pair a new device": go to the permission gate first if needed, else to
         // the type picker (the type chosen there is locked to the new host).
         fun onPairNewDevice() {
+            lastSelectedHost = null
             _state.update {
                 it.copy(stage = if (it.permissionMissing) Stage.PERMISSION else Stage.PICK_TYPE)
             }
@@ -172,48 +218,130 @@ class SetupBluetoothHostViewModel
             }
         }
 
-        fun onTypeChosen(profile: GamepadProfile) = beginAdvertising(profile, autoConnectMac = null)
+        // Do not start HID advertising before system discoverability is granted so cancelled
+        // prompts never leave a transient bt-pending session spinning in the registry.
+        fun onTypeChosen(profile: GamepadProfile) {
+            adapterState.refresh()
+            val adapter = adapterState.state.value
+            if (adapter != BluetoothAdapterState.ON) {
+                emitAdapterBlocked(adapter)
+                return
+            }
+            stopActive()
+            lastSelectedHost = null
+            pendingNewProfile = profile
+            prepareAdvertising(profile, discoverable = false)
+            viewModelScope.launch { _events.emit(Event.RequestDiscoverable) }
+        }
 
-        private fun beginAdvertising(
+        fun retryAdvertising() {
+            val host = lastSelectedHost
+            if (host != null) {
+                onHostSelected(host)
+                return
+            }
+            val profile = pendingNewProfile ?: _state.value.advertisingProfile ?: return
+            onTypeChosen(profile)
+        }
+
+        private fun emitAdapterBlocked(adapter: BluetoothAdapterState) {
+            if (adapter == BluetoothAdapterState.OFF) {
+                viewModelScope.launch { _events.emit(Event.RequestEnableBluetooth) }
+            } else {
+                viewModelScope.launch { _events.emit(Event.Error(BT_UNSUPPORTED_ERROR)) }
+            }
+        }
+
+        private fun prepareAdvertising(
             profile: GamepadProfile,
-            autoConnectMac: String?,
+            discoverable: Boolean,
         ) {
             proceeded = false
             baselineLiveKeys =
                 registry.states.value
                     .filterValues { it.connected || it.registered }
                     .keys
-            val connId = autoConnectMac?.let { bluetoothConnectionIdFor(it) } ?: pendingId()
-            activeConnId = connId
-            registry.start(connId, profile, autoConnectMac)
             _state.update {
-                it.copy(stage = Stage.ADVERTISING, advertisingProfile = profile, discoverable = false)
+                it.copy(
+                    stage = Stage.ADVERTISING,
+                    advertisingProfile = profile,
+                    discoverable = discoverable,
+                    errorMessage = null,
+                    advertisingStopped = false,
+                )
             }
-            // Discoverability is the one piece the registry can't do for us; ask
-            // the Activity to fire the system prompt.
-            viewModelScope.launch { _events.emit(Event.RequestDiscoverable) }
         }
 
-        // The Activity reports the system discoverable prompt's outcome. We only
-        // surface it as an indicator; the bond can still complete either way.
+        private fun startRegistry(
+            connId: String,
+            profile: GamepadProfile,
+            autoConnectMac: String?,
+        ) {
+            activeConnId = connId
+            seenActiveInRegistry = false
+            registry.start(connId, profile, autoConnectMac)
+        }
+
+        // The Activity reports the system discoverable prompt's outcome. Start HID advertising
+        // once discoverability is granted so the PC can connect immediately.
         fun onDiscoverableResult(granted: Boolean) {
-            _state.update { it.copy(discoverable = granted) }
+            _state.update {
+                it.copy(
+                    discoverable = granted,
+                    errorMessage = null,
+                    advertisingStopped = false,
+                )
+            }
+            if (granted && activeConnId == null) {
+                val profile = pendingNewProfile ?: _state.value.advertisingProfile ?: return
+                pendingNewProfile = null
+                startRegistry(pendingId(), profile, autoConnectMac = null)
+            }
         }
 
         private fun onRegistryStates(states: Map<String, BluetoothGamepadRegistry.SlotState>) {
             if (proceeded) return
             val active = activeConnId ?: return
-            // The registry re-keys a fresh session from its transient id to "bt:<mac>" on bond, so
-            // the match is our key or a newly connected one that was not live when we started.
-            val entry =
-                states.entries.firstOrNull { it.key == active && it.value.connected }
-                    ?: states.entries.firstOrNull { it.value.connected && it.key !in baselineLiveKeys }
-                    ?: return
+            val connectedEntry = findConnectedRegistryEntry(states, active)
+            if (connectedEntry != null) {
+                completeConnectedEntry(connectedEntry.key, connectedEntry.value)
+            } else {
+                handlePendingRegistryState(states[active])
+            }
+        }
+
+        // The registry re-keys a fresh session from its transient id to "bt:<mac>" on bond, so
+        // the match is our key or a newly connected one that was not live when we started.
+        private fun findConnectedRegistryEntry(
+            states: Map<String, BluetoothGamepadRegistry.SlotState>,
+            active: String,
+        ): Map.Entry<String, BluetoothGamepadRegistry.SlotState>? =
+            states.entries.firstOrNull { it.key == active && it.value.connected }
+                ?: states.entries.firstOrNull { it.value.connected && it.key !in baselineLiveKeys }
+
+        private fun completeConnectedEntry(
+            connId: String,
+            slot: BluetoothGamepadRegistry.SlotState,
+        ) {
             val profile = _state.value.advertisingProfile ?: return
             proceeded = true
-            activeConnId = entry.key
-            val bound = hub.bind(slotId, entry.key, typeFor(profile))
-            emitDone(entry.value.connectedName ?: entry.key, profile, bound)
+            activeConnId = connId
+            val bound = hub.bind(slotId, connId, typeFor(profile))
+            emitDone(slot.connectedName ?: connId, profile, bound)
+        }
+
+        private fun handlePendingRegistryState(slot: BluetoothGamepadRegistry.SlotState?) {
+            val isInFlight = slot != null && (slot.acquiring || slot.registered || slot.autoReconnecting)
+            if (isInFlight) {
+                seenActiveInRegistry = true
+                return
+            }
+            val droppedToIdle = slot != null && !slot.connected
+            val disappearedAfterStart = seenActiveInRegistry && slot == null
+            if (droppedToIdle || disappearedAfterStart) {
+                stopActive()
+                _state.update { it.copy(discoverable = false, advertisingStopped = true) }
+            }
         }
 
         // True for "back was handled in-flow"; the Activity finishes only when
@@ -222,8 +350,19 @@ class SetupBluetoothHostViewModel
         fun back(): Boolean =
             when (_state.value.stage) {
                 Stage.ADVERTISING -> {
+                    val cameFromRememberedHost = lastSelectedHost != null
+                    pendingNewProfile = null
+                    lastSelectedHost = null
                     stopActive()
-                    _state.update { it.copy(stage = Stage.PICK_TYPE, advertisingProfile = null, discoverable = false) }
+                    _state.update {
+                        it.copy(
+                            stage = if (cameFromRememberedHost) Stage.PICK_PC else Stage.PICK_TYPE,
+                            advertisingProfile = null,
+                            discoverable = false,
+                            errorMessage = null,
+                            advertisingStopped = false,
+                        )
+                    }
                     true
                 }
                 Stage.PICK_TYPE -> {
@@ -242,6 +381,7 @@ class SetupBluetoothHostViewModel
         private fun stopActive() {
             activeConnId?.let { registry.stop(it) }
             activeConnId = null
+            seenActiveInRegistry = false
         }
 
         // A finished wizard leaves the live session to the dashboard; an abandoned one takes it down.
@@ -274,4 +414,8 @@ class SetupBluetoothHostViewModel
             GamepadProfile.entries
                 .firstOrNull { it.profileName == profileName || it.name == profileName }
                 ?: GamepadProfile.XBOX
+
+        private companion object {
+            const val BT_UNSUPPORTED_ERROR = "Bluetooth HID unsupported on this device"
+        }
     }

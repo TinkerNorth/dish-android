@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -353,14 +352,11 @@ private fun SessionBarActionButtons(
     onKeepInBackground: () -> Unit,
 ) {
     if (ui.canOpenMouse) {
-        FilledTonalButton(onClick = onOpenMouse) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_mouse),
-                contentDescription = null,
-                modifier = Modifier.size(DishSize.glyphSm),
-            )
-            Text(text = openMouseLabel, modifier = Modifier.padding(start = DishSpace.s2))
-        }
+        DishTonalButton(
+            text = openMouseLabel,
+            onClick = onOpenMouse,
+            iconRes = R.drawable.ic_mouse,
+        )
     }
     if (ui.canFloatTile && floatLabel.isNotBlank()) {
         TextButton(onClick = onFloatTile) {

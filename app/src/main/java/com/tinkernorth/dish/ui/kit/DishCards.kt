@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -158,9 +156,7 @@ fun DishEmptyCard(
             }
             Text(text = title, style = DishType.heading, color = DishTheme.colors.onSurface)
             Text(text = body, style = DishType.detail, color = DishTheme.colors.muted)
-            Button(onClick = onAction) {
-                Text(text = actionLabel)
-            }
+            DishPrimaryButton(text = actionLabel, onClick = onAction)
         }
     }
 }
@@ -348,27 +344,20 @@ private fun DishActionButton(
     onClick: () -> Unit,
 ) {
     if (action.filled) {
-        Button(onClick = onClick, enabled = action.enabled) {
-            ActionButtonLabel(action = action)
-        }
-    } else {
-        FilledTonalButton(onClick = onClick, enabled = action.enabled) {
-            ActionButtonLabel(action = action)
-        }
-    }
-}
-
-@Composable
-private fun ActionButtonLabel(action: DishActionUi) {
-    if (action.iconRes != null) {
-        Icon(
-            painter = painterResource(id = action.iconRes),
-            contentDescription = null,
-            modifier = Modifier.size(DishSize.glyphSm),
+        DishPrimaryButton(
+            text = action.label,
+            onClick = onClick,
+            enabled = action.enabled,
+            iconRes = action.iconRes,
         )
-        Spacer(modifier = Modifier.width(DishSpace.s3))
+    } else {
+        DishTonalButton(
+            text = action.label,
+            onClick = onClick,
+            enabled = action.enabled,
+            iconRes = action.iconRes,
+        )
     }
-    Text(text = action.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 private val FACT_LABEL_WIDTH = 74.dp

@@ -318,6 +318,12 @@ class SetupConnectionViewModel
             satellite.requestApproval(server, clientPin)
         }
 
+        fun cancelPairing(server: DiscoveredServer) {
+            val id = satelliteConnectionIdFor(server)
+            if (pendingHostId == id) pendingHostId = null
+            satellite.cancelPairing(id)
+        }
+
         // Back from the satellite list rewinds to the path pick; the path pick
         // itself is the screen's root (Activity finishes).
         fun back(): Boolean =

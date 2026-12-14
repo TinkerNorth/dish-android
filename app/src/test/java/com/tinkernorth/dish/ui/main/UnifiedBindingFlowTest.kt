@@ -42,6 +42,7 @@ import com.tinkernorth.dish.source.usb.UsbController
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
 import com.tinkernorth.dish.source.usb.UsbPhase
 import com.tinkernorth.dish.ui.common.DishNavigator
+import com.tinkernorth.dish.ui.connections.BluetoothHostPairingViewModel
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
 import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
 import com.tinkernorth.dish.ui.connections.MoonlightRow
@@ -412,9 +413,11 @@ class UnifiedBindingFlowTest {
                         detail = detailVm,
                         settings = mockk<DishSettingsViewModel>(relaxed = true),
                         binding = bindingVm,
+                        btPairing = mockk<BluetoothHostPairingViewModel>(relaxed = true),
                     ),
                 satellite = mockk(relaxed = true),
                 moonlight = mockk(relaxed = true),
+                btRegistry = mockk(relaxed = true),
                 hub = hub,
                 notifications = mockk<DishNotifications>(relaxed = true),
                 nav = nav,
@@ -479,9 +482,11 @@ class UnifiedBindingFlowTest {
                         detail = detailVm,
                         settings = mockk<DishSettingsViewModel>(relaxed = true),
                         binding = bindingVm,
+                        btPairing = mockk<BluetoothHostPairingViewModel>(relaxed = true),
                     ),
                 satellite = mockk(relaxed = true),
                 moonlight = mockk(relaxed = true),
+                btRegistry = mockk(relaxed = true),
                 hub = hub,
                 notifications = mockk<DishNotifications>(relaxed = true),
                 nav = mockk(relaxed = true),
@@ -673,9 +678,11 @@ class UnifiedBindingFlowTest {
                         detail = detailVm,
                         settings = mockk<DishSettingsViewModel>(relaxed = true),
                         binding = bindingVm,
+                        btPairing = mockk<BluetoothHostPairingViewModel>(relaxed = true),
                     ),
                 satellite = mockk(relaxed = true),
                 moonlight = mockk(relaxed = true),
+                btRegistry = mockk(relaxed = true),
                 hub = hub,
                 notifications = mockk<DishNotifications>(relaxed = true),
                 nav = mockk(relaxed = true),

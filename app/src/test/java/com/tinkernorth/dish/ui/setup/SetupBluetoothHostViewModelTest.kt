@@ -13,6 +13,8 @@ import com.tinkernorth.dish.repository.RememberedBt
 import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
 import com.tinkernorth.dish.source.bluetooth.bluetoothConnectionIdFor
 import com.tinkernorth.dish.source.sensor.PhoneMotionAvailability
+import com.tinkernorth.dish.source.system.BluetoothAdapterState
+import com.tinkernorth.dish.source.system.BluetoothAdapterStateObserver
 import com.tinkernorth.dish.source.system.BluetoothPermissionState
 import com.tinkernorth.dish.source.system.BluetoothPermissionStateObserver
 import io.mockk.every
@@ -22,6 +24,7 @@ import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -40,6 +43,7 @@ class SetupBluetoothHostViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private lateinit var registry: BluetoothGamepadRegistry
     private lateinit var permission: BluetoothPermissionStateObserver
+    private lateinit var adapterState: BluetoothAdapterStateObserver
     private lateinit var store: ConnectionStore
     private lateinit var hub: ConnectionCoordinator
     private lateinit var capabilityComposer: CapabilityComposer
@@ -48,24 +52,29 @@ class SetupBluetoothHostViewModelTest {
 
     private val remembered = MutableStateFlow<List<RememberedBt>>(emptyList())
     private val perm = MutableStateFlow(BluetoothPermissionState.SATISFIED)
+    private val adapter = MutableStateFlow(BluetoothAdapterState.ON)
     private val states = MutableStateFlow<Map<String, BluetoothGamepadRegistry.SlotState>>(emptyMap())
+    private val registryErrors = MutableSharedFlow<String>(extraBufferCapacity = 4)
 
     @Before
     fun setUp() {
         Dispatchers.setMain(dispatcher)
         registry = mockk(relaxed = true)
         permission = mockk(relaxed = true)
+        adapterState = mockk(relaxed = true)
         store = mockk(relaxed = true)
         hub = mockk(relaxed = true)
         capabilityComposer = mockk(relaxed = true)
         motion = mockk(relaxed = true)
         every { registry.states } returns states
+        every { registry.errors } returns registryErrors
         every { permission.state } returns perm
+        every { adapterState.state } returns adapter
         every { store.rememberedBtFlow } returns remembered
         every { motion.hasGyro } returns true
         every { hub.bind(any(), any(), any()) } returns true
         every { capabilityComposer.capabilityForCandidate(any(), any(), any(), any(), any()) } returns SlotCapabilities.NONE
-        vm = SetupBluetoothHostViewModel(registry, permission, store, hub, capabilityComposer, motion)
+        vm = SetupBluetoothHostViewModel(registry, permission, adapterState, store, hub, capabilityComposer, motion)
     }
 
     @After
@@ -79,6 +88,8 @@ class SetupBluetoothHostViewModelTest {
     ) = mockk<BluetoothGamepadRegistry.SlotState> {
         every { connected } returns isConnected
         every { registered } returns isRegistered
+        every { acquiring } returns false
+        every { autoReconnecting } returns false
         every { connectedName } returns null
     }
 
@@ -114,7 +125,7 @@ class SetupBluetoothHostViewModelTest {
         }
 
     @Test
-    fun `choosing a type starts advertising and asks for the discoverable prompt`() =
+    fun `choosing a type asks for discoverable first and starts advertising only after granted`() =
         runTest(dispatcher) {
             dispatcher.scheduler.runCurrent()
             val events = collectEvents()
@@ -122,8 +133,138 @@ class SetupBluetoothHostViewModelTest {
             dispatcher.scheduler.runCurrent()
 
             assertEquals(SetupBluetoothHostViewModel.Stage.ADVERTISING, vm.state.value.stage)
-            verify { registry.start(any(), GamepadProfile.PLAYSTATION, null) }
             assertTrue(events.contains(SetupBluetoothHostViewModel.Event.RequestDiscoverable))
+            verify(exactly = 0) { registry.start(any(), any(), any()) }
+
+            vm.onDiscoverableResult(true)
+            dispatcher.scheduler.runCurrent()
+
+            verify { registry.start(any(), GamepadProfile.PLAYSTATION, null) }
+        }
+
+    @Test
+    fun `denying discoverable keeps advertising stage without starting registry`() =
+        runTest(dispatcher) {
+            dispatcher.scheduler.runCurrent()
+            vm.onTypeChosen(GamepadProfile.XBOX)
+            vm.onDiscoverableResult(false)
+            dispatcher.scheduler.runCurrent()
+
+            assertFalse(vm.state.value.discoverable)
+            verify(exactly = 0) { registry.start(any(), any(), any()) }
+        }
+
+    @Test
+    fun `selecting a remembered host starts registry directly without forcing discoverable`() =
+        runTest(dispatcher) {
+            dispatcher.scheduler.runCurrent()
+            val events = collectEvents()
+            vm.onHostSelected(SetupBluetoothHostViewModel.HostRow("bt:$REMEMBERED_MAC", "Old PC", REMEMBERED_MAC, GamepadProfile.XBOX))
+            dispatcher.scheduler.runCurrent()
+
+            verify { registry.start("bt:$REMEMBERED_MAC", GamepadProfile.XBOX, REMEMBERED_MAC) }
+            assertFalse(events.contains(SetupBluetoothHostViewModel.Event.RequestDiscoverable))
+        }
+
+    @Test
+    fun `registry error during active setup session emits Error event, resets activeConnId, and surfaces retryable state`() =
+        runTest(dispatcher) {
+            dispatcher.scheduler.runCurrent()
+            val events = collectEvents()
+            vm.onTypeChosen(GamepadProfile.XBOX)
+            vm.onDiscoverableResult(true)
+            dispatcher.scheduler.runCurrent()
+            assertTrue(vm.state.value.discoverable)
+
+            registryErrors.emit("HID register failed")
+            dispatcher.scheduler.runCurrent()
+
+            assertTrue(events.contains(SetupBluetoothHostViewModel.Event.Error("HID register failed")))
+            assertFalse(vm.state.value.discoverable)
+            assertEquals("HID register failed", vm.state.value.errorMessage)
+            assertTrue(vm.state.value.advertisingStopped)
+            verify(exactly = 1) { registry.stop(any()) }
+
+            // Second error after reset is ignored until the user retries.
+            registryErrors.emit("stale duplicate")
+            dispatcher.scheduler.runCurrent()
+            assertEquals(1, events.count { it is SetupBluetoothHostViewModel.Event.Error })
+
+            vm.retryAdvertising()
+            dispatcher.scheduler.runCurrent()
+            assertEquals(2, events.count { it is SetupBluetoothHostViewModel.Event.RequestDiscoverable })
+        }
+
+    @Test
+    fun `selecting a remembered host with adapter OFF requests enabling Bluetooth without starting registry`() =
+        runTest(dispatcher) {
+            adapter.value = BluetoothAdapterState.OFF
+            dispatcher.scheduler.runCurrent()
+            val events = collectEvents()
+
+            vm.onHostSelected(
+                SetupBluetoothHostViewModel.HostRow("bt:$REMEMBERED_MAC", "Old PC", REMEMBERED_MAC, GamepadProfile.XBOX),
+            )
+            dispatcher.scheduler.runCurrent()
+
+            assertEquals(SetupBluetoothHostViewModel.Stage.PICK_PC, vm.state.value.stage)
+            assertTrue(events.contains(SetupBluetoothHostViewModel.Event.RequestEnableBluetooth))
+            verify(exactly = 0) { registry.start(any(), any(), any()) }
+        }
+
+    @Test
+    fun `selecting a remembered host with adapter UNSUPPORTED emits Error without starting registry`() =
+        runTest(dispatcher) {
+            adapter.value = BluetoothAdapterState.UNSUPPORTED
+            dispatcher.scheduler.runCurrent()
+            val events = collectEvents()
+
+            vm.onHostSelected(
+                SetupBluetoothHostViewModel.HostRow("bt:$REMEMBERED_MAC", "Old PC", REMEMBERED_MAC, GamepadProfile.XBOX),
+            )
+            dispatcher.scheduler.runCurrent()
+
+            assertEquals(SetupBluetoothHostViewModel.Stage.PICK_PC, vm.state.value.stage)
+            assertTrue(events.any { it is SetupBluetoothHostViewModel.Event.Error })
+            verify(exactly = 0) { registry.start(any(), any(), any()) }
+        }
+
+    @Test
+    fun `remembered host dropping to Idle resets active session to retryable state`() =
+        runTest(dispatcher) {
+            val hostId = bluetoothConnectionIdFor(REMEMBERED_MAC)
+            val row = SetupBluetoothHostViewModel.HostRow(hostId, "Old PC", REMEMBERED_MAC, GamepadProfile.XBOX)
+            dispatcher.scheduler.runCurrent()
+
+            vm.onHostSelected(row)
+            dispatcher.scheduler.runCurrent()
+            assertTrue(vm.state.value.discoverable)
+
+            states.value = mapOf(hostId to slot(isConnected = false, isRegistered = true))
+            dispatcher.scheduler.runCurrent()
+            states.value = mapOf(hostId to slot(isConnected = false, isRegistered = false))
+            dispatcher.scheduler.runCurrent()
+
+            assertFalse(vm.state.value.discoverable)
+            assertTrue(vm.state.value.advertisingStopped)
+            verify(exactly = 1) { registry.stop(hostId) }
+
+            vm.retryAdvertising()
+            dispatcher.scheduler.runCurrent()
+            verify(exactly = 2) { registry.start(hostId, GamepadProfile.XBOX, REMEMBERED_MAC) }
+        }
+
+    @Test
+    fun `back from remembered host advertising returns directly to PICK_PC`() =
+        runTest(dispatcher) {
+            val hostId = bluetoothConnectionIdFor(REMEMBERED_MAC)
+            dispatcher.scheduler.runCurrent()
+            vm.onHostSelected(SetupBluetoothHostViewModel.HostRow(hostId, "Old PC", REMEMBERED_MAC, GamepadProfile.XBOX))
+            dispatcher.scheduler.runCurrent()
+            assertEquals(SetupBluetoothHostViewModel.Stage.ADVERTISING, vm.state.value.stage)
+
+            assertTrue(vm.back())
+            assertEquals(SetupBluetoothHostViewModel.Stage.PICK_PC, vm.state.value.stage)
         }
 
     @Test
@@ -138,6 +279,7 @@ class SetupBluetoothHostViewModelTest {
             val events = collectEvents()
 
             vm.onTypeChosen(GamepadProfile.XBOX)
+            vm.onDiscoverableResult(true)
             dispatcher.scheduler.runCurrent()
             assertFalse(events.any { it is SetupBluetoothHostViewModel.Event.Done })
 
@@ -175,6 +317,7 @@ class SetupBluetoothHostViewModelTest {
             vm.bindArgs("42")
             val events = collectEvents()
             vm.onTypeChosen(GamepadProfile.XBOX)
+            vm.onDiscoverableResult(true)
             dispatcher.scheduler.runCurrent()
 
             states.value = mapOf("bt:NEW" to slot(isConnected = true))
@@ -191,6 +334,7 @@ class SetupBluetoothHostViewModelTest {
             vm.bindArgs("42")
             val events = collectEvents()
             vm.onTypeChosen(GamepadProfile.XBOX)
+            vm.onDiscoverableResult(true)
             dispatcher.scheduler.runCurrent()
 
             states.value = mapOf("bt:NEW" to slot(isConnected = true))
@@ -211,6 +355,7 @@ class SetupBluetoothHostViewModelTest {
             vm.bindArgs("42")
             val events = collectEvents()
             vm.onTypeChosen(GamepadProfile.XBOX)
+            vm.onDiscoverableResult(true)
             dispatcher.scheduler.runCurrent()
             val transientId = startedId.captured
 
@@ -246,6 +391,7 @@ class SetupBluetoothHostViewModelTest {
             vm.bindArgs("42")
             val events = collectEvents()
             vm.onTypeChosen(GamepadProfile.XBOX)
+            vm.onDiscoverableResult(true)
             dispatcher.scheduler.runCurrent()
 
             states.value = mapOf("bt:NEW" to slot(isConnected = false, isRegistered = true))
@@ -261,6 +407,7 @@ class SetupBluetoothHostViewModelTest {
             dispatcher.scheduler.runCurrent()
             vm.bindArgs("42")
             vm.onTypeChosen(GamepadProfile.PLAYSTATION)
+            vm.onDiscoverableResult(true)
             dispatcher.scheduler.runCurrent()
 
             states.value = mapOf("bt:NEW" to slot(isConnected = true))

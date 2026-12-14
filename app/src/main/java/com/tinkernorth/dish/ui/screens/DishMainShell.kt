@@ -15,6 +15,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.ui.connections.BluetoothHostSheetActions
+import com.tinkernorth.dish.ui.connections.BluetoothHostSheetUi
 import com.tinkernorth.dish.ui.connections.ParsedHostPort
 import com.tinkernorth.dish.ui.connections.ParsedSatelliteAddress
 import com.tinkernorth.dish.ui.kit.DishUpdateChipUi
@@ -28,10 +30,12 @@ import com.tinkernorth.dish.ui.theme.DishType
  * state collection into leaf composables so 500 ms telemetry ticks never trigger root churn (D-82).
  */
 @Composable
-fun DishMainShell(
+internal fun DishMainShell(
     place: DishPlace,
     updateChip: DishUpdateChipUi?,
     pairingSheet: PairingSheetUi?,
+    btSheetUi: BluetoothHostSheetUi = BluetoothHostSheetUi(),
+    btSheetActions: BluetoothHostSheetActions? = null,
     showAddAddressSheet: Boolean,
     showDiscardNavDialog: Boolean,
     snackbarHostState: SnackbarHostState,
@@ -72,6 +76,8 @@ fun DishMainShell(
 
     DishMainShellSheets(
         pairingSheet = pairingSheet,
+        btSheetUi = btSheetUi,
+        btSheetActions = btSheetActions,
         showAddAddressSheet = showAddAddressSheet,
         showDiscardNavDialog = showDiscardNavDialog,
         onIntent = onIntent,
@@ -83,6 +89,8 @@ fun DishMainShell(
 @Composable
 private fun DishMainShellSheets(
     pairingSheet: PairingSheetUi?,
+    btSheetUi: BluetoothHostSheetUi,
+    btSheetActions: BluetoothHostSheetActions?,
     showAddAddressSheet: Boolean,
     showDiscardNavDialog: Boolean,
     onIntent: (ShellIntent) -> Unit,
@@ -96,6 +104,12 @@ private fun DishMainShellSheets(
             onRetryApproval = { onIntent(ShellIntent.RetryPairingApproval) },
             onSaveDeviceName = { onIntent(ShellIntent.SaveDeviceName(it)) },
             onDismiss = { onIntent(ShellIntent.DismissPairingSheet) },
+        )
+    }
+    if (btSheetUi.open && btSheetActions != null) {
+        BluetoothHostSheet(
+            ui = btSheetUi,
+            actions = btSheetActions,
         )
     }
     if (showAddAddressSheet) {

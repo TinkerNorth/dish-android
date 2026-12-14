@@ -6,6 +6,7 @@ import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.repository.ConnectionStore
 import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
+import com.tinkernorth.dish.source.bluetooth.isBluetoothSessionId
 import com.tinkernorth.dish.source.connection.ConnectIntent
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.SatelliteSessionState
@@ -132,7 +133,11 @@ class ConnectionCoordinator
             when {
                 connectionId.startsWith(MoonlightHost.ID_PREFIX) ->
                     moonlight.forget(connectionId)
-                store.rememberedBt().any { it.id == connectionId } -> store.forgetBt(connectionId)
+                isBluetoothSessionId(connectionId) || store.rememberedBt().any { it.id == connectionId } -> {
+                    bt.stop(connectionId)
+                    bt.clearStale(connectionId)
+                    store.forgetBt(connectionId)
+                }
                 else -> satellite.forget(connectionId)
             }
         }

@@ -36,6 +36,7 @@ private fun dispatchBindingDraftIntent(
         is ControllerDetailIntent.SelectType -> bindingViewModel.setType(intent.typeId)
         ControllerDetailIntent.RetryTypeLoad -> bindingViewModel.retryTypeLoad()
         ControllerDetailIntent.ApplyBinding -> bindingViewModel.apply()
+        ControllerDetailIntent.CancelApply -> bindingViewModel.cancelApply()
         ControllerDetailIntent.DiscardDraft -> bindingViewModel.discardDraft()
         ControllerDetailIntent.ManageConnections -> callbacks.onManageConnections()
         ControllerDetailIntent.CustomConnection -> callbacks.onCustomConnection()

@@ -130,7 +130,9 @@ class BluetoothGamepadRegistry
 
         // The person's own stop of a session.
         fun disconnect(connId: String) {
-            _closedByThePerson.update { closed -> closed + connId }
+            if (connId.startsWith(BLUETOOTH_ID_PREFIX)) {
+                _closedByThePerson.update { closed -> closed + connId }
+            }
             stop(connId)
         }
 
@@ -200,21 +202,30 @@ class BluetoothGamepadRegistry
             if (state is BluetoothSessionState.Failed) _errors.tryEmit(state.message)
         }
 
-        // An unknown slot stays unknown: a session that went down for a connection we are not
-        // tracking has nothing to clear.
+        // Transient pairing keys (bt-pending-*) have no remembered entry and must disappear cleanly
+        // when the session drops so no dead Idle/Offline card remains behind.
         private fun onSessionDown(connId: String) {
+            synchronized(lock) {
+                if (activeConnId == connId) activeConnId = null
+            }
+            val dropTransient =
+                connId.startsWith(BLUETOOTH_PENDING_PREFIX) && store.rememberedBt().none { it.id == connId }
             _states.update { map ->
                 val cur = map[connId] ?: return@update map
-                map + (
-                    connId to
-                        cur.copy(
-                            registered = false,
-                            connected = false,
-                            connectedName = null,
-                            autoReconnecting = false,
-                            acquiring = false,
-                        )
-                )
+                if (dropTransient) {
+                    map - connId
+                } else {
+                    map + (
+                        connId to
+                            cur.copy(
+                                registered = false,
+                                connected = false,
+                                connectedName = null,
+                                autoReconnecting = false,
+                                acquiring = false,
+                            )
+                    )
+                }
             }
         }
 
@@ -267,4 +278,9 @@ class BluetoothGamepadRegistry
         }
     }
 
-fun bluetoothConnectionIdFor(mac: String): String = "bt:$mac"
+internal const val BLUETOOTH_ID_PREFIX = "bt:"
+internal const val BLUETOOTH_PENDING_PREFIX = "bt-pending-"
+
+internal fun isBluetoothSessionId(id: String): Boolean = id.startsWith(BLUETOOTH_ID_PREFIX) || id.startsWith(BLUETOOTH_PENDING_PREFIX)
+
+fun bluetoothConnectionIdFor(mac: String): String = "$BLUETOOTH_ID_PREFIX$mac"

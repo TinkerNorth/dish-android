@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,6 +23,7 @@ import com.tinkernorth.dish.source.store.DimTimeout
 import com.tinkernorth.dish.source.store.ThemeMode
 import com.tinkernorth.dish.source.store.UsbDefaultPath
 import com.tinkernorth.dish.ui.kit.DishCard
+import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
@@ -63,9 +63,10 @@ internal fun SettingsPlatformSection(
             onCheckedChange = { onIntent(SettingsIntent.SetPadTitleBar(it)) },
         )
         Spacer(modifier = Modifier.height(DishSpace.s3))
-        OutlinedButton(onClick = { onIntent(SettingsIntent.OpenPadArrange) }) {
-            Text(text = stringResource(id = R.string.pad_arrange_title))
-        }
+        DishSecondaryButton(
+            text = stringResource(id = R.string.pad_arrange_title),
+            onClick = { onIntent(SettingsIntent.OpenPadArrange) },
+        )
     }
 }
 
@@ -82,12 +83,11 @@ internal fun SettingsAppUpdatesCard(
             onCheckedChange = { onIntent(SettingsIntent.SetAppUpdateChecks(it)) },
         )
         Spacer(modifier = Modifier.height(DishSpace.s3))
-        OutlinedButton(
+        DishSecondaryButton(
+            text = ui.appUpdateTitle,
             onClick = { onIntent(SettingsIntent.CheckOrDownloadAppUpdate) },
             enabled = ui.appUpdateActionable,
-        ) {
-            Text(text = ui.appUpdateTitle)
-        }
+        )
         Text(text = ui.appUpdateBody, style = DishType.caption, color = DishTheme.colors.muted)
     }
 }
@@ -105,12 +105,11 @@ internal fun SettingsControllerDbCard(
             onCheckedChange = { onIntent(SettingsIntent.SetControllerDbChecks(it)) },
         )
         Spacer(modifier = Modifier.height(DishSpace.s3))
-        OutlinedButton(
+        DishSecondaryButton(
+            text = stringResource(id = R.string.settings_controller_db_check_now_title),
             onClick = { onIntent(SettingsIntent.CheckControllerDbNow) },
             enabled = ui.controllerDbCheckActionable,
-        ) {
-            Text(text = stringResource(id = R.string.settings_controller_db_check_now_title))
-        }
+        )
         Text(text = ui.controllerDbStatusText, style = DishType.caption, color = DishTheme.colors.muted)
     }
 }
@@ -135,9 +134,10 @@ internal fun SettingsSetupAndHelpSection(
             Text(text = stringResource(id = R.string.settings_notifications_title), style = DishType.heading)
             Text(text = ui.notificationsStateText, style = DishType.caption, color = DishTheme.colors.muted)
             Spacer(modifier = Modifier.height(DishSpace.s3))
-            OutlinedButton(onClick = { onIntent(SettingsIntent.TurnOnNotifications) }) {
-                Text(text = ui.notificationsActionText)
-            }
+            DishSecondaryButton(
+                text = ui.notificationsActionText,
+                onClick = { onIntent(SettingsIntent.TurnOnNotifications) },
+            )
         }
     }
 }

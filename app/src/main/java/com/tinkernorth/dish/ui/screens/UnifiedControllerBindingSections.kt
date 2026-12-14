@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -25,8 +23,10 @@ import com.tinkernorth.dish.ui.kit.DishCapabilityChip
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishErrorBanner
 import com.tinkernorth.dish.ui.kit.DishEyebrow
+import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.kit.DishSelectableRadioRow
 import com.tinkernorth.dish.ui.kit.DishStatusDot
+import com.tinkernorth.dish.ui.kit.DishTonalButton
 import com.tinkernorth.dish.ui.kit.DishTone
 import com.tinkernorth.dish.ui.main.TypeLoad
 import com.tinkernorth.dish.ui.theme.DishSize
@@ -119,9 +119,11 @@ internal fun UnifiedDestinationSection(
                     ManageConnectionsButton(
                         onManageConnections = { onIntent(ControllerDetailIntent.ManageConnections) },
                     )
-                    OutlinedButton(onClick = { onIntent(ControllerDetailIntent.CustomConnection) }) {
-                        Text(text = stringResource(id = R.string.dish_custom_connection))
-                    }
+                    DishSecondaryButton(
+                        text = stringResource(id = R.string.dish_custom_connection),
+                        onClick = { onIntent(ControllerDetailIntent.CustomConnection) },
+                        iconRes = R.drawable.ic_add,
+                    )
                 }
             }
         } else {
@@ -173,9 +175,10 @@ private fun DestinationHostRadioRow(
 
 @Composable
 private fun ManageConnectionsButton(onManageConnections: () -> Unit) {
-    FilledTonalButton(onClick = onManageConnections) {
-        Text(text = stringResource(id = R.string.dish_manage_connections))
-    }
+    DishTonalButton(
+        text = stringResource(id = R.string.dish_manage_connections),
+        onClick = onManageConnections,
+    )
 }
 
 @Composable

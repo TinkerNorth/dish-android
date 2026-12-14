@@ -48,17 +48,25 @@ class AndroidHidProxyClient(
             return
         }
         try {
-            adapter.getProfileProxy(context, profileListener, BluetoothProfile.HID_DEVICE)
+            if (!adapter.getProfileProxy(context, profileListener, BluetoothProfile.HID_DEVICE)) {
+                events.onError("Bluetooth HID profile unavailable on this device")
+            }
         } catch (e: SecurityException) {
             events.onError("Bluetooth permission denied: ${e.message ?: "BLUETOOTH_CONNECT not granted"}")
         }
     }
 
     override fun registerApp(profile: GamepadProfile) {
-        val hid = hidDevice ?: return
+        val hid =
+            hidDevice ?: run {
+                events?.onError("Bluetooth HID proxy unavailable")
+                return
+            }
         currentProfile = profile
         try {
-            hid.registerApp(sdpFor(profile), null, guaranteedQos(), ::runInPlace, hidCallback)
+            if (!hid.registerApp(sdpFor(profile), null, guaranteedQos(), ::runInPlace, hidCallback)) {
+                events?.onError("Could not register Bluetooth HID profile")
+            }
         } catch (e: SecurityException) {
             events?.onError("Bluetooth permission denied: ${e.message ?: "BLUETOOTH_CONNECT not granted"}")
         }
@@ -92,11 +100,21 @@ class AndroidHidProxyClient(
         )
 
     override fun connectToHost(mac: String) {
-        val hid = hidDevice ?: return
+        val hid =
+            hidDevice ?: run {
+                events?.onError("Bluetooth HID proxy unavailable")
+                return
+            }
         val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
-        val adapter = manager?.adapter ?: return
+        val adapter =
+            manager?.adapter ?: run {
+                events?.onError("Bluetooth is not available or not enabled")
+                return
+            }
         try {
-            hid.connect(adapter.getRemoteDevice(mac))
+            if (!hid.connect(adapter.getRemoteDevice(mac))) {
+                events?.onError("Could not start connection to Bluetooth host $mac")
+            }
         } catch (e: SecurityException) {
             events?.onError("Bluetooth permission denied: ${e.message ?: "BLUETOOTH_CONNECT not granted"}")
         } catch (e: IllegalArgumentException) {

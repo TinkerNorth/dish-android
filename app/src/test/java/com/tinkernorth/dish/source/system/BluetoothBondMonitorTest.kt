@@ -167,16 +167,16 @@ class BluetoothBondMonitorTest {
         verify(exactly = 0) { registry.markStale(any(), any()) }
     }
 
-    // Bond changes and KEY_MISSING mark a remembered host stale: an exported receiver would let
-    // any app forge them for a MAC it does not own.
+    // Bond changes and KEY_MISSING arrive from com.android.bluetooth (BLUETOOTH_UID), so Android 14+
+    // requires RECEIVER_EXPORTED to deliver system Bluetooth broadcasts.
     @Test
-    fun `onStart registers the receiver not exported`() {
+    fun `onStart registers the receiver exported for system Bluetooth broadcasts`() {
         every { ContextCompat.registerReceiver(context, any(), any(), any()) } returns null
 
         monitor.onStart(mockk<LifecycleOwner>())
 
         verify(exactly = 1) {
-            ContextCompat.registerReceiver(context, any(), any(), ContextCompat.RECEIVER_NOT_EXPORTED)
+            ContextCompat.registerReceiver(context, any(), any(), ContextCompat.RECEIVER_EXPORTED)
         }
     }
 }

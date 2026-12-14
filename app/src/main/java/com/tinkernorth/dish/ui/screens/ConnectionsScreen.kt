@@ -21,12 +21,10 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -35,11 +33,16 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.ui.connections.BLOCKER_NETWORK_CELLULAR
+import com.tinkernorth.dish.ui.connections.BLOCKER_NETWORK_NONE
 import com.tinkernorth.dish.ui.kit.DishBlockerCard
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishEyebrow
 import com.tinkernorth.dish.ui.kit.DishPcCard
 import com.tinkernorth.dish.ui.kit.DishPcCardUi
+import com.tinkernorth.dish.ui.kit.DishPrimaryButton
+import com.tinkernorth.dish.ui.kit.DishSecondaryButton
+import com.tinkernorth.dish.ui.kit.DishTonalButton
 import com.tinkernorth.dish.ui.kit.DishTone
 import com.tinkernorth.dish.ui.kit.LocalDishBottomChromeClearance
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
@@ -179,8 +182,11 @@ private fun ConnectionsListPane(
     onSecondaryAction: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val activeScan = (ui.scanning || ui.manualScanning) && !ui.localNetworkNeedsPermission
-    val showDiscoveryActions = connectionsHeaderShowsDiscoveryActions(ui)
+    val discoveryBlocked =
+        ui.localNetworkNeedsPermission ||
+            ui.blockers.any { it.id == BLOCKER_NETWORK_NONE || it.id == BLOCKER_NETWORK_CELLULAR }
+    val activeScan = (ui.scanning || ui.manualScanning) && !discoveryBlocked
+    val headerActions = connectionsHeaderActionsFor(ui)
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(start = pageInset, top = verticalPad, end = pageInset, bottom = verticalPad + extraBottomPadding),
@@ -191,8 +197,7 @@ private fun ConnectionsListPane(
             ConnectionsHeaderBar(
                 showTitle = showTitle,
                 compactHeight = compactHeight,
-                manualScanning = ui.manualScanning,
-                showDiscoveryActions = showDiscoveryActions,
+                headerActions = headerActions,
                 headerAccessory = headerAccessory,
                 onScan = onScan,
                 onAddByAddress = onAddByAddress,
@@ -221,8 +226,6 @@ private fun ConnectionsListPane(
         connectionsListBodyItems(
             ui = ui,
             activeScan = activeScan,
-            onAddByAddress = onAddByAddress,
-            onScan = onScan,
             onGetSatellite = onGetSatellite,
             onSelectConnection = onSelectConnection,
             onPrimaryAction = onPrimaryAction,
@@ -234,8 +237,6 @@ private fun ConnectionsListPane(
 private fun LazyListScope.connectionsListBodyItems(
     ui: ConnectionsScreenUi,
     activeScan: Boolean,
-    onAddByAddress: () -> Unit,
-    onScan: () -> Unit,
     onGetSatellite: () -> Unit,
     onSelectConnection: (String) -> Unit,
     onPrimaryAction: (String) -> Unit,
@@ -244,13 +245,18 @@ private fun LazyListScope.connectionsListBodyItems(
     connectionsBodySectionOrder(ui).forEach { section ->
         when (section) {
             ConnectionsBodySectionKind.EMPTY ->
-                item(key = "empty", contentType = "empty_card") {
-                    ConnectionsEmptyCard(
+                item(key = "empty", contentType = "empty_discovery_canvas") {
+                    ConnectionsEmptyDiscoveryCanvas(
                         scanning = activeScan,
-                        manualScanning = ui.manualScanning,
-                        onCustomConnection = onAddByAddress,
-                        onScan = onScan,
+                        supportsBluetoothHost = ui.supportsBluetoothHost,
                         onGetSatellite = onGetSatellite,
+                    )
+                }
+            ConnectionsBodySectionKind.PAIRED_HEADER ->
+                item(key = "paired_header", contentType = "section_eyebrow") {
+                    DishEyebrow(
+                        text = stringResource(id = R.string.dish_paired),
+                        modifier = Modifier.padding(top = DishSpace.s2),
                     )
                 }
             ConnectionsBodySectionKind.PAIRED_CARDS ->
@@ -265,7 +271,11 @@ private fun LazyListScope.connectionsListBodyItems(
                 }
             ConnectionsBodySectionKind.FOUND_HEADER ->
                 item(key = "searching_row", contentType = "searching_status") {
-                    ConnectionsSearchingSectionHeader(activeScan = activeScan)
+                    ConnectionsSearchingSectionHeader(
+                        activeScan = activeScan,
+                        showIdleEmpty = !activeScan && ui.foundCards.isEmpty(),
+                        onGetSatellite = onGetSatellite,
+                    )
                 }
             ConnectionsBodySectionKind.FOUND_CARDS ->
                 items(items = ui.foundCards, key = { it.id }, contentType = { "pc_card" }) { card ->
@@ -332,83 +342,81 @@ private fun ConnectionsLocalNetworkPrimerCard(
                 horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
                 verticalArrangement = Arrangement.spacedBy(DishSpace.s3),
             ) {
-                Button(onClick = primaryClick) {
-                    Text(text = stringResource(id = primaryLabelRes))
-                }
-                OutlinedButton(onClick = onCustomConnection) {
-                    Text(text = stringResource(id = R.string.dish_custom_connection))
-                }
+                DishPrimaryButton(
+                    text = stringResource(id = primaryLabelRes),
+                    onClick = primaryClick,
+                )
+                DishSecondaryButton(
+                    text = stringResource(id = R.string.dish_custom_connection),
+                    onClick = onCustomConnection,
+                    iconRes = R.drawable.ic_add,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun ConnectionsEmptyCard(
+private fun ConnectionsEmptyDiscoveryCanvas(
     scanning: Boolean,
-    manualScanning: Boolean,
-    onCustomConnection: () -> Unit,
-    onScan: () -> Unit,
+    supportsBluetoothHost: Boolean,
     onGetSatellite: () -> Unit,
 ) {
-    DishCard {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(DishSpace.s5),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_satellite),
-                contentDescription = null,
-                tint = DishTheme.colors.muted,
-                modifier = Modifier.size(DishSize.glyphLg),
+    Column(
+        verticalArrangement = Arrangement.spacedBy(DishSpace.s5),
+        modifier = Modifier.fillMaxWidth().padding(vertical = DishSpace.s6),
+    ) {
+        Icon(
+            painter = painterResource(id = R.drawable.ic_satellite),
+            contentDescription = null,
+            tint = DishTheme.colors.muted,
+            modifier = Modifier.size(DishSize.glyphLg),
+        )
+        if (scanning) {
+            LinearProgressIndicator(
+                color = DishTheme.colors.primary,
+                trackColor = DishTheme.colors.primaryFill,
+                modifier = Modifier.fillMaxWidth(),
             )
-            Text(
-                text = stringResource(id = R.string.dish_no_connections_yet),
-                style = DishType.heading,
-                color = DishTheme.colors.onSurface,
-            )
-            Text(
-                text = stringResource(id = R.string.dish_satellite_moonlight_or_bluetooth),
-                style = DishType.detail,
-                color = DishTheme.colors.muted,
-            )
-            if (scanning) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(DishSpace.s3),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    LinearProgressIndicator(
-                        color = DishTheme.colors.primary,
-                        trackColor = DishTheme.colors.primaryFill,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Text(
-                        text = stringResource(id = R.string.connections_looking_for_network),
-                        style = DishType.detail,
-                        color = DishTheme.colors.mutedStrong,
-                    )
-                }
-            }
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
-                verticalArrangement = Arrangement.spacedBy(DishSpace.s3),
-            ) {
-                FilledTonalButton(onClick = onCustomConnection) {
-                    Text(text = stringResource(id = R.string.dish_custom_connection))
-                }
-                OutlinedButton(enabled = !manualScanning, onClick = onScan) {
-                    Text(text = stringResource(id = if (manualScanning) R.string.action_scanning else R.string.action_scan_again))
-                }
-                OutlinedButton(onClick = onGetSatellite) {
-                    Text(text = stringResource(id = R.string.connections_get_satellite))
-                }
-            }
+        }
+        Text(
+            text =
+                stringResource(
+                    id =
+                        if (scanning) {
+                            R.string.connections_looking_for_network
+                        } else {
+                            R.string.connections_no_connections_found_yet
+                        },
+                ),
+            style = DishType.heading,
+            color = DishTheme.colors.onSurface,
+        )
+        Text(
+            text =
+                stringResource(
+                    id =
+                        if (supportsBluetoothHost) {
+                            R.string.connections_discovery_helper
+                        } else {
+                            R.string.connections_discovery_helper_no_bt
+                        },
+                ),
+            style = DishType.detail,
+            color = DishTheme.colors.muted,
+        )
+        TextButton(onClick = onGetSatellite) {
+            Text(text = stringResource(id = R.string.connections_get_satellite), color = DishTheme.colors.primary)
         }
     }
 }
 
 @Composable
-private fun ConnectionsSearchingSectionHeader(activeScan: Boolean) {
+private fun ConnectionsSearchingSectionHeader(
+    activeScan: Boolean,
+    showIdleEmpty: Boolean,
+    onGetSatellite: () -> Unit,
+) {
     Column(
         verticalArrangement = Arrangement.spacedBy(DishSpace.s2),
         modifier = Modifier.fillMaxWidth().padding(top = DishSpace.s2),
@@ -436,6 +444,15 @@ private fun ConnectionsSearchingSectionHeader(activeScan: Boolean) {
                 trackColor = DishTheme.colors.primaryFill,
                 modifier = Modifier.fillMaxWidth(),
             )
+        } else if (showIdleEmpty) {
+            Text(
+                text = stringResource(id = R.string.connections_no_new_connections_found),
+                style = DishType.detail,
+                color = DishTheme.colors.muted,
+            )
+            TextButton(onClick = onGetSatellite) {
+                Text(text = stringResource(id = R.string.connections_get_satellite), color = DishTheme.colors.primary)
+            }
         }
     }
 }
@@ -444,8 +461,7 @@ private fun ConnectionsSearchingSectionHeader(activeScan: Boolean) {
 private fun ConnectionsHeaderBar(
     showTitle: Boolean,
     compactHeight: Boolean,
-    manualScanning: Boolean,
-    showDiscoveryActions: Boolean,
+    headerActions: ConnectionsHeaderActionsUi,
     headerAccessory: (@Composable () -> Unit)?,
     onScan: () -> Unit,
     onAddByAddress: () -> Unit,
@@ -477,16 +493,28 @@ private fun ConnectionsHeaderBar(
             verticalArrangement = Arrangement.spacedBy(DishSpace.s3),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            if (showDiscoveryActions) {
-                OutlinedButton(enabled = !manualScanning, onClick = onScan) {
-                    Text(text = stringResource(id = if (manualScanning) R.string.action_scanning else R.string.action_scan_again))
-                }
-                FilledTonalButton(onClick = onAddByAddress) {
-                    Text(text = stringResource(id = R.string.dish_custom_connection))
-                }
+            if (headerActions.showCustomConnection) {
+                DishTonalButton(
+                    text = stringResource(id = R.string.dish_custom_connection),
+                    onClick = onAddByAddress,
+                    iconRes = R.drawable.ic_add,
+                )
             }
-            OutlinedButton(onClick = onAddBluetooth) {
-                Text(text = stringResource(id = R.string.dish_bluetooth))
+            if (headerActions.showPairBluetooth) {
+                DishTonalButton(
+                    text = stringResource(id = R.string.dish_pair_bluetooth),
+                    onClick = onAddBluetooth,
+                    iconRes = R.drawable.ic_bluetooth,
+                )
+            }
+            if (headerActions.showScanAgain) {
+                val scanLabelRes = if (headerActions.scanningInProgress) R.string.action_scanning else R.string.dish_scan_again
+                DishTonalButton(
+                    text = stringResource(id = scanLabelRes),
+                    onClick = onScan,
+                    enabled = headerActions.scanEnabled,
+                    iconRes = R.drawable.ic_refresh,
+                )
             }
         }
     }

@@ -261,9 +261,10 @@ class BluetoothDeviceScannerTest {
         assertFalse(scanning)
     }
 
-    // Exported, any app could forge a found device into the scan list or end the scan.
+    // Discovery and bond broadcasts arrive from com.android.bluetooth (BLUETOOTH_UID), so
+    // Android 14+ requires RECEIVER_EXPORTED to deliver them.
     @Test
-    fun `the discovery receiver is registered not exported`() {
+    fun `the discovery receiver is registered exported for system Bluetooth broadcasts`() {
         mockkStatic(ContextCompat::class)
         every { ContextCompat.registerReceiver(any(), any(), any(), any()) } returns null
 
@@ -271,7 +272,7 @@ class BluetoothDeviceScannerTest {
 
         val registered = requireNotNull(receiverField())
         verify(exactly = 1) {
-            ContextCompat.registerReceiver(context, registered, any(), ContextCompat.RECEIVER_NOT_EXPORTED)
+            ContextCompat.registerReceiver(context, registered, any(), ContextCompat.RECEIVER_EXPORTED)
         }
     }
 
@@ -341,4 +342,67 @@ class BluetoothDeviceScannerTest {
             assertTrue(last.devices.any { it.mac == "CC" })
             job.cancel()
         }
+
+    @Test
+    fun `when startDiscovery returns false receiver is unregistered immediately and scanning stays false`() {
+        every { adapter.startDiscovery() } returns false
+
+        scanner.start(canScan = true)
+
+        assertFalse(scanning)
+        assertNull(receiverField())
+        verify(atLeast = 1) { context.unregisterReceiver(any()) }
+    }
+
+    @Test
+    fun `createBond registers exported receiver and emits Bonded or Failed on state change`() =
+        runTest {
+            mockkStatic(ContextCompat::class)
+            every { ContextCompat.registerReceiver(any(), any(), any(), any()) } returns null
+            val remote = deviceMock("DD:EE:FF", "Desk")
+            every { remote.bondState } returns BluetoothDevice.BOND_NONE
+            every { remote.createBond() } returns true
+            every { adapter.getRemoteDevice("DD:EE:FF") } returns remote
+
+            val events = mutableListOf<BluetoothDeviceScanner.BondEvent>()
+            val job =
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                    scanner.bondEvents.collect { events += it }
+                }
+
+            assertTrue(scanner.createBond("DD:EE:FF"))
+            val rxField = BluetoothDeviceScanner::class.java.getDeclaredField("bondReceiver")
+            rxField.isAccessible = true
+            val bondRx = requireNotNull(rxField.get(scanner) as BroadcastReceiver?)
+            verify(exactly = 1) {
+                ContextCompat.registerReceiver(context, bondRx, any(), ContextCompat.RECEIVER_EXPORTED)
+            }
+
+            val bondedIntent = mockk<Intent>(relaxed = true)
+            every { bondedIntent.action } returns BluetoothDevice.ACTION_BOND_STATE_CHANGED
+            every {
+                IntentCompat.getParcelableExtra(bondedIntent, BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+            } returns remote
+            every {
+                bondedIntent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR)
+            } returns BluetoothDevice.BOND_BONDED
+            bondRx.onReceive(context, bondedIntent)
+
+            assertEquals(listOf<BluetoothDeviceScanner.BondEvent>(BluetoothDeviceScanner.BondEvent.Bonded("DD:EE:FF")), events)
+            assertNull(rxField.get(scanner))
+            job.cancel()
+        }
+
+    @Test
+    fun `createBond unregisters receiver and returns false when device createBond fails`() {
+        mockkStatic(ContextCompat::class)
+        every { ContextCompat.registerReceiver(any(), any(), any(), any()) } returns null
+        val remote = deviceMock("DD:EE:FF", "Desk")
+        every { remote.bondState } returns BluetoothDevice.BOND_NONE
+        every { remote.createBond() } returns false
+        every { adapter.getRemoteDevice("DD:EE:FF") } returns remote
+
+        assertFalse(scanner.createBond("DD:EE:FF"))
+        verify(atLeast = 1) { context.unregisterReceiver(any()) }
+    }
 }

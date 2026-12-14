@@ -238,6 +238,9 @@ private fun bluetoothSessionDisplay(
         online ->
             PcFactValue(text = CardTextSpec.Text(R.string.pc_session_bt_ready))
 
+        ui.summary.live == LinkState.Saved ->
+            PcFactValue(text = CardTextSpec.Text(R.string.dish_not_connected), tone = StatusTone.MUTED)
+
         else -> offlineSessionValue(ui.summary.live)
     }
 

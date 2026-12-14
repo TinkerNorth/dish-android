@@ -25,10 +25,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,6 +44,8 @@ import com.tinkernorth.dish.ui.kit.DishCapabilityChip
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishErrorBanner
 import com.tinkernorth.dish.ui.kit.DishEyebrow
+import com.tinkernorth.dish.ui.kit.DishPrimaryButton
+import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.kit.DishSelectableRadioRow
 import com.tinkernorth.dish.ui.kit.DishStatusDot
 import com.tinkernorth.dish.ui.kit.DishTone
@@ -65,12 +65,14 @@ fun BindingEditorScreen(
     onSelectHost: (String) -> Unit,
     onSelectType: (Int) -> Unit,
     onApply: () -> Unit,
+    onCancelApply: () -> Unit,
     onManageConnections: () -> Unit,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
     val requestLeave = { handleLeaveRequest(ui.isDirty, onConfirmPrompt = { confirmDiscard = true }, onLeave = onNavigateBack) }
+    BackHandler(enabled = ui.applyingMessage != null, onBack = onCancelApply)
     BackHandler(enabled = ui.isDirty && ui.applyingMessage == null) {
         confirmDiscard = true
     }
@@ -91,7 +93,11 @@ fun BindingEditorScreen(
             onRequestLeave = requestLeave,
         )
         if (ui.applyingMessage != null) {
-            DishApplyOverlay(message = ui.applyingMessage)
+            DishApplyOverlay(
+                message = ui.applyingMessage,
+                cancelLabel = stringResource(id = R.string.dish_cancel),
+                onCancel = onCancelApply,
+            )
         }
     }
 
@@ -208,9 +214,10 @@ private fun DestinationPickerCard(
                 color = DishTheme.colors.muted,
             )
             Spacer(modifier = Modifier.height(DishSpace.s4))
-            Button(onClick = onManageConnections) {
-                Text(text = stringResource(id = R.string.dish_manage_connections))
-            }
+            DishPrimaryButton(
+                text = stringResource(id = R.string.dish_manage_connections),
+                onClick = onManageConnections,
+            )
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
                 for (host in hosts) {
@@ -301,12 +308,17 @@ private fun BindingEditorFooter(
                 .fillMaxWidth()
                 .padding(horizontal = DishSpace.s8, vertical = DishSpace.s6),
     ) {
-        OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) {
-            Text(text = stringResource(id = R.string.dish_cancel))
-        }
-        Button(onClick = onApply, enabled = canApply, modifier = Modifier.weight(1f)) {
-            Text(text = stringResource(id = if (isBound) R.string.binding_activity_apply else R.string.dish_bind))
-        }
+        DishSecondaryButton(
+            text = stringResource(id = R.string.dish_cancel),
+            onClick = onCancel,
+            modifier = Modifier.weight(1f),
+        )
+        DishPrimaryButton(
+            text = stringResource(id = if (isBound) R.string.binding_activity_apply else R.string.dish_bind),
+            onClick = onApply,
+            enabled = canApply,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 

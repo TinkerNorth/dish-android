@@ -9,6 +9,8 @@ import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
+import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
+import com.tinkernorth.dish.source.bluetooth.isBluetoothSessionId
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.generatePin
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
@@ -68,6 +70,7 @@ internal class MainShellDeps(
     val viewModels: MainShellViewModels,
     val satellite: SatelliteConnectionManager,
     val moonlight: MoonlightConnectionManager,
+    val btRegistry: BluetoothGamepadRegistry,
     val hub: ConnectionCoordinator,
     val notifications: DishNotifications,
     val nav: DishNavigator,
@@ -217,7 +220,11 @@ internal class MainShellController(
             is ShellIntent.SubmitPairingPin -> submitPairingPin(intent.pin)
             ShellIntent.RetryPairingApproval -> retryPairingApproval()
             is ShellIntent.SaveDeviceName -> deps.settingsViewModel.setDeviceName(intent.name)
-            ShellIntent.DismissPairingSheet -> navViewModel.update { it.copy(activePairing = null) }
+            ShellIntent.DismissPairingSheet -> {
+                val active = state.value.activePairing
+                navViewModel.update { it.copy(activePairing = null) }
+                active?.server?.let { deps.satellite.cancelPairing(satelliteConnectionIdFor(it)) }
+            }
             is ShellIntent.Settings -> handleSettingsIntent(intent.intent)
             else -> Unit
         }
@@ -435,7 +442,7 @@ internal class MainShellController(
         when (action.kind) {
             PcActionKind.CONNECT, PcActionKind.RECONNECT -> deps.hub.reconnectForThePerson(summary.id)
             PcActionKind.PAIR_AGAIN -> hooks.onBlockerAction("bt-stale:${summary.id}")
-            PcActionKind.CANCEL -> selectConnection(summary.id)
+            PcActionKind.CANCEL -> deps.btRegistry.stop(summary.id)
             else -> Unit
         }
     }
@@ -480,6 +487,7 @@ internal class MainShellController(
     private fun disconnectConnection(connectionId: String) {
         deps.satellite.disconnect(connectionId)
         deps.moonlight.disconnect(connectionId)
+        if (isBluetoothSessionId(connectionId)) deps.btRegistry.disconnect(connectionId)
     }
 
     private fun pairAgainConnection(connectionId: String) {

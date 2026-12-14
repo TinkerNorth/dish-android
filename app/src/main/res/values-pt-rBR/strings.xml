@@ -24,7 +24,6 @@
     <!-- Diálogo de confirmação de esquecimento de host Bluetooth. -->
 
     <!-- Diálogo do seletor de perfil Bluetooth. -->
-    <string name="dialog_controller_profile_title">Perfil do controle</string>
 
     <!-- Banner publicado pelo ConnectionsActivity quando a visibilidade expira. -->
     <string name="notif_discoverability_expired_title">Visibilidade expirou</string>
@@ -245,8 +244,6 @@
     <string name="add_satellite_error_host">Digite um endereço IP ou nome do host</string>
     <string name="add_satellite_error_port">Digite uma porta de 1 a 65535</string>
     <string name="dialog_bt_device_title">Conectar a um dispositivo</string>
-    <string name="bt_wait_for_host">Aguardar host</string>
-    <string name="bt_waiting_for_host_timer">Aguardando host (%1$ds)</string>
     <string name="bt_device_empty">Nenhum dispositivo encontrado ainda</string>
     <string name="bt_device_tag_paired">Pareado</string>
     <string name="bt_device_tag_available">Disponível</string>

@@ -128,8 +128,12 @@ class ConfigureBindingsViewModel
             loadedSlotId = null
             currentIdentity = null
             moonlightController.loadedSlotId = null
-            applier.dismissResult()
+            applier.cancelApply()
             _ui.value = ConfigUiState()
+        }
+
+        override fun onCleared() {
+            applier.cancelApply()
         }
 
         /** Reverts unsaved binding draft edits back to committed/initial baseline (D-82, N-14). */
@@ -451,6 +455,8 @@ class ConfigureBindingsViewModel
          * on a system permission prompt) and the single REST round-trip.
          */
         fun apply() = applier.apply(_ui.value)
+
+        fun cancelApply() = applier.cancelApply()
 
         private fun controllerPresent(snapshot: BindingSnapshot?): Boolean = computeSlotPresence(snapshot, gamepadRegistry.devices.value)
 

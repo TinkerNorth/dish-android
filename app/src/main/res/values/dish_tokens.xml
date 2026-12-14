@@ -72,7 +72,7 @@
     <dimen name="dish_cluster_gap">8dp</dimen>
     <dimen name="dish_page_inset_medium">24dp</dimen>
     <dimen name="dish_radius_chip">6dp</dimen>
-    <dimen name="dish_radius_control">6dp</dimen>
+    <dimen name="dish_radius_control">10dp</dimen>
     <dimen name="dish_radius_card">12dp</dimen>
     <dimen name="dish_radius_tile">10dp</dimen>
     <dimen name="dish_radius_dialog">10dp</dimen>

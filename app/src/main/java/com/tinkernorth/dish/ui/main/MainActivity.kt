@@ -76,6 +76,7 @@ import com.tinkernorth.dish.ui.common.observeWhileStarted
 import com.tinkernorth.dish.ui.common.openExternalLink
 import com.tinkernorth.dish.ui.common.takeFloatRequest
 import com.tinkernorth.dish.ui.connections.BluetoothHostPairingFlow
+import com.tinkernorth.dish.ui.connections.BluetoothHostPairingViewModel
 import com.tinkernorth.dish.ui.connections.ConnectionsBlockerFeed
 import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
 import com.tinkernorth.dish.ui.connections.MoonlightPinDialogHost
@@ -105,13 +106,21 @@ class MainActivity :
     private lateinit var binding: ActivityMainBinding
     private val viewModel: MainViewModel by viewModels()
     private val connectionsViewModel: ConnectionsViewModel by viewModels()
+    private val btPairingViewModel: BluetoothHostPairingViewModel by viewModels()
     private val bindingViewModel: ConfigureBindingsViewModel by viewModels()
     private val detailViewModel: ControllerDetailViewModel by viewModels()
     private val settingsViewModel: DishSettingsViewModel by viewModels()
     private val shellNavViewModel: MainShellNavigationViewModel by viewModels()
 
     private val shellViewModels by lazy {
-        MainShellViewModels(viewModel, connectionsViewModel, detailViewModel, settingsViewModel, bindingViewModel)
+        MainShellViewModels(
+            main = viewModel,
+            connections = connectionsViewModel,
+            detail = detailViewModel,
+            settings = settingsViewModel,
+            binding = bindingViewModel,
+            btPairing = btPairingViewModel,
+        )
     }
 
     @Inject lateinit var satellite: SatelliteConnectionManager
@@ -221,7 +230,13 @@ class MainActivity :
     private fun installDashboard() {
         notificationsAsk = notificationsAsks.register(this)
         moonlightPinHost = MoonlightPinDialogHost(this, connectionsViewModel::cancelMoonlightPairing)
-        btPairingFlow = BluetoothHostPairingFlow(this, btRegistry, btScanner, btPermissionState, notifications)
+        btPairingFlow =
+            BluetoothHostPairingFlow(
+                activity = this,
+                btPermissionState = btPermissionState,
+                onPermissionUpdated = btPairingViewModel::onPermissionResult,
+                onDiscoverableUpdated = btPairingViewModel::onDiscoverableResult,
+            )
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         gamepadHost =
@@ -242,6 +257,7 @@ class MainActivity :
                         viewModels = shellViewModels,
                         satellite = satellite,
                         moonlight = moonlight,
+                        btRegistry = btRegistry,
                         hub = hub,
                         notifications = notifications,
                         nav = nav,
@@ -310,6 +326,7 @@ class MainActivity :
         observeWhileStarted(awayMeter.state, ::tellOfTheTimeAway)
         observeWhileStarted(connectionsViewModel.moonlightPin, moonlightPinHost::render)
         observeWhileStarted(shellNavViewModel.state, ::onShellNavChanged)
+        observeWhileStarted(btRegistry.errors, ::showBtRegistryError)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.events.collect(::handleMainEvent) }
         }
@@ -324,6 +341,9 @@ class MainActivity :
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) { bindingViewModel.micPermissionRequests.collect { requestMicPermission() } }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) { btPairingViewModel.events.collect(btPairingFlow::handleEvent) }
         }
     }
 
@@ -387,6 +407,9 @@ class MainActivity :
         detailViewModel.refreshMicPermission()
         bindingViewModel.refreshMicPermission()
         bindingViewModel.refreshMoonlight()
+        if (::btPairingFlow.isInitialized) {
+            btPairingViewModel.refreshEnvironment(btPairingFlow.shouldShowBtRationale())
+        }
         if (!DishApplication.nativeLoadFailed) {
             usbGamepadManager.reconcileForeground()
         }
@@ -499,6 +522,10 @@ class MainActivity :
     private fun appSettingsAction(): DishNotification.Action =
         DishNotification.Action(getString(R.string.stopped_in_background_action), ::openDishInSystemSettings)
 
+    private fun showBtRegistryError(msg: String) {
+        notifications.error(title = getString(R.string.dish_bluetooth), body = msg, glyph = R.drawable.ic_bluetooth_off)
+    }
+
     private fun openDishInSystemSettings() {
         startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
     }
@@ -520,9 +547,7 @@ class MainActivity :
 
     override fun openAppSettings() = openDishInSystemSettings()
 
-    override fun addBluetoothHost() {
-        if (::btPairingFlow.isInitialized) btPairingFlow.startAddBluetoothHost()
-    }
+    override fun addBluetoothHost() = btPairingViewModel.openSheet()
 
     override fun onBlockerAction(blockerId: String) {
         if (::btPairingFlow.isInitialized) btPairingFlow.handleBlockerAction(blockerId, blockerFeed)

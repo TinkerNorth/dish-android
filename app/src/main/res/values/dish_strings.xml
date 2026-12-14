@@ -40,6 +40,7 @@
     <string name="dish_enter_the_pin_from_the_pc">Enter the PIN from the PC</string>
     <string name="dish_forget">Forget</string>
     <string name="dish_found">Found</string>
+    <string name="dish_found_on_network">Found on network</string>
     <string name="dish_free">Free</string>
     <string name="dish_full">Full</string>
     <string name="dish_held">Held</string>
@@ -85,6 +86,8 @@
     <string name="dish_open_touchpad">Open touchpad</string>
     <string name="dish_pair">Pair</string>
     <string name="dish_pair_again">Pair again</string>
+    <string name="dish_pair_bluetooth">Pair Bluetooth</string>
+    <string name="dish_paired">Paired</string>
     <string name="dish_paired_not_connected">Paired, not connected</string>
     <string name="dish_pairing">Pairing…</string>
     <string name="dish_pc">PC</string>
@@ -116,6 +119,7 @@
     <string name="dish_satellite_stopped">Satellite stopped</string>
     <string name="dish_satellite_v_needed">Satellite %1$s needed</string>
     <string name="dish_satellite_moonlight_or_bluetooth">Satellite, Moonlight, or Bluetooth.</string>
+    <string name="dish_scan_again">Scan again</string>
     <string name="dish_security_identity_changed">Security identity changed</string>
     <string name="dish_see_all">See all</string>
     <!-- At most 9 characters (width budget on the card). -->

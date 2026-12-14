@@ -23,7 +23,6 @@
     <!-- Dijalog potvrde za zaboravljanje Bluetooth hosta. -->
 
     <!-- Dijalog za izbor Bluetooth profila. -->
-    <string name="dialog_controller_profile_title">Profil kontrolera</string>
 
     <!-- Baner istek vidljivosti iz ConnectionsActivity. -->
     <string name="notif_discoverability_expired_title">Vidljivost je istekla</string>
@@ -242,8 +241,6 @@
     <string name="add_satellite_error_host">Unesite IP adresu ili naziv hosta</string>
     <string name="add_satellite_error_port">Unesite port od 1 do 65535</string>
     <string name="dialog_bt_device_title">Poveži se s uređajem</string>
-    <string name="bt_wait_for_host">Čekaj host</string>
-    <string name="bt_waiting_for_host_timer">Čekanje hosta (%1$ds)</string>
     <string name="bt_device_empty">Još nema pronađenih uređaja</string>
     <string name="bt_device_tag_paired">Uparen</string>
     <string name="bt_device_tag_available">Dostupan</string>

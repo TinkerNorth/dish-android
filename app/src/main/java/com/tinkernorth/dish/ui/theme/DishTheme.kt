@@ -476,14 +476,14 @@ val DishTypography =
 val DishShapes =
     Shapes(
         extraSmall = RoundedCornerShape(6.dp),
-        small = RoundedCornerShape(6.dp),
+        small = RoundedCornerShape(10.dp),
         medium = RoundedCornerShape(12.dp),
         large = RoundedCornerShape(16.dp),
     )
 
 object DishShape {
     val chip = RoundedCornerShape(6.dp)
-    val control = RoundedCornerShape(6.dp)
+    val control = RoundedCornerShape(10.dp)
     val card = RoundedCornerShape(12.dp)
     val large = RoundedCornerShape(16.dp)
     val tile = RoundedCornerShape(10.dp)

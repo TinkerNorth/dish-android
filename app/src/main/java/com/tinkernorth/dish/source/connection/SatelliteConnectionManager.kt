@@ -18,6 +18,7 @@ import com.tinkernorth.dish.repository.RememberedSatellite
 import com.tinkernorth.dish.source.store.SatelliteHostFacts
 import com.tinkernorth.dish.source.system.isGranted
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -350,20 +351,27 @@ class SatelliteConnectionManager
             emitUserError: Boolean = true,
         ): ConnectionError? =
             withContext(ioDispatcher) {
-                val attempt = SessionAttempt(conn, server, intent, generation, emitUserError)
-                val id = satelliteConnectionIdFor(server)
-                var failure: ConnectionError? = null
-                val sent =
-                    mutations.mutationLockFor(id).withLock {
-                        if (gate.isSuperseded(id, generation) || !restartForSessionPut(conn, replacing, requiresLiveSession)) {
-                            return@withContext null
+                try {
+                    val attempt = SessionAttempt(conn, server, intent, generation, emitUserError)
+                    val id = satelliteConnectionIdFor(server)
+                    var failure: ConnectionError? = null
+                    val sent =
+                        mutations.mutationLockFor(id).withLock {
+                            if (gate.isSuperseded(id, generation) || !restartForSessionPut(conn, replacing, requiresLiveSession)) {
+                                return@withContext null
+                            }
+                            val outcome = executeSessionPut(id, attempt)
+                            failure = outcome.error
+                            outcome.descriptors
                         }
-                        val outcome = executeSessionPut(id, attempt)
-                        failure = outcome.error
-                        outcome.descriptors
+                    if (sent != null) mutations.convergeSlotChangesSinceSnapshot(conn, sent)
+                    failure
+                } catch (ce: CancellationException) {
+                    if (replacing == null && conn.state.value != SatelliteSessionState.Live) {
+                        gate.markDisconnectedIfCurrent(conn, generation)
                     }
-                if (sent != null) mutations.convergeSlotChangesSinceSnapshot(conn, sent)
-                failure
+                    throw ce
+                }
             }
 
         private suspend fun executeSessionPut(
@@ -632,6 +640,18 @@ class SatelliteConnectionManager
             synchronized(gate.lock) {
                 gate.markClosedByPerson(id)
                 disconnectAt(id)
+            }
+        }
+
+        // Stops an in-flight pairing / reverse-pairing approval poll when the pairing UI is
+        // dismissed before completion, without setting closed-by-person or dropping a live link.
+        fun cancelPairing(id: String) {
+            synchronized(gate.lock) {
+                val conn = _connections.value[id]
+                if (conn != null && conn.state.value == SatelliteSessionState.Live) return
+                gate.advanceDisconnectGeneration(id)
+                gate.noteAwaitingApproval(id, false)
+                conn?.markDisconnected()
             }
         }
 

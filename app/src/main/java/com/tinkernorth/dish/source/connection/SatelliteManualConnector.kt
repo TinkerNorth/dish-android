@@ -7,6 +7,7 @@ import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.net.isIpv6Literal
 import com.tinkernorth.dish.core.net.isPrivateHostLiteral
 import com.tinkernorth.dish.repository.ConnectionStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import java.net.Inet4Address
@@ -69,7 +70,15 @@ internal class SatelliteManualConnector(
                 } else {
                     ManualSatelliteConnectResult.Failed(ConnectionError.ServerBusy)
                 }
-        val err = openSession(conn, server, generation)
+        val err =
+            try {
+                openSession(conn, server, generation)
+            } catch (ce: CancellationException) {
+                if (conn.state.value != SatelliteSessionState.Live) {
+                    gate.markDisconnectedIfCurrent(conn, generation)
+                }
+                throw ce
+            }
         return when {
             err == null && conn.state.value == SatelliteSessionState.Live -> ManualSatelliteConnectResult.Connected(id)
             err == ConnectionError.RepairNeeded -> ManualSatelliteConnectResult.PairingRequired(server)

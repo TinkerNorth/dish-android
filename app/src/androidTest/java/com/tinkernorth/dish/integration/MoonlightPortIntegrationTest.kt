@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.integration
 
+import androidx.lifecycle.lifecycleScope
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
@@ -11,6 +12,7 @@ import com.tinkernorth.dish.ui.connections.ConnectionsActivity
 import com.tinkernorth.dish.ui.connections.HostPortProblem
 import com.tinkernorth.dish.ui.connections.HostPortResult
 import com.tinkernorth.dish.ui.connections.parseHostPort
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -57,7 +59,9 @@ class MoonlightPortIntegrationTest {
         val parsed = parseHostPort("$LOOPBACK:${host.port}", MoonlightHost.DEFAULT_HTTP_PORT)
         assertTrue(parsed is HostPortResult.Accepted)
         val value = (parsed as HostPortResult.Accepted).value
-        scenario.onActivity { it.submitManualMoonlight(value) }
+        scenario.onActivity { activity ->
+            activity.lifecycleScope.launch { activity.submitManualMoonlight(value) }
+        }
 
         val listed = await { moonlight.discovered.value.any { it.id == hostId() } }
         val added = moonlight.discovered.value.firstOrNull { it.id == hostId() }

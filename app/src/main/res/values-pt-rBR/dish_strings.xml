@@ -31,6 +31,7 @@
     <string name="dish_enter_the_pin_from_the_pc">Digite o PIN do PC</string>
     <string name="dish_forget">Esquecer</string>
     <string name="dish_found">Encontrado</string>
+    <string name="dish_found_on_network">Encontrados na rede</string>
     <string name="dish_free">Livre</string>
     <string name="dish_full">Cheio</string>
     <string name="dish_held">Ocupado</string>
@@ -69,6 +70,8 @@
     <string name="dish_open_touchpad">Abrir touchpad</string>
     <string name="dish_pair">Emparelhar</string>
     <string name="dish_pair_again">Emparelhar novamente</string>
+    <string name="dish_pair_bluetooth">Emparelhar Bluetooth</string>
+    <string name="dish_paired">Emparelhados</string>
     <string name="dish_paired_not_connected">Emparelhado, não conectado</string>
     <string name="dish_pairing">Emparelhando…</string>
     <string name="dish_pc">PC</string>
@@ -85,6 +88,7 @@
     <string name="dish_satellite_stopped">Satellite parado</string>
     <string name="dish_satellite_v_needed">Satellite %1$s necessário</string>
     <string name="dish_satellite_moonlight_or_bluetooth">Satellite, Moonlight ou Bluetooth.</string>
+    <string name="dish_scan_again">Buscar novamente</string>
     <string name="dish_security_identity_changed">Identidade de segurança alterada</string>
     <string name="dish_see_all">Ver tudo</string>
     <string name="dish_see_why">Ver motivo</string>

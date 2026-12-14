@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,6 +34,7 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishApplyOverlay
 import com.tinkernorth.dish.ui.kit.DishErrorBanner
 import com.tinkernorth.dish.ui.kit.DishEyebrow
+import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.kit.DishStatusMark
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
@@ -59,6 +59,7 @@ fun ControllerDetailScreen(
     var confirmStreamingUnbind by rememberSaveable { mutableStateOf(false) }
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
     val requestLeave = { handleLeaveDetail(isDirty = ui.isDirty, onPromptDiscard = { confirmDiscard = true }, onLeave = onBack) }
+    BackHandler(enabled = ui.applyingMessage != null) { onIntent(ControllerDetailIntent.CancelApply) }
     BackHandler(enabled = (showBackButton || ui.isDirty) && ui.applyingMessage == null, onBack = requestLeave)
 
     Box(contentAlignment = Alignment.TopCenter, modifier = modifier.fillMaxSize()) {
@@ -73,7 +74,13 @@ fun ControllerDetailScreen(
                 onRequestStreamingUnbind = { confirmStreamingUnbind = true },
             )
         }
-        if (ui.applyingMessage != null) DishApplyOverlay(message = ui.applyingMessage)
+        if (ui.applyingMessage != null) {
+            DishApplyOverlay(
+                message = ui.applyingMessage,
+                cancelLabel = stringResource(id = R.string.dish_cancel),
+                onCancel = { onIntent(ControllerDetailIntent.CancelApply) },
+            )
+        }
     }
 
     ControllerDetailDialogs(
@@ -189,12 +196,11 @@ private fun ApplyErrorBannerItem(
 
 @Composable
 private fun CheckButtonsInspectButton(onIntent: (ControllerDetailIntent) -> Unit) {
-    OutlinedButton(
+    DishSecondaryButton(
+        text = stringResource(id = R.string.dish_check_buttons),
         onClick = { onIntent(ControllerDetailIntent.CheckButtons) },
         modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(text = stringResource(id = R.string.dish_check_buttons))
-    }
+    )
 }
 
 @Composable

@@ -10,9 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -25,6 +23,8 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishBlockerCard
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishEyebrow
+import com.tinkernorth.dish.ui.kit.DishPrimaryButton
+import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.kit.DishSelectableRadioRow
 import com.tinkernorth.dish.ui.kit.DishTone
 import com.tinkernorth.dish.ui.main.ContextStringLookup
@@ -169,9 +169,9 @@ private fun MoonlightActionsRow(
         actions.forEachIndexed { index, action ->
             val labelText = action.label(hostLabel, strings)
             if (index == 0) {
-                Button(onClick = { onAction(action) }) { Text(text = labelText) }
+                DishPrimaryButton(text = labelText, onClick = { onAction(action) })
             } else {
-                OutlinedButton(onClick = { onAction(action) }) { Text(text = labelText) }
+                DishSecondaryButton(text = labelText, onClick = { onAction(action) })
             }
         }
     }

@@ -23,7 +23,6 @@
     <!-- Boîte de dialogue de confirmation d\'oubli d\'un hôte Bluetooth. -->
 
     <!-- Boîte de dialogue de sélection de profil Bluetooth. -->
-    <string name="dialog_controller_profile_title">Profil de manette</string>
 
     <!-- Bannière de fin de période de visibilité publiée depuis ConnectionsActivity. -->
     <string name="notif_discoverability_expired_title">Visibilité expirée</string>
@@ -244,8 +243,6 @@
     <string name="add_satellite_error_host">Saisissez une adresse IP ou un nom d\'hôte</string>
     <string name="add_satellite_error_port">Saisissez un port de 1 à 65535</string>
     <string name="dialog_bt_device_title">Se connecter à un appareil</string>
-    <string name="bt_wait_for_host">Attendre l\'hôte</string>
-    <string name="bt_waiting_for_host_timer">En attente de l\'hôte (%1$ds)</string>
     <string name="bt_device_empty">Aucun appareil trouvé pour l\'instant</string>
     <string name="bt_device_tag_paired">Associé</string>
     <string name="bt_device_tag_available">Disponible</string>

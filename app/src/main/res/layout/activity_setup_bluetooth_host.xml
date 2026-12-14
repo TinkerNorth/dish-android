@@ -114,8 +114,9 @@
                         app:tint="@color/colorWarning" />
 
                     <LinearLayout
-                        android:layout_width="wrap_content"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
+                        android:layout_weight="1"
                         android:layout_marginStart="@dimen/config_callout_icon_gap"
                         android:orientation="vertical">
 
@@ -127,6 +128,7 @@
                             android:text="@string/setup_bth_permission_callout_title" />
 
                         <TextView
+                            android:id="@+id/tvPermissionBody"
                             style="@style/TextAppearance.Dish.BodySmall"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"

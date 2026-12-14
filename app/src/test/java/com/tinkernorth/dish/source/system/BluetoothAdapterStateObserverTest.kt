@@ -68,7 +68,7 @@ class BluetoothAdapterStateObserverTest {
     private fun startAndCaptureReceiver(observer: BluetoothAdapterStateObserver): BroadcastReceiver {
         val receiver = slot<BroadcastReceiver>()
         every {
-            ContextCompat.registerReceiver(context, capture(receiver), any(), ContextCompat.RECEIVER_NOT_EXPORTED)
+            ContextCompat.registerReceiver(context, capture(receiver), any(), ContextCompat.RECEIVER_EXPORTED)
         } returns null
         observer.onStart(owner)
         return receiver.captured
@@ -116,13 +116,13 @@ class BluetoothAdapterStateObserverTest {
     }
 
     @Test
-    fun `onStart registers the receiver not exported`() {
+    fun `onStart registers the receiver exported for system Bluetooth broadcasts`() {
         adapterEnabled(true)
 
         BluetoothAdapterStateObserver(context).onStart(owner)
 
         verify(exactly = 1) {
-            ContextCompat.registerReceiver(context, any(), any(), ContextCompat.RECEIVER_NOT_EXPORTED)
+            ContextCompat.registerReceiver(context, any(), any(), ContextCompat.RECEIVER_EXPORTED)
         }
     }
 
@@ -135,7 +135,7 @@ class BluetoothAdapterStateObserverTest {
         observer.onStart(owner)
 
         verify(exactly = 1) {
-            ContextCompat.registerReceiver(context, any(), any(), ContextCompat.RECEIVER_NOT_EXPORTED)
+            ContextCompat.registerReceiver(context, any(), any(), ContextCompat.RECEIVER_EXPORTED)
         }
     }
 

@@ -24,7 +24,6 @@
     <!-- Bestätigungsdialog für das Entfernen eines Bluetooth-Hosts. -->
 
     <!-- Dialog zur Auswahl des Bluetooth-Profils. -->
-    <string name="dialog_controller_profile_title">Controller-Profil</string>
 
     <!-- Banner für abgelaufene Sichtbarkeit aus ConnectionsActivity. -->
     <string name="notif_discoverability_expired_title">Sichtbarkeit abgelaufen</string>
@@ -244,8 +243,6 @@
     <string name="add_satellite_error_host">IP-Adresse oder Hostname eingeben</string>
     <string name="add_satellite_error_port">Port von 1 bis 65535 eingeben</string>
     <string name="dialog_bt_device_title">Mit einem Gerät verbinden</string>
-    <string name="bt_wait_for_host">Auf Host warten</string>
-    <string name="bt_waiting_for_host_timer">Warte auf Host (%1$ds)</string>
     <string name="bt_device_empty">Noch keine Geräte gefunden</string>
     <string name="bt_device_tag_paired">Gekoppelt</string>
     <string name="bt_device_tag_available">Verfügbar</string>

@@ -4,30 +4,33 @@
 package com.tinkernorth.dish.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,6 +53,9 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.connections.ParsedHostPort
 import com.tinkernorth.dish.ui.connections.ParsedSatelliteAddress
 import com.tinkernorth.dish.ui.kit.DishErrorBanner
+import com.tinkernorth.dish.ui.kit.DishPrimaryButton
+import com.tinkernorth.dish.ui.kit.DishSecondaryButton
+import com.tinkernorth.dish.ui.kit.dishSheetMaxBodyHeight
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
@@ -160,58 +166,84 @@ private fun AddByAddressFormBody(
     onSubmit: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    val sheetInsets = WindowInsets.navigationBars.union(WindowInsets.displayCutout).union(WindowInsets.ime)
-    Column(
-        verticalArrangement = Arrangement.spacedBy(DishSpace.s5),
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .windowInsetsPadding(sheetInsets)
-                .padding(horizontal = DishSpace.s8, vertical = DishSpace.s5),
-    ) {
-        Text(
-            text = stringResource(id = R.string.dish_custom_connection),
-            style = DishType.heading,
-            color = DishTheme.colors.onSurface,
-        )
-        AddHostKindRow(
-            kind = state.kind,
+    val sheetInsets =
+        WindowInsets.statusBars
+            .only(WindowInsetsSides.Horizontal)
+            .union(WindowInsets.navigationBars)
+            .union(WindowInsets.displayCutout)
+            .union(WindowInsets.ime)
+    val maxBodyHeight = dishSheetMaxBodyHeight()
+    Box(modifier = Modifier.fillMaxWidth().windowInsetsPadding(sheetInsets)) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(DishSpace.s5),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxBodyHeight)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = DishSpace.s8, vertical = DishSpace.s5),
+        ) {
+            Text(
+                text = stringResource(id = R.string.dish_custom_connection),
+                style = DishType.heading,
+                color = DishTheme.colors.onSurface,
+            )
+            AddByAddressFields(state = state, onStateChange = onStateChange, onSubmit = onSubmit)
+            AddByAddressStatusAndButtons(state = state, onCancel = onCancel, onSubmit = onSubmit)
+            Spacer(modifier = Modifier.height(DishSpace.s2))
+        }
+    }
+}
+
+@Composable
+private fun AddByAddressFields(
+    state: AddByAddressFormState,
+    onStateChange: (AddByAddressFormState) -> Unit,
+    onSubmit: () -> Unit,
+) {
+    AddHostKindRow(
+        kind = state.kind,
+        enabled = !state.probing,
+        onSelectKind = {
+            onStateChange(state.copy(kind = it, hostErrorRes = null, udpError = false, probeErrorMessage = null))
+        },
+    )
+    HostAddressField(
+        value = state.hostPortText,
+        errorRes = state.hostErrorRes,
+        enabled = !state.probing,
+        onValueChange = {
+            onStateChange(state.copy(hostPortText = it, hostErrorRes = null, probeErrorMessage = null))
+        },
+        onSubmit = onSubmit,
+    )
+    if (state.kind == AddHostTargetKind.SATELLITE) {
+        SatelliteUdpDisclosure(
+            expanded = state.showAdvancedUdp,
+            udpPortText = state.udpPortText,
+            udpError = state.udpError,
             enabled = !state.probing,
-            onSelectKind = {
-                onStateChange(state.copy(kind = it, hostErrorRes = null, udpError = false, probeErrorMessage = null))
-            },
-        )
-        HostAddressField(
-            value = state.hostPortText,
-            errorRes = state.hostErrorRes,
-            enabled = !state.probing,
-            onValueChange = {
-                onStateChange(state.copy(hostPortText = it, hostErrorRes = null, probeErrorMessage = null))
+            onToggle = { onStateChange(state.copy(showAdvancedUdp = !state.showAdvancedUdp)) },
+            onUdpChange = {
+                onStateChange(state.copy(udpPortText = it, udpError = false, probeErrorMessage = null))
             },
             onSubmit = onSubmit,
         )
-        if (state.kind == AddHostTargetKind.SATELLITE) {
-            SatelliteUdpDisclosure(
-                expanded = state.showAdvancedUdp,
-                udpPortText = state.udpPortText,
-                udpError = state.udpError,
-                enabled = !state.probing,
-                onToggle = { onStateChange(state.copy(showAdvancedUdp = !state.showAdvancedUdp)) },
-                onUdpChange = {
-                    onStateChange(state.copy(udpPortText = it, udpError = false, probeErrorMessage = null))
-                },
-                onSubmit = onSubmit,
-            )
-        }
-        if (state.probing) {
-            AddByAddressProbingRow()
-        } else if (state.probeErrorMessage != null) {
-            DishErrorBanner(message = state.probeErrorMessage)
-        }
-        AddByAddressButtons(probing = state.probing, onDismiss = onCancel, onConnect = onSubmit)
-        Spacer(modifier = Modifier.height(DishSpace.s2))
     }
+}
+
+@Composable
+private fun AddByAddressStatusAndButtons(
+    state: AddByAddressFormState,
+    onCancel: () -> Unit,
+    onSubmit: () -> Unit,
+) {
+    if (state.probing) {
+        AddByAddressProbingRow()
+    } else if (state.probeErrorMessage != null) {
+        DishErrorBanner(message = state.probeErrorMessage)
+    }
+    AddByAddressButtons(probing = state.probing, onDismiss = onCancel, onConnect = onSubmit)
 }
 
 @Composable
@@ -325,12 +357,19 @@ private fun AddByAddressButtons(
     onConnect: () -> Unit,
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(DishSpace.s4), modifier = Modifier.fillMaxWidth()) {
-        OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
-            Text(text = stringResource(id = R.string.dish_cancel))
-        }
-        Button(enabled = !probing, onClick = onConnect, modifier = Modifier.weight(1f)) {
-            Text(text = stringResource(id = R.string.dish_connect))
-        }
+        DishSecondaryButton(
+            text = stringResource(id = R.string.dish_cancel),
+            onClick = onDismiss,
+            maxLines = 2,
+            modifier = Modifier.weight(1f),
+        )
+        DishPrimaryButton(
+            text = stringResource(id = R.string.dish_connect),
+            onClick = onConnect,
+            enabled = !probing,
+            maxLines = 2,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 

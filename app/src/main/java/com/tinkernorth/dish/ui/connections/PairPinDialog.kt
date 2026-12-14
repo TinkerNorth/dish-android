@@ -27,6 +27,7 @@ class PairPinDialog(
     // trailing lambda for existing call sites.
     private val clientPin: String = "",
     private val onRequestApproval: () -> Unit = {},
+    private val onCancel: () -> Unit = {},
     private val onSubmit: (pin: String) -> Unit,
 ) : Dialog(context, R.style.Theme_Dish_Dialog) {
     private lateinit var binding: DialogPairPinBinding
@@ -34,6 +35,7 @@ class PairPinDialog(
     // Callers set dishTitle/dishSubtitle before show(); binding inflates on first show().
     private var pendingTitle: CharSequence? = null
     private var pendingSubtitle: CharSequence? = null
+    private var cancelNotified = false
 
     var dishTitle: CharSequence
         get() = if (::binding.isInitialized) binding.tvPairTitle.text else pendingTitle ?: ""
@@ -61,10 +63,25 @@ class PairPinDialog(
         binding = DialogPairPinBinding.inflate(LayoutInflater.from(context))
         setContentView(binding.root)
         applyWindowChrome()
+        setCancelable(true)
+        setCanceledOnTouchOutside(true)
         pendingTitle?.let { binding.tvPairTitle.text = it }
         pendingSubtitle?.let { binding.tvPairSubtitle.text = it }
         bindButtons()
         bindClientPinSection()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        cancelNotified = false
+    }
+
+    override fun cancel() {
+        if (!cancelNotified) {
+            cancelNotified = true
+            onCancel()
+        }
+        super.cancel()
     }
 
     // The layout draws its own card, so the dialog window itself must not draw a second one
@@ -119,15 +136,16 @@ class PairPinDialog(
     }
 
     fun setBusy(busy: Boolean) {
+        val lockState = pairPinLockStateForBusy(busy)
         binding.btnPairSubmit.setLoading(
-            loading = busy,
+            loading = lockState.submitLoading,
             loadingText = context.getString(R.string.pair_dialog_pairing),
             restingText = context.getString(R.string.pair_dialog_submit),
         )
-        binding.btnPairCancel.isEnabled = !busy
-        binding.etPin.isEnabled = !busy
-        setCanceledOnTouchOutside(!busy)
-        setCancelable(!busy)
+        binding.btnPairCancel.isEnabled = lockState.cancelEnabled
+        binding.etPin.isEnabled = lockState.pinEditable
+        setCanceledOnTouchOutside(lockState.canceledOnTouchOutside)
+        setCancelable(lockState.cancelable)
     }
 
     // Path-B in-flight: the request is submitted and we're polling for the
@@ -142,10 +160,28 @@ class PairPinDialog(
         // Deliberately leave the satellite-PIN field + Pair button enabled while
         // the request is in flight: it's sent automatically on open, but typing
         // the satellite's PIN stays a live fallback if the native prompt didn't show.
-        setCanceledOnTouchOutside(!awaiting)
+        setCanceledOnTouchOutside(true)
+        setCancelable(true)
     }
 
     fun showError(message: CharSequence?) {
         binding.tilPin.error = message
     }
 }
+
+internal data class PairPinUiLockState(
+    val submitLoading: Boolean,
+    val cancelEnabled: Boolean,
+    val pinEditable: Boolean,
+    val cancelable: Boolean,
+    val canceledOnTouchOutside: Boolean,
+)
+
+internal fun pairPinLockStateForBusy(busy: Boolean): PairPinUiLockState =
+    PairPinUiLockState(
+        submitLoading = busy,
+        cancelEnabled = true,
+        pinEditable = !busy,
+        cancelable = true,
+        canceledOnTouchOutside = true,
+    )

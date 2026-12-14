@@ -4,6 +4,7 @@ package com.tinkernorth.dish.ui.setup
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.View
@@ -214,13 +215,17 @@ class SetupConnectionActivity : BaseGamepadHostActivity() {
                 if (!foregroundDiscovery.foregroundDiscoveryActive.value) viewModel.startMoonlightDiscovery()
             }
         }
-        bindChoice(
-            binding.cardBluetoothHost,
-            R.drawable.ic_bluetooth,
-            R.string.setup_conn_bt_host_title,
-            R.string.setup_conn_bt_host_body,
-            linkTierFor(ConnectionKind.BLUETOOTH),
-        ) { nav.toSetupBluetoothHost(inputType, slotId) }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            bindChoice(
+                binding.cardBluetoothHost,
+                R.drawable.ic_bluetooth,
+                R.string.setup_conn_bt_host_title,
+                R.string.setup_conn_bt_host_body,
+                linkTierFor(ConnectionKind.BLUETOOTH),
+            ) { nav.toSetupBluetoothHost(inputType, slotId) }
+        } else {
+            binding.cardBluetoothHost.root.visibility = View.GONE
+        }
     }
 
     private fun wireFooterButtons() {
@@ -412,9 +417,13 @@ class SetupConnectionActivity : BaseGamepadHostActivity() {
         }
 
         fun close() {
+            val target = server
             dialog?.setOnDismissListener(null)
             dialog?.dismiss()
             dialog = null
+            server = null
+            activeClientPin = null
+            target?.let(viewModel::cancelPairing)
         }
 
         /** Answers whether a pairing was in flight to take the error, keeping the typed PIN. */
@@ -435,12 +444,18 @@ class SetupConnectionActivity : BaseGamepadHostActivity() {
                 this@SetupConnectionActivity,
                 clientPin = clientPin,
                 onRequestApproval = ::requestApprovalAgain,
+                onCancel = ::cancelActivePairing,
             ) { pin -> submitServerPin(target, pin) }
                 .apply {
                     dishTitle = getString(R.string.pair_dialog_title)
                     dishSubtitle = subtitleFor(target)
                     setOnDismissListener { forget(this) }
                 }
+
+        private fun cancelActivePairing() {
+            val current = dialog ?: return
+            forget(current)
+        }
 
         private fun requestApprovalAgain() {
             val target = server ?: return
@@ -465,9 +480,11 @@ class SetupConnectionActivity : BaseGamepadHostActivity() {
         // must not wipe the new attempt.
         private fun forget(dismissed: PairPinDialog) {
             if (dialog !== dismissed) return
+            val target = server
             dialog = null
             server = null
             activeClientPin = null
+            target?.let(viewModel::cancelPairing)
         }
     }
 

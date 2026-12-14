@@ -28,22 +28,18 @@ import com.tinkernorth.dish.composer.ForegroundDiscoveryCoordinator
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.databinding.ActivityConnectionsBinding
-import com.tinkernorth.dish.repository.ConnectionStore
 import com.tinkernorth.dish.source.bluetooth.BluetoothDeviceScanner
 import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
+import com.tinkernorth.dish.source.bluetooth.isBluetoothSessionId
 import com.tinkernorth.dish.source.connection.ConnectionEvent
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionEvent
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
-import com.tinkernorth.dish.source.store.BluetoothPermissionBannerStore
 import com.tinkernorth.dish.source.store.DeviceNameStore
 import com.tinkernorth.dish.source.store.ThemePreferenceStore
-import com.tinkernorth.dish.source.system.BluetoothAdapterStateObserver
 import com.tinkernorth.dish.source.system.BluetoothPermissionStateObserver
-import com.tinkernorth.dish.source.system.NetworkStateObserver
 import com.tinkernorth.dish.source.system.PERMISSION
-import com.tinkernorth.dish.source.system.evaluate
 import com.tinkernorth.dish.ui.common.BaseGamepadHostActivity
 import com.tinkernorth.dish.ui.common.DishNavigator
 import com.tinkernorth.dish.ui.common.applyDishActivityTransitions
@@ -57,6 +53,7 @@ import com.tinkernorth.dish.ui.main.ContextStringLookup
 import com.tinkernorth.dish.ui.main.MouseOverlayActivity
 import com.tinkernorth.dish.ui.screens.ActivePairingState
 import com.tinkernorth.dish.ui.screens.AddByAddressModalSheet
+import com.tinkernorth.dish.ui.screens.BluetoothHostSheet
 import com.tinkernorth.dish.ui.screens.ConnectionBlockerUi
 import com.tinkernorth.dish.ui.screens.ConnectionsScreen
 import com.tinkernorth.dish.ui.screens.ConnectionsScreenUi
@@ -72,14 +69,11 @@ import com.tinkernorth.dish.ui.screens.resolveDarkTheme
 import com.tinkernorth.dish.ui.theme.DishTheme
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @AndroidEntryPoint
-class ConnectionsActivity :
-    BaseGamepadHostActivity(),
-    ConnectionsBannerActions {
+class ConnectionsActivity : BaseGamepadHostActivity() {
     @Inject lateinit var satellite: SatelliteConnectionManager
 
     @Inject lateinit var btRegistry: BluetoothGamepadRegistry
@@ -90,15 +84,7 @@ class ConnectionsActivity :
 
     @Inject lateinit var moonlight: MoonlightConnectionManager
 
-    @Inject lateinit var store: ConnectionStore
-
-    @Inject lateinit var btAdapterState: BluetoothAdapterStateObserver
-
     @Inject lateinit var btPermissionState: BluetoothPermissionStateObserver
-
-    @Inject lateinit var btPermissionBannerStore: BluetoothPermissionBannerStore
-
-    @Inject lateinit var networkState: NetworkStateObserver
 
     @Inject lateinit var deviceNameStore: DeviceNameStore
 
@@ -110,10 +96,9 @@ class ConnectionsActivity :
 
     private lateinit var binding: ActivityConnectionsBinding
     private val viewModel: ConnectionsViewModel by viewModels()
+    private val btPairingViewModel: BluetoothHostPairingViewModel by viewModels()
     private val nav by lazy { DishNavigator(this) }
 
-    private lateinit var banners: ConnectionsBannerHost
-    private lateinit var btPermissionBanner: BtPermissionBannerHost
     private lateinit var moonlightPinHost: MoonlightPinDialogHost
     private lateinit var btPairingFlow: BluetoothHostPairingFlow
 
@@ -129,10 +114,14 @@ class ConnectionsActivity :
         applyDishSystemBars(binding.root)
         applyDishActivityTransitions()
 
-        banners = ConnectionsBannerHost(this, notifications, store, this)
-        btPermissionBanner = BtPermissionBannerHost(this, binding.root, btPermissionBannerStore, ::onGrantBtPermissionClicked)
         moonlightPinHost = MoonlightPinDialogHost(this, viewModel::cancelMoonlightPairing)
-        btPairingFlow = BluetoothHostPairingFlow(this, btRegistry, btScanner, btPermissionState, notifications)
+        btPairingFlow =
+            BluetoothHostPairingFlow(
+                activity = this,
+                btPermissionState = btPermissionState,
+                onPermissionUpdated = btPairingViewModel::onPermissionResult,
+                onDiscoverableUpdated = btPairingViewModel::onDiscoverableResult,
+            )
 
         installComposeContent()
         observeStreams()
@@ -148,9 +137,7 @@ class ConnectionsActivity :
         super.onStart()
         foregroundDiscovery.setConnectionsActivityStarted(true)
         val shouldShowRationale = ActivityCompat.shouldShowRequestPermissionRationale(this, PERMISSION)
-        if (foregroundDiscovery.refreshPermission(shouldShowRationale)) {
-            banners.dismissLocalNetworkBanner()
-        }
+        foregroundDiscovery.refreshPermission(shouldShowRationale)
     }
 
     override fun onStop() {
@@ -160,10 +147,11 @@ class ConnectionsActivity :
 
     override fun onResume() {
         super.onResume()
-        val shouldShowRationale = ActivityCompat.shouldShowRequestPermissionRationale(this, PERMISSION)
-        if (foregroundDiscovery.refreshPermission(shouldShowRationale)) {
-            banners.dismissLocalNetworkBanner()
+        if (::btPairingFlow.isInitialized) {
+            btPairingViewModel.refreshEnvironment(btPairingFlow.shouldShowBtRationale())
         }
+        val shouldShowRationale = ActivityCompat.shouldShowRequestPermissionRationale(this, PERMISSION)
+        foregroundDiscovery.refreshPermission(shouldShowRationale)
     }
 
     override fun onDestroy() {
@@ -176,6 +164,7 @@ class ConnectionsActivity :
         binding.composeConnections.setContent {
             ConnectionsActivityComposeBody(
                 viewModel = viewModel,
+                btPairingViewModel = btPairingViewModel,
                 foregroundDiscovery = foregroundDiscovery,
                 blockerFeed = blockerFeed,
                 deviceNameStore = deviceNameStore,
@@ -187,20 +176,15 @@ class ConnectionsActivity :
 
     private fun observeStreams() {
         observeWhileStarted(viewModel.moonlightPin, moonlightPinHost::render)
-        observeWhileStarted(btAdapterState.state, banners::applyBtAdapter)
-        observeWhileStarted(networkState.state, banners::applyNetwork)
-        observeWhileStarted(btRegistry.staleBtIds, banners::applyStaleBt)
         observeWhileStarted(btRegistry.errors, ::showBtRegistryError)
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                combine(btPermissionState.state, btPermissionBannerStore.state, ::evaluate).collect(btPermissionBanner::apply)
-            }
-        }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) { satellite.events.collect(::onSatelliteEvent) }
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) { moonlight.events.collect(::onMoonlightEvent) }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) { btPairingViewModel.events.collect(btPairingFlow::handleEvent) }
         }
     }
 
@@ -218,7 +202,7 @@ class ConnectionsActivity :
 
     internal fun handleBlockerAction(blockerId: String) = btPairingFlow.handleBlockerAction(blockerId, blockerFeed)
 
-    internal fun addBluetooth() = btPairingFlow.startAddBluetoothHost()
+    internal fun addBluetooth() = btPairingViewModel.openSheet()
 
     internal suspend fun submitManualSatellite(address: ParsedSatelliteAddress): CustomConnectionSubmitResult =
         viewModel.submitManualSatellite(address)
@@ -276,6 +260,7 @@ class ConnectionsActivity :
         when (action.kind) {
             PcActionKind.CONNECT, PcActionKind.RECONNECT -> hub.reconnectForThePerson(summary.id)
             PcActionKind.PAIR_AGAIN -> handleBlockerAction("$BLOCKER_BT_STALE_PREFIX${summary.id}")
+            PcActionKind.CANCEL -> btRegistry.stop(summary.id)
             else -> Unit
         }
     }
@@ -355,6 +340,7 @@ class ConnectionsActivity :
     private fun disconnectConnection(connectionId: String) {
         satellite.disconnect(connectionId)
         moonlight.disconnect(connectionId)
+        if (isBluetoothSessionId(connectionId)) btRegistry.disconnect(connectionId)
     }
 
     private fun pairAgainConnection(connectionId: String) {
@@ -374,29 +360,16 @@ class ConnectionsActivity :
         intent.removeExtra(EXTRA_PAIR_PROMPT_FOR_ID)
     }
 
-    private fun onGrantBtPermissionClicked() = btPairingFlow.requestPermissions(continueToAdd = false)
-
     private fun onLocalNetworkPermission(granted: Boolean) {
         val shouldShowRationale = ActivityCompat.shouldShowRequestPermissionRationale(this, PERMISSION)
         foregroundDiscovery.onPermissionResult(granted = granted, shouldShowRationale = shouldShowRationale)
-        if (granted) {
-            banners.dismissLocalNetworkBanner()
-        } else {
-            banners.showLocalNetworkBanner()
-        }
     }
 
     private fun showBtRegistryError(msg: String) {
         notifications.error(title = getString(R.string.dish_bluetooth), body = msg, glyph = R.drawable.ic_bluetooth_off)
     }
 
-    override fun openAppDetailsSettings() = btPairingFlow.openAppDetailsSettings()
-
-    override fun requestEnableBt() = btPairingFlow.requestEnableBt()
-
-    override fun openWifiSettings() = btPairingFlow.openWifiSettings()
-
-    override fun openBluetoothDeviceDetails(mac: String) = btPairingFlow.openBluetoothDeviceDetails(mac)
+    internal fun openAppDetailsSettings() = btPairingFlow.openAppDetailsSettings()
 
     companion object {
         const val EXTRA_PAIR_PROMPT_FOR_ID = "extra_pair_prompt_for_id"
@@ -447,6 +420,7 @@ private class ConnectionsComposeActions(
 @Composable
 private fun ConnectionsActivityComposeBody(
     viewModel: ConnectionsViewModel,
+    btPairingViewModel: BluetoothHostPairingViewModel,
     foregroundDiscovery: ForegroundDiscoveryCoordinator,
     blockerFeed: ConnectionsBlockerFeed,
     deviceNameStore: DeviceNameStore,
@@ -454,6 +428,8 @@ private fun ConnectionsActivityComposeBody(
     actions: ConnectionsComposeActions,
 ) {
     val state by viewModel.ui.collectAsStateWithLifecycle()
+    val btSheetUi by btPairingViewModel.ui.collectAsStateWithLifecycle()
+    val btSheetActions = remember(btPairingViewModel) { bluetoothHostSheetActions(btPairingViewModel) }
     val pairing by viewModel.activePairing.collectAsStateWithLifecycle()
     val fgDiscovery by foregroundDiscovery.foregroundDiscoveryActive.collectAsStateWithLifecycle()
     val needsLocalNetwork by foregroundDiscovery.localNetworkNeedsPermission.collectAsStateWithLifecycle()
@@ -496,6 +472,8 @@ private fun ConnectionsActivityComposeBody(
             )
             ConnectionsActivitySheets(
                 pairing = pairing,
+                btSheetUi = btSheetUi,
+                btSheetActions = btSheetActions,
                 deviceName = deviceName,
                 showAddSheet = showAddSheet,
                 actions = actions,
@@ -561,6 +539,8 @@ private fun ConnectionsActivityScreenContent(
 @Composable
 private fun ConnectionsActivitySheets(
     pairing: ActivePairingState?,
+    btSheetUi: BluetoothHostSheetUi,
+    btSheetActions: BluetoothHostSheetActions,
     deviceName: String,
     showAddSheet: Boolean,
     actions: ConnectionsComposeActions,
@@ -583,6 +563,12 @@ private fun ConnectionsActivitySheets(
             onRetryApproval = actions::retryApproval,
             onSaveDeviceName = actions::saveDeviceName,
             onDismiss = actions::dismissPairing,
+        )
+    }
+    if (btSheetUi.open) {
+        BluetoothHostSheet(
+            ui = btSheetUi,
+            actions = btSheetActions,
         )
     }
     if (showAddSheet) {

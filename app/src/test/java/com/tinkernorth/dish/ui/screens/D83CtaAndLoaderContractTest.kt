@@ -114,46 +114,82 @@ class D83CtaAndLoaderContractTest {
     }
 
     @Test
-    fun `ConnectionsScreen places paired cards above Found on network and avoids duplicate empty-state CTAs`() {
+    fun `ConnectionsScreen keeps consistent header actions across states`() {
         val samplePaired = dummyPcCard("sat:1", "Paired PC")
         val sampleFound = dummyPcCard("sat:2", "Found PC")
 
-        val emptyUi = ConnectionsScreenUi(scanning = true)
-        assertFalse(
-            "Empty state must not duplicate Custom connection / Scan again in header",
-            connectionsHeaderShowsDiscoveryActions(emptyUi),
-        )
-        assertEquals(listOf(ConnectionsBodySectionKind.EMPTY), connectionsBodySectionOrder(emptyUi))
+        val emptyActions = connectionsHeaderActionsFor(ConnectionsScreenUi(scanning = true, supportsBluetoothHost = true))
+        assertTrue(emptyActions.showCustomConnection)
+        assertTrue(emptyActions.showPairBluetooth)
+        assertTrue(emptyActions.showScanAgain)
+        assertTrue(emptyActions.scanEnabled)
+
+        val preApi28Ui = ConnectionsScreenUi(scanning = true, supportsBluetoothHost = false)
+        assertFalse(connectionsHeaderActionsFor(preApi28Ui).showPairBluetooth)
 
         val primerUi = ConnectionsScreenUi(localNetworkNeedsPermission = true, localNetworkDenied = true)
-        assertFalse(connectionsHeaderShowsDiscoveryActions(primerUi))
-        assertEquals(emptyList<ConnectionsBodySectionKind>(), connectionsBodySectionOrder(primerUi))
+        assertTrue(connectionsHeaderActionsFor(primerUi).showCustomConnection)
 
         val pairedAndSearching =
-            ConnectionsScreenUi(
-                pairedCards = listOf(samplePaired),
-                foundCards = listOf(sampleFound),
-                scanning = true,
-            )
-        assertTrue(connectionsHeaderShowsDiscoveryActions(pairedAndSearching))
+            ConnectionsScreenUi(pairedCards = listOf(samplePaired), foundCards = listOf(sampleFound), scanning = true)
+        assertTrue(connectionsHeaderActionsFor(pairedAndSearching).showScanAgain)
+    }
+
+    @Test
+    fun `ConnectionsScreen orders paired and found sections across idle, active, and blocked states`() {
+        val samplePaired = dummyPcCard("sat:1", "Paired PC")
+        val sampleFound = dummyPcCard("sat:2", "Found PC")
+
+        assertEquals(
+            listOf(ConnectionsBodySectionKind.EMPTY),
+            connectionsBodySectionOrder(ConnectionsScreenUi(scanning = true, supportsBluetoothHost = true)),
+        )
+        assertEquals(
+            emptyList<ConnectionsBodySectionKind>(),
+            connectionsBodySectionOrder(ConnectionsScreenUi(localNetworkNeedsPermission = true, localNetworkDenied = true)),
+        )
         assertEquals(
             listOf(
+                ConnectionsBodySectionKind.PAIRED_HEADER,
                 ConnectionsBodySectionKind.PAIRED_CARDS,
                 ConnectionsBodySectionKind.FOUND_HEADER,
                 ConnectionsBodySectionKind.FOUND_CARDS,
             ),
-            connectionsBodySectionOrder(pairedAndSearching),
+            connectionsBodySectionOrder(
+                ConnectionsScreenUi(pairedCards = listOf(samplePaired), foundCards = listOf(sampleFound), scanning = true),
+            ),
         )
-
-        val pairedIdleOnly =
+        assertEquals(
+            listOf(
+                ConnectionsBodySectionKind.PAIRED_HEADER,
+                ConnectionsBodySectionKind.PAIRED_CARDS,
+                ConnectionsBodySectionKind.FOUND_HEADER,
+            ),
+            connectionsBodySectionOrder(
+                ConnectionsScreenUi(pairedCards = listOf(samplePaired), foundCards = emptyList(), scanning = false),
+            ),
+        )
+        val pairedWithNetworkBlocker =
             ConnectionsScreenUi(
                 pairedCards = listOf(samplePaired),
                 foundCards = emptyList(),
+                blockers = listOf(ConnectionBlockerUi(id = "network-none", title = "No network", body = "", actionLabel = "")),
                 scanning = false,
             )
         assertEquals(
-            listOf(ConnectionsBodySectionKind.PAIRED_CARDS),
-            connectionsBodySectionOrder(pairedIdleOnly),
+            listOf(ConnectionsBodySectionKind.PAIRED_HEADER, ConnectionsBodySectionKind.PAIRED_CARDS),
+            connectionsBodySectionOrder(pairedWithNetworkBlocker),
+        )
+        val pairedWithLocalNetworkBlocker =
+            ConnectionsScreenUi(
+                pairedCards = listOf(samplePaired),
+                foundCards = emptyList(),
+                localNetworkNeedsPermission = true,
+                scanning = true,
+            )
+        assertEquals(
+            listOf(ConnectionsBodySectionKind.PAIRED_HEADER, ConnectionsBodySectionKind.PAIRED_CARDS),
+            connectionsBodySectionOrder(pairedWithLocalNetworkBlocker),
         )
     }
 
@@ -368,9 +404,11 @@ class D83CtaAndLoaderContractTest {
 
         dispatchUnifiedDetailIntent("0", "Pad", ControllerDetailIntent.ManageConnections, detailVm, bindingVm, callbacks)
         dispatchUnifiedDetailIntent("0", "Pad", ControllerDetailIntent.CustomConnection, detailVm, bindingVm, callbacks)
+        dispatchUnifiedDetailIntent("0", "Pad", ControllerDetailIntent.CancelApply, detailVm, bindingVm, callbacks)
 
         assertEquals(1, recorder.managedCount)
         assertEquals(1, recorder.customCount)
+        io.mockk.verify(exactly = 1) { bindingVm.cancelApply() }
     }
 
     @Test
@@ -388,11 +426,21 @@ class D83CtaAndLoaderContractTest {
         assertTrue(connectionsScreen.contains("LinearProgressIndicator"))
         assertTrue(connectionsScreen.contains("R.string.connections_looking_for_network"))
         assertTrue(connectionsScreen.contains("R.string.connections_searching"))
-        assertTrue(connectionsScreen.contains("R.string.action_scan_again"))
+        assertTrue(connectionsScreen.contains("R.string.dish_scan_again"))
+        assertTrue(connectionsScreen.contains("R.string.dish_pair_bluetooth"))
+        assertTrue(connectionsScreen.contains("R.string.dish_paired"))
         assertTrue(connectionsScreen.contains("R.string.dish_custom_connection"))
         assertTrue(connectionsScreen.contains("R.string.connections_get_satellite"))
+        assertTrue(connectionsScreen.contains("R.string.connections_no_new_connections_found"))
         assertTrue(connectionsScreen.contains("R.string.local_network_open_settings"))
-        assertFalse("ConnectionsScreen empty state must never show Add a connection", connectionsScreen.contains("dish_add_a_connection"))
+        assertFalse(
+            "ConnectionsScreen empty state must never wrap in ConnectionsEmptyCard",
+            connectionsScreen.contains("ConnectionsEmptyCard"),
+        )
+        assertFalse(
+            "ConnectionsScreen empty state must never show Add a connection",
+            connectionsScreen.contains("dish_add_a_connection"),
+        )
 
         val customSheet = File(mainDir, "java/com/tinkernorth/dish/ui/screens/AddByAddressSheet.kt").readText()
         assertTrue(customSheet.contains("R.string.dish_custom_connection"))
@@ -432,7 +480,7 @@ class D83CtaAndLoaderContractTest {
                 "dish_add_a_connection",
                 "dish_manage_connections",
                 "dish_custom_connection",
-                "action_scan_again",
+                "dish_scan_again",
                 "action_continue",
                 "connections_get_satellite",
                 "connections_found_on_network",

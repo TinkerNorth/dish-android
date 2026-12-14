@@ -98,11 +98,12 @@ class BluetoothGamepadRegistryTest {
     }
 
     @Test
-    fun `Failed clears acquiring on the active slot`() {
+    fun `Failed clears acquiring and drops transient pending slot`() {
         registry.start("bt-pending-1", GamepadProfile.XBOX)
 
         fake.fireError("HID profile unavailable")
 
+        assertNull(registry.states.value["bt-pending-1"])
         val s = registry.state("bt-pending-1")
         assertFalse(s.acquiring)
         assertFalse(s.registered)
@@ -110,11 +111,12 @@ class BluetoothGamepadRegistryTest {
     }
 
     @Test
-    fun `framework release clears acquiring along with the live flags`() {
+    fun `framework release clears acquiring and drops transient pending slot`() {
         registry.start("bt-pending-1", GamepadProfile.XBOX)
 
         fake.fireReleased()
 
+        assertNull(registry.states.value["bt-pending-1"])
         assertFalse(registry.state("bt-pending-1").acquiring)
     }
 
@@ -224,15 +226,42 @@ class BluetoothGamepadRegistryTest {
     }
 
     @Test
-    fun `host disconnect clears connected flag but keeps the slot registered`() {
+    fun `host disconnect while autoReconnecting in Registered clears autoReconnecting and acquiring`() {
+        registry.start("bt:AA:BB", GamepadProfile.XBOX, autoConnectMac = "AA:BB")
+        fake.fireAcquired()
+        fake.fireAppRegistered()
+        assertTrue(registry.state("bt:AA:BB").autoReconnecting)
+
+        fake.fireHostDisconnected("AA:BB")
+
+        val s = registry.state("bt:AA:BB")
+        assertFalse(s.connected)
+        assertFalse(s.registered)
+        assertFalse(s.autoReconnecting)
+        assertFalse(s.acquiring)
+        assertFalse(registry.isActive("bt:AA:BB"))
+    }
+
+    @Test
+    fun `host disconnect transitions slot down and clears registered state`() {
         driveToConnected("bt-pending-1", "AA:BB", "Xbox")
 
         fake.fireHostDisconnected("AA:BB")
 
         val s = registry.state("bt:AA:BB")
         assertFalse(s.connected)
-        assertTrue(s.registered)
+        assertFalse(s.registered)
         assertNull(s.connectedName)
+    }
+
+    @Test
+    fun `disconnect on transient bt-pending id removes state without recording closedByThePerson`() {
+        registry.start("bt-pending-9", GamepadProfile.XBOX)
+
+        registry.disconnect("bt-pending-9")
+
+        assertNull(registry.states.value["bt-pending-9"])
+        assertFalse("bt-pending-9" in registry.closedByThePerson.value)
     }
 
     @Test

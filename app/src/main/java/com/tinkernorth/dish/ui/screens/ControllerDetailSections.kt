@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -29,6 +28,7 @@ import com.tinkernorth.dish.source.store.StickDeadzones
 import com.tinkernorth.dish.ui.common.trackpadPickLabelRes
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishEyebrow
+import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
@@ -211,22 +211,21 @@ internal fun ControllerTuningCard(
             onChange = { next -> onIntent(ControllerDetailIntent.SetDeadzones(ui.leftDeadzone, next)) },
         )
         Spacer(modifier = Modifier.height(DishSpace.s4))
-        OutlinedButton(
+        val remapLabel =
+            if (ui.remapOverrideCount > 0) {
+                pluralStringResource(
+                    id = R.plurals.controller_remap_button_count,
+                    count = ui.remapOverrideCount,
+                    ui.remapOverrideCount,
+                )
+            } else {
+                stringResource(id = R.string.controller_remap_title)
+            }
+        DishSecondaryButton(
+            text = remapLabel,
             onClick = { onIntent(ControllerDetailIntent.OpenButtonRemap) },
             modifier = Modifier.fillMaxWidth(),
-        ) {
-            val label =
-                if (ui.remapOverrideCount > 0) {
-                    pluralStringResource(
-                        id = R.plurals.controller_remap_button_count,
-                        count = ui.remapOverrideCount,
-                        ui.remapOverrideCount,
-                    )
-                } else {
-                    stringResource(id = R.string.controller_remap_title)
-                }
-            Text(text = label)
-        }
+        )
     }
 }
 

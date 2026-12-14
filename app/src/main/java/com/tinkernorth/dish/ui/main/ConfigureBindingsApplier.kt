@@ -19,6 +19,7 @@ import com.tinkernorth.dish.source.usb.PhysicalPadSources
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
 import com.tinkernorth.dish.source.usb.UsbPhase
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,6 +40,9 @@ internal class ConfigureBindingsApplier(
     private val gamepadRegistry: PhysicalGamepadRegistry get() = pads.registry
     private val usbGamepadManager: UsbGamepadManager get() = pads.usb
 
+    private var activeApplyJob: Job? = null
+    private var activeRollback: ApplyRollback? = null
+
     private val _applyState = MutableStateFlow<ApplyState>(ApplyState.Idle)
     val applyState: StateFlow<ApplyState> = _applyState.asStateFlow()
 
@@ -49,8 +53,76 @@ internal class ConfigureBindingsApplier(
     fun apply(state: ConfigUiState) {
         val target = resolveApplyTarget(state) ?: return
         if (_applyState.value is ApplyState.Running) return
-        scope.launch { runApply(state, target, buildSteps(state)) }
+        val steps = buildSteps(state)
+        val rollback = captureRollback(state, target)
+        activeRollback = rollback
+        _applyState.value = ApplyState.Running(steps, 0)
+        activeApplyJob =
+            scope.launch {
+                try {
+                    runApply(state, target, steps, rollback)
+                } finally {
+                    if (activeRollback === rollback) {
+                        activeRollback = null
+                        activeApplyJob = null
+                    }
+                }
+            }
     }
+
+    fun cancelApply() {
+        val job = activeApplyJob
+        val rollback = activeRollback
+        activeApplyJob = null
+        activeRollback = null
+        job?.cancel()
+        if (rollback != null) rollbackApply(rollback)
+        _applyState.value = ApplyState.Idle
+    }
+
+    private fun captureRollback(
+        state: ConfigUiState,
+        target: ApplyTarget,
+    ): ApplyRollback {
+        val initialSlotId = target.snapshot.slotId
+        val device = initialSlotId.toIntOrNull()?.let { gamepadRegistry.devices.value[it] }
+        val priorDesired =
+            device?.let { usbGamepadManager.controllers.value[vidPidKey(it.vendorId, it.productId)]?.desired }
+        val offersDirect = target.snapshot.link == BindingLink.USB && target.snapshot.directCapable
+        val switchedToDirect = offersDirect && target.draft.directOn && priorDesired != PathChoice.Direct && device != null
+        val priorHostId = hub.bindings.value[initialSlotId] ?: state.committedHostId
+        val priorType = priorHostId?.let { hub.satTypes.value[it to initialSlotId] ?: state.committedType }
+        return ApplyRollback(
+            vendorId = device?.vendorId,
+            productId = device?.productId,
+            switchedToDirect = switchedToDirect,
+            priorHostId = priorHostId,
+            priorType = priorType,
+        )
+    }
+
+    private fun rollbackApply(rollback: ApplyRollback) {
+        val boundSlot = rollback.boundSlotId
+        if (boundSlot != null) {
+            if (rollback.priorHostId != null) {
+                hub.bind(boundSlot, rollback.priorHostId, rollback.priorType ?: CONTROLLER_TYPE_XBOX)
+            } else {
+                hub.unbind(boundSlot)
+            }
+        }
+        if (rollback.switchedToDirect && rollback.vendorId != null && rollback.productId != null) {
+            usbGamepadManager.setPathChoice(rollback.vendorId, rollback.productId, PathChoice.Standard)
+        }
+    }
+
+    private class ApplyRollback(
+        val vendorId: Int?,
+        val productId: Int?,
+        val switchedToDirect: Boolean,
+        val priorHostId: String?,
+        val priorType: Int?,
+        var boundSlotId: String? = null,
+    )
 
     private fun resolveApplyTarget(state: ConfigUiState): ApplyTarget? {
         val snapshot = state.snapshot
@@ -104,6 +176,7 @@ internal class ConfigureBindingsApplier(
         state: ConfigUiState,
         target: ApplyTarget,
         steps: List<ApplyStep>,
+        rollback: ApplyRollback,
     ) {
         var done = 0
         _applyState.value = ApplyState.Running(steps, done)
@@ -119,6 +192,7 @@ internal class ConfigureBindingsApplier(
 
         val bound = hub.bind(slotId, target.host.id, target.type)
         if (!bound) {
+            clearActiveTracking(rollback)
             _applyState.value =
                 finished(
                     target = target,
@@ -128,11 +202,13 @@ internal class ConfigureBindingsApplier(
                 )
             return
         }
+        rollback.boundSlotId = slotId
 
         val applied = awaitApplied(target.host, slotId)
         done++
         _applyState.value = ApplyState.Running(steps, done)
         if (!applied) {
+            clearActiveTracking(rollback)
             _applyState.value =
                 finished(
                     target = target,
@@ -144,6 +220,7 @@ internal class ConfigureBindingsApplier(
         }
 
         val fellBack = directFellBack == true
+        clearActiveTracking(rollback)
         _applyState.value =
             finished(
                 target = target,
@@ -159,6 +236,13 @@ internal class ConfigureBindingsApplier(
                         null
                     },
             )
+    }
+
+    private fun clearActiveTracking(rollback: ApplyRollback) {
+        if (activeRollback === rollback) {
+            activeRollback = null
+            activeApplyJob = null
+        }
     }
 
     // Null when this slot has no Direct path to move; otherwise whether Direct was asked for

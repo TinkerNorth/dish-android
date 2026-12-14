@@ -542,6 +542,80 @@ class ConfigureBindingsApplyTest {
             assertEquals(twoSteps(), running().steps)
         }
 
+    @Test
+    fun `cancelApply during usb direct wait cancels job, reverts Direct to Standard, and returns to Idle`() =
+        runTest(dispatcher) {
+            usbControllersFlow.value = controller(UsbPhase.Routed, desired = PathChoice.Standard)
+            every { usb.setPathChoice(VID, PID, PathChoice.Direct) } answers {
+                usbControllersFlow.value = controller(UsbPhase.Claiming, desired = PathChoice.Direct)
+            }
+            open()
+            vm.setDirect(true)
+
+            vm.apply()
+            dispatcher.scheduler.runCurrent()
+            assertTrue(vm.applyState.value is ApplyState.Running)
+            verify { usb.setPathChoice(VID, PID, PathChoice.Direct) }
+
+            vm.cancelApply()
+
+            assertEquals(ApplyState.Idle, vm.applyState.value)
+            verify { usb.setPathChoice(VID, PID, PathChoice.Standard) }
+            verify(exactly = 0) { hub.bind(any(), any(), any()) }
+
+            // Advancing time after cancel must not resume apply or finish with timeout.
+            dispatcher.scheduler.advanceUntilIdle()
+            assertEquals(ApplyState.Idle, vm.applyState.value)
+        }
+
+    @Test
+    fun `cancelApply during host apply wait restores prior binding and clears overlay`() =
+        runTest(dispatcher) {
+            val secondHost = summary("satellite:mid:other", ConnectionKind.SATELLITE, LinkState.Connected)
+            devicesFlow.value = mapOf(framework.id to framework)
+            connectionsFlow.value = listOf(summary(SATELLITE_ID, ConnectionKind.SATELLITE, LinkState.Connected), secondHost)
+            bindingsFlow.value = mapOf(slotId() to secondHost.id)
+            satTypesFlow.value = mapOf((secondHost.id to slotId()) to 3, (SATELLITE_ID to slotId()) to TYPE)
+            vm.load(slotId())
+            vm.setHost(SATELLITE_ID)
+            dispatcher.scheduler.runCurrent()
+
+            vm.apply()
+            dispatcher.scheduler.runCurrent()
+            assertTrue(vm.applyState.value is ApplyState.Running)
+            verify(exactly = 1) { hub.bind(slotId(), SATELLITE_ID, TYPE) }
+
+            vm.cancelApply()
+
+            assertEquals(ApplyState.Idle, vm.applyState.value)
+            verify(exactly = 1) { hub.bind(slotId(), secondHost.id, 3) }
+
+            dispatcher.scheduler.advanceUntilIdle()
+            assertEquals(ApplyState.Idle, vm.applyState.value)
+        }
+
+    @Test
+    fun `cancelApply during host apply wait unbinds slot when it had no prior binding`() =
+        runTest(dispatcher) {
+            val host = summary(SATELLITE_ID, ConnectionKind.SATELLITE, LinkState.Connected)
+            devicesFlow.value = mapOf(framework.id to framework)
+            connectionsFlow.value = listOf(host)
+            satTypesFlow.value = mapOf((SATELLITE_ID to slotId()) to TYPE)
+            vm.load(slotId())
+            vm.setHost(SATELLITE_ID)
+            dispatcher.scheduler.runCurrent()
+
+            vm.apply()
+            dispatcher.scheduler.runCurrent()
+            assertTrue(vm.applyState.value is ApplyState.Running)
+            verify(exactly = 1) { hub.bind(slotId(), SATELLITE_ID, TYPE) }
+
+            vm.cancelApply()
+
+            assertEquals(ApplyState.Idle, vm.applyState.value)
+            verify(exactly = 1) { hub.unbind(slotId()) }
+        }
+
     private fun twoSteps(): List<ApplyStep> =
         listOf(
             ApplyStep("direct", res(R.string.binding_label_connection)),

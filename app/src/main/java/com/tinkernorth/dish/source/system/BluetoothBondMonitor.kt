@@ -58,7 +58,7 @@ class BluetoothBondMonitor
                     addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
                     addAction(ACTION_KEY_MISSING)
                 }
-            ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
             registered = true
         }
 

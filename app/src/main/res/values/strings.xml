@@ -29,12 +29,9 @@
     <!-- Confirm-forget Bluetooth host dialog. -->
 
     <!-- Bluetooth-profile picker dialog. -->
-    <string name="dialog_controller_profile_title">Controller Profile</string>
 
     <!-- Bluetooth device picker (paired + scanned hosts). -->
     <string name="dialog_bt_device_title">Connect to a device</string>
-    <string name="bt_wait_for_host">Wait for host</string>
-    <string name="bt_waiting_for_host_timer">Waiting for host (%1$ds)</string>
     <string name="bt_device_empty">No devices found yet</string>
     <string name="bt_device_tag_paired">Paired</string>
     <string name="bt_device_tag_available">Available</string>

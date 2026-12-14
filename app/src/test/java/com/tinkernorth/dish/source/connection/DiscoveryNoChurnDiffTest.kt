@@ -35,6 +35,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -171,6 +173,25 @@ class DiscoveryNoChurnDiffTest : SatelliteConnectionManagerFixture() {
                 HttpReply(200, """{"ok":false,"error":"pin_required"}""", null)
             val pairResult = mgr.connectManual(manual)
             assertTrue(pairResult is ManualSatelliteConnectResult.PairingRequired)
+        }
+
+    @Test
+    fun `cancelling connectManual mid-handshake resets keyed satellite host out of Linking`() =
+        runMgrTest { mgr, _ ->
+            val manual = DiscoveredServer(name = "Desk", ip = "192.168.1.50", machineId = "mid-cancel")
+            val id = satelliteConnectionIdFor(manual)
+            every { store.satelliteSharedKey(id) } returns "aa".repeat(32)
+            val gate = gatedSessionPuts(sessionGrantBody()).single()
+
+            val probeJob = scope.async { mgr.connectManual(manual) }
+            scope.testScheduler.runCurrent()
+
+            assertEquals(SatelliteSessionState.Linking, mgr.get(id)?.state?.value)
+
+            probeJob.cancelAndJoin()
+
+            assertEquals(SatelliteSessionState.Idle, mgr.get(id)?.state?.value)
+            gate.complete(Unit)
         }
 
     @Test

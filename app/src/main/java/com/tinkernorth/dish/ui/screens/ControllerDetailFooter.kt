@@ -9,9 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -20,6 +18,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.ui.kit.DishPrimaryButton
+import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.kit.LocalDishBottomChromeClearance
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
@@ -69,14 +69,18 @@ private fun GoneFooterActions(
         modifier = Modifier.fillMaxWidth().padding(horizontal = DishSpace.s8, vertical = DishSpace.s4),
     ) {
         if (showBackButton) {
-            OutlinedButton(onClick = onBack, modifier = Modifier.weight(1f)) {
-                Text(text = stringResource(id = R.string.action_back))
-            }
+            DishSecondaryButton(
+                text = stringResource(id = R.string.action_back),
+                onClick = onBack,
+                modifier = Modifier.weight(1f),
+            )
         }
         if (isBound) {
-            Button(onClick = onUnbind, modifier = Modifier.weight(1f)) {
-                Text(text = stringResource(id = R.string.dish_unbind))
-            }
+            DishPrimaryButton(
+                text = stringResource(id = R.string.dish_unbind),
+                onClick = onUnbind,
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }
@@ -105,24 +109,24 @@ private fun ConnectedFooterActions(
             modifier = Modifier.fillMaxWidth(),
         ) {
             if (ui.isDirty) {
-                OutlinedButton(
+                DishSecondaryButton(
+                    text = stringResource(id = R.string.action_discard),
                     onClick = { onIntent(ControllerDetailIntent.DiscardDraft) },
                     modifier = Modifier.weight(1f),
-                ) {
-                    Text(text = stringResource(id = R.string.action_discard))
-                }
+                )
             } else if (ui.isBound) {
-                OutlinedButton(onClick = onUnbindClick, modifier = Modifier.weight(1f)) {
-                    Text(text = stringResource(id = R.string.dish_unbind))
-                }
+                DishSecondaryButton(
+                    text = stringResource(id = R.string.dish_unbind),
+                    onClick = onUnbindClick,
+                    modifier = Modifier.weight(1f),
+                )
             }
-            Button(
+            DishPrimaryButton(
+                text = primaryLabel,
                 onClick = { onIntent(ControllerDetailIntent.ApplyBinding) },
                 enabled = primaryEnabled,
                 modifier = Modifier.weight(1f),
-            ) {
-                Text(text = primaryLabel)
-            }
+            )
         }
         if (ui.isBound && ui.isDirty) {
             TextButton(onClick = onUnbindClick) {

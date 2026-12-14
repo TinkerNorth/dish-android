@@ -53,7 +53,7 @@ class BluetoothAdapterStateObserver
                 context,
                 receiver,
                 IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
-                ContextCompat.RECEIVER_NOT_EXPORTED,
+                ContextCompat.RECEIVER_EXPORTED,
             )
             registered = true
         }
@@ -64,7 +64,8 @@ class BluetoothAdapterStateObserver
             registered = false
         }
 
-        private fun refresh() {
+        /** Re-polls the Bluetooth adapter power state immediately. */
+        fun refresh() {
             setState(currentState())
         }
 

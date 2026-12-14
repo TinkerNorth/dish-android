@@ -147,4 +147,35 @@ class DishAdaptiveLayoutTest {
             }
         }
     }
+
+    @Test
+    fun `bounded sheet max height subtracts safe insets, IME bottom, and 24 dp top clearance`() {
+        assertEquals(
+            688.dp,
+            dishBoundedSheetMaxHeight(
+                viewportHeight = 800.dp,
+                topSafeInset = 40.dp,
+                bottomSafeInset = 48.dp,
+                imeBottomInset = 0.dp,
+            ),
+        )
+        assertEquals(
+            436.dp,
+            dishBoundedSheetMaxHeight(
+                viewportHeight = 800.dp,
+                topSafeInset = 40.dp,
+                bottomSafeInset = 48.dp,
+                imeBottomInset = 300.dp,
+            ),
+        )
+        assertEquals(
+            120.dp,
+            dishBoundedSheetMaxHeight(
+                viewportHeight = 360.dp,
+                topSafeInset = 24.dp,
+                bottomSafeInset = 24.dp,
+                imeBottomInset = 260.dp,
+            ),
+        )
+    }
 }

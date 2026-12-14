@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -47,6 +46,7 @@ import com.tinkernorth.dish.source.store.UsbDefaultPath
 import com.tinkernorth.dish.source.store.UsbInputPreferences
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishEyebrow
+import com.tinkernorth.dish.ui.kit.DishPrimaryButton
 import com.tinkernorth.dish.ui.kit.LocalDishBottomChromeClearance
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
 import com.tinkernorth.dish.ui.theme.DishLayout
@@ -317,12 +317,11 @@ private fun SettingsThisDeviceCard(
         )
         Spacer(modifier = Modifier.height(DishSpace.s4))
         Row(horizontalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
-            Button(
+            DishPrimaryButton(
+                text = stringResource(id = R.string.action_save),
                 onClick = { onIntent(SettingsIntent.SetDeviceName(draft)) },
                 enabled = changed,
-            ) {
-                Text(text = stringResource(id = R.string.action_save))
-            }
+            )
             if (ui.deviceName != ui.defaultDeviceName) {
                 TextButton(onClick = { onIntent(SettingsIntent.ResetDeviceName) }) {
                     Text(text = stringResource(id = R.string.action_reset_default))

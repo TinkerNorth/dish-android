@@ -47,6 +47,10 @@ data class HomeScreenUi(
     val localNetworkDenied: Boolean = false,
 )
 
+internal fun homeShowsSeeAllControllers(ui: HomeScreenUi): Boolean = !ui.showNoControllersEmpty && ui.controllers.isNotEmpty()
+
+internal fun homeShowsManageConnections(ui: HomeScreenUi): Boolean = ui.connections.isNotEmpty()
+
 @Immutable
 sealed interface HomeIntent {
     data object AddController : HomeIntent
@@ -188,7 +192,7 @@ private fun LazyListScope.homeControllerItems(
     onIntent: (HomeIntent) -> Unit,
 ) {
     item(key = "controllers_hdr", contentType = "section_header") {
-        HomeControllersHeader(onIntent = onIntent)
+        HomeControllersHeader(showAction = homeShowsSeeAllControllers(ui), onIntent = onIntent)
     }
     if (ui.showNoControllersEmpty || ui.controllers.isEmpty()) {
         item(key = "controllers_empty", contentType = "empty_card") {
@@ -210,7 +214,7 @@ private fun LazyListScope.homeConnectionItems(
     onIntent: (HomeIntent) -> Unit,
 ) {
     item(key = "connections_hdr", contentType = "section_header") {
-        HomeConnectionsHeader(onIntent = onIntent)
+        HomeConnectionsHeader(showAction = homeShowsManageConnections(ui), onIntent = onIntent)
     }
     if (ui.connections.isEmpty()) {
         item(key = "connections_empty", contentType = "empty_card") {
@@ -270,13 +274,7 @@ private fun HomeTwoColumnLayout(
                 HomeTopHeaderRow(compactHeight = compactHeight, headerAccessory = headerAccessory)
             }
             item(key = "section_headers", contentType = "section_headers_row") {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(DishSpace.cardGap),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Box(modifier = Modifier.weight(1f)) { HomeControllersHeader(onIntent = onIntent) }
-                    Box(modifier = Modifier.weight(1f)) { HomeConnectionsHeader(onIntent = onIntent) }
-                }
+                HomeTwoColumnSectionHeaders(ui = ui, onIntent = onIntent)
             }
             items(
                 count = rowCount,

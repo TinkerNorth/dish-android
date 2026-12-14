@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
@@ -30,6 +29,7 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishControllerCard
 import com.tinkernorth.dish.ui.kit.DishControllerCardUi
 import com.tinkernorth.dish.ui.kit.DishEmptyCard
+import com.tinkernorth.dish.ui.kit.DishTonalButton
 import com.tinkernorth.dish.ui.kit.LocalDishBottomChromeClearance
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
 import com.tinkernorth.dish.ui.kit.classifyListDetailTransition
@@ -166,22 +166,11 @@ private fun ControllersListPane(
         modifier = modifier.fillMaxSize(),
     ) {
         item(key = "hdr", contentType = "controllers_header") {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
-                modifier = Modifier.fillMaxWidth().padding(bottom = DishSpace.s2),
-            ) {
-                Text(
-                    text = stringResource(id = R.string.nav_controllers),
-                    style = if (compactHeight) DishType.title else DishType.display,
-                    color = DishTheme.colors.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                headerAccessory?.invoke()
-                FilledTonalButton(onClick = onAddController) {
-                    Text(text = stringResource(id = R.string.action_add))
-                }
-            }
+            ControllersHeaderRow(
+                compactHeight = compactHeight,
+                headerAccessory = headerAccessory,
+                onAddController = onAddController,
+            )
         }
         if (showNoControllersEmpty || controllers.isEmpty()) {
             item(key = "empty", contentType = "empty_card") {
@@ -208,6 +197,32 @@ private fun ControllersListPane(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ControllersHeaderRow(
+    compactHeight: Boolean,
+    headerAccessory: (@Composable () -> Unit)?,
+    onAddController: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
+        modifier = Modifier.fillMaxWidth().padding(bottom = DishSpace.s2),
+    ) {
+        Text(
+            text = stringResource(id = R.string.nav_controllers),
+            style = if (compactHeight) DishType.title else DishType.display,
+            color = DishTheme.colors.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        headerAccessory?.invoke()
+        DishTonalButton(
+            text = stringResource(id = R.string.action_add),
+            onClick = onAddController,
+            iconRes = R.drawable.ic_add,
+        )
     }
 }
 

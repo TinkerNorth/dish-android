@@ -39,7 +39,7 @@ class BluetoothConnections
                     addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
                 }
             bestEffort {
-                ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+                ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
             }
         }
 

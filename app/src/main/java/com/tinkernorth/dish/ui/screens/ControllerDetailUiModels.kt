@@ -144,6 +144,8 @@ sealed interface ControllerDetailIntent {
 
     data object ApplyBinding : ControllerDetailIntent
 
+    data object CancelApply : ControllerDetailIntent
+
     data object DiscardDraft : ControllerDetailIntent
 
     data object ManageConnections : ControllerDetailIntent

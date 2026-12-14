@@ -103,6 +103,7 @@
                             android:text="@string/setup_btc_permission_title" />
 
                         <TextView
+                            android:id="@+id/tvPermissionBody"
                             style="@style/TextAppearance.Dish.BodySmall"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"

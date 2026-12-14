@@ -3,6 +3,12 @@
 
 package com.tinkernorth.dish.ui.kit
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -183,6 +189,42 @@ fun currentDishWindowMetrics(): DishWindowMetrics {
     val density = LocalDensity.current
     return with(density) { dishWindowMetricsFor(size.width.toDp(), size.height.toDp()) }
 }
+
+/**
+ * Computes the D-84.1 maximum body height (`viewportHeight - topSafeInset - max(bottomSafeInset, imeBottomInset) - 24 dp`)
+ * for modal bottom sheets after bottom/cutout/IME padding has been applied.
+ */
+fun dishBoundedSheetMaxHeight(
+    viewportHeight: Dp,
+    topSafeInset: Dp,
+    bottomSafeInset: Dp,
+    imeBottomInset: Dp,
+    topClearance: Dp = DishSpace.sectionGap,
+): Dp {
+    val occludedBottom = maxOf(bottomSafeInset, imeBottomInset)
+    val available = viewportHeight - topSafeInset - occludedBottom - topClearance
+    return available.coerceAtLeast(MIN_BOUNDED_SHEET_HEIGHT)
+}
+
+@Composable
+fun dishSheetMaxBodyHeight(): Dp {
+    val metrics = currentDishWindowMetrics()
+    val density = LocalDensity.current
+    val topInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout)
+    val bottomInsets = WindowInsets.navigationBars.union(WindowInsets.displayCutout)
+    val imeInsets = WindowInsets.ime
+    val topSafe = with(density) { topInsets.getTop(this).toDp() }
+    val bottomSafe = with(density) { bottomInsets.getBottom(this).toDp() }
+    val imeBottom = with(density) { imeInsets.getBottom(this).toDp() }
+    return dishBoundedSheetMaxHeight(
+        viewportHeight = metrics.height,
+        topSafeInset = topSafe,
+        bottomSafeInset = bottomSafe,
+        imeBottomInset = imeBottom,
+    )
+}
+
+private val MIN_BOUNDED_SHEET_HEIGHT: Dp = 120.dp
 
 val COMPACT_BOTTOM_BAR_HEIGHT: Dp = 56.dp
 val STANDARD_BOTTOM_BAR_HEIGHT: Dp = 80.dp

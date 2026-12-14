@@ -26,6 +26,7 @@ import com.tinkernorth.dish.source.connection.generatePin
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionEvent
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightManualAddResult
+import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.store.MouseSurfaceStore
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.ui.common.connectionErrorWords
@@ -337,7 +338,9 @@ class ConnectionsViewModel
         }
 
         internal fun dismissSatellitePairing() {
+            val active = activePairingState.value
             activePairingState.value = null
+            active?.server?.let { satellite.cancelPairing(satelliteConnectionIdFor(it)) }
         }
 
         internal fun tickSatellitePairing() {

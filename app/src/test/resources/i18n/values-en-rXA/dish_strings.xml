@@ -33,6 +33,7 @@
     <string name="dish_enter_the_pin_from_the_pc">[Éñţéŕ ţĥé ÞÎÑ ƒŕöɱ ţĥé ÞÇàéîöûýàé]</string>
     <string name="dish_forget">[Ƒöŕĝéţà]</string>
     <string name="dish_found">[Ƒöûñð]</string>
+    <string name="dish_found_on_network">[Ƒöûñð öñ ñéţŵöŕķàéîöû]</string>
     <string name="dish_free">[Ƒŕéé]</string>
     <string name="dish_full">[Ƒûļļ]</string>
     <string name="dish_held">[Ĥéļð]</string>
@@ -71,6 +72,8 @@
     <string name="dish_open_touchpad">[Öþéñ ţöûçĥþàðàéîö]</string>
     <string name="dish_pair">[Þàîŕ]</string>
     <string name="dish_pair_again">[Þàîŕ àĝàîñàé]</string>
+    <string name="dish_pair_bluetooth">[Þàîŕ ßļûéţööţĥàéîö]</string>
+    <string name="dish_paired">[Þàîŕéðà]</string>
     <string name="dish_paired_not_connected">[Þàîŕéð, ñöţ çöññéçţéðàéîöûýà]</string>
     <string name="dish_pairing">[Þàîŕîñĝ…àé]</string>
     <string name="dish_pc">[ÞÇ]</string>
@@ -99,6 +102,7 @@
     <string name="dish_satellite_stopped">[Šàţéļļîţé šţöþþéðàéîöû]</string>
     <string name="dish_satellite_v_needed">[Šàţéļļîţé %1$s ñééðéðàéîöûý]</string>
     <string name="dish_satellite_moonlight_or_bluetooth">[Šàţéļļîţé, Ṁööñļîĝĥţ, öŕ ßļûéţööţĥ.àéîöûýàéîöûà]</string>
+    <string name="dish_scan_again">[Šçàñ àĝàîñàé]</string>
     <string name="dish_security_identity_changed">[Šéçûŕîţý îðéñţîţý çĥàñĝéðàéîöûýàé]</string>
     <string name="dish_see_all">[Šéé àļļà]</string>
     <string name="dish_see_why">[Šéé ŵĥýà]</string>

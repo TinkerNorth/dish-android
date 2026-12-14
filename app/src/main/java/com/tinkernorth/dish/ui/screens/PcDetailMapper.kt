@@ -226,7 +226,13 @@ private fun bluetoothDetailUi(
                 maxSlots = 0,
             ),
         primaryAction = card.primaryAction,
-        canDisconnect = ui.summary.live == LinkState.Connected,
+        canDisconnect = ui.summary.live == LinkState.Connected || ui.summary.live == LinkState.Connecting,
+        disconnectLabelRes =
+            if (ui.summary.live == LinkState.Connecting) {
+                R.string.dish_cancel
+            } else {
+                R.string.dish_disconnect
+            },
         canForget = ui.secondaryIsForget,
     )
 }

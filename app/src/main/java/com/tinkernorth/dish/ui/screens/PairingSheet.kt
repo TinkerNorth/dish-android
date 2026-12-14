@@ -22,7 +22,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
@@ -46,6 +45,7 @@ import com.tinkernorth.dish.ui.kit.DishCallout
 import com.tinkernorth.dish.ui.kit.DishErrorBanner
 import com.tinkernorth.dish.ui.kit.DishEyebrow
 import com.tinkernorth.dish.ui.kit.DishPinCells
+import com.tinkernorth.dish.ui.kit.DishPrimaryButton
 import com.tinkernorth.dish.ui.kit.DishTone
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
 import com.tinkernorth.dish.ui.theme.DishLayout
@@ -334,9 +334,10 @@ private fun PairingDeviceNameRow(
                 label = { Text(text = stringResource(id = R.string.settings_device_name_label)) },
                 modifier = Modifier.weight(1f),
             )
-            Button(onClick = onSave) {
-                Text(text = stringResource(id = R.string.action_save))
-            }
+            DishPrimaryButton(
+                text = stringResource(id = R.string.action_save),
+                onClick = onSave,
+            )
         }
     } else {
         Row(

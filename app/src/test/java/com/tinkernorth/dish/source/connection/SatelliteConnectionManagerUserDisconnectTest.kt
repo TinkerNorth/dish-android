@@ -245,4 +245,40 @@ class SatelliteConnectionManagerUserDisconnectTest : SatelliteConnectionManagerF
 
             assertEquals(emptySet<String>(), mgr.closedByThePerson.value)
         }
+
+    @Test
+    fun `cancelPairing stops an active reverse-pairing poll without marking closedByThePerson`() =
+        runMgrTest { mgr, _ ->
+            coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), any(), any()) } returns
+                ok("""{"status":"pending"}""")
+            var statusPolls = 0
+            coEvery { discoveryRepo.pairStatus(any(), any(), any()) } answers {
+                statusPolls++
+                ok("""{"status":"pending"}""")
+            }
+
+            mgr.requestApproval(server, CLIENT_PIN)
+            scope.testScheduler.advanceTimeBy(2_500L)
+            scope.testScheduler.runCurrent()
+            val pollsBeforeCancel = statusPolls
+
+            mgr.cancelPairing(serverId)
+            scope.testScheduler.advanceTimeBy(20_000L)
+            scope.testScheduler.runCurrent()
+
+            assertEquals(pollsBeforeCancel, statusPolls)
+            assertEquals(SatelliteSessionState.Idle, stateOf(mgr))
+            assertEquals(emptySet<String>(), mgr.closedByThePerson.value)
+        }
+
+    @Test
+    fun `cancelPairing leaves an already Live session connected`() =
+        runMgrTest { mgr, _ ->
+            stubLiveSession()
+            connectLive(mgr)
+
+            mgr.cancelPairing(serverId)
+
+            assertEquals(SatelliteSessionState.Live, stateOf(mgr))
+        }
 }
