@@ -83,9 +83,10 @@ private fun isTwinDeviceCompatible(
     candidate: PhysicalGamepadRegistry.Device,
 ): Boolean {
     val eligibleIds = !identity.isReceiverSlot && !candidate.isReceiverSlot
-    val sameModel = (identity.vendorId != 0 || identity.productId != 0) &&
-        candidate.vendorId == identity.vendorId &&
-        candidate.productId == identity.productId
+    val sameModel =
+        (identity.vendorId != 0 || identity.productId != 0) &&
+            candidate.vendorId == identity.vendorId &&
+            candidate.productId == identity.productId
     val sameTransport = identity.transport == null || candidate.transport == identity.transport
     if (!eligibleIds || !sameModel || !sameTransport) return false
     val bothHaveDescriptor = identity.descriptor.isNotBlank() && candidate.descriptor.isNotBlank()

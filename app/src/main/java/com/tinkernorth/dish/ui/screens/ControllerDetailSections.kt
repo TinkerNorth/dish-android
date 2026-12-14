@@ -99,7 +99,12 @@ private fun ControllerAudioToggles(
             title = stringResource(id = R.string.binding_func_mic),
             checked = ui.micEnabled,
             overriddenLabel = micLabel,
-            onOpenSettings = if (ui.micNeedsPermission) { { onIntent(ControllerDetailIntent.RequestMicPermission) } } else null,
+            onOpenSettings =
+                if (ui.micNeedsPermission) {
+                    { onIntent(ControllerDetailIntent.RequestMicPermission) }
+                } else {
+                    null
+                },
             onCheckedChange = { onIntent(ControllerDetailIntent.SetMic(it)) },
         )
     }

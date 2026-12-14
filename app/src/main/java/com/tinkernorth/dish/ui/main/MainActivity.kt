@@ -334,8 +334,7 @@ class MainActivity :
         )
     }
 
-    private fun handleMoonlightEvent(event: MoonlightConnectionEvent) =
-        postMoonlightEventNotification(this, notifications, event)
+    private fun handleMoonlightEvent(event: MoonlightConnectionEvent) = postMoonlightEventNotification(this, notifications, event)
 
     private fun handleBindingApplyState(state: ApplyState) {
         val finished = state as? ApplyState.Finished ?: return

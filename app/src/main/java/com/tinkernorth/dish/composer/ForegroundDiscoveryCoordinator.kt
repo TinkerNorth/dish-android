@@ -110,8 +110,7 @@ internal fun shouldRunForegroundDiscovery(policy: ForegroundDiscoveryPolicyState
         !policy.lowPowerDimmed &&
         (policy.onConnectionsOrSetup || !policy.activeStreaming)
 
-internal fun isActiveControllerStreaming(play: PlayState): Boolean =
-    play.playing.isNotEmpty() || play.waitingForTheWindow.isNotEmpty()
+internal fun isActiveControllerStreaming(play: PlayState): Boolean = play.playing.isNotEmpty() || play.waitingForTheWindow.isNotEmpty()
 
 /**
  * Coordinates continuous foreground LAN discovery (Satellite + Moonlight) while Dish is on screen

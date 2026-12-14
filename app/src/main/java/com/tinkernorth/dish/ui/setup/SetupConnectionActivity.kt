@@ -124,11 +124,9 @@ class SetupConnectionActivity : BaseGamepadHostActivity() {
                 .setMessage(messageRes)
                 .setPositiveButton(positiveRes) { _, _ ->
                     onLocalNetworkDeniedPositive(permanentlyDenied, pendingResume)
-                }
-                .setNeutralButton(R.string.dish_custom_connection) { _, _ ->
+                }.setNeutralButton(R.string.dish_custom_connection) { _, _ ->
                     openCustomConnectionSheet()
-                }
-                .setNegativeButton(R.string.dish_cancel, null)
+                }.setNegativeButton(R.string.dish_cancel, null)
                 .setOnDismissListener { localNetworkDeniedDialog = null }
                 .show()
     }

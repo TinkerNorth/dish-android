@@ -41,7 +41,7 @@ fun DishMainShell(
     sessionBarContent: @Composable (compactHeight: Boolean) -> Unit,
     placeContent: @Composable (
         place: DishPlace,
-        listState: LazyListState,
+        listStateFor: (DishPlace) -> LazyListState,
         compactUpdateSlot: (@Composable () -> Unit)?,
     ) -> Unit,
 ) {
@@ -59,14 +59,15 @@ fun DishMainShell(
         onDismissUpdate = { onIntent(ShellIntent.DismissUpdateChip) },
         sessionBarContent = sessionBarContent,
     ) { compactUpdateSlot ->
-        val activeListState =
-            when (place) {
+        val listStateFor: (DishPlace) -> LazyListState = { target ->
+            when (target) {
                 DishPlace.HOME -> homeListState
                 DishPlace.CONTROLLERS -> controllersListState
                 DishPlace.CONNECTIONS -> connectionsListState
                 DishPlace.SETTINGS -> settingsListState
             }
-        placeContent(place, activeListState, compactUpdateSlot)
+        }
+        placeContent(place, listStateFor, compactUpdateSlot)
     }
 
     DishMainShellSheets(

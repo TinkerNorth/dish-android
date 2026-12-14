@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,7 +42,10 @@ import com.tinkernorth.dish.ui.kit.DishPcCard
 import com.tinkernorth.dish.ui.kit.DishPcCardUi
 import com.tinkernorth.dish.ui.kit.DishTone
 import com.tinkernorth.dish.ui.kit.LocalDishBottomChromeClearance
+import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
+import com.tinkernorth.dish.ui.kit.classifyListDetailTransition
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
+import com.tinkernorth.dish.ui.kit.dishContentTransform
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
@@ -64,7 +68,7 @@ fun ConnectionsScreen(
     onSelectConnection: (String) -> Unit,
     onPrimaryAction: (String) -> Unit,
     onSecondaryAction: (String) -> Unit,
-    detailPane: @Composable (showBackButton: Boolean) -> Unit,
+    detailPane: @Composable (showBackButton: Boolean, connectionId: String?) -> Unit,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
     showTitle: Boolean = true,
@@ -104,7 +108,7 @@ fun ConnectionsScreen(
     }
     ConnectionsPaneScaffold(
         twoPane = twoPane,
-        hasSelection = ui.selectedConnectionId != null,
+        selectedConnectionId = ui.selectedConnectionId,
         listPane = listPane,
         detailPane = detailPane,
         modifier = modifier,
@@ -114,23 +118,41 @@ fun ConnectionsScreen(
 @Composable
 private fun ConnectionsPaneScaffold(
     twoPane: Boolean,
-    hasSelection: Boolean,
+    selectedConnectionId: String?,
     listPane: @Composable (Modifier) -> Unit,
-    detailPane: @Composable (showBackButton: Boolean) -> Unit,
+    detailPane: @Composable (showBackButton: Boolean, connectionId: String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val reduceMotion = LocalDishReduceMotion.current
     Box(contentAlignment = Alignment.TopCenter, modifier = modifier.fillMaxSize()) {
-        when {
-            twoPane ->
-                Row(modifier = Modifier.widthIn(max = DishLayout.contentMaxGrid).fillMaxSize()) {
-                    listPane(Modifier.weight(CONNECTIONS_LIST_WEIGHT))
-                    VerticalDivider(color = DishTheme.colors.outlineSubtle)
-                    Column(modifier = Modifier.weight(CONNECTIONS_DETAIL_WEIGHT).fillMaxHeight()) {
-                        detailPane(false)
+        if (twoPane) {
+            Row(modifier = Modifier.widthIn(max = DishLayout.contentMaxGrid).fillMaxSize()) {
+                listPane(Modifier.weight(CONNECTIONS_LIST_WEIGHT))
+                VerticalDivider(color = DishTheme.colors.outlineSubtle)
+                Column(modifier = Modifier.weight(CONNECTIONS_DETAIL_WEIGHT).fillMaxHeight()) {
+                    detailPane(false, selectedConnectionId)
+                }
+            }
+        } else {
+            AnimatedContent(
+                targetState = selectedConnectionId,
+                transitionSpec = {
+                    dishContentTransform(
+                        direction = classifyListDetailTransition(initialState, targetState),
+                        reduceMotion = reduceMotion,
+                    )
+                },
+                label = "connections_list_detail",
+                modifier = Modifier.fillMaxSize(),
+            ) { animatedConnectionId ->
+                if (animatedConnectionId != null) {
+                    detailPane(true, animatedConnectionId)
+                } else {
+                    Box(contentAlignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize()) {
+                        listPane(Modifier.widthIn(max = DishLayout.contentMaxReading).fillMaxSize())
                     }
                 }
-            hasSelection -> detailPane(true)
-            else -> listPane(Modifier.widthIn(max = DishLayout.contentMaxReading).fillMaxSize())
+            }
         }
     }
 }

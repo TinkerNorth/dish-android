@@ -328,7 +328,10 @@ internal class MainShellController(
         intent: ControllerDetailIntent,
         mainUi: MainUiState,
     ) {
-        val name = findRow(slotId, mainUi)?.slot?.name ?: deps.bindingViewModel.ui.value.snapshot?.name.orEmpty()
+        val name =
+            findRow(slotId, mainUi)?.slot?.name ?: deps.bindingViewModel.ui.value.snapshot
+                ?.name
+                .orEmpty()
         val callbacks =
             UnifiedDetailCallbacks(
                 onOpenButtonRemap = ::openButtonRemapFor,

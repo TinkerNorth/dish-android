@@ -7,9 +7,11 @@ import android.os.Bundle
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -50,6 +52,7 @@ import com.tinkernorth.dish.ui.common.connectionErrorWords
 import com.tinkernorth.dish.ui.common.observeWhileStarted
 import com.tinkernorth.dish.ui.common.openExternalLink
 import com.tinkernorth.dish.ui.common.setupDishToolbar
+import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
 import com.tinkernorth.dish.ui.main.ContextStringLookup
 import com.tinkernorth.dish.ui.main.MouseOverlayActivity
 import com.tinkernorth.dish.ui.screens.ActivePairingState
@@ -62,6 +65,7 @@ import com.tinkernorth.dish.ui.screens.PairingModalSheet
 import com.tinkernorth.dish.ui.screens.PairingSheetUi
 import com.tinkernorth.dish.ui.screens.PcDetailIntent
 import com.tinkernorth.dish.ui.screens.PcDetailScreen
+import com.tinkernorth.dish.ui.screens.isReduceMotionEnabled
 import com.tinkernorth.dish.ui.screens.partitionedPcCardsFrom
 import com.tinkernorth.dish.ui.screens.pcDetailUiFor
 import com.tinkernorth.dish.ui.screens.resolveDarkTheme
@@ -414,11 +418,9 @@ private class ConnectionsComposeActions(
 
     fun blockerAction(blockerId: String) = activity.handleBlockerAction(blockerId)
 
-    suspend fun submitSatellite(address: ParsedSatelliteAddress): CustomConnectionSubmitResult =
-        activity.submitManualSatellite(address)
+    suspend fun submitSatellite(address: ParsedSatelliteAddress): CustomConnectionSubmitResult = activity.submitManualSatellite(address)
 
-    suspend fun submitMoonlight(hostPort: ParsedHostPort): CustomConnectionSubmitResult =
-        activity.submitManualMoonlight(hostPort)
+    suspend fun submitMoonlight(hostPort: ParsedHostPort): CustomConnectionSubmitResult = activity.submitManualMoonlight(hostPort)
 
     fun primaryAction(
         id: String,
@@ -476,25 +478,30 @@ private fun ConnectionsActivityComposeBody(
         if (connected) actions.dismissPairing()
     }
 
+    val context = LocalContext.current
+    val reduceMotion = remember(context) { isReduceMotionEnabled(context) }
+
     DishTheme(darkTheme = resolveDarkTheme(themeMode)) {
-        ConnectionsActivityScreenContent(
-            state = state,
-            blockers = blockers,
-            foregroundDiscoveryActive = fgDiscovery,
-            localNetworkNeedsPermission = needsLocalNetwork,
-            localNetworkDenied = deniedLocalNetwork,
-            selectedId = selectedId,
-            actions = actions,
-            onSelectId = { selectedId = it },
-            onShowAddSheet = { showAddSheet = true },
-        )
-        ConnectionsActivitySheets(
-            pairing = pairing,
-            deviceName = deviceName,
-            showAddSheet = showAddSheet,
-            actions = actions,
-            onDismissAddSheet = { showAddSheet = false },
-        )
+        CompositionLocalProvider(LocalDishReduceMotion provides reduceMotion) {
+            ConnectionsActivityScreenContent(
+                state = state,
+                blockers = blockers,
+                foregroundDiscoveryActive = fgDiscovery,
+                localNetworkNeedsPermission = needsLocalNetwork,
+                localNetworkDenied = deniedLocalNetwork,
+                selectedId = selectedId,
+                actions = actions,
+                onSelectId = { selectedId = it },
+                onShowAddSheet = { showAddSheet = true },
+            )
+            ConnectionsActivitySheets(
+                pairing = pairing,
+                deviceName = deviceName,
+                showAddSheet = showAddSheet,
+                actions = actions,
+                onDismissAddSheet = { showAddSheet = false },
+            )
+        }
     }
 }
 
@@ -537,8 +544,8 @@ private fun ConnectionsActivityScreenContent(
         onSecondaryAction = onSelectId,
         showTitle = false,
         extraBottomPadding = STANDALONE_CONNECTIONS_PILL_CLEARANCE,
-        detailPane = { showBack ->
-            val detail = selectedId?.let { pcDetailUiFor(context, state, it) }
+        detailPane = { showBack, animatedConnectionId ->
+            val detail = animatedConnectionId?.let { pcDetailUiFor(context, state, it) }
             if (detail != null) {
                 PcDetailScreen(
                     ui = detail,

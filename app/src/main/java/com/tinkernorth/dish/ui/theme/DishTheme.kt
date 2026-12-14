@@ -10,8 +10,12 @@ package com.tinkernorth.dish.ui.theme
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.ripple.RippleAlpha
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RippleConfiguration
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -19,6 +23,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -616,20 +621,37 @@ object DishShadows {
 
 val LocalDishColors = staticCompositionLocalOf { DishDarkColors }
 
+private val DishRippleAlpha =
+    RippleAlpha(
+        draggedAlpha = DishOpacity.DRAGGED,
+        focusedAlpha = DishOpacity.PRESSED,
+        hoveredAlpha = DishOpacity.HOVER,
+        pressedAlpha = DishOpacity.PRESSED,
+    )
+
 /** Dish's theme. Dynamic colour stays off: Dish is brand-led. Read roles with DishTheme.colors. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DishTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
     val colors = if (darkTheme) DishDarkColors else DishLightColors
+    val rippleConfig =
+        remember(colors.onSurface) {
+            RippleConfiguration(color = colors.onSurface, rippleAlpha = DishRippleAlpha)
+        }
     CompositionLocalProvider(LocalDishColors provides colors) {
         MaterialTheme(
             colorScheme = if (darkTheme) DarkScheme else LightScheme,
             typography = DishTypography,
             shapes = DishShapes,
-            content = content,
-        )
+        ) {
+            CompositionLocalProvider(
+                LocalRippleConfiguration provides rippleConfig,
+                content = content,
+            )
+        }
     }
 }
 

@@ -3,9 +3,12 @@
 
 package com.tinkernorth.dish.ui.screens
 
+import android.content.Context
+import android.provider.Settings
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -19,6 +22,7 @@ import com.tinkernorth.dish.source.store.ThemeMode
 import com.tinkernorth.dish.source.update.UpdateNotices
 import com.tinkernorth.dish.ui.connections.ConnectionsBlockerFeed
 import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
+import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
 import com.tinkernorth.dish.ui.main.ConfigureBindingsViewModel
 import com.tinkernorth.dish.ui.main.MainViewModel
 import com.tinkernorth.dish.ui.theme.DishTheme
@@ -77,32 +81,41 @@ internal fun MainShellComposeRoot(
     val pairingSheet = remember(navState.activePairing, deviceName) { pairingUiFor(navState.activePairing, deviceName) }
     val onIntent = sources.controller::handle
 
+    val reduceMotion = remember(context) { isReduceMotionEnabled(context) }
+
     DishTheme(darkTheme = resolveDarkTheme(themeMode)) {
-        DishMainShell(
-            place = navState.place,
-            updateChip = updateChip,
-            pairingSheet = pairingSheet,
-            showAddAddressSheet = navState.showAddAddressSheet,
-            showDiscardNavDialog = navState.pendingNavigation != null,
-            snackbarHostState = sources.snackbarHostState,
-            onIntent = onIntent,
-            onSubmitManualSatellite = sources.controller::submitManualSatellite,
-            onSubmitManualMoonlight = sources.controller::submitManualMoonlight,
-            sessionBarContent = { compact ->
-                SessionBarLeaf(sources = sources, compact = compact, onIntent = onIntent)
-            },
-        ) { place, listState, compactUpdateSlot ->
-            ShellPlaceRouter(
-                place = place,
-                listState = listState,
-                compactUpdateSlot = compactUpdateSlot,
-                navState = navState,
-                sources = sources,
+        CompositionLocalProvider(LocalDishReduceMotion provides reduceMotion) {
+            DishMainShell(
+                place = navState.place,
+                updateChip = updateChip,
+                pairingSheet = pairingSheet,
+                showAddAddressSheet = navState.showAddAddressSheet,
+                showDiscardNavDialog = navState.pendingNavigation != null,
+                snackbarHostState = sources.snackbarHostState,
                 onIntent = onIntent,
-            )
+                onSubmitManualSatellite = sources.controller::submitManualSatellite,
+                onSubmitManualMoonlight = sources.controller::submitManualMoonlight,
+                sessionBarContent = { compact ->
+                    SessionBarLeaf(sources = sources, compact = compact, onIntent = onIntent)
+                },
+            ) { place, listStateFor, compactUpdateSlot ->
+                ShellPlaceRouter(
+                    place = place,
+                    listStateFor = listStateFor,
+                    compactUpdateSlot = compactUpdateSlot,
+                    navState = navState,
+                    sources = sources,
+                    onIntent = onIntent,
+                )
+            }
         }
     }
 }
+
+internal fun isReduceMotionEnabled(context: Context): Boolean =
+    runCatching {
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    }.getOrDefault(false)
 
 @Composable
 private fun ActivePairingWatcher(

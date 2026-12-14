@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,7 +31,10 @@ import com.tinkernorth.dish.ui.kit.DishControllerCard
 import com.tinkernorth.dish.ui.kit.DishControllerCardUi
 import com.tinkernorth.dish.ui.kit.DishEmptyCard
 import com.tinkernorth.dish.ui.kit.LocalDishBottomChromeClearance
+import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
+import com.tinkernorth.dish.ui.kit.classifyListDetailTransition
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
+import com.tinkernorth.dish.ui.kit.dishContentTransform
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
@@ -51,7 +55,7 @@ fun ControllersScreen(
     onSecondaryAction: (String) -> Unit,
     onFixAction: (String) -> Unit,
     onAddController: () -> Unit,
-    detailPane: @Composable (showBackButton: Boolean) -> Unit,
+    detailPane: @Composable (showBackButton: Boolean, slotId: String?) -> Unit,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
     headerAccessory: (@Composable () -> Unit)? = null,
@@ -61,56 +65,72 @@ fun ControllersScreen(
     val listPageInset = metrics.listPanePageInset
     val verticalPad = if (metrics.isCompactHeight) DishSpace.s4 else DishSpace.s8
     val bottomClearance = LocalDishBottomChromeClearance.current
+    val listPane: @Composable (Modifier) -> Unit = { paneModifier ->
+        ControllersListPane(
+            controllers = controllers,
+            selectedSlotId = if (twoPane) selectedSlotId else null,
+            showNoControllersEmpty = showNoControllersEmpty,
+            listState = listState,
+            pageInset = listPageInset,
+            verticalPad = verticalPad,
+            bottomClearance = bottomClearance,
+            compactHeight = metrics.isCompactHeight,
+            headerAccessory = headerAccessory,
+            onSelectSlot = onSelectSlot,
+            onPrimaryAction = onPrimaryAction,
+            onSecondaryAction = onSecondaryAction,
+            onFixAction = onFixAction,
+            onAddController = onAddController,
+            modifier = paneModifier,
+        )
+    }
+    ControllersPaneScaffold(
+        twoPane = twoPane,
+        selectedSlotId = selectedSlotId,
+        listPane = listPane,
+        detailPane = detailPane,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun ControllersPaneScaffold(
+    twoPane: Boolean,
+    selectedSlotId: String?,
+    listPane: @Composable (Modifier) -> Unit,
+    detailPane: @Composable (showBackButton: Boolean, slotId: String?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val reduceMotion = LocalDishReduceMotion.current
     Box(contentAlignment = Alignment.TopCenter, modifier = modifier.fillMaxSize()) {
         if (twoPane) {
-            Row(
-                modifier =
-                    Modifier
-                        .widthIn(max = DishLayout.contentMaxGrid)
-                        .fillMaxSize(),
-            ) {
-                ControllersListPane(
-                    controllers = controllers,
-                    selectedSlotId = selectedSlotId,
-                    showNoControllersEmpty = showNoControllersEmpty,
-                    listState = listState,
-                    pageInset = listPageInset,
-                    verticalPad = verticalPad,
-                    bottomClearance = bottomClearance,
-                    compactHeight = metrics.isCompactHeight,
-                    headerAccessory = headerAccessory,
-                    onSelectSlot = onSelectSlot,
-                    onPrimaryAction = onPrimaryAction,
-                    onSecondaryAction = onSecondaryAction,
-                    onFixAction = onFixAction,
-                    onAddController = onAddController,
-                    modifier = Modifier.weight(LIST_PANE_WEIGHT),
-                )
+            Row(modifier = Modifier.widthIn(max = DishLayout.contentMaxGrid).fillMaxSize()) {
+                listPane(Modifier.weight(LIST_PANE_WEIGHT))
                 VerticalDivider(color = DishTheme.colors.outlineSubtle)
                 Column(modifier = Modifier.weight(DETAIL_PANE_WEIGHT).fillMaxHeight()) {
-                    detailPane(false)
+                    detailPane(false, selectedSlotId)
                 }
             }
-        } else if (selectedSlotId != null) {
-            detailPane(true)
         } else {
-            ControllersListPane(
-                controllers = controllers,
-                selectedSlotId = null,
-                showNoControllersEmpty = showNoControllersEmpty,
-                listState = listState,
-                pageInset = listPageInset,
-                verticalPad = verticalPad,
-                bottomClearance = bottomClearance,
-                compactHeight = metrics.isCompactHeight,
-                headerAccessory = headerAccessory,
-                onSelectSlot = onSelectSlot,
-                onPrimaryAction = onPrimaryAction,
-                onSecondaryAction = onSecondaryAction,
-                onFixAction = onFixAction,
-                onAddController = onAddController,
-                modifier = Modifier.widthIn(max = DishLayout.contentMaxReading).fillMaxSize(),
-            )
+            AnimatedContent(
+                targetState = selectedSlotId,
+                transitionSpec = {
+                    dishContentTransform(
+                        direction = classifyListDetailTransition(initialState, targetState),
+                        reduceMotion = reduceMotion,
+                    )
+                },
+                label = "controllers_list_detail",
+                modifier = Modifier.fillMaxSize(),
+            ) { animatedSlotId ->
+                if (animatedSlotId != null) {
+                    detailPane(true, animatedSlotId)
+                } else {
+                    Box(contentAlignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize()) {
+                        listPane(Modifier.widthIn(max = DishLayout.contentMaxReading).fillMaxSize())
+                    }
+                }
+            }
         }
     }
 }

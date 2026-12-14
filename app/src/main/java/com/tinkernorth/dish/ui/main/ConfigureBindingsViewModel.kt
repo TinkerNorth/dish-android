@@ -422,8 +422,7 @@ class ConfigureBindingsViewModel
 
         // Re-resolves the path capabilities from the current draft/host so the gates stay in sync.
         // userEnabled is forced full inside the composer, so these are the inherent "available" layers.
-        private fun ConfigUiState.withCapabilities(): ConfigUiState =
-            resolveStateCapabilities(this, loadedSlotId, capabilityComposer)
+        private fun ConfigUiState.withCapabilities(): ConfigUiState = resolveStateCapabilities(this, loadedSlotId, capabilityComposer)
 
         // The label for a controller type from the live catalog, falling back to the
         // bundled names; shared by the dashboard configure screen and the setup flow.
@@ -453,8 +452,7 @@ class ConfigureBindingsViewModel
          */
         fun apply() = applier.apply(_ui.value)
 
-        private fun controllerPresent(snapshot: BindingSnapshot?): Boolean =
-            computeSlotPresence(snapshot, gamepadRegistry.devices.value)
+        private fun controllerPresent(snapshot: BindingSnapshot?): Boolean = computeSlotPresence(snapshot, gamepadRegistry.devices.value)
 
         // A Moonlight host owns its own four types and has no catalog to fetch, so it must be
         // answered before the satellite lookup: satellite.get() is null for a Moonlight id, which

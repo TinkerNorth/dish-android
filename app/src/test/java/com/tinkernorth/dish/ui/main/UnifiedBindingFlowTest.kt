@@ -298,8 +298,16 @@ class UnifiedBindingFlowTest {
             vm.load(FRAMEWORK_ID.toString())
             dispatcher.scheduler.advanceUntilIdle()
 
-            assertEquals(HOST_A, vm.ui.value.draft?.hostId)
-            assertEquals(CONTROLLER_TYPE_PLAYSTATION, vm.ui.value.draft?.type)
+            assertEquals(
+                HOST_A,
+                vm.ui.value.draft
+                    ?.hostId,
+            )
+            assertEquals(
+                CONTROLLER_TYPE_PLAYSTATION,
+                vm.ui.value.draft
+                    ?.type,
+            )
             assertFalse(vm.ui.value.isDirty)
 
             vm.setHost(HOST_B)
@@ -307,7 +315,11 @@ class UnifiedBindingFlowTest {
             assertTrue(vm.ui.value.isDirty)
 
             vm.discardDraft()
-            assertEquals(HOST_A, vm.ui.value.draft?.hostId)
+            assertEquals(
+                HOST_A,
+                vm.ui.value.draft
+                    ?.hostId,
+            )
             assertFalse(vm.ui.value.isDirty)
         }
 
@@ -320,11 +332,17 @@ class UnifiedBindingFlowTest {
 
             vm.load(FRAMEWORK_ID.toString())
             dispatcher.scheduler.advanceUntilIdle()
-            assertFalse(vm.ui.value.capabilities.inputOk(Feature.RUMBLE))
+            assertFalse(
+                vm.ui.value.capabilities
+                    .inputOk(Feature.RUMBLE),
+            )
 
             vm.setDirect(true)
             assertTrue(vm.ui.value.candidateDirect == true)
-            assertTrue(vm.ui.value.capabilities.inputOk(Feature.RUMBLE))
+            assertTrue(
+                vm.ui.value.capabilities
+                    .inputOk(Feature.RUMBLE),
+            )
             assertTrue(vm.ui.value.isDirty)
             verify(exactly = 0) { usb.setPathChoice(any(), any(), any()) }
         }
@@ -344,12 +362,28 @@ class UnifiedBindingFlowTest {
             dispatcher.scheduler.advanceUntilIdle()
 
             assertTrue(vm.ui.value.loaded)
-            assertEquals(SYNTHETIC_ID.toString(), vm.ui.value.snapshot?.slotId)
-            assertEquals(HOST_B, vm.ui.value.draft?.hostId)
-            assertEquals(true, vm.ui.value.draft?.directOn)
+            assertEquals(
+                SYNTHETIC_ID.toString(),
+                vm.ui.value.snapshot
+                    ?.slotId,
+            )
+            assertEquals(
+                HOST_B,
+                vm.ui.value.draft
+                    ?.hostId,
+            )
+            assertEquals(
+                true,
+                vm.ui.value.draft
+                    ?.directOn,
+            )
 
             vm.loadOrFollow(FRAMEWORK_ID.toString())
-            assertEquals(HOST_B, vm.ui.value.draft?.hostId)
+            assertEquals(
+                HOST_B,
+                vm.ui.value.draft
+                    ?.hostId,
+            )
         }
 
     @Test
@@ -397,7 +431,11 @@ class UnifiedBindingFlowTest {
 
         controller.reconcileTwinSlot(SYNTHETIC_ID.toString())
         assertEquals(SYNTHETIC_ID.toString(), controller.state.value.selectedSlotId)
-        assertEquals(SYNTHETIC_ID.toString(), controller.state.value.selectedControllerIdentity?.slotId)
+        assertEquals(
+            SYNTHETIC_ID.toString(),
+            controller.state.value.selectedControllerIdentity
+                ?.slotId,
+        )
     }
 
     @Test
@@ -482,7 +520,11 @@ class UnifiedBindingFlowTest {
             devicesFlow.value = mapOf(SYNTHETIC_ID to syntheticPad)
             dispatcher.scheduler.advanceUntilIdle()
 
-            assertEquals(SYNTHETIC_ID.toString(), vm.ui.value.snapshot?.slotId)
+            assertEquals(
+                SYNTHETIC_ID.toString(),
+                vm.ui.value.snapshot
+                    ?.slotId,
+            )
             assertEquals(HOST_A, vm.ui.value.committedHostId)
             assertEquals(CONTROLLER_TYPE_PLAYSTATION, vm.ui.value.committedType)
             assertFalse(vm.ui.value.isDirty)
@@ -558,7 +600,11 @@ class UnifiedBindingFlowTest {
             dispatcher.scheduler.advanceUntilIdle()
 
             assertTrue(vm.ui.value.isBluetoothHost)
-            assertEquals(CONTROLLER_TYPE_XBOX, vm.ui.value.draft?.type)
+            assertEquals(
+                CONTROLLER_TYPE_XBOX,
+                vm.ui.value.draft
+                    ?.type,
+            )
             assertTrue(vm.ui.value.canApply)
 
             vm.apply()

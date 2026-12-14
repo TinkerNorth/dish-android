@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -15,6 +16,9 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.source.audio.MicIndicatorState
 import com.tinkernorth.dish.source.store.RemapButton
 import com.tinkernorth.dish.ui.kit.DishSessionBar
+import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
+import com.tinkernorth.dish.ui.kit.classifyShellPlaceTransition
+import com.tinkernorth.dish.ui.kit.dishContentTransform
 import com.tinkernorth.dish.ui.main.ConfigureBindingsViewModel
 import com.tinkernorth.dish.ui.main.ControllerRow
 import com.tinkernorth.dish.ui.main.resolveCurrentSlotId
@@ -29,8 +33,10 @@ internal fun SessionBarLeaf(
     val playState by sources.play.state.collectAsStateWithLifecycle()
     val micState by sources.micIndicator.state.collectAsStateWithLifecycle(initialValue = MicIndicatorState.HIDDEN)
     val features by sources.hostFeatures.state.collectAsStateWithLifecycle()
-    val mainUi by sources.viewModels.main.uiState.collectAsStateWithLifecycle()
-    val settingsUi by sources.viewModels.settings.ui.collectAsStateWithLifecycle()
+    val mainUi by sources.viewModels.main.uiState
+        .collectAsStateWithLifecycle()
+    val settingsUi by sources.viewModels.settings.ui
+        .collectAsStateWithLifecycle()
     val connections = mainUi.connections
     val canFloatTile = settingsUi.canFloatTile
     val strings = remember(context) { sessionBarStringsFrom(context) }
@@ -66,43 +72,61 @@ internal fun SessionBarLeaf(
 @Composable
 internal fun ShellPlaceRouter(
     place: DishPlace,
-    listState: LazyListState,
+    listStateFor: (DishPlace) -> LazyListState,
     compactUpdateSlot: (@Composable () -> Unit)?,
     navState: ShellNavigationState,
     sources: MainShellComposeSources,
     onIntent: (ShellIntent) -> Unit,
 ) {
-    when (place) {
-        DishPlace.HOME ->
-            HomePlaceHost(
-                sources = sources,
-                listState = listState,
-                compactUpdateSlot = compactUpdateSlot,
-                onIntent = onIntent,
-            )
-        DishPlace.CONTROLLERS ->
-            ControllersPlaceHost(
-                sources = sources,
-                navState = navState,
-                listState = listState,
-                compactUpdateSlot = compactUpdateSlot,
-                onIntent = onIntent,
-            )
-        DishPlace.CONNECTIONS ->
-            ConnectionsPlaceHost(
-                sources = sources,
-                selectedConnectionId = navState.selectedConnectionId,
-                listState = listState,
-                compactUpdateSlot = compactUpdateSlot,
-                onIntent = onIntent,
-            )
-        DishPlace.SETTINGS ->
-            SettingsPlaceHost(
-                settingsViewModel = sources.viewModels.settings,
-                listState = listState,
-                compactUpdateSlot = compactUpdateSlot,
-                onIntent = onIntent,
-            )
+    val reduceMotion = LocalDishReduceMotion.current
+    AnimatedContent(
+        targetState = place,
+        transitionSpec = {
+            val enteringDetail =
+                (targetState == DishPlace.CONTROLLERS && navState.selectedSlotId != null) ||
+                    (targetState == DishPlace.CONNECTIONS && navState.selectedConnectionId != null)
+            val direction =
+                classifyShellPlaceTransition(
+                    leavingHome = initialState == DishPlace.HOME,
+                    enteringDetail = enteringDetail,
+                )
+            dishContentTransform(direction = direction, reduceMotion = reduceMotion)
+        },
+        label = "dish_shell_place",
+    ) { targetPlace ->
+        val listState = listStateFor(targetPlace)
+        when (targetPlace) {
+            DishPlace.HOME ->
+                HomePlaceHost(
+                    sources = sources,
+                    listState = listState,
+                    compactUpdateSlot = compactUpdateSlot,
+                    onIntent = onIntent,
+                )
+            DishPlace.CONTROLLERS ->
+                ControllersPlaceHost(
+                    sources = sources,
+                    navState = navState,
+                    listState = listState,
+                    compactUpdateSlot = compactUpdateSlot,
+                    onIntent = onIntent,
+                )
+            DishPlace.CONNECTIONS ->
+                ConnectionsPlaceHost(
+                    sources = sources,
+                    selectedConnectionId = navState.selectedConnectionId,
+                    listState = listState,
+                    compactUpdateSlot = compactUpdateSlot,
+                    onIntent = onIntent,
+                )
+            DishPlace.SETTINGS ->
+                SettingsPlaceHost(
+                    settingsViewModel = sources.viewModels.settings,
+                    listState = listState,
+                    compactUpdateSlot = compactUpdateSlot,
+                    onIntent = onIntent,
+                )
+        }
     }
 }
 
@@ -114,8 +138,10 @@ private fun HomePlaceHost(
     onIntent: (ShellIntent) -> Unit,
 ) {
     val context = LocalContext.current
-    val mainUi by sources.viewModels.main.uiState.collectAsStateWithLifecycle()
-    val connUi by sources.viewModels.connections.ui.collectAsStateWithLifecycle()
+    val mainUi by sources.viewModels.main.uiState
+        .collectAsStateWithLifecycle()
+    val connUi by sources.viewModels.connections.ui
+        .collectAsStateWithLifecycle()
     val fgDiscovery by sources.foregroundDiscovery.foregroundDiscoveryActive.collectAsStateWithLifecycle()
     val needsLocalNetwork by sources.foregroundDiscovery.localNetworkNeedsPermission.collectAsStateWithLifecycle()
     val deniedLocalNetwork by sources.foregroundDiscovery.localNetworkDenied.collectAsStateWithLifecycle()
@@ -149,8 +175,10 @@ private fun ControllersPlaceHost(
     onIntent: (ShellIntent) -> Unit,
 ) {
     val context = LocalContext.current
-    val mainUi by sources.viewModels.main.uiState.collectAsStateWithLifecycle()
-    val devices by sources.viewModels.detail.devices.collectAsStateWithLifecycle()
+    val mainUi by sources.viewModels.main.uiState
+        .collectAsStateWithLifecycle()
+    val devices by sources.viewModels.detail.devices
+        .collectAsStateWithLifecycle()
     val rows = remember(mainUi) { controllerRowsFrom(mainUi) }
     val slotIds = remember(rows) { rows.mapTo(hashSetOf()) { it.slot.id } }
     val effectiveSlotId =
@@ -184,11 +212,11 @@ private fun ControllersPlaceHost(
         onFixAction = { onIntent(ShellIntent.ControllerFix(it)) },
         onAddController = { onIntent(ShellIntent.AddController) },
         headerAccessory = compactUpdateSlot,
-        detailPane = { showBack ->
+        detailPane = { showBack, animatedSlotId ->
             ControllersDetailPane(
                 sources = sources,
                 rows = rows,
-                effectiveSlotId = effectiveSlotId,
+                effectiveSlotId = animatedSlotId,
                 showingRemapForSlotId = navState.showingRemapForSlotId,
                 showBack = showBack,
                 onIntent = onIntent,
@@ -212,9 +240,12 @@ private fun ControllersDetailPane(
     }
     val context = LocalContext.current
     val remaps = collectDetailStoreRevisions(sources.viewModels.detail)
-    val configState by sources.viewModels.binding.ui.collectAsStateWithLifecycle()
-    val applyState by sources.viewModels.binding.applyState.collectAsStateWithLifecycle()
-    val connUi by sources.viewModels.connections.ui.collectAsStateWithLifecycle()
+    val configState by sources.viewModels.binding.ui
+        .collectAsStateWithLifecycle()
+    val applyState by sources.viewModels.binding.applyState
+        .collectAsStateWithLifecycle()
+    val connUi by sources.viewModels.connections.ui
+        .collectAsStateWithLifecycle()
     val hostMeta = remember(connUi) { hostDestinationMetaMap(connUi) }
     val selectedRow = remember(rows, effectiveSlotId) { rows.firstOrNull { it.slot.id == effectiveSlotId } }
     val detailUi =
@@ -256,7 +287,8 @@ private fun ConnectionsPlaceHost(
     onIntent: (ShellIntent) -> Unit,
 ) {
     val context = LocalContext.current
-    val connUi by sources.viewModels.connections.ui.collectAsStateWithLifecycle()
+    val connUi by sources.viewModels.connections.ui
+        .collectAsStateWithLifecycle()
     val blockers by sources.blockerFeed.blockers.collectAsStateWithLifecycle(initialValue = emptyList())
     val fgDiscovery by sources.foregroundDiscovery.foregroundDiscoveryActive.collectAsStateWithLifecycle()
     val needsLocalNetwork by sources.foregroundDiscovery.localNetworkNeedsPermission.collectAsStateWithLifecycle()
@@ -264,10 +296,6 @@ private fun ConnectionsPlaceHost(
     val partitionedCards =
         remember(context, connUi, selectedConnectionId) {
             partitionedPcCardsFrom(context, connUi, selectedConnectionId)
-        }
-    val selectedPcDetail =
-        remember(context, connUi, selectedConnectionId) {
-            selectedConnectionId?.let { pcDetailUiFor(context, connUi, it) }
         }
     val manualScanning = connUi.scanning || connUi.moonlightScanning
     ConnectionsScreen(
@@ -294,7 +322,11 @@ private fun ConnectionsPlaceHost(
         onPrimaryAction = { onIntent(ShellIntent.ConnectionPrimary(it)) },
         onSecondaryAction = { onIntent(ShellIntent.ConnectionSecondary(it)) },
         headerAccessory = compactUpdateSlot,
-        detailPane = { showBack ->
+        detailPane = { showBack, animatedConnectionId ->
+            val selectedPcDetail =
+                remember(context, connUi, animatedConnectionId) {
+                    animatedConnectionId?.let { pcDetailUiFor(context, connUi, it) }
+                }
             if (selectedPcDetail == null) {
                 EmptyDetailPane()
             } else {
