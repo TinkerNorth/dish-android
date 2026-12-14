@@ -5,6 +5,7 @@ package com.tinkernorth.dish.source.lowpower
 import android.os.CountDownTimer
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.View
 import android.view.Window
 import android.widget.LinearLayout
@@ -28,6 +29,7 @@ private class DimCountdown(
 
 class LowPowerManager(
     private val window: Window,
+    private val uptimeMs: () -> Long = SystemClock::uptimeMillis,
 ) : AbstractStateSource<LowPowerManager.State>(State.IDLE) {
     data class Views(
         val llCountdownBanner: LinearLayout,
@@ -43,6 +45,7 @@ class LowPowerManager(
     private var dimsEnabled = false
     private var streamingHintSuppressed = false
     private var inactivityDelayMs: Long? = INACTIVITY_DELAY_MS
+    private var lastIdleResetAtMs = Long.MIN_VALUE
 
     private var savedBrightness = -1f
     private val inactivityHandler = Handler(Looper.getMainLooper())
@@ -52,6 +55,7 @@ class LowPowerManager(
 
     fun setInactivityDelayMs(delayMs: Long?) {
         inactivityDelayMs = delayMs
+        lastIdleResetAtMs = Long.MIN_VALUE
         if (state.value == State.IDLE && dimsEnabled) {
             resetInactivityTimer()
         }
@@ -78,6 +82,7 @@ class LowPowerManager(
     ) {
         dimsEnabled = active
         isStreaming = streaming
+        lastIdleResetAtMs = Long.MIN_VALUE
         if (active && state.value == State.IDLE) {
             resetInactivityTimer()
         } else if (!active) {
@@ -89,10 +94,12 @@ class LowPowerManager(
     fun onUserInteraction() {
         when (state.value) {
             State.ACTIVE -> {
+                lastIdleResetAtMs = Long.MIN_VALUE
                 exit()
                 resetInactivityTimer()
             }
             State.COUNTDOWN -> {
+                lastIdleResetAtMs = Long.MIN_VALUE
                 countdownTimer?.cancel()
                 countdownTimer = null
                 views?.llCountdownBanner?.visibility = View.GONE
@@ -100,13 +107,21 @@ class LowPowerManager(
                 resetInactivityTimer()
                 applyStreamingHintVisibility()
             }
-            State.IDLE -> resetInactivityTimer()
+            State.IDLE -> {
+                val now = uptimeMs()
+                if (lastIdleResetAtMs != Long.MIN_VALUE && now - lastIdleResetAtMs < INTERACTION_DEBOUNCE_MS) {
+                    return
+                }
+                lastIdleResetAtMs = now
+                resetInactivityTimer()
+            }
         }
     }
 
     // Teardown is driven explicitly by the host activity via cancel(); this is not a registered
     // lifecycle observer, so it deliberately does not override onStop.
     fun cancel() {
+        lastIdleResetAtMs = Long.MIN_VALUE
         inactivityHandler.removeCallbacks(inactivityRunnable)
         exit()
     }
@@ -161,6 +176,7 @@ class LowPowerManager(
 
     companion object {
         private const val INACTIVITY_DELAY_MS = 15_000L
+        internal const val INTERACTION_DEBOUNCE_MS = 500L
         private const val COUNTDOWN_SECONDS = 5
         private const val MIN_BRIGHTNESS = 0.01f
     }

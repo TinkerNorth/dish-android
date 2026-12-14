@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.ui.theme.DishShadows
 import com.tinkernorth.dish.ui.theme.DishShape
 import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
@@ -204,12 +205,34 @@ fun DishToastHost(
         hostState = hostState,
         modifier = modifier,
     ) { data ->
-        Snackbar(
-            snackbarData = data,
-            containerColor = DishTheme.colors.surfaceDim,
-            contentColor = DishTheme.colors.onSurface,
-            actionColor = DishTheme.colors.primary,
+        val actionLabel = data.visuals.actionLabel
+        val floatingElevation = DishShadows.floatingDark.offsetY
+        Surface(
             shape = DishShape.dialog,
-        )
+            color = DishTheme.colors.surfaceDim,
+            contentColor = DishTheme.colors.onSurface,
+            border = BorderStroke(1.dp, DishTheme.colors.outlineStrong),
+            shadowElevation = floatingElevation,
+            tonalElevation = floatingElevation,
+            modifier = Modifier.padding(horizontal = DishSpace.s6, vertical = DishSpace.s4),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(DishSpace.s4),
+                modifier = Modifier.padding(horizontal = DishSpace.s6, vertical = DishSpace.s4),
+            ) {
+                Text(
+                    text = data.visuals.message,
+                    style = DishType.detail,
+                    color = DishTheme.colors.onSurface,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (actionLabel != null) {
+                    TextButton(onClick = { data.performAction() }) {
+                        Text(text = actionLabel, color = DishTheme.colors.primary)
+                    }
+                }
+            }
+        }
     }
 }

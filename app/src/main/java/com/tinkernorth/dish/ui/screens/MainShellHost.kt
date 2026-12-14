@@ -18,19 +18,24 @@ import com.tinkernorth.dish.source.notification.DishNotifications
 import com.tinkernorth.dish.source.usb.PathChoice
 import com.tinkernorth.dish.ui.common.DishNavigator
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
+import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
 import com.tinkernorth.dish.ui.connections.MoonlightRow
 import com.tinkernorth.dish.ui.connections.ParsedHostPort
 import com.tinkernorth.dish.ui.connections.ParsedSatelliteAddress
 import com.tinkernorth.dish.ui.connections.PcActionKind
 import com.tinkernorth.dish.ui.connections.SatelliteRow
 import com.tinkernorth.dish.ui.connections.mapSatelliteKnownCard
+import com.tinkernorth.dish.ui.main.ConfigureBindingsViewModel
 import com.tinkernorth.dish.ui.main.ControllerFixTarget
 import com.tinkernorth.dish.ui.main.ControllerPrimaryTarget
 import com.tinkernorth.dish.ui.main.ControllerRow
+import com.tinkernorth.dish.ui.main.LogicalControllerIdentity
 import com.tinkernorth.dish.ui.main.MainUiState
 import com.tinkernorth.dish.ui.main.MainViewModel
 import com.tinkernorth.dish.ui.main.MouseOverlayActivity
+import com.tinkernorth.dish.ui.main.isTwinOfIdentity
 import com.tinkernorth.dish.ui.main.mapControllerCard
+import com.tinkernorth.dish.ui.main.refreshedWith
 import kotlinx.coroutines.flow.StateFlow
 
 private const val PAIRING_COUNTDOWN_SECONDS = 120
@@ -48,24 +53,30 @@ internal data class ActivePairingState(
 internal data class ShellNavigationState(
     val place: DishPlace = DishPlace.HOME,
     val selectedSlotId: String? = null,
+    val selectedControllerIdentity: LogicalControllerIdentity? = null,
     val showingRemapForSlotId: String? = null,
     val selectedConnectionId: String? = null,
     val showAddAddressSheet: Boolean = false,
     val updateChipDismissed: Boolean = false,
     val activePairing: ActivePairingState? = null,
+    val pendingNavigation: ShellIntent? = null,
 )
 
 internal class MainShellDeps(
     val context: Context,
-    val mainViewModel: MainViewModel,
-    val detailViewModel: ControllerDetailViewModel,
-    val settingsViewModel: DishSettingsViewModel,
+    val viewModels: MainShellViewModels,
     val satellite: SatelliteConnectionManager,
     val moonlight: MoonlightConnectionManager,
     val hub: ConnectionCoordinator,
     val notifications: DishNotifications,
     val nav: DishNavigator,
-)
+) {
+    val mainViewModel: MainViewModel get() = viewModels.main
+    val connectionsViewModel: ConnectionsViewModel get() = viewModels.connections
+    val detailViewModel: ControllerDetailViewModel get() = viewModels.detail
+    val bindingViewModel: ConfigureBindingsViewModel get() = viewModels.binding
+    val settingsViewModel: DishSettingsViewModel get() = viewModels.settings
+}
 
 internal class MainShellController(
     private val deps: MainShellDeps,
@@ -114,15 +125,29 @@ internal class MainShellController(
         }
     }
 
-    fun handle(
-        intent: ShellIntent,
-        mainUi: MainUiState,
-        connectionsUi: ConnectionsUiState,
-    ) {
+    fun handle(intent: ShellIntent) {
+        val mainUi = deps.mainViewModel.uiState.value
+        val connectionsUi = deps.connectionsViewModel.ui.value
         if (handleChromeIntent(intent, connectionsUi)) return
         if (handleControllerIntent(intent, mainUi)) return
         if (handleConnectionIntent(intent, connectionsUi)) return
         handlePairingOrSettingsIntent(intent)
+    }
+
+    /** Re-points shell selection to [newSlotId] when a USB twin swap replaces the active ID (D-82). */
+    fun reconcileTwinSlot(newSlotId: String) {
+        val current = state.value
+        if (current.selectedSlotId == newSlotId) return
+        val dev = newSlotId.toIntOrNull()?.let { deps.detailViewModel.devices.value[it] }
+        val nextIdentity = current.selectedControllerIdentity?.refreshedWith(newSlotId, dev) ?: deps.detailViewModel.identityFor(newSlotId)
+        deps.bindingViewModel.loadOrFollow(newSlotId)
+        navViewModel.update {
+            it.copy(
+                selectedSlotId = newSlotId,
+                selectedControllerIdentity = nextIdentity,
+                showingRemapForSlotId = if (it.showingRemapForSlotId != null) newSlotId else null,
+            )
+        }
     }
 
     private fun handleChromeIntent(
@@ -130,7 +155,9 @@ internal class MainShellController(
         connectionsUi: ConnectionsUiState,
     ): Boolean {
         when (intent) {
-            is ShellIntent.SelectPlace -> navViewModel.update { it.copy(place = intent.place, showingRemapForSlotId = null) }
+            is ShellIntent.SelectPlace -> requestPlaceSwitch(intent.place)
+            ShellIntent.ConfirmDiscardNavigation -> confirmDiscardAndNavigate()
+            ShellIntent.DismissDiscardNavigation -> navViewModel.update { it.copy(pendingNavigation = null) }
             is ShellIntent.OpenSessionMouse -> openMouseForConnection(intent.connectionId, connectionsUi)
             ShellIntent.DimNow -> hooks.dimNow()
             ShellIntent.FloatTile -> hooks.leaveSession(SessionLeaveMode.FLOAT_TILE)
@@ -148,9 +175,9 @@ internal class MainShellController(
         mainUi: MainUiState,
     ): Boolean {
         when (intent) {
-            is ShellIntent.SelectController -> selectController(intent.slotId)
+            is ShellIntent.SelectController -> requestSelectController(intent.slotId)
             is ShellIntent.ControllerPrimary -> handleControllerPrimary(intent.slotId, mainUi)
-            is ShellIntent.ControllerSecondary -> deps.nav.toConfigureBindings(intent.slotId)
+            is ShellIntent.ControllerSecondary -> requestSelectController(intent.slotId)
             is ShellIntent.ControllerFix -> handleControllerFix(intent.slotId, mainUi)
             ShellIntent.AddController -> deps.nav.toSetupInput()
             is ShellIntent.Detail -> handleDetailIntent(intent.slotId, intent.intent, mainUi)
@@ -194,12 +221,67 @@ internal class MainShellController(
         }
     }
 
+    private fun requestPlaceSwitch(place: DishPlace) {
+        if (place == state.value.place) return
+        if (state.value.selectedSlotId != null && deps.bindingViewModel.ui.value.isDirty) {
+            navViewModel.update { it.copy(pendingNavigation = ShellIntent.SelectPlace(place)) }
+            return
+        }
+        applyPlaceSwitch(place)
+    }
+
+    private fun applyPlaceSwitch(place: DishPlace) {
+        navViewModel.update { it.copy(place = place, showingRemapForSlotId = null, pendingNavigation = null) }
+    }
+
+    private fun requestSelectController(slotId: String?) {
+        val current = state.value
+        val identity = current.selectedControllerIdentity
+        if (slotId != null && identity != null && isTwinOfIdentity(identity, slotId, deps.detailViewModel.devices.value)) {
+            reconcileTwinSlot(slotId)
+            if (current.place != DishPlace.CONTROLLERS) applyPlaceSwitch(DishPlace.CONTROLLERS)
+            return
+        }
+        if (current.selectedSlotId != null && slotId != current.selectedSlotId && deps.bindingViewModel.ui.value.isDirty) {
+            navViewModel.update { it.copy(pendingNavigation = ShellIntent.SelectController(slotId)) }
+            return
+        }
+        selectController(slotId)
+    }
+
+    private fun confirmDiscardAndNavigate() {
+        val pending = state.value.pendingNavigation ?: return
+        deps.bindingViewModel.discardDraft()
+        navViewModel.update { it.copy(pendingNavigation = null) }
+        when (pending) {
+            is ShellIntent.SelectPlace -> applyPlaceSwitch(pending.place)
+            is ShellIntent.SelectController -> selectController(pending.slotId)
+            else -> handle(pending)
+        }
+    }
+
     private fun selectController(slotId: String?) {
+        if (slotId == null) {
+            deps.bindingViewModel.clear()
+            navViewModel.update {
+                it.copy(
+                    selectedSlotId = null,
+                    selectedControllerIdentity = null,
+                    showingRemapForSlotId = null,
+                    pendingNavigation = null,
+                )
+            }
+            return
+        }
+        val identity = deps.detailViewModel.identityFor(slotId)
+        deps.bindingViewModel.loadOrFollow(slotId)
         navViewModel.update {
             it.copy(
-                place = if (slotId != null) DishPlace.CONTROLLERS else it.place,
+                place = DishPlace.CONTROLLERS,
                 selectedSlotId = slotId,
+                selectedControllerIdentity = identity,
                 showingRemapForSlotId = null,
+                pendingNavigation = null,
             )
         }
     }
@@ -219,7 +301,7 @@ internal class MainShellController(
     ) {
         val row = findRow(slotId, mainUi) ?: return
         when (mapControllerCard(row).actionBar.primaryTarget) {
-            ControllerPrimaryTarget.OPEN_CONFIG -> deps.nav.toConfigureBindings(slotId)
+            ControllerPrimaryTarget.OPEN_CONFIG -> requestSelectController(slotId)
             ControllerPrimaryTarget.RETRY_BIND -> deps.mainViewModel.retryBind(slotId)
             ControllerPrimaryTarget.OPEN_GAMEPAD -> openGamepadFor(slotId, mainUi)
             ControllerPrimaryTarget.OPEN_TOUCHPAD -> openTouchpadFor(slotId, mainUi)
@@ -235,7 +317,7 @@ internal class MainShellController(
         when (fix.target) {
             ControllerFixTarget.USE_DIRECT -> deps.mainViewModel.setInputPath(slotId, PathChoice.Direct)
             ControllerFixTarget.CHECK_BUTTONS -> deps.nav.toInputInspector(slotId, row.slot.name)
-            ControllerFixTarget.OPEN_CONFIG -> deps.nav.toConfigureBindings(slotId)
+            ControllerFixTarget.OPEN_CONFIG -> requestSelectController(slotId)
         }
     }
 
@@ -244,38 +326,40 @@ internal class MainShellController(
         intent: ControllerDetailIntent,
         mainUi: MainUiState,
     ) {
-        if (handleDetailToggleIntent(slotId, intent)) return
-        when (intent) {
-            ControllerDetailIntent.OpenBindingEditor -> deps.nav.toConfigureBindings(slotId)
-            ControllerDetailIntent.UnbindConfirmed -> performUnbind(slotId, mainUi)
-            ControllerDetailIntent.OpenButtonRemap -> navViewModel.update { it.copy(showingRemapForSlotId = slotId) }
-            ControllerDetailIntent.CheckButtons -> {
-                val slot = mainUi.slots.firstOrNull { it.id == slotId }
-                deps.nav.toInputInspector(slotId, slot?.name.orEmpty())
-            }
-            ControllerDetailIntent.OpenSettingsForwardedFeatures -> navViewModel.update { it.copy(place = DishPlace.SETTINGS) }
-            ControllerDetailIntent.RequestMicPermission -> hooks.requestMicPermission()
-            else -> Unit
-        }
+        val name = findRow(slotId, mainUi)?.slot?.name ?: deps.bindingViewModel.ui.value.snapshot?.name.orEmpty()
+        val callbacks =
+            UnifiedDetailCallbacks(
+                onOpenButtonRemap = ::openButtonRemapFor,
+                onCheckButtons = deps.nav::toInputInspector,
+                onOpenSettings = ::openSettingsTab,
+                onAddConnection = ::openConnectionsTab,
+                onRequestMicPermission = hooks::requestMicPermission,
+                onUnbindConfirmed = ::confirmUnbindFor,
+            )
+        dispatchUnifiedDetailIntent(
+            slotId = slotId,
+            controllerName = name,
+            intent = intent,
+            detailViewModel = deps.detailViewModel,
+            bindingViewModel = deps.bindingViewModel,
+            callbacks = callbacks,
+        )
     }
 
-    private fun handleDetailToggleIntent(
-        slotId: String,
-        intent: ControllerDetailIntent,
-    ): Boolean {
-        when (intent) {
-            is ControllerDetailIntent.SetMotion -> deps.detailViewModel.setMotion(slotId, intent.enabled)
-            is ControllerDetailIntent.SetRumble -> deps.detailViewModel.setRumble(slotId, intent.enabled)
-            is ControllerDetailIntent.SetTrackpadPick -> deps.detailViewModel.setTrackpadPick(slotId, intent.pick)
-            is ControllerDetailIntent.SetMic ->
-                if (deps.detailViewModel.setMic(slotId, intent.enabled)) hooks.requestMicPermission()
-            is ControllerDetailIntent.SetSpeaker -> deps.detailViewModel.setSpeaker(slotId, intent.enabled)
-            is ControllerDetailIntent.SetUsbDirect -> deps.detailViewModel.setUsbDirect(slotId, intent.direct)
-            is ControllerDetailIntent.SetDeadzones -> deps.detailViewModel.setDeadzones(slotId, intent.left, intent.right)
-            ControllerDetailIntent.ResetDeadzones -> deps.detailViewModel.resetDeadzones(slotId)
-            else -> return false
-        }
-        return true
+    private fun openButtonRemapFor(slotId: String) {
+        navViewModel.update { it.copy(showingRemapForSlotId = slotId) }
+    }
+
+    private fun openSettingsTab() {
+        navViewModel.update { it.copy(place = DishPlace.SETTINGS) }
+    }
+
+    private fun openConnectionsTab() {
+        navViewModel.update { it.copy(place = DishPlace.CONNECTIONS) }
+    }
+
+    private fun confirmUnbindFor(slotId: String) {
+        performUnbind(slotId, deps.mainViewModel.uiState.value)
     }
 
     private fun performUnbind(
@@ -349,6 +433,7 @@ internal class MainShellController(
                 val label = deps.hub.summary(connectionId)?.label ?: connectionId
                 deps.nav.toHostInspector(connectionId, label)
             }
+            is PcDetailIntent.OpenController -> requestSelectController(intent.slotId)
         }
     }
 

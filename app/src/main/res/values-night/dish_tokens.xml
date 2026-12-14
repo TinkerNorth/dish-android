@@ -7,6 +7,7 @@
     <color name="dish_background">#FF060818</color>
     <color name="dish_surface">#FF0C1027</color>
     <color name="dish_surface_dim">#FF131A3A</color>
+    <color name="dish_surface_floating">#FF131A3A</color>
     <color name="dish_control_fill">#FF33384E</color>
     <color name="dish_on_surface">#FFE6ECFF</color>
     <color name="dish_muted">#FF93A0C8</color>

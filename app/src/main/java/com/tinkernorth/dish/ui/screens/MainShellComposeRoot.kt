@@ -3,27 +3,21 @@
 
 package com.tinkernorth.dish.ui.screens
 
-import android.content.Context
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tinkernorth.dish.composer.MicIndicatorCoordinator
 import com.tinkernorth.dish.composer.PlayComposer
-import com.tinkernorth.dish.composer.PlayState
-import com.tinkernorth.dish.core.model.HostFeatureSet
-import com.tinkernorth.dish.source.audio.MicIndicatorState
-import com.tinkernorth.dish.source.store.RemapButton
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.store.ThemeMode
 import com.tinkernorth.dish.source.update.UpdateNotices
-import com.tinkernorth.dish.ui.connections.ConnectionsUiState
 import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
-import com.tinkernorth.dish.ui.kit.DishUpdateChipUi
-import com.tinkernorth.dish.ui.main.MainUiState
+import com.tinkernorth.dish.ui.main.ConfigureBindingsViewModel
 import com.tinkernorth.dish.ui.main.MainViewModel
 import com.tinkernorth.dish.ui.theme.DishTheme
 import kotlinx.coroutines.delay
@@ -33,6 +27,7 @@ internal class MainShellViewModels(
     val connections: ConnectionsViewModel,
     val detail: ControllerDetailViewModel,
     val settings: DishSettingsViewModel,
+    val binding: ConfigureBindingsViewModel,
 )
 
 internal class MainShellComposeSources(
@@ -52,80 +47,69 @@ internal fun MainShellComposeRoot(
 ) {
     val context = LocalContext.current
     val vms = sources.viewModels
-    val mainUi by vms.main.uiState.collectAsStateWithLifecycle()
-    val connUi by vms.connections.ui.collectAsStateWithLifecycle()
     val settingsUi by vms.settings.ui.collectAsStateWithLifecycle()
+    val themeMode = settingsUi.themeMode
+    val deviceName = settingsUi.deviceName
     val navState by sources.controller.state.collectAsStateWithLifecycle()
-    val playState by sources.play.state.collectAsStateWithLifecycle()
-    val micState by sources.micIndicator.state.collectAsStateWithLifecycle(initialValue = MicIndicatorState.HIDDEN)
-    val features by sources.hostFeatures.state.collectAsStateWithLifecycle()
     val updateStatus by sources.updateNotices.status.collectAsStateWithLifecycle()
-    val remaps = collectDetailStoreRevisions(sources.viewModels.detail)
 
     LaunchedEffect(Unit) { onFirstStateRendered() }
-    LaunchedEffect(connUi) { sources.controller.dismissPairingIfConnected(connUi) }
-    PairingCountdownTicker(
-        active = navState.activePairing?.awaitingApproval == true,
-        onTick = sources.controller::tickPairingCountdown,
-    )
+    if (navState.activePairing != null) {
+        ActivePairingWatcher(
+            connections = vms.connections,
+            awaitingApproval = navState.activePairing?.awaitingApproval == true,
+            controller = sources.controller,
+        )
+    }
 
     val updateChip =
-        if (navState.updateChipDismissed) {
-            null
-        } else {
-            mapUpdateChipUi(context, sources.updateNotices.supported, updateStatus)
+        remember(context, sources.updateNotices.supported, updateStatus, navState.updateChipDismissed) {
+            if (navState.updateChipDismissed) {
+                null
+            } else {
+                mapUpdateChipUi(context, sources.updateNotices.supported, updateStatus)
+            }
         }
-    val shellUi =
-        buildShellUi(
-            context = context,
-            detailViewModel = sources.viewModels.detail,
-            snapshot =
-                ShellComposeSnapshot(
-                    mainUi = mainUi,
-                    connUi = connUi,
-                    settingsUi = settingsUi,
-                    navState = navState,
-                    remaps = remaps,
-                    features = features,
-                    micState = micState,
-                    playState = playState,
-                    updateChip = updateChip,
-                ),
-        )
+    val pairingSheet = remember(navState.activePairing, deviceName) { pairingUiFor(navState.activePairing, deviceName) }
+    val onIntent = sources.controller::handle
 
-    DishTheme(darkTheme = resolveDarkTheme(settingsUi.themeMode)) {
+    DishTheme(darkTheme = resolveDarkTheme(themeMode)) {
         DishMainShell(
-            ui = shellUi,
+            place = navState.place,
+            updateChip = updateChip,
+            pairingSheet = pairingSheet,
+            showAddAddressSheet = navState.showAddAddressSheet,
+            showDiscardNavDialog = navState.pendingNavigation != null,
             snackbarHostState = sources.snackbarHostState,
-            onIntent = { intent -> sources.controller.handle(intent, mainUi, connUi) },
-        )
+            onIntent = onIntent,
+            sessionBarContent = { compact ->
+                SessionBarLeaf(sources = sources, compact = compact, onIntent = onIntent)
+            },
+        ) { place, listState, compactUpdateSlot ->
+            ShellPlaceRouter(
+                place = place,
+                listState = listState,
+                compactUpdateSlot = compactUpdateSlot,
+                navState = navState,
+                sources = sources,
+                onIntent = onIntent,
+            )
+        }
     }
 }
 
 @Composable
-private fun collectDetailStoreRevisions(detailViewModel: ControllerDetailViewModel): Map<String, Map<RemapButton, RemapButton>> {
-    val deadzones by detailViewModel.deadzoneMap.collectAsStateWithLifecycle()
-    val globals by detailViewModel.globalFeatures.collectAsStateWithLifecycle()
-    val motion by detailViewModel.motionState.collectAsStateWithLifecycle()
-    val rumble by detailViewModel.rumbleState.collectAsStateWithLifecycle()
-    val mic by detailViewModel.micState.collectAsStateWithLifecycle()
-    val speaker by detailViewModel.speakerState.collectAsStateWithLifecycle()
-    val trackpad by detailViewModel.trackpadState.collectAsStateWithLifecycle()
-    val remaps by detailViewModel.remapMap.collectAsStateWithLifecycle()
-    // Reading each state ensures Compose subscribes this scope to every per-controller toggle store.
-    val observed = deadzones.size + motion.size + rumble.size + mic.size + speaker.size + trackpad.size
-    return remaps.takeUnless { observed < 0 && globals.lightBarMode.wireKey.isEmpty() }.orEmpty()
-}
-
-@Composable
-private fun PairingCountdownTicker(
-    active: Boolean,
-    onTick: () -> Unit,
+private fun ActivePairingWatcher(
+    connections: ConnectionsViewModel,
+    awaitingApproval: Boolean,
+    controller: MainShellController,
 ) {
-    LaunchedEffect(active) {
-        while (active) {
+    val connUi by connections.ui.collectAsStateWithLifecycle()
+    LaunchedEffect(connUi) { controller.dismissPairingIfConnected(connUi) }
+    LaunchedEffect(awaitingApproval) {
+        while (awaitingApproval) {
             delay(PAIRING_TICK_MS)
-            onTick()
+            controller.tickPairingCountdown()
         }
     }
 }
@@ -137,60 +121,6 @@ internal fun resolveDarkTheme(mode: ThemeMode): Boolean =
         ThemeMode.LIGHT -> false
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
-
-private class ShellComposeSnapshot(
-    val mainUi: MainUiState,
-    val connUi: ConnectionsUiState,
-    val settingsUi: SettingsScreenUi,
-    val navState: ShellNavigationState,
-    val remaps: Map<String, Map<RemapButton, RemapButton>>,
-    val features: Map<String, HostFeatureSet>,
-    val micState: MicIndicatorState,
-    val playState: PlayState,
-    val updateChip: DishUpdateChipUi?,
-)
-
-private fun buildShellUi(
-    context: Context,
-    detailViewModel: ControllerDetailViewModel,
-    snapshot: ShellComposeSnapshot,
-): DishMainShellUi {
-    val navState = snapshot.navState
-    val rows = controllerRowsFrom(snapshot.mainUi)
-    val controllerCards = rows.map { controllerCardUiFrom(context, it, it.slot.id == navState.selectedSlotId) }
-    val selectedRow = navState.selectedSlotId?.let { id -> rows.firstOrNull { it.slot.id == id } }
-    val selectedDetail = selectedRow?.let(detailViewModel::detailFor)
-    val pcCards = allPcCardsFrom(context, snapshot.connUi, navState.selectedConnectionId)
-    val selectedPcDetail = navState.selectedConnectionId?.let { pcDetailUiFor(context, snapshot.connUi, it) }
-    val sessionBar =
-        mapSessionBar(
-            connections = snapshot.mainUi.connections,
-            features = snapshot.features,
-            micState = snapshot.micState,
-            playState = snapshot.playState,
-            strings = sessionBarStringsFrom(context),
-            canFloatTile = snapshot.settingsUi.canFloatTile,
-        )
-    return DishMainShellUi(
-        place = navState.place,
-        sessionBar = sessionBar,
-        updateChip = snapshot.updateChip,
-        controllers = controllerCards,
-        showNoControllersEmpty = showNoControllersEmptyFor(snapshot.mainUi),
-        selectedSlotId = navState.selectedSlotId,
-        selectedControllerDetail = selectedDetail,
-        showingRemapForSlotId = navState.showingRemapForSlotId,
-        remapOverrides = navState.showingRemapForSlotId?.let { snapshot.remaps[it] }.orEmpty(),
-        connections = pcCards,
-        connectionBlockers = emptyList(),
-        scanningConnections = snapshot.connUi.scanning || snapshot.connUi.moonlightScanning,
-        selectedConnectionId = navState.selectedConnectionId,
-        selectedPcDetail = selectedPcDetail,
-        settings = snapshot.settingsUi,
-        pairingSheet = pairingUiFor(navState.activePairing, snapshot.settingsUi.deviceName),
-        showAddAddressSheet = navState.showAddAddressSheet,
-    )
-}
 
 private fun pairingUiFor(
     active: ActivePairingState?,

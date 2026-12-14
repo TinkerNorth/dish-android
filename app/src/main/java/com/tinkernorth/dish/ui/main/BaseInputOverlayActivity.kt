@@ -77,6 +77,9 @@ abstract class BaseInputOverlayActivity : BaseGamepadHostActivity() {
 
     protected open fun onConnectionEvent(event: ConnectionEvent) = Unit
 
+    // Play surfaces hold steady clocks so frame/input pacing doesn't drift over a long session (D-82).
+    override val useSustainedPerformance: Boolean get() = true
+
     // The slot this overlay drives; the link guard watches its binding and its controller.
     protected open val guardSlotId: String get() = VIRTUAL_SLOT_ID
 

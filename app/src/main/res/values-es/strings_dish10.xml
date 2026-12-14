@@ -15,7 +15,6 @@
     <string name="add_host_udp_port_label">Puerto UDP (predeterminado 9876)</string>
     <string name="binding_discard_body">Tus cambios en esta vinculación aún no se han aplicado.</string>
     <string name="binding_discard_title">¿Descartar cambios?</string>
-    <string name="binding_features_preview_eyebrow">Funciones reenviadas</string>
     <string name="binding_last_used_on_pc">Último usado en %2$s: %1$s</string>
     <string name="connections_add_by_address">Añadir por dirección</string>
     <string name="connections_title">Conexiones</string>
@@ -32,11 +31,10 @@
     <string name="controller_toggles_eyebrow">Controles del mando</string>
     <string name="controller_tuning_eyebrow">Sticks y botones</string>
     <string name="detail_select_item_placeholder">Selecciona un elemento para ver sus detalles.</string>
-    <string name="feature_analog_triggers">Gatillos analógicos</string>
     <string name="feature_extended_buttons">Botones extendidos</string>
-    <string name="feature_gamepad">Mando</string>
     <string name="feature_haptic_audio">Audio háptico</string>
     <string name="feature_lightbar">Barra de luz</string>
+    <string name="feature_mic_mute_led">LED de silencio del mic.</string>
     <string name="feature_player_leds">LED de jugador</string>
     <string name="feature_trigger_effects">Efectos de gatillo</string>
     <string name="feature_trigger_rumble">Vibración de gatillos</string>
@@ -98,4 +96,17 @@
         <item quantity="many">Transmitiendo a %1$d PC (%2$d mandos)</item>
         <item quantity="other">Transmitiendo a %1$d PC (%2$d mandos)</item>
     </plurals>
+    <string name="binding_add_pc">Añadir un PC</string>
+    <string name="binding_bluetooth_locked_note">Este host Bluetooth fija el tipo de mando a su perfil emparejado.</string>
+    <string name="binding_destination_empty">Aún no hay PCs emparejados. Añade un PC para vincular este mando.</string>
+    <string name="binding_direct_description">Habla directamente con el mando por USB para menor latencia y funciones completas.</string>
+    <string name="binding_gone_message">Este mando no está conectado ahora mismo.</string>
+    <string name="binding_input_path_label">Ruta de entrada</string>
+    <string name="binding_last_used_badge">Último usado</string>
+    <string name="binding_not_responding">¿No responde?</string>
+    <string name="binding_one_slot">1 ranura</string>
+    <string name="binding_select_destination_hint">Elige un PC para ver qué llega a tu juego.</string>
+    <string name="binding_standard_description">Usa la capa de entrada integrada de Android para mayor compatibilidad.</string>
+    <string name="binding_what_reaches_game">Qué llega a tu juego</string>
+    <string name="controller_section_this_controller">Este mando</string>
 </resources>

@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.ui.screens
 
 import android.content.Context
+import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.SlotCapabilities
 import com.tinkernorth.dish.core.net.DishProtocolCompat
@@ -75,12 +76,12 @@ internal fun pcDetailUiFor(
     val moonKnown = state.moonlightRows.filterIsInstance<MoonlightRow.Known>().firstOrNull { it.summary.id == connectionId }
     val btSummary = state.bluetoothSummaries.firstOrNull { it.id == connectionId }
     return when {
-        satKnown != null -> satelliteDetailUi(context, satKnown, fingerprint)
+        satKnown != null -> satelliteDetailUi(context, satKnown, state.padNames, fingerprint)
         satDisc != null -> discoveredSatelliteDetailUi(context, satDisc)
-        moonKnown != null -> moonlightDetailUi(context, moonKnown)
+        moonKnown != null -> moonlightDetailUi(context, moonKnown, state.padNames)
         btSummary != null -> {
             val btUi = BtRowUi(btSummary, connectingLabel = null, secondaryIsForget = btSummary.id in state.rememberedBtIds)
-            bluetoothDetailUi(context, btUi)
+            bluetoothDetailUi(context, btUi, state.padNames)
         }
         else -> null
     }
@@ -89,6 +90,7 @@ internal fun pcDetailUiFor(
 private fun satelliteDetailUi(
     context: Context,
     row: SatelliteRow.Known,
+    padNames: Map<String, String>,
     fingerprint: String?,
 ): PcDetailUi {
     val card = satelliteKnownCardUi(context, row)
@@ -110,6 +112,7 @@ private fun satelliteDetailUi(
         maxSlots = row.maxSlots,
         showSlotMeter = online && row.maxSlots > 0,
         boundControllerNames = row.boundPadNames,
+        boundControllers = boundControllerItems(context, row.summary.boundSlotIds, row.boundPadNames, padNames, row.maxSlots),
         tofuFingerprint = fingerprint,
         identityChanged = row.identityChanged,
         canOpenMouse = canMouse,
@@ -147,6 +150,7 @@ private fun discoveredSatelliteDetailUi(
 private fun moonlightDetailUi(
     context: Context,
     row: MoonlightRow.Known,
+    padNames: Map<String, String>,
 ): PcDetailUi {
     val card = moonlightKnownCardUi(context, row)
     val online = row.summary.live == LinkState.Connected
@@ -163,6 +167,7 @@ private fun moonlightDetailUi(
         maxSlots = row.maxSlots,
         showSlotMeter = online && row.maxSlots > 0,
         boundControllerNames = row.boundPadNames,
+        boundControllers = boundControllerItems(context, row.summary.boundSlotIds, row.boundPadNames, padNames, row.maxSlots),
         primaryAction = card.primaryAction,
         canDisconnect = online,
         canForget = true,
@@ -172,6 +177,7 @@ private fun moonlightDetailUi(
 private fun bluetoothDetailUi(
     context: Context,
     ui: BtRowUi,
+    padNames: Map<String, String>,
 ): PcDetailUi {
     val card = bluetoothCardUi(context, ui)
     return PcDetailUi(
@@ -187,11 +193,40 @@ private fun bluetoothDetailUi(
         maxSlots = 1,
         showSlotMeter = false,
         boundControllerNames = listOfNotNull(ui.boundPadName),
+        boundControllers =
+            boundControllerItems(
+                context = context,
+                boundSlotIds = ui.summary.boundSlotIds,
+                fallbackNames = listOfNotNull(ui.boundPadName),
+                padNames = padNames,
+                maxSlots = 0,
+            ),
         primaryAction = card.primaryAction,
         canDisconnect = ui.summary.live == LinkState.Connected,
         canForget = ui.secondaryIsForget,
     )
 }
+
+private fun boundControllerItems(
+    context: Context,
+    boundSlotIds: List<String>,
+    fallbackNames: List<String>,
+    padNames: Map<String, String>,
+    maxSlots: Int,
+): List<PcBoundControllerUi> =
+    boundSlotIds.mapIndexed { index, slotId ->
+        val name =
+            padNames[slotId]
+                ?: fallbackNames.getOrNull(index)
+                ?: context.getString(R.string.dish_controller)
+        val detail =
+            if (maxSlots > 0) {
+                context.getString(R.string.dish_slot_n_of_n, index + 1, maxSlots)
+            } else {
+                ""
+            }
+        PcBoundControllerUi(slotId = slotId, name = name, detail = detail)
+    }
 
 internal fun showNoControllersEmptyFor(state: MainUiState): Boolean =
     state.physicalSlots.isEmpty() && state.virtualSlot.boundConnectionId == null

@@ -203,6 +203,7 @@ class ConnectionsViewModel
                     scanning = slice.scanning,
                     moonlightScanning = ml.scanning,
                     lastScanAtMs = slice.lastScanAtMs,
+                    padNames = ctxSlice.padNames,
                 )
             }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), ConnectionsUiState.Empty)
 

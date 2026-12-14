@@ -34,6 +34,7 @@ import androidx.compose.ui.res.stringResource
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.source.store.RemapButton
 import com.tinkernorth.dish.ui.kit.DishCard
+import com.tinkernorth.dish.ui.kit.LocalDishBottomChromeClearance
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
@@ -61,34 +62,10 @@ fun ButtonRemapScreen(
                 onBack = onBack,
                 onResetAll = onResetAll,
             )
-            LazyColumn(
-                contentPadding = PaddingValues(horizontal = DishSpace.s8, vertical = DishSpace.s6),
-                verticalArrangement = Arrangement.spacedBy(DishSpace.s4),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                items(RemapButton.entries, key = { it.wireKey }) { source ->
-                    val target = overrides[source] ?: source
-                    val remapped = target != source
-                    DishCard(onClick = { pickingFor = source }) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                text = source.label,
-                                style = DishType.detail,
-                                color = DishTheme.colors.onSurface,
-                            )
-                            Text(
-                                text = target.label,
-                                style = DishType.monoDetail,
-                                color = if (remapped) DishTheme.colors.primary else DishTheme.colors.muted,
-                            )
-                        }
-                    }
-                }
-            }
+            RemapListContent(
+                overrides = overrides,
+                onPickSource = { pickingFor = it },
+            )
         }
     }
     val activeSource = pickingFor
@@ -96,11 +73,47 @@ fun ButtonRemapScreen(
         RemapPickerDialog(
             source = activeSource,
             current = overrides[activeSource] ?: activeSource,
-            onPick = { target ->
-                onSetMapping(activeSource, target)
-            },
+            onPick = { target -> onSetMapping(activeSource, target) },
             onDismiss = { pickingFor = null },
         )
+    }
+}
+
+@Composable
+private fun RemapListContent(
+    overrides: Map<RemapButton, RemapButton>,
+    onPickSource: (RemapButton) -> Unit,
+) {
+    val bottomClearance = LocalDishBottomChromeClearance.current
+    LazyColumn(
+        contentPadding =
+            PaddingValues(
+                start = DishSpace.s8,
+                top = DishSpace.s6,
+                end = DishSpace.s8,
+                bottom = DishSpace.s6 + bottomClearance,
+            ),
+        verticalArrangement = Arrangement.spacedBy(DishSpace.s4),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        items(items = RemapButton.entries, key = { it.wireKey }, contentType = { "remap_row" }) { source ->
+            val target = overrides[source] ?: source
+            val remapped = target != source
+            DishCard(onClick = { onPickSource(source) }) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(text = source.label, style = DishType.detail, color = DishTheme.colors.onSurface)
+                    Text(
+                        text = target.label,
+                        style = DishType.monoDetail,
+                        color = if (remapped) DishTheme.colors.primary else DishTheme.colors.muted,
+                    )
+                }
+            }
+        }
     }
 }
 

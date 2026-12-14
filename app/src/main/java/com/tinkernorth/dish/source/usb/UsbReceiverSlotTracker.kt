@@ -130,6 +130,7 @@ internal class UsbReceiverSlotTracker(
             pollRateHz = slot.pollRateHz,
             vendorId = device.vendorId,
             productId = device.productId,
+            isReceiverSlot = true,
         )
         bindSlotPad(slot)
     }

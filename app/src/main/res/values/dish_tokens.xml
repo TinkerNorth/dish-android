@@ -7,6 +7,7 @@
     <color name="dish_background">#FFF2F4F8</color>
     <color name="dish_surface">#FFFFFFFF</color>
     <color name="dish_surface_dim">#FFE7ECF6</color>
+    <color name="dish_surface_floating">#FFFFFFFF</color>
     <color name="dish_control_fill">#FFE7ECF6</color>
     <color name="dish_on_surface">#FF0C1430</color>
     <color name="dish_muted">#FF5A6680</color>
@@ -47,7 +48,7 @@
     <color name="dish_touchpad_finger">#DB0D748E</color>
     <color name="dish_session_pill_fill">#29197B39</color>
     <color name="dish_session_pill_text">#FF0C1430</color>
-    <color name="dish_mic_chip_live">#FFC0392B</color>
+    <color name="dish_mic_chip_live">#FF9C271B</color>
 
     <dimen name="dish_s0">0dp</dimen>
     <dimen name="dish_s1">2dp</dimen>
@@ -75,6 +76,7 @@
     <dimen name="dish_radius_card">12dp</dimen>
     <dimen name="dish_radius_tile">10dp</dimen>
     <dimen name="dish_radius_dialog">10dp</dimen>
+    <dimen name="dish_radius_floating">24dp</dimen>
     <dimen name="dish_radius_pill">999dp</dimen>
     <dimen name="dish_radius_bar">2dp</dimen>
     <dimen name="dish_radius_large">16dp</dimen>
@@ -127,6 +129,7 @@
     <dimen name="dish_window_default_height">660dp</dimen>
     <dimen name="dish_desktop_card_width">340dp</dimen>
     <dimen name="dish_setup_column">600dp</dimen>
+    <dimen name="dish_floating_bar_max_width">520dp</dimen>
     <item name="dish_opacity_hover" format="float" type="dimen">0.08</item>
     <item name="dish_opacity_pressed" format="float" type="dimen">0.12</item>
     <item name="dish_opacity_dragged" format="float" type="dimen">0.16</item>

@@ -59,6 +59,8 @@ abstract class BaseGamepadHostActivity : AppCompatActivity() {
 
     protected open val holdsScreenAwake: Boolean get() = false
 
+    protected open val useSustainedPerformance: Boolean get() = false
+
     protected fun installGamepadHost(rootView: View) {
         gamepadHost =
             attachGamepadHost(
@@ -74,6 +76,7 @@ abstract class BaseGamepadHostActivity : AppCompatActivity() {
             ).also { host ->
                 if (!showsStreamingPill) host.suppressStreamingPill()
                 host.setScreenHold(holdsScreenAwake)
+                host.setSustainedPerformance(useSustainedPerformance)
                 observeWhileStarted(dimTimeoutStore.state, host::setDimTimeout)
             }
         streamTiles.attach(this, rootView)

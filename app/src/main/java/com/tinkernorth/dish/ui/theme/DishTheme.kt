@@ -34,6 +34,7 @@ data class DishSurfaceColors(
     val background: Color,
     val surface: Color,
     val surfaceDim: Color,
+    val surfaceFloating: Color,
     val controlFill: Color,
     val dimBackground: Color,
     val dimText: Color,
@@ -121,6 +122,7 @@ data class DishColors(
     val background: Color get() = surfaces.background
     val surface: Color get() = surfaces.surface
     val surfaceDim: Color get() = surfaces.surfaceDim
+    val surfaceFloating: Color get() = surfaces.surfaceFloating
     val controlFill: Color get() = surfaces.controlFill
     val dimBackground: Color get() = surfaces.dimBackground
     val dimText: Color get() = surfaces.dimText
@@ -171,6 +173,7 @@ val DishDarkColors =
                 background = Color(0xFF060818),
                 surface = Color(0xFF0C1027),
                 surfaceDim = Color(0xFF131A3A),
+                surfaceFloating = Color(0xFF131A3A),
                 controlFill = Color(0xFF33384E),
                 dimBackground = Color(0xFF000000),
                 dimText = Color(0xFF8F8A80),
@@ -240,6 +243,7 @@ val DishLightColors =
                 background = Color(0xFFF2F4F8),
                 surface = Color(0xFFFFFFFF),
                 surfaceDim = Color(0xFFE7ECF6),
+                surfaceFloating = Color(0xFFFFFFFF),
                 controlFill = Color(0xFFE7ECF6),
                 dimBackground = Color(0xFF000000),
                 dimText = Color(0xFF8F8A80),
@@ -298,7 +302,7 @@ val DishLightColors =
                 touchpadFinger = Color(0xDB0D748E),
                 sessionPillFill = Color(0x29197B39),
                 sessionPillText = Color(0xFF0C1430),
-                micChipLive = Color(0xFFC0392B),
+                micChipLive = Color(0xFF9C271B),
             ),
     )
 
@@ -479,6 +483,7 @@ object DishShape {
     val large = RoundedCornerShape(16.dp)
     val tile = RoundedCornerShape(10.dp)
     val dialog = RoundedCornerShape(10.dp)
+    val floating = RoundedCornerShape(24.dp)
     val pill = RoundedCornerShape(percent = 50)
     val bar = RoundedCornerShape(2.dp)
 }
@@ -538,6 +543,7 @@ object DishLayout {
     val windowDefaultHeight = 660.dp
     val desktopCardWidth = 340.dp
     val setupColumn = 600.dp
+    val floatingBarMaxWidth = 520.dp
 }
 
 /** State-layer and disabled opacities. */

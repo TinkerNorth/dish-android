@@ -39,9 +39,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -49,12 +54,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.COMPACT_BOTTOM_BAR_HEIGHT
 import com.tinkernorth.dish.ui.kit.DishNavChromeKind
-import com.tinkernorth.dish.ui.kit.DishSessionBar
-import com.tinkernorth.dish.ui.kit.DishSessionBarUi
 import com.tinkernorth.dish.ui.kit.DishToastHost
 import com.tinkernorth.dish.ui.kit.DishUpdateChip
 import com.tinkernorth.dish.ui.kit.DishUpdateChipUi
 import com.tinkernorth.dish.ui.kit.DishWindowMetrics
+import com.tinkernorth.dish.ui.kit.LocalDishBottomChromeClearance
 import com.tinkernorth.dish.ui.kit.LocalDishWindowMetrics
 import com.tinkernorth.dish.ui.kit.dishWindowMetricsFor
 import com.tinkernorth.dish.ui.theme.DishShape
@@ -79,17 +83,12 @@ import com.tinkernorth.dish.ui.theme.DishType
 @Composable
 fun DishAppChrome(
     selectedPlace: DishPlace,
-    sessionBar: DishSessionBarUi,
     updateChip: DishUpdateChipUi?,
     snackbarHostState: SnackbarHostState,
     onSelectPlace: (DishPlace) -> Unit,
-    onOpenMouse: (String?) -> Unit,
-    onDimNow: () -> Unit,
-    onToggleMicMute: () -> Unit,
     onOpenUpdate: () -> Unit,
     onDismissUpdate: () -> Unit,
-    onFloatTile: () -> Unit = {},
-    onKeepInBackground: () -> Unit = {},
+    sessionBarContent: @Composable (compactHeight: Boolean) -> Unit,
     content: @Composable (compactUpdateSlot: (@Composable () -> Unit)?) -> Unit,
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize().background(DishTheme.colors.background)) {
@@ -111,34 +110,24 @@ fun DishAppChrome(
                 DishRailShell(
                     metrics = metrics,
                     selectedPlace = selectedPlace,
-                    sessionBar = sessionBar,
                     updateChip = updateChip,
                     snackbarHostState = snackbarHostState,
                     onSelectPlace = onSelectPlace,
-                    onOpenMouse = onOpenMouse,
-                    onDimNow = onDimNow,
-                    onFloatTile = onFloatTile,
-                    onKeepInBackground = onKeepInBackground,
-                    onToggleMicMute = onToggleMicMute,
                     onOpenUpdate = onOpenUpdate,
                     onDismissUpdate = onDismissUpdate,
+                    sessionBarContent = sessionBarContent,
                     content = { content(compactUpdateSlot) },
                 )
             } else {
                 DishBottomNavShell(
                     metrics = metrics,
                     selectedPlace = selectedPlace,
-                    sessionBar = sessionBar,
                     updateChip = updateChip,
                     snackbarHostState = snackbarHostState,
                     onSelectPlace = onSelectPlace,
-                    onOpenMouse = onOpenMouse,
-                    onDimNow = onDimNow,
-                    onFloatTile = onFloatTile,
-                    onKeepInBackground = onKeepInBackground,
-                    onToggleMicMute = onToggleMicMute,
                     onOpenUpdate = onOpenUpdate,
                     onDismissUpdate = onDismissUpdate,
+                    sessionBarContent = sessionBarContent,
                     content = { content(compactUpdateSlot) },
                 )
             }
@@ -150,17 +139,12 @@ fun DishAppChrome(
 private fun DishRailShell(
     metrics: DishWindowMetrics,
     selectedPlace: DishPlace,
-    sessionBar: DishSessionBarUi,
     updateChip: DishUpdateChipUi?,
     snackbarHostState: SnackbarHostState,
     onSelectPlace: (DishPlace) -> Unit,
-    onOpenMouse: (String?) -> Unit,
-    onDimNow: () -> Unit,
-    onFloatTile: () -> Unit,
-    onKeepInBackground: () -> Unit,
-    onToggleMicMute: () -> Unit,
     onOpenUpdate: () -> Unit,
     onDismissUpdate: () -> Unit,
+    sessionBarContent: @Composable (compactHeight: Boolean) -> Unit,
     content: @Composable () -> Unit,
 ) {
     val safeBars = WindowInsets.systemBars.union(WindowInsets.displayCutout)
@@ -175,19 +159,14 @@ private fun DishRailShell(
         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
             DishChromeScaffoldBody(
                 compactHeight = metrics.isCompactHeight,
-                sessionBar = sessionBar,
+                constrainDockWidth = true,
                 updateChip = if (metrics.isCompactHeight) null else updateChip,
                 snackbarHostState = snackbarHostState,
                 contentWindowInsets = safeBars.union(WindowInsets.ime).only(WindowInsetsSides.Vertical + WindowInsetsSides.End),
-                dockInsets = safeBars.only(WindowInsetsSides.Bottom + WindowInsetsSides.End),
                 bottomNav = null,
-                onOpenMouse = onOpenMouse,
-                onDimNow = onDimNow,
-                onFloatTile = onFloatTile,
-                onKeepInBackground = onKeepInBackground,
-                onToggleMicMute = onToggleMicMute,
                 onOpenUpdate = onOpenUpdate,
                 onDismissUpdate = onDismissUpdate,
+                sessionBarContent = sessionBarContent,
                 content = content,
             )
         }
@@ -237,27 +216,21 @@ private fun DishNavigationRail(
 private fun DishBottomNavShell(
     metrics: DishWindowMetrics,
     selectedPlace: DishPlace,
-    sessionBar: DishSessionBarUi,
     updateChip: DishUpdateChipUi?,
     snackbarHostState: SnackbarHostState,
     onSelectPlace: (DishPlace) -> Unit,
-    onOpenMouse: (String?) -> Unit,
-    onDimNow: () -> Unit,
-    onFloatTile: () -> Unit,
-    onKeepInBackground: () -> Unit,
-    onToggleMicMute: () -> Unit,
     onOpenUpdate: () -> Unit,
     onDismissUpdate: () -> Unit,
+    sessionBarContent: @Composable (compactHeight: Boolean) -> Unit,
     content: @Composable () -> Unit,
 ) {
     val safeBars = WindowInsets.systemBars.union(WindowInsets.displayCutout)
     DishChromeScaffoldBody(
         compactHeight = metrics.isCompactHeight,
-        sessionBar = sessionBar,
+        constrainDockWidth = false,
         updateChip = if (metrics.isCompactHeight) null else updateChip,
         snackbarHostState = snackbarHostState,
         contentWindowInsets = safeBars.union(WindowInsets.ime),
-        dockInsets = safeBars.only(WindowInsetsSides.Horizontal),
         bottomNav = {
             if (metrics.navChromeKind == DishNavChromeKind.COMPACT_BOTTOM_BAR) {
                 DishCompactBottomBar(
@@ -273,13 +246,9 @@ private fun DishBottomNavShell(
                 )
             }
         },
-        onOpenMouse = onOpenMouse,
-        onDimNow = onDimNow,
-        onFloatTile = onFloatTile,
-        onKeepInBackground = onKeepInBackground,
-        onToggleMicMute = onToggleMicMute,
         onOpenUpdate = onOpenUpdate,
         onDismissUpdate = onDismissUpdate,
+        sessionBarContent = sessionBarContent,
         content = content,
     )
 }
@@ -395,44 +364,31 @@ private fun PlaceNavIcon(place: DishPlace) {
 @Composable
 private fun DishChromeScaffoldBody(
     compactHeight: Boolean,
-    sessionBar: DishSessionBarUi,
+    constrainDockWidth: Boolean,
     updateChip: DishUpdateChipUi?,
     snackbarHostState: SnackbarHostState,
     contentWindowInsets: WindowInsets,
-    dockInsets: WindowInsets,
     bottomNav: (@Composable () -> Unit)?,
-    onOpenMouse: (String?) -> Unit,
-    onDimNow: () -> Unit,
-    onFloatTile: () -> Unit,
-    onKeepInBackground: () -> Unit,
-    onToggleMicMute: () -> Unit,
     onOpenUpdate: () -> Unit,
     onDismissUpdate: () -> Unit,
+    sessionBarContent: @Composable (compactHeight: Boolean) -> Unit,
     content: @Composable () -> Unit,
 ) {
+    var dockHeightPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val dockVisible = dockHeightPx > 0
+    val bottomClearance = if (dockVisible) with(density) { dockHeightPx.toDp() } else DishSpace.s0
     Scaffold(
         containerColor = DishTheme.colors.background,
         contentColor = DishTheme.colors.onSurface,
         contentWindowInsets = contentWindowInsets,
-        snackbarHost = { DishToastHost(hostState = snackbarHostState) },
-        bottomBar = {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                ChromeBottomDock(
-                    compactHeight = compactHeight,
-                    sessionBar = sessionBar,
-                    updateChip = updateChip,
-                    dockInsets = dockInsets,
-                    onOpenMouse = onOpenMouse,
-                    onDimNow = onDimNow,
-                    onFloatTile = onFloatTile,
-                    onKeepInBackground = onKeepInBackground,
-                    onToggleMicMute = onToggleMicMute,
-                    onOpenUpdate = onOpenUpdate,
-                    onDismissUpdate = onDismissUpdate,
-                )
-                bottomNav?.invoke()
-            }
+        snackbarHost = {
+            DishToastHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.padding(bottom = bottomClearance),
+            )
         },
+        bottomBar = { bottomNav?.invoke() },
     ) { innerPadding ->
         Box(
             modifier =
@@ -441,59 +397,18 @@ private fun DishChromeScaffoldBody(
                     .background(DishTheme.colors.background)
                     .padding(innerPadding),
         ) {
-            content()
-        }
-    }
-}
-
-@Composable
-private fun ChromeBottomDock(
-    compactHeight: Boolean,
-    sessionBar: DishSessionBarUi,
-    updateChip: DishUpdateChipUi?,
-    dockInsets: WindowInsets,
-    onOpenMouse: (String?) -> Unit,
-    onDimNow: () -> Unit,
-    onFloatTile: () -> Unit,
-    onKeepInBackground: () -> Unit,
-    onToggleMicMute: () -> Unit,
-    onOpenUpdate: () -> Unit,
-    onDismissUpdate: () -> Unit,
-) {
-    val showUpdate = updateChip != null && updateChip.visible
-    if (!sessionBar.visible && !showUpdate) return
-    val horizontalPad = if (compactHeight) DishSpace.s6 else DishSpace.s8
-    val verticalPad = if (compactHeight) DishSpace.s1 else DishSpace.s4
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(dockInsets)
-                .padding(horizontal = horizontalPad, vertical = verticalPad),
-    ) {
-        if (showUpdate) {
-            DishUpdateChip(
-                ui = updateChip,
-                dismissDescription = stringResource(id = R.string.update_pill_dismiss),
+            CompositionLocalProvider(LocalDishBottomChromeClearance provides bottomClearance) {
+                content()
+            }
+            FloatingDockOverlay(
+                dockVisible = dockVisible,
+                compactHeight = compactHeight,
+                constrainDockWidth = constrainDockWidth,
+                updateChip = updateChip,
                 onOpenUpdate = onOpenUpdate,
-                onDismiss = onDismissUpdate,
-                modifier = Modifier.padding(bottom = if (sessionBar.visible) DishSpace.s4 else DishSpace.s1),
-            )
-        }
-        if (sessionBar.visible) {
-            DishSessionBar(
-                ui = sessionBar,
-                micLiveLabel = stringResource(id = R.string.session_bar_mic_live),
-                openMouseLabel = stringResource(id = R.string.dish_open_mouse),
-                dimLabel = stringResource(id = R.string.session_bar_dim),
-                floatLabel = stringResource(id = R.string.streaming_notification_float),
-                backgroundLabel = stringResource(id = R.string.settings_leave_background),
-                compact = compactHeight,
-                onOpenMouse = onOpenMouse,
-                onDimNow = onDimNow,
-                onFloatTile = onFloatTile,
-                onKeepInBackground = onKeepInBackground,
-                onToggleMicMute = onToggleMicMute,
+                onDismissUpdate = onDismissUpdate,
+                onMeasuredHeight = { dockHeightPx = it },
+                sessionBarContent = sessionBarContent,
             )
         }
     }

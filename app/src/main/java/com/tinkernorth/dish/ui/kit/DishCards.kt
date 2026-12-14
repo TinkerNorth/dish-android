@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -29,6 +28,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.theme.DishShape
 import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
@@ -57,6 +57,7 @@ fun DishControllerCard(
             subtitle = ui.transportLabel,
             trailingBadge = ui.batteryText,
             trailingTone = ui.batteryTone,
+            showChevron = true,
         )
         Spacer(modifier = Modifier.height(DishSpace.s4))
         CardStatusStrip(status = ui.status, fixLabel = ui.fixActionLabel, onFix = onFixAction)
@@ -97,6 +98,7 @@ fun DishPcCard(
             glyphRes = ui.glyphRes,
             title = ui.name,
             subtitle = subtitle,
+            showChevron = true,
         )
         Spacer(modifier = Modifier.height(DishSpace.s4))
         CardStatusStrip(status = ui.status, fixLabel = null, onFix = null)
@@ -170,6 +172,7 @@ private fun CardHeaderRow(
     subtitle: String,
     trailingBadge: String? = null,
     trailingTone: DishTone = DishTone.MUTED,
+    showChevron: Boolean = false,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -214,6 +217,14 @@ private fun CardHeaderRow(
                 color = trailingTone.foreground(),
             )
         }
+        if (showChevron) {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_chevron_right),
+                contentDescription = null,
+                tint = DishTheme.colors.muted,
+                modifier = Modifier.size(DishSize.glyphSm),
+            )
+        }
     }
 }
 
@@ -255,9 +266,10 @@ private fun CardStatusStrip(
             )
         }
         if (status.showUpdateReady && status.updateReadyLabel != null) {
-            DishCapabilityChip(
-                label = status.updateReadyLabel,
-                tone = DishTone.WARNING,
+            Text(
+                text = status.updateReadyLabel,
+                style = DishType.caption,
+                color = DishTheme.colors.muted,
             )
         }
         if (fixLabel != null && onFix != null) {
@@ -316,7 +328,7 @@ private fun CardActionRow(
             DishActionButton(action = primary, onClick = onPrimary)
         }
         if (secondary != null) {
-            DishActionButton(action = secondary, onClick = onSecondary, outlined = true)
+            DishActionButton(action = secondary, onClick = onSecondary)
         }
     }
     val reason = primary?.takeIf { !it.enabled }?.disabledReason
@@ -334,21 +346,15 @@ private fun CardActionRow(
 private fun DishActionButton(
     action: DishActionUi,
     onClick: () -> Unit,
-    outlined: Boolean = false,
 ) {
-    when {
-        outlined ->
-            OutlinedButton(onClick = onClick, enabled = action.enabled) {
-                ActionButtonLabel(action = action)
-            }
-        action.filled ->
-            Button(onClick = onClick, enabled = action.enabled) {
-                ActionButtonLabel(action = action)
-            }
-        else ->
-            FilledTonalButton(onClick = onClick, enabled = action.enabled) {
-                ActionButtonLabel(action = action)
-            }
+    if (action.filled) {
+        Button(onClick = onClick, enabled = action.enabled) {
+            ActionButtonLabel(action = action)
+        }
+    } else {
+        FilledTonalButton(onClick = onClick, enabled = action.enabled) {
+            ActionButtonLabel(action = action)
+        }
     }
 }
 

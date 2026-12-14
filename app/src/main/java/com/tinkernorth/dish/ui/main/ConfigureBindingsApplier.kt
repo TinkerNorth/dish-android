@@ -5,11 +5,13 @@ package com.tinkernorth.dish.ui.main
 import android.content.Context
 import android.util.Log
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.composer.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.input.vidPidKey
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
+import com.tinkernorth.dish.hotpath.input.Transport
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.store.SlotToggleStores
 import com.tinkernorth.dish.source.usb.PathChoice
@@ -53,8 +55,8 @@ internal class ConfigureBindingsApplier(
     private fun resolveApplyTarget(state: ConfigUiState): ApplyTarget? {
         val snapshot = state.snapshot
         val draft = state.draft
-        val type = draft?.type
         val host = state.hosts.firstOrNull { it.id == draft?.hostId }
+        val type = draft?.type ?: if (host?.kind == ConnectionKind.BLUETOOTH) CONTROLLER_TYPE_XBOX else null
         val hasCoreInputs = snapshot != null && draft != null
         val hasTargetSelection = type != null && host != null
         if (!hasCoreInputs || !hasTargetSelection) {
@@ -70,6 +72,7 @@ internal class ConfigureBindingsApplier(
 
     private fun finished(
         target: ApplyTarget,
+        slotId: String = target.snapshot.slotId,
         errorMessage: String? = null,
         warningMessage: String? = null,
     ) = ApplyState.Finished(
@@ -77,6 +80,7 @@ internal class ConfigureBindingsApplier(
         warningMessage = warningMessage,
         hostName = target.host.label,
         controllerName = target.snapshot.name,
+        slotId = slotId,
     )
 
     // Local delivery gates, persisted per slot. Rumble applies regardless of the controller's
@@ -117,7 +121,8 @@ internal class ConfigureBindingsApplier(
         if (!bound) {
             _applyState.value =
                 finished(
-                    target,
+                    target = target,
+                    slotId = slotId,
                     errorMessage =
                         context.getString(R.string.binding_apply_error_slot_gone, target.snapshot.name),
                 )
@@ -130,7 +135,8 @@ internal class ConfigureBindingsApplier(
         if (!applied) {
             _applyState.value =
                 finished(
-                    target,
+                    target = target,
+                    slotId = slotId,
                     errorMessage =
                         context.getString(R.string.binding_apply_error_no_connect, target.host.label),
                 )
@@ -140,7 +146,8 @@ internal class ConfigureBindingsApplier(
         val fellBack = directFellBack == true
         _applyState.value =
             finished(
-                target,
+                target = target,
+                slotId = slotId,
                 warningMessage =
                     if (fellBack) {
                         context.getString(
@@ -205,14 +212,26 @@ internal class ConfigureBindingsApplier(
     // Direct replaces the framework id with a synthetic twin; Standard
     // re-enumerates the framework id. Prefer whichever exists right now.
     private fun resolveCurrentSlotId(snapshot: BindingSnapshot): String {
-        val original = snapshot.slotId.toIntOrNull() ?: return snapshot.slotId
-        if (gamepadRegistry.devices.value.containsKey(original)) return snapshot.slotId
-        if (snapshot.vendorId == 0 && snapshot.productId == 0) return snapshot.slotId
-        val twin =
-            gamepadRegistry.devices.value.values.firstOrNull {
-                it.vendorId == snapshot.vendorId && it.productId == snapshot.productId
+        val expectedTransport =
+            when (snapshot.link) {
+                BindingLink.USB -> Transport.Usb
+                BindingLink.BLUETOOTH -> Transport.Bluetooth
+                BindingLink.ONSCREEN -> null
             }
-        return twin?.id?.toString() ?: snapshot.slotId
+        return resolveCurrentSlotId(
+            identity =
+                LogicalControllerIdentity(
+                    slotId = snapshot.slotId,
+                    vendorId = snapshot.vendorId,
+                    productId = snapshot.productId,
+                    descriptor = snapshot.descriptor,
+                    name = snapshot.name,
+                    transport = expectedTransport,
+                    isUsbSynthetic = snapshot.isUsbSynthetic,
+                    isReceiverSlot = snapshot.isReceiverSlot,
+                ),
+            devices = gamepadRegistry.devices.value,
+        )
     }
 
     /**

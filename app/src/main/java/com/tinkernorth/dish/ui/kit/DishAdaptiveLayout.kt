@@ -77,6 +77,12 @@ data class DishWindowMetrics(
 val LocalDishWindowMetrics = staticCompositionLocalOf<DishWindowMetrics?> { null }
 
 /**
+ * Measured vertical space occluded by the overlaid floating bottom session dock (D-82) so
+ * scrollable lists clear it completely at rest while scrolling right behind it mid-scroll.
+ */
+val LocalDishBottomChromeClearance = staticCompositionLocalOf { 0.dp }
+
+/**
  * Resolves [DishWindowMetrics] from actual window width and height in dp (D-080).
  */
 fun dishWindowMetricsFor(

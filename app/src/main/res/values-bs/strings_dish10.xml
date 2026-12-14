@@ -15,7 +15,6 @@
     <string name="add_host_udp_port_label">UDP port (zadano 9876)</string>
     <string name="binding_discard_body">Vaše izmjene ove veze još nisu primijenjene.</string>
     <string name="binding_discard_title">Odbaciti izmjene?</string>
-    <string name="binding_features_preview_eyebrow">Proslijeđene funkcije</string>
     <string name="binding_last_used_on_pc">Posljednje korišteno na %2$s: %1$s</string>
     <string name="connections_add_by_address">Dodaj po adresi</string>
     <string name="connections_title">Veze</string>
@@ -32,11 +31,10 @@
     <string name="controller_toggles_eyebrow">Kontrole kontrolera</string>
     <string name="controller_tuning_eyebrow">Štapići i dugmad</string>
     <string name="detail_select_item_placeholder">Odaberite stavku za prikaz detalja.</string>
-    <string name="feature_analog_triggers">Analogni okidači</string>
     <string name="feature_extended_buttons">Proširena dugmad</string>
-    <string name="feature_gamepad">Gamepad</string>
     <string name="feature_haptic_audio">Haptički zvuk</string>
     <string name="feature_lightbar">Svjetlosna traka</string>
+    <string name="feature_mic_mute_led">LED za utišavanje mikrofona</string>
     <string name="feature_player_leds">LED indikatori igrača</string>
     <string name="feature_trigger_effects">Efekti okidača</string>
     <string name="feature_trigger_rumble">Vibracija okidača</string>
@@ -98,4 +96,17 @@
         <item quantity="few">Strimuje na %1$d računara (%2$d kontrolera)</item>
         <item quantity="other">Strimuje na %1$d računara (%2$d kontrolera)</item>
     </plurals>
+    <string name="binding_add_pc">Dodaj računar</string>
+    <string name="binding_bluetooth_locked_note">Ovaj Bluetooth host zaključava vrstu kontrolera na upareni profil.</string>
+    <string name="binding_destination_empty">Još nema uparenih računara. Dodaj računar da povežeš ovaj kontroler.</string>
+    <string name="binding_direct_description">Komunicira direktno s kontrolerom preko USB-a za manje kašnjenje i pune mogućnosti.</string>
+    <string name="binding_gone_message">Ovaj kontroler trenutno nije povezan.</string>
+    <string name="binding_input_path_label">Putanja unosa</string>
+    <string name="binding_last_used_badge">Zadnji korišteni</string>
+    <string name="binding_not_responding">Ne reaguje?</string>
+    <string name="binding_one_slot">1 mjesto</string>
+    <string name="binding_select_destination_hint">Odaberi računar da vidiš šta stiže do igre.</string>
+    <string name="binding_standard_description">Koristi ugrađeni Android sloj unosa za široku kompatibilnost.</string>
+    <string name="binding_what_reaches_game">Šta stiže do igre</string>
+    <string name="controller_section_this_controller">Ovaj kontroler</string>
 </resources>

@@ -3,7 +3,7 @@
 package com.tinkernorth.dish.ui.diagnostics
 
 import android.os.Bundle
-import android.view.ViewGroup
+import android.view.View
 import androidx.activity.viewModels
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.databinding.ActivityHostInspectorBinding
@@ -57,44 +57,46 @@ class HostInspectorActivity : BaseGamepadHostActivity() {
         host: HostDiag,
         lines: List<String>,
     ) {
-        val container = binding.containerNetwork
-        container.renderLines(lines)
         val history =
             host.satellite
                 ?.stats
                 ?.rttRecentMs
                 .orEmpty()
-        if (history.isNotEmpty()) {
-            val spark = layoutInflater.inflate(R.layout.diagnostics_rtt_sparkline, container, false) as SparklineView
-            spark.update(history.toFloatArray())
-            container.addView(spark)
-        }
+        binding.containerNetwork.renderLinesWithSparkline(
+            lines = lines,
+            hasSparkline = history.isNotEmpty(),
+            createSparkline = { parent -> layoutInflater.inflate(R.layout.diagnostics_rtt_sparkline, parent, false) },
+            updateSparkline = { view -> (view as SparklineView).update(history.toFloatArray()) },
+        )
     }
 
     private fun renderBindings(host: HostDiag) {
-        val container = binding.containerBindings
-        container.removeAllViews()
-        if (host.slots.isEmpty()) {
-            container.addView(container.emptyRow(getString(R.string.diagnostics_no_bindings)))
-            return
-        }
-        host.slots.forEach { slot ->
-            container.addView(
-                container.card(
-                    slot.controllerName,
-                    hostSlotLines(host.kind, slot, host.btProfile),
-                ) { parent -> bindingButton(parent, slot) },
-            )
+        val specs =
+            host.slots.map { slot ->
+                DiagCardSpec(
+                    key = slot.slotId,
+                    title = slot.controllerName,
+                    lines = hostSlotLines(host.kind, slot, host.btProfile),
+                    hasActions = true,
+                )
+            }
+        binding.containerBindings.renderKeyedCards(
+            specs = specs,
+            emptyText = getString(R.string.diagnostics_no_bindings),
+        ) { actions, slotKey ->
+            val slot = host.slots.firstOrNull { it.slotId == slotKey }
+            bindSlotActions(actions, slot)
         }
     }
 
-    private fun bindingButton(
-        parent: ViewGroup,
-        slot: HostSlotDiag,
-    ) = DiagnosticsCardActionsBinding
-        .inflate(layoutInflater, parent, false)
-        .apply {
-            btnPrimary.setText(R.string.diagnostics_binding_button)
-            btnPrimary.setOnClickListener { nav.toBindingInspector(slot.slotId, slot.controllerName) }
-        }.root
+    private fun bindSlotActions(
+        actions: DiagnosticsCardActionsBinding,
+        slot: HostSlotDiag?,
+    ) {
+        actions.btnPrimary.setText(R.string.diagnostics_binding_button)
+        actions.btnPrimary.visibility = if (slot == null) View.GONE else View.VISIBLE
+        if (slot != null) {
+            actions.btnPrimary.setOnClickListener { nav.toBindingInspector(slot.slotId, slot.controllerName) }
+        }
+    }
 }

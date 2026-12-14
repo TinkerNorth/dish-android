@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -32,6 +34,7 @@ import com.tinkernorth.dish.ui.kit.DishEmptyCard
 import com.tinkernorth.dish.ui.kit.DishPcCard
 import com.tinkernorth.dish.ui.kit.DishPcCardUi
 import com.tinkernorth.dish.ui.kit.DishTone
+import com.tinkernorth.dish.ui.kit.LocalDishBottomChromeClearance
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
@@ -72,6 +75,7 @@ fun ConnectionsScreen(
     onSecondaryAction: (String) -> Unit,
     detailPane: @Composable (showBackButton: Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState(),
     showTitle: Boolean = true,
     extraBottomPadding: Dp = DishSpace.s0,
     headerAccessory: (@Composable () -> Unit)? = null,
@@ -80,13 +84,15 @@ fun ConnectionsScreen(
     val twoPane = metrics.supportsTwoPane
     val listPageInset = metrics.listPanePageInset
     val verticalPad = if (metrics.isCompactHeight) DishSpace.s4 else DishSpace.s8
+    val bottomClearance = LocalDishBottomChromeClearance.current
     val listPane: @Composable (Modifier) -> Unit = { paneModifier ->
         ConnectionsListPane(
             ui = ui,
+            listState = listState,
             showTitle = showTitle,
             pageInset = listPageInset,
             verticalPad = verticalPad,
-            extraBottomPadding = extraBottomPadding,
+            extraBottomPadding = extraBottomPadding + bottomClearance,
             compactHeight = metrics.isCompactHeight,
             headerAccessory = headerAccessory,
             onScan = onScan,
@@ -135,6 +141,7 @@ private fun ConnectionsPaneScaffold(
 @Composable
 private fun ConnectionsListPane(
     ui: ConnectionsScreenUi,
+    listState: LazyListState,
     showTitle: Boolean,
     pageInset: Dp,
     verticalPad: Dp,
@@ -151,17 +158,12 @@ private fun ConnectionsListPane(
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
-        contentPadding =
-            PaddingValues(
-                start = pageInset,
-                top = verticalPad,
-                end = pageInset,
-                bottom = verticalPad + extraBottomPadding,
-            ),
+        state = listState,
+        contentPadding = PaddingValues(start = pageInset, top = verticalPad, end = pageInset, bottom = verticalPad + extraBottomPadding),
         verticalArrangement = Arrangement.spacedBy(DishSpace.cardGap),
         modifier = modifier.fillMaxSize(),
     ) {
-        item(key = "hdr") {
+        item(key = "hdr", contentType = "connections_header") {
             ConnectionsHeaderBar(
                 showTitle = showTitle,
                 compactHeight = compactHeight,
@@ -172,7 +174,7 @@ private fun ConnectionsListPane(
                 onAddBluetooth = onAddBluetooth,
             )
         }
-        items(ui.blockers, key = { "blk:${it.id}" }) { blocker ->
+        items(items = ui.blockers, key = { "blk:${it.id}" }, contentType = { "blocker_card" }) { blocker ->
             DishBlockerCard(
                 title = blocker.title,
                 body = blocker.body,
@@ -182,7 +184,7 @@ private fun ConnectionsListPane(
             )
         }
         if (ui.cards.isEmpty()) {
-            item(key = "empty") {
+            item(key = "empty", contentType = "empty_card") {
                 DishEmptyCard(
                     iconRes = R.drawable.ic_satellite,
                     title = stringResource(id = R.string.dish_no_connections_yet),
@@ -192,7 +194,7 @@ private fun ConnectionsListPane(
                 )
             }
         } else {
-            items(ui.cards, key = { it.id }) { card ->
+            items(items = ui.cards, key = { it.id }, contentType = { "pc_card" }) { card ->
                 DishPcCard(
                     ui = card.copy(selected = card.id == ui.selectedConnectionId),
                     onOpenDetail = { onSelectConnection(card.id) },

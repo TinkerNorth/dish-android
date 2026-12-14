@@ -74,6 +74,7 @@ class PhysicalGamepadRegistry
             val productId: Int = 0,
             val quirk: Int = 0,
             val transport: Transport = Transport.Usb,
+            val isReceiverSlot: Boolean = false,
         ) {
             val isDisconnecting: Boolean get() = disconnectingTimeLeftSec != null
         }
@@ -559,6 +560,7 @@ class PhysicalGamepadRegistry
             productId: Int,
             descriptor: String = "",
             transport: Transport = Transport.Usb,
+            isReceiverSlot: Boolean = false,
         ) {
             _devices.update { map ->
                 map +
@@ -574,6 +576,7 @@ class PhysicalGamepadRegistry
                                 vendorId = vendorId,
                                 productId = productId,
                                 transport = transport,
+                                isReceiverSlot = isReceiverSlot,
                             )
                     )
             }

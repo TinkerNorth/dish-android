@@ -258,6 +258,7 @@ class ConnectionsActivity :
             PcDetailIntent.PairAgain -> openPairingById(connectionId)
             PcDetailIntent.ForgetConfirmed -> hub.forgetConnection(connectionId)
             PcDetailIntent.InspectHost -> nav.toHostInspector(connectionId, hub.summary(connectionId)?.label ?: connectionId)
+            is PcDetailIntent.OpenController -> nav.toConfigureBindings(intent.slotId)
         }
     }
 

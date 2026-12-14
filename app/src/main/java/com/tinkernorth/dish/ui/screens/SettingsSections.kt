@@ -20,98 +20,98 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.source.store.DimTimeout
+import com.tinkernorth.dish.source.store.ThemeMode
 import com.tinkernorth.dish.source.store.UsbDefaultPath
 import com.tinkernorth.dish.ui.kit.DishCard
-import com.tinkernorth.dish.ui.kit.DishEyebrow
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
 
 @Composable
-internal fun SettingsPlatformAndInputSection(
+internal fun SettingsPlatformSection(
     ui: SettingsScreenUi,
     onIntent: (SettingsIntent) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
-        DishEyebrow(text = stringResource(id = R.string.settings_section_platform_input))
-        DishCard {
-            Text(text = stringResource(id = R.string.settings_usb_path_title), style = DishType.heading)
-            Text(text = stringResource(id = R.string.settings_usb_path_body), style = DishType.caption, color = DishTheme.colors.muted)
-            Spacer(modifier = Modifier.height(DishSpace.s3))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
-                FilterChip(
-                    selected = ui.usbPreferences.defaultPath == UsbDefaultPath.DIRECT,
-                    onClick = { onIntent(SettingsIntent.SetUsbDefaultPath(UsbDefaultPath.DIRECT)) },
-                    label = { Text(text = stringResource(id = R.string.binding_mode_direct)) },
-                )
-                FilterChip(
-                    selected = ui.usbPreferences.defaultPath == UsbDefaultPath.STANDARD,
-                    onClick = { onIntent(SettingsIntent.SetUsbDefaultPath(UsbDefaultPath.STANDARD)) },
-                    label = { Text(text = stringResource(id = R.string.binding_mode_standard)) },
-                )
-            }
-            Spacer(modifier = Modifier.height(DishSpace.s3))
-            SettingsSwitchItem(
-                title = stringResource(id = R.string.settings_usb_auto_claim_title),
-                subtitle = stringResource(id = R.string.settings_usb_auto_claim_body),
-                checked = ui.usbPreferences.autoClaim,
-                onCheckedChange = { onIntent(SettingsIntent.SetUsbAutoClaim(it)) },
+    DishCard {
+        Text(text = stringResource(id = R.string.settings_usb_path_title), style = DishType.heading)
+        Text(text = stringResource(id = R.string.settings_usb_path_body), style = DishType.caption, color = DishTheme.colors.muted)
+        Spacer(modifier = Modifier.height(DishSpace.s3))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
+            FilterChip(
+                selected = ui.usbPreferences.defaultPath == UsbDefaultPath.DIRECT,
+                onClick = { onIntent(SettingsIntent.SetUsbDefaultPath(UsbDefaultPath.DIRECT)) },
+                label = { Text(text = stringResource(id = R.string.binding_mode_direct)) },
             )
-            SettingsSwitchItem(
-                title = stringResource(id = R.string.settings_pad_title_bar_title),
-                subtitle = stringResource(id = R.string.settings_pad_title_bar_body),
-                checked = ui.padTitleBarShown,
-                onCheckedChange = { onIntent(SettingsIntent.SetPadTitleBar(it)) },
+            FilterChip(
+                selected = ui.usbPreferences.defaultPath == UsbDefaultPath.STANDARD,
+                onClick = { onIntent(SettingsIntent.SetUsbDefaultPath(UsbDefaultPath.STANDARD)) },
+                label = { Text(text = stringResource(id = R.string.binding_mode_standard)) },
             )
-            Spacer(modifier = Modifier.height(DishSpace.s3))
-            OutlinedButton(onClick = { onIntent(SettingsIntent.OpenPadArrange) }) {
-                Text(text = stringResource(id = R.string.pad_arrange_title))
-            }
+        }
+        Spacer(modifier = Modifier.height(DishSpace.s3))
+        SettingsSwitchItem(
+            title = stringResource(id = R.string.settings_usb_auto_claim_title),
+            subtitle = stringResource(id = R.string.settings_usb_auto_claim_body),
+            checked = ui.usbPreferences.autoClaim,
+            onCheckedChange = { onIntent(SettingsIntent.SetUsbAutoClaim(it)) },
+        )
+        SettingsSwitchItem(
+            title = stringResource(id = R.string.settings_pad_title_bar_title),
+            subtitle = stringResource(id = R.string.settings_pad_title_bar_body),
+            checked = ui.padTitleBarShown,
+            onCheckedChange = { onIntent(SettingsIntent.SetPadTitleBar(it)) },
+        )
+        Spacer(modifier = Modifier.height(DishSpace.s3))
+        OutlinedButton(onClick = { onIntent(SettingsIntent.OpenPadArrange) }) {
+            Text(text = stringResource(id = R.string.pad_arrange_title))
         }
     }
 }
 
 @Composable
-internal fun SettingsUpdatesAndDbSection(
+internal fun SettingsAppUpdatesCard(
     ui: SettingsScreenUi,
     onIntent: (SettingsIntent) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
-        DishEyebrow(text = stringResource(id = R.string.settings_section_updates_and_db))
-        if (ui.appUpdatesSupported) {
-            DishCard {
-                SettingsSwitchItem(
-                    title = stringResource(id = R.string.settings_update_checks_title),
-                    subtitle = stringResource(id = R.string.settings_update_checks_body),
-                    checked = ui.appUpdateChecksEnabled,
-                    onCheckedChange = { onIntent(SettingsIntent.SetAppUpdateChecks(it)) },
-                )
-                Spacer(modifier = Modifier.height(DishSpace.s3))
-                OutlinedButton(
-                    onClick = { onIntent(SettingsIntent.CheckOrDownloadAppUpdate) },
-                    enabled = ui.appUpdateActionable,
-                ) {
-                    Text(text = ui.appUpdateTitle)
-                }
-                Text(text = ui.appUpdateBody, style = DishType.caption, color = DishTheme.colors.muted)
-            }
+    DishCard {
+        SettingsSwitchItem(
+            title = stringResource(id = R.string.settings_update_checks_title),
+            subtitle = stringResource(id = R.string.settings_update_checks_body),
+            checked = ui.appUpdateChecksEnabled,
+            onCheckedChange = { onIntent(SettingsIntent.SetAppUpdateChecks(it)) },
+        )
+        Spacer(modifier = Modifier.height(DishSpace.s3))
+        OutlinedButton(
+            onClick = { onIntent(SettingsIntent.CheckOrDownloadAppUpdate) },
+            enabled = ui.appUpdateActionable,
+        ) {
+            Text(text = ui.appUpdateTitle)
         }
-        DishCard {
-            SettingsSwitchItem(
-                title = stringResource(id = R.string.settings_controller_db_checks_title),
-                subtitle = stringResource(id = R.string.settings_controller_db_checks_body),
-                checked = ui.controllerDbChecksEnabled,
-                onCheckedChange = { onIntent(SettingsIntent.SetControllerDbChecks(it)) },
-            )
-            Spacer(modifier = Modifier.height(DishSpace.s3))
-            OutlinedButton(
-                onClick = { onIntent(SettingsIntent.CheckControllerDbNow) },
-                enabled = ui.controllerDbCheckActionable,
-            ) {
-                Text(text = stringResource(id = R.string.settings_controller_db_check_now_title))
-            }
-            Text(text = ui.controllerDbStatusText, style = DishType.caption, color = DishTheme.colors.muted)
+        Text(text = ui.appUpdateBody, style = DishType.caption, color = DishTheme.colors.muted)
+    }
+}
+
+@Composable
+internal fun SettingsControllerDbCard(
+    ui: SettingsScreenUi,
+    onIntent: (SettingsIntent) -> Unit,
+) {
+    DishCard {
+        SettingsSwitchItem(
+            title = stringResource(id = R.string.settings_controller_db_checks_title),
+            subtitle = stringResource(id = R.string.settings_controller_db_checks_body),
+            checked = ui.controllerDbChecksEnabled,
+            onCheckedChange = { onIntent(SettingsIntent.SetControllerDbChecks(it)) },
+        )
+        Spacer(modifier = Modifier.height(DishSpace.s3))
+        OutlinedButton(
+            onClick = { onIntent(SettingsIntent.CheckControllerDbNow) },
+            enabled = ui.controllerDbCheckActionable,
+        ) {
+            Text(text = stringResource(id = R.string.settings_controller_db_check_now_title))
         }
+        Text(text = ui.controllerDbStatusText, style = DishType.caption, color = DishTheme.colors.muted)
     }
 }
 
@@ -120,8 +120,7 @@ internal fun SettingsSetupAndHelpSection(
     ui: SettingsScreenUi,
     onIntent: (SettingsIntent) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
-        DishEyebrow(text = stringResource(id = R.string.settings_section_setup))
+    Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s4)) {
         SettingsActionCard(
             title = stringResource(id = R.string.settings_setup_wizard_title),
             subtitle = stringResource(id = R.string.settings_setup_wizard_body),
@@ -148,8 +147,7 @@ internal fun SettingsDiagnosticsSection(
     crashReportingEnabled: Boolean,
     onIntent: (SettingsIntent) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
-        DishEyebrow(text = stringResource(id = R.string.settings_section_diagnostics))
+    Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s4)) {
         SettingsActionCard(
             title = stringResource(id = R.string.settings_diagnostics_title),
             subtitle = stringResource(id = R.string.settings_diagnostics_body),
@@ -171,8 +169,7 @@ internal fun SettingsAboutAndSupportSection(
     ui: SettingsScreenUi,
     onIntent: (SettingsIntent) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
-        DishEyebrow(text = stringResource(id = R.string.settings_section_about_and_support))
+    Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s4)) {
         SettingsActionCard(
             title = stringResource(id = R.string.menu_privacy_policy),
             subtitle = ui.privacyPolicyHost,
@@ -225,15 +222,28 @@ internal fun SettingsSwitchItem(
     }
 }
 
-@Composable
-internal fun SettingsActionCard(
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit,
+internal fun submitDeviceNameOnDone(
+    changed: Boolean,
+    draft: String,
+    onIntent: (SettingsIntent) -> Unit,
+    clearFocus: () -> Unit,
 ) {
-    DishCard(onClick = onClick) {
-        Text(text = title, style = DishType.heading, color = DishTheme.colors.onSurface)
-        Spacer(modifier = Modifier.height(DishSpace.s1))
-        Text(text = subtitle, style = DishType.caption, color = DishTheme.colors.muted)
-    }
+    if (changed) onIntent(SettingsIntent.SetDeviceName(draft))
+    clearFocus()
 }
+
+internal fun themeModeLabelRes(mode: ThemeMode): Int =
+    when (mode) {
+        ThemeMode.SYSTEM -> R.string.settings_appearance_system
+        ThemeMode.DARK -> R.string.settings_appearance_dark
+        ThemeMode.LIGHT -> R.string.settings_appearance_light
+    }
+
+internal fun dimTimeoutLabelRes(timeout: DimTimeout): Int =
+    when (timeout) {
+        DimTimeout.SEC_15 -> R.string.settings_dim_15s
+        DimTimeout.SEC_30 -> R.string.settings_dim_30s
+        DimTimeout.MIN_1 -> R.string.settings_dim_1m
+        DimTimeout.MIN_2 -> R.string.settings_dim_2m
+        DimTimeout.NEVER -> R.string.settings_dim_never
+    }

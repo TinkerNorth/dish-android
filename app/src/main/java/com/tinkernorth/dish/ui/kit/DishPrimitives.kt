@@ -12,13 +12,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
@@ -219,3 +223,48 @@ private fun DishCardBody(
         )
     }
 }
+
+/**
+ * Full-width selectable radio row/card (D-82) with leading Material 3 radio button, highlighted
+ * border and tint when selected, and unmistakable `>= 56 dp` touch target.
+ */
+@Composable
+fun DishSelectableRadioRow(
+    selected: Boolean,
+    onSelect: () -> Unit,
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val borderColor = if (selected) DishTheme.colors.primary else DishTheme.colors.outline
+    val borderWidth = if (selected) SELECTED_BORDER_WIDTH else 1.dp
+    val backgroundColor = if (selected) DishTheme.colors.primaryFill else DishTheme.colors.surface
+    Surface(
+        shape = DishShape.card,
+        color = backgroundColor,
+        border = BorderStroke(borderWidth, borderColor),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(DishSpace.s4),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
+                    .defaultMinSize(minHeight = RADIO_ROW_MIN_HEIGHT)
+                    .padding(horizontal = DishSpace.cardInset, vertical = DishSpace.cardInsetDense),
+        ) {
+            RadioButton(selected = selected, onClick = null)
+            Column(
+                verticalArrangement = Arrangement.spacedBy(DishSpace.s1),
+                modifier = Modifier.weight(1f),
+                content = content,
+            )
+            trailing?.invoke()
+        }
+    }
+}
+
+private val RADIO_ROW_MIN_HEIGHT = 56.dp
+private val SELECTED_BORDER_WIDTH = 1.5.dp

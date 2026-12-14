@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.ui.screens
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,8 +14,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
@@ -44,6 +48,7 @@ import com.tinkernorth.dish.source.store.UsbDefaultPath
 import com.tinkernorth.dish.source.store.UsbInputPreferences
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishEyebrow
+import com.tinkernorth.dish.ui.kit.LocalDishBottomChromeClearance
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
@@ -183,50 +188,87 @@ fun SettingsScreen(
     ui: SettingsScreenUi,
     onIntent: (SettingsIntent) -> Unit,
     modifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState(),
     showTitle: Boolean = true,
     extraBottomPadding: Dp = DishSpace.s0,
     headerAccessory: (@Composable () -> Unit)? = null,
 ) {
-    val metrics = currentDishWindowMetrics()
-    val pageInset = metrics.pageInset
-    val verticalPad = if (metrics.isCompactHeight) DishSpace.s4 else DishSpace.s8
     Box(contentAlignment = Alignment.TopCenter, modifier = modifier.fillMaxSize()) {
-        LazyColumn(
-            contentPadding =
-                PaddingValues(
-                    start = pageInset,
-                    top = verticalPad,
-                    end = pageInset,
-                    bottom = verticalPad + extraBottomPadding,
-                ),
-            verticalArrangement = Arrangement.spacedBy(DishSpace.s6),
-            modifier =
-                Modifier
-                    .widthIn(max = DishLayout.contentMaxReading)
-                    .fillMaxSize(),
-        ) {
-            if (showTitle || headerAccessory != null) {
-                item(key = "title") {
-                    SettingsHeaderRow(
-                        showTitle = showTitle,
-                        compactHeight = metrics.isCompactHeight,
-                        headerAccessory = headerAccessory,
-                    )
-                }
-            }
-            item(key = "s1_device") { SettingsThisDeviceSection(ui = ui, onIntent = onIntent) }
-            item(key = "s2_appearance") { SettingsAppearanceSection(themeMode = ui.themeMode, onIntent = onIntent) }
-            item(key = "s3_forwarded") { SettingsForwardedFeaturesSection(ui = ui, onIntent = onIntent) }
-            item(key = "s4_power") { SettingsPowerAndScreenSection(ui = ui, onIntent = onIntent) }
-            item(key = "s5_platform") { SettingsPlatformAndInputSection(ui = ui, onIntent = onIntent) }
-            item(key = "s6_updates") { SettingsUpdatesAndDbSection(ui = ui, onIntent = onIntent) }
-            item(key = "s7_setup") { SettingsSetupAndHelpSection(ui = ui, onIntent = onIntent) }
-            item(key = "s8_diagnostics") {
-                SettingsDiagnosticsSection(crashReportingEnabled = ui.crashReportingEnabled, onIntent = onIntent)
-            }
-            item(key = "s9_about") { SettingsAboutAndSupportSection(ui = ui, onIntent = onIntent) }
-        }
+        SettingsLazyColumn(
+            ui = ui,
+            listState = listState,
+            showTitle = showTitle,
+            extraBottomPadding = extraBottomPadding,
+            headerAccessory = headerAccessory,
+            onIntent = onIntent,
+        )
     }
+}
+
+@Composable
+private fun SettingsLazyColumn(
+    ui: SettingsScreenUi,
+    listState: LazyListState,
+    showTitle: Boolean,
+    extraBottomPadding: Dp,
+    headerAccessory: (@Composable () -> Unit)?,
+    onIntent: (SettingsIntent) -> Unit,
+) {
+    val metrics = currentDishWindowMetrics()
+    val verticalPad = if (metrics.isCompactHeight) DishSpace.s4 else DishSpace.s8
+    val bottomClearance = LocalDishBottomChromeClearance.current
+    LazyColumn(
+        state = listState,
+        contentPadding =
+            PaddingValues(
+                start = metrics.pageInset,
+                top = verticalPad,
+                end = metrics.pageInset,
+                bottom = verticalPad + extraBottomPadding + bottomClearance,
+            ),
+        verticalArrangement = Arrangement.spacedBy(DishSpace.s4),
+        modifier = Modifier.widthIn(max = DishLayout.contentMaxReading).fillMaxSize(),
+    ) {
+        if (showTitle || headerAccessory != null) {
+            item(key = "title", contentType = "settings_title") {
+                SettingsHeaderRow(showTitle, metrics.isCompactHeight, headerAccessory)
+            }
+        }
+        item(key = "s1_device", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_this_device) }
+        item(key = "s1_device_card", contentType = "settings_device_name_card") { SettingsThisDeviceCard(ui, onIntent) }
+        item(key = "s2_appearance", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_appearance) }
+        item(key = "s2_appearance_card", contentType = "settings_appearance_card") { SettingsAppearanceCard(ui.themeMode, onIntent) }
+        item(key = "s3_forwarded", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_forwarded_features) }
+        item(key = "s3_forwarded_card", contentType = "settings_forwarded_card") { SettingsForwardedFeaturesCard(ui, onIntent) }
+        item(key = "s4_power", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_power_screen) }
+        item(key = "s4_dim_card", contentType = "settings_dim_card") { SettingsPowerDimCard(ui.dimTimeout, onIntent) }
+        item(key = "s4_leave_card", contentType = "settings_leave_card") { SettingsPowerLeaveCard(ui, onIntent) }
+        item(key = "s5_platform", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_platform_input) }
+        item(key = "s5_platform_card", contentType = "settings_platform_card") { SettingsPlatformSection(ui, onIntent) }
+        item(key = "s6_updates", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_updates_and_db) }
+        if (ui.appUpdatesSupported) {
+            item(key = "s6_app_update_card", contentType = "settings_app_update_card") { SettingsAppUpdatesCard(ui, onIntent) }
+        }
+        item(key = "s6_controller_db_card", contentType = "settings_controller_db_card") { SettingsControllerDbCard(ui, onIntent) }
+        item(key = "s7_setup", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_setup) }
+        item(key = "s7_setup_card", contentType = "settings_setup_card") { SettingsSetupAndHelpSection(ui, onIntent) }
+        item(key = "s8_diagnostics", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_diagnostics) }
+        item(key = "s8_diagnostics_card", contentType = "settings_diagnostics_card") {
+            SettingsDiagnosticsSection(ui.crashReportingEnabled, onIntent)
+        }
+        item(key = "s9_about", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_about_and_support) }
+        item(key = "s9_about_card", contentType = "settings_about_card") { SettingsAboutAndSupportSection(ui, onIntent) }
+    }
+}
+
+@Composable
+private fun SettingsSectionEyebrow(
+    @StringRes titleRes: Int,
+) {
+    DishEyebrow(
+        text = stringResource(id = titleRes),
+        modifier = Modifier.padding(top = DishSpace.s2),
+    )
 }
 
 @Composable
@@ -253,129 +295,129 @@ private fun SettingsHeaderRow(
 }
 
 @Composable
-private fun SettingsThisDeviceSection(
+private fun SettingsThisDeviceCard(
     ui: SettingsScreenUi,
     onIntent: (SettingsIntent) -> Unit,
 ) {
     var draft by rememberSaveable(ui.deviceName) { mutableStateOf(ui.deviceName) }
     val changed = draft.trim() != ui.deviceName
     val focusManager = LocalFocusManager.current
-    Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
-        DishEyebrow(text = stringResource(id = R.string.settings_section_this_device))
-        DishCard {
-            OutlinedTextField(
-                value = draft,
-                onValueChange = { draft = it },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions =
-                    KeyboardActions(
-                        onDone = {
-                            submitDeviceNameOnDone(changed, draft, onIntent, focusManager::clearFocus)
-                        },
-                    ),
-                label = { Text(text = stringResource(id = R.string.settings_device_name_label)) },
-                supportingText = { Text(text = stringResource(id = R.string.settings_device_name_body)) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(modifier = Modifier.height(DishSpace.s4))
-            Row(horizontalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
-                Button(
-                    onClick = { onIntent(SettingsIntent.SetDeviceName(draft)) },
-                    enabled = changed,
-                ) {
-                    Text(text = stringResource(id = R.string.action_save))
-                }
-                if (ui.deviceName != ui.defaultDeviceName) {
-                    TextButton(onClick = { onIntent(SettingsIntent.ResetDeviceName) }) {
-                        Text(text = stringResource(id = R.string.action_reset_default))
-                    }
+    DishCard {
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { draft = it },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions =
+                KeyboardActions(
+                    onDone = { submitDeviceNameOnDone(changed, draft, onIntent, focusManager::clearFocus) },
+                ),
+            label = { Text(text = stringResource(id = R.string.settings_device_name_label)) },
+            supportingText = { Text(text = stringResource(id = R.string.settings_device_name_body)) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(modifier = Modifier.height(DishSpace.s4))
+        Row(horizontalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
+            Button(
+                onClick = { onIntent(SettingsIntent.SetDeviceName(draft)) },
+                enabled = changed,
+            ) {
+                Text(text = stringResource(id = R.string.action_save))
+            }
+            if (ui.deviceName != ui.defaultDeviceName) {
+                TextButton(onClick = { onIntent(SettingsIntent.ResetDeviceName) }) {
+                    Text(text = stringResource(id = R.string.action_reset_default))
                 }
             }
         }
     }
 }
 
-private fun submitDeviceNameOnDone(
-    changed: Boolean,
-    draft: String,
-    onIntent: (SettingsIntent) -> Unit,
-    clearFocus: () -> Unit,
-) {
-    if (changed) onIntent(SettingsIntent.SetDeviceName(draft))
-    clearFocus()
-}
-
 @Composable
-private fun SettingsAppearanceSection(
+private fun SettingsAppearanceCard(
     themeMode: ThemeMode,
     onIntent: (SettingsIntent) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
-        DishEyebrow(text = stringResource(id = R.string.settings_section_appearance))
-        DishCard {
-            Text(text = stringResource(id = R.string.settings_appearance_title), style = DishType.heading)
-            Text(text = stringResource(id = R.string.settings_appearance_body), style = DishType.caption, color = DishTheme.colors.muted)
-            Spacer(modifier = Modifier.height(DishSpace.s4))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
-                for (mode in ThemeMode.entries) {
-                    FilterChip(
-                        selected = themeMode == mode,
-                        onClick = { onIntent(SettingsIntent.SetThemeMode(mode)) },
-                        label = { Text(text = stringResource(id = themeModeLabelRes(mode))) },
-                    )
-                }
+    DishCard {
+        Text(text = stringResource(id = R.string.settings_appearance_title), style = DishType.heading)
+        Text(text = stringResource(id = R.string.settings_appearance_body), style = DishType.caption, color = DishTheme.colors.muted)
+        Spacer(modifier = Modifier.height(DishSpace.s4))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
+            for (mode in ThemeMode.entries) {
+                FilterChip(
+                    selected = themeMode == mode,
+                    onClick = { onIntent(SettingsIntent.SetThemeMode(mode)) },
+                    label = { Text(text = stringResource(id = themeModeLabelRes(mode))) },
+                )
             }
         }
     }
 }
 
 @Composable
-private fun SettingsForwardedFeaturesSection(
+private fun SettingsForwardedFeaturesCard(
     ui: SettingsScreenUi,
     onIntent: (SettingsIntent) -> Unit,
 ) {
     val features = ui.globalFeatures
     val noPadNote = stringResource(id = R.string.settings_forwarded_no_pad_note)
-    Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
-        DishEyebrow(text = stringResource(id = R.string.settings_section_forwarded_features))
-        DishCard {
-            SettingsSwitchItem(
-                title = stringResource(id = R.string.dish_motion),
-                subtitle = if (ui.anyPadHasMotion) stringResource(id = R.string.settings_global_motion_body) else noPadNote,
-                checked = features.motionEnabled,
-                onCheckedChange = { onIntent(SettingsIntent.SetGlobalMotion(it)) },
+    DishCard {
+        SettingsSwitchItem(
+            title = stringResource(id = R.string.dish_motion),
+            subtitle = if (ui.anyPadHasMotion) stringResource(id = R.string.settings_global_motion_body) else noPadNote,
+            checked = features.motionEnabled,
+            onCheckedChange = { onIntent(SettingsIntent.SetGlobalMotion(it)) },
+        )
+        SettingsSwitchItem(
+            title = stringResource(id = R.string.binding_func_rumble),
+            subtitle = if (ui.anyPadHasRumble) stringResource(id = R.string.settings_global_rumble_body) else noPadNote,
+            checked = features.rumbleEnabled,
+            onCheckedChange = { onIntent(SettingsIntent.SetGlobalRumble(it)) },
+        )
+        SettingsSwitchItem(
+            title = stringResource(id = R.string.binding_func_touchpad),
+            subtitle = if (ui.anyPadHasTouchpad) stringResource(id = R.string.settings_global_touchpad_body) else noPadNote,
+            checked = features.touchpadEnabled,
+            onCheckedChange = { onIntent(SettingsIntent.SetGlobalTouchpad(it)) },
+        )
+        Spacer(modifier = Modifier.height(DishSpace.s3))
+        Text(text = stringResource(id = R.string.settings_global_light_bar_title), style = DishType.detail)
+        Text(
+            text = if (ui.anyPadHasLightBar) stringResource(id = R.string.settings_global_light_bar_body) else noPadNote,
+            style = DishType.caption,
+            color = DishTheme.colors.muted,
+        )
+        Spacer(modifier = Modifier.height(DishSpace.s3))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
+            FilterChip(
+                selected = features.lightBarMode == GlobalLightBarMode.FOLLOW_GAME,
+                onClick = { onIntent(SettingsIntent.SetGlobalLightBar(GlobalLightBarMode.FOLLOW_GAME)) },
+                label = { Text(text = stringResource(id = R.string.settings_light_bar_follow_game)) },
             )
-            SettingsSwitchItem(
-                title = stringResource(id = R.string.binding_func_rumble),
-                subtitle = if (ui.anyPadHasRumble) stringResource(id = R.string.settings_global_rumble_body) else noPadNote,
-                checked = features.rumbleEnabled,
-                onCheckedChange = { onIntent(SettingsIntent.SetGlobalRumble(it)) },
+            FilterChip(
+                selected = features.lightBarMode == GlobalLightBarMode.OFF,
+                onClick = { onIntent(SettingsIntent.SetGlobalLightBar(GlobalLightBarMode.OFF)) },
+                label = { Text(text = stringResource(id = R.string.settings_light_bar_off)) },
             )
-            SettingsSwitchItem(
-                title = stringResource(id = R.string.binding_func_touchpad),
-                subtitle = if (ui.anyPadHasTouchpad) stringResource(id = R.string.settings_global_touchpad_body) else noPadNote,
-                checked = features.touchpadEnabled,
-                onCheckedChange = { onIntent(SettingsIntent.SetGlobalTouchpad(it)) },
-            )
-            Spacer(modifier = Modifier.height(DishSpace.s3))
-            Text(text = stringResource(id = R.string.settings_global_light_bar_title), style = DishType.detail)
-            Text(
-                text = if (ui.anyPadHasLightBar) stringResource(id = R.string.settings_global_light_bar_body) else noPadNote,
-                style = DishType.caption,
-                color = DishTheme.colors.muted,
-            )
-            Spacer(modifier = Modifier.height(DishSpace.s3))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
+        }
+    }
+}
+
+@Composable
+private fun SettingsPowerDimCard(
+    dimTimeout: DimTimeout,
+    onIntent: (SettingsIntent) -> Unit,
+) {
+    DishCard {
+        Text(text = stringResource(id = R.string.settings_dim_timeout_title), style = DishType.heading)
+        Text(text = stringResource(id = R.string.settings_dim_timeout_body), style = DishType.caption, color = DishTheme.colors.muted)
+        Spacer(modifier = Modifier.height(DishSpace.s3))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
+            for (option in DimTimeout.entries) {
                 FilterChip(
-                    selected = features.lightBarMode == GlobalLightBarMode.FOLLOW_GAME,
-                    onClick = { onIntent(SettingsIntent.SetGlobalLightBar(GlobalLightBarMode.FOLLOW_GAME)) },
-                    label = { Text(text = stringResource(id = R.string.settings_light_bar_follow_game)) },
-                )
-                FilterChip(
-                    selected = features.lightBarMode == GlobalLightBarMode.OFF,
-                    onClick = { onIntent(SettingsIntent.SetGlobalLightBar(GlobalLightBarMode.OFF)) },
-                    label = { Text(text = stringResource(id = R.string.settings_light_bar_off)) },
+                    selected = dimTimeout == option,
+                    onClick = { onIntent(SettingsIntent.SetDimTimeout(option)) },
+                    label = { Text(text = stringResource(id = dimTimeoutLabelRes(option))) },
                 )
             }
         }
@@ -383,67 +425,47 @@ private fun SettingsForwardedFeaturesSection(
 }
 
 @Composable
-private fun SettingsPowerAndScreenSection(
+private fun SettingsPowerLeaveCard(
     ui: SettingsScreenUi,
     onIntent: (SettingsIntent) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
-        DishEyebrow(text = stringResource(id = R.string.settings_section_power_screen))
-        DishCard {
-            Text(text = stringResource(id = R.string.settings_dim_timeout_title), style = DishType.heading)
-            Text(text = stringResource(id = R.string.settings_dim_timeout_body), style = DishType.caption, color = DishTheme.colors.muted)
-            Spacer(modifier = Modifier.height(DishSpace.s3))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
-                for (option in DimTimeout.entries) {
-                    FilterChip(
-                        selected = ui.dimTimeout == option,
-                        onClick = { onIntent(SettingsIntent.SetDimTimeout(option)) },
-                        label = { Text(text = stringResource(id = dimTimeoutLabelRes(option))) },
-                    )
-                }
-            }
-        }
-        DishCard {
-            Text(text = stringResource(id = R.string.settings_leave_title), style = DishType.heading)
-            Text(text = stringResource(id = R.string.settings_leave_body), style = DishType.caption, color = DishTheme.colors.muted)
-            Spacer(modifier = Modifier.height(DishSpace.s3))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
+    DishCard {
+        Text(text = stringResource(id = R.string.settings_leave_title), style = DishType.heading)
+        Text(text = stringResource(id = R.string.settings_leave_body), style = DishType.caption, color = DishTheme.colors.muted)
+        Spacer(modifier = Modifier.height(DishSpace.s3))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
+            FilterChip(
+                selected = ui.leaveBehavior == LeaveBehavior.PAUSE,
+                onClick = { onIntent(SettingsIntent.SetLeaveBehavior(LeaveBehavior.PAUSE)) },
+                label = { Text(text = stringResource(id = R.string.settings_leave_pause)) },
+            )
+            if (ui.canFloatTile) {
                 FilterChip(
-                    selected = ui.leaveBehavior == LeaveBehavior.PAUSE,
-                    onClick = { onIntent(SettingsIntent.SetLeaveBehavior(LeaveBehavior.PAUSE)) },
-                    label = { Text(text = stringResource(id = R.string.settings_leave_pause)) },
-                )
-                if (ui.canFloatTile) {
-                    FilterChip(
-                        selected = ui.leaveBehavior == LeaveBehavior.TILE,
-                        onClick = { onIntent(SettingsIntent.SetLeaveBehavior(LeaveBehavior.TILE)) },
-                        label = { Text(text = stringResource(id = R.string.settings_leave_tile)) },
-                    )
-                }
-                FilterChip(
-                    selected = ui.leaveBehavior == LeaveBehavior.BACKGROUND,
-                    onClick = { onIntent(SettingsIntent.SetLeaveBehavior(LeaveBehavior.BACKGROUND)) },
-                    label = { Text(text = stringResource(id = R.string.settings_leave_background)) },
+                    selected = ui.leaveBehavior == LeaveBehavior.TILE,
+                    onClick = { onIntent(SettingsIntent.SetLeaveBehavior(LeaveBehavior.TILE)) },
+                    label = { Text(text = stringResource(id = R.string.settings_leave_tile)) },
                 )
             }
-            Spacer(modifier = Modifier.height(DishSpace.s3))
-            Text(text = ui.leaveDetailText, style = DishType.caption, color = DishTheme.colors.muted)
+            FilterChip(
+                selected = ui.leaveBehavior == LeaveBehavior.BACKGROUND,
+                onClick = { onIntent(SettingsIntent.SetLeaveBehavior(LeaveBehavior.BACKGROUND)) },
+                label = { Text(text = stringResource(id = R.string.settings_leave_background)) },
+            )
         }
+        Spacer(modifier = Modifier.height(DishSpace.s3))
+        Text(text = ui.leaveDetailText, style = DishType.caption, color = DishTheme.colors.muted)
     }
 }
 
-private fun themeModeLabelRes(mode: ThemeMode): Int =
-    when (mode) {
-        ThemeMode.SYSTEM -> R.string.settings_appearance_system
-        ThemeMode.DARK -> R.string.settings_appearance_dark
-        ThemeMode.LIGHT -> R.string.settings_appearance_light
+@Composable
+internal fun SettingsActionCard(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    DishCard(onClick = onClick) {
+        Text(text = title, style = DishType.heading, color = DishTheme.colors.onSurface)
+        Spacer(modifier = Modifier.height(DishSpace.s1))
+        Text(text = subtitle, style = DishType.caption, color = DishTheme.colors.muted)
     }
-
-private fun dimTimeoutLabelRes(timeout: DimTimeout): Int =
-    when (timeout) {
-        DimTimeout.SEC_15 -> R.string.settings_dim_15s
-        DimTimeout.SEC_30 -> R.string.settings_dim_30s
-        DimTimeout.MIN_1 -> R.string.settings_dim_1m
-        DimTimeout.MIN_2 -> R.string.settings_dim_2m
-        DimTimeout.NEVER -> R.string.settings_dim_never
-    }
+}

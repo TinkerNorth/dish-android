@@ -38,6 +38,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.ui.theme.DishShadows
 import com.tinkernorth.dish.ui.theme.DishShape
 import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
@@ -71,10 +72,13 @@ fun DishSessionBar(
     val multiPc = ui.entries.size > 1
     val outerPadding =
         if (compact) PaddingValues(horizontal = DishSpace.s5, vertical = DishSpace.s2) else PaddingValues(DishSpace.cardInsetDense)
+    val floatingElevation = DishShadows.floatingDark.offsetY
     Surface(
-        shape = DishShape.card,
-        color = DishTheme.colors.surface,
-        border = BorderStroke(1.dp, DishTheme.colors.outline),
+        shape = DishShape.floating,
+        color = DishTheme.colors.surfaceFloating,
+        border = BorderStroke(1.dp, DishTheme.colors.outlineStrong),
+        shadowElevation = floatingElevation,
+        tonalElevation = floatingElevation,
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(outerPadding)) {
@@ -488,11 +492,14 @@ fun DishUpdateChip(
         )
         return
     }
+    val floatingElevation = DishShadows.floatingDark.offsetY
     Surface(
         onClick = onOpenUpdate,
-        shape = DishShape.card,
-        color = DishTheme.colors.primaryFill,
-        border = BorderStroke(1.dp, DishTheme.colors.outline),
+        shape = DishShape.floating,
+        color = DishTheme.colors.surfaceFloating,
+        border = BorderStroke(1.dp, DishTheme.colors.outlineStrong),
+        shadowElevation = floatingElevation,
+        tonalElevation = floatingElevation,
         modifier = modifier.fillMaxWidth(),
     ) {
         Row(

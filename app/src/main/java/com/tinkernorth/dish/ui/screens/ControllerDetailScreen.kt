@@ -7,7 +7,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,15 +16,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -35,100 +32,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.repository.TrackpadPick
-import com.tinkernorth.dish.ui.kit.DishCard
+import com.tinkernorth.dish.ui.kit.DishApplyOverlay
+import com.tinkernorth.dish.ui.kit.DishErrorBanner
+import com.tinkernorth.dish.ui.kit.DishEyebrow
 import com.tinkernorth.dish.ui.kit.DishStatusMark
-import com.tinkernorth.dish.ui.kit.DishStatusUi
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
 
-@Immutable
-data class ControllerDetailUi(
-    val slotId: String,
-    val name: String,
-    val transportLabel: String,
-    val status: DishStatusUi,
-    val isBound: Boolean,
-    val isStreaming: Boolean,
-    val boundHostLabel: String?,
-    val emulateLabel: String?,
-    val motionAvailable: Boolean,
-    val motionEnabled: Boolean,
-    val motionOffInSettings: Boolean,
-    val rumbleAvailable: Boolean,
-    val rumbleEnabled: Boolean,
-    val rumbleOffInSettings: Boolean,
-    val trackpadChoices: List<TrackpadPick>,
-    val trackpadPick: TrackpadPick,
-    val touchpadOffInSettings: Boolean,
-    val micAvailable: Boolean,
-    val micEnabled: Boolean,
-    val micNeedsPermission: Boolean,
-    val speakerAvailable: Boolean,
-    val speakerEnabled: Boolean,
-    val usbDirectCapable: Boolean,
-    val usbDirectEnabled: Boolean,
-    val showDeadzonesAndRemap: Boolean,
-    val leftDeadzone: Float,
-    val rightDeadzone: Float,
-    val remapOverrideCount: Int,
-    val features: List<FeaturePreviewChipUi>,
-)
-
-@Immutable
-sealed interface ControllerDetailIntent {
-    data object OpenBindingEditor : ControllerDetailIntent
-
-    data object UnbindConfirmed : ControllerDetailIntent
-
-    data object OpenButtonRemap : ControllerDetailIntent
-
-    data object CheckButtons : ControllerDetailIntent
-
-    data object OpenSettingsForwardedFeatures : ControllerDetailIntent
-
-    data object RequestMicPermission : ControllerDetailIntent
-
-    data class SetMotion(
-        val enabled: Boolean,
-    ) : ControllerDetailIntent
-
-    data class SetRumble(
-        val enabled: Boolean,
-    ) : ControllerDetailIntent
-
-    data class SetTrackpadPick(
-        val pick: TrackpadPick,
-    ) : ControllerDetailIntent
-
-    data class SetMic(
-        val enabled: Boolean,
-    ) : ControllerDetailIntent
-
-    data class SetSpeaker(
-        val enabled: Boolean,
-    ) : ControllerDetailIntent
-
-    data class SetUsbDirect(
-        val direct: Boolean,
-    ) : ControllerDetailIntent
-
-    data class SetDeadzones(
-        val left: Float,
-        val right: Float,
-    ) : ControllerDetailIntent
-
-    data object ResetDeadzones : ControllerDetailIntent
-}
-
 /**
- * Controller detail page (`ControllerPage`, D-70, D-71, M-13):
- * Immediate per-controller toggles (with "Off in Settings" link when globally overridden by D-4),
- * stick dead-zone sliders wired to native `SlotTable::setDeadzones`, button remap entry point,
- * live 12-feature matrix, and binding summary with split Unbind (confirm while streaming, immediate
- * with Undo toast when idle).
+ * Unified single-page Controller & Binding screen (D-82): merges inline USB Input path
+ * (`Standard` | `Direct`), interactive radio cards for Destination (`Sends to`) and
+ * `Emulate as`, inline Moonlight / blocker handling, live `What reaches your game` 12-feature
+ * preview, visually separated `THIS CONTROLLER` immediate toggles & tuning, and pinned footer
+ * with `Discard`/`Unbind`/`Bind`/`Apply` and `N-14` dirty-draft leave guard.
  */
 @Composable
 fun ControllerDetailScreen(
@@ -139,94 +57,156 @@ fun ControllerDetailScreen(
     modifier: Modifier = Modifier,
 ) {
     var confirmStreamingUnbind by rememberSaveable { mutableStateOf(false) }
-    BackHandler(enabled = showBackButton, onBack = onBack)
+    var confirmDiscard by rememberSaveable { mutableStateOf(false) }
+    val requestLeave = { handleLeaveDetail(isDirty = ui.isDirty, onPromptDiscard = { confirmDiscard = true }, onLeave = onBack) }
+    BackHandler(enabled = (showBackButton || ui.isDirty) && ui.applyingMessage == null, onBack = requestLeave)
 
     Box(contentAlignment = Alignment.TopCenter, modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.widthIn(max = DishLayout.contentMaxReading).fillMaxSize()) {
-            ControllerDetailHeader(
-                name = ui.name,
-                transportLabel = ui.transportLabel,
-                showBackButton = showBackButton,
-                onBack = onBack,
-            )
-            ControllerDetailBody(
+            ControllerDetailHeader(ui = ui, showBackButton = showBackButton, onBack = requestLeave)
+            ControllerDetailBody(ui = ui, onIntent = onIntent, modifier = Modifier.weight(1f))
+            ControllerBindingFooter(
                 ui = ui,
+                showBackButton = showBackButton,
+                onBack = requestLeave,
                 onIntent = onIntent,
                 onRequestStreamingUnbind = { confirmStreamingUnbind = true },
             )
         }
+        if (ui.applyingMessage != null) DishApplyOverlay(message = ui.applyingMessage)
     }
 
-    if (confirmStreamingUnbind) {
-        ConfirmStreamingUnbindDialog(
-            controllerName = ui.name,
-            hostName = ui.boundHostLabel.orEmpty(),
-            onDismiss = { confirmStreamingUnbind = false },
-            onConfirm = {
-                confirmUnbindAndClose(
-                    dismiss = { confirmStreamingUnbind = false },
-                    onConfirm = { onIntent(ControllerDetailIntent.UnbindConfirmed) },
-                )
-            },
-        )
-    }
+    ControllerDetailDialogs(
+        ui = ui,
+        confirmStreamingUnbind = confirmStreamingUnbind,
+        confirmDiscard = confirmDiscard,
+        onDismissStreamingUnbind = { confirmStreamingUnbind = false },
+        onDismissDiscard = { confirmDiscard = false },
+        onIntent = onIntent,
+        onBack = onBack,
+    )
 }
 
 @Composable
 private fun ControllerDetailBody(
     ui: ControllerDetailUi,
     onIntent: (ControllerDetailIntent) -> Unit,
-    onRequestStreamingUnbind: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     LazyColumn(
         contentPadding = PaddingValues(horizontal = DishSpace.s8, vertical = DishSpace.s6),
         verticalArrangement = Arrangement.spacedBy(DishSpace.s6),
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier.fillMaxWidth(),
     ) {
-        item(key = "binding") {
-            ControllerBindingSummaryCard(
-                ui = ui,
-                onConfigure = { onIntent(ControllerDetailIntent.OpenBindingEditor) },
-                onUnbindClick = {
-                    handleUnbindClick(
-                        isStreaming = ui.isStreaming,
-                        onPromptConfirm = onRequestStreamingUnbind,
-                        onUnbindNow = { onIntent(ControllerDetailIntent.UnbindConfirmed) },
-                    )
-                },
-            )
-        }
-        item(key = "toggles") { ControllerTogglesCard(ui = ui, onIntent = onIntent) }
-        if (ui.showDeadzonesAndRemap) {
-            item(key = "tuning") { ControllerTuningCard(ui = ui, onIntent = onIntent) }
-        }
-        if (ui.features.isNotEmpty()) {
-            item(key = "matrix") { FeaturePreviewCard(features = ui.features) }
-        }
-        item(key = "inspect") {
-            OutlinedButton(
-                onClick = { onIntent(ControllerDetailIntent.CheckButtons) },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(text = stringResource(id = R.string.dish_check_buttons))
+        if (ui.applyErrorMessage != null) {
+            item(key = "apply_error", contentType = "error_banner") {
+                ApplyErrorBannerItem(message = ui.applyErrorMessage, onIntent = onIntent)
             }
         }
+        if (!ui.controllerPresent) {
+            item(key = "gone_banner", contentType = "gone_banner") {
+                ControllerGoneBannerCard(ui = ui)
+            }
+        } else {
+            connectedBindingItems(ui = ui, onIntent = onIntent)
+            thisControllerItems(ui = ui, onIntent = onIntent)
+        }
+    }
+}
+
+private fun LazyListScope.connectedBindingItems(
+    ui: ControllerDetailUi,
+    onIntent: (ControllerDetailIntent) -> Unit,
+) {
+    if (ui.usbDirectCapable) {
+        item(key = "input_path", contentType = "input_path_section") {
+            UnifiedInputPathSection(ui = ui, onIntent = onIntent)
+        }
+    }
+    item(key = "destination", contentType = "destination_section") {
+        UnifiedDestinationSection(ui = ui, onIntent = onIntent)
+    }
+    val session = ui.moonlightSession
+    if (ui.isMoonlightHost && session != null && ui.selectedHostLabel != null) {
+        item(key = "moonlight_session", contentType = "moonlight_session_card") {
+            UnifiedMoonlightSessionSection(session = session, hostLabel = ui.selectedHostLabel, onIntent = onIntent)
+        }
+    }
+    val blocker = ui.blocker
+    if (blocker != null) {
+        item(key = "binding_blocker", contentType = "blocker_card") {
+            UnifiedBlockerBanner(blocker = blocker, onIntent = onIntent)
+        }
+    }
+    if (ui.selectedHostId != null) {
+        item(key = "emulate_as", contentType = "emulate_as_section") {
+            UnifiedEmulateAsSection(ui = ui, onIntent = onIntent)
+        }
+    }
+    item(key = "feature_preview", contentType = "feature_preview_section") {
+        UnifiedFeaturePreviewSection(hasSelectedHost = ui.selectedHostId != null, features = ui.features)
+    }
+}
+
+private fun LazyListScope.thisControllerItems(
+    ui: ControllerDetailUi,
+    onIntent: (ControllerDetailIntent) -> Unit,
+) {
+    item(key = "this_controller_hdr", contentType = "section_divider") {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Spacer(modifier = Modifier.height(DishSpace.s6))
+            HorizontalDivider(color = DishTheme.colors.outlineSubtle)
+            Spacer(modifier = Modifier.height(DishSpace.s6))
+            DishEyebrow(text = stringResource(id = R.string.controller_section_this_controller))
+        }
+    }
+    if (hasAnyImmediateControl(ui)) {
+        item(key = "toggles", contentType = "controller_toggles_card") {
+            ControllerTogglesCard(ui = ui, onIntent = onIntent)
+        }
+    }
+    if (ui.showDeadzonesAndRemap) {
+        item(key = "tuning", contentType = "controller_tuning_card") {
+            ControllerTuningCard(ui = ui, onIntent = onIntent)
+        }
+    }
+    item(key = "inspect", contentType = "check_buttons") {
+        CheckButtonsInspectButton(onIntent = onIntent)
+    }
+}
+
+@Composable
+private fun ApplyErrorBannerItem(
+    message: String,
+    onIntent: (ControllerDetailIntent) -> Unit,
+) {
+    DishErrorBanner(
+        message = message,
+        actionLabel = stringResource(id = R.string.dish_try_again),
+        onAction = { onIntent(ControllerDetailIntent.ApplyBinding) },
+    )
+}
+
+@Composable
+private fun CheckButtonsInspectButton(onIntent: (ControllerDetailIntent) -> Unit) {
+    OutlinedButton(
+        onClick = { onIntent(ControllerDetailIntent.CheckButtons) },
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(text = stringResource(id = R.string.dish_check_buttons))
     }
 }
 
 @Composable
 private fun ControllerDetailHeader(
-    name: String,
-    transportLabel: String,
+    ui: ControllerDetailUi,
     showBackButton: Boolean,
     onBack: () -> Unit,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = DishSpace.s6, vertical = DishSpace.s4),
+        horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = DishSpace.s6, vertical = DishSpace.s4),
     ) {
         if (showBackButton) {
             IconButton(onClick = onBack) {
@@ -238,90 +218,26 @@ private fun ControllerDetailHeader(
             }
         }
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = name, style = DishType.heading, color = DishTheme.colors.onSurface)
-            Text(text = transportLabel, style = DishType.caption, color = DishTheme.colors.muted)
+            Text(text = ui.name, style = DishType.heading, color = DishTheme.colors.onSurface)
+            Text(text = ui.transportLabel, style = DishType.caption, color = DishTheme.colors.muted)
         }
-    }
-}
-
-@Composable
-private fun ControllerBindingSummaryCard(
-    ui: ControllerDetailUi,
-    onConfigure: () -> Unit,
-    onUnbindClick: () -> Unit,
-) {
-    DishCard {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
+            horizontalArrangement = Arrangement.spacedBy(DishSpace.s2),
         ) {
             DishStatusMark(mark = ui.status.mark, tone = ui.status.tone)
-            Text(text = ui.status.label, style = DishType.detail, color = DishTheme.colors.onSurface)
-        }
-        Spacer(modifier = Modifier.height(DishSpace.s4))
-        Text(
-            text = "${stringResource(id = R.string.dish_sends_to)}: ${ui.boundHostLabel ?: stringResource(id = R.string.dish_not_bound)}",
-            style = DishType.detail,
-            color = DishTheme.colors.onSurface,
-        )
-        if (ui.emulateLabel != null) {
-            Spacer(modifier = Modifier.height(DishSpace.s2))
-            Text(
-                text = "${stringResource(id = R.string.dish_emulate_as)}: ${ui.emulateLabel}",
-                style = DishType.caption,
-                color = DishTheme.colors.muted,
-            )
-        }
-        Spacer(modifier = Modifier.height(DishSpace.s6))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(DishSpace.s4)) {
-            Button(onClick = onConfigure) {
-                Text(text = stringResource(id = if (ui.isBound) R.string.dish_configure_binding else R.string.dish_bind))
-            }
-            if (ui.isBound) {
-                OutlinedButton(onClick = onUnbindClick) {
-                    Text(text = stringResource(id = R.string.dish_unbind))
-                }
-            }
+            Text(text = ui.status.label, style = DishType.caption, color = DishTheme.colors.muted)
         }
     }
 }
 
-@Composable
-private fun ConfirmStreamingUnbindDialog(
-    controllerName: String,
-    hostName: String,
-    onDismiss: () -> Unit,
-    onConfirm: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(text = stringResource(id = R.string.unbind_streaming_title)) },
-        text = { Text(text = stringResource(id = R.string.unbind_streaming_body, controllerName, hostName)) },
-        confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text(text = stringResource(id = R.string.dish_unbind), color = DishTheme.colors.error)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(text = stringResource(id = R.string.dish_cancel))
-            }
-        },
-    )
-}
+private fun hasAnyImmediateControl(ui: ControllerDetailUi): Boolean =
+    ui.motionAvailable || ui.rumbleAvailable || ui.trackpadChoices.isNotEmpty() || ui.micAvailable || ui.speakerAvailable
 
-private fun handleUnbindClick(
-    isStreaming: Boolean,
-    onPromptConfirm: () -> Unit,
-    onUnbindNow: () -> Unit,
+private fun handleLeaveDetail(
+    isDirty: Boolean,
+    onPromptDiscard: () -> Unit,
+    onLeave: () -> Unit,
 ) {
-    if (isStreaming) onPromptConfirm() else onUnbindNow()
-}
-
-private fun confirmUnbindAndClose(
-    dismiss: () -> Unit,
-    onConfirm: () -> Unit,
-) {
-    dismiss()
-    onConfirm()
+    if (isDirty) onPromptDiscard() else onLeave()
 }

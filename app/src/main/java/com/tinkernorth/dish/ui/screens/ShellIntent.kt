@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+package com.tinkernorth.dish.ui.screens
+
+import androidx.compose.runtime.Immutable
+import com.tinkernorth.dish.source.store.RemapButton
+import com.tinkernorth.dish.ui.connections.ParsedHostPort
+import com.tinkernorth.dish.ui.connections.ParsedSatelliteAddress
+
+/**
+ * UI intents dispatched from [DishMainShell] into [MainShellController].
+ */
+@Immutable
+sealed interface ShellIntent {
+    data class SelectPlace(
+        val place: DishPlace,
+    ) : ShellIntent
+
+    data object ConfirmDiscardNavigation : ShellIntent
+
+    data object DismissDiscardNavigation : ShellIntent
+
+    data class OpenSessionMouse(
+        val connectionId: String?,
+    ) : ShellIntent
+
+    data object DimNow : ShellIntent
+
+    data object FloatTile : ShellIntent
+
+    data object KeepInBackground : ShellIntent
+
+    data object ToggleMicMute : ShellIntent
+
+    data object OpenUpdateDownload : ShellIntent
+
+    data object DismissUpdateChip : ShellIntent
+
+    data class SelectController(
+        val slotId: String?,
+    ) : ShellIntent
+
+    data class ControllerPrimary(
+        val slotId: String,
+    ) : ShellIntent
+
+    data class ControllerSecondary(
+        val slotId: String,
+    ) : ShellIntent
+
+    data class ControllerFix(
+        val slotId: String,
+    ) : ShellIntent
+
+    data object AddController : ShellIntent
+
+    data class Detail(
+        val slotId: String,
+        val intent: ControllerDetailIntent,
+    ) : ShellIntent
+
+    data class SetRemap(
+        val slotId: String,
+        val source: RemapButton,
+        val target: RemapButton,
+    ) : ShellIntent
+
+    data class ResetRemaps(
+        val slotId: String,
+    ) : ShellIntent
+
+    data object CloseRemap : ShellIntent
+
+    data object ScanConnections : ShellIntent
+
+    data object OpenAddAddressSheet : ShellIntent
+
+    data object DismissAddAddressSheet : ShellIntent
+
+    data class SubmitManualSatellite(
+        val address: ParsedSatelliteAddress,
+    ) : ShellIntent
+
+    data class SubmitManualMoonlight(
+        val hostPort: ParsedHostPort,
+    ) : ShellIntent
+
+    data object AddBluetoothHost : ShellIntent
+
+    data class BlockerAction(
+        val blockerId: String,
+    ) : ShellIntent
+
+    data class SelectConnection(
+        val connectionId: String?,
+    ) : ShellIntent
+
+    data class ConnectionPrimary(
+        val connectionId: String,
+    ) : ShellIntent
+
+    data class ConnectionSecondary(
+        val connectionId: String,
+    ) : ShellIntent
+
+    data class PcDetail(
+        val connectionId: String,
+        val intent: PcDetailIntent,
+    ) : ShellIntent
+
+    data class SubmitPairingPin(
+        val pin: String,
+    ) : ShellIntent
+
+    data object RetryPairingApproval : ShellIntent
+
+    data class SaveDeviceName(
+        val name: String,
+    ) : ShellIntent
+
+    data object DismissPairingSheet : ShellIntent
+
+    data class Settings(
+        val intent: SettingsIntent,
+    ) : ShellIntent
+}

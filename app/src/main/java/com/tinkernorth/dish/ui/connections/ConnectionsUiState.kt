@@ -103,6 +103,7 @@ data class ConnectionsUiState(
     val scanning: Boolean,
     val moonlightScanning: Boolean,
     val lastScanAtMs: Long?,
+    val padNames: Map<String, String> = emptyMap(),
 ) {
     companion object {
         val Empty =

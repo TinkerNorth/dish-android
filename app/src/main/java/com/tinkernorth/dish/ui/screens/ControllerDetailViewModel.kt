@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.ui.screens
 
 import android.content.Context
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.CONTROLLER_TYPE_XBOX
@@ -15,6 +16,7 @@ import com.tinkernorth.dish.composer.trackpadPickChoices
 import com.tinkernorth.dish.core.model.Feature
 import com.tinkernorth.dish.core.model.SlotCapabilities
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
+import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.input.Transport
 import com.tinkernorth.dish.repository.TrackpadPick
 import com.tinkernorth.dish.source.store.ButtonRemapStore
@@ -28,7 +30,9 @@ import com.tinkernorth.dish.source.usb.PathChoice
 import com.tinkernorth.dish.source.usb.PhysicalPadSources
 import com.tinkernorth.dish.ui.main.ControllerRow
 import com.tinkernorth.dish.ui.main.InputPathMode
+import com.tinkernorth.dish.ui.main.LogicalControllerIdentity
 import com.tinkernorth.dish.ui.main.SlotInputType
+import com.tinkernorth.dish.ui.main.identityForDevice
 import com.tinkernorth.dish.ui.main.isSlotStreaming
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -62,6 +66,11 @@ class ControllerDetailViewModel
         val micState: StateFlow<Map<String, Boolean>> get() = toggles.mic.state
         val speakerState: StateFlow<Map<String, Boolean>> get() = toggles.speaker.state
         val trackpadState: StateFlow<Map<String, TrackpadPick>> get() = toggles.trackpadPick.state
+        val devices: StateFlow<Map<Int, PhysicalGamepadRegistry.Device>> get() = pads.registry.devices
+
+        /** Captures the hardware identity behind [slotId] so selections follow USB twin swaps. */
+        fun identityFor(slotId: String): LogicalControllerIdentity =
+            identityForDevice(slotId, slotId.toIntOrNull()?.let { pads.registry.devices.value[it] })
 
         fun detailFor(row: ControllerRow): ControllerDetailUi {
             val card = controllerCardUiFrom(context, row)
@@ -205,44 +214,30 @@ internal fun featureMatrixChips(
     context: Context,
     caps: SlotCapabilities,
 ): List<FeaturePreviewChipUi> =
-    USER_FACING_TWELVE_FEATURES.map { feature ->
+    CANONICAL_TWELVE_FEATURES.map { entry ->
         FeaturePreviewChipUi(
-            label = context.getString(featureLabelRes(feature)),
-            active = feature in caps.live,
+            label = context.getString(entry.labelRes),
+            active = entry.feature in caps.live,
         )
     }
 
-private val USER_FACING_TWELVE_FEATURES =
-    listOf(
-        Feature.GAMEPAD,
-        Feature.ANALOG_TRIGGERS,
-        Feature.MOTION,
-        Feature.TOUCHPAD,
-        Feature.RUMBLE,
-        Feature.TRIGGER_RUMBLE,
-        Feature.LIGHTBAR,
-        Feature.TRIGGER_EFFECTS,
-        Feature.PLAYER_LEDS,
-        Feature.MIC,
-        Feature.SPEAKER,
-        Feature.EXTENDED_BUTTONS,
-    )
+private data class CanonicalFeature(
+    @StringRes val labelRes: Int,
+    val feature: Feature,
+)
 
-private fun featureLabelRes(feature: Feature): Int =
-    when (feature) {
-        Feature.GAMEPAD -> R.string.feature_gamepad
-        Feature.ANALOG_TRIGGERS -> R.string.feature_analog_triggers
-        Feature.MOTION -> R.string.dish_motion
-        Feature.TOUCHPAD -> R.string.binding_func_touchpad
-        Feature.RUMBLE -> R.string.binding_func_rumble
-        Feature.TRIGGER_RUMBLE -> R.string.feature_trigger_rumble
-        Feature.LIGHTBAR -> R.string.feature_lightbar
-        Feature.TRIGGER_EFFECTS -> R.string.feature_trigger_effects
-        Feature.PLAYER_LEDS -> R.string.feature_player_leds
-        Feature.MIC -> R.string.binding_func_mic
-        Feature.SPEAKER -> R.string.binding_func_speaker
-        Feature.EXTENDED_BUTTONS -> R.string.feature_extended_buttons
-        Feature.MOUSE -> R.string.dish_pointer
-        Feature.BATTERY -> R.string.dish_battery
-        Feature.KEYBOARD, Feature.HAPTIC_AUDIO -> R.string.feature_haptic_audio
-    }
+private val CANONICAL_TWELVE_FEATURES =
+    listOf(
+        CanonicalFeature(R.string.dish_motion, Feature.MOTION),
+        CanonicalFeature(R.string.binding_func_touchpad, Feature.TOUCHPAD),
+        CanonicalFeature(R.string.binding_func_rumble, Feature.RUMBLE),
+        CanonicalFeature(R.string.feature_trigger_rumble, Feature.TRIGGER_RUMBLE),
+        CanonicalFeature(R.string.feature_trigger_effects, Feature.TRIGGER_EFFECTS),
+        CanonicalFeature(R.string.feature_lightbar, Feature.LIGHTBAR),
+        CanonicalFeature(R.string.feature_player_leds, Feature.PLAYER_LEDS),
+        CanonicalFeature(R.string.feature_extended_buttons, Feature.EXTENDED_BUTTONS),
+        CanonicalFeature(R.string.feature_mic_mute_led, Feature.MIC),
+        CanonicalFeature(R.string.binding_func_mic, Feature.MIC),
+        CanonicalFeature(R.string.binding_func_speaker, Feature.SPEAKER),
+        CanonicalFeature(R.string.feature_haptic_audio, Feature.HAPTIC_AUDIO),
+    )

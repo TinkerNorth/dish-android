@@ -42,7 +42,7 @@ class SettingsLayoutTest {
                 "s9_about",
             )
         val foundKeys =
-            Regex("""item\(key = "(s\d+_[a-z]+)"\)""")
+            Regex("""item\(key = "(s\d+_[a-z]+)"[^)]*\)""")
                 .findAll(settingsScreen)
                 .map { it.groupValues[1] }
                 .toList()

@@ -54,15 +54,6 @@ private fun ControllerCoreToggles(
     ui: ControllerDetailUi,
     onIntent: (ControllerDetailIntent) -> Unit,
 ) {
-    if (ui.usbDirectCapable) {
-        DetailSwitchRow(
-            title = stringResource(id = R.string.binding_mode_direct),
-            checked = ui.usbDirectEnabled,
-            overriddenLabel = null,
-            onOpenSettings = null,
-            onCheckedChange = { onIntent(ControllerDetailIntent.SetUsbDirect(it)) },
-        )
-    }
     if (ui.motionAvailable) {
         DetailSwitchRow(
             title = stringResource(id = R.string.dish_motion),
@@ -98,11 +89,17 @@ private fun ControllerAudioToggles(
     onIntent: (ControllerDetailIntent) -> Unit,
 ) {
     if (ui.micAvailable) {
+        val micLabel =
+            when {
+                ui.micNeedsPermission -> stringResource(id = R.string.dish_microphone_needs_access)
+                ui.micMuteHintVisible -> stringResource(id = R.string.mic_chip_live_desc)
+                else -> null
+            }
         DetailSwitchRow(
             title = stringResource(id = R.string.binding_func_mic),
             checked = ui.micEnabled,
-            overriddenLabel = if (ui.micNeedsPermission) stringResource(id = R.string.dish_microphone_needs_access) else null,
-            onOpenSettings = { onIntent(ControllerDetailIntent.RequestMicPermission) },
+            overriddenLabel = micLabel,
+            onOpenSettings = if (ui.micNeedsPermission) { { onIntent(ControllerDetailIntent.RequestMicPermission) } } else null,
             onCheckedChange = { onIntent(ControllerDetailIntent.SetMic(it)) },
         )
     }
@@ -134,9 +131,13 @@ private fun DetailSwitchRow(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(text = title, style = DishType.detail, color = DishTheme.colors.onSurface)
-            if (overriddenLabel != null && onOpenSettings != null) {
-                TextButton(onClick = onOpenSettings, contentPadding = PaddingValues()) {
-                    Text(text = overriddenLabel, style = DishType.caption, color = DishTheme.colors.warning)
+            if (overriddenLabel != null) {
+                if (onOpenSettings != null) {
+                    TextButton(onClick = onOpenSettings, contentPadding = PaddingValues()) {
+                        Text(text = overriddenLabel, style = DishType.caption, color = DishTheme.colors.warning)
+                    }
+                } else {
+                    Text(text = overriddenLabel, style = DishType.caption, color = DishTheme.colors.muted)
                 }
             }
         }

@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,10 +12,12 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.AlertDialog
@@ -22,6 +25,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishActionUi
 import com.tinkernorth.dish.ui.kit.DishCard
@@ -42,10 +47,24 @@ import com.tinkernorth.dish.ui.kit.DishEyebrow
 import com.tinkernorth.dish.ui.kit.DishSlotMeter
 import com.tinkernorth.dish.ui.kit.DishStatusMark
 import com.tinkernorth.dish.ui.kit.DishStatusUi
+import com.tinkernorth.dish.ui.kit.LocalDishBottomChromeClearance
 import com.tinkernorth.dish.ui.theme.DishLayout
+import com.tinkernorth.dish.ui.theme.DishShape
+import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
+
+/**
+ * Interactive bound controller row displayed inside [PcDetailScreen] so tapping a bound
+ * controller navigates directly to the unified Controller & Binding page (D-70, D-82).
+ */
+@Immutable
+data class PcBoundControllerUi(
+    val slotId: String,
+    val name: String,
+    val detail: String = "",
+)
 
 @Immutable
 data class PcDetailUi(
@@ -61,6 +80,7 @@ data class PcDetailUi(
     val maxSlots: Int,
     val showSlotMeter: Boolean,
     val boundControllerNames: List<String>,
+    val boundControllers: List<PcBoundControllerUi> = emptyList(),
     val tofuFingerprint: String? = null,
     val identityChanged: Boolean = false,
     val canOpenMouse: Boolean = false,
@@ -83,6 +103,10 @@ sealed interface PcDetailIntent {
     data object ForgetConfirmed : PcDetailIntent
 
     data object InspectHost : PcDetailIntent
+
+    data class OpenController(
+        val slotId: String,
+    ) : PcDetailIntent
 }
 
 /**
@@ -134,13 +158,20 @@ private fun PcDetailBody(
     onIntent: (PcDetailIntent) -> Unit,
     onRequestForget: () -> Unit,
 ) {
+    val bottomClearance = LocalDishBottomChromeClearance.current
     LazyColumn(
-        contentPadding = PaddingValues(horizontal = DishSpace.s8, vertical = DishSpace.s6),
+        contentPadding =
+            PaddingValues(
+                start = DishSpace.s8,
+                top = DishSpace.s6,
+                end = DishSpace.s8,
+                bottom = DishSpace.s6 + bottomClearance,
+            ),
         verticalArrangement = Arrangement.spacedBy(DishSpace.s6),
         modifier = Modifier.fillMaxSize(),
     ) {
         if (ui.identityChanged) {
-            item(key = "tofu_alert") {
+            item(key = "tofu_alert", contentType = "error_banner") {
                 DishErrorBanner(
                     message = stringResource(id = R.string.dish_its_key_no_longer_matches),
                     actionLabel = stringResource(id = R.string.dish_pair_again),
@@ -148,12 +179,18 @@ private fun PcDetailBody(
                 )
             }
         }
-        item(key = "status") { PcStatusAndSlotsCard(ui = ui, onIntent = onIntent) }
-        item(key = "pointer") { PcPointerCard(ui = ui, onOpenMouse = { onIntent(PcDetailIntent.OpenMouse) }) }
-        if (ui.tofuFingerprint != null) {
-            item(key = "security") { PcSecurityCard(fingerprint = ui.tofuFingerprint) }
+        item(key = "status", contentType = "pc_status_slots_card") {
+            PcStatusAndSlotsCard(ui = ui, onIntent = onIntent)
         }
-        item(key = "actions") {
+        item(key = "pointer", contentType = "pc_pointer_card") {
+            PcPointerCard(ui = ui, onOpenMouse = { onIntent(PcDetailIntent.OpenMouse) })
+        }
+        if (ui.tofuFingerprint != null) {
+            item(key = "security", contentType = "pc_security_card") {
+                PcSecurityCard(fingerprint = ui.tofuFingerprint)
+            }
+        }
+        item(key = "actions", contentType = "pc_management_card") {
             PcManagementCard(
                 canDisconnect = ui.canDisconnect,
                 canForget = ui.canForget,
@@ -216,12 +253,56 @@ private fun PcStatusAndSlotsCard(
             Spacer(modifier = Modifier.height(DishSpace.s4))
             DishSlotMeter(ownSlots = ui.ownSlots, otherSlots = ui.otherSlots, maxSlots = ui.maxSlots)
         }
+        if (ui.boundControllers.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(DishSpace.s4))
+            Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s2)) {
+                ui.boundControllers.forEach { controller ->
+                    PcBoundControllerRow(
+                        controller = controller,
+                        onOpen = { onIntent(PcDetailIntent.OpenController(controller.slotId)) },
+                    )
+                }
+            }
+        }
         val primary = ui.primaryAction
         if (primary != null) {
             Spacer(modifier = Modifier.height(DishSpace.s6))
             Button(onClick = { onIntent(PcDetailIntent.PrimaryAction) }, enabled = primary.enabled) {
                 Text(text = primary.label)
             }
+        }
+    }
+}
+
+@Composable
+private fun PcBoundControllerRow(
+    controller: PcBoundControllerUi,
+    onOpen: () -> Unit,
+) {
+    Surface(
+        onClick = onOpen,
+        shape = DishShape.control,
+        color = DishTheme.colors.controlFill,
+        border = BorderStroke(1.dp, DishTheme.colors.outlineSubtle),
+        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = DishSize.target),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = DishSpace.s6, vertical = DishSpace.s3),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = controller.name, style = DishType.detail, color = DishTheme.colors.onSurface)
+                if (controller.detail.isNotBlank()) {
+                    Text(text = controller.detail, style = DishType.caption, color = DishTheme.colors.muted)
+                }
+            }
+            Icon(
+                painter = painterResource(id = R.drawable.ic_chevron_right),
+                contentDescription = null,
+                tint = DishTheme.colors.muted,
+                modifier = Modifier.size(DishSize.glyphSm),
+            )
         }
     }
 }

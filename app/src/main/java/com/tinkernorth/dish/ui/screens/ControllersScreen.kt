@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
@@ -27,6 +29,7 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishControllerCard
 import com.tinkernorth.dish.ui.kit.DishControllerCardUi
 import com.tinkernorth.dish.ui.kit.DishEmptyCard
+import com.tinkernorth.dish.ui.kit.LocalDishBottomChromeClearance
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
@@ -50,12 +53,14 @@ fun ControllersScreen(
     onAddController: () -> Unit,
     detailPane: @Composable (showBackButton: Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState(),
     headerAccessory: (@Composable () -> Unit)? = null,
 ) {
     val metrics = currentDishWindowMetrics()
     val twoPane = metrics.supportsTwoPane
     val listPageInset = metrics.listPanePageInset
     val verticalPad = if (metrics.isCompactHeight) DishSpace.s4 else DishSpace.s8
+    val bottomClearance = LocalDishBottomChromeClearance.current
     Box(contentAlignment = Alignment.TopCenter, modifier = modifier.fillMaxSize()) {
         if (twoPane) {
             Row(
@@ -68,8 +73,10 @@ fun ControllersScreen(
                     controllers = controllers,
                     selectedSlotId = selectedSlotId,
                     showNoControllersEmpty = showNoControllersEmpty,
+                    listState = listState,
                     pageInset = listPageInset,
                     verticalPad = verticalPad,
+                    bottomClearance = bottomClearance,
                     compactHeight = metrics.isCompactHeight,
                     headerAccessory = headerAccessory,
                     onSelectSlot = onSelectSlot,
@@ -91,8 +98,10 @@ fun ControllersScreen(
                 controllers = controllers,
                 selectedSlotId = null,
                 showNoControllersEmpty = showNoControllersEmpty,
+                listState = listState,
                 pageInset = listPageInset,
                 verticalPad = verticalPad,
+                bottomClearance = bottomClearance,
                 compactHeight = metrics.isCompactHeight,
                 headerAccessory = headerAccessory,
                 onSelectSlot = onSelectSlot,
@@ -111,8 +120,10 @@ private fun ControllersListPane(
     controllers: List<DishControllerCardUi>,
     selectedSlotId: String?,
     showNoControllersEmpty: Boolean,
+    listState: LazyListState,
     pageInset: Dp,
     verticalPad: Dp,
+    bottomClearance: Dp,
     compactHeight: Boolean,
     headerAccessory: (@Composable () -> Unit)?,
     onSelectSlot: (String) -> Unit,
@@ -123,11 +134,18 @@ private fun ControllersListPane(
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
-        contentPadding = PaddingValues(horizontal = pageInset, vertical = verticalPad),
+        state = listState,
+        contentPadding =
+            PaddingValues(
+                start = pageInset,
+                top = verticalPad,
+                end = pageInset,
+                bottom = verticalPad + bottomClearance,
+            ),
         verticalArrangement = Arrangement.spacedBy(DishSpace.cardGap),
         modifier = modifier.fillMaxSize(),
     ) {
-        item(key = "hdr") {
+        item(key = "hdr", contentType = "controllers_header") {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
@@ -146,7 +164,7 @@ private fun ControllersListPane(
             }
         }
         if (showNoControllersEmpty || controllers.isEmpty()) {
-            item(key = "empty") {
+            item(key = "empty", contentType = "empty_card") {
                 DishEmptyCard(
                     iconRes = R.drawable.ic_gamepad,
                     title = stringResource(id = R.string.dish_no_controllers_yet),
@@ -156,7 +174,11 @@ private fun ControllersListPane(
                 )
             }
         } else {
-            items(controllers, key = { it.id }) { card ->
+            items(
+                items = controllers,
+                key = { it.id },
+                contentType = { "controller_card" },
+            ) { card ->
                 DishControllerCard(
                     ui = card.copy(selected = card.id == selectedSlotId),
                     onOpenDetail = { onSelectSlot(card.id) },

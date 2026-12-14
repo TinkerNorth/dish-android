@@ -94,9 +94,14 @@ class MainActivity :
     private lateinit var binding: ActivityMainBinding
     private val viewModel: MainViewModel by viewModels()
     private val connectionsViewModel: ConnectionsViewModel by viewModels()
+    private val bindingViewModel: ConfigureBindingsViewModel by viewModels()
     private val detailViewModel: ControllerDetailViewModel by viewModels()
     private val settingsViewModel: DishSettingsViewModel by viewModels()
     private val shellNavViewModel: MainShellNavigationViewModel by viewModels()
+
+    private val shellViewModels by lazy {
+        MainShellViewModels(viewModel, connectionsViewModel, detailViewModel, settingsViewModel, bindingViewModel)
+    }
 
     @Inject lateinit var satellite: SatelliteConnectionManager
 
@@ -153,7 +158,12 @@ class MainActivity :
         registerForActivityResult(ActivityResultContracts.RequestPermission(), ::onLocalNetworkPermission)
 
     private val micPermissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { detailViewModel.refreshMicPermission() }
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { onMicPermissionResult() }
+
+    private fun onMicPermissionResult() {
+        detailViewModel.refreshMicPermission()
+        bindingViewModel.refreshMicPermission()
+    }
 
     @Volatile
     private var splashHoldUntilFirstRender = true
@@ -189,7 +199,11 @@ class MainActivity :
         notificationsAsk = notificationsAsks.register(this)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        gamepadHost = attachHost().also(GamepadActivityHost::suppressStreamingPill)
+        gamepadHost =
+            attachHost().also { host ->
+                host.suppressStreamingPill()
+                host.setSustainedPerformance(false)
+            }
         streamTile = streamTiles.attach(this, binding.root)
         notificationsOffers.attach(this)
         enableDishEdgeToEdge()
@@ -200,9 +214,7 @@ class MainActivity :
                 deps =
                     MainShellDeps(
                         context = this,
-                        mainViewModel = viewModel,
-                        detailViewModel = detailViewModel,
-                        settingsViewModel = settingsViewModel,
+                        viewModels = shellViewModels,
                         satellite = satellite,
                         moonlight = moonlight,
                         hub = hub,
@@ -220,7 +232,7 @@ class MainActivity :
     private fun installComposeShell() {
         val sources =
             MainShellComposeSources(
-                viewModels = MainShellViewModels(viewModel, connectionsViewModel, detailViewModel, settingsViewModel),
+                viewModels = shellViewModels,
                 controller = shellController,
                 play = play,
                 micIndicator = micIndicator,
@@ -275,6 +287,33 @@ class MainActivity :
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) { satellite.events.collect(::handleSatelliteEvent) }
         }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) { bindingViewModel.applyState.collect(::handleBindingApplyState) }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) { bindingViewModel.micPermissionRequests.collect { requestMicPermission() } }
+        }
+    }
+
+    private fun handleBindingApplyState(state: ApplyState) {
+        val finished = state as? ApplyState.Finished ?: return
+        if (finished.errorMessage != null) return
+        bindingViewModel.dismissApplyResult()
+        val warning = finished.warningMessage
+        if (warning != null) {
+            notifications.postDeferred(
+                severity = DishNotification.Severity.WARN,
+                title = getString(R.string.binding_apply_warn_title),
+                body = warning,
+            )
+        } else {
+            lifecycleScope.launch {
+                snackbarHostState.showSnackbar(
+                    message = getString(R.string.binding_apply_success_detail, finished.controllerName, finished.hostName),
+                    duration = SnackbarDuration.Short,
+                )
+            }
+        }
     }
 
     override fun onStop() {
@@ -293,6 +332,8 @@ class MainActivity :
             settingsViewModel.refreshNotificationState(notificationsAsk.routeNow())
         }
         detailViewModel.refreshMicPermission()
+        bindingViewModel.refreshMicPermission()
+        bindingViewModel.refreshMoonlight()
         if (!DishApplication.nativeLoadFailed) {
             usbGamepadManager.reconcileForeground()
             ensureLocalNetworkForReconnect()

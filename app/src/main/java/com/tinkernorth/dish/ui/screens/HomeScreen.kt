@@ -5,7 +5,6 @@ package com.tinkernorth.dish.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,7 +13,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -25,7 +26,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishControllerCardUi
+import com.tinkernorth.dish.ui.kit.DishNavChromeKind
 import com.tinkernorth.dish.ui.kit.DishPcCardUi
+import com.tinkernorth.dish.ui.kit.LocalDishBottomChromeClearance
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
 import com.tinkernorth.dish.ui.kit.dishGridColumnsFor
 import com.tinkernorth.dish.ui.theme.DishLayout
@@ -92,55 +95,77 @@ fun HomeScreen(
     ui: HomeScreenUi,
     onIntent: (HomeIntent) -> Unit,
     modifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState(),
     headerAccessory: (@Composable () -> Unit)? = null,
 ) {
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val metrics = currentDishWindowMetrics(maxWidth, maxHeight)
-        val pageInset = metrics.pageInset
-        val availableContentWidth = (maxWidth - pageInset * 2).coerceAtLeast(0.dp)
-        val twoColumns = dishGridColumnsFor(availableContentWidth, maxColumns = 2) >= 2
-        val verticalPad = if (metrics.isCompactHeight) DishSpace.s4 else DishSpace.s8
-        if (twoColumns) {
-            HomeTwoColumnLayout(
-                ui = ui,
-                pageInset = pageInset,
-                verticalPad = verticalPad,
-                compactHeight = metrics.isCompactHeight,
-                headerAccessory = headerAccessory,
-                onIntent = onIntent,
-            )
+    val metrics = currentDishWindowMetrics()
+    val pageInset = metrics.pageInset
+    val paneWidth =
+        if (metrics.navChromeKind == DishNavChromeKind.NAVIGATION_RAIL) {
+            (metrics.width - NAVIGATION_RAIL_WIDTH).coerceAtLeast(0.dp)
         } else {
-            HomeSingleColumnLayout(
-                ui = ui,
-                pageInset = pageInset,
-                verticalPad = verticalPad,
-                compactHeight = metrics.isCompactHeight,
-                headerAccessory = headerAccessory,
-                onIntent = onIntent,
-            )
+            metrics.width
         }
+    val availableContentWidth = (paneWidth - pageInset * 2).coerceAtLeast(0.dp)
+    val twoColumns = dishGridColumnsFor(availableContentWidth, maxColumns = 2) >= 2
+    val verticalPad = if (metrics.isCompactHeight) DishSpace.s4 else DishSpace.s8
+    val bottomClearance = LocalDishBottomChromeClearance.current
+    if (twoColumns) {
+        HomeTwoColumnLayout(
+            ui = ui,
+            listState = listState,
+            pageInset = pageInset,
+            verticalPad = verticalPad,
+            bottomClearance = bottomClearance,
+            compactHeight = metrics.isCompactHeight,
+            headerAccessory = headerAccessory,
+            onIntent = onIntent,
+            modifier = modifier,
+        )
+    } else {
+        HomeSingleColumnLayout(
+            ui = ui,
+            listState = listState,
+            pageInset = pageInset,
+            verticalPad = verticalPad,
+            bottomClearance = bottomClearance,
+            compactHeight = metrics.isCompactHeight,
+            headerAccessory = headerAccessory,
+            onIntent = onIntent,
+            modifier = modifier,
+        )
     }
 }
 
 @Composable
 private fun HomeSingleColumnLayout(
     ui: HomeScreenUi,
+    listState: LazyListState,
     pageInset: Dp,
     verticalPad: Dp,
+    bottomClearance: Dp,
     compactHeight: Boolean,
     headerAccessory: (@Composable () -> Unit)?,
     onIntent: (HomeIntent) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Box(contentAlignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize()) {
+    Box(contentAlignment = Alignment.TopCenter, modifier = modifier.fillMaxSize()) {
         LazyColumn(
-            contentPadding = PaddingValues(horizontal = pageInset, vertical = verticalPad),
+            state = listState,
+            contentPadding =
+                PaddingValues(
+                    start = pageInset,
+                    top = verticalPad,
+                    end = pageInset,
+                    bottom = verticalPad + bottomClearance,
+                ),
             verticalArrangement = Arrangement.spacedBy(DishSpace.cardGap),
             modifier =
                 Modifier
                     .widthIn(max = DishLayout.contentMaxReading)
                     .fillMaxSize(),
         ) {
-            item(key = "header") {
+            item(key = "header", contentType = "home_header") {
                 HomeTopHeaderRow(compactHeight = compactHeight, headerAccessory = headerAccessory)
             }
             homeControllerItems(ui = ui, onIntent = onIntent)
@@ -153,15 +178,19 @@ private fun LazyListScope.homeControllerItems(
     ui: HomeScreenUi,
     onIntent: (HomeIntent) -> Unit,
 ) {
-    item(key = "controllers_hdr") {
+    item(key = "controllers_hdr", contentType = "section_header") {
         HomeControllersHeader(onIntent = onIntent)
     }
     if (ui.showNoControllersEmpty || ui.controllers.isEmpty()) {
-        item(key = "controllers_empty") {
+        item(key = "controllers_empty", contentType = "empty_card") {
             HomeEmptyControllersCard(onIntent = onIntent)
         }
     } else {
-        items(ui.controllers, key = { "ctrl:${it.id}" }) { card ->
+        items(
+            items = ui.controllers,
+            key = { "ctrl:${it.id}" },
+            contentType = { "controller_card" },
+        ) { card ->
             HomeControllerCardItem(card = card, onIntent = onIntent)
         }
     }
@@ -171,15 +200,19 @@ private fun LazyListScope.homeConnectionItems(
     ui: HomeScreenUi,
     onIntent: (HomeIntent) -> Unit,
 ) {
-    item(key = "connections_hdr") {
+    item(key = "connections_hdr", contentType = "section_header") {
         HomeConnectionsHeader(onIntent = onIntent)
     }
     if (ui.connections.isEmpty()) {
-        item(key = "connections_empty") {
+        item(key = "connections_empty", contentType = "empty_card") {
             HomeEmptyConnectionsCard(onIntent = onIntent)
         }
     } else {
-        items(ui.connections, key = { "conn:${it.id}" }) { card ->
+        items(
+            items = ui.connections,
+            key = { "conn:${it.id}" },
+            contentType = { "pc_card" },
+        ) { card ->
             HomeConnectionCardItem(card = card, onIntent = onIntent)
         }
     }
@@ -188,11 +221,14 @@ private fun LazyListScope.homeConnectionItems(
 @Composable
 private fun HomeTwoColumnLayout(
     ui: HomeScreenUi,
+    listState: LazyListState,
     pageInset: Dp,
     verticalPad: Dp,
+    bottomClearance: Dp,
     compactHeight: Boolean,
     headerAccessory: (@Composable () -> Unit)?,
     onIntent: (HomeIntent) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val controllersEmpty = ui.showNoControllersEmpty || ui.controllers.isEmpty()
     val connectionsEmpty = ui.connections.isEmpty()
@@ -200,19 +236,26 @@ private fun HomeTwoColumnLayout(
     val rightCount = if (connectionsEmpty) 1 else ui.connections.size
     val rowCount = max(leftCount, rightCount)
 
-    Box(contentAlignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize()) {
+    Box(contentAlignment = Alignment.TopCenter, modifier = modifier.fillMaxSize()) {
         LazyColumn(
-            contentPadding = PaddingValues(horizontal = pageInset, vertical = verticalPad),
+            state = listState,
+            contentPadding =
+                PaddingValues(
+                    start = pageInset,
+                    top = verticalPad,
+                    end = pageInset,
+                    bottom = verticalPad + bottomClearance,
+                ),
             verticalArrangement = Arrangement.spacedBy(DishSpace.cardGap),
             modifier =
                 Modifier
                     .widthIn(max = DishLayout.contentMaxGrid)
                     .fillMaxSize(),
         ) {
-            item(key = "header") {
+            item(key = "header", contentType = "home_header") {
                 HomeTopHeaderRow(compactHeight = compactHeight, headerAccessory = headerAccessory)
             }
-            item(key = "section_headers") {
+            item(key = "section_headers", contentType = "section_headers_row") {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(DishSpace.cardGap),
                     modifier = Modifier.fillMaxWidth(),
@@ -221,7 +264,19 @@ private fun HomeTwoColumnLayout(
                     Box(modifier = Modifier.weight(1f)) { HomeConnectionsHeader(onIntent = onIntent) }
                 }
             }
-            items(rowCount, key = { row -> "two_col_row:$row" }) { index ->
+            items(
+                count = rowCount,
+                key = { row ->
+                    homeTwoColumnRowKey(
+                        index = row,
+                        controllersEmpty = controllersEmpty,
+                        controllerId = if (controllersEmpty) null else ui.controllers.getOrNull(row)?.id,
+                        connectionsEmpty = connectionsEmpty,
+                        connectionId = if (connectionsEmpty) null else ui.connections.getOrNull(row)?.id,
+                    )
+                },
+                contentType = { "two_col_row" },
+            ) { index ->
                 HomeTwoColumnRow(
                     index = index,
                     controllersEmpty = controllersEmpty,
@@ -233,6 +288,30 @@ private fun HomeTwoColumnLayout(
         }
     }
 }
+
+internal fun homeTwoColumnRowKey(
+    index: Int,
+    controllersEmpty: Boolean,
+    controllerId: String?,
+    connectionsEmpty: Boolean,
+    connectionId: String?,
+): String {
+    val leftPart =
+        when {
+            controllersEmpty && index == 0 -> "empty_ctrl"
+            controllerId != null -> "ctrl:$controllerId"
+            else -> "none_ctrl"
+        }
+    val rightPart =
+        when {
+            connectionsEmpty && index == 0 -> "empty_conn"
+            connectionId != null -> "conn:$connectionId"
+            else -> "none_conn"
+        }
+    return "row:$leftPart:$rightPart"
+}
+
+private val NAVIGATION_RAIL_WIDTH = 80.dp
 
 @Composable
 private fun HomeTwoColumnRow(

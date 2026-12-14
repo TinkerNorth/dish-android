@@ -26,14 +26,12 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -48,48 +46,13 @@ import com.tinkernorth.dish.ui.kit.DishCapabilityChip
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishErrorBanner
 import com.tinkernorth.dish.ui.kit.DishEyebrow
+import com.tinkernorth.dish.ui.kit.DishSelectableRadioRow
+import com.tinkernorth.dish.ui.kit.DishStatusDot
 import com.tinkernorth.dish.ui.kit.DishTone
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
-
-@Immutable
-data class BindingHostOptionUi(
-    val id: String,
-    val label: String,
-    val kindLabel: String,
-)
-
-@Immutable
-data class BindingTypeOptionUi(
-    val id: Int,
-    val label: String,
-    val lastUsedHere: Boolean = false,
-)
-
-@Immutable
-data class FeaturePreviewChipUi(
-    val label: String,
-    val active: Boolean,
-)
-
-@Immutable
-data class BindingEditorUi(
-    val controllerName: String,
-    val isBound: Boolean,
-    val hosts: List<BindingHostOptionUi>,
-    val selectedHostId: String?,
-    val types: List<BindingTypeOptionUi>,
-    val selectedTypeId: Int?,
-    val selectedHostName: String?,
-    val lastUsedHint: String?,
-    val isDirty: Boolean,
-    val canApply: Boolean,
-    val applyingMessage: String? = null,
-    val errorMessage: String? = null,
-    val featurePreview: List<FeaturePreviewChipUi> = emptyList(),
-)
 
 /**
  * Binding Editor surface (D-70, D-5, N-14):
@@ -168,9 +131,9 @@ private fun BindingEditorScaffold(
             modifier = Modifier.weight(1f),
         ) {
             if (ui.errorMessage != null) {
-                item(key = "error") { DishErrorBanner(message = ui.errorMessage) }
+                item(key = "error", contentType = "error_banner") { DishErrorBanner(message = ui.errorMessage) }
             }
-            item(key = "dest") {
+            item(key = "dest", contentType = "destination_section") {
                 DestinationPickerCard(
                     hosts = ui.hosts,
                     selectedHostId = ui.selectedHostId,
@@ -179,7 +142,7 @@ private fun BindingEditorScaffold(
                 )
             }
             if (ui.selectedHostId != null) {
-                item(key = "type") {
+                item(key = "type", contentType = "emulate_as_section") {
                     EmulateTypePickerCard(
                         types = ui.types,
                         selectedTypeId = ui.selectedTypeId,
@@ -189,7 +152,7 @@ private fun BindingEditorScaffold(
                 }
             }
             if (ui.featurePreview.isNotEmpty()) {
-                item(key = "features") { FeaturePreviewCard(features = ui.featurePreview) }
+                item(key = "features", contentType = "feature_preview_section") { FeaturePreviewCard(features = ui.featurePreview) }
             }
         }
         BindingEditorFooter(
@@ -249,16 +212,21 @@ private fun DestinationPickerCard(
                 Text(text = stringResource(id = R.string.dish_add_a_connection))
             }
         } else {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(DishSpace.s4),
-                verticalArrangement = Arrangement.spacedBy(DishSpace.s3),
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
                 for (host in hosts) {
-                    FilterChip(
+                    DishSelectableRadioRow(
                         selected = host.id == selectedHostId,
-                        onClick = { onSelectHost(host.id) },
-                        label = { Text(text = "${host.label} · ${host.kindLabel}") },
-                    )
+                        onSelect = { onSelectHost(host.id) },
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(DishSpace.s2),
+                        ) {
+                            DishStatusDot(tone = host.statusTone)
+                            Text(text = host.label, style = DishType.detail, color = DishTheme.colors.onSurface)
+                        }
+                        Text(text = host.kindLabel, style = DishType.caption, color = DishTheme.colors.muted)
+                    }
                 }
             }
         }
@@ -279,16 +247,22 @@ private fun EmulateTypePickerCard(
             Text(text = lastUsedHint, style = DishType.caption, color = DishTheme.colors.primary)
         }
         Spacer(modifier = Modifier.height(DishSpace.s4))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(DishSpace.s4),
-            verticalArrangement = Arrangement.spacedBy(DishSpace.s3),
-        ) {
+        Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
             for (option in types) {
-                FilterChip(
+                DishSelectableRadioRow(
                     selected = option.id == selectedTypeId,
-                    onClick = { onSelectType(option.id) },
-                    label = { Text(text = option.label) },
-                )
+                    onSelect = { onSelectType(option.id) },
+                    trailing = {
+                        if (option.lastUsedHere) {
+                            DishCapabilityChip(
+                                label = stringResource(id = R.string.binding_last_used_badge),
+                                tone = DishTone.PRIMARY,
+                            )
+                        }
+                    },
+                ) {
+                    Text(text = option.label, style = DishType.detail, color = DishTheme.colors.onSurface)
+                }
             }
         }
     }
@@ -297,7 +271,7 @@ private fun EmulateTypePickerCard(
 @Composable
 internal fun FeaturePreviewCard(features: List<FeaturePreviewChipUi>) {
     DishCard {
-        DishEyebrow(text = stringResource(id = R.string.binding_features_preview_eyebrow))
+        DishEyebrow(text = stringResource(id = R.string.binding_what_reaches_game))
         Spacer(modifier = Modifier.height(DishSpace.s4))
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
