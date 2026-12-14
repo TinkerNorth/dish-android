@@ -63,7 +63,7 @@
     <string name="setup_conn_bt_host_title">Host Bluetooth</string>
     <string name="setup_conn_bt_host_body">O celular pareia com o PC como um controle. Sem app no PC.</string>
     <string name="setup_conn_satellite_pick_title">Escolha seu PC</string>
-    <string name="setup_conn_scanning_eyebrow">Buscando no seu Wi-Fi</string>
+    <string name="setup_conn_scanning_eyebrow">Encontrados na rede</string>
     <string name="setup_conn_host_unnamed">Seu PC</string>
     <string name="setup_conn_status_ready">Pronto, pareado</string>
     <string name="setup_conn_status_needs_pairing">Precisa parear, PIN</string>

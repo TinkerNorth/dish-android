@@ -11,11 +11,13 @@ import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.core.model.DiscoveredServer
+import com.tinkernorth.dish.core.model.DiscoverySource
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.repository.ConnectionStore
 import com.tinkernorth.dish.repository.TOUCHPAD_MODE_MOUSE
+import com.tinkernorth.dish.source.connection.ManualSatelliteConnectResult
 import com.tinkernorth.dish.source.connection.SatelliteConnection
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.SatelliteLinkDiagnostics
@@ -23,9 +25,14 @@ import com.tinkernorth.dish.source.connection.SatelliteLiveOccupancy
 import com.tinkernorth.dish.source.connection.generatePin
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionEvent
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
+import com.tinkernorth.dish.source.connection.moonlight.MoonlightManualAddResult
 import com.tinkernorth.dish.source.store.MouseSurfaceStore
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
+import com.tinkernorth.dish.ui.common.connectionErrorWords
+import com.tinkernorth.dish.ui.common.moonlightErrorText
+import com.tinkernorth.dish.ui.main.ContextStringLookup
 import com.tinkernorth.dish.ui.screens.ActivePairingState
+import com.tinkernorth.dish.ui.screens.CustomConnectionSubmitResult
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineStart
@@ -69,7 +76,6 @@ class ConnectionsViewModel
             val bluetoothSummaries: List<ConnectionSummary>,
             val rememberedBtIds: Set<String>,
             val scanning: Boolean,
-            val lastScanAtMs: Long?,
         )
 
         private val satBt =
@@ -77,15 +83,13 @@ class ConnectionsViewModel
                 hub.connections,
                 satellite.discoveredServers,
                 satellite.isScanning,
-                satellite.lastScanAtMs,
                 store.rememberedBtFlow,
-            ) { conns, discovered, scanning, lastScan, rememberedBt ->
+            ) { conns, discovered, scanning, rememberedBt ->
                 SatBtSlice(
                     discovered = discovered,
                     bluetoothSummaries = bluetoothSummaries(conns),
                     rememberedBtIds = rememberedBt.mapTo(mutableSetOf()) { it.id },
                     scanning = scanning,
-                    lastScanAtMs = lastScan,
                 )
             }
 
@@ -202,7 +206,7 @@ class ConnectionsViewModel
                     rememberedBtIds = slice.rememberedBtIds,
                     scanning = slice.scanning,
                     moonlightScanning = ml.scanning,
-                    lastScanAtMs = slice.lastScanAtMs,
+                    lastScanAtMs = null,
                     padNames = ctxSlice.padNames,
                 )
             }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), ConnectionsUiState.Empty)
@@ -252,6 +256,47 @@ class ConnectionsViewModel
                 .filter { it.kind == ConnectionKind.MOONLIGHT }
                 .mapNotNull { conn -> moonlight.get(conn.id)?.controlRoundTripMs()?.let { conn.id to it } }
                 .toMap()
+
+        internal suspend fun submitManualSatellite(
+            address: ParsedSatelliteAddress,
+            onPairingRequired: (DiscoveredServer) -> Unit = ::openSatellitePairing,
+        ): CustomConnectionSubmitResult {
+            val server =
+                DiscoveredServer(
+                    name = address.host,
+                    ip = address.host,
+                    udpPort = address.udpPort,
+                    pairPort = address.httpsPort,
+                    httpPort = address.httpsPort,
+                    source = DiscoverySource.MANUAL,
+                )
+            return when (val result = satellite.connectManual(server)) {
+                is ManualSatelliteConnectResult.Connected -> CustomConnectionSubmitResult.Done
+                is ManualSatelliteConnectResult.PairingRequired -> {
+                    onPairingRequired(result.server)
+                    CustomConnectionSubmitResult.Done
+                }
+                is ManualSatelliteConnectResult.Failed ->
+                    CustomConnectionSubmitResult.Error(
+                        connectionErrorWords(result.error, ContextStringLookup(context)).body,
+                    )
+            }
+        }
+
+        internal suspend fun submitManualMoonlight(
+            hostPort: ParsedHostPort,
+            onPairMoonlight: (MoonlightHost) -> Unit = ::pairMoonlight,
+        ): CustomConnectionSubmitResult =
+            when (val result = moonlight.probeAndAddManualHost(hostPort.host, hostPort.port)) {
+                is MoonlightManualAddResult.Added -> {
+                    if (!result.alreadyPaired) onPairMoonlight(result.host)
+                    CustomConnectionSubmitResult.Done
+                }
+                is MoonlightManualAddResult.Failed ->
+                    CustomConnectionSubmitResult.Error(
+                        moonlightErrorText(result.error, ContextStringLookup(context)),
+                    )
+            }
 
         private val activePairingState = MutableStateFlow<ActivePairingState?>(null)
         internal val activePairing: StateFlow<ActivePairingState?> = activePairingState.asStateFlow()

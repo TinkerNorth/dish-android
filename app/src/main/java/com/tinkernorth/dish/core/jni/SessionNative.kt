@@ -69,4 +69,8 @@ object SessionNative {
         discPort: Int,
         timeoutMs: Int,
     ): String
+
+    external fun resetDiscoveryCancel()
+
+    external fun cancelDiscovery()
 }

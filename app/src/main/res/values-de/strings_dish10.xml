@@ -1,21 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="action_back">Zurück</string>
+    <string name="action_continue">Weiter</string>
     <string name="action_discard">Verwerfen</string>
     <string name="action_keep_editing">Weiter bearbeiten</string>
     <string name="action_rename">Umbenennen</string>
     <string name="action_reset_all">Alle zurücksetzen</string>
     <string name="action_reset_default">Auf Standard zurücksetzen</string>
     <string name="action_save">Speichern</string>
+    <string name="action_scan_again">Erneut suchen</string>
     <string name="action_undo">Rückgängig</string>
     <string name="add_host_address_label">Host oder Adresse (Host[:Port])</string>
     <string name="add_host_address_placeholder">192.168.1.20 oder [fe80::1]:9443</string>
     <string name="add_host_custom_udp_toggle">Benutzerdefinierter UDP-Port</string>
     <string name="add_host_error_invalid">Gib einen gültigen Host, eine IPv4- oder eine geklammerte IPv6-Adresse ein.</string>
     <string name="add_host_udp_port_label">UDP-Port (Standard 9876)</string>
-    <string name="binding_add_pc">PC hinzufügen</string>
     <string name="binding_bluetooth_locked_note">Dieser Bluetooth-Host legt den Controller-Typ auf sein gekoppeltes Profil fest.</string>
-    <string name="binding_destination_empty">Noch keine gekoppelten PCs. Füge einen PC hinzu, um diesen Controller zuzuordnen.</string>
+    <string name="binding_destination_empty">Noch keine gekoppelten PCs. Verwalte Verbindungen oder füge eine benutzerdefinierte Verbindung hinzu, um diesen Controller zuzuordnen.</string>
     <string name="binding_direct_description">Spricht über USB direkt mit dem Controller für geringere Verzögerung und volle Funktionen.</string>
     <string name="binding_discard_body">Deine Änderungen an dieser Zuordnung wurden noch nicht übernommen.</string>
     <string name="binding_discard_title">Änderungen verwerfen?</string>
@@ -28,7 +29,10 @@
     <string name="binding_select_destination_hint">Wähle einen PC aus, um zu sehen, was dein Spiel erreicht.</string>
     <string name="binding_standard_description">Nutzt die integrierte Eingabeebene von Android für breite Kompatibilität.</string>
     <string name="binding_what_reaches_game">Was dein Spiel erreicht</string>
-    <string name="connections_add_by_address">Per Adresse hinzufügen</string>
+    <string name="connections_found_on_network">Im Netzwerk gefunden</string>
+    <string name="connections_get_satellite">Satellite holen</string>
+    <string name="connections_looking_for_network">Suche nach Verbindungen in deinem Netzwerk…</string>
+    <string name="connections_searching">Suche läuft…</string>
     <string name="connections_title">Verbindungen</string>
     <string name="controller_deadzone_left">Totzone linker Stick</string>
     <string name="controller_deadzone_right">Totzone rechter Stick</string>
@@ -50,6 +54,10 @@
     <string name="feature_player_leds">Spieler-LEDs</string>
     <string name="feature_trigger_effects">Trigger-Effekte</string>
     <string name="feature_trigger_rumble">Trigger-Vibration</string>
+    <string name="local_network_denied_body">Der Zugriff auf das lokale Netzwerk ist deaktiviert. Öffne die Einstellungen, um ihn zu erlauben, oder füge einen PC über eine benutzerdefinierte Verbindung hinzu.</string>
+    <string name="local_network_open_settings">Einstellungen öffnen</string>
+    <string name="local_network_primer_body">Dish braucht Zugriff auf das lokale Netzwerk, um Satellite- und Moonlight-PCs in deinem WLAN zu finden.</string>
+    <string name="local_network_primer_title">Zugriff auf lokales Netzwerk erlauben</string>
     <string name="mouse_uipi_refused_banner">Windows hat die Zeigereingabe für ein Fenster mit erhöhten Rechten blockiert. Wechsle zu einem normalen Fenster, um fortzufahren.</string>
     <string name="nav_connections">Verbindungen</string>
     <string name="nav_controllers">Controller</string>

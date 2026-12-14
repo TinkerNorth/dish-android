@@ -9,7 +9,6 @@
 
     <!-- Stranica Veze (activity_connections.xml). -->
     <string name="title_connections">Veze</string>
-    <string name="action_scan">Skeniraj</string>
     <string name="action_scanning">Skeniranje…</string>
     <string name="action_add">Dodaj</string>
 
@@ -184,7 +183,7 @@
     <string name="ml_dest_section">Moonlight hostovi</string>
     <string name="ml_dest_sublabel">Moonlight host · %1$s</string>
     <string name="ml_dest_empty_title">Nema pronađenih Moonlight hostova</string>
-    <string name="ml_dest_empty_body">PC se pojavi ovdje kada na njemu radi Sunshine, Apollo ili Wolf i kada su obje mašine na istoj mreži. Možete ga dodati i po adresi.</string>
+    <string name="ml_dest_empty_body">PC se pojavi ovdje kada na njemu radi Sunshine, Apollo ili Wolf i kada su obje mašine na istoj mreži. Možete dodati i prilagođenu vezu.</string>
     <string name="bt_transient_ready_to_pair">Spreman za uparivanje. Pronađite ovaj uređaj na svom hostu</string>
     <string name="bt_transient_acquiring">Preuzimanje HID profila…</string>
     <string name="bt_transient_idle">Neaktivan</string>

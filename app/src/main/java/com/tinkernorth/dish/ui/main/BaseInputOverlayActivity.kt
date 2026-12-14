@@ -17,6 +17,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.ConnectionSummary
+import com.tinkernorth.dish.composer.ForegroundDiscoveryCoordinator
 import com.tinkernorth.dish.core.model.DishNotification
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.databinding.OverlayLinkGuardBinding
@@ -55,6 +56,8 @@ abstract class BaseInputOverlayActivity : BaseGamepadHostActivity() {
     @Inject lateinit var inputRateStore: InputRateStore
 
     @Inject lateinit var networkState: NetworkStateObserver
+
+    @Inject lateinit var foregroundDiscovery: ForegroundDiscoveryCoordinator
 
     protected var connectionId: String = ""
 
@@ -326,6 +329,16 @@ abstract class BaseInputOverlayActivity : BaseGamepadHostActivity() {
         }
 
     protected fun currentRotation(): Int = ContextCompat.getDisplayOrDefault(this).rotation
+
+    override fun onStart() {
+        super.onStart()
+        foregroundDiscovery.setInPlayOverlay(true)
+    }
+
+    override fun onStop() {
+        foregroundDiscovery.setInPlayOverlay(false)
+        super.onStop()
+    }
 
     override fun onDestroy() {
         super.onDestroy()

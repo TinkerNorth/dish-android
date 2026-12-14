@@ -116,14 +116,20 @@ private fun HomePlaceHost(
     val context = LocalContext.current
     val mainUi by sources.viewModels.main.uiState.collectAsStateWithLifecycle()
     val connUi by sources.viewModels.connections.ui.collectAsStateWithLifecycle()
+    val fgDiscovery by sources.foregroundDiscovery.foregroundDiscoveryActive.collectAsStateWithLifecycle()
+    val needsLocalNetwork by sources.foregroundDiscovery.localNetworkNeedsPermission.collectAsStateWithLifecycle()
+    val deniedLocalNetwork by sources.foregroundDiscovery.localNetworkDenied.collectAsStateWithLifecycle()
     val homeUi =
-        remember(context, mainUi, connUi) {
+        remember(context, mainUi, connUi, fgDiscovery, needsLocalNetwork, deniedLocalNetwork) {
             val controllers = controllerRowsFrom(mainUi).map { controllerCardUiFrom(context, it, selected = false) }
             val connections = allPcCardsFrom(context, connUi, selectedId = null)
             HomeScreenUi(
                 controllers = controllers,
                 connections = connections,
                 showNoControllersEmpty = showNoControllersEmptyFor(mainUi),
+                scanningConnections = fgDiscovery && !needsLocalNetwork,
+                localNetworkNeedsPermission = needsLocalNetwork,
+                localNetworkDenied = deniedLocalNetwork,
             )
         }
     HomeScreen(
@@ -251,23 +257,38 @@ private fun ConnectionsPlaceHost(
 ) {
     val context = LocalContext.current
     val connUi by sources.viewModels.connections.ui.collectAsStateWithLifecycle()
-    val pcCards = remember(context, connUi, selectedConnectionId) { allPcCardsFrom(context, connUi, selectedConnectionId) }
+    val blockers by sources.blockerFeed.blockers.collectAsStateWithLifecycle(initialValue = emptyList())
+    val fgDiscovery by sources.foregroundDiscovery.foregroundDiscoveryActive.collectAsStateWithLifecycle()
+    val needsLocalNetwork by sources.foregroundDiscovery.localNetworkNeedsPermission.collectAsStateWithLifecycle()
+    val deniedLocalNetwork by sources.foregroundDiscovery.localNetworkDenied.collectAsStateWithLifecycle()
+    val partitionedCards =
+        remember(context, connUi, selectedConnectionId) {
+            partitionedPcCardsFrom(context, connUi, selectedConnectionId)
+        }
     val selectedPcDetail =
         remember(context, connUi, selectedConnectionId) {
             selectedConnectionId?.let { pcDetailUiFor(context, connUi, it) }
         }
+    val manualScanning = connUi.scanning || connUi.moonlightScanning
     ConnectionsScreen(
         ui =
             ConnectionsScreenUi(
-                cards = pcCards,
-                blockers = emptyList(),
-                scanning = connUi.scanning || connUi.moonlightScanning,
+                pairedCards = partitionedCards.paired,
+                foundCards = partitionedCards.found,
+                blockers = blockers,
+                scanning = fgDiscovery || manualScanning,
+                manualScanning = manualScanning,
+                localNetworkNeedsPermission = needsLocalNetwork,
+                localNetworkDenied = deniedLocalNetwork,
                 selectedConnectionId = selectedConnectionId,
             ),
         listState = listState,
         onScan = { onIntent(ShellIntent.ScanConnections) },
         onAddByAddress = { onIntent(ShellIntent.OpenAddAddressSheet) },
         onAddBluetooth = { onIntent(ShellIntent.AddBluetoothHost) },
+        onGetSatellite = { onIntent(ShellIntent.OpenGetSatellite) },
+        onGrantLocalNetwork = { onIntent(ShellIntent.RequestLocalNetworkPermission) },
+        onOpenLocalNetworkSettings = { onIntent(ShellIntent.OpenAppSettings) },
         onBlockerAction = { onIntent(ShellIntent.BlockerAction(it)) },
         onSelectConnection = { onIntent(ShellIntent.SelectConnection(it)) },
         onPrimaryAction = { onIntent(ShellIntent.ConnectionPrimary(it)) },

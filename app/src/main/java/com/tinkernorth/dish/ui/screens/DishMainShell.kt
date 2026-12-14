@@ -15,6 +15,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.ui.connections.ParsedHostPort
+import com.tinkernorth.dish.ui.connections.ParsedSatelliteAddress
 import com.tinkernorth.dish.ui.kit.DishUpdateChipUi
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
@@ -34,6 +36,8 @@ fun DishMainShell(
     showDiscardNavDialog: Boolean,
     snackbarHostState: SnackbarHostState,
     onIntent: (ShellIntent) -> Unit,
+    onSubmitManualSatellite: suspend (ParsedSatelliteAddress) -> CustomConnectionSubmitResult,
+    onSubmitManualMoonlight: suspend (ParsedHostPort) -> CustomConnectionSubmitResult,
     sessionBarContent: @Composable (compactHeight: Boolean) -> Unit,
     placeContent: @Composable (
         place: DishPlace,
@@ -70,6 +74,8 @@ fun DishMainShell(
         showAddAddressSheet = showAddAddressSheet,
         showDiscardNavDialog = showDiscardNavDialog,
         onIntent = onIntent,
+        onSubmitManualSatellite = onSubmitManualSatellite,
+        onSubmitManualMoonlight = onSubmitManualMoonlight,
     )
 }
 
@@ -79,6 +85,8 @@ private fun DishMainShellSheets(
     showAddAddressSheet: Boolean,
     showDiscardNavDialog: Boolean,
     onIntent: (ShellIntent) -> Unit,
+    onSubmitManualSatellite: suspend (ParsedSatelliteAddress) -> CustomConnectionSubmitResult,
+    onSubmitManualMoonlight: suspend (ParsedHostPort) -> CustomConnectionSubmitResult,
 ) {
     if (pairingSheet != null) {
         PairingModalSheet(
@@ -91,8 +99,8 @@ private fun DishMainShellSheets(
     }
     if (showAddAddressSheet) {
         AddByAddressModalSheet(
-            onSubmitSatellite = { onIntent(ShellIntent.SubmitManualSatellite(it)) },
-            onSubmitMoonlight = { onIntent(ShellIntent.SubmitManualMoonlight(it)) },
+            onSubmitSatellite = onSubmitManualSatellite,
+            onSubmitMoonlight = onSubmitManualMoonlight,
             onDismiss = { onIntent(ShellIntent.DismissAddAddressSheet) },
         )
     }
@@ -121,9 +129,12 @@ internal fun EmptyDetailPane() {
 internal fun mapHomeIntent(intent: HomeIntent): ShellIntent =
     when (intent) {
         HomeIntent.AddController -> ShellIntent.AddController
-        HomeIntent.AddConnection -> ShellIntent.OpenAddAddressSheet
+        HomeIntent.AddConnection -> ShellIntent.SelectPlace(DishPlace.CONNECTIONS)
+        HomeIntent.CustomConnection -> ShellIntent.OpenAddAddressSheet
+        HomeIntent.GrantLocalNetworkPermission -> ShellIntent.RequestLocalNetworkPermission
+        HomeIntent.OpenLocalNetworkSettings -> ShellIntent.OpenAppSettings
         HomeIntent.SeeAllControllers -> ShellIntent.SelectPlace(DishPlace.CONTROLLERS)
-        HomeIntent.SeeAllConnections -> ShellIntent.SelectPlace(DishPlace.CONNECTIONS)
+        HomeIntent.ManageConnections -> ShellIntent.SelectPlace(DishPlace.CONNECTIONS)
         is HomeIntent.OpenController -> ShellIntent.SelectController(intent.slotId)
         is HomeIntent.ControllerPrimary -> ShellIntent.ControllerPrimary(intent.slotId)
         is HomeIntent.ControllerSecondary -> ShellIntent.ControllerSecondary(intent.slotId)

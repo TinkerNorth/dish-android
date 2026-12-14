@@ -26,6 +26,7 @@
     <string name="dish_connection_lost">[Çöññéçţîöñ ļöšţàéîö]</string>
     <string name="dish_controller">[Çöñţŕöļļéŕàé]</string>
     <string name="dish_couldn_t_bind">[Çöûļðñ\'ţ ƀîñðàéîö]</string>
+    <string name="dish_custom_connection">[Çûšţöɱ çöññéçţîöñàéîöû]</string>
     <string name="dish_disconnect">[Ðîšçöññéçţàé]</string>
     <string name="dish_disconnected_on_the_pc">[Ðîšçöññéçţéð öñ ţĥé ÞÇàéîöûýà]</string>
     <string name="dish_emulate_as">[Éɱûļàţé àšàé]</string>
@@ -39,6 +40,7 @@
     <string name="dish_its_key_no_longer_matches">[Îţš ķéý ñö ļöñĝéŕ ɱàţçĥéšàéîöûýàé]</string>
     <string name="dish_layout_guessed">[Ļàýöûţ ĝûéššéðàéîö]</string>
     <string name="dish_light_bar_needs_direct">[Ļîĝĥţ ƀàŕ ñééðš Ðîŕéçţàéîöûýà]</string>
+    <string name="dish_manage_connections">[Ṁàñàĝé çöññéçţîöñšàéîöûý]</string>
     <string name="dish_microphone_needs_access">[Ṁîçŕöþĥöñé ñééðš àççéššàéîöûýàé]</string>
     <string name="dish_microphone_needs_usb">[Ṁîçŕöþĥöñé ñééðš ÛŠßàéîöûý]</string>
     <string name="dish_microphone_off_on_the_pc">[Ṁîçŕöþĥöñé öƒƒ öñ ţĥé ÞÇàéîöûýàé]</string>

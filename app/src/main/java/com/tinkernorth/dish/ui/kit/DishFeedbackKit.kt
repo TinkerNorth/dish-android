@@ -112,15 +112,17 @@ fun DishBlockerCard(
                 Text(text = body, style = DishType.detail, color = DishTheme.colors.muted)
             }
         }
-        Row(
-            horizontalArrangement = Arrangement.End,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = DishSpace.s6),
-        ) {
-            Button(onClick = onAction) {
-                Text(text = actionLabel)
+        if (actionLabel.isNotBlank()) {
+            Row(
+                horizontalArrangement = Arrangement.End,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = DishSpace.s6),
+            ) {
+                Button(onClick = onAction) {
+                    Text(text = actionLabel)
+                }
             }
         }
     }

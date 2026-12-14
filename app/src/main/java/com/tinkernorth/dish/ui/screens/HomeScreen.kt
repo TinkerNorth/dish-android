@@ -42,6 +42,9 @@ data class HomeScreenUi(
     val controllers: List<DishControllerCardUi>,
     val connections: List<DishPcCardUi>,
     val showNoControllersEmpty: Boolean,
+    val scanningConnections: Boolean = false,
+    val localNetworkNeedsPermission: Boolean = false,
+    val localNetworkDenied: Boolean = false,
 )
 
 @Immutable
@@ -50,9 +53,15 @@ sealed interface HomeIntent {
 
     data object AddConnection : HomeIntent
 
+    data object CustomConnection : HomeIntent
+
+    data object GrantLocalNetworkPermission : HomeIntent
+
+    data object OpenLocalNetworkSettings : HomeIntent
+
     data object SeeAllControllers : HomeIntent
 
-    data object SeeAllConnections : HomeIntent
+    data object ManageConnections : HomeIntent
 
     data class OpenController(
         val slotId: String,
@@ -205,7 +214,12 @@ private fun LazyListScope.homeConnectionItems(
     }
     if (ui.connections.isEmpty()) {
         item(key = "connections_empty", contentType = "empty_card") {
-            HomeEmptyConnectionsCard(onIntent = onIntent)
+            HomeEmptyConnectionsCard(
+                scanningConnections = ui.scanningConnections,
+                localNetworkNeedsPermission = ui.localNetworkNeedsPermission,
+                localNetworkDenied = ui.localNetworkDenied,
+                onIntent = onIntent,
+            )
         }
     } else {
         items(
@@ -336,7 +350,13 @@ private fun HomeTwoColumnRow(
         }
         Box(modifier = Modifier.weight(1f)) {
             when {
-                connectionsEmpty && index == 0 -> HomeEmptyConnectionsCard(onIntent = onIntent)
+                connectionsEmpty && index == 0 ->
+                    HomeEmptyConnectionsCard(
+                        scanningConnections = ui.scanningConnections,
+                        localNetworkNeedsPermission = ui.localNetworkNeedsPermission,
+                        localNetworkDenied = ui.localNetworkDenied,
+                        onIntent = onIntent,
+                    )
                 !connectionsEmpty && index < ui.connections.size ->
                     HomeConnectionCardItem(card = ui.connections[index], onIntent = onIntent)
                 else -> Spacer(modifier = Modifier.fillMaxWidth())

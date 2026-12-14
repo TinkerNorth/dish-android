@@ -105,6 +105,17 @@ sealed interface MoonlightError {
     ) : MoonlightError
 }
 
+sealed interface MoonlightManualAddResult {
+    data class Added(
+        val host: MoonlightHost,
+        val alreadyPaired: Boolean,
+    ) : MoonlightManualAddResult
+
+    data class Failed(
+        val error: MoonlightError,
+    ) : MoonlightManualAddResult
+}
+
 /** What a host's session must do next, pulled out of the converge for testability. */
 internal enum class MoonlightConverge { OPEN, ANNOUNCE, WAIT, RELEASE, CANCEL }
 

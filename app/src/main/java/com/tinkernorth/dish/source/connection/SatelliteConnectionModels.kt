@@ -22,6 +22,20 @@ import java.util.UUID
 // USER_INITIATED surfaces failures; the silent intents rely on the row chip for feedback.
 enum class ConnectIntent { USER_INITIATED, AUTO_RECONNECT, RETRY_AFTER_DEATH }
 
+sealed interface ManualSatelliteConnectResult {
+    data class Connected(
+        val connectionId: String,
+    ) : ManualSatelliteConnectResult
+
+    data class PairingRequired(
+        val server: DiscoveredServer,
+    ) : ManualSatelliteConnectResult
+
+    data class Failed(
+        val error: ConnectionError,
+    ) : ManualSatelliteConnectResult
+}
+
 sealed class ConnectionEvent {
     data class PairingRequired(
         val server: DiscoveredServer,

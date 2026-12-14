@@ -30,6 +30,7 @@
     <string name="dish_connection_lost">Connection lost</string>
     <string name="dish_controller">Controller</string>
     <string name="dish_couldn_t_bind">Couldn\'t bind</string>
+    <string name="dish_custom_connection">Custom connection</string>
     <string name="dish_disconnect">Disconnect</string>
     <!-- At most 30 characters (width budget on the card). -->
     <string name="dish_disconnected_on_the_pc">Disconnected on the PC</string>
@@ -49,6 +50,7 @@
     <string name="dish_layout_guessed">Layout guessed</string>
     <!-- At most 25 characters (width budget on the card). -->
     <string name="dish_light_bar_needs_direct">Light bar needs Direct</string>
+    <string name="dish_manage_connections">Manage connections</string>
     <!-- At most 26 characters (width budget on the card). -->
     <string name="dish_microphone_needs_access">Microphone needs access</string>
     <string name="dish_microphone_needs_usb">Microphone needs USB</string>

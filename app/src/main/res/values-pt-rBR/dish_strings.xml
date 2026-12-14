@@ -24,6 +24,7 @@
     <string name="dish_connection_lost">Conexão perdida</string>
     <string name="dish_controller">Controle</string>
     <string name="dish_couldn_t_bind">Não foi possível vincular</string>
+    <string name="dish_custom_connection">Conexão personalizada</string>
     <string name="dish_disconnect">Desconectar</string>
     <string name="dish_disconnected_on_the_pc">Desconectado no PC</string>
     <string name="dish_emulate_as">Emular como</string>
@@ -37,6 +38,7 @@
     <string name="dish_its_key_no_longer_matches">A chave não corresponde mais</string>
     <string name="dish_layout_guessed">Layout estimado</string>
     <string name="dish_light_bar_needs_direct">Barra de luz exige Direct</string>
+    <string name="dish_manage_connections">Gerenciar conexões</string>
     <string name="dish_microphone_needs_access">Microfone precisa de acesso</string>
     <string name="dish_microphone_needs_usb">Microfone precisa de USB</string>
     <string name="dish_microphone_off_on_the_pc">Microfone desligado no PC</string>

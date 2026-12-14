@@ -63,7 +63,7 @@
     <string name="setup_conn_bt_host_title">Bluetooth host</string>
     <string name="setup_conn_bt_host_body">Telefon se uparuje s PC-om kao pad. Bez PC aplikacije.</string>
     <string name="setup_conn_satellite_pick_title">Odaberite svoj PC</string>
-    <string name="setup_conn_scanning_eyebrow">Skeniranje vašeg Wi-Fi-ja</string>
+    <string name="setup_conn_scanning_eyebrow">Pronađeno na mreži</string>
     <string name="setup_conn_host_unnamed">Vaš PC</string>
     <string name="setup_conn_status_ready">Spreman, uparen</string>
     <string name="setup_conn_status_needs_pairing">Potrebno uparivanje, PIN</string>

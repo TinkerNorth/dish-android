@@ -9,7 +9,6 @@
 
     <!-- Page Connexions (activity_connections.xml). -->
     <string name="title_connections">Connexions</string>
-    <string name="action_scan">Scanner</string>
     <string name="action_scanning">Recherche…</string>
     <string name="action_add">Ajouter</string>
 
@@ -185,7 +184,7 @@
     <string name="ml_dest_section">Hôtes Moonlight</string>
     <string name="ml_dest_sublabel">Hôte Moonlight · %1$s</string>
     <string name="ml_dest_empty_title">Aucun hôte Moonlight trouvé</string>
-    <string name="ml_dest_empty_body">Un PC apparaît ici dès que Sunshine, Apollo ou Wolf y tourne et que les deux machines sont sur le même réseau. Vous pouvez aussi en ajouter un par adresse.</string>
+    <string name="ml_dest_empty_body">Un PC apparaît ici dès que Sunshine, Apollo ou Wolf y tourne et que les deux machines sont sur le même réseau. Vous pouvez aussi ajouter une connexion personnalisée.</string>
     <string name="bt_transient_ready_to_pair">Prête à appairer : repérez cet appareil sur votre hôte</string>
     <string name="bt_transient_acquiring">Acquisition du profil HID…</string>
     <string name="bt_transient_idle">Inactive</string>

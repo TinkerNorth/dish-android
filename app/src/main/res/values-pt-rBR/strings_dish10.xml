@@ -1,21 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="action_back">Voltar</string>
+    <string name="action_continue">Continuar</string>
     <string name="action_discard">Descartar</string>
     <string name="action_keep_editing">Continuar editando</string>
     <string name="action_rename">Renomear</string>
     <string name="action_reset_all">Redefinir tudo</string>
     <string name="action_reset_default">Restaurar padrão</string>
     <string name="action_save">Salvar</string>
+    <string name="action_scan_again">Buscar novamente</string>
     <string name="action_undo">Desfazer</string>
     <string name="add_host_address_label">Host ou endereço (host[:porta])</string>
     <string name="add_host_address_placeholder">192.168.1.20 ou [fe80::1]:9443</string>
     <string name="add_host_custom_udp_toggle">Porta UDP personalizada</string>
     <string name="add_host_error_invalid">Digite um host válido, IPv4 ou endereço IPv6 entre colchetes.</string>
     <string name="add_host_udp_port_label">Porta UDP (padrão 9876)</string>
-    <string name="binding_add_pc">Adicionar um PC</string>
     <string name="binding_bluetooth_locked_note">Este host Bluetooth fixa o tipo de controle ao perfil emparelhado.</string>
-    <string name="binding_destination_empty">Nenhum PC emparelhado ainda. Adicione um PC para vincular este controle.</string>
+    <string name="binding_destination_empty">Nenhum PC emparelhado ainda. Gerencie as conexões ou adicione uma conexão personalizada para vincular este controle.</string>
     <string name="binding_direct_description">Comunica-se direto com o controle via USB para menor atraso e recursos completos.</string>
     <string name="binding_discard_body">Suas alterações nesta vinculação ainda não foram aplicadas.</string>
     <string name="binding_discard_title">Descartar alterações?</string>
@@ -28,7 +29,10 @@
     <string name="binding_select_destination_hint">Escolha um PC para ver o que chega ao jogo.</string>
     <string name="binding_standard_description">Usa a camada de entrada integrada do Android para ampla compatibilidade.</string>
     <string name="binding_what_reaches_game">O que chega ao jogo</string>
-    <string name="connections_add_by_address">Adicionar por endereço</string>
+    <string name="connections_found_on_network">Encontrados na rede</string>
+    <string name="connections_get_satellite">Obter o Satellite</string>
+    <string name="connections_looking_for_network">Procurando conexões na sua rede…</string>
+    <string name="connections_searching">Procurando…</string>
     <string name="connections_title">Conexões</string>
     <string name="controller_deadzone_left">Zona morta do analógico esquerdo</string>
     <string name="controller_deadzone_right">Zona morta do analógico direito</string>
@@ -51,6 +55,10 @@
     <string name="feature_player_leds">LEDs de jogador</string>
     <string name="feature_trigger_effects">Efeitos de gatilho</string>
     <string name="feature_trigger_rumble">Vibração dos gatilhos</string>
+    <string name="local_network_denied_body">O acesso à rede local está desativado. Abra as Configurações para permiti-lo ou adicione um PC com uma conexão personalizada.</string>
+    <string name="local_network_open_settings">Abrir Configurações</string>
+    <string name="local_network_primer_body">O Dish precisa de acesso à rede local para encontrar PCs com Satellite e Moonlight no seu Wi-Fi.</string>
+    <string name="local_network_primer_title">Permitir acesso à rede local</string>
     <string name="mouse_uipi_refused_banner">O Windows bloqueou a entrada do ponteiro em uma janela elevada. Volte para uma janela normal para continuar.</string>
     <string name="nav_connections">Conexões</string>
     <string name="nav_controllers">Controles</string>

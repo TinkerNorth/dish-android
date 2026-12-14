@@ -1,21 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="action_back">Back</string>
+    <string name="action_continue">Continue</string>
     <string name="action_discard">Discard</string>
     <string name="action_keep_editing">Keep editing</string>
     <string name="action_rename">Rename</string>
     <string name="action_reset_all">Reset all</string>
     <string name="action_reset_default">Reset to default</string>
     <string name="action_save">Save</string>
+    <string name="action_scan_again">Scan again</string>
     <string name="action_undo">Undo</string>
     <string name="add_host_address_label">Host or address (host[:port])</string>
     <string name="add_host_address_placeholder">192.168.1.20 or [fe80::1]:9443</string>
     <string name="add_host_custom_udp_toggle">Custom UDP port</string>
     <string name="add_host_error_invalid">Enter a valid host, IPv4, or bracketed IPv6 address.</string>
     <string name="add_host_udp_port_label">UDP port (default 9876)</string>
-    <string name="binding_add_pc">Add a PC</string>
     <string name="binding_bluetooth_locked_note">This Bluetooth host locks the controller type to its paired profile.</string>
-    <string name="binding_destination_empty">No paired PCs yet. Add a PC to bind this controller.</string>
+    <string name="binding_destination_empty">No paired PCs yet. Manage connections or add a custom connection to bind this controller.</string>
     <string name="binding_direct_description">Talks straight to the controller over USB for lower delay and full features.</string>
     <string name="binding_discard_body">Your changes to this binding haven\'t been applied yet.</string>
     <string name="binding_discard_title">Discard changes?</string>
@@ -28,7 +29,10 @@
     <string name="binding_select_destination_hint">Pick a PC to see what reaches your game.</string>
     <string name="binding_standard_description">Uses Android\'s built-in input layer for broad compatibility.</string>
     <string name="binding_what_reaches_game">What reaches your game</string>
-    <string name="connections_add_by_address">Add by address</string>
+    <string name="connections_found_on_network">Found on network</string>
+    <string name="connections_get_satellite">Get Satellite</string>
+    <string name="connections_looking_for_network">Looking for connections on your network…</string>
+    <string name="connections_searching">Searching…</string>
     <string name="connections_title">Connections</string>
     <string name="controller_deadzone_left">Left stick dead zone</string>
     <string name="controller_deadzone_right">Right stick dead zone</string>
@@ -50,6 +54,10 @@
     <string name="feature_player_leds">Player LEDs</string>
     <string name="feature_trigger_effects">Trigger effects</string>
     <string name="feature_trigger_rumble">Trigger rumble</string>
+    <string name="local_network_denied_body">Local network access is off. Open Settings to allow it, or add a PC with a custom connection.</string>
+    <string name="local_network_open_settings">Open Settings</string>
+    <string name="local_network_primer_body">Dish needs local network access to find Satellite and Moonlight PCs on your Wi-Fi.</string>
+    <string name="local_network_primer_title">Allow local network access</string>
     <string name="mouse_uipi_refused_banner">Windows blocked pointer input for an elevated window. Switch back to a normal window to continue.</string>
     <string name="nav_connections">Connections</string>
     <string name="nav_controllers">Controllers</string>

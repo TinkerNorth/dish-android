@@ -69,7 +69,7 @@
     <string name="setup_conn_bt_host_title">Bluetooth-Host</string>
     <string name="setup_conn_bt_host_body">Das Handy koppelt sich als Pad mit dem PC. Keine PC-App.</string>
     <string name="setup_conn_satellite_pick_title">Wähle deinen PC</string>
-    <string name="setup_conn_scanning_eyebrow">Dein WLAN wird durchsucht</string>
+    <string name="setup_conn_scanning_eyebrow">Im Netzwerk gefunden</string>
     <string name="setup_conn_host_unnamed">Dein PC</string>
     <string name="setup_conn_status_ready">Bereit, gekoppelt</string>
     <string name="setup_conn_status_needs_pairing">Kopplung nötig, PIN</string>

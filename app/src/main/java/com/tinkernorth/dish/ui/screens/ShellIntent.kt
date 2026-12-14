@@ -5,8 +5,6 @@ package com.tinkernorth.dish.ui.screens
 
 import androidx.compose.runtime.Immutable
 import com.tinkernorth.dish.source.store.RemapButton
-import com.tinkernorth.dish.ui.connections.ParsedHostPort
-import com.tinkernorth.dish.ui.connections.ParsedSatelliteAddress
 
 /**
  * UI intents dispatched from [DishMainShell] into [MainShellController].
@@ -74,19 +72,17 @@ sealed interface ShellIntent {
 
     data object ScanConnections : ShellIntent
 
+    data object RequestLocalNetworkPermission : ShellIntent
+
+    data object OpenAppSettings : ShellIntent
+
     data object OpenAddAddressSheet : ShellIntent
 
     data object DismissAddAddressSheet : ShellIntent
 
-    data class SubmitManualSatellite(
-        val address: ParsedSatelliteAddress,
-    ) : ShellIntent
-
-    data class SubmitManualMoonlight(
-        val hostPort: ParsedHostPort,
-    ) : ShellIntent
-
     data object AddBluetoothHost : ShellIntent
+
+    data object OpenGetSatellite : ShellIntent
 
     data class BlockerAction(
         val blockerId: String,

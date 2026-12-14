@@ -182,7 +182,7 @@ class AppStartupTest {
     @Test
     fun `real initializers declare strictly ordered phases`() {
         val streamingCore = StreamingCoreInitializer(mockk(), mockk(), mockk(), mockk())
-        val sessions = SessionObserversInitializer(mockk(), mockk(), mockk(), mockk())
+        val sessions = SessionObserversInitializer(mockk(), mockk(), mockk(), mockk(), mockk())
         val hardware = HardwareInputInitializer(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk())
         val inputLifecycle = InputLifecycleObserversInitializer(mockk(), mockk(), mockk(), mockk(), mockk())
         val bluetooth = BluetoothObserversInitializer(mockk(), mockk(), mockk())

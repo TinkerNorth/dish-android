@@ -11,11 +11,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tinkernorth.dish.composer.ForegroundDiscoveryCoordinator
 import com.tinkernorth.dish.composer.MicIndicatorCoordinator
 import com.tinkernorth.dish.composer.PlayComposer
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.store.ThemeMode
 import com.tinkernorth.dish.source.update.UpdateNotices
+import com.tinkernorth.dish.ui.connections.ConnectionsBlockerFeed
 import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
 import com.tinkernorth.dish.ui.main.ConfigureBindingsViewModel
 import com.tinkernorth.dish.ui.main.MainViewModel
@@ -35,6 +37,8 @@ internal class MainShellComposeSources(
     val controller: MainShellController,
     val play: PlayComposer,
     val micIndicator: MicIndicatorCoordinator,
+    val foregroundDiscovery: ForegroundDiscoveryCoordinator,
+    val blockerFeed: ConnectionsBlockerFeed,
     val hostFeatures: SatelliteHostFeaturesStore,
     val updateNotices: UpdateNotices,
     val snackbarHostState: SnackbarHostState,
@@ -82,6 +86,8 @@ internal fun MainShellComposeRoot(
             showDiscardNavDialog = navState.pendingNavigation != null,
             snackbarHostState = sources.snackbarHostState,
             onIntent = onIntent,
+            onSubmitManualSatellite = sources.controller::submitManualSatellite,
+            onSubmitManualMoonlight = sources.controller::submitManualMoonlight,
             sessionBarContent = { compact ->
                 SessionBarLeaf(sources = sources, compact = compact, onIntent = onIntent)
             },

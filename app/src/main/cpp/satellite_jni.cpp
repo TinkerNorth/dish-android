@@ -820,8 +820,23 @@ JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_SessionNative_startRec
     s->receiver.start([s] { receiveThread(s); });
 }
 
+static std::atomic<bool> g_discoveryCancelled{false};
+
+JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_SessionNative_resetDiscoveryCancel(
+    JNIEnv*, jobject) {
+    g_discoveryCancelled.store(false, std::memory_order_release);
+}
+
+JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_SessionNative_cancelDiscovery(JNIEnv*,
+                                                                                       jobject) {
+    g_discoveryCancelled.store(true, std::memory_order_release);
+}
+
 JNIEXPORT jstring JNICALL Java_com_tinkernorth_dish_core_jni_SessionNative_discoverServers(
     JNIEnv* env, jobject, jint discPort, jint timeoutMs) {
+    if (g_discoveryCancelled.load(std::memory_order_acquire)) {
+        return env->NewStringUTF("[]");
+    }
     int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     if (sock < 0) return env->NewStringUTF("[]");
     int reuse = 1;
@@ -835,17 +850,18 @@ JNIEXPORT jstring JNICALL Java_com_tinkernorth_dish_core_jni_SessionNative_disco
         close(sock);
         return env->NewStringUTF("[]");
     }
-    struct timeval tv = {0, 300000};
+    struct timeval tv = {0, 100000};
     setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     std::string result = "[";
     bool first = true;
     std::vector<std::string> seen;
     const uint64_t deadline = nowMs() + (uint64_t)timeoutMs;
-    while (nowMs() < deadline) {
+    while (nowMs() < deadline && !g_discoveryCancelled.load(std::memory_order_acquire)) {
         char buf[1024];
         struct sockaddr_in from = {};
         socklen_t fl = sizeof(from);
         int n = (int)recvfrom(sock, buf, sizeof(buf) - 1, 0, (struct sockaddr*)&from, &fl);
+        if (g_discoveryCancelled.load(std::memory_order_acquire)) break;
         if (n <= 0) continue;
         buf[n] = '\0';
         if (strstr(buf, "\"service\":\"satellite\"") == nullptr) continue;

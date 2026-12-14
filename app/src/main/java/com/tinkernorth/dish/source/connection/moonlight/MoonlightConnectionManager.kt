@@ -21,8 +21,10 @@ import com.tinkernorth.dish.repository.RememberedBinding
 import com.tinkernorth.dish.repository.RememberedMoonlightRepository
 import com.tinkernorth.dish.source.store.MoonlightHostFactsStore
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +36,7 @@ import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -68,6 +71,8 @@ class MoonlightConnectionManager
 
         private val _discovered = MutableStateFlow<List<MoonlightHost>>(emptyList())
         val discovered: StateFlow<List<MoonlightHost>> = _discovered.asStateFlow()
+        private val discoveryLock = Mutex()
+        private var manualDiscoveryJob: Job? = null
 
         private val _isScanning = MutableStateFlow(false)
         val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
@@ -177,16 +182,64 @@ class MoonlightConnectionManager
          */
         fun startDiscovery() {
             if (!_isScanning.compareAndSet(expect = false, update = true)) return
-            scope.launch {
+            manualDiscoveryJob =
+                scope.launch {
+                    try {
+                        sweepDiscoveryOnce()
+                    } finally {
+                        _isScanning.value = false
+                    }
+                }
+        }
+
+        fun stopDiscovery() {
+            manualDiscoveryJob?.cancel()
+            manualDiscoveryJob = null
+        }
+
+        /**
+         * Runs one bounded mDNS discovery sweep and updates [discovered] only when
+         * the canonical host list changed, so idle foreground sweeps emit zero churn.
+         */
+        suspend fun sweepDiscoveryOnce() {
+            discoveryLock.withLock {
                 val found =
                     runCatching { discovery.discover(DISCOVERY_TIMEOUT_MS) }
-                        .onFailure { Log.w(TAG, "discovery failed: ${it.message}", it) }
+                        .onFailure(::logDiscoveryFailure)
                         .getOrDefault(emptyList())
-                Log.i(TAG, "discovery found ${found.size} host(s), had ${_discovered.value.size}")
-                _discovered.value = _discovered.value.filterNot { old -> found.any { it.id == old.id } } + found
-                _isScanning.value = false
+                val current = _discovered.value
+                val merged = mergeDiscoveredMoonlightHosts(current, found)
+                if (moonlightHostsDiffer(current, merged)) {
+                    Log.i(TAG, "discovery found ${found.size} host(s), had ${current.size} -> ${merged.size}")
+                    _discovered.value = merged
+                }
             }
         }
+
+        private fun logDiscoveryFailure(error: Throwable) {
+            if (error is CancellationException) throw error
+            Log.w(TAG, "discovery failed: ${error.message}", error)
+        }
+
+        /** Probe a manually typed address and add it if it answers /serverinfo. */
+        suspend fun probeAndAddManualHost(
+            address: String,
+            httpPort: Int,
+        ): MoonlightManualAddResult =
+            withContext(ioDispatcher) {
+                val info = pairingCoordinator.probeServerInfo(address, httpPort)
+                if (info == null) {
+                    Log.w(TAG, "manual add: nothing answered /serverinfo at $address:$httpPort")
+                    return@withContext MoonlightManualAddResult.Failed(MoonlightError.NoHostAnswered(address, httpPort))
+                }
+                val host = manualHostFrom(address, httpPort, info)
+                Log.i(TAG, "manual add: a host at $address:$httpPort as ${host.id}")
+                _discovered.mergeHost(host)
+                rememberInterest(host)
+                keepFirstUniqueId(host.id, info)
+                val alreadyPaired = store.get(host.id)?.paired == true
+                MoonlightManualAddResult.Added(host = host, alreadyPaired = alreadyPaired)
+            }
 
         /** Probe a manually typed address and add it if it answers /serverinfo. */
         fun addManualHost(
@@ -194,17 +247,10 @@ class MoonlightConnectionManager
             httpPort: Int,
         ) {
             scope.launch(ioDispatcher) {
-                val info = pairingCoordinator.probeServerInfo(address, httpPort)
-                if (info == null) {
-                    Log.w(TAG, "manual add: nothing answered /serverinfo at $address:$httpPort")
-                    _events.emit(MoonlightConnectionEvent.Error(MoonlightError.NoHostAnswered(address, httpPort)))
-                    return@launch
+                val outcome = probeAndAddManualHost(address, httpPort)
+                if (outcome is MoonlightManualAddResult.Failed) {
+                    _events.emit(MoonlightConnectionEvent.Error(outcome.error))
                 }
-                val host = manualHostFrom(address, httpPort, info)
-                Log.i(TAG, "manual add: a host at $address:$httpPort as ${host.id}")
-                _discovered.mergeHost(host)
-                rememberInterest(host)
-                keepFirstUniqueId(host.id, info)
             }
         }
 
@@ -544,3 +590,54 @@ class MoonlightConnectionManager
             const val DISCOVERY_TIMEOUT_MS = 4000
         }
     }
+
+private data class MoonlightHostProjection(
+    val id: String,
+    val name: String,
+    val address: String,
+    val httpPort: Int,
+    val httpsPort: Int,
+    val uniqueId: String,
+)
+
+private fun moonlightHostProjection(host: MoonlightHost): MoonlightHostProjection =
+    MoonlightHostProjection(
+        id = host.id,
+        name = host.name,
+        address = host.address,
+        httpPort = host.httpPort,
+        httpsPort = host.httpsPort,
+        uniqueId = host.uniqueId,
+    )
+
+private fun moonlightHostsDiffer(
+    current: List<MoonlightHost>,
+    merged: List<MoonlightHost>,
+): Boolean = current.map(::moonlightHostProjection) != merged.map(::moonlightHostProjection)
+
+private fun mergeDiscoveredMoonlightHosts(
+    current: List<MoonlightHost>,
+    found: List<MoonlightHost>,
+): List<MoonlightHost> {
+    if (found.isEmpty()) return current
+    val incomingById = found.associateBy { it.id }
+    val existingIds = current.mapTo(mutableSetOf()) { it.id }
+    val updated =
+        current.map { old ->
+            val incoming = incomingById[old.id]
+            if (incoming == null) {
+                old
+            } else {
+                incoming.copy(
+                    httpsPort = if (incoming.httpsPort != MoonlightHost.DEFAULT_HTTPS_PORT) incoming.httpsPort else old.httpsPort,
+                    uniqueId = incoming.uniqueId.ifEmpty { old.uniqueId },
+                    manual = old.manual || incoming.manual,
+                )
+            }
+        }
+    val added =
+        found
+            .filterNot { it.id in existingIds }
+            .sortedWith(compareBy(MoonlightHost::name, MoonlightHost::address, MoonlightHost::httpPort))
+    return updated + added
+}

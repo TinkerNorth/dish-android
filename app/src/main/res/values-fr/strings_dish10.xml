@@ -1,21 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="action_back">Retour</string>
+    <string name="action_continue">Continuer</string>
     <string name="action_discard">Ignorer</string>
     <string name="action_keep_editing">Continuer l\'édition</string>
     <string name="action_rename">Renommer</string>
     <string name="action_reset_all">Tout réinitialiser</string>
     <string name="action_reset_default">Réinitialiser par défaut</string>
     <string name="action_save">Enregistrer</string>
+    <string name="action_scan_again">Rechercher à nouveau</string>
     <string name="action_undo">Annuler</string>
     <string name="add_host_address_label">Hôte ou adresse (hôte[:port])</string>
     <string name="add_host_address_placeholder">192.168.1.20 ou [fe80::1]:9443</string>
     <string name="add_host_custom_udp_toggle">Port UDP personnalisé</string>
     <string name="add_host_error_invalid">Saisissez un hôte valide, une adresse IPv4 ou IPv6 entre crochets.</string>
     <string name="add_host_udp_port_label">Port UDP (par défaut 9876)</string>
-    <string name="binding_add_pc">Ajouter un PC</string>
     <string name="binding_bluetooth_locked_note">Cet hôte Bluetooth verrouille le type de manette sur son profil associé.</string>
-    <string name="binding_destination_empty">Aucun PC associé. Ajoutez un PC pour lier cette manette.</string>
+    <string name="binding_destination_empty">Aucun PC associé. Gérez les connexions ou ajoutez une connexion personnalisée pour lier cette manette.</string>
     <string name="binding_direct_description">Communique directement avec la manette en USB pour une latence réduite et toutes les fonctions.</string>
     <string name="binding_discard_body">Vos modifications de cette liaison n\'ont pas encore été appliquées.</string>
     <string name="binding_discard_title">Ignorer les modifications ?</string>
@@ -28,7 +29,10 @@
     <string name="binding_select_destination_hint">Choisissez un PC pour voir ce qui parvient à votre jeu.</string>
     <string name="binding_standard_description">Utilise la couche d\'entrée intégrée d\'Android pour une compatibilité maximale.</string>
     <string name="binding_what_reaches_game">Ce qui parvient à votre jeu</string>
-    <string name="connections_add_by_address">Ajouter par adresse</string>
+    <string name="connections_found_on_network">Trouvés sur le réseau</string>
+    <string name="connections_get_satellite">Obtenir Satellite</string>
+    <string name="connections_looking_for_network">Recherche de connexions sur votre réseau…</string>
+    <string name="connections_searching">Recherche…</string>
     <string name="connections_title">Connexions</string>
     <string name="controller_deadzone_left">Zone morte du stick gauche</string>
     <string name="controller_deadzone_right">Zone morte du stick droit</string>
@@ -51,6 +55,10 @@
     <string name="feature_player_leds">LED de joueur</string>
     <string name="feature_trigger_effects">Effets de gâchette</string>
     <string name="feature_trigger_rumble">Vibration des gâchettes</string>
+    <string name="local_network_denied_body">L\'accès au réseau local est désactivé. Ouvrez les paramètres pour l\'autoriser ou ajoutez un PC avec une connexion personnalisée.</string>
+    <string name="local_network_open_settings">Ouvrir les paramètres</string>
+    <string name="local_network_primer_body">Dish a besoin d\'un accès au réseau local pour trouver les PC Satellite et Moonlight sur votre Wi-Fi.</string>
+    <string name="local_network_primer_title">Autoriser l\'accès au réseau local</string>
     <string name="mouse_uipi_refused_banner">Windows a bloqué la saisie du pointeur pour une fenêtre élevée. Revenez à une fenêtre normale pour continuer.</string>
     <string name="nav_connections">Connexions</string>
     <string name="nav_controllers">Manettes</string>

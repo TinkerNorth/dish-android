@@ -194,6 +194,15 @@
                         android:text="@string/setup_conn_get_satellite" />
                 </LinearLayout>
             </LinearLayout>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnCustomConnection"
+                style="@style/Widget.Dish.Button.Outlined"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/spacing_xl"
+                android:text="@string/dish_custom_connection"
+                android:visibility="visible" />
             </LinearLayout>
         </androidx.constraintlayout.widget.ConstraintLayout>
     </androidx.core.widget.NestedScrollView>
@@ -229,4 +238,9 @@
             android:visibility="gone"
             tools:visibility="visible" />
     </LinearLayout>
+
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/composeSetupSheet"
+        android:layout_width="0dp"
+        android:layout_height="0dp" />
 </LinearLayout>

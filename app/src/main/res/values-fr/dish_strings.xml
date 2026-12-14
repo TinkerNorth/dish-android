@@ -24,6 +24,7 @@
     <string name="dish_connection_lost">Connexion perdue</string>
     <string name="dish_controller">Manette</string>
     <string name="dish_couldn_t_bind">Impossible de lier</string>
+    <string name="dish_custom_connection">Connexion personnalisée</string>
     <string name="dish_disconnect">Déconnecter</string>
     <string name="dish_disconnected_on_the_pc">Déconnecté sur le PC</string>
     <string name="dish_emulate_as">Émuler en</string>
@@ -37,6 +38,7 @@
     <string name="dish_its_key_no_longer_matches">Sa clé ne correspond plus</string>
     <string name="dish_layout_guessed">Disposition estimée</string>
     <string name="dish_light_bar_needs_direct">Barre lumineuse exige Direct</string>
+    <string name="dish_manage_connections">Gérer les connexions</string>
     <string name="dish_microphone_needs_access">Micro nécessite un accès</string>
     <string name="dish_microphone_needs_usb">Micro nécessite USB</string>
     <string name="dish_microphone_off_on_the_pc">Micro désactivé sur le PC</string>

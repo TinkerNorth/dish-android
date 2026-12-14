@@ -146,7 +146,9 @@ sealed interface ControllerDetailIntent {
 
     data object DiscardDraft : ControllerDetailIntent
 
-    data object AddConnection : ControllerDetailIntent
+    data object ManageConnections : ControllerDetailIntent
+
+    data object CustomConnection : ControllerDetailIntent
 
     data class SelectMoonlightApp(
         val app: MoonlightAppUi,
@@ -192,7 +194,8 @@ internal class UnifiedDetailCallbacks(
     val onOpenButtonRemap: (slotId: String) -> Unit,
     val onCheckButtons: (slotId: String, name: String) -> Unit,
     val onOpenSettings: () -> Unit,
-    val onAddConnection: () -> Unit,
+    val onManageConnections: () -> Unit,
+    val onCustomConnection: () -> Unit,
     val onRequestMicPermission: () -> Unit,
     val onUnbindConfirmed: (slotId: String) -> Unit,
 )

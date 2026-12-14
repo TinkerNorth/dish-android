@@ -1,12 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="action_back">Atrás</string>
+    <string name="action_continue">Continuar</string>
     <string name="action_discard">Descartar</string>
     <string name="action_keep_editing">Seguir editando</string>
     <string name="action_rename">Renombrar</string>
     <string name="action_reset_all">Restablecer todo</string>
     <string name="action_reset_default">Restablecer predeterminado</string>
     <string name="action_save">Guardar</string>
+    <string name="action_scan_again">Buscar de nuevo</string>
     <string name="action_undo">Deshacer</string>
     <string name="add_host_address_label">Host o dirección (host[:puerto])</string>
     <string name="add_host_address_placeholder">192.168.1.20 o [fe80::1]:9443</string>
@@ -16,7 +18,10 @@
     <string name="binding_discard_body">Tus cambios en esta vinculación aún no se han aplicado.</string>
     <string name="binding_discard_title">¿Descartar cambios?</string>
     <string name="binding_last_used_on_pc">Último usado en %2$s: %1$s</string>
-    <string name="connections_add_by_address">Añadir por dirección</string>
+    <string name="connections_found_on_network">Encontrados en la red</string>
+    <string name="connections_get_satellite">Obtener Satellite</string>
+    <string name="connections_looking_for_network">Buscando conexiones en tu red…</string>
+    <string name="connections_searching">Buscando…</string>
     <string name="connections_title">Conexiones</string>
     <string name="controller_deadzone_left">Zona muerta del stick izquierdo</string>
     <string name="controller_deadzone_right">Zona muerta del stick derecho</string>
@@ -38,6 +43,10 @@
     <string name="feature_player_leds">LED de jugador</string>
     <string name="feature_trigger_effects">Efectos de gatillo</string>
     <string name="feature_trigger_rumble">Vibración de gatillos</string>
+    <string name="local_network_denied_body">El acceso a la red local está desactivado. Abre Ajustes para permitirlo o añade un PC con una conexión personalizada.</string>
+    <string name="local_network_open_settings">Abrir Ajustes</string>
+    <string name="local_network_primer_body">Dish necesita acceso a la red local para encontrar PCs con Satellite y Moonlight en tu Wi-Fi.</string>
+    <string name="local_network_primer_title">Permitir acceso a la red local</string>
     <string name="mouse_uipi_refused_banner">Windows bloqueó la entrada del puntero en una ventana elevada. Vuelve a una ventana normal para continuar.</string>
     <string name="nav_connections">Conexiones</string>
     <string name="nav_controllers">Mandos</string>
@@ -96,9 +105,8 @@
         <item quantity="many">Transmitiendo a %1$d PC (%2$d mandos)</item>
         <item quantity="other">Transmitiendo a %1$d PC (%2$d mandos)</item>
     </plurals>
-    <string name="binding_add_pc">Añadir un PC</string>
     <string name="binding_bluetooth_locked_note">Este host Bluetooth fija el tipo de mando a su perfil emparejado.</string>
-    <string name="binding_destination_empty">Aún no hay PCs emparejados. Añade un PC para vincular este mando.</string>
+    <string name="binding_destination_empty">Aún no hay PCs emparejados. Gestiona las conexiones o añade una conexión personalizada para vincular este mando.</string>
     <string name="binding_direct_description">Habla directamente con el mando por USB para menor latencia y funciones completas.</string>
     <string name="binding_gone_message">Este mando no está conectado ahora mismo.</string>
     <string name="binding_input_path_label">Ruta de entrada</string>

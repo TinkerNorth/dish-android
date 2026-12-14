@@ -15,7 +15,6 @@
 
     <!-- Connections page (activity_connections.xml). -->
     <string name="title_connections">Connections</string>
-    <string name="action_scan">Scan</string>
     <string name="action_scanning">Scanning…</string>
     <string name="action_add">Add</string>
 
@@ -233,7 +232,7 @@
     <string name="ml_dest_section">Moonlight hosts</string>
     <string name="ml_dest_sublabel">Moonlight host · %1$s</string>
     <string name="ml_dest_empty_title">No Moonlight hosts found</string>
-    <string name="ml_dest_empty_body">A PC appears here once Sunshine, Apollo or Wolf is running on it and both machines are on the same network. You can also add one by address.</string>
+    <string name="ml_dest_empty_body">A PC appears here once Sunshine, Apollo, or Wolf is running on it and both machines are on the same network. You can also add a custom connection.</string>
 
     <string name="bt_transient_ready_to_pair">Ready to pair. Find this device on your host</string>
     <string name="bt_transient_acquiring">Acquiring HID profile…</string>

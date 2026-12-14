@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -113,7 +114,17 @@ internal fun UnifiedDestinationSection(
                     color = DishTheme.colors.muted,
                 )
                 Spacer(modifier = Modifier.height(DishSpace.s4))
-                AddPcButton(onAddPc = { onIntent(ControllerDetailIntent.AddConnection) })
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
+                    verticalArrangement = Arrangement.spacedBy(DishSpace.s3),
+                ) {
+                    ManageConnectionsButton(
+                        onManageConnections = { onIntent(ControllerDetailIntent.ManageConnections) },
+                    )
+                    OutlinedButton(onClick = { onIntent(ControllerDetailIntent.CustomConnection) }) {
+                        Text(text = stringResource(id = R.string.dish_custom_connection))
+                    }
+                }
             }
         } else {
             ui.hosts.forEach { host ->
@@ -123,7 +134,7 @@ internal fun UnifiedDestinationSection(
                     onSelect = { onIntent(ControllerDetailIntent.SelectHost(host.id)) },
                 )
             }
-            AddPcButton(onAddPc = { onIntent(ControllerDetailIntent.AddConnection) })
+            ManageConnectionsButton(onManageConnections = { onIntent(ControllerDetailIntent.ManageConnections) })
         }
     }
 }
@@ -163,15 +174,9 @@ private fun DestinationHostRadioRow(
 }
 
 @Composable
-private fun AddPcButton(onAddPc: () -> Unit) {
-    FilledTonalButton(onClick = onAddPc) {
-        Icon(
-            painter = painterResource(id = R.drawable.ic_add),
-            contentDescription = null,
-            modifier = Modifier.size(DishSize.glyphSm),
-        )
-        Spacer(modifier = Modifier.size(DishSpace.s2))
-        Text(text = stringResource(id = R.string.binding_add_pc))
+private fun ManageConnectionsButton(onManageConnections: () -> Unit) {
+    FilledTonalButton(onClick = onManageConnections) {
+        Text(text = stringResource(id = R.string.dish_manage_connections))
     }
 }
 

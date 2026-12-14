@@ -63,7 +63,7 @@
     <string name="setup_conn_bt_host_title">Host Bluetooth</string>
     <string name="setup_conn_bt_host_body">El teléfono se empareja con el PC como un mando. Sin app para PC.</string>
     <string name="setup_conn_satellite_pick_title">Elige tu PC</string>
-    <string name="setup_conn_scanning_eyebrow">Buscando en tu Wi-Fi</string>
+    <string name="setup_conn_scanning_eyebrow">Encontrados en la red</string>
     <string name="setup_conn_host_unnamed">Tu PC</string>
     <string name="setup_conn_status_ready">Listo, emparejado</string>
     <string name="setup_conn_status_needs_pairing">Necesita emparejamiento, PIN</string>

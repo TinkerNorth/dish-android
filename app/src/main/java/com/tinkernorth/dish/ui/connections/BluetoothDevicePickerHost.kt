@@ -8,8 +8,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.activity.ComponentActivity
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -41,7 +41,7 @@ internal interface BluetoothPickerCallbacks {
 }
 
 internal class BluetoothDevicePickerSession(
-    private val activity: AppCompatActivity,
+    private val activity: ComponentActivity,
     private val btRegistry: BluetoothGamepadRegistry,
     private val btScanner: BluetoothDeviceScanner,
     btPermissionState: BluetoothPermissionStateObserver,

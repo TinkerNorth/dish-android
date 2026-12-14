@@ -18,6 +18,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.app.ActivityCompat
 import androidx.core.graphics.Insets
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.ViewCompat
@@ -33,6 +34,7 @@ import com.tinkernorth.dish.composer.AwayMeter
 import com.tinkernorth.dish.composer.AwayNumbers
 import com.tinkernorth.dish.composer.CapabilityComposer
 import com.tinkernorth.dish.composer.ConnectionCoordinator
+import com.tinkernorth.dish.composer.ForegroundDiscoveryCoordinator
 import com.tinkernorth.dish.composer.MicIndicatorCoordinator
 import com.tinkernorth.dish.composer.PhysicalReachabilityComposer
 import com.tinkernorth.dish.composer.PlayComposer
@@ -41,8 +43,11 @@ import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.databinding.ActivityMainBinding
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.overlay.GamepadActivityHost
+import com.tinkernorth.dish.source.bluetooth.BluetoothDeviceScanner
+import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
 import com.tinkernorth.dish.source.connection.ConnectionEvent
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
+import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionEvent
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.inputrate.FrameworkInputTimingStore
 import com.tinkernorth.dish.source.notification.DishNotifications
@@ -50,9 +55,9 @@ import com.tinkernorth.dish.source.store.DimTimeoutStore
 import com.tinkernorth.dish.source.store.OnboardingPreferenceStore
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.system.BackgroundPlayLedger
+import com.tinkernorth.dish.source.system.BluetoothPermissionStateObserver
 import com.tinkernorth.dish.source.system.PERMISSION
 import com.tinkernorth.dish.source.system.StoppedInBackground
-import com.tinkernorth.dish.source.system.isGranted
 import com.tinkernorth.dish.source.update.UpdateNotices
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
 import com.tinkernorth.dish.ui.common.DishNavigator
@@ -70,8 +75,13 @@ import com.tinkernorth.dish.ui.common.enableDishEdgeToEdge
 import com.tinkernorth.dish.ui.common.observeWhileStarted
 import com.tinkernorth.dish.ui.common.openExternalLink
 import com.tinkernorth.dish.ui.common.takeFloatRequest
+import com.tinkernorth.dish.ui.connections.BluetoothHostPairingFlow
+import com.tinkernorth.dish.ui.connections.ConnectionsBlockerFeed
 import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
+import com.tinkernorth.dish.ui.connections.MoonlightPinDialogHost
+import com.tinkernorth.dish.ui.connections.postMoonlightEventNotification
 import com.tinkernorth.dish.ui.screens.ControllerDetailViewModel
+import com.tinkernorth.dish.ui.screens.DishPlace
 import com.tinkernorth.dish.ui.screens.DishSettingsViewModel
 import com.tinkernorth.dish.ui.screens.MainShellActivityHooks
 import com.tinkernorth.dish.ui.screens.MainShellComposeRoot
@@ -80,7 +90,8 @@ import com.tinkernorth.dish.ui.screens.MainShellController
 import com.tinkernorth.dish.ui.screens.MainShellDeps
 import com.tinkernorth.dish.ui.screens.MainShellNavigationViewModel
 import com.tinkernorth.dish.ui.screens.MainShellViewModels
-import com.tinkernorth.dish.ui.screens.SessionLeaveMode
+import com.tinkernorth.dish.ui.screens.ShellNavigationState
+import com.tinkernorth.dish.ui.screens.ShellSessionAction
 import com.tinkernorth.dish.ui.screens.UnboundUndoToken
 import com.tinkernorth.dish.ui.theme.applyDishRoleOverlay
 import dagger.hilt.android.AndroidEntryPoint
@@ -145,14 +156,26 @@ class MainActivity :
 
     @Inject lateinit var hostFeatures: SatelliteHostFeaturesStore
 
+    @Inject lateinit var foregroundDiscovery: ForegroundDiscoveryCoordinator
+
+    @Inject lateinit var blockerFeed: ConnectionsBlockerFeed
+
+    @Inject lateinit var btRegistry: BluetoothGamepadRegistry
+
+    @Inject lateinit var btScanner: BluetoothDeviceScanner
+
+    @Inject lateinit var btPermissionState: BluetoothPermissionStateObserver
+
     private lateinit var gamepadHost: GamepadActivityHost
     private lateinit var streamTile: StreamTileController
     private lateinit var notificationsAsk: NotificationsAsk
     private lateinit var shellController: MainShellController
+    private lateinit var moonlightPinHost: MoonlightPinDialogHost
+    private lateinit var btPairingFlow: BluetoothHostPairingFlow
 
     private val nav by lazy { DishNavigator(this) }
     private val snackbarHostState = SnackbarHostState()
-    private var localNetworkRequested = false
+    private var shellStarted = false
 
     private val localNetworkPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission(), ::onLocalNetworkPermission)
@@ -197,6 +220,8 @@ class MainActivity :
 
     private fun installDashboard() {
         notificationsAsk = notificationsAsks.register(this)
+        moonlightPinHost = MoonlightPinDialogHost(this, connectionsViewModel::cancelMoonlightPairing)
+        btPairingFlow = BluetoothHostPairingFlow(this, btRegistry, btScanner, btPermissionState, notifications)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         gamepadHost =
@@ -236,6 +261,8 @@ class MainActivity :
                 controller = shellController,
                 play = play,
                 micIndicator = micIndicator,
+                foregroundDiscovery = foregroundDiscovery,
+                blockerFeed = blockerFeed,
                 hostFeatures = hostFeatures,
                 updateNotices = updateNotices,
                 snackbarHostState = snackbarHostState,
@@ -281,11 +308,16 @@ class MainActivity :
         observeWhileStarted(dimTimeoutStore.state, gamepadHost::setDimTimeout)
         observeWhileStarted(backgroundPlayLedger.state, ::tellOfAStopInTheBackground)
         observeWhileStarted(awayMeter.state, ::tellOfTheTimeAway)
+        observeWhileStarted(connectionsViewModel.moonlightPin, moonlightPinHost::render)
+        observeWhileStarted(shellNavViewModel.state, ::onShellNavChanged)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.events.collect(::handleMainEvent) }
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) { satellite.events.collect(::handleSatelliteEvent) }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) { moonlight.events.collect(::handleMoonlightEvent) }
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) { bindingViewModel.applyState.collect(::handleBindingApplyState) }
@@ -294,6 +326,16 @@ class MainActivity :
             repeatOnLifecycle(Lifecycle.State.STARTED) { bindingViewModel.micPermissionRequests.collect { requestMicPermission() } }
         }
     }
+
+    private fun onShellNavChanged(state: ShellNavigationState) {
+        foregroundDiscovery.setMainActivityShellState(
+            started = shellStarted,
+            onConnectionsTab = state.place == DishPlace.CONNECTIONS,
+        )
+    }
+
+    private fun handleMoonlightEvent(event: MoonlightConnectionEvent) =
+        postMoonlightEventNotification(this, notifications, event)
 
     private fun handleBindingApplyState(state: ApplyState) {
         val finished = state as? ApplyState.Finished ?: return
@@ -316,13 +358,25 @@ class MainActivity :
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        shellStarted = true
+        foregroundDiscovery.setMainActivityShellState(
+            started = true,
+            onConnectionsTab = shellNavViewModel.state.value.place == DishPlace.CONNECTIONS,
+        )
+    }
+
     override fun onStop() {
+        shellStarted = false
+        foregroundDiscovery.setMainActivityShellState(started = false, onConnectionsTab = false)
         super.onStop()
         if (::gamepadHost.isInitialized) gamepadHost.cancelDimOnStop()
     }
 
     override fun onDestroy() {
         splashHandler.removeCallbacks(releaseSplashHold)
+        if (::moonlightPinHost.isInitialized) moonlightPinHost.dismiss()
         super.onDestroy()
     }
 
@@ -336,7 +390,14 @@ class MainActivity :
         bindingViewModel.refreshMoonlight()
         if (!DishApplication.nativeLoadFailed) {
             usbGamepadManager.reconcileForeground()
-            ensureLocalNetworkForReconnect()
+        }
+        val wasMissingLocalNetwork = foregroundDiscovery.localNetworkNeedsPermission.value
+        val nowGranted =
+            foregroundDiscovery.refreshPermission(
+                shouldShowRationale = ActivityCompat.shouldShowRequestPermissionRationale(this, PERMISSION),
+            )
+        if (wasMissingLocalNetwork && nowGranted) {
+            hub.autoReconnectAll()
         }
         floatIfAsked()
     }
@@ -351,25 +412,18 @@ class MainActivity :
         streamTile.floatOnceDrawn()
     }
 
-    private fun ensureLocalNetworkForReconnect() {
-        if (localNetworkRequested || isGranted(this)) return
-        if (satellite.remembered().isEmpty()) return
-        localNetworkRequested = true
-        localNetworkPermissionLauncher.launch(PERMISSION)
-    }
-
     private fun onLocalNetworkPermission(granted: Boolean) {
+        val shouldShowRationale = ActivityCompat.shouldShowRequestPermissionRationale(this, PERMISSION)
+        foregroundDiscovery.onPermissionResult(granted = granted, shouldShowRationale = shouldShowRationale)
         if (granted) {
             hub.autoReconnectAll()
-            satellite.startDiscovery()
-            moonlight.startDiscovery()
             return
         }
         notifications.warn(
             glyph = R.drawable.ic_satellite_off,
             title = getString(R.string.notif_local_network_title),
             body = getString(R.string.notif_local_network_body),
-            action = DishNotification.Action(label = getString(R.string.action_open)) { nav.toConnections() },
+            action = DishNotification.Action(label = getString(R.string.action_open_settings), ::openDishInSystemSettings),
             key = "local-network-permission",
         )
     }
@@ -450,30 +504,30 @@ class MainActivity :
         startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
     }
 
-    override fun dimNow() {
-        if (::gamepadHost.isInitialized) gamepadHost.dimNow()
-    }
-
-    override fun leaveSession(mode: SessionLeaveMode) {
-        if (!::streamTile.isInitialized) return
-        when (mode) {
-            SessionLeaveMode.FLOAT_TILE -> streamTile.float()
-            SessionLeaveMode.BACKGROUND -> streamTile.keepPlayingInTheBackground()
+    override fun performSessionAction(action: ShellSessionAction) {
+        when (action) {
+            ShellSessionAction.DIM_NOW -> if (::gamepadHost.isInitialized) gamepadHost.dimNow()
+            ShellSessionAction.FLOAT_TILE -> if (::streamTile.isInitialized) streamTile.float()
+            ShellSessionAction.BACKGROUND -> if (::streamTile.isInitialized) streamTile.keepPlayingInTheBackground()
+            ShellSessionAction.TOGGLE_MIC_MUTE -> micIndicator.toggleAll()
         }
     }
 
-    override fun toggleMicMute() = micIndicator.toggleAll()
-
-    override fun scanConnections() {
-        if (isGranted(this)) {
-            satellite.startDiscovery()
-            moonlight.startDiscovery()
-        } else {
+    override fun requestConnectionDiscovery(promptPermissionOnly: Boolean) {
+        if (promptPermissionOnly || !foregroundDiscovery.scanNow()) {
             localNetworkPermissionLauncher.launch(PERMISSION)
         }
     }
 
-    override fun onBlockerAction(blockerId: String) = nav.toConnections()
+    override fun openAppSettings() = openDishInSystemSettings()
+
+    override fun addBluetoothHost() {
+        if (::btPairingFlow.isInitialized) btPairingFlow.startAddBluetoothHost()
+    }
+
+    override fun onBlockerAction(blockerId: String) {
+        if (::btPairingFlow.isInitialized) btPairingFlow.handleBlockerAction(blockerId, blockerFeed)
+    }
 
     override fun turnOnNotifications() {
         if (::notificationsAsk.isInitialized) notificationsAsk.turnOn()

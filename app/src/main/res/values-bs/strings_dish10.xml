@@ -1,12 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="action_back">Nazad</string>
+    <string name="action_continue">Nastavi</string>
     <string name="action_discard">Odbaci</string>
     <string name="action_keep_editing">Nastavi uređivanje</string>
     <string name="action_rename">Preimenuj</string>
     <string name="action_reset_all">Resetuj sve</string>
     <string name="action_reset_default">Vrati na zadano</string>
     <string name="action_save">Sačuvaj</string>
+    <string name="action_scan_again">Skeniraj ponovo</string>
     <string name="action_undo">Poništi</string>
     <string name="add_host_address_label">Host ili adresa (host[:port])</string>
     <string name="add_host_address_placeholder">192.168.1.20 ili [fe80::1]:9443</string>
@@ -16,7 +18,10 @@
     <string name="binding_discard_body">Vaše izmjene ove veze još nisu primijenjene.</string>
     <string name="binding_discard_title">Odbaciti izmjene?</string>
     <string name="binding_last_used_on_pc">Posljednje korišteno na %2$s: %1$s</string>
-    <string name="connections_add_by_address">Dodaj po adresi</string>
+    <string name="connections_found_on_network">Pronađeno na mreži</string>
+    <string name="connections_get_satellite">Preuzmi Satellite</string>
+    <string name="connections_looking_for_network">Tražim veze na vašoj mreži…</string>
+    <string name="connections_searching">Pretražujem…</string>
     <string name="connections_title">Veze</string>
     <string name="controller_deadzone_left">Mrtva zona lijevog štapića</string>
     <string name="controller_deadzone_right">Mrtva zona desnog štapića</string>
@@ -38,6 +43,10 @@
     <string name="feature_player_leds">LED indikatori igrača</string>
     <string name="feature_trigger_effects">Efekti okidača</string>
     <string name="feature_trigger_rumble">Vibracija okidača</string>
+    <string name="local_network_denied_body">Pristup lokalnoj mreži je isključen. Otvorite postavke da ga dozvolite ili dodajte računar putem prilagođene veze.</string>
+    <string name="local_network_open_settings">Otvori postavke</string>
+    <string name="local_network_primer_body">Dish treba pristup lokalnoj mreži da pronađe Satellite i Moonlight računare na vašem Wi-Fi-ju.</string>
+    <string name="local_network_primer_title">Dozvoli pristup lokalnoj mreži</string>
     <string name="mouse_uipi_refused_banner">Windows je blokirao unos pokazivača za prozor s povišenim ovlastima. Vratite se na običan prozor da nastavite.</string>
     <string name="nav_connections">Veze</string>
     <string name="nav_controllers">Kontroleri</string>
@@ -96,9 +105,8 @@
         <item quantity="few">Strimuje na %1$d računara (%2$d kontrolera)</item>
         <item quantity="other">Strimuje na %1$d računara (%2$d kontrolera)</item>
     </plurals>
-    <string name="binding_add_pc">Dodaj računar</string>
     <string name="binding_bluetooth_locked_note">Ovaj Bluetooth host zaključava vrstu kontrolera na upareni profil.</string>
-    <string name="binding_destination_empty">Još nema uparenih računara. Dodaj računar da povežeš ovaj kontroler.</string>
+    <string name="binding_destination_empty">Još nema uparenih računara. Upravljajte vezama ili dodajte prilagođenu vezu da povežete ovaj kontroler.</string>
     <string name="binding_direct_description">Komunicira direktno s kontrolerom preko USB-a za manje kašnjenje i pune mogućnosti.</string>
     <string name="binding_gone_message">Ovaj kontroler trenutno nije povezan.</string>
     <string name="binding_input_path_label">Putanja unosa</string>

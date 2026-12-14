@@ -3,28 +3,42 @@
 
 package com.tinkernorth.dish.ui.screens
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishControllerCard
 import com.tinkernorth.dish.ui.kit.DishControllerCardUi
 import com.tinkernorth.dish.ui.kit.DishEmptyCard
 import com.tinkernorth.dish.ui.kit.DishEyebrow
 import com.tinkernorth.dish.ui.kit.DishPcCard
 import com.tinkernorth.dish.ui.kit.DishPcCardUi
+import com.tinkernorth.dish.ui.theme.DishSize
+import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
+import com.tinkernorth.dish.ui.theme.DishType
 
 @Composable
 internal fun HomeControllersHeader(onIntent: (HomeIntent) -> Unit) {
     HomeSectionHeader(
         title = stringResource(id = R.string.section_controllers),
-        onSeeAll = { onIntent(HomeIntent.SeeAllControllers) },
+        actionLabel = stringResource(id = R.string.dish_see_all),
+        onAction = { onIntent(HomeIntent.SeeAllControllers) },
     )
 }
 
@@ -32,7 +46,8 @@ internal fun HomeControllersHeader(onIntent: (HomeIntent) -> Unit) {
 internal fun HomeConnectionsHeader(onIntent: (HomeIntent) -> Unit) {
     HomeSectionHeader(
         title = stringResource(id = R.string.section_connections),
-        onSeeAll = { onIntent(HomeIntent.SeeAllConnections) },
+        actionLabel = stringResource(id = R.string.dish_manage_connections),
+        onAction = { onIntent(HomeIntent.ManageConnections) },
     )
 }
 
@@ -48,14 +63,112 @@ internal fun HomeEmptyControllersCard(onIntent: (HomeIntent) -> Unit) {
 }
 
 @Composable
-internal fun HomeEmptyConnectionsCard(onIntent: (HomeIntent) -> Unit) {
-    DishEmptyCard(
-        iconRes = R.drawable.ic_satellite,
-        title = stringResource(id = R.string.dish_no_connections_yet),
-        body = stringResource(id = R.string.dish_satellite_moonlight_or_bluetooth),
-        actionLabel = stringResource(id = R.string.dish_add_a_connection),
-        onAction = { onIntent(HomeIntent.AddConnection) },
-    )
+internal fun HomeEmptyConnectionsCard(
+    scanningConnections: Boolean,
+    localNetworkNeedsPermission: Boolean,
+    localNetworkDenied: Boolean,
+    onIntent: (HomeIntent) -> Unit,
+) {
+    if (localNetworkNeedsPermission) {
+        HomeLocalNetworkPrimerCard(localNetworkDenied = localNetworkDenied, onIntent = onIntent)
+        return
+    }
+    DishCard {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(DishSpace.s5),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_satellite),
+                contentDescription = null,
+                tint = DishTheme.colors.muted,
+                modifier = Modifier.size(DishSize.glyphLg),
+            )
+            Text(
+                text = stringResource(id = R.string.dish_no_connections_yet),
+                style = DishType.heading,
+                color = DishTheme.colors.onSurface,
+            )
+            Text(
+                text = stringResource(id = R.string.dish_satellite_moonlight_or_bluetooth),
+                style = DishType.detail,
+                color = DishTheme.colors.muted,
+            )
+            if (scanningConnections) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(DishSpace.s3),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    LinearProgressIndicator(
+                        color = DishTheme.colors.primary,
+                        trackColor = DishTheme.colors.primaryFill,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = stringResource(id = R.string.connections_looking_for_network),
+                        style = DishType.detail,
+                        color = DishTheme.colors.mutedStrong,
+                    )
+                }
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
+                verticalArrangement = Arrangement.spacedBy(DishSpace.s3),
+            ) {
+                Button(onClick = { onIntent(HomeIntent.AddConnection) }) {
+                    Text(text = stringResource(id = R.string.dish_add_a_connection))
+                }
+                OutlinedButton(onClick = { onIntent(HomeIntent.CustomConnection) }) {
+                    Text(text = stringResource(id = R.string.dish_custom_connection))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeLocalNetworkPrimerCard(
+    localNetworkDenied: Boolean,
+    onIntent: (HomeIntent) -> Unit,
+) {
+    val bodyRes = if (localNetworkDenied) R.string.local_network_denied_body else R.string.local_network_primer_body
+    val primaryLabelRes = if (localNetworkDenied) R.string.local_network_open_settings else R.string.action_continue
+    val primaryIntent =
+        if (localNetworkDenied) HomeIntent.OpenLocalNetworkSettings else HomeIntent.GrantLocalNetworkPermission
+    DishCard(bandTone = com.tinkernorth.dish.ui.kit.DishTone.WARNING) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(DishSpace.s5),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_satellite),
+                contentDescription = null,
+                tint = DishTheme.colors.warning,
+                modifier = Modifier.size(DishSize.glyphLg),
+            )
+            Text(
+                text = stringResource(id = R.string.local_network_primer_title),
+                style = DishType.heading,
+                color = DishTheme.colors.onSurface,
+            )
+            Text(
+                text = stringResource(id = bodyRes),
+                style = DishType.detail,
+                color = DishTheme.colors.muted,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
+                verticalArrangement = Arrangement.spacedBy(DishSpace.s3),
+            ) {
+                Button(onClick = { onIntent(primaryIntent) }) {
+                    Text(text = stringResource(id = primaryLabelRes))
+                }
+                OutlinedButton(onClick = { onIntent(HomeIntent.CustomConnection) }) {
+                    Text(text = stringResource(id = R.string.dish_custom_connection))
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -88,15 +201,16 @@ internal fun HomeConnectionCardItem(
 @Composable
 private fun HomeSectionHeader(
     title: String,
-    onSeeAll: () -> Unit,
+    actionLabel: String,
+    onAction: () -> Unit,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth(),
     ) {
         DishEyebrow(text = title, modifier = Modifier.weight(1f))
-        TextButton(onClick = onSeeAll) {
-            Text(text = stringResource(id = R.string.dish_see_all), color = DishTheme.colors.primary)
+        TextButton(onClick = onAction) {
+            Text(text = actionLabel, color = DishTheme.colors.primary)
         }
     }
 }

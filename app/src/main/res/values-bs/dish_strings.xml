@@ -24,6 +24,7 @@
     <string name="dish_connection_lost">Veza prekinuta</string>
     <string name="dish_controller">Kontroler</string>
     <string name="dish_couldn_t_bind">Nije moguće povezati</string>
+    <string name="dish_custom_connection">Prilagođena veza</string>
     <string name="dish_disconnect">Prekini vezu</string>
     <string name="dish_disconnected_on_the_pc">Prekinuto na računaru</string>
     <string name="dish_emulate_as">Emuliraj kao</string>
@@ -37,6 +38,7 @@
     <string name="dish_its_key_no_longer_matches">Ključ se više ne poklapa</string>
     <string name="dish_layout_guessed">Raspored procijenjen</string>
     <string name="dish_light_bar_needs_direct">Svjetlosna traka traži Direct</string>
+    <string name="dish_manage_connections">Upravljaj vezama</string>
     <string name="dish_microphone_needs_access">Mikrofon traži pristup</string>
     <string name="dish_microphone_needs_usb">Mikrofon traži USB</string>
     <string name="dish_microphone_off_on_the_pc">Mikrofon isključen na PC-ju</string>

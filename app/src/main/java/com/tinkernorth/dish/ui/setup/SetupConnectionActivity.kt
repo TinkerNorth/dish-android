@@ -2,38 +2,61 @@
 
 package com.tinkernorth.dish.ui.setup
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.view.View
 import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.appcompat.app.AlertDialog
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.app.ActivityCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionKind
+import com.tinkernorth.dish.composer.ForegroundDiscoveryCoordinator
 import com.tinkernorth.dish.composer.LinkTier
 import com.tinkernorth.dish.composer.linkTierFor
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.databinding.ActivitySetupConnectionBinding
 import com.tinkernorth.dish.databinding.SetupChoiceRowBinding
 import com.tinkernorth.dish.databinding.SetupHostRowBinding
+import com.tinkernorth.dish.source.connection.ManualSatelliteConnectResult
 import com.tinkernorth.dish.source.connection.generatePin
+import com.tinkernorth.dish.source.connection.moonlight.MoonlightManualAddResult
 import com.tinkernorth.dish.source.store.OnboardingPreferenceStore
+import com.tinkernorth.dish.source.store.ThemePreferenceStore
 import com.tinkernorth.dish.source.system.PERMISSION
 import com.tinkernorth.dish.source.system.isGranted
 import com.tinkernorth.dish.ui.common.BaseGamepadHostActivity
 import com.tinkernorth.dish.ui.common.DishNavigator
 import com.tinkernorth.dish.ui.common.connectionErrorWords
+import com.tinkernorth.dish.ui.common.moonlightErrorText
 import com.tinkernorth.dish.ui.common.observeWhileStarted
 import com.tinkernorth.dish.ui.common.paintTierBadge
 import com.tinkernorth.dish.ui.common.setupDishToolbar
+import com.tinkernorth.dish.ui.connections.MoonlightPinDialogHost
 import com.tinkernorth.dish.ui.connections.PairPinDialog
+import com.tinkernorth.dish.ui.connections.ParsedHostPort
+import com.tinkernorth.dish.ui.connections.ParsedSatelliteAddress
 import com.tinkernorth.dish.ui.connections.pairSubtitleRes
 import com.tinkernorth.dish.ui.main.ContextStringLookup
 import com.tinkernorth.dish.ui.main.bindCompat
 import com.tinkernorth.dish.ui.main.chipTextRes
+import com.tinkernorth.dish.ui.screens.AddByAddressModalSheet
+import com.tinkernorth.dish.ui.screens.AddHostTargetKind
+import com.tinkernorth.dish.ui.screens.CustomConnectionSubmitResult
+import com.tinkernorth.dish.ui.screens.resolveDarkTheme
+import com.tinkernorth.dish.ui.theme.DishTheme
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
 import javax.inject.Inject
 
 // Stage 3 destination. 3A picks the path (Satellite stays here, Bluetooth host
@@ -44,9 +67,16 @@ import javax.inject.Inject
 class SetupConnectionActivity : BaseGamepadHostActivity() {
     @Inject lateinit var onboarding: OnboardingPreferenceStore
 
+    @Inject lateinit var foregroundDiscovery: ForegroundDiscoveryCoordinator
+
+    @Inject lateinit var themePreferenceStore: ThemePreferenceStore
+
     private lateinit var binding: ActivitySetupConnectionBinding
     private val viewModel: SetupConnectionViewModel by viewModels()
     private val nav by lazy { DishNavigator(this) }
+
+    private val customConnectionKind = MutableStateFlow<AddHostTargetKind?>(null)
+    private var setupStarted = false
 
     private val inputType: String by lazy {
         intent.getStringExtra(EXTRA_INPUT_TYPE) ?: INPUT_ONSCREEN
@@ -57,23 +87,69 @@ class SetupConnectionActivity : BaseGamepadHostActivity() {
     // setBusy/setAwaitingApproval/showError around the in-flight pair call, and
     // a host reaching Connected dismisses it via the Connected event.
     private val pairing = SetupPairing()
+    private val moonlightPinHost by lazy { MoonlightPinDialogHost(this, viewModel::cancelMoonlightPairing) }
+    private var localNetworkDeniedDialog: AlertDialog? = null
 
     private var onLocalNetworkGranted: (() -> Unit)? = null
 
     private val localNetworkPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission(), ::onLocalNetworkPermission)
 
-    // A refusal keeps the action the user was after, so Retry on the sheet asks again for it.
+    // A refusal keeps the action the user was after and still lets them bypass LAN scan via
+    // Open Settings or Custom connection.
     private fun onLocalNetworkPermission(granted: Boolean) {
+        val shouldShowRationale = ActivityCompat.shouldShowRequestPermissionRationale(this, PERMISSION)
+        foregroundDiscovery.onPermissionResult(granted = granted, shouldShowRationale = shouldShowRationale)
         val resume = onLocalNetworkGranted
         onLocalNetworkGranted = null
         if (granted) {
+            localNetworkDeniedDialog?.dismiss()
+            localNetworkDeniedDialog = null
             resume?.invoke()
             return
         }
-        showSetupError(this, nav, getString(R.string.setup_conn_local_network_denied)) {
-            withLocalNetwork(resume ?: { viewModel.startDiscovery() })
+        showLocalNetworkDeniedDialog(resume)
+    }
+
+    private fun showLocalNetworkDeniedDialog(pendingResume: (() -> Unit)?) {
+        localNetworkDeniedDialog?.dismiss()
+        val permanentlyDenied = foregroundDiscovery.localNetworkDenied.value
+        val messageRes =
+            if (permanentlyDenied) R.string.local_network_denied_body else R.string.setup_conn_local_network_denied
+        val positiveRes =
+            if (permanentlyDenied) R.string.local_network_open_settings else R.string.setup_error_retry
+        localNetworkDeniedDialog =
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.local_network_primer_title)
+                .setMessage(messageRes)
+                .setPositiveButton(positiveRes) { _, _ ->
+                    onLocalNetworkDeniedPositive(permanentlyDenied, pendingResume)
+                }
+                .setNeutralButton(R.string.dish_custom_connection) { _, _ ->
+                    openCustomConnectionSheet()
+                }
+                .setNegativeButton(R.string.dish_cancel, null)
+                .setOnDismissListener { localNetworkDeniedDialog = null }
+                .show()
+    }
+
+    private fun onLocalNetworkDeniedPositive(
+        permanentlyDenied: Boolean,
+        pendingResume: (() -> Unit)?,
+    ) {
+        if (permanentlyDenied) {
+            openAppDetailsSettings()
+        } else {
+            withLocalNetwork(pendingResume ?: ::rescanIfNotActive)
         }
+    }
+
+    private fun openAppDetailsSettings() {
+        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+    }
+
+    private fun rescanIfNotActive() {
+        if (!foregroundDiscovery.foregroundDiscoveryActive.value) viewModel.rescanAll()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -86,8 +162,30 @@ class SetupConnectionActivity : BaseGamepadHostActivity() {
 
         bindDestinationChoices()
         wireFooterButtons()
+        installCustomConnectionSheet()
         onBackPressedDispatcher.addCallback(this) { handleBack() }
         observe()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        setupStarted = true
+        syncForegroundSetupState()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val shouldShowRationale = ActivityCompat.shouldShowRequestPermissionRationale(this, PERMISSION)
+        if (foregroundDiscovery.refreshPermission(shouldShowRationale)) {
+            localNetworkDeniedDialog?.dismiss()
+            localNetworkDeniedDialog = null
+        }
+    }
+
+    override fun onStop() {
+        setupStarted = false
+        foregroundDiscovery.setSetupConnectionState(started = false, destinationActive = false)
+        super.onStop()
     }
 
     // Ordered best link first, which is the same order the connections screen lists them in.
@@ -98,14 +196,26 @@ class SetupConnectionActivity : BaseGamepadHostActivity() {
             R.string.setup_conn_satellite_title,
             R.string.setup_conn_satellite_body,
             linkTierFor(ConnectionKind.SATELLITE),
-        ) { withLocalNetwork { viewModel.chooseSatellite() } }
+        ) {
+            withLocalNetwork {
+                viewModel.chooseSatellite(triggerScan = false)
+                syncForegroundSetupState()
+                if (!foregroundDiscovery.foregroundDiscoveryActive.value) viewModel.startDiscovery()
+            }
+        }
         bindChoice(
             binding.cardMoonlight,
             R.drawable.ic_pc_monitor,
             R.string.ml_dest_section,
             R.string.setup_conn_moonlight_body,
             linkTierFor(ConnectionKind.MOONLIGHT),
-        ) { withLocalNetwork { viewModel.chooseMoonlight() } }
+        ) {
+            withLocalNetwork {
+                viewModel.chooseMoonlight(triggerScan = false)
+                syncForegroundSetupState()
+                if (!foregroundDiscovery.foregroundDiscoveryActive.value) viewModel.startMoonlightDiscovery()
+            }
+        }
         bindChoice(
             binding.cardBluetoothHost,
             R.drawable.ic_bluetooth,
@@ -117,17 +227,79 @@ class SetupConnectionActivity : BaseGamepadHostActivity() {
 
     private fun wireFooterButtons() {
         binding.btnBack.setOnClickListener { handleBack() }
-        binding.btnRescan.setOnClickListener { withLocalNetwork { rescan() } }
+        binding.btnRescan.setOnClickListener { handleRescanClick() }
         binding.btnGetSatellite.setOnClickListener { openGitHub() }
+        binding.btnCustomConnection.setOnClickListener { openCustomConnectionSheet() }
+    }
+
+    private fun handleRescanClick() {
+        if (isGranted(this)) {
+            viewModel.rescanAll()
+        } else {
+            withLocalNetwork(::rescanIfNotActive)
+        }
+    }
+
+    private fun installCustomConnectionSheet() {
+        binding.composeSetupSheet.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+        binding.composeSetupSheet.setContent {
+            SetupCustomConnectionSheetHost(
+                customConnectionKind = customConnectionKind,
+                themePreferenceStore = themePreferenceStore,
+                onSubmitSatellite = ::submitManualSatellite,
+                onSubmitMoonlight = ::submitManualMoonlight,
+                onDismiss = ::dismissCustomConnectionSheet,
+            )
+        }
+    }
+
+    private suspend fun submitManualSatellite(address: ParsedSatelliteAddress): CustomConnectionSubmitResult =
+        when (val result = viewModel.connectManualSatellite(address)) {
+            is ManualSatelliteConnectResult.Connected,
+            is ManualSatelliteConnectResult.PairingRequired,
+            -> CustomConnectionSubmitResult.Done
+            is ManualSatelliteConnectResult.Failed ->
+                CustomConnectionSubmitResult.Error(connectionErrorWords(result.error, ContextStringLookup(this)).body)
+        }
+
+    private suspend fun submitManualMoonlight(hostPort: ParsedHostPort): CustomConnectionSubmitResult =
+        when (val result = viewModel.connectManualMoonlight(hostPort)) {
+            is MoonlightManualAddResult.Added -> CustomConnectionSubmitResult.Done
+            is MoonlightManualAddResult.Failed ->
+                CustomConnectionSubmitResult.Error(moonlightErrorText(result.error, ContextStringLookup(this)))
+        }
+
+    private fun dismissCustomConnectionSheet() {
+        customConnectionKind.value = null
+    }
+
+    private fun openCustomConnectionSheet() {
+        customConnectionKind.value =
+            if (viewModel.state.value.step == SetupConnectionViewModel.Step.MOONLIGHT) {
+                AddHostTargetKind.MOONLIGHT
+            } else {
+                AddHostTargetKind.SATELLITE
+            }
+    }
+
+    private fun syncForegroundSetupState() {
+        foregroundDiscovery.setSetupConnectionState(
+            started = setupStarted,
+            destinationActive = viewModel.state.value.step != SetupConnectionViewModel.Step.PATH,
+        )
     }
 
     override fun onDestroy() {
         pairing.close()
+        moonlightPinHost.dismiss()
+        localNetworkDeniedDialog?.dismiss()
         super.onDestroy()
     }
 
     private fun observe() {
         observeWhileStarted(viewModel.state) { render(it) }
+        observeWhileStarted(viewModel.moonlightPin, moonlightPinHost::render)
+        observeWhileStarted(foregroundDiscovery.foregroundDiscoveryActive) { render(viewModel.state.value) }
         observeWhileStarted(viewModel.events) { onEvent(it) }
     }
 
@@ -136,17 +308,22 @@ class SetupConnectionActivity : BaseGamepadHostActivity() {
             is SetupConnectionViewModel.Event.ShowPairing -> pairing.show(event.server)
             is SetupConnectionViewModel.Event.Connected -> onConnected(event.hostId)
             is SetupConnectionViewModel.Event.Error -> onConnectionError(connectionErrorWords(event.error, ContextStringLookup(this)).body)
+            is SetupConnectionViewModel.Event.MoonlightFailure ->
+                onConnectionError(moonlightErrorText(event.error, ContextStringLookup(this)))
         }
     }
 
     private fun render(state: SetupConnectionViewModel.State) {
+        syncForegroundSetupState()
         val onSatellite = state.step == SetupConnectionViewModel.Step.SATELLITE
         val onMoonlight = state.step == SetupConnectionViewModel.Step.MOONLIGHT
-        val scanning = if (onMoonlight) state.moonlightScanning else state.scanning
-        binding.loader.visibility = if (scanning) View.VISIBLE else View.INVISIBLE
+        val fgActive = foregroundDiscovery.foregroundDiscoveryActive.value
+        val scanning = fgActive || if (onMoonlight) state.moonlightScanning else state.scanning
+        binding.loader.visibility = if ((onSatellite || onMoonlight) && scanning) View.VISIBLE else View.INVISIBLE
         binding.groupPath.visibility = visibleIf(!onSatellite && !onMoonlight)
         binding.groupSatellite.visibility = visibleIf(onSatellite)
         binding.groupMoonlight.visibility = visibleIf(onMoonlight)
+        binding.btnCustomConnection.visibility = View.VISIBLE
         binding.btnRescan.visibility = visibleIf(onSatellite || onMoonlight)
         binding.tvTitle.setText(
             when {
@@ -155,22 +332,20 @@ class SetupConnectionActivity : BaseGamepadHostActivity() {
                 else -> R.string.setup_conn_path_title
             },
         )
-        if (onSatellite) renderHosts(state)
-        if (onMoonlight) renderMoonlightHosts(state)
-    }
-
-    private fun rescan() {
-        if (viewModel.state.value.step == SetupConnectionViewModel.Step.MOONLIGHT) {
-            viewModel.startMoonlightDiscovery()
-        } else {
-            viewModel.startDiscovery()
-        }
+        if (onSatellite) renderHosts(state, scanning)
+        if (onMoonlight) renderMoonlightHosts(state, scanning)
     }
 
     // The row says which of the three trust words applies and never a live link: a
     // Moonlight host has no way to tell us it is up, and the binding is what starts a session.
-    private fun renderMoonlightHosts(state: SetupConnectionViewModel.State) {
-        binding.tvMoonlightEyebrow.visibility = visibleIf(state.moonlightScanning)
+    private fun renderMoonlightHosts(
+        state: SetupConnectionViewModel.State,
+        scanning: Boolean,
+    ) {
+        binding.tvMoonlightEyebrow.setText(
+            if (state.moonlightHosts.isEmpty()) R.string.connections_looking_for_network else R.string.setup_conn_scanning_eyebrow,
+        )
+        binding.tvMoonlightEyebrow.visibility = visibleIf(scanning || state.moonlightHosts.isNotEmpty())
         binding.groupNoMoonlight.visibility = visibleIf(state.moonlightHosts.isEmpty())
 
         val list = binding.moonlightList
@@ -184,8 +359,14 @@ class SetupConnectionActivity : BaseGamepadHostActivity() {
         }
     }
 
-    private fun renderHosts(state: SetupConnectionViewModel.State) {
-        binding.tvScanEyebrow.visibility = visibleIf(state.scanning)
+    private fun renderHosts(
+        state: SetupConnectionViewModel.State,
+        scanning: Boolean,
+    ) {
+        binding.tvScanEyebrow.setText(
+            if (state.hosts.isEmpty()) R.string.connections_looking_for_network else R.string.setup_conn_scanning_eyebrow,
+        )
+        binding.tvScanEyebrow.visibility = visibleIf(scanning || state.hosts.isNotEmpty())
         binding.groupGetSatellite.visibility = visibleIf(state.hosts.isEmpty())
 
         val list = binding.hostList
@@ -334,4 +515,25 @@ class SetupConnectionActivity : BaseGamepadHostActivity() {
     }
 
     private fun visibleIf(condition: Boolean): Int = if (condition) View.VISIBLE else View.GONE
+}
+
+@Composable
+private fun SetupCustomConnectionSheetHost(
+    customConnectionKind: MutableStateFlow<AddHostTargetKind?>,
+    themePreferenceStore: ThemePreferenceStore,
+    onSubmitSatellite: suspend (ParsedSatelliteAddress) -> CustomConnectionSubmitResult,
+    onSubmitMoonlight: suspend (ParsedHostPort) -> CustomConnectionSubmitResult,
+    onDismiss: () -> Unit,
+) {
+    val kind by customConnectionKind.collectAsStateWithLifecycle()
+    val themeMode by themePreferenceStore.state.collectAsStateWithLifecycle()
+    val sheetKind = kind ?: return
+    DishTheme(darkTheme = resolveDarkTheme(themeMode)) {
+        AddByAddressModalSheet(
+            initialKind = sheetKind,
+            onSubmitSatellite = onSubmitSatellite,
+            onSubmitMoonlight = onSubmitMoonlight,
+            onDismiss = onDismiss,
+        )
+    }
 }

@@ -69,7 +69,7 @@
     <string name="setup_conn_bt_host_title">Bluetooth host</string>
     <string name="setup_conn_bt_host_body">Phone pairs to the PC as a pad. No PC app.</string>
     <string name="setup_conn_satellite_pick_title">Pick your PC</string>
-    <string name="setup_conn_scanning_eyebrow">Scanning your Wi-Fi</string>
+    <string name="setup_conn_scanning_eyebrow">Found on network</string>
     <string name="setup_conn_host_unnamed">Your PC</string>
     <string name="setup_conn_status_ready">Ready, paired</string>
     <string name="setup_conn_status_needs_pairing">Needs pairing, PIN</string>

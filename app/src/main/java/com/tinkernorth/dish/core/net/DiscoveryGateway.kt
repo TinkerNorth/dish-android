@@ -9,23 +9,62 @@ import com.tinkernorth.dish.core.model.DiscoverySource
 import com.tinkernorth.dish.core.model.stableKey
 import com.tinkernorth.dish.di.IoDispatcher
 import com.tinkernorth.dish.source.connection.MdnsDiscovery
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 
+internal interface SatelliteBroadcastDiscovery {
+    fun resetCancellation()
+
+    fun cancel()
+
+    fun discover(
+        port: Int,
+        timeoutMs: Int,
+    ): String
+}
+
+private class JniSatelliteBroadcastDiscovery : SatelliteBroadcastDiscovery {
+    override fun resetCancellation() {
+        SessionNative.resetDiscoveryCancel()
+    }
+
+    override fun cancel() {
+        SessionNative.cancelDiscovery()
+    }
+
+    override fun discover(
+        port: Int,
+        timeoutMs: Int,
+    ): String = SessionNative.discoverServers(port, timeoutMs)
+}
+
 @Singleton
 class DiscoveryGateway
-    @Inject
-    constructor(
+    internal constructor(
         private val mdns: MdnsDiscovery,
         private val http: SatelliteHttpClient,
         @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
+        private val broadcastDiscovery: SatelliteBroadcastDiscovery,
     ) {
+        @Inject
+        constructor(
+            mdns: MdnsDiscovery,
+            http: SatelliteHttpClient,
+            @IoDispatcher ioDispatcher: CoroutineDispatcher,
+        ) : this(mdns, http, ioDispatcher, JniSatelliteBroadcastDiscovery())
+
         // Guards ONLY the native+mDNS discovery single-flight. Per-host HTTP is deliberately
         // left off this lock: a hung satellite must not block HTTP to a healthy one.
         private val discoveryMutex = Mutex()
@@ -37,18 +76,46 @@ class DiscoveryGateway
             withContext(ioDispatcher) {
                 discoveryMutex.withLock {
                     coroutineScope {
-                        val broadcast =
-                            async { parseServers(SessionNative.discoverServers(port, timeoutMs)) }
-                        val viaMdns = async { mdns.discover(timeoutMs) }
-                        val broadcastList = broadcast.await()
-                        val mdnsList = viaMdns.await()
-                        val merged = mergeDiscovered(broadcastList, mdnsList)
-                        Log.i(
-                            TAG,
-                            "discovery scan: broadcast=${broadcastList.size} " +
-                                "mdns=${mdnsList.size} merged=${merged.size}",
-                        )
-                        merged
+                        val cancelled = AtomicBoolean(false)
+                        val finished = AtomicBoolean(false)
+                        broadcastDiscovery.resetCancellation()
+                        val watcher =
+                            launch(start = CoroutineStart.UNDISPATCHED) {
+                                suspendCancellableCoroutine<Unit> { cont ->
+                                    cont.invokeOnCancellation {
+                                        if (!finished.get()) {
+                                            cancelled.set(true)
+                                            broadcastDiscovery.cancel()
+                                        }
+                                    }
+                                }
+                            }
+                        try {
+                            if (cancelled.get() || !isActive) {
+                                throw CancellationException("Discovery cancelled")
+                            }
+                            val broadcast =
+                                async {
+                                    if (cancelled.get() || !isActive) {
+                                        emptyList()
+                                    } else {
+                                        parseServers(broadcastDiscovery.discover(port, timeoutMs))
+                                    }
+                                }
+                            val viaMdns = async { mdns.discover(timeoutMs) }
+                            val broadcastList = broadcast.await()
+                            val mdnsList = viaMdns.await()
+                            val merged = mergeDiscovered(broadcastList, mdnsList)
+                            Log.i(
+                                TAG,
+                                "discovery scan: broadcast=${broadcastList.size} " +
+                                    "mdns=${mdnsList.size} merged=${merged.size}",
+                            )
+                            merged
+                        } finally {
+                            finished.set(true)
+                            watcher.cancel()
+                        }
                     }
                 }
             }

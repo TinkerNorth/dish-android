@@ -209,7 +209,7 @@ private fun DestinationPickerCard(
             )
             Spacer(modifier = Modifier.height(DishSpace.s4))
             Button(onClick = onManageConnections) {
-                Text(text = stringResource(id = R.string.dish_add_a_connection))
+                Text(text = stringResource(id = R.string.dish_manage_connections))
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s3)) {

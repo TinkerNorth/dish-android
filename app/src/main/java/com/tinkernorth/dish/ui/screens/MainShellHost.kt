@@ -8,7 +8,6 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.DiscoveredServer
-import com.tinkernorth.dish.core.model.DiscoverySource
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.generatePin
@@ -24,7 +23,9 @@ import com.tinkernorth.dish.ui.connections.ParsedHostPort
 import com.tinkernorth.dish.ui.connections.ParsedSatelliteAddress
 import com.tinkernorth.dish.ui.connections.PcActionKind
 import com.tinkernorth.dish.ui.connections.SatelliteRow
+import com.tinkernorth.dish.ui.connections.bluetoothActionDisplay
 import com.tinkernorth.dish.ui.connections.mapSatelliteKnownCard
+import com.tinkernorth.dish.ui.connections.moonlightActionDisplay
 import com.tinkernorth.dish.ui.main.ConfigureBindingsViewModel
 import com.tinkernorth.dish.ui.main.ControllerFixTarget
 import com.tinkernorth.dish.ui.main.ControllerPrimaryTarget
@@ -159,10 +160,10 @@ internal class MainShellController(
             ShellIntent.ConfirmDiscardNavigation -> confirmDiscardAndNavigate()
             ShellIntent.DismissDiscardNavigation -> navViewModel.update { it.copy(pendingNavigation = null) }
             is ShellIntent.OpenSessionMouse -> openMouseForConnection(intent.connectionId, connectionsUi)
-            ShellIntent.DimNow -> hooks.dimNow()
-            ShellIntent.FloatTile -> hooks.leaveSession(SessionLeaveMode.FLOAT_TILE)
-            ShellIntent.KeepInBackground -> hooks.leaveSession(SessionLeaveMode.BACKGROUND)
-            ShellIntent.ToggleMicMute -> hooks.toggleMicMute()
+            ShellIntent.DimNow -> hooks.performSessionAction(ShellSessionAction.DIM_NOW)
+            ShellIntent.FloatTile -> hooks.performSessionAction(ShellSessionAction.FLOAT_TILE)
+            ShellIntent.KeepInBackground -> hooks.performSessionAction(ShellSessionAction.BACKGROUND)
+            ShellIntent.ToggleMicMute -> hooks.performSessionAction(ShellSessionAction.TOGGLE_MIC_MUTE)
             ShellIntent.OpenUpdateDownload -> openUpdateDownload()
             ShellIntent.DismissUpdateChip -> navViewModel.update { it.copy(updateChipDismissed = true) }
             else -> return false
@@ -194,16 +195,17 @@ internal class MainShellController(
         connectionsUi: ConnectionsUiState,
     ): Boolean {
         when (intent) {
-            ShellIntent.ScanConnections -> hooks.scanConnections()
-            ShellIntent.OpenAddAddressSheet -> navViewModel.update { it.copy(showAddAddressSheet = true) }
+            ShellIntent.ScanConnections -> hooks.requestConnectionDiscovery(promptPermissionOnly = false)
+            ShellIntent.RequestLocalNetworkPermission -> hooks.requestConnectionDiscovery(promptPermissionOnly = true)
+            ShellIntent.OpenAppSettings -> hooks.openAppSettings()
+            ShellIntent.OpenAddAddressSheet -> openAddAddressSheet()
             ShellIntent.DismissAddAddressSheet -> navViewModel.update { it.copy(showAddAddressSheet = false) }
-            is ShellIntent.SubmitManualSatellite -> connectManualSatellite(intent.address)
-            is ShellIntent.SubmitManualMoonlight -> connectManualMoonlight(intent.hostPort)
-            ShellIntent.AddBluetoothHost -> deps.nav.toConnections()
+            ShellIntent.AddBluetoothHost -> hooks.addBluetoothHost()
+            ShellIntent.OpenGetSatellite -> hooks.openExternalUrl(deps.context.getString(R.string.url_github))
             is ShellIntent.BlockerAction -> hooks.onBlockerAction(intent.blockerId)
             is ShellIntent.SelectConnection -> selectConnection(intent.connectionId)
             is ShellIntent.ConnectionPrimary -> handleConnectionPrimary(intent.connectionId, connectionsUi)
-            is ShellIntent.ConnectionSecondary -> deps.nav.toConnections()
+            is ShellIntent.ConnectionSecondary -> selectConnection(intent.connectionId)
             is ShellIntent.PcDetail -> handlePcDetail(intent.connectionId, intent.intent, connectionsUi)
             else -> return false
         }
@@ -332,7 +334,8 @@ internal class MainShellController(
                 onOpenButtonRemap = ::openButtonRemapFor,
                 onCheckButtons = deps.nav::toInputInspector,
                 onOpenSettings = ::openSettingsTab,
-                onAddConnection = ::openConnectionsTab,
+                onManageConnections = ::navigateToConnectionsPlace,
+                onCustomConnection = ::openAddAddressSheet,
                 onRequestMicPermission = hooks::requestMicPermission,
                 onUnbindConfirmed = ::confirmUnbindFor,
             )
@@ -354,8 +357,12 @@ internal class MainShellController(
         navViewModel.update { it.copy(place = DishPlace.SETTINGS) }
     }
 
-    private fun openConnectionsTab() {
-        navViewModel.update { it.copy(place = DishPlace.CONNECTIONS) }
+    private fun navigateToConnectionsPlace() {
+        requestPlaceSwitch(DishPlace.CONNECTIONS)
+    }
+
+    private fun openAddAddressSheet() {
+        navViewModel.update { it.copy(showAddAddressSheet = true) }
     }
 
     private fun confirmUnbindFor(slotId: String) {
@@ -389,11 +396,44 @@ internal class MainShellController(
             deps.satellite.connect(satDisc.server)
             return
         }
+        val moonKnown = connectionsUi.moonlightRows.filterIsInstance<MoonlightRow.Known>().firstOrNull { it.summary.id == connectionId }
+        if (moonKnown != null) {
+            handleMoonlightAction(moonKnown)
+            return
+        }
         val moonDisc = connectionsUi.moonlightRows.filterIsInstance<MoonlightRow.Discovered>().firstOrNull { it.host.id == connectionId }
         if (moonDisc != null) {
             hooks.pairMoonlight(moonDisc.host)
-        } else {
-            deps.nav.toConnections()
+            return
+        }
+        val btSummary = connectionsUi.bluetoothSummaries.firstOrNull { it.id == connectionId }
+        if (btSummary != null) {
+            handleBluetoothAction(btSummary)
+        }
+    }
+
+    private fun handleMoonlightAction(row: MoonlightRow.Known) {
+        val online = row.summary.live == LinkState.Connected
+        val action = moonlightActionDisplay(row, online)
+        when (action.kind) {
+            PcActionKind.PAIR, PcActionKind.PAIR_AGAIN -> {
+                val host = deps.moonlight.rememberedHost(row.summary.id) ?: return
+                hooks.pairMoonlight(host)
+            }
+            PcActionKind.CONNECT, PcActionKind.RECONNECT -> deps.hub.reconnectForThePerson(row.summary.id)
+            PcActionKind.CANCEL -> deps.moonlight.disconnect(row.summary.id)
+            PcActionKind.OPEN_MOUSE -> selectConnection(row.summary.id)
+            else -> Unit
+        }
+    }
+
+    private fun handleBluetoothAction(summary: com.tinkernorth.dish.composer.ConnectionSummary) {
+        val action = bluetoothActionDisplay(summary) ?: return
+        when (action.kind) {
+            PcActionKind.CONNECT, PcActionKind.RECONNECT -> deps.hub.reconnectForThePerson(summary.id)
+            PcActionKind.PAIR_AGAIN -> hooks.onBlockerAction("bt-stale:${summary.id}")
+            PcActionKind.CANCEL -> selectConnection(summary.id)
+            else -> Unit
         }
     }
 
@@ -420,11 +460,8 @@ internal class MainShellController(
         when (intent) {
             PcDetailIntent.PrimaryAction -> handleConnectionPrimary(connectionId, connectionsUi)
             PcDetailIntent.OpenMouse -> openMouseForConnection(connectionId, connectionsUi)
-            PcDetailIntent.Disconnect -> deps.satellite.disconnect(connectionId)
-            PcDetailIntent.PairAgain -> {
-                val remembered = deps.satellite.remembered().firstOrNull { it.id == connectionId }
-                if (remembered != null) openPairing(remembered.toDiscovered())
-            }
+            PcDetailIntent.Disconnect -> disconnectConnection(connectionId)
+            PcDetailIntent.PairAgain -> pairAgainConnection(connectionId)
             PcDetailIntent.ForgetConfirmed -> {
                 deps.hub.forgetConnection(connectionId)
                 navViewModel.update { it.copy(selectedConnectionId = null) }
@@ -434,6 +471,23 @@ internal class MainShellController(
                 deps.nav.toHostInspector(connectionId, label)
             }
             is PcDetailIntent.OpenController -> requestSelectController(intent.slotId)
+        }
+    }
+
+    private fun disconnectConnection(connectionId: String) {
+        deps.satellite.disconnect(connectionId)
+        deps.moonlight.disconnect(connectionId)
+    }
+
+    private fun pairAgainConnection(connectionId: String) {
+        val rememberedSat = deps.satellite.remembered().firstOrNull { it.id == connectionId }
+        if (rememberedSat != null) {
+            openPairing(rememberedSat.toDiscovered())
+            return
+        }
+        val moonlightHost = deps.moonlight.rememberedHost(connectionId)
+        if (moonlightHost != null) {
+            hooks.pairMoonlight(moonlightHost)
         }
     }
 
@@ -460,22 +514,11 @@ internal class MainShellController(
         deps.nav.toMouse(connectionId = row.summary.id, slotId = slotId)
     }
 
-    private fun connectManualSatellite(address: ParsedSatelliteAddress) {
-        deps.satellite.connect(
-            DiscoveredServer(
-                name = address.host,
-                ip = address.host,
-                udpPort = address.udpPort,
-                pairPort = address.httpsPort,
-                httpPort = address.httpsPort,
-                source = DiscoverySource.MANUAL,
-            ),
-        )
-    }
+    suspend fun submitManualSatellite(address: ParsedSatelliteAddress): CustomConnectionSubmitResult =
+        deps.connectionsViewModel.submitManualSatellite(address, onPairingRequired = ::openPairing)
 
-    private fun connectManualMoonlight(hostPort: ParsedHostPort) {
-        deps.moonlight.addManualHost(hostPort.host, hostPort.port)
-    }
+    suspend fun submitManualMoonlight(hostPort: ParsedHostPort): CustomConnectionSubmitResult =
+        deps.connectionsViewModel.submitManualMoonlight(hostPort, onPairMoonlight = hooks::pairMoonlight)
 
     private fun submitPairingPin(pin: String) {
         val active = state.value.activePairing ?: return
@@ -578,19 +621,21 @@ internal class MainShellController(
     ): ControllerRow? = controllerRowsFrom(mainUi).firstOrNull { it.slot.id == slotId }
 }
 
-enum class SessionLeaveMode {
+enum class ShellSessionAction {
+    DIM_NOW,
     FLOAT_TILE,
     BACKGROUND,
+    TOGGLE_MIC_MUTE,
 }
 
 internal interface MainShellActivityHooks {
-    fun dimNow()
+    fun performSessionAction(action: ShellSessionAction)
 
-    fun leaveSession(mode: SessionLeaveMode)
+    fun requestConnectionDiscovery(promptPermissionOnly: Boolean)
 
-    fun toggleMicMute()
+    fun openAppSettings()
 
-    fun scanConnections()
+    fun addBluetoothHost()
 
     fun onBlockerAction(blockerId: String)
 

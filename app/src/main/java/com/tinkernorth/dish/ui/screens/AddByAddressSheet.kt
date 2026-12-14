@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -22,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ModalBottomSheet
@@ -31,40 +33,42 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
-import com.tinkernorth.dish.ui.connections.HostPortProblem
-import com.tinkernorth.dish.ui.connections.HostPortResult
 import com.tinkernorth.dish.ui.connections.ParsedHostPort
 import com.tinkernorth.dish.ui.connections.ParsedSatelliteAddress
-import com.tinkernorth.dish.ui.connections.SatelliteAddressResult
-import com.tinkernorth.dish.ui.connections.parseHostPort
-import com.tinkernorth.dish.ui.connections.parseSatelliteAddress
+import com.tinkernorth.dish.ui.kit.DishErrorBanner
 import com.tinkernorth.dish.ui.theme.DishLayout
+import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
+import kotlinx.coroutines.Job
 
 /**
- * Unified single-field `host[:port]` add sheet (D-68, D-80 Law 4):
+ * Unified single-field `host[:port]` add sheet (D-68, D-80 Law 4, D-83):
  * capped to `sheetMaxWidth` (`560 dp`), scrollable, single-applied
- * `navigationBars | displayCutout | ime` insets, `ImeAction.Done` submission, and state retained
- * across rotation / theme changes.
+ * `navigationBars | displayCutout | ime` insets, `ImeAction.Done` submission, inline probing
+ * indicator and error retention until connection succeeds or enters PIN pairing.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddByAddressModalSheet(
     initialKind: AddHostTargetKind = AddHostTargetKind.SATELLITE,
-    onSubmitSatellite: (ParsedSatelliteAddress) -> Unit,
-    onSubmitMoonlight: (ParsedHostPort) -> Unit,
+    onSubmitSatellite: suspend (ParsedSatelliteAddress) -> CustomConnectionSubmitResult,
+    onSubmitMoonlight: suspend (ParsedHostPort) -> CustomConnectionSubmitResult,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -87,31 +91,76 @@ fun AddByAddressModalSheet(
 @Composable
 private fun AddByAddressForm(
     initialKind: AddHostTargetKind,
-    onSubmitSatellite: (ParsedSatelliteAddress) -> Unit,
-    onSubmitMoonlight: (ParsedHostPort) -> Unit,
+    onSubmitSatellite: suspend (ParsedSatelliteAddress) -> CustomConnectionSubmitResult,
+    onSubmitMoonlight: suspend (ParsedHostPort) -> CustomConnectionSubmitResult,
     onDismiss: () -> Unit,
 ) {
-    val sheetInsets = WindowInsets.navigationBars.union(WindowInsets.displayCutout).union(WindowInsets.ime)
     var kind by rememberSaveable { mutableStateOf(initialKind) }
     var hostPortText by rememberSaveable { mutableStateOf("") }
     var showAdvancedUdp by rememberSaveable { mutableStateOf(false) }
     var udpPortText by rememberSaveable { mutableStateOf("") }
     var hostErrorRes by rememberSaveable { mutableStateOf<Int?>(null) }
     var udpError by rememberSaveable { mutableStateOf(false) }
+    var probeErrorMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    var probing by remember { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
+    var activeProbeJob by remember { mutableStateOf<Job?>(null) }
 
-    val triggerSubmit = {
-        submitAddressSheet(
-            kind = kind,
-            hostPort = hostPortText,
-            udpPort = if (showAdvancedUdp) udpPortText else "",
-            onHostError = { hostErrorRes = it },
-            onUdpError = { udpError = it },
-            onSatellite = onSubmitSatellite,
-            onMoonlight = onSubmitMoonlight,
-            onDone = onDismiss,
-        )
+    DisposableEffect(Unit) {
+        onDispose { activeProbeJob?.cancel() }
     }
 
+    val state =
+        AddByAddressFormState(
+            kind = kind,
+            hostPortText = hostPortText,
+            showAdvancedUdp = showAdvancedUdp,
+            udpPortText = udpPortText,
+            hostErrorRes = hostErrorRes,
+            udpError = udpError,
+            probeErrorMessage = probeErrorMessage,
+            probing = probing,
+        )
+    val applyState: (AddByAddressFormState) -> Unit = { next ->
+        kind = next.kind
+        hostPortText = next.hostPortText
+        showAdvancedUdp = next.showAdvancedUdp
+        udpPortText = next.udpPortText
+        hostErrorRes = next.hostErrorRes
+        udpError = next.udpError
+        probeErrorMessage = next.probeErrorMessage
+        probing = next.probing
+    }
+
+    AddByAddressFormBody(
+        state = state,
+        onStateChange = applyState,
+        onSubmit = {
+            activeProbeJob =
+                launchCustomConnectionProbe(
+                    currentJob = activeProbeJob,
+                    scope = coroutineScope,
+                    state = state,
+                    onStateChange = applyState,
+                    onSubmitSatellite = onSubmitSatellite,
+                    onSubmitMoonlight = onSubmitMoonlight,
+                    onDone = onDismiss,
+                )
+        },
+        onCancel = {
+            activeProbeJob = cancelCustomConnectionProbe(activeProbeJob, state, applyState, onDismiss)
+        },
+    )
+}
+
+@Composable
+private fun AddByAddressFormBody(
+    state: AddByAddressFormState,
+    onStateChange: (AddByAddressFormState) -> Unit,
+    onSubmit: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val sheetInsets = WindowInsets.navigationBars.union(WindowInsets.displayCutout).union(WindowInsets.ime)
     Column(
         verticalArrangement = Arrangement.spacedBy(DishSpace.s5),
         modifier =
@@ -122,29 +171,66 @@ private fun AddByAddressForm(
                 .padding(horizontal = DishSpace.s8, vertical = DishSpace.s5),
     ) {
         Text(
-            text = stringResource(id = R.string.connections_add_by_address),
+            text = stringResource(id = R.string.dish_custom_connection),
             style = DishType.heading,
             color = DishTheme.colors.onSurface,
         )
-        AddHostKindRow(kind = kind, onSelectKind = { kind = it })
-        HostAddressField(
-            value = hostPortText,
-            errorRes = hostErrorRes,
-            onValueChange = { hostPortText = it },
-            onSubmit = triggerSubmit,
+        AddHostKindRow(
+            kind = state.kind,
+            enabled = !state.probing,
+            onSelectKind = {
+                onStateChange(state.copy(kind = it, hostErrorRes = null, udpError = false, probeErrorMessage = null))
+            },
         )
-        if (kind == AddHostTargetKind.SATELLITE) {
+        HostAddressField(
+            value = state.hostPortText,
+            errorRes = state.hostErrorRes,
+            enabled = !state.probing,
+            onValueChange = {
+                onStateChange(state.copy(hostPortText = it, hostErrorRes = null, probeErrorMessage = null))
+            },
+            onSubmit = onSubmit,
+        )
+        if (state.kind == AddHostTargetKind.SATELLITE) {
             SatelliteUdpDisclosure(
-                expanded = showAdvancedUdp,
-                udpPortText = udpPortText,
-                udpError = udpError,
-                onToggle = { showAdvancedUdp = !showAdvancedUdp },
-                onUdpChange = { udpPortText = it },
-                onSubmit = triggerSubmit,
+                expanded = state.showAdvancedUdp,
+                udpPortText = state.udpPortText,
+                udpError = state.udpError,
+                enabled = !state.probing,
+                onToggle = { onStateChange(state.copy(showAdvancedUdp = !state.showAdvancedUdp)) },
+                onUdpChange = {
+                    onStateChange(state.copy(udpPortText = it, udpError = false, probeErrorMessage = null))
+                },
+                onSubmit = onSubmit,
             )
         }
-        AddByAddressButtons(onDismiss = onDismiss, onConnect = triggerSubmit)
+        if (state.probing) {
+            AddByAddressProbingRow()
+        } else if (state.probeErrorMessage != null) {
+            DishErrorBanner(message = state.probeErrorMessage)
+        }
+        AddByAddressButtons(probing = state.probing, onDismiss = onCancel, onConnect = onSubmit)
         Spacer(modifier = Modifier.height(DishSpace.s2))
+    }
+}
+
+@Composable
+private fun AddByAddressProbingRow() {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(DishSize.glyphSm),
+            color = DishTheme.colors.primary,
+            strokeWidth = PROBE_SPINNER_STROKE,
+        )
+        Text(
+            text = stringResource(id = R.string.dish_connecting),
+            style = DishType.detail,
+            color = DishTheme.colors.mutedStrong,
+        )
     }
 }
 
@@ -152,12 +238,14 @@ private fun AddByAddressForm(
 private fun HostAddressField(
     value: String,
     errorRes: Int?,
+    enabled: Boolean,
     onValueChange: (String) -> Unit,
     onSubmit: () -> Unit,
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
+        enabled = enabled,
         singleLine = true,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { onSubmit() }),
@@ -172,16 +260,19 @@ private fun HostAddressField(
 @Composable
 private fun AddHostKindRow(
     kind: AddHostTargetKind,
+    enabled: Boolean,
     onSelectKind: (AddHostTargetKind) -> Unit,
 ) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
         FilterChip(
             selected = kind == AddHostTargetKind.SATELLITE,
+            enabled = enabled,
             onClick = { onSelectKind(AddHostTargetKind.SATELLITE) },
             label = { Text(text = stringResource(id = R.string.dish_satellite)) },
         )
         FilterChip(
             selected = kind == AddHostTargetKind.MOONLIGHT,
+            enabled = enabled,
             onClick = { onSelectKind(AddHostTargetKind.MOONLIGHT) },
             label = { Text(text = stringResource(id = R.string.dish_moonlight_host)) },
         )
@@ -193,11 +284,12 @@ private fun SatelliteUdpDisclosure(
     expanded: Boolean,
     udpPortText: String,
     udpError: Boolean,
+    enabled: Boolean,
     onToggle: () -> Unit,
     onUdpChange: (String) -> Unit,
     onSubmit: () -> Unit,
 ) {
-    TextButton(onClick = onToggle) {
+    TextButton(enabled = enabled, onClick = onToggle) {
         Text(text = stringResource(id = R.string.add_host_custom_udp_toggle), color = DishTheme.colors.primary)
     }
     if (expanded) {
@@ -210,6 +302,7 @@ private fun SatelliteUdpDisclosure(
         OutlinedTextField(
             value = udpPortText,
             onValueChange = onUdpChange,
+            enabled = enabled,
             singleLine = true,
             keyboardOptions =
                 KeyboardOptions(
@@ -227,6 +320,7 @@ private fun SatelliteUdpDisclosure(
 
 @Composable
 private fun AddByAddressButtons(
+    probing: Boolean,
     onDismiss: () -> Unit,
     onConnect: () -> Unit,
 ) {
@@ -234,55 +328,10 @@ private fun AddByAddressButtons(
         OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
             Text(text = stringResource(id = R.string.dish_cancel))
         }
-        Button(onClick = onConnect, modifier = Modifier.weight(1f)) {
+        Button(enabled = !probing, onClick = onConnect, modifier = Modifier.weight(1f)) {
             Text(text = stringResource(id = R.string.dish_connect))
         }
     }
 }
 
-private fun submitAddressSheet(
-    kind: AddHostTargetKind,
-    hostPort: String,
-    udpPort: String,
-    onHostError: (Int?) -> Unit,
-    onUdpError: (Boolean) -> Unit,
-    onSatellite: (ParsedSatelliteAddress) -> Unit,
-    onMoonlight: (ParsedHostPort) -> Unit,
-    onDone: () -> Unit,
-) {
-    when (kind) {
-        AddHostTargetKind.SATELLITE ->
-            when (val res = parseSatelliteAddress(hostPort, udpPort)) {
-                is SatelliteAddressResult.Accepted -> {
-                    onHostError(null)
-                    onUdpError(false)
-                    onSatellite(res.value)
-                    onDone()
-                }
-                is SatelliteAddressResult.Rejected -> {
-                    onHostError(res.hostProblem?.let(::hostPortErrorRes))
-                    onUdpError(res.udpPortInvalid)
-                }
-            }
-        AddHostTargetKind.MOONLIGHT ->
-            when (val res = parseHostPort(hostPort, MoonlightHost.DEFAULT_HTTP_PORT)) {
-                is HostPortResult.Accepted -> {
-                    onHostError(null)
-                    onUdpError(false)
-                    onMoonlight(res.value)
-                    onDone()
-                }
-                is HostPortResult.Rejected -> {
-                    onHostError(hostPortErrorRes(res.problem))
-                    onUdpError(false)
-                }
-            }
-    }
-}
-
-private fun hostPortErrorRes(problem: HostPortProblem): Int =
-    when (problem) {
-        HostPortProblem.HOST_MISSING -> R.string.add_satellite_error_host
-        HostPortProblem.HOST_INVALID -> R.string.add_host_error_invalid
-        HostPortProblem.PORT_INVALID -> R.string.add_satellite_error_port
-    }
+private val PROBE_SPINNER_STROKE = 2.dp
