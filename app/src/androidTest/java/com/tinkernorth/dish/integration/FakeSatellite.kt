@@ -4,6 +4,8 @@ package com.tinkernorth.dish.integration
 
 import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.core.model.DiscoveredServer
+import com.tinkernorth.dish.core.net.DISH_PROTOCOL_CURRENT
+import com.tinkernorth.dish.core.net.DISH_PROTOCOL_MIN
 import com.tinkernorth.dish.core.net.bytesToHex
 import com.tinkernorth.dish.core.net.deriveSessionKey
 import com.tinkernorth.dish.core.net.hexToBytes
@@ -684,8 +686,8 @@ class FakeSatellite(
             .getOrElse { Cipher.getInstance("ChaCha20-Poly1305") }
 
     private companion object {
-        const val PROTOCOL_VERSION = 4
-        const val PROTOCOL_VERSION_MIN = 1
+        const val PROTOCOL_VERSION = DISH_PROTOCOL_CURRENT
+        const val PROTOCOL_VERSION_MIN = DISH_PROTOCOL_MIN
 
         const val OP_GAMEPAD = 0x0001
         const val GAMEPAD_BUTTONS_END = 7

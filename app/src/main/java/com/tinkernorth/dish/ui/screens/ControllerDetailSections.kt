@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
@@ -27,6 +29,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.repository.TrackpadPick
@@ -35,6 +40,7 @@ import com.tinkernorth.dish.ui.common.trackpadPickLabelRes
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishEyebrow
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
+import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
@@ -132,26 +138,33 @@ private fun DetailSwitchRow(
     onOpenSettings: (() -> Unit)?,
     onCheckedChange: (Boolean) -> Unit,
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
+    Column(
         modifier =
             Modifier
                 .fillMaxWidth()
                 .padding(vertical = DishSpace.s2),
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = DishType.detail, color = DishTheme.colors.onSurface)
-            if (overriddenLabel != null) {
-                if (onOpenSettings != null) {
-                    TextButton(onClick = onOpenSettings, contentPadding = ZeroButtonPadding) {
-                        Text(text = overriddenLabel, style = DishType.caption, color = DishTheme.colors.warning)
-                    }
-                } else {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = DishSize.target)
+                    .toggleable(value = checked, onValueChange = onCheckedChange, role = Role.Switch),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = title, style = DishType.detail, color = DishTheme.colors.onSurface)
+                if (overriddenLabel != null && onOpenSettings == null) {
                     Text(text = overriddenLabel, style = DishType.caption, color = DishTheme.colors.muted)
                 }
             }
+            Switch(checked = checked, onCheckedChange = null)
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        if (overriddenLabel != null && onOpenSettings != null) {
+            TextButton(onClick = onOpenSettings, contentPadding = ZeroButtonPadding) {
+                Text(text = overriddenLabel, style = DishType.caption, color = DishTheme.colors.warning)
+            }
+        }
     }
 }
 
@@ -265,6 +278,7 @@ private fun DeadzoneSliderRow(
             onValueChange = { dragValue = it },
             onValueChangeFinished = { commitDeadzoneDrag(dragValue, clampedValue, onChange) { dragValue = Float.NaN } },
             valueRange = StickDeadzones.MIN_DEADZONE..StickDeadzones.MAX_DEADZONE,
+            modifier = Modifier.semantics { contentDescription = label },
         )
     }
 }

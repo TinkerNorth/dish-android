@@ -362,7 +362,7 @@ private fun DishCompactBottomBarItem(
         ) {
             Icon(
                 painter = painterResource(id = place.iconRes),
-                contentDescription = stringResource(id = place.labelRes),
+                contentDescription = null,
                 tint = contentTint,
                 modifier = Modifier.size(DishSize.glyphMd),
             )
@@ -381,7 +381,7 @@ private fun DishCompactBottomBarItem(
 private fun PlaceNavIcon(place: DishPlace) {
     Icon(
         painter = painterResource(id = place.iconRes),
-        contentDescription = stringResource(id = place.labelRes),
+        contentDescription = null,
         modifier = Modifier.size(DishSize.glyphMd),
     )
 }

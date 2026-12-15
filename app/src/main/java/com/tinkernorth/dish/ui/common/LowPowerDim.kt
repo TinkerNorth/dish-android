@@ -10,6 +10,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
+import androidx.core.view.ViewGroupCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -90,7 +91,12 @@ class LowPowerDim internal constructor(
     private val compactMargin = activity.resources.getDimensionPixelSize(R.dimen.spacing_md)
 
     internal fun install() {
+        // Below API 30, sibling root views returning WindowInsetsCompat.CONSUMED abort parent
+        // ViewGroup dispatch to later siblings (like this overlay); compat dispatch isolates each
+        // sibling branch so both the host screen and the low-power dim always receive system insets.
+        ViewGroupCompat.installCompatInsetsDispatch(content)
         ViewCompat.setOnApplyWindowInsetsListener(dim.root, ::keepClearOfTheEdges)
+        ViewCompat.requestApplyInsets(dim.root)
         lowPower.onEach(::tellTheProcess).launchIn(activity.lifecycleScope)
         activity.lifecycleScope.launch {
             activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -132,10 +138,12 @@ class LowPowerDim internal constructor(
     }
 
     private fun hideTheScreen(beneath: List<Beneath>) {
+        ViewCompat.getRootWindowInsets(dim.root)?.let { applyEdgeClearance(dim.root, it) }
         dim.root.visibility = View.VISIBLE
         beneath.forEach { it.view.visibility = View.INVISIBLE }
         insetsController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         insetsController.hide(WindowInsetsCompat.Type.systemBars())
+        ViewCompat.requestApplyInsets(dim.root)
     }
 
     private fun giveTheScreenBack(
@@ -211,6 +219,14 @@ class LowPowerDim internal constructor(
         view: View,
         insets: WindowInsetsCompat,
     ): WindowInsetsCompat {
+        applyEdgeClearance(view, insets)
+        return WindowInsetsCompat.CONSUMED
+    }
+
+    private fun applyEdgeClearance(
+        view: View,
+        insets: WindowInsetsCompat,
+    ) {
         val bars = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars())
         val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
         val edges = Insets.max(bars, cutout)
@@ -222,7 +238,6 @@ class LowPowerDim internal constructor(
             edges.right + margin,
             edges.bottom + verticalMargin,
         )
-        return WindowInsetsCompat.CONSUMED
     }
 
     private companion object {

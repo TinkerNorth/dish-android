@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -36,6 +37,7 @@ import com.tinkernorth.dish.source.store.RemapButton
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.LocalDishBottomChromeClearance
 import com.tinkernorth.dish.ui.theme.DishLayout
+import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
@@ -177,6 +179,7 @@ private fun RemapPickerDialog(
                         modifier =
                             Modifier
                                 .fillMaxWidth()
+                                .defaultMinSize(minHeight = DishSize.target)
                                 .clickable(onClick = { applyRemapSelection(option, onPick, onDismiss) })
                                 .padding(vertical = DishSpace.s4),
                     ) {

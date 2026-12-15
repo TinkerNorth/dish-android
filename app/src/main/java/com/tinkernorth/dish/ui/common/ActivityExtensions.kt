@@ -14,6 +14,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
+import androidx.core.view.ViewGroupCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
 import com.tinkernorth.dish.R
@@ -61,6 +62,7 @@ fun AppCompatActivity.enableDishEdgeToEdge() {
 
 fun AppCompatActivity.applyDishSystemBars(root: View) {
     enableDishEdgeToEdge()
+    (root.parent as? View)?.let(ViewGroupCompat::installCompatInsetsDispatch)
     ViewCompat.setOnApplyWindowInsetsListener(root, ::padRootForSystemBars)
 }
 

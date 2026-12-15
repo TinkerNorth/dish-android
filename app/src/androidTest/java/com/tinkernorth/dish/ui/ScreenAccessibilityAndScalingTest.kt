@@ -8,12 +8,28 @@ import android.content.Context
 import android.content.Intent
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.google.android.apps.common.testing.accessibility.framework.AccessibilityCheckPreset
 import com.google.android.apps.common.testing.accessibility.framework.AccessibilityCheckResult
-import com.google.android.apps.common.testing.accessibility.framework.integrations.espresso.AccessibilityValidator
+import com.google.android.apps.common.testing.accessibility.framework.AccessibilityHierarchyCheck
+import com.google.android.apps.common.testing.accessibility.framework.Parameters
+import com.google.android.apps.common.testing.accessibility.framework.checks.ClassNameCheck
+import com.google.android.apps.common.testing.accessibility.framework.checks.ClickableSpanCheck
+import com.google.android.apps.common.testing.accessibility.framework.checks.DuplicateClickableBoundsCheck
+import com.google.android.apps.common.testing.accessibility.framework.checks.DuplicateSpeakableTextCheck
+import com.google.android.apps.common.testing.accessibility.framework.checks.EditableContentDescCheck
+import com.google.android.apps.common.testing.accessibility.framework.checks.ImageContrastCheck
+import com.google.android.apps.common.testing.accessibility.framework.checks.LinkPurposeUnclearCheck
+import com.google.android.apps.common.testing.accessibility.framework.checks.RedundantDescriptionCheck
+import com.google.android.apps.common.testing.accessibility.framework.checks.SpeakableTextPresentCheck
+import com.google.android.apps.common.testing.accessibility.framework.checks.TextContrastCheck
+import com.google.android.apps.common.testing.accessibility.framework.checks.TouchTargetSizeCheck
+import com.google.android.apps.common.testing.accessibility.framework.checks.TraversalOrderCheck
+import com.google.android.apps.common.testing.accessibility.framework.uielement.AccessibilityHierarchyAndroid
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.integration.AppSingletons
 import com.tinkernorth.dish.integration.await
@@ -62,12 +78,11 @@ class ScreenAccessibilityAndScalingTest {
 
     @Test
     fun primaryScreens_passAccessibilityChecks() {
-        val validator = newValidator()
         val failures = mutableListOf<String>()
         for ((name, intent) in primaryScreens()) {
             ActivityScenario.launch<Activity>(intent).use { scenario ->
                 instrumentation.waitForIdleSync()
-                runAccessibilityAudit(scenario, validator)
+                runAccessibilityAudit(scenario)
                     .forEach { error -> failures.add("$name: $error") }
             }
         }
@@ -85,7 +100,6 @@ class ScreenAccessibilityAndScalingTest {
 
     @Test
     fun primaryScreens_layOutCleanlyInRtl() {
-        val validator = newValidator()
         val failures = mutableListOf<String>()
         for ((name, intent) in primaryScreens()) {
             ActivityScenario.launch<Activity>(intent).use { scenario ->
@@ -94,7 +108,7 @@ class ScreenAccessibilityAndScalingTest {
                 instrumentation.waitForIdleSync()
                 inspectLayout(scenario, expectRtl = true)
                     .forEach { problem -> failures.add("$name (RTL): $problem") }
-                runAccessibilityAudit(scenario, validator)
+                runAccessibilityAudit(scenario)
                     .forEach { error -> failures.add("$name (RTL a11y): $error") }
             }
         }
@@ -106,11 +120,6 @@ class ScreenAccessibilityAndScalingTest {
         decor.layoutDirection = View.LAYOUT_DIRECTION_RTL
         decor.requestLayout()
     }
-
-    private fun newValidator(): AccessibilityValidator =
-        AccessibilityValidator()
-            .setRunChecksFromRootView(true)
-            .setThrowExceptionFor(null)
 
     private fun auditFontScale(
         scale: Float,
@@ -139,13 +148,52 @@ class ScreenAccessibilityAndScalingTest {
             "DiagnosticsActivity" to Intent(context, DiagnosticsActivity::class.java),
         )
 
-    private fun runAccessibilityAudit(
-        scenario: ActivityScenario<Activity>,
-        validator: AccessibilityValidator,
-    ): List<String> {
-        val findings = AtomicReference<List<String>>(emptyList())
-        scenario.onActivity(AuditAction(validator, findings))
-        return findings.get()
+    // Audits via AccessibilityNodeInfo rather than AccessibilityValidator(View) so Compose
+    // virtual semantics trees inside AndroidComposeView are traversed alongside XML Views
+    // instead of flagging the bare ComposeView host as an unlabelled leaf.
+    private fun runAccessibilityAudit(scenario: ActivityScenario<Activity>): List<String> {
+        val activityRef = AtomicReference<Activity?>()
+        scenario.onActivity(activityRef::set)
+        val activity = checkNotNull(activityRef.get()) { "Activity was unavailable for accessibility audit" }
+        val packageName = activity.packageName
+        val rootRef = AtomicReference<AccessibilityNodeInfo?>()
+        val ready =
+            await(SETTING_TIMEOUT_MS) {
+                val node = instrumentation.uiAutomation.rootInActiveWindow
+                if (node != null && node.packageName?.toString() == packageName && node.childCount > 0) {
+                    rootRef.set(node)
+                    true
+                } else {
+                    false
+                }
+            }
+        assertEquals("Active window root was not ready for $packageName", true, ready)
+        val rootNode = checkNotNull(rootRef.get()) { "Active AccessibilityNodeInfo root missing for $packageName" }
+        val hierarchy = AccessibilityHierarchyAndroid.newBuilder(rootNode, activity).build()
+        val checks: List<AccessibilityHierarchyCheck> =
+            listOf(
+                SpeakableTextPresentCheck::class.java,
+                EditableContentDescCheck::class.java,
+                TouchTargetSizeCheck::class.java,
+                DuplicateSpeakableTextCheck::class.java,
+                TextContrastCheck::class.java,
+                ClickableSpanCheck::class.java,
+                DuplicateClickableBoundsCheck::class.java,
+                RedundantDescriptionCheck::class.java,
+                ImageContrastCheck::class.java,
+                ClassNameCheck::class.java,
+                TraversalOrderCheck::class.java,
+                LinkPurposeUnclearCheck::class.java,
+            ).map { checkClass ->
+                checkNotNull(AccessibilityCheckPreset.getHierarchyCheckForClass(checkClass)) {
+                    "ATF hierarchy check missing for ${checkClass.simpleName}"
+                }
+            }
+        val params = Parameters()
+        return checks
+            .flatMap { check -> check.runCheckOnHierarchy(hierarchy, null, params) }
+            .filter { it.type == AccessibilityCheckResult.AccessibilityCheckResultType.ERROR }
+            .map(::describeResult)
     }
 
     private fun inspectLayout(
@@ -167,21 +215,6 @@ class ScreenAccessibilityAndScalingTest {
             shell("settings delete system font_scale")
         } else {
             shell("settings put system font_scale $previous")
-        }
-    }
-
-    private class AuditAction(
-        private val validator: AccessibilityValidator,
-        private val findings: AtomicReference<List<String>>,
-    ) : ActivityScenario.ActivityAction<Activity> {
-        override fun perform(activity: Activity) {
-            val root = activity.findViewById<View>(android.R.id.content)
-            val results = validator.checkAndReturnResults(root)
-            findings.set(
-                results
-                    .filter { it.type == AccessibilityCheckResult.AccessibilityCheckResultType.ERROR }
-                    .map(::describeResult),
-            )
         }
     }
 
