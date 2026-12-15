@@ -84,6 +84,9 @@ object AppSingletons {
     fun grab() {
         if (grabbed) return
         val context = InstrumentationRegistry.getInstrumentation().targetContext
+        // Connect UiAutomation before launching Compose activities so AccessibilityManager is
+        // already enabled when AndroidComposeView attaches (prevents an API 28 IPC race).
+        InstrumentationRegistry.getInstrumentation().uiAutomation
         grantTheLocalNetwork(context)
         context
             .getSharedPreferences("user_preferences", Context.MODE_PRIVATE)

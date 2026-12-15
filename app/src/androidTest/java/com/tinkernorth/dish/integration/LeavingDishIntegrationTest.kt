@@ -78,7 +78,11 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
                 readNow { tryTapPillButton(it, button) } ||
                     tapComposeAction(label)
             }
-        assertTrue("the streaming pill should offer this while a Direct pad plays", tapped)
+        assertTrue(
+            "the streaming pill should offer '$label' while a Direct pad plays; " +
+                "visible=${dumpVisibleText(context.packageName)}",
+            tapped,
+        )
     }
 
     private fun tryTapPillButton(

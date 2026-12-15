@@ -3,13 +3,70 @@
 
 package com.tinkernorth.dish.integration
 
+import android.app.UiAutomation
 import android.graphics.Rect
+import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import androidx.test.platform.app.InstrumentationRegistry
 
 internal fun activeWindowRoot(targetPackage: String): AccessibilityNodeInfo? {
-    val root = InstrumentationRegistry.getInstrumentation().uiAutomation.rootInActiveWindow ?: return null
-    return root.takeIf { it.packageName?.toString() == targetPackage }
+    val uiAutomation = InstrumentationRegistry.getInstrumentation().uiAutomation
+    clearAccessibilityCache(uiAutomation)
+    val active = uiAutomation.rootInActiveWindow
+    if (active?.packageName?.toString() == targetPackage) return active
+    return uiAutomation.windows
+        .asSequence()
+        .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+        .mapNotNull { it.root }
+        .firstOrNull { it.packageName?.toString() == targetPackage }
+}
+
+private fun clearAccessibilityCache(uiAutomation: UiAutomation) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        uiAutomation.clearCache()
+    } else {
+        // On API 28-32, re-applying serviceInfo synchronously clears AccessibilityInteractionClient's
+        // node cache so virtual Compose subtrees updated after initial attach are not masked.
+        uiAutomation.serviceInfo?.let { uiAutomation.serviceInfo = it }
+    }
+}
+
+internal fun dumpVisibleText(targetPackage: String): String {
+    val root = activeWindowRoot(targetPackage)
+    if (root == null) {
+        val activePkg =
+            InstrumentationRegistry
+                .getInstrumentation()
+                .uiAutomation.rootInActiveWindow
+                ?.packageName
+        return "no root for $targetPackage (active=$activePkg)"
+    }
+    val labels = mutableListOf<String>()
+    collectVisibleLabels(root, labels)
+    return labels.joinToString(separator = " | ")
+}
+
+private fun collectVisibleLabels(
+    node: AccessibilityNodeInfo,
+    out: MutableList<String>,
+) {
+    if (!node.isVisibleToUser) return
+    val text =
+        node.text
+            ?.toString()
+            ?.trim()
+            .orEmpty()
+    val desc =
+        node.contentDescription
+            ?.toString()
+            ?.trim()
+            .orEmpty()
+    if (text.isNotEmpty()) out += text
+    if (desc.isNotEmpty() && desc != text) out += "[$desc]"
+    for (i in 0 until node.childCount) {
+        node.getChild(i)?.let { collectVisibleLabels(it, out) }
+    }
 }
 
 internal fun hasVisibleText(

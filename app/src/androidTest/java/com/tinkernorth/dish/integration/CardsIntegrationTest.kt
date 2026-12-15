@@ -210,7 +210,8 @@ class CardsIntegrationTest {
 
         ActivityScenario.launch(ConnectionsActivity::class.java).use {
             assertTrue(
-                "live satellite PC card should show host name and enabled Open mouse",
+                "live satellite PC card should show host name and enabled Open mouse; " +
+                    "visible=${dumpVisibleText(context.packageName)}",
                 await(condition = ::isLiveSatellitePcCardReady),
             )
 
