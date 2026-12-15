@@ -72,6 +72,7 @@ static jmethodID g_feedbackLightbarMethod = nullptr;
 static jmethodID g_feedbackTriggerEffectsMethod = nullptr;
 static jmethodID g_feedbackPlayerLedsMethod = nullptr;
 static jmethodID g_feedbackMicLedMethod = nullptr;
+static jmethodID g_feedbackPointerRefusedMethod = nullptr;
 
 static jclass g_speakerAudioBridgeClass = nullptr;
 static jmethodID g_speakerAudioFrameMethod = nullptr;
@@ -99,6 +100,13 @@ static void callMicMuteUpcall(JNIEnv* env, const int32_t deviceId, const bool mu
     if (g_micMuteBridgeClass == nullptr || g_micMutePadMethod == nullptr) return;
     env->CallStaticVoidMethod(g_micMuteBridgeClass, g_micMutePadMethod, (jint)deviceId,
                               (jboolean)muted);
+    if (env->ExceptionCheck() != JNI_FALSE) env->ExceptionClear();
+}
+
+static void callPointerRefusedUpcall(JNIEnv* env, const int32_t handle, const bool refused) {
+    if (g_feedbackBridgeClass == nullptr || g_feedbackPointerRefusedMethod == nullptr) return;
+    env->CallStaticVoidMethod(g_feedbackBridgeClass, g_feedbackPointerRefusedMethod, (jint)handle,
+                              (jboolean)refused);
     if (env->ExceptionCheck() != JNI_FALSE) env->ExceptionClear();
 }
 
@@ -202,6 +210,10 @@ class JniBridgeConsumer final : public dish_bridge::BridgeConsumer {
 
     void micMute(const int32_t deviceId, const bool muted) override {
         callMicMuteUpcall(env_, deviceId, muted);
+    }
+
+    void pointerRefused(const int32_t handle, const bool refused) override {
+        callPointerRefusedUpcall(env_, handle, refused);
     }
 
   private:
@@ -338,6 +350,10 @@ class JniFeedbackSink final : public dish_receive::FeedbackSink {
                const uint8_t* opus, const size_t opusLen) override {
         if (g_speakerAudioBridgeClass == nullptr) return;
         g_speakerQueue.push(handle, lane, header, opus, opusLen);
+    }
+
+    void pointerRefused(const int handle, const bool refused) override {
+        g_bridgeQueue.pushPointerRefused(handle, refused);
     }
 
   private:
@@ -682,6 +698,30 @@ JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_SlotReportNative_sendT
                                  (int16_t)scrollDelta);
 }
 
+JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_SlotReportNative_sendPointer(
+    JNIEnv*, jobject, jint handle, jint flagsAndButtons, jint trackingIds, jshort f0x, jshort f0y,
+    jshort f1x, jshort f1y, jlong eventTimeMs, jshort scrollDelta) {
+    const ScopedThreadRole role(&uiOrResend);
+    const dish_session::SessionRef s = g_sessionTable.find(handle);
+    if (!s) return JNI_FALSE;
+    gamepad::TouchpadState t;
+    t.f0Active = dish_bits::anyBit(flagsAndButtons, 0x01U);
+    t.f1Active = dish_bits::anyBit(flagsAndButtons, 0x02U);
+    t.clickDown = dish_bits::anyBit(flagsAndButtons, 0x04U);
+    const bool rightPressed = dish_bits::anyBit(flagsAndButtons, 0x08U);
+    const bool middlePressed = dish_bits::anyBit(flagsAndButtons, 0x10U);
+    t.f0Id = dish_bits::lowByte(trackingIds);
+    t.f1Id = dish_bits::byteOf(dish_bits::asUint32(trackingIds), 1U);
+    t.f0X = (int16_t)f0x;
+    t.f0Y = (int16_t)f0y;
+    t.f1X = (int16_t)f1x;
+    t.f1Y = (int16_t)f1y;
+    const bool sent = dish_send::sendPointerFrame(
+        s, t, rightPressed, middlePressed, dish_bits::low32(dish_bits::asUint64(eventTimeMs)),
+        (int16_t)scrollDelta);
+    return sent ? JNI_TRUE : JNI_FALSE;
+}
+
 // One 20 ms mono window straight from AudioRecord: encode it and put it on the
 // wire as MSG_MIC_AUDIO. Called from the capture thread, so all of the work
 // (Opus encode included) happens there rather than on the caller's.
@@ -765,6 +805,13 @@ JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_SessionNative_getActiv
     });
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_tinkernorth_dish_core_jni_SessionNative_isPointerRefused(JNIEnv*, jobject, jint handle) {
+    return readOpenSession<jboolean>(handle, JNI_FALSE, [](const dish_session::Session& s) {
+        return s.pointerRefused.load(std::memory_order_acquire) != 0 ? JNI_TRUE : JNI_FALSE;
+    });
+}
+
 JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_SessionNative_startReceive(JNIEnv*,
                                                                                      jobject,
                                                                                      jint handle) {
@@ -773,8 +820,21 @@ JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_SessionNative_startRec
     s->receiver.start([s] { receiveThread(s); });
 }
 
+static std::atomic<bool> g_discoveryCancelled{false};
+
+JNIEXPORT void JNICALL
+Java_com_tinkernorth_dish_core_jni_SessionNative_resetDiscoveryCancel(JNIEnv*, jobject) {
+    g_discoveryCancelled.store(false, std::memory_order_release);
+}
+
+JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_SessionNative_cancelDiscovery(JNIEnv*,
+                                                                                        jobject) {
+    g_discoveryCancelled.store(true, std::memory_order_release);
+}
+
 JNIEXPORT jstring JNICALL Java_com_tinkernorth_dish_core_jni_SessionNative_discoverServers(
     JNIEnv* env, jobject, jint discPort, jint timeoutMs) {
+    if (g_discoveryCancelled.load(std::memory_order_acquire)) { return env->NewStringUTF("[]"); }
     int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     if (sock < 0) return env->NewStringUTF("[]");
     int reuse = 1;
@@ -788,17 +848,18 @@ JNIEXPORT jstring JNICALL Java_com_tinkernorth_dish_core_jni_SessionNative_disco
         close(sock);
         return env->NewStringUTF("[]");
     }
-    struct timeval tv = {0, 300000};
+    struct timeval tv = {0, 100000};
     setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     std::string result = "[";
     bool first = true;
     std::vector<std::string> seen;
     const uint64_t deadline = nowMs() + (uint64_t)timeoutMs;
-    while (nowMs() < deadline) {
+    while (nowMs() < deadline && !g_discoveryCancelled.load(std::memory_order_acquire)) {
         char buf[1024];
         struct sockaddr_in from = {};
         socklen_t fl = sizeof(from);
         int n = (int)recvfrom(sock, buf, sizeof(buf) - 1, 0, (struct sockaddr*)&from, &fl);
+        if (g_discoveryCancelled.load(std::memory_order_acquire)) break;
         if (n <= 0) continue;
         buf[n] = '\0';
         if (strstr(buf, "\"service\":\"satellite\"") == nullptr) continue;
@@ -1107,6 +1168,11 @@ Java_com_tinkernorth_dish_hotpath_input_FeedbackBridge_nativeInstall(JNIEnv* env
         g_feedbackMicLedMethod = resolveStaticMethod(env, g_feedbackBridgeClass, "FeedbackBridge",
                                                      "dispatchMicLed", "(III)V");
     }
+    if (g_feedbackPointerRefusedMethod == nullptr) {
+        g_feedbackPointerRefusedMethod = resolveStaticMethod(
+            env, g_feedbackBridgeClass, "FeedbackBridge", "dispatchPointerRefused", "(IZ)V");
+    }
+    startBridgeDispatchThread();
 }
 
 // A Bluetooth LE Steam Controller's writes, going UP to the app's own GATT client from the pad's

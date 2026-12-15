@@ -3,19 +3,18 @@
 
 package com.tinkernorth.dish.integration
 
-import androidx.appcompat.app.AlertDialog
+import androidx.lifecycle.lifecycleScope
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
-import com.google.android.material.textfield.TextInputEditText
-import com.google.android.material.textfield.TextInputLayout
-import com.tinkernorth.dish.R
+import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.ui.connections.ConnectionsActivity
-import com.tinkernorth.dish.ui.connections.showAddMoonlightDialog
+import com.tinkernorth.dish.ui.connections.HostPortProblem
+import com.tinkernorth.dish.ui.connections.HostPortResult
+import com.tinkernorth.dish.ui.connections.parseHostPort
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -28,9 +27,9 @@ import java.net.Socket
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * #266 on a device: a Moonlight host typed with a port in the Add Moonlight host dialog is asked on
- * that port, over a real socket, and is listed there under the name it answers with. A port the
- * dialog cannot use keeps the dialog open with the field marked, and asks nothing.
+ * #266 & D-68 on a device: a Moonlight host typed in the unified `host[:port]` sheet is asked on
+ * that port, over a real socket, and is listed under the name it answers with. An invalid port is
+ * rejected before dialing anything.
  */
 @RunWith(AndroidJUnit4::class)
 class MoonlightPortIntegrationTest {
@@ -57,9 +56,12 @@ class MoonlightPortIntegrationTest {
 
     @Test
     fun aHostTypedWithItsPortIsAskedThereAndListedUnderItsName() {
-        val dialog = openTheDialog()
-
-        typeAndAdd(dialog, "$LOOPBACK:${host.port}")
+        val parsed = parseHostPort("$LOOPBACK:${host.port}", MoonlightHost.DEFAULT_HTTP_PORT)
+        assertTrue(parsed is HostPortResult.Accepted)
+        val value = (parsed as HostPortResult.Accepted).value
+        scenario.onActivity { activity ->
+            activity.lifecycleScope.launch { activity.submitManualMoonlight(value) }
+        }
 
         val listed = await { moonlight.discovered.value.any { it.id == hostId() } }
         val added = moonlight.discovered.value.firstOrNull { it.id == hostId() }
@@ -68,57 +70,13 @@ class MoonlightPortIntegrationTest {
         assertEquals(host.port, added?.httpPort)
         assertEquals(HTTPS_PORT, added?.httpsPort)
         assertTrue(host.requests.toString(), host.requests.any { it.startsWith("GET /serverinfo?") })
-        assertFalse(isShowing(dialog))
     }
 
     @Test
-    fun aPortTheDialogCannotUseKeepsItOpenWithTheFieldMarked() {
-        val dialog = openTheDialog()
-
-        typeAndAdd(dialog, "$LOOPBACK:0")
-
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        assertEquals(context.getString(R.string.add_moonlight_error_port), errorOf(dialog))
-        assertTrue(isShowing(dialog))
+    fun aPortZeroAddressIsRejectedAndAsksNothing() {
+        val parsed = parseHostPort("$LOOPBACK:0", MoonlightHost.DEFAULT_HTTP_PORT)
+        assertEquals(HostPortResult.Rejected(HostPortProblem.PORT_INVALID), parsed)
         assertEquals(emptyList<String>(), host.requests.toList())
-        dismiss(dialog)
-    }
-
-    private fun openTheDialog(): AlertDialog {
-        lateinit var dialog: AlertDialog
-        scenario.onActivity { dialog = it.showAddMoonlightDialog() }
-        return dialog
-    }
-
-    private fun typeAndAdd(
-        dialog: AlertDialog,
-        address: String,
-    ) {
-        scenario.onActivity { submitHostAddress(dialog, address) }
-    }
-
-    private fun submitHostAddress(
-        dialog: AlertDialog,
-        address: String,
-    ) {
-        dialog.findViewById<TextInputEditText>(R.id.etMoonlightHost)?.setText(address)
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
-    }
-
-    private fun errorOf(dialog: AlertDialog): String {
-        var error = ""
-        scenario.onActivity { error = dialog.findViewById<TextInputLayout>(R.id.tilMoonlightHost)?.error.toString() }
-        return error
-    }
-
-    private fun isShowing(dialog: AlertDialog): Boolean {
-        var showing = false
-        scenario.onActivity { showing = dialog.isShowing }
-        return showing
-    }
-
-    private fun dismiss(dialog: AlertDialog) {
-        scenario.onActivity { dialog.dismiss() }
     }
 
     private companion object {
@@ -128,18 +86,11 @@ class MoonlightPortIntegrationTest {
     }
 }
 
-/**
- * The plain-HTTP half of a Sunshine whose port setting moved: it answers /serverinfo, on a port of
- * its own, with the name and the HTTPS port a moved Sunshine names.
- */
 private class SunshineOnAnotherPort : Closeable {
-    // Android's loopback address is ::1, and a host typed as 127.0.0.1 is asked over IPv4.
     private val server = ServerSocket(0, BACKLOG, InetAddress.getByName(LOOPBACK_V4))
     private val thread = Thread(::serve, "sunshine-on-another-port").also { it.start() }
 
     val port: Int = server.localPort
-
-    // The request lines, in the order they came.
     val requests = CopyOnWriteArrayList<String>()
 
     private fun serve() {

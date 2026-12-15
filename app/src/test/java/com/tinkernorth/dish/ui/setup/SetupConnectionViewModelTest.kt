@@ -8,16 +8,25 @@ import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.net.DishProtocolCompat
+import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.core.net.moonlight.RememberedMoonlight
 import com.tinkernorth.dish.source.connection.ConnectIntent
 import com.tinkernorth.dish.source.connection.ConnectionError
 import com.tinkernorth.dish.source.connection.ConnectionEvent
+import com.tinkernorth.dish.source.connection.ManualSatelliteConnectResult
 import com.tinkernorth.dish.source.connection.SatelliteConnection
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
+import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionEvent
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
+import com.tinkernorth.dish.source.connection.moonlight.MoonlightError
+import com.tinkernorth.dish.source.connection.moonlight.MoonlightManualAddResult
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightTrustState
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
+import com.tinkernorth.dish.ui.connections.ParsedHostPort
+import com.tinkernorth.dish.ui.connections.ParsedSatelliteAddress
+import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -55,6 +64,7 @@ class SetupConnectionViewModelTest {
     private val rememberedMoonlight = MutableStateFlow<List<RememberedMoonlight>>(emptyList())
     private val verifiedMoonlight = MutableStateFlow<Set<String>>(emptySet())
     private val events = MutableSharedFlow<ConnectionEvent>(extraBufferCapacity = 8)
+    private val moonlightEvents = MutableSharedFlow<MoonlightConnectionEvent>(extraBufferCapacity = 8)
 
     private val server = DiscoveredServer(name = "Living Room", ip = "10.0.0.5", machineId = "abc123")
     private val id = satelliteConnectionIdFor(server)
@@ -75,6 +85,7 @@ class SetupConnectionViewModelTest {
         every { moonlight.remembered } returns rememberedMoonlight
         every { moonlight.verifiedHostIds } returns verifiedMoonlight
         every { moonlight.isScanning } returns moonlightScanning
+        every { moonlight.events } returns moonlightEvents
         vm = SetupConnectionViewModel(satellite, moonlight, hub, hostFeaturesStore)
     }
 
@@ -328,6 +339,85 @@ class SetupConnectionViewModelTest {
             summaries.value = listOf(summary(LinkState.Connected))
             dispatcher.scheduler.runCurrent()
             assertEquals(listOf<SetupConnectionViewModel.Event>(SetupConnectionViewModel.Event.Connected(id)), seen)
+        }
+
+    @Test
+    fun `rescanAll probes both Satellite and Moonlight transports`() {
+        vm.rescanAll()
+
+        verify(exactly = 1) { satellite.startDiscovery() }
+        verify(exactly = 1) { moonlight.startDiscovery() }
+    }
+
+    @Test
+    fun `manual Satellite and Moonlight custom connection submissions route and surface failures`() =
+        runTest(dispatcher) {
+            val seen = collectEvents()
+            val manualSat = DiscoveredServer(name = "192.168.1.50", ip = "192.168.1.50", udpPort = 9876, pairPort = 9443, httpPort = 9443)
+            coEvery { satellite.connectManual(any()) } returns ManualSatelliteConnectResult.Failed(ConnectionError.ServerUnreachable)
+
+            val satFail =
+                vm.connectManualSatellite(
+                    ParsedSatelliteAddress(host = "192.168.1.50", httpsPort = 9443, udpPort = 9876, isIpv6 = false),
+                )
+            assertEquals(ManualSatelliteConnectResult.Failed(ConnectionError.ServerUnreachable), satFail)
+            dispatcher.scheduler.runCurrent()
+            assertTrue("Failed manual probe must stay inline and not trigger SetupErrorDialog", seen.isEmpty())
+
+            coEvery { satellite.connectManual(any()) } returns ManualSatelliteConnectResult.PairingRequired(manualSat)
+            val satPair =
+                vm.connectManualSatellite(
+                    ParsedSatelliteAddress(host = "192.168.1.50", httpsPort = 9443, udpPort = 9876, isIpv6 = false),
+                )
+            dispatcher.scheduler.runCurrent()
+            assertTrue(satPair is ManualSatelliteConnectResult.PairingRequired)
+            assertEquals(SetupConnectionViewModel.Step.SATELLITE, vm.state.value.step)
+            assertTrue(seen.any { it is SetupConnectionViewModel.Event.ShowPairing })
+
+            val mlFailError = MoonlightError.NoHostAnswered("192.168.1.60", 47989)
+            coEvery { moonlight.probeAndAddManualHost("192.168.1.60", 47989) } returns MoonlightManualAddResult.Failed(mlFailError)
+            val mlFail = vm.connectManualMoonlight(ParsedHostPort(host = "192.168.1.60", port = 47989, isIpv6 = false))
+            assertEquals(MoonlightManualAddResult.Failed(mlFailError), mlFail)
+            dispatcher.scheduler.runCurrent()
+            assertFalse(seen.any { it is SetupConnectionViewModel.Event.MoonlightFailure })
+        }
+
+    @Test
+    fun `adding a Moonlight host while on Step SATELLITE transitions cleanly to Step MOONLIGHT and pair flow`() =
+        runTest(dispatcher) {
+            val seen = collectEvents()
+            vm.chooseSatellite(triggerScan = false)
+            dispatcher.scheduler.runCurrent()
+            assertEquals(SetupConnectionViewModel.Step.SATELLITE, vm.state.value.step)
+            verify(exactly = 0) { satellite.startDiscovery() }
+
+            val mlHost = MoonlightHost(name = "Den PC", address = "192.168.1.60", httpPort = 47989)
+            coEvery { moonlight.probeAndAddManualHost("192.168.1.60", 47989) } returns
+                MoonlightManualAddResult.Added(host = mlHost, alreadyPaired = false)
+            coEvery { moonlight.pairHost(mlHost) } returns true
+
+            val outcome = vm.connectManualMoonlight(ParsedHostPort(host = "192.168.1.60", port = 47989, isIpv6 = false))
+            dispatcher.scheduler.runCurrent()
+
+            assertTrue(outcome is MoonlightManualAddResult.Added)
+            assertEquals(SetupConnectionViewModel.Step.MOONLIGHT, vm.state.value.step)
+            coVerify(exactly = 1) { moonlight.pairHost(mlHost) }
+            assertTrue(seen.any { it == SetupConnectionViewModel.Event.Connected(mlHost.id) })
+        }
+
+    @Test
+    fun `chooseSatellite and chooseMoonlight with triggerScan false avoid duplicate startDiscovery`() =
+        runTest(dispatcher) {
+            vm.chooseSatellite(triggerScan = false)
+            dispatcher.scheduler.runCurrent()
+            assertEquals(SetupConnectionViewModel.Step.SATELLITE, vm.state.value.step)
+            verify(exactly = 0) { satellite.startDiscovery() }
+
+            vm.back()
+            vm.chooseMoonlight(triggerScan = false)
+            dispatcher.scheduler.runCurrent()
+            assertEquals(SetupConnectionViewModel.Step.MOONLIGHT, vm.state.value.step)
+            verify(exactly = 0) { moonlight.startDiscovery() }
         }
 
     private fun summary(link: LinkState) =

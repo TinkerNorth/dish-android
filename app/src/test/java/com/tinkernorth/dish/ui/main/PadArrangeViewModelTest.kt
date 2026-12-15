@@ -8,6 +8,7 @@ import com.tinkernorth.dish.core.model.GamepadSkin
 import com.tinkernorth.dish.core.model.MIN_SIZE_PERCENT
 import com.tinkernorth.dish.core.model.PadArrangement
 import com.tinkernorth.dish.core.model.PadControl
+import com.tinkernorth.dish.core.model.PadOrientation
 import com.tinkernorth.dish.core.model.PadPoint
 import com.tinkernorth.dish.di.AppModule
 import com.tinkernorth.dish.repository.PadArrangementRepository
@@ -314,6 +315,25 @@ class PadArrangeViewModelTest {
         assertEquals(PadArrangement(), vm.uiState.value.arrangement)
         assertNull(vm.picked())
         assertEquals(PadArrangement(), arrangements.arrangementFor(GamepadSkin.Xbox360))
+    }
+
+    @Test
+    fun `rotating to upright loads and saves the upright bucket without overwriting landscape`() {
+        val landscapeSaved = PadArrangement().withSize(PadControl.DPAD, 120)
+        val uprightSaved = PadArrangement().withSize(PadControl.FACE_BUTTONS, 140)
+        arrangements.save(GamepadSkin.Xbox360, landscapeSaved, PadOrientation.LANDSCAPE)
+        arrangements.save(GamepadSkin.Xbox360, uprightSaved, PadOrientation.UPRIGHT)
+
+        val vm = arranger()
+        assertEquals(landscapeSaved, vm.uiState.value.arrangement)
+
+        val uprightFrame = PadFrame(width = 720, height = 1600, density = DENSITY, insets = NO_INSETS)
+        vm.onPadFrame(uprightFrame)
+        assertEquals(uprightSaved, vm.uiState.value.arrangement)
+
+        vm.reset()
+        assertEquals(PadArrangement(), arrangements.arrangementFor(GamepadSkin.Xbox360, PadOrientation.UPRIGHT))
+        assertEquals(landscapeSaved, arrangements.arrangementFor(GamepadSkin.Xbox360, PadOrientation.LANDSCAPE))
     }
 
     private companion object {

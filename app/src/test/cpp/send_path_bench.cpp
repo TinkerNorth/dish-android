@@ -498,6 +498,7 @@ class CountingFeedback final : public dish_receive::FeedbackSink {
     void audio(int, int, const dish_wire::AudioFrameHeader&, const uint8_t*, size_t) override {
         others++;
     }
+    void pointerRefused(int, bool) override { others++; }
 
     std::atomic<uint64_t> rumbles{0};
     std::atomic<uint64_t> lightbars{0};

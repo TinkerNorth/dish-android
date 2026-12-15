@@ -17,6 +17,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.ConnectionSummary
+import com.tinkernorth.dish.composer.ForegroundDiscoveryCoordinator
 import com.tinkernorth.dish.core.model.DishNotification
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.databinding.OverlayLinkGuardBinding
@@ -30,6 +31,7 @@ import com.tinkernorth.dish.ui.common.BaseGamepadHostActivity
 import com.tinkernorth.dish.ui.common.connectionErrorWords
 import com.tinkernorth.dish.ui.common.installFoldAwareContent
 import com.tinkernorth.dish.ui.common.installImmersiveFrame
+import com.tinkernorth.dish.ui.theme.applyDishRoleOverlay
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.android.asCoroutineDispatcher
 import kotlinx.coroutines.delay
@@ -55,6 +57,8 @@ abstract class BaseInputOverlayActivity : BaseGamepadHostActivity() {
 
     @Inject lateinit var networkState: NetworkStateObserver
 
+    @Inject lateinit var foregroundDiscovery: ForegroundDiscoveryCoordinator
+
     protected var connectionId: String = ""
 
     // Dedicated URGENT_AUDIO thread so edge-burst resends aren't jittered by the shared Default pool.
@@ -76,18 +80,24 @@ abstract class BaseInputOverlayActivity : BaseGamepadHostActivity() {
 
     protected open fun onConnectionEvent(event: ConnectionEvent) = Unit
 
+    // Play surfaces hold steady clocks so frame/input pacing doesn't drift over a long session (D-82).
+    override val useSustainedPerformance: Boolean get() = true
+
     // The slot this overlay drives; the link guard watches its binding and its controller.
     protected open val guardSlotId: String get() = VIRTUAL_SLOT_ID
+
+    // False for Protocol 5 session-scoped mouse overlays that operate with 0 bound controllers.
+    protected open val requiresBoundSlot: Boolean get() = true
 
     // Physical-controller presence behind the slot; null for slots with no controller.
     protected open fun slotDeviceStates(): Flow<SlotDeviceState?> = flowOf(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Every input surface is drawn for landscape (pad skin, trackpad, mouse pad), and each
-        // subclass declares the orientation config changes so the turn never recreates it.
-        // Requested here, before the first layout, rather than fixed in the manifest.
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        applyDishRoleOverlay(this)
+        // D-73: play surfaces adapt across compact landscape, regular landscape, and upright
+        // portrait metrics rather than hard-locking orientation.
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
     }
 
     protected fun installBaseScaffolding() {
@@ -149,7 +159,7 @@ abstract class BaseInputOverlayActivity : BaseGamepadHostActivity() {
             slotDeviceStates(),
             networkState.state,
         ) { summary, bound, device, network ->
-            overlayGuardFor(summary, bound, connectionId, device, network)
+            overlayGuardFor(summary, bound, connectionId, device, network, requiresBoundSlot = requiresBoundSlot)
         }.distinctUntilChanged()
 
     private suspend fun renderGuardAfterGrace(ui: OverlayGuardUi) {
@@ -319,6 +329,16 @@ abstract class BaseInputOverlayActivity : BaseGamepadHostActivity() {
         }
 
     protected fun currentRotation(): Int = ContextCompat.getDisplayOrDefault(this).rotation
+
+    override fun onStart() {
+        super.onStart()
+        foregroundDiscovery.setInPlayOverlay(true)
+    }
+
+    override fun onStop() {
+        foregroundDiscovery.setInPlayOverlay(false)
+        super.onStop()
+    }
 
     override fun onDestroy() {
         super.onDestroy()

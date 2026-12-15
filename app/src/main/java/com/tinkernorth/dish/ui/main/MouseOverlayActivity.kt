@@ -7,6 +7,9 @@ import android.os.SystemClock
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
+import android.widget.LinearLayout
+import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.core.view.isVisible
 import com.google.android.material.appbar.MaterialToolbar
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionKind
@@ -18,13 +21,17 @@ import com.tinkernorth.dish.hotpath.overlay.TouchpadReportBuffer
 import com.tinkernorth.dish.hotpath.overlay.TouchpadState
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnection
 import com.tinkernorth.dish.source.store.MouseSurfaceStore
+import com.tinkernorth.dish.source.store.PointerRefusedStore
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.ui.common.HoldButtonView
 import com.tinkernorth.dish.ui.common.ScrollStripView
 import com.tinkernorth.dish.ui.common.TouchpadSurfaceView
+import com.tinkernorth.dish.ui.common.installAdaptiveOverlaySplit
+import com.tinkernorth.dish.ui.common.observeWhileStarted
 import com.tinkernorth.dish.ui.common.paintConnectionMenuItem
 import com.tinkernorth.dish.ui.common.setupDishToolbar
 import com.tinkernorth.dish.ui.common.showConnectionDialog
+import com.tinkernorth.dish.ui.common.updateExtendedMouseButtonsLayout
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -37,12 +44,17 @@ class MouseOverlayActivity : BaseInputOverlayActivity() {
 
     @Inject lateinit var hostFeaturesStore: SatelliteHostFeaturesStore
 
+    @Inject lateinit var pointerRefusedStore: PointerRefusedStore
+
     // The two layouts share every view but the extended column; which one inflates is
     // decided by what the satellite advertised, so the screen never shows a right
     // button or a scroll wheel the receiver would ignore.
     private class MouseViews(
         val root: View,
+        val surfaceRoot: ConstraintLayout,
+        val buttons: LinearLayout,
         val toolbar: MaterialToolbar,
+        val uipiBanner: View,
         val left: HoldButtonView,
         val movePad: TouchpadSurfaceView,
         val right: HoldButtonView?,
@@ -76,6 +88,10 @@ class MouseOverlayActivity : BaseInputOverlayActivity() {
     override val resendIntervalNs: Long = BaseInputOverlayActivity.RESEND_INTERVAL_NS_DEFAULT
 
     override val guardSlotId: String get() = slotId
+
+    override val requiresBoundSlot: Boolean get() = slotId != SLOT_SESSION_POINTER
+
+    private val isSessionScopedPointer: Boolean get() = slotId == SLOT_SESSION_POINTER
 
     override fun slotDeviceStates(): Flow<SlotDeviceState?> {
         val deviceId = slotId.toIntOrNull() ?: return flowOf(null)
@@ -113,6 +129,28 @@ class MouseOverlayActivity : BaseInputOverlayActivity() {
 
         wireMouseButtons()
         wireMovePad()
+        installAdaptiveOverlaySplit(
+            surfaceRoot = views.surfaceRoot,
+            controlsId = R.id.mouseButtons,
+            padId = R.id.mouseMovePad,
+            onModeChanged = ::applyMouseButtonOrientation,
+        )
+        observePointerRefused()
+    }
+
+    private fun applyMouseButtonOrientation(upright: Boolean) {
+        val right = views.right ?: return
+        val strip = views.strip ?: return
+        updateExtendedMouseButtonsLayout(views.buttons, views.left, strip, right, upright)
+    }
+
+    private fun observePointerRefused() {
+        observeWhileStarted(pointerRefusedStore.state, ::renderPointerRefused)
+    }
+
+    private fun renderPointerRefused(refusedHandles: Set<Int>) {
+        val handle = satellite.get(connectionId)?.handle ?: -1
+        views.uipiBanner.isVisible = handle > 0 && handle in refusedHandles
     }
 
     private inner class MovePadListener : TouchpadSurfaceView.Listener {
@@ -154,7 +192,10 @@ class MouseOverlayActivity : BaseInputOverlayActivity() {
             val b = ActivityMouseOverlayBinding.inflate(layoutInflater)
             MouseViews(
                 root = b.root,
+                surfaceRoot = b.mouseSurfaceRoot,
+                buttons = b.mouseButtons,
                 toolbar = b.overlayToolbar,
+                uipiBanner = b.mouseUipiBanner,
                 left = b.btnMouseLeft,
                 movePad = b.mouseMovePad,
                 right = b.btnMouseRight,
@@ -164,7 +205,10 @@ class MouseOverlayActivity : BaseInputOverlayActivity() {
             val b = ActivityMouseOverlayBasicBinding.inflate(layoutInflater)
             MouseViews(
                 root = b.root,
+                surfaceRoot = b.mouseSurfaceRoot,
+                buttons = b.mouseButtons,
                 toolbar = b.overlayToolbar,
+                uipiBanner = b.mouseUipiBanner,
                 left = b.btnMouseLeft,
                 movePad = b.mouseMovePad,
                 right = null,
@@ -176,14 +220,16 @@ class MouseOverlayActivity : BaseInputOverlayActivity() {
     // surface is on screen; the descriptor converge rides the store's emission.
     override fun onStart() {
         super.onStart()
-        mouseSurfaceStore.setOpen(slotId, true)
+        mouseSurfaceStore.setOpen(mouseSurfaceKey(), true)
     }
 
     override fun onStop() {
         super.onStop()
-        mouseSurfaceStore.setOpen(slotId, false)
+        mouseSurfaceStore.setOpen(mouseSurfaceKey(), false)
         releaseMoonlightButtons()
     }
+
+    private fun mouseSurfaceKey(): String = if (isSessionScopedPointer) connectionId else slotId
 
     private fun releaseMoonlightButtons() {
         val conn = moonlight.get(connectionId) ?: return
@@ -279,15 +325,20 @@ class MouseOverlayActivity : BaseInputOverlayActivity() {
         scrollNotches: Int,
     ) {
         val scroll = wheelDeltaFor(scrollNotches).toShort()
-        satellite.get(connectionId)?.sendTouchpad(
-            slotId,
-            buffer.reportOf(fingers, buttonPressed = left, rightPressed = right, middlePressed = middle, scrollDelta = scroll),
-        )
+        val report =
+            buffer.reportOf(fingers, buttonPressed = left, rightPressed = right, middlePressed = middle, scrollDelta = scroll)
+        val conn = satellite.get(connectionId) ?: return
+        if (isSessionScopedPointer) {
+            conn.sendPointer(report)
+        } else {
+            conn.sendTouchpad(slotId, report)
+        }
     }
 
     companion object {
         const val EXTRA_SLOT_ID = "extra_slot_id"
         const val EXTRA_CONNECTION_ID = BaseInputOverlayActivity.EXTRA_CONNECTION_ID
+        const val SLOT_SESSION_POINTER = "__session_pointer__"
 
         private const val MIDDLE_CLICK_PULSE_MS = 70L
     }

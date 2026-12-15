@@ -118,6 +118,8 @@ struct Session {
 
     std::atomic<int8_t> vigemAvailable{-1};
     std::atomic<int8_t> activeControllerCount{-1};
+    // Protocol 5 MSG_POINTER_REFUSED: 1 = UIPI refused active, 0 = clear.
+    std::atomic<int8_t> pointerRefused{0};
 
     hotpath::RttStats rtt;
 

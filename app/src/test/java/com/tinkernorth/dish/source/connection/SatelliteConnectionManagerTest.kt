@@ -689,6 +689,7 @@ class SatelliteConnectionManagerTest : SatelliteConnectionManagerFixture() {
     fun `toggling a slot to mouse mid-session escalates syncSlot to a full session re-PUT`() =
         runMgrTest { mgr, _ ->
             every { store.satelliteSharedKey(serverId) } returns "aa".repeat(32)
+            hostFeaturesStore.noteProtocolVersion(serverId, 2)
             val mouseRequests = mutableListOf<Boolean>()
             val sentDescriptors = mutableListOf<String>()
             coEvery {
@@ -746,6 +747,45 @@ class SatelliteConnectionManagerTest : SatelliteConnectionManagerFixture() {
                 "the re-PUT must carry the mouse descriptor: ${sentDescriptors.last()}",
                 sentDescriptors.last().contains("\"touchpadMode\":\"mouse\""),
             )
+        }
+
+    @Test
+    fun `Protocol 5 initial PUT requests mouseControl so binding a slot does not re-PUT the session`() =
+        runMgrTest { mgr, _ ->
+            every { store.satelliteSharedKey(serverId) } returns "aa".repeat(32)
+            val mouseRequests = mutableListOf<Boolean>()
+            coEvery {
+                discoveryRepo.putSession(any(), any(), any(), any(), any(), any(), any(), any())
+            } coAnswers {
+                val wantsMouse = arg<Boolean>(6)
+                mouseRequests += wantsMouse
+                ok(
+                    """{"connectionId":"conn_1","token":"00000001","sessionSalt":"0102030405060708",""" +
+                        """"epoch":1,"protocolVersion":$DISH_PROTOCOL_CURRENT,"controllers":[],""" +
+                        """"hostFeatures":{"mouseControl":{"granted":$wantsMouse}}}""",
+                )
+            }
+            every { controllerRepo.openSocket(any(), any()) } returns 5
+            coEvery {
+                discoveryRepo.putController(any(), any(), any(), any(), any(), any(), any())
+            } returns
+                ok(
+                    """{"epoch":2,"controller":{"ctrlIdx":0,"result":"ok","appliedType":2,""" +
+                        """"motion":{"sinkSupportedForType":true,"backendOk":true}}}""",
+                )
+
+            mgr.connect(server)
+            scope.testScheduler.runCurrent()
+            val conn = mgr.get(serverId)!!
+            assertEquals(SatelliteSessionState.Live, conn.state.value)
+            assertEquals(listOf(true), mouseRequests)
+
+            conn.attachSlot("slot-1", controllerType = 2)
+            scope.testScheduler.runCurrent()
+
+            coVerify(exactly = 1) { discoveryRepo.putController(any(), any(), any(), any(), any(), any(), any()) }
+            coVerify(exactly = 0) { discoveryRepo.getSession(any(), any(), any(), any(), any()) }
+            coVerify(exactly = 1) { discoveryRepo.putSession(any(), any(), any(), any(), any(), any(), any(), any()) }
         }
 
     @Test

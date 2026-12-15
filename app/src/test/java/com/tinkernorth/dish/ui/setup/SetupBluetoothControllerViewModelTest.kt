@@ -89,6 +89,14 @@ class SetupBluetoothControllerViewModelTest {
         }
 
     @Test
+    fun `missing scan grant with connect granted does not require permission because Stage 2C opens system settings`() =
+        runTest(dispatcher) {
+            perm.value = BluetoothPermissionState(required = true, connectGranted = true, scanGranted = false)
+            dispatcher.scheduler.runCurrent()
+            assertFalse(vm.state.value.permissionMissing)
+        }
+
+    @Test
     fun `tapping a controller proceeds with its slot id`() =
         runTest(dispatcher) {
             val seen = collectEvents()

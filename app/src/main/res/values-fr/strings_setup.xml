@@ -68,7 +68,7 @@
     <string name="setup_conn_bt_host_title">Hôte Bluetooth</string>
     <string name="setup_conn_bt_host_body">Le téléphone s\'appaire au PC comme une manette. Sans app PC.</string>
     <string name="setup_conn_satellite_pick_title">Choisissez votre PC</string>
-    <string name="setup_conn_scanning_eyebrow">Analyse de votre Wi-Fi</string>
+    <string name="setup_conn_scanning_eyebrow">Trouvés sur le réseau</string>
     <string name="setup_conn_host_unnamed">Votre PC</string>
     <string name="setup_conn_status_ready">Prêt, appairé</string>
     <string name="setup_conn_status_needs_pairing">Appairage requis, PIN</string>

@@ -21,6 +21,7 @@ import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.core.input.vidPidKey
 import com.tinkernorth.dish.core.jni.PhysicalInputNative
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
+import com.tinkernorth.dish.hotpath.input.Transport
 import com.tinkernorth.dish.source.notification.DishNotifications
 import com.tinkernorth.dish.source.store.UsbPathPreferenceStore
 import io.mockk.every
@@ -243,6 +244,25 @@ class UsbGamepadManagerTest {
         m.tryDirectMode(vid, pid)
 
         verify { registry.addUsbSynthetic(-1000, "Pad", any(), any(), vid, pid, descriptor = "usb:054c:0ce6:1") }
+    }
+
+    @Test
+    fun `a claim does not supersede or borrow descriptor from a Bluetooth pad of the same model`() {
+        val conn = mockConn()
+        every { usbManager.openDevice(device) } returns conn
+        every { conn.claimInterface(any(), true) } returns true
+        every { native.attachUsbDevice(any(), any(), any(), any()) } returns -1000
+        registryDevices.value =
+            mapOf(
+                7 to frameworkPad(7).copy(descriptor = "bt:054c:0ce6:1", transport = Transport.Bluetooth),
+            )
+        val m = buildManager()
+
+        m.tryDirectMode(vid, pid)
+
+        verify { registry.addUsbSynthetic(-1000, "Pad", any(), any(), vid, pid, descriptor = "") }
+        verify(exactly = 0) { registry.forgetSupersededFramework(7) }
+        verify(exactly = 1) { hub.bindClaimedSynthetic(null, "-1000") }
     }
 
     private fun claimTo(syntheticId: Int): UsbGamepadManager {

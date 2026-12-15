@@ -63,7 +63,6 @@
     <dimen name="icon_card_container">@dimen/size_36</dimen> <!-- rounded-square icon container (Settings cards) -->
     <dimen name="icon_card_glyph">@dimen/size_18</dimen>     <!-- icon nested inside icon_card_container -->
     <dimen name="icon_chevron_lg">@dimen/size_20</dimen>   <!-- expand/collapse caret on slot card -->
-    <dimen name="icon_settings_button">@dimen/size_48</dimen> <!-- header icon buttons (48dp touch target) -->
 
     <!-- ============================================================
          SECTION HEADER (section_header.xml)
@@ -92,7 +91,6 @@
          CARD (item_controller, row_connection)
          ============================================================ -->
     <dimen name="card_padding">@dimen/size_16</dimen>
-    <dimen name="card_padding_horizontal">@dimen/size_16</dimen>
     <dimen name="card_padding_bottom">@dimen/size_12</dimen>
     <dimen name="card_bleed_inset">@dimen/size_8</dimen>
     <dimen name="card_margin_bottom">@dimen/size_12</dimen>
@@ -139,7 +137,6 @@
          minimum so the inner column never overflows the screen on any
          qualifying device.
          ============================================================ -->
-    <dimen name="settings_content_max_width">@dimen/size_600</dimen>
 
     <dimen name="welcome_content_max_width">@dimen/size_600</dimen>
 
@@ -187,7 +184,6 @@
     <dimen name="binding_pill_gap">@dimen/spacing_sm</dimen>
 
     <dimen name="binding_label_column_width">@dimen/size_80</dimen>
-    <dimen name="binding_legend_label_column_width">@dimen/size_96</dimen>
 
     <dimen name="binding_action_gap">@dimen/spacing_md</dimen>
 
@@ -205,30 +201,19 @@
     <!-- How far the dim's block keeps from the edges, past the bars and any cutout. -->
     <dimen name="low_power_drift_margin">@dimen/spacing_6xl</dimen>
 
-    <dimen name="config_section_gap">@dimen/spacing_5xl</dimen>
     <dimen name="config_section_header_gap">@dimen/spacing_lg</dimen>
     <dimen name="config_section_icon_size">@dimen/size_15</dimen>
     <dimen name="config_section_icon_gap">@dimen/size_7</dimen>
     <dimen name="config_row_icon_size">@dimen/icon_card_glyph</dimen>
     <dimen name="config_row_icon_gap">@dimen/size_11</dimen>
     <!-- Aligns a note under a config row's label rather than its glyph (icon + gap). -->
-    <dimen name="config_row_note_inset">@dimen/size_28</dimen>
     <dimen name="config_row_gap">@dimen/size_11</dimen>
-    <dimen name="config_legend_row_gap">@dimen/size_2</dimen>
     <dimen name="config_callout_padding">@dimen/size_11</dimen>
     <dimen name="config_callout_corner">@dimen/corner_picker_row</dimen>
     <dimen name="config_callout_icon_size">@dimen/spacing_3xl</dimen>
     <dimen name="config_callout_icon_gap">@dimen/size_9</dimen>
     <dimen name="config_empty_glyph_size">@dimen/size_40</dimen>
-    <dimen name="config_step_indicator_size">@dimen/spacing_3xl</dimen>
-    <dimen name="config_step_pending_dot">@dimen/size_15</dimen>
-    <dimen name="config_step_row_icon">@dimen/spacing_4xl</dimen>
-    <dimen name="config_switch_gap">@dimen/spacing_md</dimen>
 
-    <dimen name="donate_heart_size">@dimen/size_18</dimen>
-    <dimen name="donate_heart_badge_size">@dimen/icon_card_container</dimen>
-    <dimen name="donate_pill_max_width">@dimen/size_280</dimen>
-    <dimen name="update_pill_max_width">@dimen/size_280</dimen>
     <dimen name="inspector_stick_plot_height">@dimen/size_160</dimen>
     <dimen name="inspector_touch_plot_height">@dimen/size_140</dimen>
 </resources>

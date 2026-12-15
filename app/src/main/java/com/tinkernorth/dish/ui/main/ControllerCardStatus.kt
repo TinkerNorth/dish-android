@@ -260,7 +260,9 @@ private fun slottedSendsToDisplay(
 
         bound.live == LinkState.Connected -> {
             val number = assignment?.slotNumber ?: 1
-            val max = assignment?.maxSlots ?: DEFAULT_MAX_SLOTS
+            val defaultMax =
+                if (bound.kind == ConnectionKind.MOONLIGHT) DEFAULT_MOONLIGHT_MAX_SLOTS else DEFAULT_SATELLITE_MAX_SLOTS
+            val max = assignment?.maxSlots ?: defaultMax
             sendsTo(StatusMarkKind.DOT, StatusTone.SUCCESS, CardTextSpec.Text(R.string.card_sends_slot_of, number, max))
         }
 

@@ -2,6 +2,7 @@
 
 package com.tinkernorth.dish.ui.main
 
+import androidx.compose.runtime.Immutable
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.SlotCapabilities
@@ -13,6 +14,7 @@ import com.tinkernorth.dish.source.sensor.BatteryValidator
 
 enum class SlotInputType { VIRTUAL, PHYSICAL }
 
+@Immutable
 data class BatteryUi(
     val level: Int?,
     val charging: Boolean,
@@ -38,6 +40,7 @@ fun batteryUiFromWire(
     return BatteryUi(level = pct, charging = charging)
 }
 
+@Immutable
 data class ControllerSlot(
     val id: String,
     val inputType: SlotInputType,
@@ -55,6 +58,7 @@ data class ControllerSlot(
 // that streams its own trackpad must not share the slot's stream with a phone surface.
 // The virtual slot never offers the touchpad surface here because its trackpad lives
 // inside the on-screen pad itself.
+@Immutable
 data class PointerSlotUi(
     val mode: String,
     val touchpadOpenable: Boolean,
@@ -63,6 +67,7 @@ data class PointerSlotUi(
     val anyOpenable: Boolean get() = touchpadOpenable || mouseOpenable
 }
 
+@Immutable
 data class MainUiState(
     val slots: List<ControllerSlot> =
         listOf(

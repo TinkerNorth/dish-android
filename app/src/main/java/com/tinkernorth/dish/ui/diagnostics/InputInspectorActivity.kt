@@ -58,6 +58,8 @@ class InputInspectorActivity : BaseGamepadHostActivity() {
     private var captureEndsAtMs = 0L
     private val leftSamples = mutableListOf<StickSample>()
     private val rightSamples = mutableListOf<StickSample>()
+    private var lastRawJson: String? = null
+    private var lastSnapshot: InputSnapshot? = null
 
     private val micPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission(), ::onMicPermissionResult)
@@ -167,6 +169,8 @@ class InputInspectorActivity : BaseGamepadHostActivity() {
     }
 
     override fun onStop() {
+        lastRawJson = null
+        lastSnapshot = null
         if (deviceId != null) physicalInputNative.setInputInspection(false)
         super.onStop()
     }
@@ -425,7 +429,18 @@ class InputInspectorActivity : BaseGamepadHostActivity() {
 
     private fun tick() {
         val id = deviceId ?: return
-        val snapshot = parseInputSnapshot(json, physicalInputNative.deviceStateJson(id)) ?: return
+        val rawJson = physicalInputNative.deviceStateJson(id)
+        if (rawJson == lastRawJson) {
+            val activeCapture = capture
+            val cached = lastSnapshot
+            if (activeCapture != null && cached != null) {
+                tickCapture(activeCapture, cached)
+            }
+            return
+        }
+        val snapshot = parseInputSnapshot(json, rawJson) ?: return
+        lastRawJson = rawJson
+        lastSnapshot = snapshot
         renderLive(snapshot)
         capture?.let { tickCapture(it, snapshot) }
     }
@@ -440,31 +455,33 @@ class InputInspectorActivity : BaseGamepadHostActivity() {
     private fun renderSticksAndTriggers(s: InputSnapshot) {
         binding.plotLeftStick.update(s.leftSample())
         binding.plotRightStick.update(s.rightSample())
-        binding.tvRawValues.text = getString(R.string.inspector_values, s.lx, s.ly, s.rx, s.ry, s.lt, s.rt)
+        binding.tvRawValues.setTextIfChanged(getString(R.string.inspector_values, s.lx, s.ly, s.rx, s.ry, s.lt, s.rt))
         binding.barLeftTrigger.progress = s.lt
         binding.barRightTrigger.progress = s.rt
     }
 
     private fun renderButtons(s: InputSnapshot) {
-        binding.tvButtons.text = pressedText(s)
+        binding.tvButtons.setTextIfChanged(pressedText(s))
     }
 
     // A pad with no IMU says so once rather than showing zeroes, which would read as a sensor
     // that is working and perfectly still.
     private fun renderMotion(s: InputSnapshot) {
         if (!s.motionValid) {
-            binding.tvGyro.text = getString(R.string.inspector_motion_missing)
-            binding.tvAccel.text = ""
+            binding.tvGyro.setTextIfChanged(getString(R.string.inspector_motion_missing))
+            binding.tvAccel.setTextIfChanged("")
             return
         }
-        binding.tvGyro.text =
-            getString(R.string.inspector_gyro_value, wireGyroToDps(s.gx), wireGyroToDps(s.gy), wireGyroToDps(s.gz))
-        binding.tvAccel.text =
-            getString(R.string.inspector_accel_value, wireAccelToG(s.ax), wireAccelToG(s.ay), wireAccelToG(s.az))
+        binding.tvGyro.setTextIfChanged(
+            getString(R.string.inspector_gyro_value, wireGyroToDps(s.gx), wireGyroToDps(s.gy), wireGyroToDps(s.gz)),
+        )
+        binding.tvAccel.setTextIfChanged(
+            getString(R.string.inspector_accel_value, wireAccelToG(s.ax), wireAccelToG(s.ay), wireAccelToG(s.az)),
+        )
     }
 
     private fun renderTouch(s: InputSnapshot) {
-        binding.tvTouchHint.text = touchHintText(s)
+        binding.tvTouchHint.setTextIfChanged(touchHintText(s))
         if (!s.touchValid) return
         binding.plotTouch.update(s)
     }

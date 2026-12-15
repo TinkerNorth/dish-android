@@ -129,7 +129,4 @@
     <!-- ===== Touchpad surface ===== -->
     <color name="colorTouchpadOutline">#B20D748E</color>
     <color name="colorTouchpadFinger">#DB0D748E</color>
-
-    <color name="colorPulse">@color/pulse_pink_700</color>
-    <color name="colorPulseFill">@color/pulse_pink_700_a12</color>
 </resources>

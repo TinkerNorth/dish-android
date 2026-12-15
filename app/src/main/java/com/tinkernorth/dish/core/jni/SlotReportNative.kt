@@ -71,6 +71,21 @@ object SlotReportNative {
         scrollDelta: Short,
     )
 
+    // Protocol 5 session-scoped pointer (MSG_POINTER 0x0016, 18B, no ctrlIdx).
+    // flagsAndButtons: bit0=f0Active, bit1=f1Active, bit2=left, bit3=right, bit4=middle.
+    // trackingIds: low byte=f0Id, second byte=f1Id.
+    external fun sendPointer(
+        handle: Int,
+        flagsAndButtons: Int,
+        trackingIds: Int,
+        finger0X: Short,
+        finger0Y: Short,
+        finger1X: Short,
+        finger1Y: Short,
+        eventTimeMs: Long,
+        scrollDelta: Short,
+    ): Boolean
+
     // One 20 ms mono window (exactly 960 samples at 48 kHz, signed 16-bit) from the
     // capture thread: native encodes it to Opus and sends MSG_MIC_AUDIO. False means
     // nothing left the device (no session, wrong window size, or no encoder), which

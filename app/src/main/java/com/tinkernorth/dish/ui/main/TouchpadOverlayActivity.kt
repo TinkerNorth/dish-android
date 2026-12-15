@@ -14,6 +14,7 @@ import com.tinkernorth.dish.databinding.ActivityTouchpadOverlayBinding
 import com.tinkernorth.dish.hotpath.overlay.TouchpadReportBuffer
 import com.tinkernorth.dish.hotpath.overlay.TouchpadState
 import com.tinkernorth.dish.ui.common.TouchpadSurfaceView
+import com.tinkernorth.dish.ui.common.installAdaptiveOverlaySplit
 import com.tinkernorth.dish.ui.common.paintConnectionMenuItem
 import com.tinkernorth.dish.ui.common.setupDishToolbar
 import com.tinkernorth.dish.ui.common.showConnectionDialog
@@ -80,6 +81,11 @@ class TouchpadOverlayActivity : BaseInputOverlayActivity() {
         binding.touchpadMovePad.label = getString(R.string.touchpad_pad_move_label)
         binding.touchpadMovePad.hint = getString(R.string.touchpad_pad_move_hint)
         binding.touchpadMovePad.listener = MovePadListener()
+        installAdaptiveOverlaySplit(
+            surfaceRoot = binding.touchpadSurfaceRoot,
+            controlsId = R.id.btnPadClick,
+            padId = R.id.touchpadMovePad,
+        )
     }
 
     private inner class MovePadListener : TouchpadSurfaceView.Listener {

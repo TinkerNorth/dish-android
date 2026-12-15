@@ -6,6 +6,7 @@ import javax.inject.Inject
 
 plugins {
     alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
@@ -91,7 +92,7 @@ android {
     }
 
     // Distribution channel decides how the app takes tips and who updates it. Every flavor ships the
-    // donation touchpoints from src/main (toolbar heart, pill, Settings card), which show only where
+    // donation touchpoints from src/main (Settings › About › Support Dish), which show only where
     // the flavor's TIP_OFFER asks for tips: github links out to external payment rails, play sells
     // tips through Play Billing, which Google Play's Payments policy requires of Play-distributed
     // apps, and amazon takes none, since the Amazon Appstore allows digital sales only through
@@ -133,6 +134,9 @@ android {
         getByName("testAmazon") {
             kotlin.directories += "src/testStoreUpdates/java"
         }
+        // Custom `benchmark` buildType is outside the androidx.baselineprofile plugin's default
+        // `release` hook, so wire the generated profile directory explicitly into `benchmark`.
+        maybeCreate("benchmark").baselineProfiles.directories += "src/main/generated/baselineProfiles"
     }
 
     signingConfigs {
@@ -170,15 +174,15 @@ android {
                 }
             }
         }
-        // Optimized measurement build: production native (-O3 + ThinLTO, because it is
-        // non-debuggable) but debug-signed so it installs locally, with the hot-path
-        // bench enabled. Never shipped; exists to measure the real (release-grade) hot
-        // path instead of the -O0 debug one. R8 is left off so the JNI/receiver the
-        // bench relies on can't be stripped; native optimization is the axis that matters.
+        // Optimized measurement build: release-grade R8 + resource shrinking + profileable
+        // ART/native (-O3 + ThinLTO) and debug-signed so it installs locally, with the
+        // hot-path bench enabled and preserved via proguard-benchmark-rules.pro. Never shipped.
         create("benchmark") {
             initWith(getByName("release"))
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            isProfileable = true
+            proguardFile("proguard-benchmark-rules.pro")
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "release"
             buildConfigField("boolean", "HOTPATH_BENCH", "true")
@@ -201,6 +205,7 @@ android {
         }
     }
     buildFeatures {
+        compose = true
         viewBinding = true
         prefab = true
         // SettingsActivity reads BuildConfig.VERSION_* directly; AGP 8 makes this opt-in.
@@ -267,6 +272,19 @@ android {
     }
 }
 
+composeCompiler {
+    if (providers.gradleProperty("dish.composeMetrics").orNull == "true") {
+        val out = layout.buildDirectory.dir("compose_compiler")
+        metricsDestination.set(out)
+        reportsDestination.set(out)
+    }
+}
+
+baselineProfile {
+    mergeIntoMain = true
+    dexLayoutOptimization = true
+}
+
 // Every lint analysis runs after every Hilt compilation in the same build. One analysis of the GitHub
 // unit tests failed on the Play build's generated Hilt component, missing because Play's Hilt
 // compilation was writing it again at that moment. No lint model names that file, and with it made
@@ -287,9 +305,22 @@ dependencies {
     implementation(libs.material)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.ktx)
     implementation(libs.androidx.lifecycle.process)
     implementation(libs.androidx.activity.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.compose.foundation)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.material3.adaptive)
+    implementation(libs.androidx.compose.material3.adaptive.layout)
+    implementation(libs.androidx.compose.material3.adaptive.navigation)
+    implementation(libs.androidx.compose.material3.adaptive.navigation.suite)
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.ui.graphics)
+    implementation(libs.androidx.compose.ui.tooling.preview)
+    debugImplementation(libs.androidx.compose.ui.tooling)
     implementation(libs.androidx.navigation.runtime.ktx)
     implementation(libs.androidx.games.activity)
     implementation(libs.kotlinx.serialization.json)

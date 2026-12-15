@@ -10,14 +10,17 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.w3c.dom.Element
+import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
 
 // The persist-and-republish stores too small for a file each, plus the two in-memory note stores.
 class SmallStoresTest {
     @Test
-    fun `crash reporting defaults on and hydrates from prefs`() {
-        assertTrue(CrashReportingStore(mapBackedPrefs().first).state.value)
-        val (ctx, _) = mapBackedPrefs(mutableMapOf(CRASH_REPORTING_KEY to false))
-        assertFalse(CrashReportingStore(ctx).state.value)
+    fun `crash reporting defaults off and hydrates from prefs`() {
+        assertFalse(CrashReportingStore(mapBackedPrefs().first).state.value)
+        val (ctx, _) = mapBackedPrefs(mutableMapOf(CRASH_REPORTING_KEY to true))
+        assertTrue(CrashReportingStore(ctx).state.value)
     }
 
     @Test
@@ -25,11 +28,27 @@ class SmallStoresTest {
         val (ctx, backing) = mapBackedPrefs()
         val store = CrashReportingStore(ctx)
 
-        store.setEnabled(false)
+        store.setEnabled(true)
 
-        assertEquals(false, backing[CRASH_REPORTING_KEY])
-        assertFalse(store.state.value)
+        assertEquals(true, backing[CRASH_REPORTING_KEY])
+        assertTrue(store.state.value)
         verifyOnlyPrefsFile(ctx, USER_PREFERENCES_FILE)
+    }
+
+    @Test
+    fun `AndroidManifest disables Firebase Crashlytics collection before Application onCreate`() {
+        val manifest =
+            generateSequence(File(checkNotNull(System.getProperty("user.dir"))).absoluteFile) { it.parentFile }
+                .flatMap { sequenceOf(File(it, "src/main/AndroidManifest.xml"), File(it, "app/src/main/AndroidManifest.xml")) }
+                .first { it.exists() }
+        val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(manifest)
+        val metaData = doc.getElementsByTagName("meta-data")
+        val value =
+            (0 until metaData.length)
+                .map { metaData.item(it) as Element }
+                .firstOrNull { it.getAttribute("android:name") == "firebase_crashlytics_collection_enabled" }
+                ?.getAttribute("android:value")
+        assertEquals("false", value)
     }
 
     @Test

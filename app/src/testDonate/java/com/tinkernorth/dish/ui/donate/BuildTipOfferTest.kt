@@ -20,17 +20,12 @@ class BuildTipOfferTest {
     }
 
     @Test
-    fun `the pill asks in the flavor's own words`() {
-        assertEquals(R.string.donate_bar_ask, ask.pillAsk)
-    }
-
-    @Test
     fun `the settings card names the flavor's own way to tip`() {
         assertEquals(R.string.settings_support_body, ask.settingsBody)
     }
 
     @Test
-    fun `a fresh install is not a supporter yet, so the pill still asks`() {
+    fun `a fresh install is not a supporter yet`() {
         val freshInstall = mockk<Context>(relaxed = true)
 
         assertFalse(ask.supporters.isSupporter(freshInstall))

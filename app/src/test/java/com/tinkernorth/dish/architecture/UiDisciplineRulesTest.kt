@@ -61,6 +61,18 @@ class UiDisciplineRulesTest {
             emptyList<UiFinding>(),
             scanUiDiscipline("app/src/main/java/com/tinkernorth/dish/ui/Good.kt", good),
         )
+        val composeGood =
+            """
+            import androidx.compose.material3.Button
+            @Composable
+            fun Action(onTap: () -> Unit) {
+                Button(onClick = onTap) {}
+            }
+            """.trimIndent()
+        assertEquals(
+            emptyList<UiFinding>(),
+            scanUiDiscipline("app/src/main/java/com/tinkernorth/dish/ui/GoodCompose.kt", composeGood),
+        )
     }
 
     @Test
@@ -90,6 +102,47 @@ class UiDisciplineRulesTest {
         )
     }
 
+    @Test
+    fun `reversed fillMaxSize or fillMaxWidth before widthIn is caught while widthIn first is allowed`() {
+        val bad =
+            """
+            @Composable
+            fun Broken() {
+                Box(modifier = Modifier.fillMaxSize().widthIn(max = DishLayout.contentMaxReading)) {}
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(insets)
+                            .widthIn(max = DishLayout.contentMaxGrid),
+                ) {}
+            }
+            """.trimIndent()
+        assertEquals(
+            listOf(UiViolationKind.REVERSED_WIDTH_CAP, UiViolationKind.REVERSED_WIDTH_CAP),
+            scanUiDiscipline("app/src/main/java/com/tinkernorth/dish/ui/Bad.kt", bad).map(UiFinding::kind),
+        )
+
+        val good =
+            """
+            @Composable
+            fun Centered() {
+                Box(modifier = Modifier.widthIn(max = DishLayout.contentMaxReading).fillMaxSize()) {}
+                Column(
+                    modifier =
+                        Modifier
+                            .windowInsetsPadding(insets)
+                            .widthIn(max = DishLayout.contentMaxReading)
+                            .fillMaxSize(),
+                ) {}
+            }
+            """.trimIndent()
+        assertEquals(
+            emptyList<UiFinding>(),
+            scanUiDiscipline("app/src/main/java/com/tinkernorth/dish/ui/Good.kt", good),
+        )
+    }
+
     private fun uiFindingsInFile(file: File): List<String> {
         val path = layout.relativePath(file)
         return scanUiDiscipline(path, file.readText()).map { finding ->
@@ -113,6 +166,7 @@ internal enum class UiViolationKind {
     PROGRAMMATIC_VIEW,
     RAW_DENSITY_MATH,
     DIRECT_ACTIVITY_NAV,
+    REVERSED_WIDTH_CAP,
 }
 
 internal data class UiFinding(
@@ -126,8 +180,13 @@ internal fun scanUiDiscipline(
     source: String,
 ): List<UiFinding> {
     val tokens = tokenizeKotlin(source)
+    val imports = extractImports(source)
+    val usesComposeButton =
+        ("androidx.compose.material3.Button" in imports || "androidx.compose.material3.*" in imports) &&
+            "android.widget.Button" !in imports
     val findings = mutableListOf<UiFinding>()
-    scanProgrammaticViews(tokens, findings)
+    scanProgrammaticViews(tokens, usesComposeButton, findings)
+    scanReversedWidthCaps(tokens, findings)
     if (relativePath !in CANVAS_VIEW_DENSITY_ALLOWLIST) {
         scanDensityMath(tokens, findings)
     }
@@ -154,24 +213,27 @@ internal fun scanActivityNavigation(
 
 private fun scanProgrammaticViews(
     tokens: List<Tok>,
+    usesComposeButton: Boolean,
     out: MutableList<UiFinding>,
 ) {
     for (i in tokens.indices) {
-        inspectProgrammaticViewAt(tokens, i, out)
+        inspectProgrammaticViewAt(tokens, i, usesComposeButton, out)
     }
 }
 
 private fun inspectProgrammaticViewAt(
     tokens: List<Tok>,
     index: Int,
+    usesComposeButton: Boolean,
     out: MutableList<UiFinding>,
 ) {
     val tok = tokens[index]
-    if (tok.kind != TokKind.WORD || tok.text !in FORBIDDEN_VIEW_CONSTRUCTORS) return
+    val isComposeButton = usesComposeButton && tok.text == "Button"
+    if (tok.kind != TokKind.WORD || tok.text !in FORBIDDEN_VIEW_CONSTRUCTORS || isComposeButton) return
     val next = nextSignificant(tokens, index + 1) ?: return
-    if (tokens[next].kind != TokKind.LPAREN) return
-    if (isSupertypeDelegation(tokens, index)) return
-    out.add(UiFinding(tok.line, UiViolationKind.PROGRAMMATIC_VIEW, "${tok.text}(...)"))
+    if (tokens[next].kind == TokKind.LPAREN && !isSupertypeDelegation(tokens, index)) {
+        out.add(UiFinding(tok.line, UiViolationKind.PROGRAMMATIC_VIEW, "${tok.text}(...)"))
+    }
 }
 
 private fun isSupertypeDelegation(
@@ -253,6 +315,86 @@ private fun scanDensityMath(
     }
 }
 
+private fun scanReversedWidthCaps(
+    tokens: List<Tok>,
+    out: MutableList<UiFinding>,
+) {
+    for (i in tokens.indices) {
+        val tok = tokens[i]
+        if (tok.kind == TokKind.WORD && tok.text in FULL_WIDTH_MODIFIERS) {
+            findChainedWidthIn(tokens, i)?.let { widthInTok ->
+                out.add(UiFinding(widthInTok.line, UiViolationKind.REVERSED_WIDTH_CAP, "${tok.text}().widthIn(...)"))
+            }
+        }
+    }
+}
+
+private data class ChainedCall(
+    val method: Tok,
+    val afterCloseParen: Int,
+)
+
+private fun findChainedWidthIn(
+    tokens: List<Tok>,
+    fillIdx: Int,
+): Tok? {
+    val start = afterModifierCall(tokens, fillIdx) ?: return null
+    var cur = start
+    var match: Tok? = null
+    while (match == null && cur < tokens.size) {
+        val next = nextChainedCall(tokens, cur)
+        if (next == null) {
+            cur = tokens.size
+        } else if (next.method.text == "widthIn") {
+            match = next.method
+        } else {
+            cur = next.afterCloseParen
+        }
+    }
+    return match
+}
+
+private fun afterModifierCall(
+    tokens: List<Tok>,
+    nameIdx: Int,
+): Int? {
+    val prev = prevSignificant(tokens, nameIdx - 1)
+    val open = nextSignificant(tokens, nameIdx + 1)
+    val isDotCall = prev != null && tokens[prev].kind == TokKind.DOT && open != null && tokens[open].kind == TokKind.LPAREN
+    return if (isDotCall) skipCallParens(tokens, open) else null
+}
+
+private fun nextChainedCall(
+    tokens: List<Tok>,
+    fromIdx: Int,
+): ChainedCall? {
+    val dot = nextSignificant(tokens, fromIdx)
+    val methodIdx = if (dot != null && tokens[dot].kind == TokKind.DOT) nextSignificant(tokens, dot + 1) else null
+    val open = methodIdx?.let { nextSignificant(tokens, it + 1) }
+    val after = if (open != null && tokens[open].kind == TokKind.LPAREN) skipCallParens(tokens, open) else null
+    return if (methodIdx != null && after != null) ChainedCall(tokens[methodIdx], after) else null
+}
+
+private fun skipCallParens(
+    tokens: List<Tok>,
+    openParenIdx: Int,
+): Int? {
+    var depth = 0
+    for (i in openParenIdx until tokens.size) {
+        when (tokens[i].kind) {
+            TokKind.LPAREN -> depth++
+            TokKind.RPAREN -> {
+                depth--
+                if (depth == 0) return i + 1
+            }
+            else -> Unit
+        }
+    }
+    return null
+}
+
+private val FULL_WIDTH_MODIFIERS = setOf("fillMaxSize", "fillMaxWidth")
+
 private val FORBIDDEN_VIEW_CONSTRUCTORS =
     setOf(
         "TextView",
@@ -283,6 +425,7 @@ private val CANVAS_VIEW_DENSITY_ALLOWLIST =
     setOf(
         "app/src/main/java/com/tinkernorth/dish/ui/common/GamepadTouchView.kt",
         "app/src/main/java/com/tinkernorth/dish/ui/common/ScrollStripView.kt",
+        "app/src/main/java/com/tinkernorth/dish/ui/common/TouchpadSurfaceView.kt",
     )
 
 // DishNavigator owns all in-app Activity routing; OpenDish builds the notification launcher PendingIntent.

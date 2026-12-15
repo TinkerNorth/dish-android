@@ -155,6 +155,7 @@ class SessionObserversInitializer
     @Inject
     constructor(
         private val connectionForegroundObserver: ConnectionForegroundObserver,
+        private val foregroundDiscoveryCoordinator: com.tinkernorth.dish.composer.ForegroundDiscoveryCoordinator,
         private val slotTopologyController: SlotTopologyController,
         private val moonlightSessionController: MoonlightSessionController,
         private val moonlightBindingRestoreController: MoonlightBindingRestoreController,
@@ -163,6 +164,7 @@ class SessionObserversInitializer
 
         override fun install(context: NativeStartupContext) {
             context.screens.addObserver(connectionForegroundObserver)
+            context.screens.addObserver(foregroundDiscoveryCoordinator)
             context.streaming.addObserver(slotTopologyController)
             context.screens.addObserver(moonlightSessionController)
             context.screens.addObserver(moonlightBindingRestoreController)

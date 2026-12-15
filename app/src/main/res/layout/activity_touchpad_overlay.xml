@@ -20,36 +20,43 @@
             android:layout_height="0dp"
             android:layout_weight="1">
 
-            <LinearLayout
+            <androidx.constraintlayout.widget.ConstraintLayout
+                android:id="@+id/touchpadSurfaceRoot"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:orientation="horizontal"
                 android:paddingHorizontal="@dimen/spacing_2xl"
                 android:paddingTop="@dimen/spacing_lg"
-                android:paddingBottom="@dimen/spacing_2xl"
-                android:weightSum="3">
+                android:paddingBottom="@dimen/spacing_2xl">
 
                 <com.tinkernorth.dish.ui.common.HoldButtonView
                     android:id="@+id/btnPadClick"
                     style="@style/Widget.Dish.Button.Tonal"
                     android:layout_width="0dp"
-                    android:layout_height="match_parent"
+                    android:layout_height="0dp"
                     android:layout_marginEnd="@dimen/spacing_md"
-                    android:layout_weight="1"
                     android:gravity="center"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:text="@string/pointer_button_click"
                     app:icon="@drawable/ic_touchpad"
-                    app:iconGravity="textTop" />
+                    app:iconGravity="textTop"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintEnd_toStartOf="@+id/touchpadMovePad"
+                    app:layout_constraintHorizontal_weight="1"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintTop_toTopOf="parent" />
 
                 <com.tinkernorth.dish.ui.common.TouchpadSurfaceView
                     android:id="@+id/touchpadMovePad"
                     android:layout_width="0dp"
-                    android:layout_height="match_parent"
+                    android:layout_height="0dp"
                     android:layout_marginStart="@dimen/spacing_md"
-                    android:layout_weight="2" />
-            </LinearLayout>
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintEnd_toEndOf="parent"
+                    app:layout_constraintHorizontal_weight="2"
+                    app:layout_constraintStart_toEndOf="@+id/btnPadClick"
+                    app:layout_constraintTop_toTopOf="parent" />
+            </androidx.constraintlayout.widget.ConstraintLayout>
 
             <include
                 android:id="@+id/linkGuard"

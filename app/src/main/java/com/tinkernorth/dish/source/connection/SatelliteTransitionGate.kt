@@ -28,6 +28,9 @@ internal class SatelliteTransitionGate {
     private val _closedByThePerson = MutableStateFlow<Set<String>>(emptySet())
     val closedByThePerson: StateFlow<Set<String>> = _closedByThePerson.asStateFlow()
 
+    private val _diagnostics = MutableStateFlow<Map<String, SatelliteLinkDiagnostics>>(emptyMap())
+    val diagnostics: StateFlow<Map<String, SatelliteLinkDiagnostics>> = _diagnostics.asStateFlow()
+
     // Path-B approval polls run up to APPROVAL_TIMEOUT_MS and can call openSession
     // long after the user forgot the satellite. Keyed by id so disconnect/forget
     // (and a re-issued request) can cancel the in-flight poll.
@@ -175,6 +178,63 @@ internal class SatelliteTransitionGate {
     fun noteUserAttempt(id: String) {
         retryAttempts.remove(id)
         _closedByThePerson.update { closed -> closed - id }
+        updateDiagnostics(id) { it.copy(retryAtMs = null, closeReason = null, busy503 = false) }
+    }
+
+    fun noteLive(id: String) {
+        _diagnostics.update { map -> if (id in map) map - id else map }
+    }
+
+    fun noteRetryScheduled(
+        id: String,
+        delayMs: Long,
+    ) {
+        val retryAt = System.currentTimeMillis() + delayMs
+        updateDiagnostics(id) { it.copy(retryAtMs = retryAt) }
+    }
+
+    fun noteCloseReason(
+        id: String,
+        reason: Int,
+    ) {
+        updateDiagnostics(id) { it.copy(closeReason = reason, busy503 = false, awaitingApproval = false) }
+    }
+
+    fun noteBusy503(id: String) {
+        updateDiagnostics(id) { it.copy(busy503 = true) }
+    }
+
+    fun noteIdentityChanged(id: String) {
+        updateDiagnostics(id) { it.copy(identityChanged = true, retryAtMs = null, busy503 = false) }
+    }
+
+    fun noteAwaitingApproval(
+        id: String,
+        awaiting: Boolean,
+    ) {
+        updateDiagnostics(id) { it.copy(awaitingApproval = awaiting) }
+    }
+
+    fun recordFailure(
+        id: String,
+        error: ConnectionError,
+    ) {
+        when (error) {
+            ConnectionError.ServerBusy -> noteBusy503(id)
+            ConnectionError.IdentityChanged -> noteIdentityChanged(id)
+            else -> Unit
+        }
+    }
+
+    private fun updateDiagnostics(
+        id: String,
+        transform: (SatelliteLinkDiagnostics) -> SatelliteLinkDiagnostics,
+    ) {
+        _diagnostics.update { map ->
+            val current = map[id] ?: SatelliteLinkDiagnostics()
+            val next = transform(current)
+            if (next == SatelliteLinkDiagnostics()) map - id else map + (id to next)
+        }
     }
 
     fun resetRetryAttempts(id: String) {
@@ -226,6 +286,7 @@ internal class SatelliteTransitionGate {
         clearClosedByPerson(id)
         clearStale(id)
         retryAttempts.remove(id)
+        _diagnostics.update { it - id }
     }
 
     private companion object {

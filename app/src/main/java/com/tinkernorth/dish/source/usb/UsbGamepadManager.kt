@@ -23,6 +23,7 @@ import com.tinkernorth.dish.core.controllerdb.sha256Hex
 import com.tinkernorth.dish.core.input.vidPidKey
 import com.tinkernorth.dish.core.jni.PhysicalInputNative
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
+import com.tinkernorth.dish.hotpath.input.Transport
 import com.tinkernorth.dish.source.notification.DishNotifications
 import com.tinkernorth.dish.source.store.UsbPathPreferenceStore
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -411,7 +412,10 @@ class UsbGamepadManager
             val routedFrameworkId =
                 registry.devices.value.values
                     .firstOrNull {
-                        !it.isUsbSynthetic && it.vendorId == device.vendorId && it.productId == device.productId
+                        !it.isUsbSynthetic &&
+                            it.transport == Transport.Usb &&
+                            it.vendorId == device.vendorId &&
+                            it.productId == device.productId
                     }?.id
             return when (val opened = claimer.openAndClaim(usb, device, targets.map { it.intf })) {
                 is OpenedUsb.Refused -> opened.outcome

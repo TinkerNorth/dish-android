@@ -40,8 +40,8 @@ internal class SatelliteProtocolNegotiator(
         id: String,
         version: Int,
     ) {
-        negotiatedProtocol[id] = version
-        hostFacts.features.noteProtocolVersion(id, version)
+        val settled = negotiatedProtocol.merge(id, version) { existing, candidate -> minOf(existing, candidate) } ?: version
+        hostFacts.features.noteProtocolVersion(id, settled)
     }
 
     fun protocolRejectMessage(body: String): ConnectionError =
@@ -62,7 +62,7 @@ internal class SatelliteProtocolNegotiator(
     ): NegotiatedPut? {
         val offered = versionToSpeak(id) ?: return null
         val firstReply = putSessionAt(conn, server, proof, descriptors, offered)
-        val retryWith = firstReply?.takeIf { it.status == HTTP_CONFLICT }?.let { protocolRetryVersion(it.body) }
+        val retryWith = firstReply?.takeIf { it.status == HTTP_CONFLICT }?.let { protocolRetryVersion(it.body, offered) }
         if (retryWith == null) return NegotiatedPut(firstReply, offered)
         noteNegotiated(id, retryWith)
         val retryReply = putSessionAt(conn, server, proof, descriptors, retryWith)
@@ -92,7 +92,7 @@ internal class SatelliteProtocolNegotiator(
                 )
             }
         if (first == null || first.status != HTTP_CONFLICT) return first
-        val retryWith = protocolRetryVersion(first.body) ?: return first
+        val retryWith = protocolRetryVersion(first.body, speak) ?: return first
         noteNegotiated(id, retryWith)
         return replyOrNull {
             discoveryRepo.pair(
@@ -120,11 +120,15 @@ internal class SatelliteProtocolNegotiator(
         return dishProtocolSpeakFor(advertised)
     }
 
-    // A 409's `supported` echo we can also speak means one retry settles it; null
-    // means no shared version exists and protocolRejectMessage says which side to update.
-    private fun protocolRetryVersion(body: String): Int? {
+    // A 409's `supported` echo strictly lower than what we just offered (and within our
+    // supported floor) means one downgrade retry settles it; an echo >= what we already
+    // offered or outside our range terminates immediately without a redundant retry.
+    internal fun protocolRetryVersion(
+        body: String,
+        speak: Int,
+    ): Int? {
         val supported = supportedVersionFrom(body) ?: return null
-        return supported.takeIf { it in DISH_PROTOCOL_MIN..DISH_PROTOCOL_CURRENT }
+        return supported.takeIf { it in DISH_PROTOCOL_MIN until speak && it <= DISH_PROTOCOL_CURRENT }
     }
 
     private fun supportedVersionFrom(body: String): Int? =
@@ -148,7 +152,7 @@ internal class SatelliteProtocolNegotiator(
                 identity.deviceName,
                 proof,
                 controllersArrayJson(descriptors),
-                conn.wantsMouseControl(),
+                conn.wantsMouseControl(version),
                 version,
             )
         }
@@ -166,17 +170,17 @@ internal class SatelliteProtocolNegotiator(
 
     fun parseSessionPutReply(put: NegotiatedPut): PutReply {
         val reply = put.reply ?: return PutReply.Failed(ConnectionError.ServerUnreachable, retry = true)
-        val terminalError =
-            when {
-                reply.status == HTTP_CONFLICT -> protocolRejectMessage(reply.body)
-                reply.pinMismatch -> ConnectionError.IdentityChanged
-                else -> null
-            }
-        if (terminalError != null) return PutReply.Failed(terminalError, retry = false)
-        if (reply.unreachable) {
-            return PutReply.Failed(ConnectionError.ServerUnreachable, retry = true)
+        return when {
+            reply.status == HTTP_SERVICE_UNAVAILABLE -> PutReply.Failed(ConnectionError.ServerBusy, retry = true)
+            reply.status == HTTP_CONFLICT -> PutReply.Failed(protocolRejectMessage(reply.body), retry = false)
+            reply.pinMismatch -> PutReply.Failed(ConnectionError.IdentityChanged, retry = false)
+            reply.unreachable -> PutReply.Failed(ConnectionError.ServerUnreachable, retry = true)
+            else -> decodeSessionPutResponse(reply.body)
         }
-        val decoded = runCatching { json.decodeFromString(SessionResponse.serializer(), reply.body) }.getOrNull()
+    }
+
+    private fun decodeSessionPutResponse(body: String): PutReply {
+        val decoded = runCatching { json.decodeFromString(SessionResponse.serializer(), body) }.getOrNull()
         return if (decoded == null) {
             PutReply.Failed(ConnectionError.ServerUnreachable, retry = true)
         } else {
@@ -186,5 +190,6 @@ internal class SatelliteProtocolNegotiator(
 
     internal companion object {
         const val HTTP_CONFLICT = 409
+        const val HTTP_SERVICE_UNAVAILABLE = 503
     }
 }

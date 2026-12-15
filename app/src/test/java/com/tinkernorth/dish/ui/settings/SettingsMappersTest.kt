@@ -7,47 +7,12 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.IDLE_STOP_MINUTES
 import com.tinkernorth.dish.source.notification.NotificationAccess
 import com.tinkernorth.dish.source.store.LeaveBehavior
-import com.tinkernorth.dish.source.store.ThemeMode
 import com.tinkernorth.dish.source.system.TileSupport
 import com.tinkernorth.dish.ui.common.NotificationsRoute
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SettingsMappersTest {
-    @Test
-    fun `every theme chip round trips through its mode`() {
-        for (mode in ThemeMode.entries) {
-            assertEquals(mode.name, mode, themeModeForChip(chipForThemeMode(mode)))
-        }
-    }
-
-    @Test
-    fun `each chip names its own mode`() {
-        assertEquals(ThemeMode.LIGHT, themeModeForChip(R.id.chipThemeLight))
-        assertEquals(ThemeMode.DARK, themeModeForChip(R.id.chipThemeDark))
-        assertEquals(ThemeMode.SYSTEM, themeModeForChip(R.id.chipThemeSystem))
-    }
-
-    @Test
-    fun `an empty selection or a foreign id is no mode`() {
-        assertNull(themeModeForChip(null))
-        assertNull(themeModeForChip(R.id.chipGroupTheme))
-    }
-
-    @Test
-    fun `every leave chip round trips through its behavior`() {
-        for (behavior in LeaveBehavior.entries) {
-            assertEquals(behavior.name, behavior, leaveBehaviorForChip(chipForLeaveBehavior(behavior)))
-        }
-    }
-
-    @Test
-    fun `an empty selection or a foreign id is no leave behavior`() {
-        assertNull(leaveBehaviorForChip(null))
-        assertNull(leaveBehaviorForChip(R.id.chipGroupLeave))
-    }
-
     @Test
     fun `a phone that floats shows the stored choice as it is`() {
         for (behavior in LeaveBehavior.entries) {

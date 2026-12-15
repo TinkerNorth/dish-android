@@ -16,6 +16,19 @@
     },
     {
       "group": "androidx.activity",
+      "artifact": "activity-compose",
+      "version": "1.13.0",
+      "name": "Activity Compose",
+      "url": "https://developer.android.com/jetpack/androidx/releases/activity#1.13.0",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.activity",
       "artifact": "activity-ktx",
       "version": "1.13.0",
       "name": "Activity Kotlin Extensions",
@@ -43,9 +56,9 @@
     {
       "group": "androidx.annotation",
       "artifact": "annotation-experimental",
-      "version": "1.4.1",
+      "version": "1.5.1",
       "name": "Experimental annotation",
-      "url": "https://developer.android.com/jetpack/androidx/releases/annotation#1.4.1",
+      "url": "https://developer.android.com/jetpack/androidx/releases/annotation#1.5.1",
       "licenses": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -119,6 +132,19 @@
       ]
     },
     {
+      "group": "androidx.autofill",
+      "artifact": "autofill",
+      "version": "1.0.0",
+      "name": "AndroidX Autofill",
+      "url": "https://developer.android.com/jetpack/androidx",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
       "group": "androidx.cardview",
       "artifact": "cardview",
       "version": "1.0.0",
@@ -158,11 +184,310 @@
       ]
     },
     {
+      "group": "androidx.collection",
+      "artifact": "collection-ktx",
+      "version": "1.5.0",
+      "name": "Collections Kotlin Extensions",
+      "url": "https://developer.android.com/jetpack/androidx/releases/collection#1.5.0",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.animation",
+      "artifact": "animation",
+      "version": "1.12.1",
+      "name": "Compose Animation",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-animation#1.12.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.animation",
+      "artifact": "animation-android",
+      "version": "1.12.1",
+      "name": "Compose Animation",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-animation#1.12.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.animation",
+      "artifact": "animation-core",
+      "version": "1.12.1",
+      "name": "Compose Animation Core",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-animation#1.12.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.animation",
+      "artifact": "animation-core-android",
+      "version": "1.12.1",
+      "name": "Compose Animation Core",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-animation#1.12.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.foundation",
+      "artifact": "foundation",
+      "version": "1.12.1",
+      "name": "Compose Foundation",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-foundation#1.12.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.foundation",
+      "artifact": "foundation-android",
+      "version": "1.12.1",
+      "name": "Compose Foundation",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-foundation#1.12.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.foundation",
+      "artifact": "foundation-layout",
+      "version": "1.12.1",
+      "name": "Compose Layouts",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-foundation#1.12.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.foundation",
+      "artifact": "foundation-layout-android",
+      "version": "1.12.1",
+      "name": "Compose Layouts",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-foundation#1.12.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.material3.adaptive",
+      "artifact": "adaptive",
+      "version": "1.3.0",
+      "name": "Material Adaptive",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material3-adaptive#1.3.0",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.material3.adaptive",
+      "artifact": "adaptive-android",
+      "version": "1.3.0",
+      "name": "Material Adaptive",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material3-adaptive#1.3.0",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.material3.adaptive",
+      "artifact": "adaptive-layout",
+      "version": "1.3.0",
+      "name": "Material Adaptive",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material3-adaptive#1.3.0",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.material3.adaptive",
+      "artifact": "adaptive-layout-android",
+      "version": "1.3.0",
+      "name": "Material Adaptive",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material3-adaptive#1.3.0",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.material3.adaptive",
+      "artifact": "adaptive-navigation",
+      "version": "1.3.0",
+      "name": "Material Adaptive",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material3-adaptive#1.3.0",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.material3.adaptive",
+      "artifact": "adaptive-navigation-android",
+      "version": "1.3.0",
+      "name": "Material Adaptive",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material3-adaptive#1.3.0",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.material3",
+      "artifact": "material3",
+      "version": "1.4.0",
+      "name": "Compose Material3 Components",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material3#1.4.0",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.material3",
+      "artifact": "material3-adaptive-navigation-suite",
+      "version": "1.4.0",
+      "name": "Material Adaptive Navigation Suite",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material3#1.4.0",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.material3",
+      "artifact": "material3-adaptive-navigation-suite-android",
+      "version": "1.4.0",
+      "name": "Material Adaptive Navigation Suite",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material3#1.4.0",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.material3",
+      "artifact": "material3-android",
+      "version": "1.4.0",
+      "name": "Compose Material3 Components",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material3#1.4.0",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.material",
+      "artifact": "material-ripple",
+      "version": "1.12.1",
+      "name": "Compose Material Ripple",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material#1.12.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.material",
+      "artifact": "material-ripple-android",
+      "version": "1.12.1",
+      "name": "Compose Material Ripple",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material#1.12.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.runtime",
+      "artifact": "runtime",
+      "version": "1.12.1",
+      "name": "Compose Runtime",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.12.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.runtime",
+      "artifact": "runtime-android",
+      "version": "1.12.1",
+      "name": "Compose Runtime",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.12.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
       "group": "androidx.compose.runtime",
       "artifact": "runtime-annotation",
-      "version": "1.9.0",
+      "version": "1.12.1",
       "name": "Compose Runtime Annotation",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.9.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.12.1",
       "licenses": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -173,9 +498,256 @@
     {
       "group": "androidx.compose.runtime",
       "artifact": "runtime-annotation-android",
-      "version": "1.9.0",
+      "version": "1.12.1",
       "name": "Compose Runtime Annotation",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.9.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.12.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.runtime",
+      "artifact": "runtime-retain",
+      "version": "1.12.1",
+      "name": "Compose Runtime Retain",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.12.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.runtime",
+      "artifact": "runtime-retain-android",
+      "version": "1.12.1",
+      "name": "Compose Runtime Retain",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.12.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.runtime",
+      "artifact": "runtime-saveable",
+      "version": "1.12.1",
+      "name": "Compose Saveable",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.12.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.runtime",
+      "artifact": "runtime-saveable-android",
+      "version": "1.12.1",
+      "name": "Compose Saveable",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.12.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.ui",
+      "artifact": "ui",
+      "version": "1.12.1",
+      "name": "Compose UI",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.12.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.ui",
+      "artifact": "ui-android",
+      "version": "1.12.1",
+      "name": "Compose UI",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.12.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.ui",
+      "artifact": "ui-geometry",
+      "version": "1.12.1",
+      "name": "Compose Geometry",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.12.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.ui",
+      "artifact": "ui-geometry-android",
+      "version": "1.12.1",
+      "name": "Compose Geometry",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.12.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.ui",
+      "artifact": "ui-graphics",
+      "version": "1.12.1",
+      "name": "Compose Graphics",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.12.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.ui",
+      "artifact": "ui-graphics-android",
+      "version": "1.12.1",
+      "name": "Compose Graphics",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.12.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.ui",
+      "artifact": "ui-text",
+      "version": "1.12.1",
+      "name": "Compose UI Text",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.12.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.ui",
+      "artifact": "ui-text-android",
+      "version": "1.12.1",
+      "name": "Compose UI Text",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.12.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.ui",
+      "artifact": "ui-tooling-preview",
+      "version": "1.12.1",
+      "name": "Compose UI Preview Tooling",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.12.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.ui",
+      "artifact": "ui-tooling-preview-android",
+      "version": "1.12.1",
+      "name": "Compose UI Preview Tooling",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.12.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.ui",
+      "artifact": "ui-unit",
+      "version": "1.12.1",
+      "name": "Compose Unit",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.12.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.ui",
+      "artifact": "ui-unit-android",
+      "version": "1.12.1",
+      "name": "Compose Unit",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.12.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.ui",
+      "artifact": "ui-util",
+      "version": "1.12.1",
+      "name": "Compose Util",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.12.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose.ui",
+      "artifact": "ui-util-android",
+      "version": "1.12.1",
+      "name": "Compose Util",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.12.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.compose",
+      "artifact": "compose-bom",
+      "version": "2026.09.00",
+      "name": "Jetpack Compose Libraries BOM",
+      "url": "https://developer.android.com/jetpack",
       "licenses": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -524,9 +1096,9 @@
     {
       "group": "androidx.emoji2",
       "artifact": "emoji2",
-      "version": "1.3.0",
-      "name": "Android Emoji2 Compat",
-      "url": "https://developer.android.com/jetpack/androidx/releases/emoji2#1.3.0",
+      "version": "1.4.0",
+      "name": "Emoji2",
+      "url": "https://developer.android.com/jetpack/androidx/releases/emoji2#1.4.0",
       "licenses": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -537,9 +1109,9 @@
     {
       "group": "androidx.emoji2",
       "artifact": "emoji2-views-helper",
-      "version": "1.3.0",
-      "name": "Android Emoji2 Compat view helpers",
-      "url": "https://developer.android.com/jetpack/androidx/releases/emoji2#1.3.0",
+      "version": "1.4.0",
+      "name": "Emoji2 Views Helper",
+      "url": "https://developer.android.com/jetpack/androidx/releases/emoji2#1.4.0",
       "licenses": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -566,6 +1138,19 @@
       "version": "4.4.2",
       "name": "androidx.games:games-activity",
       "url": null,
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.graphics",
+      "artifact": "graphics-path",
+      "version": "1.0.1",
+      "name": "Android Graphics Path",
+      "url": "https://developer.android.com/jetpack/androidx/releases/graphics#1.0.1",
       "licenses": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -617,6 +1202,19 @@
       "artifact": "lifecycle-common",
       "version": "2.11.1",
       "name": "Lifecycle-Common",
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.lifecycle",
+      "artifact": "lifecycle-common-java8",
+      "version": "2.11.1",
+      "name": "Lifecycle-Common for Java 8",
       "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
       "licenses": [
         {
@@ -708,6 +1306,32 @@
       "artifact": "lifecycle-runtime-android",
       "version": "2.11.1",
       "name": "Lifecycle Runtime",
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.lifecycle",
+      "artifact": "lifecycle-runtime-compose",
+      "version": "2.11.1",
+      "name": "Lifecycle Runtime Compose",
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.lifecycle",
+      "artifact": "lifecycle-runtime-compose-android",
+      "version": "2.11.1",
+      "name": "Lifecycle Runtime Compose",
       "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
       "licenses": [
         {
@@ -912,6 +1536,32 @@
       ]
     },
     {
+      "group": "androidx.navigationevent",
+      "artifact": "navigationevent-compose",
+      "version": "1.0.0",
+      "name": "NavigationEvent Compose",
+      "url": "https://developer.android.com/jetpack/androidx/releases/navigationevent#1.0.0",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.navigationevent",
+      "artifact": "navigationevent-compose-android",
+      "version": "1.0.0",
+      "name": "NavigationEvent Compose",
+      "url": "https://developer.android.com/jetpack/androidx/releases/navigationevent#1.0.0",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
       "group": "androidx.profileinstaller",
       "artifact": "profileinstaller",
       "version": "1.4.1",
@@ -968,6 +1618,32 @@
       "artifact": "savedstate-android",
       "version": "1.5.0",
       "name": "Saved State",
+      "url": "https://developer.android.com/jetpack/androidx/releases/savedstate#1.5.0",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.savedstate",
+      "artifact": "savedstate-compose",
+      "version": "1.5.0",
+      "name": "Saved State Compose",
+      "url": "https://developer.android.com/jetpack/androidx/releases/savedstate#1.5.0",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ]
+    },
+    {
+      "group": "androidx.savedstate",
+      "artifact": "savedstate-compose-android",
+      "version": "1.5.0",
+      "name": "Saved State Compose",
       "url": "https://developer.android.com/jetpack/androidx/releases/savedstate#1.5.0",
       "licenses": [
         {

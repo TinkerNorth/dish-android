@@ -7,7 +7,6 @@
     src/donate.
 -->
 <resources>
-    <string name="donate_bar_ask">Tip through Google Play to keep it that way →</string>
     <string name="donate_lead">Dish, Satellite, and every Dish client are free, open source, ad-free, and analytics-free. No paywalled features, no upsells, and no plans for any of that. Tips are what keep them true.</string>
     <string name="settings_support_body">Tip the developer through Google Play, once or monthly.</string>
     <string name="donate_tip_title">One-time tip</string>

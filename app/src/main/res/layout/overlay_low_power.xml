@@ -8,13 +8,28 @@
     android:id="@+id/flLowPowerOverlay"
     style="@style/Widget.Dish.LowPower">
 
-    <LinearLayout
-        android:id="@+id/llLowPowerBlock"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:gravity="center_horizontal"
-        android:orientation="vertical">
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipToPadding="false"
+        android:fillViewport="true"
+        android:overScrollMode="never"
+        android:scrollbars="none">
+
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <LinearLayout
+                android:id="@+id/llLowPowerBlock"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent">
 
         <TextClock
             android:id="@+id/tcLowPowerClock"
@@ -80,17 +95,19 @@
             android:textColor="@color/colorLowPowerText"
             android:visibility="gone" />
 
-        <TextView
-            android:id="@+id/tvLowPowerDimBody"
-            style="@style/TextAppearance.Dish.BodySmall"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/spacing_md"
-            android:breakStrategy="balanced"
-            android:gravity="center_horizontal"
-            android:maxWidth="@dimen/low_power_dim_body_max_width"
-            android:textColor="@color/colorLowPowerText"
-            android:visibility="gone"
-            tools:text="@string/low_power_dim_body" />
-    </LinearLayout>
+            <TextView
+                android:id="@+id/tvLowPowerDimBody"
+                style="@style/TextAppearance.Dish.BodySmall"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/spacing_md"
+                android:breakStrategy="balanced"
+                android:gravity="center_horizontal"
+                android:maxWidth="@dimen/low_power_dim_body_max_width"
+                android:textColor="@color/colorLowPowerText"
+                android:visibility="gone"
+                tools:text="@string/low_power_dim_body" />
+            </LinearLayout>
+        </androidx.constraintlayout.widget.ConstraintLayout>
+    </ScrollView>
 </FrameLayout>

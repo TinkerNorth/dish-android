@@ -22,6 +22,7 @@ TEST(MessageTally, EachStreamTheClientSendsCountsUnderItsOwnKind) {
     EXPECT_EQ(dish_tally::sentKindOf(dish_wire::MSG_MOTION), dish_tally::SENT_MOTION);
     EXPECT_EQ(dish_tally::sentKindOf(dish_wire::MSG_BATTERY), dish_tally::SENT_BATTERY);
     EXPECT_EQ(dish_tally::sentKindOf(dish_wire::MSG_TOUCHPAD), dish_tally::SENT_POINTER);
+    EXPECT_EQ(dish_tally::sentKindOf(dish_wire::MSG_POINTER), dish_tally::SENT_POINTER);
     EXPECT_EQ(dish_tally::sentKindOf(dish_wire::MSG_MIC_AUDIO), dish_tally::SENT_MIC);
 }
 
@@ -42,6 +43,8 @@ TEST(MessageTally, EachMessageTheSatelliteSendsBackCountsUnderItsOwnKind) {
     EXPECT_EQ(dish_tally::receivedKindOf(dish_wire::MSG_HAPTIC_AUDIO), dish_tally::RECEIVED_HAPTIC);
     EXPECT_EQ(dish_tally::receivedKindOf(dish_wire::MSG_SESSION_CLOSE),
               dish_tally::RECEIVED_SESSION_CLOSE);
+    EXPECT_EQ(dish_tally::receivedKindOf(dish_wire::MSG_POINTER_REFUSED),
+              dish_tally::RECEIVED_POINTER_REFUSED);
 }
 
 TEST(MessageTally, AHeartbeatAckAndAnUnknownTypeCountUnderNoKind) {
@@ -51,10 +54,10 @@ TEST(MessageTally, AHeartbeatAckAndAnUnknownTypeCountUnderNoKind) {
 
 TEST(MessageTally, TheCountsAreOneObjectPerDirectionKeyedByTheBundlesNames) {
     const uint32_t sent[SENT_KINDS] = {12345, 1, 3, 0, 7};
-    const uint32_t received[RECEIVED_KINDS] = {12, 2, 0, 1, 0, 40, 41, 1};
+    const uint32_t received[RECEIVED_KINDS] = {12, 2, 0, 1, 0, 40, 41, 1, 3};
     EXPECT_EQ(dish_tally::messageCountsJson(sent, received),
               std::string("{\"sent\":{\"input\":12345,\"motion\":1,\"battery\":3,\"pointer\":0,"
                           "\"mic\":7},\"received\":{\"rumble\":12,\"lightbar\":2,"
                           "\"triggerEffects\":0,\"playerLeds\":1,\"micLed\":0,\"speaker\":40,"
-                          "\"haptic\":41,\"sessionClose\":1}}"));
+                          "\"haptic\":41,\"sessionClose\":1,\"pointerRefused\":3}}"));
 }

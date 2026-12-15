@@ -7,7 +7,6 @@ import com.tinkernorth.dish.R
 
 internal val TIP_OFFER: TipOffer =
     TipOffer.Ask(
-        pillAsk = R.string.donate_bar_ask,
         settingsBody = R.string.settings_support_body,
         supporters = SupporterStatus(),
     )

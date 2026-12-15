@@ -22,6 +22,8 @@ internal fun connectionErrorWords(
     when (error) {
         ConnectionError.ServerUnreachable ->
             ConnectionErrorWords(R.string.notif_server_unreachable_title, strings.format(R.string.conn_error_server_unreachable))
+        ConnectionError.ServerBusy ->
+            ConnectionErrorWords(R.string.conn_error_title_server_busy, strings.format(R.string.conn_error_server_busy))
         ConnectionError.RepairNeeded ->
             ConnectionErrorWords(R.string.conn_error_title_repair_needed, strings.format(R.string.conn_error_repair_needed))
         ConnectionError.IdentityChanged ->

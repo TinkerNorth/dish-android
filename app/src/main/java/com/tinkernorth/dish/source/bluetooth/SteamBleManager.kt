@@ -84,15 +84,33 @@ internal class AndroidSteamBleRadio(
  */
 @Singleton
 class SteamBleManager
-    @Inject
-    constructor(
-        @ApplicationContext private val context: Context,
+    internal constructor(
+        private val context: Context,
         private val permission: BluetoothPermissionStateObserver,
         private val adapterState: BluetoothAdapterStateObserver,
         private val registry: PhysicalGamepadRegistry,
         private val native: PhysicalInputNative,
         private val scope: CoroutineScope,
+        private val bridgeInstaller: (SteamBleBridge.Writer) -> Unit,
     ) {
+        @Inject
+        constructor(
+            @ApplicationContext context: Context,
+            permission: BluetoothPermissionStateObserver,
+            adapterState: BluetoothAdapterStateObserver,
+            registry: PhysicalGamepadRegistry,
+            native: PhysicalInputNative,
+            scope: CoroutineScope,
+        ) : this(
+            context = context,
+            permission = permission,
+            adapterState = adapterState,
+            registry = registry,
+            native = native,
+            scope = scope,
+            bridgeInstaller = SteamBleBridge::install,
+        )
+
         private val radio = AndroidSteamBleRadio(context)
 
         // A claimed pad's writes, by pad id, for native's upcalls from its output worker.
@@ -178,7 +196,7 @@ class SteamBleManager
         fun install() {
             if (installed) return
             installed = true
-            SteamBleBridge.install(::writeFor)
+            bridgeInstaller(SteamBleBridge.Writer(::writeFor))
             ContextCompat.registerReceiver(
                 context,
                 AclReceiver(),
@@ -186,7 +204,7 @@ class SteamBleManager
                     addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
                     addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
                 },
-                ContextCompat.RECEIVER_NOT_EXPORTED,
+                ContextCompat.RECEIVER_EXPORTED,
             )
             combine(adapterState.state, permission.state, ::statusOf)
                 .distinctUntilChanged()

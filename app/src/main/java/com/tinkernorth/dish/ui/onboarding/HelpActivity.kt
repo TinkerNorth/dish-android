@@ -11,7 +11,6 @@ import com.tinkernorth.dish.databinding.HelpFaqRowBinding
 import com.tinkernorth.dish.ui.common.BaseGamepadHostActivity
 import com.tinkernorth.dish.ui.common.DishNavigator
 import com.tinkernorth.dish.ui.common.setupDishToolbar
-import com.tinkernorth.dish.ui.donate.attachDonatePill
 import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
@@ -23,7 +22,6 @@ class HelpActivity : BaseGamepadHostActivity() {
         super.onCreate(savedInstanceState)
         binding = setScaffoldContent(ActivityHelpBinding::inflate)
         setupDishToolbar(binding.toolbar)
-        attachDonatePill()
 
         bindRunSetupCard()
         bindSectionLabels()

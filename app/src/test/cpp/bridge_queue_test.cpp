@@ -43,6 +43,10 @@ class Recording final : public dish_bridge::BridgeConsumer {
         std::lock_guard<std::mutex> lock(mtx_);
         order.push_back("m" + std::to_string(deviceId) + (muted ? "+" : "-"));
     }
+    void pointerRefused(const int32_t handle, const bool refused) override {
+        std::lock_guard<std::mutex> lock(mtx_);
+        order.push_back("p" + std::to_string(handle) + (refused ? "+" : "-"));
+    }
 
     size_t reportCount() {
         std::lock_guard<std::mutex> lock(mtx_);
@@ -66,6 +70,25 @@ TEST(BridgeQueue, AMuteEdgeIsHandedOverBeforeTheReportsQueuedWithIt) {
     queue.push(reportOf(0, 2));
     EXPECT_EQ(queue.drain(consumer), 3u);
     EXPECT_EQ(consumer.order, (std::vector<std::string>{"m-1000+", "r1", "r2"}));
+}
+
+TEST(BridgeQueue, APointerRefusedEdgeDrainsBeforeReportsAndDropsOldestWhenFull) {
+    dish_bridge::BridgeQueue queue;
+    Recording consumer;
+    queue.push(reportOf(0, 1));
+    queue.pushPointerRefused(42, true);
+    queue.pushPointerRefused(42, false);
+    EXPECT_EQ(queue.drain(consumer), 3u);
+    EXPECT_EQ(consumer.order, (std::vector<std::string>{"p42+", "p42-", "r1"}));
+
+    Recording overflow;
+    for (int32_t i = 0; i < (int32_t)dish_bridge::BridgeQueue::POINTER_REFUSED_EDGES + 2; i++) {
+        queue.pushPointerRefused(i, (i & 1) == 0);
+    }
+    EXPECT_EQ(queue.drain(overflow), dish_bridge::BridgeQueue::POINTER_REFUSED_EDGES);
+    EXPECT_EQ(overflow.order.front(), "p2+");
+    EXPECT_EQ(overflow.order.back(),
+              "p" + std::to_string(dish_bridge::BridgeQueue::POINTER_REFUSED_EDGES + 1) + "-");
 }
 
 TEST(BridgeQueue, AFullQueueDropsItsOldestReportAndCountsIt) {

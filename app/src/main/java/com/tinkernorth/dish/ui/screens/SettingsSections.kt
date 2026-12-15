@@ -1,0 +1,293 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+package com.tinkernorth.dish.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import com.tinkernorth.dish.R
+import com.tinkernorth.dish.source.store.UsbDefaultPath
+import com.tinkernorth.dish.source.store.UsbInputPreferences
+import com.tinkernorth.dish.ui.kit.DishCard
+import com.tinkernorth.dish.ui.kit.DishResponsiveRow
+import com.tinkernorth.dish.ui.kit.DishSecondaryButton
+import com.tinkernorth.dish.ui.theme.DishSize
+import com.tinkernorth.dish.ui.theme.DishSpace
+import com.tinkernorth.dish.ui.theme.DishTheme
+import com.tinkernorth.dish.ui.theme.DishType
+
+@Composable
+internal fun SettingsPlatformSection(
+    usbPreferences: UsbInputPreferences,
+    padTitleBarShown: Boolean,
+    onIntent: (SettingsIntent) -> Unit,
+) {
+    DishCard {
+        Text(text = stringResource(id = R.string.settings_usb_path_title), style = DishType.heading)
+        Text(text = stringResource(id = R.string.settings_usb_path_body), style = DishType.caption, color = DishTheme.colors.muted)
+        Spacer(modifier = Modifier.height(DishSpace.s3))
+        DishResponsiveRow(horizontalSpacing = DishSpace.s3) {
+            FilterChip(
+                selected = usbPreferences.defaultPath == UsbDefaultPath.DIRECT,
+                onClick = { onIntent(SettingsIntent.SetUsbDefaultPath(UsbDefaultPath.DIRECT)) },
+                label = { Text(text = stringResource(id = R.string.binding_mode_direct)) },
+            )
+            FilterChip(
+                selected = usbPreferences.defaultPath == UsbDefaultPath.STANDARD,
+                onClick = { onIntent(SettingsIntent.SetUsbDefaultPath(UsbDefaultPath.STANDARD)) },
+                label = { Text(text = stringResource(id = R.string.binding_mode_standard)) },
+            )
+        }
+        Spacer(modifier = Modifier.height(DishSpace.s3))
+        SettingsSwitchItem(
+            title = stringResource(id = R.string.settings_usb_auto_claim_title),
+            subtitle = stringResource(id = R.string.settings_usb_auto_claim_body),
+            checked = usbPreferences.autoClaim,
+            onCheckedChange = { onIntent(SettingsIntent.SetUsbAutoClaim(it)) },
+        )
+        SettingsSwitchItem(
+            title = stringResource(id = R.string.settings_pad_title_bar_title),
+            subtitle = stringResource(id = R.string.settings_pad_title_bar_body),
+            checked = padTitleBarShown,
+            onCheckedChange = { onIntent(SettingsIntent.SetPadTitleBar(it)) },
+        )
+        Spacer(modifier = Modifier.height(DishSpace.s3))
+        DishSecondaryButton(
+            text = stringResource(id = R.string.pad_arrange_title),
+            onClick = { onIntent(SettingsIntent.OpenPadArrange) },
+        )
+    }
+}
+
+@Composable
+internal fun SettingsAppUpdatesCard(
+    appUpdateChecksEnabled: Boolean,
+    appUpdateTitle: String,
+    appUpdateBody: String,
+    appUpdateActionable: Boolean,
+    onIntent: (SettingsIntent) -> Unit,
+) {
+    DishCard {
+        SettingsSwitchItem(
+            title = stringResource(id = R.string.settings_update_checks_title),
+            subtitle = stringResource(id = R.string.settings_update_checks_body),
+            checked = appUpdateChecksEnabled,
+            onCheckedChange = { onIntent(SettingsIntent.SetAppUpdateChecks(it)) },
+        )
+        Spacer(modifier = Modifier.height(DishSpace.s3))
+        DishSecondaryButton(
+            text = appUpdateTitle,
+            onClick = { onIntent(SettingsIntent.CheckOrDownloadAppUpdate) },
+            enabled = appUpdateActionable,
+        )
+        Text(text = appUpdateBody, style = DishType.caption, color = DishTheme.colors.muted)
+    }
+}
+
+@Composable
+internal fun SettingsControllerDbCard(
+    controllerDbChecksEnabled: Boolean,
+    controllerDbStatusText: String,
+    controllerDbCheckActionable: Boolean,
+    onIntent: (SettingsIntent) -> Unit,
+) {
+    DishCard {
+        SettingsSwitchItem(
+            title = stringResource(id = R.string.settings_controller_db_checks_title),
+            subtitle = stringResource(id = R.string.settings_controller_db_checks_body),
+            checked = controllerDbChecksEnabled,
+            onCheckedChange = { onIntent(SettingsIntent.SetControllerDbChecks(it)) },
+        )
+        Spacer(modifier = Modifier.height(DishSpace.s3))
+        DishSecondaryButton(
+            text = stringResource(id = R.string.settings_controller_db_check_now_title),
+            onClick = { onIntent(SettingsIntent.CheckControllerDbNow) },
+            enabled = controllerDbCheckActionable,
+        )
+        Text(text = controllerDbStatusText, style = DishType.caption, color = DishTheme.colors.muted)
+    }
+}
+
+internal fun settingsSetupAndHelpItems(
+    scope: LazyListScope,
+    notificationsStateText: String,
+    notificationsActionText: String,
+    onIntent: (SettingsIntent) -> Unit,
+) {
+    scope.item(key = "s7_setup_wizard_card", contentType = "settings_action_card") {
+        SettingsActionCard(
+            title = stringResource(id = R.string.settings_setup_wizard_title),
+            subtitle = stringResource(id = R.string.settings_setup_wizard_body),
+            intent = SettingsIntent.OpenSetupWizard,
+            onIntent = onIntent,
+        )
+    }
+    scope.item(key = "s7_help_card", contentType = "settings_action_card") {
+        SettingsActionCard(
+            title = stringResource(id = R.string.settings_help_title),
+            subtitle = stringResource(id = R.string.settings_help_body),
+            intent = SettingsIntent.OpenHelp,
+            onIntent = onIntent,
+        )
+    }
+    scope.item(key = "s7_notifications_card", contentType = "settings_action_card") {
+        SettingsNotificationsCard(
+            notificationsStateText = notificationsStateText,
+            notificationsActionText = notificationsActionText,
+            onIntent = onIntent,
+        )
+    }
+}
+
+@Composable
+private fun SettingsNotificationsCard(
+    notificationsStateText: String,
+    notificationsActionText: String,
+    onIntent: (SettingsIntent) -> Unit,
+) {
+    DishCard {
+        Text(text = stringResource(id = R.string.settings_notifications_title), style = DishType.heading)
+        Text(text = notificationsStateText, style = DishType.caption, color = DishTheme.colors.muted)
+        Spacer(modifier = Modifier.height(DishSpace.s3))
+        DishSecondaryButton(
+            text = notificationsActionText,
+            onClick = { onIntent(SettingsIntent.TurnOnNotifications) },
+        )
+    }
+}
+
+internal fun settingsDiagnosticsItems(
+    scope: LazyListScope,
+    crashReportingEnabled: Boolean,
+    onIntent: (SettingsIntent) -> Unit,
+) {
+    scope.item(key = "s8_bundle_card", contentType = "settings_action_card") {
+        SettingsActionCard(
+            title = stringResource(id = R.string.settings_diagnostics_title),
+            subtitle = stringResource(id = R.string.settings_diagnostics_body),
+            intent = SettingsIntent.OpenDiagnostics,
+            onIntent = onIntent,
+        )
+    }
+    scope.item(key = "s8_crash_card", contentType = "settings_switch_card") {
+        SettingsCrashReportingCard(
+            crashReportingEnabled = crashReportingEnabled,
+            onIntent = onIntent,
+        )
+    }
+}
+
+@Composable
+private fun SettingsCrashReportingCard(
+    crashReportingEnabled: Boolean,
+    onIntent: (SettingsIntent) -> Unit,
+) {
+    DishCard {
+        SettingsSwitchItem(
+            title = stringResource(id = R.string.settings_crash_reporting_title),
+            subtitle = stringResource(id = R.string.settings_crash_reporting_body),
+            checked = crashReportingEnabled,
+            onCheckedChange = { onIntent(SettingsIntent.SetCrashReporting(it)) },
+        )
+    }
+}
+
+internal fun settingsAboutAndSupportItems(
+    scope: LazyListScope,
+    privacyPolicyHost: String,
+    versionText: String,
+    supportDishBody: String?,
+    onIntent: (SettingsIntent) -> Unit,
+) {
+    scope.item(key = "s9_privacy_card", contentType = "settings_action_card") {
+        SettingsActionCard(
+            title = stringResource(id = R.string.menu_privacy_policy),
+            subtitle = privacyPolicyHost,
+            intent = SettingsIntent.OpenPrivacyPolicy,
+            onIntent = onIntent,
+        )
+    }
+    scope.item(key = "s9_licenses_card", contentType = "settings_action_card") {
+        SettingsActionCard(
+            title = stringResource(id = R.string.settings_open_source_licenses_title),
+            subtitle = stringResource(id = R.string.settings_open_source_licenses_body),
+            intent = SettingsIntent.OpenLicenses,
+            onIntent = onIntent,
+        )
+    }
+    scope.item(key = "s9_version_card", contentType = "settings_kv_card") {
+        DishCard {
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(text = stringResource(id = R.string.settings_version_label), style = DishType.caption, color = DishTheme.colors.muted)
+                Text(text = versionText, style = DishType.monoDetail, color = DishTheme.colors.onSurface)
+            }
+        }
+    }
+    // D-63 / D-72: Support Dish is strictly LAST in Settings › About and Support Dish,
+    // and omitted completely on builds where TIP_OFFER is TipOffer.None (Amazon).
+    if (supportDishBody != null) {
+        scope.item(key = "s9_support_card", contentType = "settings_action_card") {
+            SettingsActionCard(
+                title = stringResource(id = R.string.settings_support_title),
+                subtitle = supportDishBody,
+                intent = SettingsIntent.OpenSupportDish,
+                onIntent = onIntent,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun SettingsSwitchItem(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(DishSpace.s4),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = DishSize.target)
+                .toggleable(value = checked, onValueChange = onCheckedChange, role = Role.Switch)
+                .padding(vertical = DishSpace.s2),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, style = DishType.detail, color = DishTheme.colors.onSurface)
+            Text(text = subtitle, style = DishType.caption, color = DishTheme.colors.muted)
+        }
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
+internal fun submitDeviceNameOnDone(
+    changed: Boolean,
+    draft: String,
+    onIntent: (SettingsIntent) -> Unit,
+    clearFocus: () -> Unit,
+) {
+    if (changed) onIntent(SettingsIntent.SetDeviceName(draft))
+    clearFocus()
+}

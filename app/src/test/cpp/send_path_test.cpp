@@ -581,3 +581,34 @@ TEST_F(SendPath, AReportForASessionTheTableDoesNotKnowGoesNowhere) {
     EXPECT_FALSE(dish_send::sendGamepadReport(table.find(handle + 1), 0, pinnedScreenReport(), 1));
     EXPECT_TRUE(sentBytes().empty());
 }
+
+TEST_F(SendPath, Protocol5PointerSendsSessionScopedEighteenByteFrameWithoutBoundPads) {
+    session->protocolVersion.store(5);
+    gamepad::TouchpadState t;
+    t.f0Active = true;
+    t.clickDown = true;
+    t.f0Id = 44;
+    t.f0X = 111;
+    t.f0Y = -222;
+    EXPECT_TRUE(dish_send::sendPointerFrame(session, t, true, false, 0x3456789Au, -120));
+    const std::vector<Bytes> sent = sentBytes();
+    ASSERT_EQ(sent.size(), 1u);
+    const Bytes inner = openAsTheSatellite(sent[0]);
+    ASSERT_EQ(inner.size(), dish_wire::INNER_HEADER_BYTES + dish_wire::POINTER_PAYLOAD_BYTES);
+    EXPECT_EQ(dish_bits::loadBe16(inner.data()), dish_wire::MSG_POINTER);
+    EXPECT_EQ(dish_bits::loadBe16(inner.data() + 2), dish_wire::POINTER_PAYLOAD_BYTES);
+    EXPECT_EQ(inner[4], dish_wire::TOUCHPAD_FLAG_F0);
+    EXPECT_EQ(inner[5], dish_wire::TOUCHPAD_BUTTON_LEFT | dish_wire::TOUCHPAD_BUTTON_RIGHT);
+    EXPECT_EQ(inner[6], 44);
+    EXPECT_EQ(session->sentByKind[dish_tally::SENT_POINTER].load(), 1u);
+}
+
+TEST_F(SendPath, PointerFrameDoesNotSendBeforeProtocol5) {
+    for (int32_t version = 1; version < 5; version++) {
+        session->protocolVersion.store(version);
+        EXPECT_FALSE(dish_send::sendPointerFrame(session, gamepad::TouchpadState{}, false, false,
+                                                 1000u, 0))
+            << "protocol " << version;
+    }
+    EXPECT_TRUE(sentBytes().empty());
+}

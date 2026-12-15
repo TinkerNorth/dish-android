@@ -6,7 +6,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.Bundle
 import android.view.View
-import android.view.ViewGroup
 import android.widget.CompoundButton
 import android.widget.Toast
 import androidx.activity.viewModels
@@ -95,16 +94,17 @@ class DiagnosticsActivity : BaseGamepadHostActivity() {
     // ── Radios ──────────────────────────────────────────────────────────────
 
     private fun renderRadios(overview: Overview) {
-        val container = binding.containerRadios
-        container.removeAllViews()
-        container.addView(container.card(getString(R.string.diagnostics_wifi), wifiLines(overview.radios)))
-        container.addView(
-            container.card(
-                getString(R.string.overlay_connection_kind_bluetooth),
-                bluetoothLines(overview.radios, overview.controllers, overview.hosts),
-            ),
-        )
-        container.addView(container.card(getString(R.string.diagnostics_radio_usb), usbLines(overview.controllers)))
+        val specs =
+            listOf(
+                DiagCardSpec(key = "wifi", title = getString(R.string.diagnostics_wifi), lines = wifiLines(overview.radios)),
+                DiagCardSpec(
+                    key = "bluetooth",
+                    title = getString(R.string.overlay_connection_kind_bluetooth),
+                    lines = bluetoothLines(overview.radios, overview.controllers, overview.hosts),
+                ),
+                DiagCardSpec(key = "usb", title = getString(R.string.diagnostics_radio_usb), lines = usbLines(overview.controllers)),
+            )
+        binding.containerRadios.renderKeyedCards(specs)
     }
 
     // ── Controllers ─────────────────────────────────────────────────────────
@@ -113,35 +113,48 @@ class DiagnosticsActivity : BaseGamepadHostActivity() {
         items: List<ControllerDiag>,
         ignored: List<IgnoredInputDiag>,
     ) {
-        val container = binding.containerControllers
-        container.removeAllViews()
-        items.forEach { diag ->
-            container.addView(container.card(diag.name, controllerCardLines(diag)) { parent -> controllerActions(parent, diag) })
-        }
-        if (ignored.isEmpty()) return
-        container.addView(container.emptyRow(getString(R.string.diagnostics_ignored_inputs_header)))
-        ignored.forEach { device ->
-            val title = device.name.ifBlank { getString(R.string.diagnostics_unknown) }
-            container.addView(container.card(title, ignoredInputCardLines(device)))
+        val controllerSpecs =
+            items.map { diag ->
+                DiagCardSpec(
+                    key = diag.slotId,
+                    title = diag.name,
+                    lines = controllerCardLines(diag),
+                    hasActions = true,
+                )
+            }
+        val ignoredSpecs =
+            if (ignored.isEmpty()) {
+                emptyList()
+            } else {
+                listOf(DiagCardSpec(key = "ignored_hdr", title = getString(R.string.diagnostics_ignored_inputs_header), isHeader = true)) +
+                    ignored.map { device ->
+                        DiagCardSpec(
+                            key = "ignored:${device.id}",
+                            title = device.name.ifBlank { getString(R.string.diagnostics_unknown) },
+                            lines = ignoredInputCardLines(device),
+                        )
+                    }
+            }
+        binding.containerControllers.renderKeyedCards(specs = controllerSpecs + ignoredSpecs) { actions, slotKey ->
+            val diag = items.firstOrNull { it.slotId == slotKey }
+            bindControllerActions(actions, diag)
         }
     }
 
-    private fun controllerActions(
-        parent: ViewGroup,
-        diag: ControllerDiag,
-    ): View =
-        DiagnosticsCardActionsBinding
-            .inflate(layoutInflater, parent, false)
-            .apply {
-                btnPrimary.setText(R.string.diagnostics_inspect_button)
-                btnPrimary.setOnClickListener { nav.toInputInspector(diag.slotId, diag.name) }
-                btnSecondary.visibility = if (diag.host == null) View.GONE else View.VISIBLE
-                btnSecondary.setText(R.string.diagnostics_binding_button)
-                btnSecondary.setOnClickListener { nav.toBindingInspector(diag.slotId, diag.name) }
-                btnTertiary.visibility = if (diag.isUsbSynthetic) View.VISIBLE else View.GONE
-                btnTertiary.setText(R.string.diagnostics_capture_button)
-                btnTertiary.setOnClickListener { onCaptureTapped(diag) }
-            }.root
+    private fun bindControllerActions(
+        actions: DiagnosticsCardActionsBinding,
+        diag: ControllerDiag?,
+    ) {
+        if (diag == null) return
+        actions.btnPrimary.setText(R.string.diagnostics_inspect_button)
+        actions.btnPrimary.setOnClickListener { nav.toInputInspector(diag.slotId, diag.name) }
+        actions.btnSecondary.visibility = if (diag.host == null) View.GONE else View.VISIBLE
+        actions.btnSecondary.setText(R.string.diagnostics_binding_button)
+        actions.btnSecondary.setOnClickListener { nav.toBindingInspector(diag.slotId, diag.name) }
+        actions.btnTertiary.visibility = if (diag.isUsbSynthetic) View.VISIBLE else View.GONE
+        actions.btnTertiary.setText(R.string.diagnostics_capture_button)
+        actions.btnTertiary.setOnClickListener { onCaptureTapped(diag) }
+    }
 
     private fun onCaptureTapped(diag: ControllerDiag) {
         Toast.makeText(this, getString(R.string.diagnostics_capture_started, diag.name), Toast.LENGTH_SHORT).show()
@@ -151,9 +164,13 @@ class DiagnosticsActivity : BaseGamepadHostActivity() {
     // ── Controller database ─────────────────────────────────────────────────
 
     private fun renderControllerDb(status: ControllerDbStatus) {
-        val container = binding.containerControllerDb
-        container.removeAllViews()
-        container.addView(container.card(getString(R.string.diagnostics_controller_db_title), controllerDbLines(status)))
+        val spec =
+            DiagCardSpec(
+                key = "controller_db",
+                title = getString(R.string.diagnostics_controller_db_title),
+                lines = controllerDbLines(status),
+            )
+        binding.containerControllerDb.renderKeyedCards(listOf(spec))
         binding.btnControllerDbCheckNow.isEnabled = controllerDbCheckNowEnabled(status)
     }
 
@@ -189,25 +206,32 @@ class DiagnosticsActivity : BaseGamepadHostActivity() {
     // ── Hosts ───────────────────────────────────────────────────────────────
 
     private fun renderHosts(hosts: List<HostDiag>) {
-        val container = binding.containerConnections
-        container.removeAllViews()
-        if (hosts.isEmpty()) {
-            container.addView(container.emptyRow(getString(R.string.diagnostics_no_connections)))
-            return
+        val specs =
+            hosts.map { host ->
+                DiagCardSpec(
+                    key = host.id,
+                    title = host.label,
+                    lines = hostCardLines(host),
+                    hasActions = true,
+                )
+            }
+        binding.containerConnections.renderKeyedCards(
+            specs = specs,
+            emptyText = getString(R.string.diagnostics_no_connections),
+        ) { actions, hostKey ->
+            val host = hosts.firstOrNull { it.id == hostKey }
+            bindHostActions(actions, host)
         }
-        hosts.forEach { host -> container.addView(container.card(host.label, hostCardLines(host)) { parent -> hostActions(parent, host) }) }
     }
 
-    private fun hostActions(
-        parent: ViewGroup,
-        host: HostDiag,
-    ): View =
-        DiagnosticsCardActionsBinding
-            .inflate(layoutInflater, parent, false)
-            .apply {
-                btnPrimary.setText(R.string.diagnostics_host_details)
-                btnPrimary.setOnClickListener { nav.toHostInspector(host.id, host.label) }
-            }.root
+    private fun bindHostActions(
+        actions: DiagnosticsCardActionsBinding,
+        host: HostDiag?,
+    ) {
+        if (host == null) return
+        actions.btnPrimary.setText(R.string.diagnostics_host_details)
+        actions.btnPrimary.setOnClickListener { nav.toHostInspector(host.id, host.label) }
+    }
 
     // ── Latency profiling toggle + warning ──────────────────────────────────
 
@@ -265,36 +289,44 @@ class DiagnosticsActivity : BaseGamepadHostActivity() {
 
     private fun renderLatency(panel: LatencyPanelUi) {
         val container = binding.containerLatencyStats
-        container.removeAllViews()
         when (panel.ui) {
             LatencyUi.Off -> {
-                container.addView(container.emptyRow(getString(R.string.diagnostics_latency_off_hint)))
+                container.renderLines(emptyList(), getString(R.string.diagnostics_latency_off_hint))
                 return
             }
-            LatencyUi.Waiting -> container.addView(container.emptyRow(getString(R.string.diagnostics_latency_waiting)))
-            is LatencyUi.Stats -> Unit
-        }
-        panel.rows.hosts.forEach { container.addView(container.bodyRow(diagKv(R.string.diagnostics_host, hostLatencyValue(it)))) }
-        panel.rows.pads.forEach { row ->
-            padTimingLines(row.facts).forEach { line ->
-                container.addView(container.bodyRow(getString(R.string.diagnostics_joined, row.name, line)))
+            LatencyUi.Waiting -> {
+                val lines =
+                    if (panel.rows.hosts.isEmpty() && panel.rows.pads.isEmpty()) {
+                        container.renderLines(emptyList(), getString(R.string.diagnostics_latency_waiting))
+                        return
+                    } else {
+                        buildLatencyLines(panel)
+                    }
+                container.renderLines(lines)
             }
+            is LatencyUi.Stats -> container.renderLines(buildLatencyLines(panel))
         }
     }
+
+    private fun buildLatencyLines(panel: LatencyPanelUi): List<String> =
+        buildList {
+            panel.rows.hosts.forEach { add(diagKv(R.string.diagnostics_host, hostLatencyValue(it))) }
+            panel.rows.pads.forEach { row ->
+                padTimingLines(row.facts).forEach { line ->
+                    add(getString(R.string.diagnostics_joined, row.name, line))
+                }
+            }
+        }
 
     // ── Events (flight recorder) ────────────────────────────────────────────
 
     private fun renderEvents(entries: List<DiagnosticsLogEntry>) {
-        val container = binding.containerEvents
-        container.removeAllViews()
-        if (entries.isEmpty()) {
-            container.addView(container.emptyRow(getString(R.string.diagnostics_events_empty)))
-            return
-        }
-        entries
-            .takeLast(SHOWN_EVENTS)
-            .asReversed()
-            .forEach { container.addView(container.bodyRow(formatEvent(it))) }
+        val lines =
+            entries
+                .takeLast(SHOWN_EVENTS)
+                .asReversed()
+                .map(::formatEvent)
+        binding.containerEvents.renderLines(lines, getString(R.string.diagnostics_events_empty))
     }
 
     private fun copyEventsToClipboard() {
@@ -317,7 +349,7 @@ class DiagnosticsActivity : BaseGamepadHostActivity() {
                         link.linkSpeedMbps,
                     )
             }
-        binding.tvWifiLink.text = getString(R.string.diagnostics_kv, getString(R.string.diagnostics_wifi), value)
+        binding.tvWifiLink.setTextIfChanged(getString(R.string.diagnostics_kv, getString(R.string.diagnostics_wifi), value))
     }
 
     private companion object {

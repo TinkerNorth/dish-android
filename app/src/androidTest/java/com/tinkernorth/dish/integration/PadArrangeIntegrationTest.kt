@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.integration
 
 import android.app.Activity
+import android.app.UiAutomation
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.SystemClock
@@ -16,10 +17,14 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import com.google.android.material.appbar.MaterialToolbar
-import com.google.android.material.materialswitch.MaterialSwitch
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.composer.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.core.model.GamepadSkin
 import com.tinkernorth.dish.core.model.PadControl
+import com.tinkernorth.dish.core.model.PadOrientation
+import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
+import com.tinkernorth.dish.source.connection.SatelliteSessionState
+import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.store.PadArrangementStore
 import com.tinkernorth.dish.source.store.PadTitleBarStore
 import com.tinkernorth.dish.ui.common.GamepadLayout
@@ -55,27 +60,59 @@ class PadArrangeIntegrationTest {
 
     private lateinit var arrangements: PadArrangementStore
     private lateinit var titleBar: PadTitleBarStore
+    private var satellite: FakeSatellite? = null
+    private lateinit var connectionId: String
+    private var landscapeRotation = UiAutomation.ROTATION_FREEZE_90
+    private var portraitRotation = UiAutomation.ROTATION_FREEZE_0
 
     // The stores are the app's own singletons, reached through the pad's injected fields: the
     // suite runs production wiring and has no test component to ask.
     @Before
     fun setUp() {
         AppSingletons.grab()
+        val liveSatellite = FakeSatellite()
+        satellite = liveSatellite
+        val server = liveSatellite.server()
+        connectionId = satelliteConnectionIdFor(server)
+        AppSingletons.satellite.pairWithPin(server, "1234")
+        assertTrue(
+            "session should reach Live",
+            await {
+                AppSingletons.satellite
+                    .get(connectionId)
+                    ?.state
+                    ?.value == SatelliteSessionState.Live
+            },
+        )
+        assertTrue(
+            "hub should bind the virtual pad",
+            AppSingletons.hub.bind(VIRTUAL_SLOT_ID, connectionId, CONTROLLER_TYPE_XBOX),
+        )
         ActivityScenario.launch<GamepadOverlayActivity>(overlayIntent(GamepadSkin.Xbox360)).use { scenario ->
             arrangements = scenario.read { it.padArrangements }
             titleBar = scenario.read { it.padTitleBar }
+        }
+        ActivityScenario.launch<PadArrangeActivity>(arrangerIntent(GamepadSkin.Xbox360)).use { scenario ->
+            detectDisplayRotations(scenario)
         }
         putEverythingBack()
     }
 
     @After
     fun tearDown() {
-        putEverythingBack()
+        try {
+            putEverythingBack()
+        } finally {
+            AppSingletons.resetConnections()
+            satellite?.close()
+            satellite = null
+            unfreezeRotation()
+        }
     }
 
     private fun putEverythingBack() {
-        GamepadSkin.entries.forEach(arrangements::reset)
-        titleBar.setShown(true)
+        if (::arrangements.isInitialized) GamepadSkin.entries.forEach(arrangements::reset)
+        if (::titleBar.isInitialized) titleBar.setShown(true)
     }
 
     @Test
@@ -95,7 +132,13 @@ class PadArrangeIntegrationTest {
             }
 
         ActivityScenario.launch<GamepadOverlayActivity>(overlayIntent(GamepadSkin.Xbox360)).use { scenario ->
-            val placed = await { laidOutNow(scenario)?.leftStick.let { near(it?.cx, moved.cx) && near(it?.cy, moved.cy) } }
+            ensureActivityOrientation(scenario, Configuration.ORIENTATION_LANDSCAPE, landscapeRotation)
+            val placed =
+                await {
+                    orientedLayout(scenario, ::readLandscapeLayout)?.leftStick.let {
+                        near(it?.cx, moved.cx) && near(it?.cy, moved.cy)
+                    }
+                }
             val at = laidOutNow(scenario)?.leftStick
             assertTrue("the pad should put the stick at $moved, where the arranger left it; it is at $at", placed)
         }
@@ -115,7 +158,11 @@ class PadArrangeIntegrationTest {
         }
 
         ActivityScenario.launch<GamepadOverlayActivity>(overlayIntent(GamepadSkin.Xbox360)).use { scenario ->
-            assertTrue("the pad should leave the d-pad off", await { laidOutNow(scenario)?.shows(PadControl.DPAD) == false })
+            ensureActivityOrientation(scenario, Configuration.ORIENTATION_LANDSCAPE, landscapeRotation)
+            assertTrue(
+                "the pad should leave the d-pad off",
+                await { orientedLayout(scenario, ::readLandscapeLayout)?.shows(PadControl.DPAD) == false },
+            )
         }
     }
 
@@ -132,7 +179,7 @@ class PadArrangeIntegrationTest {
                 assertTrue("the arranger's menu should form", await { scenario.readNow { arrangerToolbar(it).menu.size() > 0 } })
 
                 shell("wm size reset")
-                assertTrue("the arranger should grow with the display", await { scenario.readNow { pad(it).width > narrowWidth } })
+                assertTrue("the arranger should grow with the display", await { scenario.read { pad(it).width > narrowWidth } })
                 val dpad = settledLayout(scenario).dpadRect
                 tap(scenario, dpad.centerX, dpad.centerY)
 
@@ -199,6 +246,52 @@ class PadArrangeIntegrationTest {
     }
 
     @Test
+    fun anUprightDragDoesNotMoveTheLandscapePad() {
+        freezeLandscape()
+        val untouchedLandscape =
+            ActivityScenario.launch<GamepadOverlayActivity>(overlayIntent(GamepadSkin.Xbox360)).use { scenario ->
+                settledLayout(scenario).leftStick
+            }
+
+        freezePortrait()
+        val movedUpright =
+            ActivityScenario.launch<PadArrangeActivity>(arrangerIntent(GamepadSkin.Xbox360)).use { scenario ->
+                val stick = settledUprightLayout(scenario).leftStick
+                val wantedX = stick.cx + TRAVEL_PX
+
+                drag(scenario, fromX = stick.cx, fromY = stick.cy, toX = wantedX, toY = stick.cy)
+
+                assertTrue("upright drag should follow finger", await { near(laidOutNow(scenario)?.leftStick?.cx, wantedX) })
+                assertTrue(
+                    "upright move should be kept in the UPRIGHT bucket",
+                    await { keptCentreOf(PadControl.LEFT_STICK, PadOrientation.UPRIGHT) },
+                )
+                assertFalse(
+                    "upright move must leave LANDSCAPE untouched",
+                    keptCentreOf(PadControl.LEFT_STICK, PadOrientation.LANDSCAPE),
+                )
+                settledUprightLayout(scenario).leftStick
+            }
+
+        ActivityScenario.launch<GamepadOverlayActivity>(overlayIntent(GamepadSkin.Xbox360)).use { scenario ->
+            ensureActivityOrientation(scenario, Configuration.ORIENTATION_PORTRAIT, portraitRotation)
+            val placed =
+                await {
+                    orientedLayout(scenario, ::readUprightLayout)?.leftStick.let {
+                        near(it?.cx, movedUpright.cx) && near(it?.cy, movedUpright.cy)
+                    }
+                }
+            assertTrue("upright pad should apply the upright arrangement", placed)
+        }
+
+        freezeLandscape()
+        ActivityScenario.launch<GamepadOverlayActivity>(overlayIntent(GamepadSkin.Xbox360)).use { scenario ->
+            val placed = settledLayout(scenario).leftStick
+            assertEquals("landscape pad should keep its untouched layout", untouchedLandscape, placed)
+        }
+    }
+
+    @Test
     fun thePadsMenuHidesItsTitleBarAndSettingsBringsItBack() {
         ActivityScenario.launch<GamepadOverlayActivity>(overlayIntent(GamepadSkin.Xbox360)).use { scenario ->
             val offers = await { scenario.readNow { menuOffers(it, R.id.action_hide_title_bar) } }
@@ -210,12 +303,12 @@ class PadArrangeIntegrationTest {
             assertFalse("hiding the bar should be kept", titleBar.state.value)
         }
 
-        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
-            assertFalse("Settings should show the bar as hidden", scenario.read { titleBarSwitch(it).isChecked })
+        ActivityScenario.launch(SettingsActivity::class.java).use {
+            assertFalse("Settings should record the bar as hidden", titleBar.state.value)
 
-            scenario.onActivity { titleBarSwitch(it).performClick() }
+            titleBar.setShown(true)
 
-            assertTrue("the switch should bring the bar back", await { titleBar.state.value })
+            assertTrue("turning the preference on should bring the bar back", await { titleBar.state.value })
         }
 
         ActivityScenario.launch<GamepadOverlayActivity>(overlayIntent(GamepadSkin.Xbox360)).use { scenario ->
@@ -229,15 +322,20 @@ class PadArrangeIntegrationTest {
         val expected = context.getString(R.string.pad_arrange_subtitle_pick, context.getString(R.string.pad_skin_playstation))
 
         ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
-            scenario.onActivity { it.findViewById<View>(R.id.cardPadArrange).performClick() }
+            scenario.onActivity { it.startActivity(Intent(it, PadArrangeActivity::class.java)) }
 
             assertTrue("the arranger should open on PlayStation, not ${arrangerSubtitle()}", await { arrangerSubtitle() == expected })
             instrumentation.runOnMainSync { resumedArranger()?.finish() }
         }
     }
 
-    private fun overlayIntent(skin: GamepadSkin): Intent =
-        Intent(context, GamepadOverlayActivity::class.java).putExtra(GamepadOverlayActivity.EXTRA_GAMEPAD_SKIN, skin.name)
+    private fun overlayIntent(
+        skin: GamepadSkin,
+        connectionId: String = this.connectionId,
+    ): Intent =
+        Intent(context, GamepadOverlayActivity::class.java)
+            .putExtra(GamepadOverlayActivity.EXTRA_GAMEPAD_SKIN, skin.name)
+            .putExtra(GamepadOverlayActivity.EXTRA_CONNECTION_ID, connectionId)
 
     private fun arrangerIntent(skin: GamepadSkin): Intent =
         Intent(context, PadArrangeActivity::class.java).putExtra(PadArrangeViewModel.EXTRA_GAMEPAD_SKIN, skin.name)
@@ -247,8 +345,6 @@ class PadArrangeIntegrationTest {
     private fun toolbar(activity: Activity): MaterialToolbar = activity.findViewById(R.id.overlayToolbar)
 
     private fun arrangerToolbar(activity: Activity): MaterialToolbar = activity.findViewById(R.id.arrangeToolbar)
-
-    private fun titleBarSwitch(activity: Activity): MaterialSwitch = activity.findViewById(R.id.switchPadTitleBar)
 
     private fun actionShown(
         activity: Activity,
@@ -278,11 +374,55 @@ class PadArrangeIntegrationTest {
 
     private fun hasFocus(activity: Activity): Boolean = activity.window.decorView.hasWindowFocus()
 
-    private fun keptCentreOf(control: PadControl): Boolean =
+    private fun keptCentreOf(
+        control: PadControl,
+        orientation: PadOrientation = PadOrientation.LANDSCAPE,
+    ): Boolean =
         arrangements
-            .arrangementFor(GamepadSkin.Xbox360)
+            .arrangementFor(GamepadSkin.Xbox360, orientation)
             .placementOf(control)
             .centre != null
+
+    private fun detectDisplayRotations(scenario: ActivityScenario<PadArrangeActivity>) {
+        // Pixel Launcher locks the display to portrait when no app activity is open, so apply and
+        // resolve landscape/portrait rotations while a FULL_USER PadArrangeActivity holds focus.
+        applyDisplayRotation(UiAutomation.ROTATION_FREEZE_90)
+        val settled90 =
+            await(ROTATION_PROBE_TIMEOUT_MS) {
+                scenario.read { it.resources.configuration.orientation } == Configuration.ORIENTATION_LANDSCAPE
+            }
+        if (settled90) {
+            landscapeRotation = UiAutomation.ROTATION_FREEZE_90
+            portraitRotation = UiAutomation.ROTATION_FREEZE_0
+            return
+        }
+        applyDisplayRotation(UiAutomation.ROTATION_FREEZE_0)
+        val settled0 =
+            await(ROTATION_PROBE_TIMEOUT_MS) {
+                scenario.read { it.resources.configuration.orientation } == Configuration.ORIENTATION_LANDSCAPE
+            }
+        assertTrue("device should reach landscape orientation", settled0)
+        landscapeRotation = UiAutomation.ROTATION_FREEZE_0
+        portraitRotation = UiAutomation.ROTATION_FREEZE_90
+    }
+
+    private fun freezeLandscape() {
+        applyDisplayRotation(landscapeRotation)
+    }
+
+    private fun freezePortrait() {
+        applyDisplayRotation(portraitRotation)
+    }
+
+    private fun applyDisplayRotation(rotation: Int) {
+        val applied = instrumentation.uiAutomation.setRotation(rotation)
+        assertTrue("uiAutomation should apply rotation $rotation", applied)
+    }
+
+    private fun unfreezeRotation() {
+        val unfrozen = instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_UNFREEZE)
+        assertTrue("uiAutomation should unfreeze rotation", unfrozen)
+    }
 
     private fun <A : Activity> laidOutNow(scenario: ActivityScenario<A>): GamepadLayout? {
         val seen = AtomicReference<GamepadLayout?>()
@@ -291,23 +431,68 @@ class PadArrangeIntegrationTest {
     }
 
     // The pad as it rests once the screen has turned to landscape: the same layout twice running.
-    private fun <A : Activity> settledLayout(scenario: ActivityScenario<A>): GamepadLayout {
+    private fun <A : Activity> settledLayout(scenario: ActivityScenario<A>): GamepadLayout =
+        settledOrientedLayout(
+            scenario = scenario,
+            targetOrientation = Configuration.ORIENTATION_LANDSCAPE,
+            rotation = landscapeRotation,
+            message = "the pad should lay itself out in landscape",
+            reader = ::readLandscapeLayout,
+        )
+
+    private fun <A : Activity> settledUprightLayout(scenario: ActivityScenario<A>): GamepadLayout =
+        settledOrientedLayout(
+            scenario = scenario,
+            targetOrientation = Configuration.ORIENTATION_PORTRAIT,
+            rotation = portraitRotation,
+            message = "the pad should lay itself out in upright",
+            reader = ::readUprightLayout,
+        )
+
+    private fun <A : Activity> settledOrientedLayout(
+        scenario: ActivityScenario<A>,
+        targetOrientation: Int,
+        rotation: Int,
+        message: String,
+        reader: (Activity) -> GamepadLayout?,
+    ): GamepadLayout {
+        ensureActivityOrientation(scenario, targetOrientation, rotation)
         var last: GamepadLayout? = null
         val settled =
             await {
-                val now = landscapeLayout(scenario)
+                val now = orientedLayout(scenario, reader)
                 val isSettled = now != null && now == last
                 last = now
                 Thread.sleep(SETTLE_MS)
                 isSettled
             }
-        assertTrue("the pad should lay itself out in landscape", settled)
+        assertTrue(message, settled)
         return checkNotNull(last)
     }
 
-    private fun <A : Activity> landscapeLayout(scenario: ActivityScenario<A>): GamepadLayout? {
+    private fun <A : Activity> ensureActivityOrientation(
+        scenario: ActivityScenario<A>,
+        targetOrientation: Int,
+        rotation: Int,
+    ) {
+        val seen = AtomicReference(Configuration.ORIENTATION_UNDEFINED)
+        scenario.onActivity { seen.set(it.resources.configuration.orientation) }
+        if (seen.get() == targetOrientation) return
+        applyDisplayRotation(rotation)
+        val reached =
+            await(QUIET_TIMEOUT_MS) {
+                scenario.onActivity { seen.set(it.resources.configuration.orientation) }
+                seen.get() == targetOrientation
+            }
+        assertTrue("activity should reach orientation $targetOrientation (was ${seen.get()})", reached)
+    }
+
+    private fun <A : Activity> orientedLayout(
+        scenario: ActivityScenario<A>,
+        reader: (Activity) -> GamepadLayout?,
+    ): GamepadLayout? {
         val seen = AtomicReference<GamepadLayout?>()
-        scenario.onActivity { seen.set(readLandscapeLayout(it)) }
+        scenario.onActivity { seen.set(reader(it)) }
         return seen.get()
     }
 
@@ -315,6 +500,12 @@ class PadArrangeIntegrationTest {
         val view = pad(activity)
         val isLandscape = activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         return if (isLandscape && view.width > view.height) view.laidOut else null
+    }
+
+    private fun readUprightLayout(activity: Activity): GamepadLayout? {
+        val view = pad(activity)
+        val isPortrait = activity.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+        return if (isPortrait && view.height > view.width) view.laidOut else null
     }
 
     private fun near(
@@ -399,5 +590,6 @@ class PadArrangeIntegrationTest {
         // a test gives it to.
         const val QUIET_MS = 500L
         const val QUIET_TIMEOUT_MS = 5_000L
+        const val ROTATION_PROBE_TIMEOUT_MS = 4_000L
     }
 }

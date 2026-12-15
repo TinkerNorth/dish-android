@@ -146,9 +146,15 @@ class BluetoothHidSession(
 
         override fun onHostDisconnected(mac: String) =
             ifCurrent(gen) {
-                val connected = _state.value as? BluetoothSessionState.Connected ?: return@ifCurrent
-                if (!connected.mac.equals(mac, ignoreCase = true)) return@ifCurrent
-                emitLocked(BluetoothSessionState.Registered(connected.profile, autoConnectMac = null))
+                val expectedMac =
+                    when (val current = _state.value) {
+                        is BluetoothSessionState.Connected -> current.mac
+                        is BluetoothSessionState.Registered -> current.autoConnectMac
+                        else -> null
+                    } ?: return@ifCurrent
+                if (!expectedMac.equals(mac, ignoreCase = true)) return@ifCurrent
+                teardownLocked()
+                emitLocked(BluetoothSessionState.Idle)
             }
 
         override fun onError(message: String) =

@@ -11,28 +11,20 @@ import org.junit.Test
 
 class ConnectionsInputTest {
     @Test
-    fun `a typed IPv6 host is rejected as one before anything dials it`() {
+    fun `a typed bare IPv6 host is accepted cleanly`() {
         val result = parseTypedSatellite(host = " fd00::5 ", httpsPort = "9443", udpPort = "9876")
-        assertEquals(
-            TypedSatelliteResult.Rejected(
-                hostMissing = false,
-                httpsPortInvalid = false,
-                udpPortInvalid = false,
-                hostIsIpv6 = true,
-            ),
-            result,
-        )
+        assertEquals(TypedSatelliteResult.Accepted(TypedSatellite("fd00::5", 9443, 9876)), result)
     }
 
     @Test
-    fun `a typed bracketed IPv6 host with a bad port is rejected on both counts`() {
+    fun `a typed bracketed IPv6 host with a bad port is rejected on the port`() {
         val result = parseTypedSatellite(host = "[fe80::1]", httpsPort = "0", udpPort = "9876")
         assertEquals(
             TypedSatelliteResult.Rejected(
                 hostMissing = false,
                 httpsPortInvalid = true,
                 udpPortInvalid = false,
-                hostIsIpv6 = true,
+                hostIsIpv6 = false,
             ),
             result,
         )
@@ -202,22 +194,20 @@ class ConnectionsInputTest {
     }
 
     @Test
-    fun `an IPv6 Moonlight host is rejected as one`() {
+    fun `a bare IPv6 Moonlight host is accepted on the default port`() {
         val result = parseTypedMoonlightHost(" fd00::5 ")
-        assertEquals(TypedMoonlightResult.Rejected(MoonlightAddressProblem.IPV6), result)
+        assertEquals(TypedMoonlightResult.Accepted(TypedMoonlightHost("fd00::5", DEFAULT_PORT)), result)
     }
 
     @Test
-    fun `a bracketed IPv6 Moonlight host with a port is rejected as IPv6`() {
+    fun `a bracketed IPv6 Moonlight host with a port is accepted`() {
         val result = parseTypedMoonlightHost("[fe80::1]:47989")
-        assertEquals(TypedMoonlightResult.Rejected(MoonlightAddressProblem.IPV6), result)
+        assertEquals(TypedMoonlightResult.Accepted(TypedMoonlightHost("fe80::1", DEFAULT_PORT)), result)
     }
 
-    // Only an IPv6 address has more than one colon, so one that is not a valid address is still
-    // an attempt at one, and a port tacked on without brackets is the usual way it goes wrong.
     @Test
-    fun `an address with more than one colon is rejected as IPv6`() {
-        val result = parseTypedMoonlightHost("fe80::1:47989")
+    fun `an invalid multi-colon literal is rejected`() {
+        val result = parseTypedMoonlightHost("fe80::1::47989")
         assertEquals(TypedMoonlightResult.Rejected(MoonlightAddressProblem.IPV6), result)
     }
 

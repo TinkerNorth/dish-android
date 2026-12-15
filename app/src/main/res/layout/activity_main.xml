@@ -1,188 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- CoordinatorLayout root so Material Snackbar's swipe-to-dismiss gesture
-     works (Snackbar.make walks up to find a CoordinatorLayout to host its
-     dismiss behaviour). Drop-in for the previous FrameLayout: every child
-     uses match_parent / wrap_content + optional layout_gravity which both
-     containers honour identically. -->
 <androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <!-- ═══ DASHBOARD ═══ -->
-    <LinearLayout
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/composeMainShell"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:orientation="vertical">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="@dimen/size_2"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:paddingHorizontal="@dimen/spacing_5xl"
-            android:paddingTop="@dimen/spacing_6xl">
-
-            <TextView
-                style="@style/TextAppearance.Dish.Display.Large"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/brand_name" />
-
-            <ImageButton
-                android:id="@+id/btnSettings"
-                style="@style/Widget.Dish.IconButton"
-                android:contentDescription="@string/menu_settings"
-                android:src="@drawable/ic_settings" />
-
-            <include
-                layout="@layout/view_donate_heart_button"
-                android:layout_width="@dimen/icon_settings_button"
-                android:layout_height="@dimen/icon_settings_button" />
-        </LinearLayout>
-
-        <!-- Last child of an exactly measured column, so match_parent is the space left
-             under the header: the same measurement a weight of 1 would produce, without a
-             second measure pass for everything the panes hold. -->
-        <LinearLayout
-            android:id="@+id/llPanes"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:orientation="vertical">
-
-            <LinearLayout
-                android:id="@+id/llInfoPane"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingHorizontal="@dimen/spacing_5xl">
-
-                <include
-                    android:id="@+id/sectionConnections"
-                    layout="@layout/section_header"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/section_header_gap_above"
-                    android:layout_marginBottom="@dimen/section_header_gap_below" />
-
-                <!-- Connections summary card -->
-                <com.google.android.material.card.MaterialCardView
-                    android:id="@+id/cardConnections"
-                    style="@style/Widget.Dish.Card"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal"
-                        android:paddingStart="@dimen/card_padding"
-                        android:paddingTop="@dimen/card_padding_bottom"
-                        android:paddingEnd="@dimen/card_padding"
-                        android:paddingBottom="@dimen/card_padding_bottom">
-
-                        <FrameLayout
-                            android:layout_width="@dimen/card_tile_size"
-                            android:layout_height="@dimen/card_tile_size"
-                            android:background="@drawable/bg_glyph_tile">
-
-                            <ImageView
-                                android:layout_width="@dimen/card_tile_glyph"
-                                android:layout_height="@dimen/card_tile_glyph"
-                                android:layout_gravity="center"
-                                android:importantForAccessibility="no"
-                                android:src="@drawable/ic_satellite" />
-                        </FrameLayout>
-
-                        <TextView
-                            android:id="@+id/tvConnectionsSummary"
-                            style="@style/TextAppearance.Dish.CardHeading"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="@dimen/spacing_3xl"
-                            android:layout_weight="1"
-                            android:text="@string/dashboard_connections_empty" />
-
-                        <ImageView
-                            android:id="@+id/ivConnectionsLoading"
-                            android:layout_width="@dimen/icon_battery"
-                            android:layout_height="@dimen/icon_battery"
-                            android:layout_marginStart="@dimen/spacing_md"
-                            android:layout_marginEnd="@dimen/spacing_md"
-                            android:importantForAccessibility="no"
-                            android:visibility="gone" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnManageConnections"
-                            style="@style/Widget.Dish.Button.Card.Tonal"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/action_manage" />
-                    </LinearLayout>
-                </com.google.android.material.card.MaterialCardView>
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/llControllersPane"
-                android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1"
-                android:orientation="vertical">
-
-                <include
-                    android:id="@+id/sectionControllers"
-                    layout="@layout/section_header"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="@dimen/spacing_5xl"
-                    android:layout_marginEnd="@dimen/spacing_5xl"
-                    android:layout_marginTop="@dimen/section_header_gap_above"
-                    android:layout_marginBottom="@dimen/section_header_gap_below" />
-
-                <androidx.recyclerview.widget.RecyclerView
-                    android:id="@+id/rvControllers"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:clipToPadding="false"
-                    android:paddingHorizontal="@dimen/spacing_5xl"
-                    android:paddingBottom="@dimen/low_power_chip_scroll_clearance"
-                    app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager" />
-            </LinearLayout>
-        </LinearLayout>
-    </LinearLayout>
+        android:layout_height="match_parent" />
 
     <LinearLayout
+        android:id="@+id/lowPowerChipContainer"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|center_horizontal"
-        android:orientation="vertical"
-        android:gravity="center_horizontal">
-
-        <include
-            layout="@layout/view_update_pill"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="@dimen/spacing_5xl"
-            android:visibility="gone" />
-
-        <include
-            layout="@layout/view_donate_pill"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="@dimen/spacing_5xl"
-            android:visibility="gone" />
+        android:gravity="center_horizontal"
+        android:orientation="vertical">
 
         <include layout="@layout/overlay_low_power_chip" />
     </LinearLayout>
 
     <include layout="@layout/overlay_mic_chip" />
 
-    <!-- The Snackbar-based feedback layer doesn't need a layout include:
-         it's instantiated at runtime by DishNotifications via
-         Snackbar.make() against this root view. -->
     <include layout="@layout/overlay_stream_tile" />
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

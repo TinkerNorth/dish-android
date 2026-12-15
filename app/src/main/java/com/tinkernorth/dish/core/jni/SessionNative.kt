@@ -51,6 +51,9 @@ object SessionNative {
 
     external fun getActiveControllerCount(handle: Int): Int
 
+    // Protocol 5 MSG_POINTER_REFUSED state for this session (true while UIPI refusal is active).
+    external fun isPointerRefused(handle: Int): Boolean
+
     // Starts the session's native receive thread, which drains acks, feedback and the close
     // notify until closeSocket stops it. A second call while it runs does nothing.
     external fun startReceive(handle: Int)
@@ -66,4 +69,8 @@ object SessionNative {
         discPort: Int,
         timeoutMs: Int,
     ): String
+
+    external fun resetDiscoveryCancel()
+
+    external fun cancelDiscovery()
 }

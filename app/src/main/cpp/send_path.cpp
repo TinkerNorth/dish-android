@@ -226,6 +226,26 @@ void sendTouchpadFrame(const SessionRef& session, const uint8_t idx,
     sendFramed(session, &d, 1);
 }
 
+void framePointer(Framed& out, const gamepad::TouchpadState& t, const bool rightPressed,
+                  const bool middlePressed, const uint32_t eventTimeMs, const int16_t scrollDelta) {
+    uint8_t payload[dish_wire::POINTER_PAYLOAD_BYTES];
+    dish_wire::encodePointerPayload(payload, t.f0Active, t.f1Active, t.clickDown, rightPressed,
+                                    middlePressed, t.f0Id, t.f0X, t.f0Y, t.f1Id, t.f1X, t.f1Y,
+                                    eventTimeMs, scrollDelta);
+    frame(out, dish_wire::MSG_POINTER, payload, dish_wire::POINTER_PAYLOAD_BYTES);
+}
+
+bool sendPointerFrame(const SessionRef& session, const gamepad::TouchpadState& t,
+                      const bool rightPressed, const bool middlePressed, const uint32_t eventTimeMs,
+                      const int16_t scrollDelta) {
+    if (!session) return false;
+    const int32_t version = session->protocolVersion.load(std::memory_order_relaxed);
+    if (version < dish_wire::PROTOCOL_VERSION_SESSION_POINTER) return false;
+    Framed d;
+    framePointer(d, t, rightPressed, middlePressed, eventTimeMs, scrollDelta);
+    return sendFramed(session, &d, 1) == 1;
+}
+
 // Refusing a window that is not exactly AUDIO_FRAME_SAMPLES is the encoder's
 // job, not a check duplicated here: a mis-framed buffer must not become a
 // packet the satellite cannot place in its timeline.

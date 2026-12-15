@@ -4,29 +4,43 @@
 package com.tinkernorth.dish.ui.connections
 
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.LinkState
+import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.net.DishProtocolCompat
-import com.tinkernorth.dish.source.connection.moonlight.MoonlightTrustState
+import com.tinkernorth.dish.source.connection.SatelliteConnection
 import com.tinkernorth.dish.ui.common.StatusMarkKind
 import com.tinkernorth.dish.ui.common.StatusTone
-import com.tinkernorth.dish.ui.main.CardButtonEmphasis
 import com.tinkernorth.dish.ui.main.CardTextSpec
 
 internal fun satelliteStatusDisplay(
     row: SatelliteRow.Known,
     streaming: Boolean,
-): PcStatusDisplay {
-    val compat = row.compat
-    if (compat == DishProtocolCompat.SATELLITE_UPDATE_REQUIRED || compat == DishProtocolCompat.APP_UPDATE_REQUIRED) {
-        return PcStatusDisplay(
-            mark = StatusMarkKind.TRIANGLE,
-            tone = StatusTone.WARNING,
-            stateRes = R.string.pc_status_update_needed,
-            banded = true,
-        )
+): PcStatusDisplay = satelliteSpecialStatus(row) ?: satelliteLinkStatus(row, streaming)
+
+private fun satelliteSpecialStatus(row: SatelliteRow.Known): PcStatusDisplay? =
+    when {
+        row.identityChanged ->
+            PcStatusDisplay(StatusMarkKind.CROSS, StatusTone.ERROR, R.string.dish_security_identity_changed, banded = true)
+        row.compat == DishProtocolCompat.SATELLITE_UPDATE_REQUIRED || row.compat == DishProtocolCompat.APP_UPDATE_REQUIRED ->
+            PcStatusDisplay(StatusMarkKind.TRIANGLE, StatusTone.WARNING, R.string.pc_status_update_needed, banded = true)
+        row.awaitingApproval ->
+            PcStatusDisplay(StatusMarkKind.SPINNER, StatusTone.PRIMARY, R.string.dish_pairing)
+        row.busy503 ->
+            PcStatusDisplay(StatusMarkKind.TRIANGLE, StatusTone.WARNING, R.string.dish_pc_is_busy, banded = true)
+        row.closeReason == SatelliteConnection.CLOSE_REASON_REPLACED ->
+            PcStatusDisplay(StatusMarkKind.DASH, StatusTone.MUTED, R.string.dish_session_ended)
+        row.closeReason == SatelliteConnection.CLOSE_REASON_SHUTDOWN && row.summary.live != LinkState.Connected ->
+            PcStatusDisplay(StatusMarkKind.TRIANGLE, StatusTone.WARNING, R.string.dish_satellite_stopped, banded = true)
+        row.closeReason == SatelliteConnection.CLOSE_REASON_KICKED && row.summary.live != LinkState.Connected ->
+            PcStatusDisplay(StatusMarkKind.TRIANGLE, StatusTone.WARNING, R.string.dish_disconnected_on_the_pc, banded = true)
+        else -> null
     }
-    return when (row.summary.live) {
+
+private fun satelliteLinkStatus(
+    row: SatelliteRow.Known,
+    streaming: Boolean,
+): PcStatusDisplay =
+    when (row.summary.live) {
         LinkState.Connected -> satelliteConnectedStatus(row, streaming)
         LinkState.Connecting -> PcStatusDisplay(StatusMarkKind.SPINNER, StatusTone.PRIMARY, R.string.pc_status_connecting)
         LinkState.Unstable ->
@@ -37,19 +51,27 @@ internal fun satelliteStatusDisplay(
         LinkState.Found -> PcStatusDisplay(StatusMarkKind.RING, StatusTone.PRIMARY, R.string.pc_status_found)
         LinkState.Saved -> satelliteSavedStatus(row.summary.closedByThePerson)
     }
-}
 
 private fun satelliteConnectedStatus(
     row: SatelliteRow.Known,
     streaming: Boolean,
 ): PcStatusDisplay =
-    PcStatusDisplay(
-        mark = if (streaming) StatusMarkKind.DOT else StatusMarkKind.RING,
-        tone = if (streaming) StatusTone.SUCCESS else StatusTone.PRIMARY,
-        stateRes = if (streaming) R.string.pc_status_streaming else R.string.pc_status_online,
-        latencyMs = if (streaming) row.rttMs else null,
-        showUpdateReady = row.compat == DishProtocolCompat.SATELLITE_UPDATE_AVAILABLE,
-    )
+    if (row.backendUnavailable) {
+        PcStatusDisplay(
+            mark = StatusMarkKind.TRIANGLE,
+            tone = StatusTone.WARNING,
+            stateRes = R.string.pc_status_backend_unavailable,
+            banded = true,
+        )
+    } else {
+        PcStatusDisplay(
+            mark = if (streaming) StatusMarkKind.DOT else StatusMarkKind.RING,
+            tone = if (streaming) StatusTone.SUCCESS else StatusTone.PRIMARY,
+            stateRes = if (streaming) R.string.pc_status_streaming else R.string.pc_status_online,
+            latencyMs = if (streaming) row.rttMs else null,
+            showUpdateReady = row.compat == DishProtocolCompat.SATELLITE_UPDATE_AVAILABLE,
+        )
+    }
 
 private fun satelliteSavedStatus(closedByThePerson: Boolean): PcStatusDisplay =
     if (closedByThePerson) {
@@ -64,7 +86,8 @@ internal fun satellitePointerDisplay(
 ): PcFactValue {
     if (!online) return PcFactValue(text = CardTextSpec.Text(R.string.card_value_not_available), tone = StatusTone.MUTED)
     if (!row.mouseControlSupported) {
-        return PcFactValue(text = CardTextSpec.Text(R.string.pc_pointer_mouse_off), tone = StatusTone.WARNING)
+        val denyRes = mouseControlDenyStringRes(row.mouseControlDenyReason)
+        return PcFactValue(text = CardTextSpec.Text(denyRes), tone = StatusTone.WARNING)
     }
     val sources = row.pointerPadNames.size + (if (row.pointerActiveOnPhone) 1 else 0)
     return when {
@@ -75,220 +98,9 @@ internal fun satellitePointerDisplay(
     }
 }
 
-internal fun satelliteActionDisplay(
-    row: SatelliteRow.Known,
-    online: Boolean,
-): PcActionDisplay =
-    when {
-        row.compat == DishProtocolCompat.SATELLITE_UPDATE_REQUIRED ->
-            PcActionDisplay(R.string.pc_action_how_to_update, CardButtonEmphasis.TONAL, kind = PcActionKind.HOW_TO_UPDATE)
-
-        row.compat == DishProtocolCompat.APP_UPDATE_REQUIRED ->
-            PcActionDisplay(R.string.pc_action_update_dish, CardButtonEmphasis.TONAL, kind = PcActionKind.UPDATE_DISH)
-
-        row.summary.live == LinkState.Stale ->
-            PcActionDisplay(R.string.pc_action_pair_again, CardButtonEmphasis.FILLED, kind = PcActionKind.PAIR_AGAIN)
-
-        row.summary.live == LinkState.Unstable ->
-            PcActionDisplay(R.string.pc_action_reconnect, CardButtonEmphasis.FILLED, kind = PcActionKind.RECONNECT)
-
-        row.summary.live == LinkState.Connecting ->
-            PcActionDisplay(R.string.pc_action_cancel, CardButtonEmphasis.TONAL, kind = PcActionKind.CANCEL)
-
-        row.summary.live == LinkState.Ready || (row.summary.live == LinkState.Saved && row.summary.closedByThePerson) ->
-            PcActionDisplay(R.string.pc_action_connect, CardButtonEmphasis.FILLED, kind = PcActionKind.CONNECT)
-
-        row.summary.live == LinkState.Found ->
-            PcActionDisplay(R.string.pc_action_pair, CardButtonEmphasis.FILLED, kind = PcActionKind.PAIR)
-
-        online && !row.mouseControlSupported ->
-            PcActionDisplay(
-                labelRes = R.string.card_action_open_mouse,
-                emphasis = CardButtonEmphasis.TONAL,
-                iconRes = R.drawable.ic_mouse,
-                kind = PcActionKind.OPEN_MOUSE,
-                enabled = false,
-                disabledReasonRes = R.string.pc_pointer_mouse_off,
-            )
-
-        online ->
-            PcActionDisplay(
-                labelRes = R.string.card_action_open_mouse,
-                emphasis = CardButtonEmphasis.TONAL,
-                iconRes = R.drawable.ic_mouse,
-                kind = PcActionKind.OPEN_MOUSE,
-                enabled = true,
-            )
-
-        else ->
-            PcActionDisplay(
-                labelRes = R.string.card_action_open_mouse,
-                emphasis = CardButtonEmphasis.TONAL,
-                iconRes = R.drawable.ic_mouse,
-                kind = PcActionKind.OPEN_MOUSE,
-                enabled = false,
-                disabledReasonRes = R.string.pc_status_offline,
-            )
-    }
-
-internal fun moonlightStatusDisplay(
-    row: MoonlightRow.Known,
-    streaming: Boolean,
-): PcStatusDisplay =
-    when {
-        row.trust == MoonlightTrustState.TRUST_LOST ->
-            PcStatusDisplay(
-                mark = StatusMarkKind.TRIANGLE,
-                tone = StatusTone.WARNING,
-                stateRes = R.string.pc_status_needs_pairing,
-                banded = true,
-            )
-
-        row.summary.live == LinkState.Connected ->
-            PcStatusDisplay(
-                mark = if (streaming) StatusMarkKind.DOT else StatusMarkKind.RING,
-                tone = if (streaming) StatusTone.SUCCESS else StatusTone.PRIMARY,
-                stateRes = if (streaming) R.string.pc_status_streaming else R.string.pc_status_online,
-                latencyMs = if (streaming) row.rttMs else null,
-            )
-
-        row.summary.live == LinkState.Connecting ->
-            PcStatusDisplay(
-                mark = StatusMarkKind.SPINNER,
-                tone = StatusTone.PRIMARY,
-                stateRes = R.string.pc_status_connecting,
-            )
-
-        row.summary.live == LinkState.Unstable ->
-            PcStatusDisplay(
-                mark = StatusMarkKind.TRIANGLE,
-                tone = StatusTone.WARNING,
-                stateRes = R.string.pc_status_stopped_responding,
-                banded = true,
-            )
-
-        row.trust == MoonlightTrustState.NOT_PAIRED ->
-            PcStatusDisplay(
-                mark = StatusMarkKind.RING,
-                tone = StatusTone.PRIMARY,
-                stateRes = R.string.pc_status_found,
-            )
-
-        row.summary.live == LinkState.Ready ->
-            PcStatusDisplay(
-                mark = StatusMarkKind.RING,
-                tone = StatusTone.PRIMARY,
-                stateRes = R.string.pc_status_ready,
-            )
-
-        else ->
-            PcStatusDisplay(
-                mark = StatusMarkKind.DASH,
-                tone = StatusTone.MUTED,
-                stateRes = R.string.pc_status_offline,
-            )
-    }
-
-internal fun moonlightActionDisplay(
-    row: MoonlightRow.Known,
-    online: Boolean,
-): PcActionDisplay =
-    when {
-        row.trust == MoonlightTrustState.TRUST_LOST ->
-            PcActionDisplay(R.string.pc_action_pair_again, CardButtonEmphasis.FILLED, kind = PcActionKind.PAIR_AGAIN)
-
-        row.trust == MoonlightTrustState.NOT_PAIRED ->
-            PcActionDisplay(R.string.pc_action_pair, CardButtonEmphasis.FILLED, kind = PcActionKind.PAIR)
-
-        row.summary.live == LinkState.Unstable ->
-            PcActionDisplay(R.string.pc_action_reconnect, CardButtonEmphasis.FILLED, kind = PcActionKind.RECONNECT)
-
-        row.summary.live == LinkState.Connecting ->
-            PcActionDisplay(R.string.pc_action_cancel, CardButtonEmphasis.TONAL, kind = PcActionKind.CANCEL)
-
-        online ->
-            PcActionDisplay(
-                labelRes = R.string.card_action_open_mouse,
-                emphasis = CardButtonEmphasis.TONAL,
-                iconRes = R.drawable.ic_mouse,
-                kind = PcActionKind.OPEN_MOUSE,
-                enabled = true,
-            )
-
-        row.summary.live == LinkState.Ready ->
-            PcActionDisplay(R.string.pc_action_connect, CardButtonEmphasis.FILLED, kind = PcActionKind.CONNECT)
-
-        else ->
-            PcActionDisplay(
-                labelRes = R.string.card_action_open_mouse,
-                emphasis = CardButtonEmphasis.TONAL,
-                iconRes = R.drawable.ic_mouse,
-                kind = PcActionKind.OPEN_MOUSE,
-                enabled = false,
-                disabledReasonRes = R.string.pc_status_offline,
-            )
-    }
-
-internal fun bluetoothStatusDisplay(summary: ConnectionSummary): PcStatusDisplay =
-    when (summary.live) {
-        LinkState.Connected ->
-            PcStatusDisplay(
-                mark = if (summary.boundSlotIds.isNotEmpty()) StatusMarkKind.DOT else StatusMarkKind.RING,
-                tone = if (summary.boundSlotIds.isNotEmpty()) StatusTone.SUCCESS else StatusTone.PRIMARY,
-                stateRes = if (summary.boundSlotIds.isNotEmpty()) R.string.pc_status_streaming else R.string.pc_status_online,
-            )
-
-        LinkState.Connecting ->
-            PcStatusDisplay(
-                mark = StatusMarkKind.SPINNER,
-                tone = StatusTone.PRIMARY,
-                stateRes = R.string.pc_status_connecting,
-            )
-
-        LinkState.Stale ->
-            PcStatusDisplay(
-                mark = StatusMarkKind.TRIANGLE,
-                tone = StatusTone.WARNING,
-                stateRes = R.string.pc_status_needs_pairing,
-                banded = true,
-            )
-
-        LinkState.Unstable ->
-            PcStatusDisplay(
-                mark = StatusMarkKind.TRIANGLE,
-                tone = StatusTone.WARNING,
-                stateRes = R.string.pc_status_stopped_responding,
-                banded = true,
-            )
-
-        LinkState.Ready ->
-            PcStatusDisplay(
-                mark = StatusMarkKind.RING,
-                tone = StatusTone.PRIMARY,
-                stateRes = R.string.pc_status_ready,
-            )
-
-        LinkState.Found ->
-            PcStatusDisplay(
-                mark = StatusMarkKind.RING,
-                tone = StatusTone.PRIMARY,
-                stateRes = R.string.pc_status_found,
-            )
-
-        LinkState.Saved ->
-            PcStatusDisplay(
-                mark = StatusMarkKind.DASH,
-                tone = StatusTone.MUTED,
-                stateRes = R.string.pc_status_offline,
-            )
-    }
-
-internal fun bluetoothActionDisplay(summary: ConnectionSummary): PcActionDisplay? =
-    when (summary.live) {
-        LinkState.Connected -> null
-        LinkState.Connecting -> PcActionDisplay(R.string.pc_action_cancel, CardButtonEmphasis.TONAL, kind = PcActionKind.CANCEL)
-        LinkState.Stale -> PcActionDisplay(R.string.pc_action_pair_again, CardButtonEmphasis.FILLED, kind = PcActionKind.PAIR_AGAIN)
-        LinkState.Unstable -> PcActionDisplay(R.string.pc_action_reconnect, CardButtonEmphasis.FILLED, kind = PcActionKind.RECONNECT)
-        LinkState.Ready, LinkState.Saved, LinkState.Found ->
-            PcActionDisplay(R.string.pc_action_connect, CardButtonEmphasis.FILLED, kind = PcActionKind.CONNECT)
+internal fun mouseControlDenyStringRes(reason: String?): Int =
+    if (reason == HostFeatureSet.MOUSE_DENY_NOT_SUPPORTED) {
+        R.string.dish_mouse_control_not_supported
+    } else {
+        R.string.dish_mouse_control_is_off
     }

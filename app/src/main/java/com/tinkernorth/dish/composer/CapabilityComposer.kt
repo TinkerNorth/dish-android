@@ -23,6 +23,7 @@ import com.tinkernorth.dish.source.audio.endpointChannelsOf
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnection
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightPad
 import com.tinkernorth.dish.source.sensor.PhoneMotionAvailability
+import com.tinkernorth.dish.source.store.GlobalFeatureSettings
 import com.tinkernorth.dish.source.store.MicEnabledStore
 import com.tinkernorth.dish.source.store.MotionEnabledStore
 import com.tinkernorth.dish.source.store.MouseSurfaceStore
@@ -61,6 +62,7 @@ private data class SlotToggles(
     val rumble: Map<String, Boolean>,
     val mic: Map<String, Boolean>,
     val speaker: Map<String, Boolean>,
+    val global: GlobalFeatureSettings,
 )
 
 // What the bound satellite hosts report: their feature sets and the per-controller motion
@@ -155,16 +157,19 @@ class CapabilityComposer
     ) : AbstractComposer<Map<String, SlotCapabilities>>(scope, emptyMap()) {
         private val phoneHasGyro: Boolean = phoneAvailability.hasGyro
 
-        private val slotToggles: Flow<SlotToggles> =
+        private val perSlotToggles: Flow<SlotToggles> =
             combine(
                 toggles.motion.state,
                 toggles.rumble.state,
                 toggles.mic.state,
                 toggles.speaker.state,
-                padAudio.routes.state,
-            ) { motion, rumble, mic, speaker, _ ->
-                SlotToggles(motion, rumble, mic, speaker)
+                toggles.global.state,
+            ) { motion, rumble, mic, speaker, global ->
+                SlotToggles(motion, rumble, mic, speaker, global)
             }
+
+        private val slotToggles: Flow<SlotToggles> =
+            combine(perSlotToggles, padAudio.routes.state) { t, _ -> t }
 
         private val hostInputs: Flow<HostInputs> =
             combine(hostFacts.features.state, hostFacts.motionBackend.state, padAudio.refusals.state, ::HostInputs)
@@ -225,7 +230,7 @@ class CapabilityComposer
          * changes that do not move the descriptor) never fire a no-op wire update.
          */
         val wireProjection: Flow<Map<String, WireProjection>> =
-            combine(state, mouseSurface.state, toggles.trackpadPick.state) { caps, _, _ ->
+            combine(state, mouseSurface.state, toggles.trackpadPick.state, toggles.global.state) { caps, _, _, _ ->
                 caps.mapValues { (slotId, slot) ->
                     WireProjection(wireCaps(slot), touchpadWireMode(slotId))
                 }
@@ -237,7 +242,7 @@ class CapabilityComposer
          * pick, so a type or host change that moves a default reaches the pad too.
          */
         val trackpadPicks: Flow<Map<Int, TrackpadPick>> =
-            combine(state, toggles.trackpadPick.state) { caps, _ ->
+            combine(state, toggles.trackpadPick.state, toggles.global.state) { caps, _, _ ->
                 buildMap {
                     for (slotId in caps.keys) {
                         val deviceId = slotId.toIntOrNull() ?: continue
@@ -271,12 +276,18 @@ class CapabilityComposer
                     ?.kind ?: ConnectionKind.SATELLITE
             val type = connId?.let { boundTypeNow(it, slotId, kind, sourceHasMotion = Feature.MOTION in controller) }
             val host = connId?.let { (hostFacts.features.featuresFor(it) ?: HostFeatureSet.SATELLITE_DEFAULT).toCapabilitySet() }
-            return effectiveTrackpadPick(
-                stored = toggles.trackpadPick.pickFor(slotId),
-                model = model,
-                typeHasPad = type != null && Feature.TOUCHPAD in type,
-                hostMouse = host != null && Feature.MOUSE in host,
-            )
+            val resolved =
+                effectiveTrackpadPick(
+                    stored = toggles.trackpadPick.pickFor(slotId),
+                    model = model,
+                    typeHasPad = type != null && Feature.TOUCHPAD in type,
+                    hostMouse = host != null && Feature.MOUSE in host,
+                )
+            return if (!toggles.global.touchpadAllowed && resolved == TrackpadPick.PAD) {
+                TrackpadPick.OFF
+            } else {
+                resolved
+            }
         }
 
         // The read-surface for BOUND slots. A screen previewing an unsaved type/host uses
@@ -305,13 +316,15 @@ class CapabilityComposer
         fun touchpadWireMode(slotId: String): String {
             val connId = hub.bindings.value[slotId] ?: return TOUCHPAD_MODE_OFF
             if (steamTrackpadsFor(slotId) != SteamTrackpads.NONE) return wireModeForTrackpadPick(trackpadPickFor(slotId))
+            val mouseOpen = mouseSurface.isOpen(slotId)
+            if (!toggles.global.touchpadAllowed && !mouseOpen) return TOUCHPAD_MODE_OFF
             val controller = liveControllerLayer(slotId)
             val kind =
                 hub.connections.value
                     .firstOrNull { it.id == connId }
                     ?.kind ?: ConnectionKind.SATELLITE
             return wireMode(
-                mouseSurfaceOpen = mouseSurface.isOpen(slotId),
+                mouseSurfaceOpen = mouseOpen,
                 controller = controller,
                 type = boundTypeNow(connId, slotId, kind, sourceHasMotion = Feature.MOTION in controller),
                 host = (hostFacts.features.featuresFor(connId) ?: HostFeatureSet.SATELLITE_DEFAULT).toCapabilitySet(),
@@ -380,8 +393,8 @@ class CapabilityComposer
         ): SlotCapabilities {
             val connId = bound.bindings[slotId]
             val summary = connId?.let { summariesById[it] }
-            val motionOn = userToggles.motion[slotId] ?: MotionEnabledStore.DEFAULT_ENABLED
-            val rumbleOn = userToggles.rumble[slotId] ?: RumbleEnabledStore.DEFAULT_ENABLED
+            val motionOn = userToggles.global.effectiveMotion(userToggles.motion[slotId] ?: MotionEnabledStore.DEFAULT_ENABLED)
+            val rumbleOn = userToggles.global.effectiveRumble(userToggles.rumble[slotId] ?: RumbleEnabledStore.DEFAULT_ENABLED)
             val micOn = userToggles.mic[slotId] ?: MicEnabledStore.DEFAULT_ENABLED
             val speakerOn = userToggles.speaker[slotId] ?: SpeakerEnabledStore.DEFAULT_ENABLED
             return resolve(

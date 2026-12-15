@@ -10,7 +10,9 @@ import com.tinkernorth.dish.core.model.ControlPlacement
 import com.tinkernorth.dish.core.model.DEFAULT_SIZE_PERCENT
 import com.tinkernorth.dish.core.model.GamepadSkin
 import com.tinkernorth.dish.core.model.PadArrangement
+import com.tinkernorth.dish.core.model.PadArrangementKey
 import com.tinkernorth.dish.core.model.PadControl
+import com.tinkernorth.dish.core.model.PadOrientation
 import com.tinkernorth.dish.core.model.PadPoint
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.serialization.Serializable
@@ -44,22 +46,40 @@ class PadArrangementRepository
 
         fun all(): Map<GamepadSkin, PadArrangement> = GamepadSkin.entries.mapNotNull(::storedPairFor).toMap()
 
+        fun allByOrientation(): Map<PadArrangementKey, PadArrangement> = allKeys().mapNotNull(::storedKeyedPairFor).toMap()
+
         fun put(
             skin: GamepadSkin,
             arrangement: PadArrangement,
+            orientation: PadOrientation = PadOrientation.LANDSCAPE,
         ) {
             val raw = json.encodeToString(StoredPadArrangement.serializer(), storedFrom(arrangement))
-            prefs.edit { putString(arrangementKeyFor(skin), raw) }
+            prefs.edit { putString(arrangementKeyFor(skin, orientation), raw) }
         }
 
-        fun remove(skin: GamepadSkin) {
-            prefs.edit { remove(arrangementKeyFor(skin)) }
+        fun remove(
+            skin: GamepadSkin,
+            orientation: PadOrientation = PadOrientation.LANDSCAPE,
+        ) {
+            prefs.edit { remove(arrangementKeyFor(skin, orientation)) }
         }
 
-        private fun storedPairFor(skin: GamepadSkin): Pair<GamepadSkin, PadArrangement>? = read(skin)?.let { skin to it }
+        private fun allKeys(): List<PadArrangementKey> =
+            GamepadSkin.entries.flatMap { skin ->
+                PadOrientation.entries.map { orientation -> PadArrangementKey(skin, orientation) }
+            }
 
-        private fun read(skin: GamepadSkin): PadArrangement? {
-            val key = arrangementKeyFor(skin)
+        private fun storedPairFor(skin: GamepadSkin): Pair<GamepadSkin, PadArrangement>? =
+            read(skin, PadOrientation.LANDSCAPE)?.let { skin to it }
+
+        private fun storedKeyedPairFor(key: PadArrangementKey): Pair<PadArrangementKey, PadArrangement>? =
+            read(key.skin, key.orientation)?.let { key to it }
+
+        private fun read(
+            skin: GamepadSkin,
+            orientation: PadOrientation,
+        ): PadArrangement? {
+            val key = arrangementKeyFor(skin, orientation)
             val raw = prefs.getString(key, null) ?: return null
             val stored = runCatching { json.decodeFromString(StoredPadArrangement.serializer(), raw) }
             stored.exceptionOrNull()?.let { err -> logUnreadable(key, err) }
@@ -84,7 +104,14 @@ class PadArrangementRepository
         }
     }
 
-internal fun arrangementKeyFor(skin: GamepadSkin): String = "$KEY_PREFIX${skin.toStorageValue()}"
+internal fun arrangementKeyFor(
+    skin: GamepadSkin,
+    orientation: PadOrientation = PadOrientation.LANDSCAPE,
+): String =
+    when (orientation) {
+        PadOrientation.LANDSCAPE -> "$KEY_PREFIX${skin.toStorageValue()}"
+        PadOrientation.UPRIGHT -> "$KEY_PREFIX${skin.toStorageValue()}$UPRIGHT_KEY_SUFFIX"
+    }
 
 internal fun storedFrom(arrangement: PadArrangement): StoredPadArrangement {
     val controls = arrangement.placements.map { (control, placement) -> storedPlacementOf(control, placement) }
@@ -126,6 +153,7 @@ private fun storedCentreOf(stored: StoredControlPlacement): PadPoint? {
 // Storage values are user-facing through cloud backup of pad_arrangements.xml; renaming one is a
 // schema migration. Add new values, do not rename existing ones.
 private const val KEY_PREFIX = "arrangement_"
+private const val UPRIGHT_KEY_SUFFIX = "_upright"
 
 private const val STORAGE_XBOX = "xbox"
 private const val STORAGE_XBOX_360 = "xbox_360"

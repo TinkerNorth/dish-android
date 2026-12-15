@@ -31,7 +31,7 @@ class BluetoothConnectionsTest {
     fun setUp() {
         mockkStatic(ContextCompat::class, IntentCompat::class)
         every {
-            ContextCompat.registerReceiver(context, capture(receiverSlot), any(), ContextCompat.RECEIVER_NOT_EXPORTED)
+            ContextCompat.registerReceiver(context, capture(receiverSlot), any(), ContextCompat.RECEIVER_EXPORTED)
         } returns null
         changes = 0
         connections = BluetoothConnections(context)
@@ -60,11 +60,12 @@ class BluetoothConnectionsTest {
         deviceName: String?,
     ) = receiverSlot.captured.onReceive(context, aclEvent(action, deviceName))
 
-    // Exported, any app could forge an ACL broadcast and make a pad read as connected.
+    // ACL broadcasts originate from com.android.bluetooth (BLUETOOTH_UID), so Android 14+ requires
+    // RECEIVER_EXPORTED to receive them.
     @Test
-    fun `the ACL receiver is registered not exported`() {
+    fun `the ACL receiver is registered exported for system Bluetooth broadcasts`() {
         verify(exactly = 1) {
-            ContextCompat.registerReceiver(context, receiverSlot.captured, any(), ContextCompat.RECEIVER_NOT_EXPORTED)
+            ContextCompat.registerReceiver(context, receiverSlot.captured, any(), ContextCompat.RECEIVER_EXPORTED)
         }
     }
 

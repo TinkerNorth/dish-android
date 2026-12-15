@@ -48,6 +48,7 @@ void restartEntry(Session& s, const int32_t handle, const int sock, const sockad
     s.closeReason.store(-1);
     s.vigemAvailable.store(-1);
     s.activeControllerCount.store(-1);
+    s.pointerRefused.store(0);
     hotpath::clearRtt(s.rtt);
     s.rtt.pings.store(0);
     s.rtt.acks.store(0);
@@ -128,6 +129,7 @@ void setConnectionParams(const SessionRef& ref, const uint8_t token[4], const ui
         s.serverEpoch.store(-1);
         s.activeBitmap.store(-1);
         s.closeReason.store(-1);
+        s.pointerRefused.store(0);
     }
     s.gate.release();
     if (!open) return;

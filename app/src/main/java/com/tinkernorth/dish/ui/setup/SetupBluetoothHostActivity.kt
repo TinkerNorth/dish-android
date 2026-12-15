@@ -5,14 +5,17 @@ package com.tinkernorth.dish.ui.setup
 import android.Manifest
 import android.app.Activity
 import android.bluetooth.BluetoothAdapter
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
 import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.core.app.ActivityCompat
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.CONTROLLER_TYPE_PLAYSTATION
 import com.tinkernorth.dish.composer.CONTROLLER_TYPE_XBOX
@@ -25,6 +28,8 @@ import com.tinkernorth.dish.source.store.OnboardingPreferenceStore
 import com.tinkernorth.dish.ui.common.BaseGamepadHostActivity
 import com.tinkernorth.dish.ui.common.DishNavigator
 import com.tinkernorth.dish.ui.common.observeWhileStarted
+import com.tinkernorth.dish.ui.common.openBluetoothSettings
+import com.tinkernorth.dish.ui.common.openDishAppDetailsSettings
 import com.tinkernorth.dish.ui.common.setLeadingIcon
 import com.tinkernorth.dish.ui.common.setupDishToolbar
 import dagger.hilt.android.AndroidEntryPoint
@@ -44,8 +49,11 @@ class SetupBluetoothHostActivity : BaseGamepadHostActivity() {
     private val nav by lazy { DishNavigator(this) }
     private val viewModel: SetupBluetoothHostViewModel by viewModels()
 
+    private var permissionRequested = false
+
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
+            permissionRequested = true
             viewModel.onPermissionResult()
         }
 
@@ -56,6 +64,7 @@ class SetupBluetoothHostActivity : BaseGamepadHostActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        permissionRequested = savedInstanceState?.getBoolean(KEY_PERMISSION_REQUESTED, false) == true
         binding = setScaffoldContent(ActivitySetupBluetoothHostBinding::inflate)
         setupDishToolbar(binding.toolbar)
         wireSetupSkip(binding.toolbar, onboarding, nav)
@@ -66,7 +75,7 @@ class SetupBluetoothHostActivity : BaseGamepadHostActivity() {
 
         binding.btnBack.setOnClickListener { handleBack() }
         binding.btnGrant.setOnClickListener { requestBluetoothPermission() }
-        binding.btnTryAgain.setOnClickListener { requestDiscoverable() }
+        binding.btnTryAgain.setOnClickListener { viewModel.retryAdvertising() }
         binding.rowPairNew.choiceCard.setOnClickListener { viewModel.onPairNewDevice() }
 
         bindPairNewRow()
@@ -76,6 +85,11 @@ class SetupBluetoothHostActivity : BaseGamepadHostActivity() {
         onBackPressedDispatcher.addCallback(this) { handleBack() }
 
         observe()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(KEY_PERMISSION_REQUESTED, permissionRequested)
     }
 
     override fun onStart() {
@@ -92,9 +106,24 @@ class SetupBluetoothHostActivity : BaseGamepadHostActivity() {
     private fun onEvent(event: SetupBluetoothHostViewModel.Event) {
         when (event) {
             is SetupBluetoothHostViewModel.Event.RequestDiscoverable -> requestDiscoverable()
+            is SetupBluetoothHostViewModel.Event.RequestEnableBluetooth -> requestEnableBluetooth()
             is SetupBluetoothHostViewModel.Event.Done ->
                 finishToDashboard(event.hostName, getString(btHostTypeCopy(event.profile).titleRes), event.bound)
+            is SetupBluetoothHostViewModel.Event.Error ->
+                notifications.error(title = getString(R.string.dish_bluetooth), body = event.message, glyph = R.drawable.ic_bluetooth_off)
         }
+    }
+
+    private fun requestEnableBluetooth() {
+        try {
+            startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+            return
+        } catch (e: SecurityException) {
+            Log.w(TAG, "enable request refused: ${e.message}")
+        } catch (e: ActivityNotFoundException) {
+            Log.w(TAG, "no activity for Bluetooth enable: ${e.message}")
+        }
+        openBluetoothSettings()
     }
 
     private fun render(state: SetupBluetoothHostViewModel.State) {
@@ -108,8 +137,17 @@ class SetupBluetoothHostActivity : BaseGamepadHostActivity() {
                 binding.tvTitle.setText(R.string.setup_bth_pick_pc_title)
                 renderHosts(state.hosts)
             }
-            SetupBluetoothHostViewModel.Stage.PERMISSION ->
+            SetupBluetoothHostViewModel.Stage.PERMISSION -> {
                 binding.tvTitle.setText(R.string.setup_bth_permission_title)
+                val permanentlyDenied = isPermissionPermanentlyDenied()
+                binding.tvPermissionBody.setText(
+                    if (permanentlyDenied) R.string.bt_permission_denied_settings_body else R.string.setup_bth_permission_callout_body,
+                )
+                binding.btnGrant.setText(
+                    if (permanentlyDenied) R.string.local_network_open_settings else R.string.setup_bth_permission_action,
+                )
+                binding.btnGrant.setOnClickListener { onPermissionActionClicked(permanentlyDenied) }
+            }
             SetupBluetoothHostViewModel.Stage.PICK_TYPE -> {
                 binding.tvTitle.setText(R.string.setup_bth_pick_type_title)
                 renderTypeTables()
@@ -171,18 +209,38 @@ class SetupBluetoothHostActivity : BaseGamepadHostActivity() {
         binding.tvAdvertisingType.text =
             getString(R.string.setup_bth_advertising_type, getString(btHostTypeCopy(profile).titleRes))
         binding.tvAdvertisingBody.text = getString(R.string.setup_bth_advertising_steps, profile.sdpName)
-        binding.tvDiscoverable.setText(
-            if (state.discoverable) R.string.setup_bth_discoverable_on else R.string.setup_bth_discoverable_waiting,
-        )
-        binding.tvDiscoverable.setLeadingIcon(
-            if (state.discoverable) R.drawable.ic_bluetooth_connected else R.drawable.ic_bluetooth_searching,
-            R.dimen.icon_card_glyph,
-            getColor(if (state.discoverable) R.color.colorPrimary else R.color.colorMuted),
-        )
-        // The system discoverable prompt can be denied or dismissed with no result
-        // we can act on; offer a retry so the user is never stranded here.
-        binding.btnTryAgain.visibility = visibleIf(!state.discoverable)
+        val hasError = state.errorMessage != null || state.advertisingStopped
+        if (hasError) {
+            binding.tvDiscoverable.text = state.errorMessage ?: getString(R.string.setup_bth_error_stopped)
+            binding.tvDiscoverable.setLeadingIcon(
+                R.drawable.ic_bluetooth_off,
+                R.dimen.icon_card_glyph,
+                getColor(R.color.colorError),
+            )
+        } else {
+            binding.tvDiscoverable.setText(
+                if (state.discoverable) R.string.setup_bth_discoverable_on else R.string.setup_bth_discoverable_waiting,
+            )
+            binding.tvDiscoverable.setLeadingIcon(
+                if (state.discoverable) R.drawable.ic_bluetooth_connected else R.drawable.ic_bluetooth_searching,
+                R.dimen.icon_card_glyph,
+                getColor(if (state.discoverable) R.color.colorPrimary else R.color.colorMuted),
+            )
+        }
+        // The system discoverable prompt can be denied or dismissed with no result, or the HID
+        // registration can fail; offer a retry so the user is never stranded here.
+        binding.btnTryAgain.visibility = visibleIf(!state.discoverable || hasError)
     }
+
+    private fun onPermissionActionClicked(permanentlyDenied: Boolean) {
+        if (permanentlyDenied) openDishAppDetailsSettings() else requestBluetoothPermission()
+    }
+
+    private fun isPermissionPermanentlyDenied(): Boolean =
+        permissionRequested &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            !ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.BLUETOOTH_CONNECT) &&
+            !ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.BLUETOOTH_SCAN)
 
     private fun requestBluetoothPermission() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
@@ -190,23 +248,18 @@ class SetupBluetoothHostActivity : BaseGamepadHostActivity() {
             viewModel.onPermissionResult()
             return
         }
+        permissionRequested = true
         permissionLauncher.launch(
             arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN),
         )
     }
 
     private fun requestDiscoverable() {
-        // Pre-S has no runtime discoverable contract worth prompting; the legacy
-        // adapter is already discoverable enough for a directed pairing, so treat
-        // it as granted and let the bond proceed.
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            viewModel.onDiscoverableResult(true)
-            return
-        }
         val intent =
             Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)
                 .putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, DISCOVERABLE_SECONDS)
-        discoverableLauncher.launch(intent)
+        runCatching { discoverableLauncher.launch(intent) }
+            .onFailure { viewModel.onDiscoverableResult(false) }
     }
 
     private fun handleBack() {
@@ -241,6 +294,8 @@ class SetupBluetoothHostActivity : BaseGamepadHostActivity() {
     private fun visibleIf(condition: Boolean): Int = if (condition) View.VISIBLE else View.GONE
 
     private companion object {
+        const val TAG = "SetupBluetoothHostAct"
         const val DISCOVERABLE_SECONDS = 120
+        const val KEY_PERMISSION_REQUESTED = "permission_requested"
     }
 }

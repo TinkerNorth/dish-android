@@ -10,19 +10,32 @@ import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.composer.satelliteLinkState
 import com.tinkernorth.dish.core.model.DiscoveredServer
+import com.tinkernorth.dish.core.model.DiscoverySource
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.net.DishProtocolCompat
+import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.source.connection.ConnectIntent
 import com.tinkernorth.dish.source.connection.ConnectionError
 import com.tinkernorth.dish.source.connection.ConnectionEvent
+import com.tinkernorth.dish.source.connection.ManualSatelliteConnectResult
 import com.tinkernorth.dish.source.connection.SatelliteConnection
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
+import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionEvent
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
+import com.tinkernorth.dish.source.connection.moonlight.MoonlightError
+import com.tinkernorth.dish.source.connection.moonlight.MoonlightManualAddResult
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightTrustState
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
+import com.tinkernorth.dish.ui.connections.MoonlightPinPrompt
+import com.tinkernorth.dish.ui.connections.ParsedHostPort
+import com.tinkernorth.dish.ui.connections.ParsedSatelliteAddress
 import com.tinkernorth.dish.ui.connections.moonlightTrustFor
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -33,6 +46,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -95,6 +109,10 @@ class SetupConnectionViewModel
             data class Error(
                 val error: ConnectionError,
             ) : Event
+
+            data class MoonlightFailure(
+                val error: MoonlightError,
+            ) : Event
         }
 
         private val _state = MutableStateFlow(State())
@@ -102,6 +120,12 @@ class SetupConnectionViewModel
 
         private val _events = MutableSharedFlow<Event>(extraBufferCapacity = EVENT_BUFFER)
         val events: SharedFlow<Event> = _events.asSharedFlow()
+
+        private val _moonlightPin = MutableStateFlow<MoonlightPinPrompt?>(null)
+        val moonlightPin: StateFlow<MoonlightPinPrompt?> = _moonlightPin.asStateFlow()
+
+        private var moonlightPairingJob: Job? = null
+        private var pairingMoonlightHostId: String? = null
 
         // Hosts we've kicked an auto-reconnect for, so a remembered host that
         // reappears mid-scan only fires one silent reconnect (the row then reads
@@ -147,14 +171,18 @@ class SetupConnectionViewModel
             moonlight.isScanning
                 .onEach { scanning -> _state.update { it.copy(moonlightScanning = scanning) } }
                 .launchIn(viewModelScope)
+
+            moonlight.events
+                .onEach { onMoonlightEvent(it) }
+                .launchIn(viewModelScope)
         }
 
         // 3A: Satellite path stays on this screen and starts discovery; the
         // Activity routes the Bluetooth-host pick to its own branch.
-        fun chooseSatellite() {
+        fun chooseSatellite(triggerScan: Boolean = true) {
             if (_state.value.step == Step.SATELLITE) return
             _state.update { it.copy(step = Step.SATELLITE) }
-            startDiscovery()
+            if (triggerScan) startDiscovery()
         }
 
         fun startDiscovery() = satellite.startDiscovery()
@@ -162,13 +190,103 @@ class SetupConnectionViewModel
         // 3A: the Moonlight path lists hosts here and hands the picked one straight to
         // configure. Pairing is not a gate: a binding is a durable intent and the session
         // section on the next screen is where trust is verified and repaired.
-        fun chooseMoonlight() {
+        fun chooseMoonlight(triggerScan: Boolean = true) {
             if (_state.value.step == Step.MOONLIGHT) return
             _state.update { it.copy(step = Step.MOONLIGHT) }
-            startMoonlightDiscovery()
+            if (triggerScan) startMoonlightDiscovery()
         }
 
         fun startMoonlightDiscovery() = moonlight.startDiscovery()
+
+        /** Rescans both LAN transports cleanly when requested on the destination step. */
+        fun rescanAll() {
+            satellite.startDiscovery()
+            moonlight.startDiscovery()
+        }
+
+        suspend fun connectManualSatellite(address: ParsedSatelliteAddress): ManualSatelliteConnectResult {
+            val server =
+                DiscoveredServer(
+                    name = address.host,
+                    ip = address.host,
+                    udpPort = address.udpPort,
+                    pairPort = address.httpsPort,
+                    httpPort = address.httpsPort,
+                    source = DiscoverySource.MANUAL,
+                )
+            val result = satellite.connectManual(server)
+            when (result) {
+                is ManualSatelliteConnectResult.Connected -> {
+                    pendingHostId = null
+                    emit(Event.Connected(result.connectionId))
+                }
+                is ManualSatelliteConnectResult.PairingRequired -> {
+                    pendingHostId = satelliteConnectionIdFor(result.server)
+                    _state.update { it.copy(step = Step.SATELLITE) }
+                    emit(Event.ShowPairing(result.server))
+                }
+                is ManualSatelliteConnectResult.Failed -> Unit
+            }
+            return result
+        }
+
+        suspend fun connectManualMoonlight(hostPort: ParsedHostPort): MoonlightManualAddResult {
+            val result = moonlight.probeAndAddManualHost(hostPort.host, hostPort.port)
+            if (result is MoonlightManualAddResult.Added) {
+                _state.update { it.copy(step = Step.MOONLIGHT) }
+                if (result.alreadyPaired) {
+                    emit(Event.Connected(result.host.id))
+                } else {
+                    pairMoonlight(result.host)
+                }
+            }
+            return result
+        }
+
+        fun pairMoonlight(host: MoonlightHost) {
+            moonlightPairingJob?.cancel()
+            pairingMoonlightHostId = host.id
+            moonlightPairingJob = viewModelScope.launch { pairMoonlightHost(host) }
+        }
+
+        fun cancelMoonlightPairing() {
+            moonlightPairingJob?.cancel()
+            moonlightPairingJob = null
+            pairingMoonlightHostId = null
+            _moonlightPin.value = null
+        }
+
+        private suspend fun pairMoonlightHost(host: MoonlightHost) {
+            val pairing = currentCoroutineContext().job
+            try {
+                coroutineScope {
+                    val pins =
+                        launch(start = CoroutineStart.UNDISPATCHED) {
+                            moonlight.events.collect { onMoonlightPairingEvent(host.id, it) }
+                        }
+                    val paired = moonlight.pairHost(host)
+                    pins.cancel()
+                    if (paired && pairingMoonlightHostId == host.id) {
+                        pairingMoonlightHostId = null
+                        emit(Event.Connected(host.id))
+                    }
+                }
+            } finally {
+                if (moonlightPairingJob == pairing) {
+                    _moonlightPin.value = null
+                    if (pairingMoonlightHostId == host.id) pairingMoonlightHostId = null
+                }
+            }
+        }
+
+        private fun onMoonlightPairingEvent(
+            hostId: String,
+            event: MoonlightConnectionEvent,
+        ) {
+            if (event is MoonlightConnectionEvent.PairingPinReady && event.host.id == hostId) {
+                _moonlightPin.value = MoonlightPinPrompt(hostName = event.host.name, pin = event.pin)
+            }
+        }
 
         fun onMoonlightHostTapped(id: String) = emit(Event.Connected(id))
 
@@ -198,6 +316,12 @@ class SetupConnectionViewModel
         ) {
             pendingHostId = satelliteConnectionIdFor(server)
             satellite.requestApproval(server, clientPin)
+        }
+
+        fun cancelPairing(server: DiscoveredServer) {
+            val id = satelliteConnectionIdFor(server)
+            if (pendingHostId == id) pendingHostId = null
+            satellite.cancelPairing(id)
         }
 
         // Back from the satellite list rewinds to the path pick; the path pick
@@ -234,6 +358,12 @@ class SetupConnectionViewModel
             when (event) {
                 is ConnectionEvent.PairingRequired -> emit(Event.ShowPairing(event.server))
                 is ConnectionEvent.Error -> emit(Event.Error(event.error))
+            }
+        }
+
+        private fun onMoonlightEvent(event: MoonlightConnectionEvent) {
+            if (event is MoonlightConnectionEvent.Error) {
+                emit(Event.MoonlightFailure(event.error))
             }
         }
 

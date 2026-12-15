@@ -107,12 +107,6 @@
     <color name="amber_700_a16">#29916019</color>
     <color name="amber_900">#FF3D2606</color>
 
-    <!-- ===== Pulse pink ===== -->
-    <color name="pulse_pink_500">#FFFF6FB5</color>
-    <color name="pulse_pink_200">#1FFF6FB5</color>
-    <color name="pulse_pink_700">#FFB83B77</color>
-    <color name="pulse_pink_700_a12">#1FB83B77</color>
-
     <!-- ===== Ink: black and dark light-mode ink. ===== -->
     <color name="ink_on_light">#FF0C1430</color>
     <color name="ink_on_light_a12">#1F0C1430</color>

@@ -8,11 +8,11 @@ import android.app.ActivityOptions
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.service.notification.StatusBarNotification
 import android.view.KeyEvent
-import android.view.View
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
@@ -191,7 +191,7 @@ class StreamingNotificationIntegrationTest : DirectPadDeviceTest() {
         streamingToTheBackground()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             assertTrue("the pad should play while Dish is on screen", await(condition = ::isPlaying))
-            scenario.onActivity { it.findViewById<View>(R.id.btnSettings).performClick() }
+            scenario.onActivity { it.startActivity(Intent(it, SettingsActivity::class.java)) }
             assertTrue("Settings should open", await { resumedScreens().any { it is SettingsActivity } })
             goHome()
             assertTrue("Dish should read as off screen", await { presence() == DishPresence.OFF_SCREEN })

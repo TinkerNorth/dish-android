@@ -10,7 +10,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
-// Dedicated prefs file (not connection_store.xml) so the opt-out survives reinstall via cloud backup.
+// Dedicated prefs file (not connection_store.xml) so the opt-in choice survives reinstall via cloud backup.
 @Singleton
 class CrashReportingStore
     @Inject
@@ -30,7 +30,7 @@ class CrashReportingStore
         companion object {
             const val PREFS_NAME = "user_preferences"
             const val KEY_COLLECTION_ENABLED = "crashlytics_collection_enabled"
-            const val DEFAULT_ENABLED = true
+            const val DEFAULT_ENABLED = false
         }
     }
 

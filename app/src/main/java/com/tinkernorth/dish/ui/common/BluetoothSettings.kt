@@ -6,12 +6,13 @@ package com.tinkernorth.dish.ui.common
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import android.util.Log
 
 private const val TAG = "BluetoothSettings"
 
-/** The system Bluetooth settings, where a new device pairs without any permission of Dish's. */
+/** Opens the system Bluetooth settings where peripherals are paired. */
 fun Activity.openBluetoothSettings() {
     try {
         startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
@@ -19,5 +20,15 @@ fun Activity.openBluetoothSettings() {
         Log.w(TAG, "no Bluetooth settings screen on this device: ${e.message}")
     } catch (e: SecurityException) {
         Log.w(TAG, "the Bluetooth settings screen refused the request: ${e.message}")
+    }
+}
+
+/** Opens Android's app-details settings page for Dish so revoked permissions can be re-enabled. */
+fun Activity.openDishAppDetailsSettings() {
+    val uri = Uri.fromParts("package", packageName, null)
+    try {
+        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri))
+    } catch (e: ActivityNotFoundException) {
+        Log.w(TAG, "no app settings screen on this device: ${e.message}")
     }
 }

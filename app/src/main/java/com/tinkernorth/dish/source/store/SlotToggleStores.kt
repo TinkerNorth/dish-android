@@ -16,4 +16,13 @@ class SlotToggleStores
         val mic: MicEnabledStore,
         val speaker: SpeakerEnabledStore,
         val trackpadPick: TrackpadPickStore,
-    )
+        val global: GlobalFeatureSettingsStore,
+    ) {
+        internal constructor(
+            motion: MotionEnabledStore,
+            rumble: RumbleEnabledStore,
+            mic: MicEnabledStore,
+            speaker: SpeakerEnabledStore,
+            trackpadPick: TrackpadPickStore,
+        ) : this(motion, rumble, mic, speaker, trackpadPick, GlobalFeatureSettingsStore(null))
+    }

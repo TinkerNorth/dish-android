@@ -8,7 +8,9 @@ import androidx.lifecycle.ViewModel
 import com.tinkernorth.dish.core.model.GamepadSkin
 import com.tinkernorth.dish.core.model.PadArrangement
 import com.tinkernorth.dish.core.model.PadControl
+import com.tinkernorth.dish.core.model.PadOrientation
 import com.tinkernorth.dish.core.model.largerSize
+import com.tinkernorth.dish.core.model.padOrientationFor
 import com.tinkernorth.dish.core.model.smallerSize
 import com.tinkernorth.dish.source.store.LastPadSkinStore
 import com.tinkernorth.dish.source.store.PadArrangementStore
@@ -57,11 +59,25 @@ class PadArrangeViewModel
         val uiState: StateFlow<PadArrangeUiState> = _uiState.asStateFlow()
 
         private var frame: PadFrame? = null
+        private var currentOrientation: PadOrientation = PadOrientation.LANDSCAPE
         private var hold: Hold? = null
 
         internal fun onPadFrame(next: PadFrame) {
             frame = next
-            _uiState.update { it.copy(selection = selectionOf(it.selection?.control, it.skin, it.arrangement)) }
+            val nextOrientation = padOrientationFor(next.width, next.height, next.density)
+            val orientationChanged = nextOrientation != currentOrientation
+            currentOrientation = nextOrientation
+            if (orientationChanged) {
+                hold = null
+                _uiState.update { state ->
+                    state.copy(
+                        arrangement = arrangements.arrangementFor(state.skin, currentOrientation),
+                        selection = null,
+                    )
+                }
+            } else {
+                _uiState.update { it.copy(selection = selectionOf(it.selection?.control, it.skin, it.arrangement)) }
+            }
         }
 
         internal fun onArrangeTouch(touch: ArrangeTouch) {
@@ -96,12 +112,18 @@ class PadArrangeViewModel
             if (skin == _uiState.value.skin) return
             hold = null
             savedState[EXTRA_GAMEPAD_SKIN] = skin.name
-            _uiState.update { it.copy(skin = skin, arrangement = arrangements.arrangementFor(skin), selection = null) }
+            _uiState.update {
+                it.copy(
+                    skin = skin,
+                    arrangement = arrangements.arrangementFor(skin, currentOrientation),
+                    selection = null,
+                )
+            }
         }
 
         fun reset() {
             hold = null
-            arrangements.reset(_uiState.value.skin)
+            arrangements.reset(_uiState.value.skin, currentOrientation)
             _uiState.update { it.copy(arrangement = PadArrangement(), selection = null) }
         }
 
@@ -147,7 +169,7 @@ class PadArrangeViewModel
 
         private fun save() {
             val state = _uiState.value
-            arrangements.save(state.skin, state.arrangement)
+            arrangements.save(state.skin, state.arrangement, currentOrientation)
         }
 
         private fun currentLayout(): GamepadLayout? {

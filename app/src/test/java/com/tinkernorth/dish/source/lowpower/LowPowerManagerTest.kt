@@ -9,6 +9,7 @@ import android.view.Window
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
+import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -243,5 +244,94 @@ class LowPowerManagerTest {
     @Test
     fun `a tick between whole seconds reads the second in progress`() {
         assertEquals(4L, countdownSecondsShown(millisUntilFinished = 3_500L))
+    }
+
+    // ── D-82 Pillar 3: 500 ms IDLE debounce prevents looper thrash on scroll ACTION_MOVE ──
+
+    private fun managerWithClock(
+        clock: () -> Long,
+        inactivityHandler: Handler,
+    ): LowPowerManager =
+        LowPowerManager(window, clock).also { instance ->
+            LowPowerManager::class.java.getDeclaredField("inactivityHandler").apply {
+                isAccessible = true
+                set(instance, inactivityHandler)
+            }
+        }
+
+    private fun setInstanceState(
+        instance: LowPowerManager,
+        state: LowPowerManager.State,
+    ) {
+        LowPowerManager::class.java.superclass!!.getDeclaredMethod("setState", Any::class.java).apply {
+            isAccessible = true
+            invoke(instance, state)
+        }
+    }
+
+    @Test
+    fun `rapid user interaction while IDLE is debounced within 500 ms window`() {
+        var nowMs = 1_000L
+        val inactivityHandler = mockk<Handler>(relaxed = true)
+        val debounced = managerWithClock({ nowMs }, inactivityHandler)
+        debounced.onLockStateChanged(active = true)
+        clearMocks(inactivityHandler, answers = false)
+
+        debounced.onUserInteraction()
+        nowMs = 1_100L
+        debounced.onUserInteraction()
+        nowMs = 1_499L
+        debounced.onUserInteraction()
+
+        verify(exactly = 1) { inactivityHandler.postDelayed(any(), 15_000L) }
+    }
+
+    @Test
+    fun `user interaction after 500 ms window re-arms timer once per window`() {
+        var nowMs = 1_000L
+        val inactivityHandler = mockk<Handler>(relaxed = true)
+        val debounced = managerWithClock({ nowMs }, inactivityHandler)
+        debounced.onLockStateChanged(active = true)
+        clearMocks(inactivityHandler, answers = false)
+
+        debounced.onUserInteraction()
+        nowMs = 1_500L
+        debounced.onUserInteraction()
+
+        verify(exactly = 2) { inactivityHandler.postDelayed(any(), 15_000L) }
+    }
+
+    @Test
+    fun `waking from ACTIVE bypasses the 500 ms IDLE debounce immediately`() {
+        var nowMs = 1_000L
+        val inactivityHandler = mockk<Handler>(relaxed = true)
+        val debounced = managerWithClock({ nowMs }, inactivityHandler)
+        debounced.onLockStateChanged(active = true)
+        debounced.onUserInteraction()
+        setInstanceState(debounced, LowPowerManager.State.ACTIVE)
+        clearMocks(inactivityHandler, answers = false)
+
+        nowMs = 1_050L
+        debounced.onUserInteraction()
+
+        assertEquals(LowPowerManager.State.IDLE, debounced.state.value)
+        verify(exactly = 1) { inactivityHandler.postDelayed(any(), 15_000L) }
+    }
+
+    @Test
+    fun `waking from COUNTDOWN bypasses the 500 ms IDLE debounce immediately`() {
+        var nowMs = 1_000L
+        val inactivityHandler = mockk<Handler>(relaxed = true)
+        val debounced = managerWithClock({ nowMs }, inactivityHandler)
+        debounced.onLockStateChanged(active = true)
+        debounced.onUserInteraction()
+        setInstanceState(debounced, LowPowerManager.State.COUNTDOWN)
+        clearMocks(inactivityHandler, answers = false)
+
+        nowMs = 1_050L
+        debounced.onUserInteraction()
+
+        assertEquals(LowPowerManager.State.IDLE, debounced.state.value)
+        verify(exactly = 1) { inactivityHandler.postDelayed(any(), 15_000L) }
     }
 }

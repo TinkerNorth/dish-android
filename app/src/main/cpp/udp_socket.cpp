@@ -25,10 +25,12 @@ int openSessionSocket() {
         dish_log::info("IP_TOS not supported (non-fatal): %s", strerror(errno));
     }
 
+#ifdef SO_BUSY_POLL
     const int busyPoll = 50;
     if (setsockopt(sock, SOL_SOCKET, SO_BUSY_POLL, &busyPoll, sizeof(busyPoll)) < 0) {
         dish_log::info("SO_BUSY_POLL not supported (non-fatal): %s", strerror(errno));
     }
+#endif
 
     const int sendBuffer = kSessionSendBufferBytes;
     if (setsockopt(sock, SOL_SOCKET, SO_SNDBUF, &sendBuffer, sizeof(sendBuffer)) < 0) {

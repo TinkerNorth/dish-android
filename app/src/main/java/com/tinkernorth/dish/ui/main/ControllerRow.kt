@@ -11,11 +11,12 @@ import com.tinkernorth.dish.core.model.SlotCapabilities
 import com.tinkernorth.dish.core.net.DishProtocolCompat
 import com.tinkernorth.dish.source.inputrate.SlotInputRates
 
-const val DEFAULT_MAX_SLOTS = 4
+const val DEFAULT_SATELLITE_MAX_SLOTS = 16
+const val DEFAULT_MOONLIGHT_MAX_SLOTS = 4
 
 data class SlotAssignment(
     val slotNumber: Int,
-    val maxSlots: Int = DEFAULT_MAX_SLOTS,
+    val maxSlots: Int = DEFAULT_SATELLITE_MAX_SLOTS,
     val registered: Boolean = false,
     val applyError: String? = null,
 )

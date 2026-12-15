@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+package com.tinkernorth.dish.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import com.tinkernorth.dish.R
+import com.tinkernorth.dish.ui.kit.DishApplyOverlay
+import com.tinkernorth.dish.ui.kit.DishErrorBanner
+import com.tinkernorth.dish.ui.kit.DishEyebrow
+import com.tinkernorth.dish.ui.kit.DishSecondaryButton
+import com.tinkernorth.dish.ui.kit.DishStatusMark
+import com.tinkernorth.dish.ui.theme.DishLayout
+import com.tinkernorth.dish.ui.theme.DishSpace
+import com.tinkernorth.dish.ui.theme.DishTheme
+import com.tinkernorth.dish.ui.theme.DishType
+
+/**
+ * Unified single-page Controller & Binding screen (D-82): merges inline USB Input path
+ * (`Standard` | `Direct`), interactive radio cards for Destination (`Sends to`) and
+ * `Emulate as`, inline Moonlight / blocker handling, live `What reaches your game` 12-feature
+ * preview, visually separated `THIS CONTROLLER` immediate toggles & tuning, and pinned footer
+ * with `Discard`/`Unbind`/`Bind`/`Apply` and `N-14` dirty-draft leave guard.
+ */
+@Composable
+fun ControllerDetailScreen(
+    ui: ControllerDetailUi,
+    showBackButton: Boolean,
+    onBack: () -> Unit,
+    onIntent: (ControllerDetailIntent) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var confirmStreamingUnbind by rememberSaveable { mutableStateOf(false) }
+    var confirmDiscard by rememberSaveable { mutableStateOf(false) }
+    val requestLeave = { handleLeaveDetail(isDirty = ui.isDirty, onPromptDiscard = { confirmDiscard = true }, onLeave = onBack) }
+    BackHandler(enabled = ui.applyingMessage != null) { onIntent(ControllerDetailIntent.CancelApply) }
+    BackHandler(enabled = (showBackButton || ui.isDirty) && ui.applyingMessage == null, onBack = requestLeave)
+
+    Box(contentAlignment = Alignment.TopCenter, modifier = modifier.fillMaxSize()) {
+        Column(modifier = Modifier.widthIn(max = DishLayout.contentMaxReading).fillMaxSize()) {
+            ControllerDetailHeader(ui = ui, showBackButton = showBackButton, onBack = requestLeave)
+            ControllerDetailBody(ui = ui, onIntent = onIntent, modifier = Modifier.weight(1f))
+            ControllerBindingFooter(
+                ui = ui,
+                showBackButton = showBackButton,
+                onBack = requestLeave,
+                onIntent = onIntent,
+                onRequestStreamingUnbind = { confirmStreamingUnbind = true },
+            )
+        }
+        if (ui.applyingMessage != null) {
+            DishApplyOverlay(
+                message = ui.applyingMessage,
+                cancelLabel = stringResource(id = R.string.dish_cancel),
+                onCancel = { onIntent(ControllerDetailIntent.CancelApply) },
+            )
+        }
+    }
+
+    ControllerDetailDialogs(
+        ui = ui,
+        confirmStreamingUnbind = confirmStreamingUnbind,
+        confirmDiscard = confirmDiscard,
+        onDismissStreamingUnbind = { confirmStreamingUnbind = false },
+        onDismissDiscard = { confirmDiscard = false },
+        onIntent = onIntent,
+        onBack = onBack,
+    )
+}
+
+@Composable
+private fun ControllerDetailBody(
+    ui: ControllerDetailUi,
+    onIntent: (ControllerDetailIntent) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyColumn(
+        contentPadding = DetailBodyPadding,
+        verticalArrangement = Arrangement.spacedBy(DishSpace.s6),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        if (ui.applyErrorMessage != null) {
+            item(key = "apply_error", contentType = "error_banner") {
+                ApplyErrorBannerItem(message = ui.applyErrorMessage, onIntent = onIntent)
+            }
+        }
+        if (!ui.controllerPresent) {
+            item(key = "gone_banner", contentType = "gone_banner") {
+                ControllerGoneBannerCard(ui = ui)
+            }
+        } else {
+            connectedBindingItems(ui = ui, onIntent = onIntent)
+            thisControllerItems(ui = ui, onIntent = onIntent)
+        }
+    }
+}
+
+private fun LazyListScope.connectedBindingItems(
+    ui: ControllerDetailUi,
+    onIntent: (ControllerDetailIntent) -> Unit,
+) {
+    if (ui.usbDirectCapable) {
+        item(key = "input_path", contentType = "input_path_section") {
+            UnifiedInputPathSection(ui = ui, onIntent = onIntent)
+        }
+    }
+    item(key = "destination", contentType = "destination_section") {
+        UnifiedDestinationSection(ui = ui, onIntent = onIntent)
+    }
+    val session = ui.moonlightSession
+    if (ui.isMoonlightHost && session != null && ui.selectedHostLabel != null) {
+        item(key = "moonlight_session", contentType = "moonlight_session_card") {
+            UnifiedMoonlightSessionSection(session = session, hostLabel = ui.selectedHostLabel, onIntent = onIntent)
+        }
+    }
+    val blocker = ui.blocker
+    if (blocker != null) {
+        item(key = "binding_blocker", contentType = "blocker_card") {
+            UnifiedBlockerBanner(blocker = blocker, onIntent = onIntent)
+        }
+    }
+    if (ui.selectedHostId != null) {
+        item(key = "emulate_as", contentType = "emulate_as_section") {
+            UnifiedEmulateAsSection(ui = ui, onIntent = onIntent)
+        }
+    }
+    item(key = "feature_preview", contentType = "feature_preview_section") {
+        UnifiedFeaturePreviewSection(hasSelectedHost = ui.selectedHostId != null, features = ui.features)
+    }
+}
+
+private fun LazyListScope.thisControllerItems(
+    ui: ControllerDetailUi,
+    onIntent: (ControllerDetailIntent) -> Unit,
+) {
+    item(key = "this_controller_hdr", contentType = "section_divider") {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Spacer(modifier = Modifier.height(DishSpace.s6))
+            HorizontalDivider(color = DishTheme.colors.outlineSubtle)
+            Spacer(modifier = Modifier.height(DishSpace.s6))
+            DishEyebrow(text = stringResource(id = R.string.controller_section_this_controller))
+        }
+    }
+    if (hasAnyImmediateControl(ui)) {
+        item(key = "toggles", contentType = "controller_toggles_card") {
+            ControllerTogglesCard(ui = ui, onIntent = onIntent)
+        }
+    }
+    if (ui.showDeadzonesAndRemap) {
+        item(key = "tuning", contentType = "controller_tuning_card") {
+            ControllerTuningCard(ui = ui, onIntent = onIntent)
+        }
+    }
+    item(key = "inspect", contentType = "check_buttons") {
+        CheckButtonsInspectButton(onIntent = onIntent)
+    }
+}
+
+@Composable
+private fun ApplyErrorBannerItem(
+    message: String,
+    onIntent: (ControllerDetailIntent) -> Unit,
+) {
+    DishErrorBanner(
+        message = message,
+        actionLabel = stringResource(id = R.string.dish_try_again),
+        onAction = { onIntent(ControllerDetailIntent.ApplyBinding) },
+    )
+}
+
+@Composable
+private fun CheckButtonsInspectButton(onIntent: (ControllerDetailIntent) -> Unit) {
+    DishSecondaryButton(
+        text = stringResource(id = R.string.dish_check_buttons),
+        onClick = { onIntent(ControllerDetailIntent.CheckButtons) },
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun ControllerDetailHeader(
+    ui: ControllerDetailUi,
+    showBackButton: Boolean,
+    onBack: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = DishSpace.s6, vertical = DishSpace.s4),
+    ) {
+        if (showBackButton) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_chevron_left),
+                    contentDescription = stringResource(id = R.string.action_back),
+                    tint = DishTheme.colors.onSurface,
+                )
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = ui.name, style = DishType.heading, color = DishTheme.colors.onSurface)
+            Text(text = ui.transportLabel, style = DishType.caption, color = DishTheme.colors.muted)
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(DishSpace.s2),
+        ) {
+            DishStatusMark(mark = ui.status.mark, tone = ui.status.tone)
+            Text(text = ui.status.label, style = DishType.caption, color = DishTheme.colors.muted)
+        }
+    }
+}
+
+private fun hasAnyImmediateControl(ui: ControllerDetailUi): Boolean =
+    ui.motionAvailable || ui.rumbleAvailable || ui.trackpadChoices.isNotEmpty() || ui.micAvailable || ui.speakerAvailable
+
+private fun handleLeaveDetail(
+    isDirty: Boolean,
+    onPromptDiscard: () -> Unit,
+    onLeave: () -> Unit,
+) {
+    if (isDirty) onPromptDiscard() else onLeave()
+}
+
+private val DetailBodyPadding = PaddingValues(horizontal = DishSpace.s8, vertical = DishSpace.s6)

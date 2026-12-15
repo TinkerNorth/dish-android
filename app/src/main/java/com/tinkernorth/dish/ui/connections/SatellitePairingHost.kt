@@ -68,12 +68,18 @@ internal class SatellitePairingHost(
             activity,
             clientPin = clientPin,
             onRequestApproval = ::requestApprovalAgain,
+            onCancel = ::cancelActivePairing,
         ) { pin -> submitServerPin(target, pin) }
             .apply {
                 dishTitle = activity.getString(R.string.pair_dialog_title)
                 dishSubtitle = subtitleFor(target)
                 setOnDismissListener { forget(this) }
             }
+
+    private fun cancelActivePairing() {
+        val current = dialog ?: return
+        forget(current)
+    }
 
     private fun requestApprovalAgain() {
         val target = server ?: return
@@ -98,9 +104,11 @@ internal class SatellitePairingHost(
     // must not wipe the new attempt.
     private fun forget(dismissed: PairPinDialog) {
         if (dialog !== dismissed) return
+        val target = server
         dialog = null
         server = null
         activeClientPin = null
+        target?.let { satellite.cancelPairing(satelliteConnectionIdFor(it)) }
     }
 }
 

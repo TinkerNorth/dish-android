@@ -3,6 +3,7 @@
 package com.tinkernorth.dish.ui.main
 
 import android.content.Context
+import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.CapabilityComposer
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.ConnectionKind
@@ -53,8 +54,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -69,6 +72,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.Executors
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModelTest {
@@ -1009,6 +1013,121 @@ class MainViewModelTest {
 
         verify(exactly = 0) { hub.reconnectForThePerson(any()) }
     }
+
+    @Test
+    fun `steady 500 ms lastInputAtMs ticks at constant Hz produce zero MainUiState emissions`() =
+        runTest(dispatcher) {
+            val emissions = mutableListOf<MainUiState>()
+            val collectJob = backgroundScope.launch { vm.uiState.collect(emissions::add) }
+            devicesFlow.value = mapOf(7 to PhysicalGamepadRegistry.Device(7, "Pad"))
+            every { native.getDeviceInputEventCount(7) } returns 0L
+            inputRateStore.sampleAll(nowMs = 1000L)
+            every { native.getDeviceInputEventCount(7) } returns 60L
+            inputRateStore.sampleAll(nowMs = 1500L)
+            dispatcher.scheduler.runCurrent()
+
+            val settledCount = emissions.size
+            val slotRate = vm.uiState.value.inputRates["7"]
+            val rawRate = inputRateStore.state.value.slots["7"]
+            assertEquals(120, slotRate?.controllerHz)
+            assertEquals(0L, slotRate?.lastInputAtMs)
+            assertEquals(1500L, rawRate?.lastInputAtMs)
+
+            every { native.getDeviceInputEventCount(7) } returns 120L
+            inputRateStore.sampleAll(nowMs = 2000L)
+            every { native.getDeviceInputEventCount(7) } returns 180L
+            inputRateStore.sampleAll(nowMs = 2500L)
+            every { native.getDeviceInputEventCount(7) } returns 240L
+            inputRateStore.sampleAll(nowMs = 3000L)
+            dispatcher.scheduler.runCurrent()
+
+            val updatedRawRate = inputRateStore.state.value.slots["7"]
+            assertEquals(3000L, updatedRawRate?.lastInputAtMs)
+            assertEquals(settledCount, emissions.size)
+
+            every { native.getDeviceInputEventCount(7) } returns 365L
+            inputRateStore.sampleAll(nowMs = 3500L)
+            dispatcher.scheduler.runCurrent()
+            val finalSlotRate = vm.uiState.value.inputRates["7"]
+            assertEquals(settledCount + 1, emissions.size)
+            assertEquals(250, finalSlotRate?.controllerHz)
+            collectJob.cancel()
+        }
+
+    @Test
+    fun `default virtual controller name is resolved once at init across multiple emissions`() =
+        runTest(dispatcher) {
+            val countingContext =
+                mockk<Context>(relaxed = true) {
+                    every { getString(R.string.default_virtual_controller_name) } returns "On-screen"
+                }
+            val localVm =
+                MainViewModel(
+                    countingContext,
+                    satellite,
+                    hub,
+                    PhysicalPadSources(gamepadRegistry, native, usbGamepadManager, pathPrefs, steamBle),
+                    batteryStore,
+                    motionEnabledStore,
+                    capabilityComposer,
+                    inputRateStore,
+                    SatelliteHostFacts(
+                        features = hostFeaturesStore,
+                        runtime = mockk(),
+                        motionBackend = mockk(),
+                        catalog = mockk(),
+                        capabilities = mockk(),
+                    ),
+                )
+            devicesFlow.value = mapOf(1 to PhysicalGamepadRegistry.Device(1, "Pad 1"))
+            dispatcher.scheduler.runCurrent()
+            devicesFlow.value = mapOf(2 to PhysicalGamepadRegistry.Device(2, "Pad 2"))
+            dispatcher.scheduler.runCurrent()
+
+            assertEquals("On-screen", localVm.uiState.value.virtualSlot.name)
+            verify(exactly = 1) { countingContext.getString(R.string.default_virtual_controller_name) }
+        }
+
+    @Test
+    fun `connections flow exposes hub connections directly`() {
+        val summary =
+            ConnectionSummary(
+                id = "s:1",
+                kind = ConnectionKind.SATELLITE,
+                label = "PC",
+                detail = "10.0.0.2",
+                live = LinkState.Connected,
+                boundSlotIds = emptyList(),
+            )
+        connectionsFlow.value = listOf(summary)
+
+        assertEquals(listOf(summary), vm.connections.value)
+    }
+
+    @Test
+    fun `resolveComputeDispatcher returns Default for non-test scope and buildSlotsRenderFlow executes off main`() =
+        runTest(dispatcher) {
+            val executor = Executors.newSingleThreadExecutor()
+            try {
+                val nonTestScope = CoroutineScope(SupervisorJob() + executor.asCoroutineDispatcher())
+                assertEquals(Dispatchers.Default, resolveComputeDispatcher(nonTestScope))
+            } finally {
+                executor.shutdown()
+            }
+
+            devicesFlow.value = mapOf(7 to PhysicalGamepadRegistry.Device(7, "Pad"))
+            dispatcher.scheduler.runCurrent()
+
+            var mappingThread = ""
+            every { native.isKnownFastLaneModel(any(), any()) } answers {
+                mappingThread = Thread.currentThread().name
+                false
+            }
+            val render = vm.buildSlotsRenderFlow(Dispatchers.Default).first()
+
+            assertEquals(2, render.slots.size)
+            assertTrue("Expected DefaultDispatcher worker, got $mappingThread", mappingThread.startsWith("DefaultDispatcher-worker"))
+        }
 
     private companion object {
         const val HELD_PAD_CAPS = 0x03

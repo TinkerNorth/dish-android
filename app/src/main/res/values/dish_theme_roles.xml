@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: LGPL-3.0-or-later -->
+<!-- Copyright (C) 2026 Dish contributors. -->
+<!-- Generated from the Dish design tokens (tokens/src/dish.resolver.json). Do not edit by hand. -->
+<!-- How Dish's roles fill Material 3's colour roles, so MDC components pick them up. Merge into Theme.Dish. -->
+<resources>
+    <style name="ThemeOverlay.Dish.Roles" parent="">
+        <item name="colorPrimary">@color/dish_primary</item>
+        <item name="colorOnPrimary">@color/dish_on_primary</item>
+        <item name="colorPrimaryContainer">@color/dish_primary_fill</item>
+        <item name="colorOnPrimaryContainer">@color/dish_on_primary_fill</item>
+        <item name="colorSecondary">@color/dish_primary_strong</item>
+        <item name="colorOnSecondary">@color/dish_on_primary</item>
+        <item name="colorSecondaryContainer">@color/dish_primary_fill</item>
+        <item name="colorOnSecondaryContainer">@color/dish_on_primary_fill</item>
+        <item name="colorTertiary">@color/dish_primary</item>
+        <item name="colorOnTertiary">@color/dish_on_primary</item>
+        <item name="colorSurface">@color/dish_surface</item>
+        <item name="colorOnSurface">@color/dish_on_surface</item>
+        <item name="colorSurfaceVariant">@color/dish_surface_dim</item>
+        <item name="colorOnSurfaceVariant">@color/dish_muted</item>
+        <item name="colorSurfaceContainerLowest">@color/dish_background</item>
+        <item name="colorSurfaceContainerLow">@color/dish_surface</item>
+        <item name="colorSurfaceContainer">@color/dish_surface</item>
+        <item name="colorSurfaceContainerHigh">@color/dish_surface_dim</item>
+        <item name="colorSurfaceContainerHighest">@color/dish_surface_dim</item>
+        <item name="colorSurfaceDim">@color/dish_surface_dim</item>
+        <item name="colorOutline">@color/dish_outline_strong</item>
+        <item name="colorOutlineVariant">@color/dish_outline</item>
+        <item name="colorError">@color/dish_error</item>
+        <item name="colorOnError">@color/dish_on_primary</item>
+        <item name="scrimBackground">@color/dish_scrim</item>
+        <item name="android:colorBackground">@color/dish_background</item>
+    </style>
+</resources>

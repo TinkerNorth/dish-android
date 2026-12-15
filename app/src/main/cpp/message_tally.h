@@ -33,13 +33,14 @@ inline constexpr int RECEIVED_MIC_LED = 4;
 inline constexpr int RECEIVED_SPEAKER = 5;
 inline constexpr int RECEIVED_HAPTIC = 6;
 inline constexpr int RECEIVED_SESSION_CLOSE = 7;
-inline constexpr size_t RECEIVED_KINDS = 8;
+inline constexpr int RECEIVED_POINTER_REFUSED = 8;
+inline constexpr size_t RECEIVED_KINDS = 9;
 
 inline constexpr const char* SENT_NAMES[SENT_KINDS] = {"input", "motion", "battery", "pointer",
                                                        "mic"};
 inline constexpr const char* RECEIVED_NAMES[RECEIVED_KINDS] = {
-    "rumble", "lightbar", "triggerEffects", "playerLeds",
-    "micLed", "speaker",  "haptic",         "sessionClose"};
+    "rumble",  "lightbar", "triggerEffects", "playerLeds",    "micLed",
+    "speaker", "haptic",   "sessionClose",   "pointerRefused"};
 
 inline constexpr int sentKindOf(const uint16_t msgType) {
     switch (msgType) {
@@ -50,6 +51,7 @@ inline constexpr int sentKindOf(const uint16_t msgType) {
     case dish_wire::MSG_BATTERY:
         return SENT_BATTERY;
     case dish_wire::MSG_TOUCHPAD:
+    case dish_wire::MSG_POINTER:
         return SENT_POINTER;
     case dish_wire::MSG_MIC_AUDIO:
         return SENT_MIC;
@@ -76,6 +78,8 @@ inline constexpr int receivedKindOf(const uint16_t msgType) {
         return RECEIVED_HAPTIC;
     case dish_wire::MSG_SESSION_CLOSE:
         return RECEIVED_SESSION_CLOSE;
+    case dish_wire::MSG_POINTER_REFUSED:
+        return RECEIVED_POINTER_REFUSED;
     default:
         return NO_KIND;
     }

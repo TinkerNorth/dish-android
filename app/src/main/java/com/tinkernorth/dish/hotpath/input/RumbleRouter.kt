@@ -17,6 +17,7 @@ import com.tinkernorth.dish.source.connection.SatelliteConnection
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.store.FeedbackActivityStore
 import com.tinkernorth.dish.source.store.FeedbackKind
+import com.tinkernorth.dish.source.store.GlobalFeatureSettingsStore
 import com.tinkernorth.dish.source.store.RumbleEnabledStore
 import com.tinkernorth.dish.source.store.feedbackPair
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -52,6 +53,7 @@ class RumbleRouter
         private val rumbleEnabled: RumbleEnabledStore,
         private val feedbackActivity: FeedbackActivityStore,
         private val sdkInt: Int,
+        private val globalFeatures: GlobalFeatureSettingsStore? = null,
     ) {
         @Inject
         constructor(
@@ -61,7 +63,8 @@ class RumbleRouter
             scope: CoroutineScope,
             rumbleEnabled: RumbleEnabledStore,
             feedbackActivity: FeedbackActivityStore,
-        ) : this(context, satellite, native, scope, rumbleEnabled, feedbackActivity, Build.VERSION.SDK_INT)
+            globalFeatures: GlobalFeatureSettingsStore,
+        ) : this(context, satellite, native, scope, rumbleEnabled, feedbackActivity, Build.VERSION.SDK_INT, globalFeatures)
 
         // A claimed USB pad has no oneshot duration, so a dropped session could leave it buzzing;
         // each rumble schedules a stop at the clamped duration, cancelled by the next rumble.
@@ -153,7 +156,7 @@ class RumbleRouter
         ) {
             if (target is RumbleTarget.None) return
             feedbackActivity.note(slotId, FeedbackKind.RUMBLE, feedbackPair(strongMagnitude, weakMagnitude))
-            if (!rumbleEnabled.isEnabled(slotId)) return
+            if (globalFeatures?.rumbleAllowed == false || !rumbleEnabled.isEnabled(slotId)) return
             if (isRumbleStop(strongMagnitude, weakMagnitude, durationMs)) {
                 cancel(target)
                 return

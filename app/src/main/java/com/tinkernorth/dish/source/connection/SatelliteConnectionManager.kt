@@ -6,15 +6,10 @@ import android.content.Context
 import com.tinkernorth.dish.composer.CapabilityComposer
 import com.tinkernorth.dish.core.jni.ControllerRepository
 import com.tinkernorth.dish.core.model.ControllerApplyDto
-import com.tinkernorth.dish.core.model.ControllerPutResponse
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.SessionResponse
 import com.tinkernorth.dish.core.net.ControllerDescriptor
 import com.tinkernorth.dish.core.net.DiscoveryGateway
-import com.tinkernorth.dish.core.net.PAIRING_KEY_BYTES
-import com.tinkernorth.dish.core.net.PAIRING_KEY_HEX_LEN
-import com.tinkernorth.dish.core.net.hexToBytes
-import com.tinkernorth.dish.core.net.hmacProof
 import com.tinkernorth.dish.core.net.isIpv6Literal
 import com.tinkernorth.dish.core.net.isPrivateHostLiteral
 import com.tinkernorth.dish.di.IoDispatcher
@@ -23,11 +18,14 @@ import com.tinkernorth.dish.repository.RememberedSatellite
 import com.tinkernorth.dish.source.store.SatelliteHostFacts
 import com.tinkernorth.dish.source.system.isGranted
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -41,7 +39,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Provider
 import javax.inject.Singleton
@@ -68,6 +65,8 @@ class SatelliteConnectionManager
 
         private val _discoveredServers = MutableStateFlow<List<DiscoveredServer>>(emptyList())
         val discoveredServers: StateFlow<List<DiscoveredServer>> = _discoveredServers.asStateFlow()
+        private val discoveryLock = Mutex()
+        private var manualDiscoveryJob: Job? = null
 
         private val _isScanning = MutableStateFlow(false)
         val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
@@ -87,17 +86,23 @@ class SatelliteConnectionManager
         private val gate = SatelliteTransitionGate()
         val staleSatelliteIds: StateFlow<Set<String>> get() = gate.staleSatelliteIds
         val closedByThePerson: StateFlow<Set<String>> get() = gate.closedByThePerson
+        val linkDiagnostics: StateFlow<Map<String, SatelliteLinkDiagnostics>> get() = gate.diagnostics
 
-        private val identity = SatelliteDeviceIdentity(context)
+        private val identity = SatelliteDeviceIdentity(context, hostFacts.deviceName)
         private val protocol = SatelliteProtocolNegotiator(discoveryRepo, json, hostFacts, identity)
         private val pairing = SatellitePairingCoordinator(discoveryRepo, store, protocol, gate, identity, json, scope, this)
-
-        // Session PUT preserves the server connection id, so it shares the controller mutation queue.
-        private val mutationLocks = ConcurrentHashMap<String, Mutex>()
-
-        // Single-flight reconcile guard per id: heartbeat ticks fire every
-        // second, the reconcile round-trip can take longer.
-        private val reconcileInFlight = ConcurrentHashMap<String, Boolean>()
+        private val mutations =
+            SatelliteMutationCoordinator(scope, ioDispatcher, discoveryRepo, store, identity, gate, json, MutationHost())
+        private val manualConnector =
+            SatelliteManualConnector(
+                ioDispatcher = ioDispatcher,
+                store = store,
+                gate = gate,
+                pairing = pairing,
+                isLive = { id -> _connections.value[id]?.state?.value == SatelliteSessionState.Live },
+                findOrCreate = ::findOrCreate,
+                openSession = { conn, srv, gen -> openSession(conn, srv, ConnectIntent.USER_INITIATED, gen, emitUserError = false) },
+            )
 
         init {
             // The composer's wire projection moves only when a descriptor would (caps bits or
@@ -117,39 +122,47 @@ class SatelliteConnectionManager
         suspend fun connectionDiagnostics(
             id: String,
             timeoutMs: Int,
-        ): DiagnosticsAnswer {
-            val conn = get(id) ?: return DiagnosticsAnswer.NotLive
-            val connectionId = conn.connectionId ?: return DiagnosticsAnswer.NotLive
-            val creds = credentialsFor(id) ?: return DiagnosticsAnswer.NoKey
-            val server = conn.server.value
-            val reply =
-                discoveryRepo.connectionDiagnostics(
-                    server.ip,
-                    server.httpPort,
-                    connectionId,
-                    identity.deviceId,
-                    creds.proof,
-                    timeoutMs,
-                )
-            return DiagnosticsAnswer.Asked(reply)
-        }
+        ): DiagnosticsAnswer = mutations.connectionDiagnostics(get(id), timeoutMs)
 
         fun remembered(): List<RememberedSatellite> = store.remembered()
 
         fun startDiscovery() {
             if (!_isScanning.compareAndSet(expect = false, update = true)) return
-            scope.launch {
+            manualDiscoveryJob =
+                scope.launch {
+                    try {
+                        sweepDiscoveryOnce()
+                        _lastScanAtMs.value = System.currentTimeMillis()
+                    } finally {
+                        _isScanning.value = false
+                    }
+                }
+        }
+
+        fun stopDiscovery() {
+            manualDiscoveryJob?.cancel()
+            manualDiscoveryJob = null
+        }
+
+        suspend fun sweepDiscoveryOnce() {
+            discoveryLock.withLock {
                 val servers = discoveryRepo.discoverServers(DISC_PORT, DISC_TIMEOUT_MS)
+                currentCoroutineContext().ensureActive()
                 store.refreshFromDiscovery(servers)
                 servers.forEach { server ->
                     val conn = _connections.value[satelliteConnectionIdFor(server)]
-                    if (conn != null && conn.state.value == SatelliteSessionState.Idle) {
+                    if (
+                        conn != null &&
+                        conn.state.value == SatelliteSessionState.Idle &&
+                        satelliteHostProjection(conn.server.value) != satelliteHostProjection(server)
+                    ) {
                         conn.updateServer(server)
                     }
                 }
-                _discoveredServers.value = servers
-                _lastScanAtMs.value = System.currentTimeMillis()
-                _isScanning.value = false
+                val normalized = servers.sortedWith(compareBy(DiscoveredServer::name, DiscoveredServer::ip, DiscoveredServer::udpPort))
+                if (satelliteHostsDiffer(_discoveredServers.value, normalized)) {
+                    _discoveredServers.value = normalized
+                }
             }
         }
 
@@ -161,12 +174,15 @@ class SatelliteConnectionManager
                 scope.launch(ioDispatcher) {
                     val conn = _connections.value[id] ?: return@launch
                     val ctrlIdx = conn.slots.value[slotId]?.controllerIndex ?: return@launch
-                    syncController(id, ctrlIdx)
+                    mutations.syncController(conn, ctrlIdx)
                 }
             }
 
             fun onSlotRemoved(ctrlIdx: Int) {
-                scope.launch(ioDispatcher) { syncController(id, ctrlIdx) }
+                scope.launch(ioDispatcher) {
+                    val conn = _connections.value[id] ?: return@launch
+                    mutations.syncController(conn, ctrlIdx)
+                }
             }
 
             return SatelliteConnection(
@@ -182,6 +198,7 @@ class SatelliteConnectionManager
                         onSlotRemoved = ::onSlotRemoved,
                     ),
                 motionBackendStatusStore = hostFacts.motionBackend,
+                pointerRefusedStore = hostFacts.pointerRefused,
             )
         }
 
@@ -256,17 +273,22 @@ class SatelliteConnectionManager
             val id = satelliteConnectionIdFor(server)
             gate.noteUserAttempt(id)
             val conn = findOrCreate(id, server)
+            gate.noteAwaitingApproval(id, true)
             gate.startApprovalPoll(scope, conn, server) { generation ->
                 pairing.awaitApproval(conn, server, clientPin, generation)
             }
         }
+
+        suspend fun connectManual(server: DiscoveredServer): ManualSatelliteConnectResult = manualConnector.connectManual(server)
 
         override suspend fun openPairedSession(
             conn: SatelliteConnection,
             server: DiscoveredServer,
             intent: ConnectIntent,
             generation: Int,
-        ) = openSession(conn, server, intent, generation)
+        ) {
+            openSession(conn, server, intent, generation)
+        }
 
         override suspend fun failPairingSession(
             conn: SatelliteConnection,
@@ -284,11 +306,24 @@ class SatelliteConnectionManager
             emitErrorIfUserInitiated(ConnectIntent.USER_INITIATED, error)
         }
 
-        private fun credentialsFor(id: String): SatelliteCredentials? {
-            val keyHex = store.satelliteSharedKey(id) ?: return null
-            val key = if (keyHex.length == PAIRING_KEY_HEX_LEN) runCatching { hexToBytes(keyHex) }.getOrNull() else null
-            if (key == null || key.size != PAIRING_KEY_BYTES) return null
-            return SatelliteCredentials(key, hmacProof(key, identity.deviceId))
+        private inner class MutationHost : SatelliteMutationHost {
+            override fun onCredentialsRejected(
+                conn: SatelliteConnection,
+                session: SessionTicket,
+            ) = dropRejectedSession(conn, session)
+
+            override suspend fun reopenForReconcile(
+                conn: SatelliteConnection,
+                server: DiscoveredServer,
+                session: SessionTicket,
+            ) {
+                openSession(conn, server, ConnectIntent.RETRY_AFTER_DEATH, session.generation, replacing = session)
+            }
+
+            override fun onApplyFailures(
+                serverName: String,
+                failures: List<ControllerApplyDto>,
+            ) = reportApplyFailures(serverName, failures)
         }
 
         private fun restartForSessionPut(
@@ -313,88 +348,103 @@ class SatelliteConnectionManager
             generation: Int,
             replacing: SessionTicket? = null,
             requiresLiveSession: Boolean = false,
-        ) = withContext(ioDispatcher) {
-            val id = satelliteConnectionIdFor(server)
-            val sent =
-                mutationLocks.computeIfAbsent(id) { Mutex() }.withLock {
-                    if (gate.isSuperseded(id, generation)) return@withContext
-                    if (!restartForSessionPut(conn, replacing, requiresLiveSession)) return@withContext
-                    if (!isPrivateHostLiteral(server.ip)) {
-                        return@withContext failSession(
-                            conn,
-                            server,
-                            intent,
-                            ConnectionError.ServerUnreachable,
-                            retry = false,
-                            generation,
-                        )
-                    }
-                    val creds = credentialsFor(id) ?: return@withContext dropUntrustedKey(conn, intent, generation)
-                    val descriptors = conn.desiredDescriptors()
-                    val put = protocol.putSession(id, conn, server, creds.proof, descriptors)
-                    if (gate.isSuperseded(id, generation)) {
-                        return@withContext releaseStaleSatelliteGrant(
-                            discoveryRepo,
-                            json,
-                            identity.deviceId,
-                            server,
-                            put?.reply,
-                            creds.proof,
-                        )
-                    }
-                    if (put == null) {
-                        return@withContext failSession(
-                            conn,
-                            server,
-                            intent,
-                            ConnectionError.SatelliteUpdateRequired,
-                            retry = false,
-                            generation,
-                        )
-                    }
-                    val resp =
-                        when (val parsed = protocol.parseSessionPutReply(put)) {
-                            is SatelliteProtocolNegotiator.PutReply.Failed ->
-                                return@withContext failSession(conn, server, intent, parsed.error, parsed.retry, generation)
-                            is SatelliteProtocolNegotiator.PutReply.Ready -> parsed.response
+            emitUserError: Boolean = true,
+        ): ConnectionError? =
+            withContext(ioDispatcher) {
+                try {
+                    val attempt = SessionAttempt(conn, server, intent, generation, emitUserError)
+                    val id = satelliteConnectionIdFor(server)
+                    var failure: ConnectionError? = null
+                    val sent =
+                        mutations.mutationLockFor(id).withLock {
+                            if (gate.isSuperseded(id, generation) || !restartForSessionPut(conn, replacing, requiresLiveSession)) {
+                                return@withContext null
+                            }
+                            val outcome = executeSessionPut(id, attempt)
+                            failure = outcome.error
+                            outcome.descriptors
                         }
-                    if (resp.unauthorized) return@withContext dropUntrustedKey(conn, intent, generation)
-                    val adopted = adoptSessionResponse(id, conn, server, intent, generation, creds, descriptors, put.speak, resp)
-                    if (!adopted) return@withContext
-                    descriptors
+                    if (sent != null) mutations.convergeSlotChangesSinceSnapshot(conn, sent)
+                    failure
+                } catch (ce: CancellationException) {
+                    if (replacing == null && conn.state.value != SatelliteSessionState.Live) {
+                        gate.markDisconnectedIfCurrent(conn, generation)
+                    }
+                    throw ce
                 }
-            convergeSlotChangesSinceSnapshot(id, conn, sent)
+            }
+
+        private suspend fun executeSessionPut(
+            id: String,
+            attempt: SessionAttempt,
+        ): SessionPutOutcome {
+            if (!isPrivateHostLiteral(attempt.server.ip)) {
+                return failAttempt(attempt, ConnectionError.ServerUnreachable, retry = false)
+            }
+            val creds = mutations.credentialsFor(id)
+            if (creds == null) {
+                dropUntrustedKey(attempt.conn, attempt.intent, attempt.generation, attempt.emitUserError)
+                return SessionPutOutcome(error = ConnectionError.RepairNeeded)
+            }
+            val descriptors = attempt.conn.desiredDescriptors()
+            val put = protocol.putSession(id, attempt.conn, attempt.server, creds.proof, descriptors)
+            val superseded = gate.isSuperseded(id, attempt.generation)
+            val parsed = if (put != null && !superseded) protocol.parseSessionPutReply(put) else null
+            return when {
+                superseded -> {
+                    releaseStaleSatelliteGrant(discoveryRepo, json, identity.deviceId, attempt.server, put?.reply, creds.proof)
+                    SessionPutOutcome()
+                }
+                put == null -> failAttempt(attempt, ConnectionError.SatelliteUpdateRequired, retry = false)
+                parsed is SatelliteProtocolNegotiator.PutReply.Failed -> failAttempt(attempt, parsed.error, parsed.retry)
+                else -> {
+                    val resp = (parsed as SatelliteProtocolNegotiator.PutReply.Ready).response
+                    if (resp.unauthorized) {
+                        dropUntrustedKey(attempt.conn, attempt.intent, attempt.generation, attempt.emitUserError)
+                        SessionPutOutcome(error = ConnectionError.RepairNeeded)
+                    } else {
+                        val adoptErr = adoptSessionResponse(id, attempt, creds, descriptors, put.speak, resp)
+                        if (adoptErr != null) SessionPutOutcome(error = adoptErr) else SessionPutOutcome(descriptors = descriptors)
+                    }
+                }
+            }
+        }
+
+        private suspend fun failAttempt(
+            attempt: SessionAttempt,
+            error: ConnectionError,
+            retry: Boolean,
+        ): SessionPutOutcome {
+            failSession(attempt.conn, attempt.server, attempt.intent, error, retry, attempt.generation, attempt.emitUserError)
+            return SessionPutOutcome(error = error)
         }
 
         private suspend fun adoptSessionResponse(
             id: String,
-            conn: SatelliteConnection,
-            server: DiscoveredServer,
-            intent: ConnectIntent,
-            generation: Int,
+            attempt: SessionAttempt,
             creds: SatelliteCredentials,
             descriptors: List<ControllerDescriptor>,
             speak: Int,
             resp: SessionResponse,
-        ): Boolean {
+        ): ConnectionError? {
             val connId = resp.connectionId
             val tokenHex = resp.token
             val saltHex = resp.sessionSalt
             if (connId == null || tokenHex == null || saltHex == null) {
-                failSession(conn, server, intent, sessionRefusal(resp.error), retry = true, generation)
-                return false
+                return failAttempt(attempt, sessionRefusal(resp.error), retry = true).error
             }
             val negotiated = resp.protocolVersion.takeIf { it > 0 } ?: speak
-            val handle = controllerRepo.openWire(server, creds.pairingKey, tokenHex, saltHex, negotiated)
+            val handle = controllerRepo.openWire(attempt.server, creds.pairingKey, tokenHex, saltHex, negotiated)
             if (handle == null) {
-                releaseSession(server, connId, creds.proof)
-                failSession(conn, server, intent, ConnectionError.WireFailed, retry = false, generation)
-                return false
+                mutations.releaseSession(attempt.server, connId, creds.proof)
+                return failAttempt(attempt, ConnectionError.WireFailed, retry = false).error
             }
             protocol.noteNegotiated(id, negotiated)
-            store.rememberSatellite(server)
+            store.rememberSatellite(attempt.server)
             gate.clearStale(id)
             gate.resetRetryAttempts(id)
+            gate.noteLive(id)
+            noteMouseControlGrant(hostFacts, id, resp)
             val grant =
                 SatelliteConnection.SessionGrant(
                     handle = handle,
@@ -405,13 +455,13 @@ class SatelliteConnectionManager
                     mouseControlGranted = resp.hostFeatures.mouseControl.granted,
                 )
             val facts = SatelliteConnection.SessionFacts(resp.maxControllers, negotiated)
-            val callbacks = sessionCallbacks(conn, server, SessionTicket(generation, connId, handle))
-            if (!gate.adoptGrant(conn, generation, grant, facts, callbacks)) {
+            val callbacks = sessionCallbacks(attempt.conn, attempt.server, SessionTicket(attempt.generation, connId, handle))
+            if (!gate.adoptGrant(attempt.conn, attempt.generation, grant, facts, callbacks)) {
                 controllerRepo.closeSocket(handle)
-                releaseSession(server, connId, creds.proof)
-                return false
+                mutations.releaseSession(attempt.server, connId, creds.proof)
+                return ConnectionError.ServerUnreachable
             }
-            return true
+            return null
         }
 
         private fun sessionCallbacks(
@@ -439,7 +489,7 @@ class SatelliteConnectionManager
             fun onClosedByServer(reason: Int) = handleServerClose(conn, server, reason, session)
 
             fun onReconcileNeeded() {
-                scope.launch(ioDispatcher) { reconcile(conn, server, session) }
+                scope.launch(ioDispatcher) { mutations.reconcile(conn, server, session) }
             }
 
             fun onRekeyNeeded() {
@@ -453,8 +503,9 @@ class SatelliteConnectionManager
             conn: SatelliteConnection,
             intent: ConnectIntent,
             generation: Int,
+            emitUserError: Boolean = true,
         ) {
-            if (dropRejectedSession(conn, generation)) emitErrorIfUserInitiated(intent, ConnectionError.RepairNeeded)
+            if (dropRejectedSession(conn, generation) && emitUserError) emitErrorIfUserInitiated(intent, ConnectionError.RepairNeeded)
         }
 
         private fun onSessionDead(
@@ -477,17 +528,6 @@ class SatelliteConnectionManager
             }
         }
 
-        private suspend fun convergeSlotChangesSinceSnapshot(
-            id: String,
-            conn: SatelliteConnection,
-            sent: List<ControllerDescriptor>,
-        ) {
-            if (conn.state.value != SatelliteSessionState.Live) return
-            val converge = lateSlotConverge(sent, conn.desiredDescriptors())
-            converge.deletes.forEach { ctrlIdx -> syncController(id, ctrlIdx) }
-            converge.resyncs.forEach { ctrlIdx -> syncController(id, ctrlIdx) }
-        }
-
         private fun handleServerClose(
             conn: SatelliteConnection,
             server: DiscoveredServer,
@@ -502,8 +542,11 @@ class SatelliteConnectionManager
                         store.forgetSatelliteSharedKey(id)
                         gate.markStale(id)
                     }
-                    SatelliteConnection.CLOSE_REASON_REPLACED -> Unit
-                    else -> scheduleRetry(conn, server, ConnectIntent.RETRY_AFTER_DEATH, closedAt)
+                    SatelliteConnection.CLOSE_REASON_REPLACED -> gate.noteCloseReason(id, reason)
+                    else -> {
+                        gate.noteCloseReason(id, reason)
+                        scheduleRetry(conn, server, ConnectIntent.RETRY_AFTER_DEATH, closedAt)
+                    }
                 }
             }
         }
@@ -517,6 +560,7 @@ class SatelliteConnectionManager
             if (intent == ConnectIntent.USER_INITIATED) return
             val id = conn.id
             val delayMs = gate.nextRetryDelayMs(id)
+            gate.noteRetryScheduled(id, delayMs)
             val retry =
                 scope.launch {
                     delay(delayMs)
@@ -528,45 +572,6 @@ class SatelliteConnectionManager
                     }
                 }
             gate.trackPendingRetry(id, retry)
-        }
-
-        private suspend fun reconcile(
-            conn: SatelliteConnection,
-            server: DiscoveredServer,
-            session: SessionTicket,
-        ) {
-            val id = conn.id
-            if (reconcileInFlight.putIfAbsent(id, true) != null) return
-            try {
-                val live = liveSessionFor(conn, session) ?: return
-                val view = live.fetchView() ?: return
-                when {
-                    rejectsOurCredentials(view.code) -> dropRejectedSession(conn, session)
-                    view.connectionId == live.connectionId && conn.matchesAppliedView(view) ->
-                        gate.ifSessionCurrent(conn, session) { conn.adoptEpoch(view.epoch) }
-                    else -> openSession(conn, server, ConnectIntent.RETRY_AFTER_DEATH, session.generation, replacing = session)
-                }
-            } finally {
-                reconcileInFlight.remove(id)
-            }
-        }
-
-        private fun liveSessionFor(
-            conn: SatelliteConnection,
-            session: SessionTicket,
-        ): SatelliteLiveSession? {
-            if (gate.ifSessionCurrent(conn, session) { true } != true) return null
-            val creds = credentialsFor(conn.id) ?: return null
-            return SatelliteLiveSession(
-                conn = conn,
-                session = session,
-                server = conn.server.value,
-                proof = creds.proof,
-                discoveryRepo = discoveryRepo,
-                json = json,
-                deviceId = identity.deviceId,
-                reportApplyFailures = ::reportApplyFailures,
-            )
         }
 
         private fun dropRejectedSession(
@@ -603,58 +608,6 @@ class SatelliteConnectionManager
             )
         }
 
-        private suspend fun syncController(
-            id: String,
-            ctrlIdx: Int,
-        ) {
-            val conn = _connections.value[id] ?: return
-            if (conn.state.value != SatelliteSessionState.Live) return
-            val connectionId = conn.connectionId ?: return
-            val ticket = SessionTicket(gate.generationOf(conn.id), connectionId, conn.handle)
-            val live = liveSessionFor(conn, ticket) ?: return
-            val folded =
-                mutationLocks.computeIfAbsent(conn.id) { Mutex() }.withLock {
-                    convergeController(live, ctrlIdx)
-                }
-            if (folded && conn.wantsMouseControl() != conn.mouseControlGranted) {
-                reconcile(conn, live.server, live.session)
-            }
-        }
-
-        private suspend fun convergeController(
-            live: SatelliteLiveSession,
-            ctrlIdx: Int,
-        ): Boolean {
-            val conn = live.conn
-            while (gate.ifSessionCurrent(conn, live.session) { true } == true) {
-                val descriptor = conn.slotIdForIndex(ctrlIdx)?.let(conn::descriptorFor)
-                val response =
-                    if (descriptor == null) {
-                        live.deleteController(ctrlIdx)
-                    } else {
-                        live.putController(descriptor)
-                    }
-                val folded = response != null && foldControllerMutation(live, descriptor, response)
-                val current = conn.slotIdForIndex(ctrlIdx)?.let(conn::descriptorFor)
-                if (current == descriptor) return folded
-            }
-            return false
-        }
-
-        private fun foldControllerMutation(
-            live: SatelliteLiveSession,
-            descriptor: ControllerDescriptor?,
-            response: ControllerPutResponse,
-        ): Boolean {
-            if (rejectsOurCredentials(response.code)) {
-                dropRejectedSession(live.conn, live.session)
-                return false
-            }
-            if (response.error != null) return false
-            if (descriptor != null && response.controller == null) return false
-            return gate.ifSessionCurrent(live.conn, live.session) { live.applyMutation(descriptor, response) } != null
-        }
-
         private suspend fun failSession(
             conn: SatelliteConnection,
             server: DiscoveredServer,
@@ -662,13 +615,15 @@ class SatelliteConnectionManager
             error: ConnectionError,
             retry: Boolean,
             generation: Int,
+            emitUserError: Boolean = true,
         ) {
             val ended =
                 gate.ifCurrent(conn.id, generation) {
                     conn.markDisconnected()
+                    gate.recordFailure(conn.id, error)
                     if (retry) scheduleRetry(conn, server, intent, generation)
                 } != null
-            if (ended) emitErrorIfUserInitiated(intent, error)
+            if (ended && emitUserError) emitErrorIfUserInitiated(intent, error)
         }
 
         private suspend fun emitErrorIfUserInitiated(
@@ -688,49 +643,38 @@ class SatelliteConnectionManager
             }
         }
 
+        // Stops an in-flight pairing / reverse-pairing approval poll when the pairing UI is
+        // dismissed before completion, without setting closed-by-person or dropping a live link.
+        fun cancelPairing(id: String) {
+            synchronized(gate.lock) {
+                val conn = _connections.value[id]
+                if (conn != null && conn.state.value == SatelliteSessionState.Live) return
+                gate.advanceDisconnectGeneration(id)
+                gate.noteAwaitingApproval(id, false)
+                conn?.markDisconnected()
+            }
+        }
+
         private fun disconnectAt(id: String): Int =
             synchronized(gate.lock) {
                 val generation = gate.advanceDisconnectGeneration(id)
+                gate.noteAwaitingApproval(id, false)
                 val conn = _connections.value[id] ?: return generation
                 val srv = conn.server.value
                 val cid = conn.connectionId
                 conn.markDisconnected()
-                val proof = cid?.let { credentialsFor(id)?.proof }
+                val proof = cid?.let { mutations.credentialsFor(id)?.proof }
                 if (cid != null && proof != null) {
-                    releaseSessionInOrder(srv, cid, proof)
+                    mutations.releaseSessionInOrder(srv, cid, proof)
                 }
                 generation
             }
 
-        private fun releaseSessionInOrder(
-            server: DiscoveredServer,
-            connectionId: String,
-            proof: String,
-        ) {
-            scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                val id = satelliteConnectionIdFor(server)
-                mutationLocks.computeIfAbsent(id) { Mutex() }.withLock {
-                    withContext(ioDispatcher) { releaseSession(server, connectionId, proof) }
-                }
-            }
-        }
-
-        private suspend fun releaseSession(
-            server: DiscoveredServer,
-            connectionId: String,
-            proof: String,
-        ) {
-            replyOrNull { discoveryRepo.disconnect(server.ip, server.httpPort, connectionId, identity.deviceId, proof) }
-        }
-
         fun forget(id: String) {
             val conn = _connections.value[id]
-            val proof = credentialsFor(id)?.proof
+            val proof = mutations.credentialsFor(id)?.proof
             if (conn != null && proof != null) {
-                val srv = conn.server.value
-                scope.launch(ioDispatcher) {
-                    replyOrNull { discoveryRepo.unpair(srv.ip, srv.httpPort, identity.deviceId, proof) }
-                }
+                mutations.unpairInBackground(conn.server.value, proof)
             }
             disconnect(id)
             gate.forget(id)
@@ -744,3 +688,54 @@ class SatelliteConnectionManager
             private const val DISC_TIMEOUT_MS = 4000
         }
     }
+
+private fun noteMouseControlGrant(
+    hostFacts: SatelliteHostFacts,
+    id: String,
+    resp: SessionResponse,
+) {
+    val denyReason = if (resp.hostFeatures.mouseControl.granted) null else resp.hostFeatures.mouseControl.reason
+    if (denyReason == null) return
+    hostFacts.features.noteHostRuntime(
+        id,
+        mouseControlDenyReason = denyReason,
+        backendUnavailable = hostFacts.features.featuresFor(id)?.backendUnavailable == true,
+    )
+}
+
+private data class SatelliteHostProjection(
+    val id: String,
+    val name: String,
+    val address: String,
+    val port: Int,
+    val httpPort: Int,
+    val pairPort: Int,
+)
+
+private fun satelliteHostProjection(server: DiscoveredServer): SatelliteHostProjection =
+    SatelliteHostProjection(
+        id = satelliteConnectionIdFor(server),
+        name = server.name,
+        address = server.ip,
+        port = server.udpPort,
+        httpPort = server.httpPort,
+        pairPort = server.pairPort,
+    )
+
+private class SessionAttempt(
+    val conn: SatelliteConnection,
+    val server: DiscoveredServer,
+    val intent: ConnectIntent,
+    val generation: Int,
+    val emitUserError: Boolean,
+)
+
+private class SessionPutOutcome(
+    val descriptors: List<ControllerDescriptor>? = null,
+    val error: ConnectionError? = null,
+)
+
+private fun satelliteHostsDiffer(
+    current: List<DiscoveredServer>,
+    incoming: List<DiscoveredServer>,
+): Boolean = current.map(::satelliteHostProjection).sortedBy { it.id } != incoming.map(::satelliteHostProjection).sortedBy { it.id }

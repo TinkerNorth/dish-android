@@ -17,6 +17,7 @@ import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.notification.DishNotifications
 import com.tinkernorth.dish.ui.common.DishNavigator
+import com.tinkernorth.dish.ui.main.MouseOverlayActivity
 
 internal class ConnectionsSatelliteRows(
     private val activity: Activity,
@@ -45,7 +46,7 @@ internal class ConnectionsSatelliteRows(
 
     override fun onOpenMouse(row: SatelliteRow.Known) {
         val slotId = row.summary.boundSlotIds.firstOrNull()
-        if (slotId == null) {
+        if (slotId == null && !row.sessionScopedPointer) {
             notifications.info(
                 glyph = R.drawable.ic_mouse,
                 title = activity.getString(R.string.notif_bind_first_title),
@@ -53,7 +54,7 @@ internal class ConnectionsSatelliteRows(
             )
             return
         }
-        nav.toMouse(connectionId = row.summary.id, slotId = slotId)
+        nav.toMouse(connectionId = row.summary.id, slotId = slotId ?: MouseOverlayActivity.SLOT_SESSION_POINTER)
     }
 
     override fun onHowToUpdate(row: SatelliteRow.Known) {

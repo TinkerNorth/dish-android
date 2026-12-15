@@ -9,7 +9,9 @@ import com.tinkernorth.dish.source.lights.FrameworkLightGateway
 import com.tinkernorth.dish.source.lights.LightSource
 import com.tinkernorth.dish.source.store.FeedbackActivityStore
 import com.tinkernorth.dish.source.store.FeedbackKind
+import com.tinkernorth.dish.source.store.GlobalFeatureSettingsStore
 import com.tinkernorth.dish.source.store.NO_FEEDBACK_VALUE
+import com.tinkernorth.dish.source.store.PointerRefusedStore
 import com.tinkernorth.dish.source.store.RumbleEnabledStore
 import com.tinkernorth.dish.source.store.VirtualPadFeedbackStore
 import com.tinkernorth.dish.source.store.feedbackPair
@@ -57,9 +59,38 @@ class FeedbackRouter
         private val feedbackActivity: FeedbackActivityStore,
         private val frameworkLights: FrameworkLightGateway,
         private val rumbleEnabled: RumbleEnabledStore,
+        private val pointerRefused: PointerRefusedStore,
+        private val globalFeatures: GlobalFeatureSettingsStore,
     ) {
+        internal constructor(
+            satellite: SatelliteConnectionManager,
+            native: PhysicalInputNative,
+            virtualFeedback: VirtualPadFeedbackStore,
+            rumble: RumbleRouter,
+            feedbackActivity: FeedbackActivityStore,
+            frameworkLights: FrameworkLightGateway,
+            rumbleEnabled: RumbleEnabledStore,
+        ) : this(
+            satellite = satellite,
+            native = native,
+            virtualFeedback = virtualFeedback,
+            rumble = rumble,
+            feedbackActivity = feedbackActivity,
+            frameworkLights = frameworkLights,
+            rumbleEnabled = rumbleEnabled,
+            pointerRefused = PointerRefusedStore(),
+            globalFeatures = GlobalFeatureSettingsStore(null),
+        )
+
         private val routes = FeedbackRouteCache(satellite)
         private val direct = DirectSurfacesBySlot()
+
+        fun dispatchPointerRefused(
+            sessionHandle: Int,
+            refused: Boolean,
+        ) {
+            pointerRefused.setRefused(sessionHandle, refused)
+        }
 
         fun dispatchLightbar(
             sessionHandle: Int,
@@ -134,7 +165,7 @@ class FeedbackRouter
             rightMagnitude: Int,
         ) {
             feedbackActivity.note(slotId, FeedbackKind.TRIGGER_RUMBLE, feedbackPair(leftMagnitude, rightMagnitude))
-            val rumbleOn = rumbleEnabled.isEnabled(slotId)
+            val rumbleOn = globalFeatures.rumbleAllowed && rumbleEnabled.isEnabled(slotId)
             val left = if (rumbleOn) leftMagnitude else TRIGGER_RUMBLE_STOP
             val right = if (rumbleOn) rightMagnitude else TRIGGER_RUMBLE_STOP
             testTriggerRumble(slotId, left, right)
@@ -259,10 +290,14 @@ class FeedbackRouter
             g: Int,
             b: Int,
         ) {
+            val followGame = globalFeatures.lightBarFollowsGame
+            val outR = if (followGame) r else 0
+            val outG = if (followGame) g else 0
+            val outB = if (followGame) b else 0
             when (target) {
-                is RumbleTarget.DirectUsb -> landDirectLightbar(target.deviceId, slotId, r, g, b)
-                is RumbleTarget.Framework -> frameworkLights.setColor(target.deviceId, source, r, g, b)
-                RumbleTarget.Phone -> virtualFeedback.setLightbar(r, g, b)
+                is RumbleTarget.DirectUsb -> landDirectLightbar(target.deviceId, slotId, outR, outG, outB)
+                is RumbleTarget.Framework -> frameworkLights.setColor(target.deviceId, source, outR, outG, outB)
+                RumbleTarget.Phone -> virtualFeedback.setLightbar(outR, outG, outB)
                 RumbleTarget.None -> Unit
             }
         }

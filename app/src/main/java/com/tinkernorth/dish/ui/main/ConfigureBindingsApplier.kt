@@ -5,11 +5,13 @@ package com.tinkernorth.dish.ui.main
 import android.content.Context
 import android.util.Log
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.composer.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.input.vidPidKey
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
+import com.tinkernorth.dish.hotpath.input.Transport
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.store.SlotToggleStores
 import com.tinkernorth.dish.source.usb.PathChoice
@@ -17,6 +19,7 @@ import com.tinkernorth.dish.source.usb.PhysicalPadSources
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
 import com.tinkernorth.dish.source.usb.UsbPhase
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,6 +40,9 @@ internal class ConfigureBindingsApplier(
     private val gamepadRegistry: PhysicalGamepadRegistry get() = pads.registry
     private val usbGamepadManager: UsbGamepadManager get() = pads.usb
 
+    private var activeApplyJob: Job? = null
+    private var activeRollback: ApplyRollback? = null
+
     private val _applyState = MutableStateFlow<ApplyState>(ApplyState.Idle)
     val applyState: StateFlow<ApplyState> = _applyState.asStateFlow()
 
@@ -47,14 +53,82 @@ internal class ConfigureBindingsApplier(
     fun apply(state: ConfigUiState) {
         val target = resolveApplyTarget(state) ?: return
         if (_applyState.value is ApplyState.Running) return
-        scope.launch { runApply(state, target, buildSteps(state)) }
+        val steps = buildSteps(state)
+        val rollback = captureRollback(state, target)
+        activeRollback = rollback
+        _applyState.value = ApplyState.Running(steps, 0)
+        activeApplyJob =
+            scope.launch {
+                try {
+                    runApply(state, target, steps, rollback)
+                } finally {
+                    if (activeRollback === rollback) {
+                        activeRollback = null
+                        activeApplyJob = null
+                    }
+                }
+            }
     }
+
+    fun cancelApply() {
+        val job = activeApplyJob
+        val rollback = activeRollback
+        activeApplyJob = null
+        activeRollback = null
+        job?.cancel()
+        if (rollback != null) rollbackApply(rollback)
+        _applyState.value = ApplyState.Idle
+    }
+
+    private fun captureRollback(
+        state: ConfigUiState,
+        target: ApplyTarget,
+    ): ApplyRollback {
+        val initialSlotId = target.snapshot.slotId
+        val device = initialSlotId.toIntOrNull()?.let { gamepadRegistry.devices.value[it] }
+        val priorDesired =
+            device?.let { usbGamepadManager.controllers.value[vidPidKey(it.vendorId, it.productId)]?.desired }
+        val offersDirect = target.snapshot.link == BindingLink.USB && target.snapshot.directCapable
+        val switchedToDirect = offersDirect && target.draft.directOn && priorDesired != PathChoice.Direct && device != null
+        val priorHostId = hub.bindings.value[initialSlotId] ?: state.committedHostId
+        val priorType = priorHostId?.let { hub.satTypes.value[it to initialSlotId] ?: state.committedType }
+        return ApplyRollback(
+            vendorId = device?.vendorId,
+            productId = device?.productId,
+            switchedToDirect = switchedToDirect,
+            priorHostId = priorHostId,
+            priorType = priorType,
+        )
+    }
+
+    private fun rollbackApply(rollback: ApplyRollback) {
+        val boundSlot = rollback.boundSlotId
+        if (boundSlot != null) {
+            if (rollback.priorHostId != null) {
+                hub.bind(boundSlot, rollback.priorHostId, rollback.priorType ?: CONTROLLER_TYPE_XBOX)
+            } else {
+                hub.unbind(boundSlot)
+            }
+        }
+        if (rollback.switchedToDirect && rollback.vendorId != null && rollback.productId != null) {
+            usbGamepadManager.setPathChoice(rollback.vendorId, rollback.productId, PathChoice.Standard)
+        }
+    }
+
+    private class ApplyRollback(
+        val vendorId: Int?,
+        val productId: Int?,
+        val switchedToDirect: Boolean,
+        val priorHostId: String?,
+        val priorType: Int?,
+        var boundSlotId: String? = null,
+    )
 
     private fun resolveApplyTarget(state: ConfigUiState): ApplyTarget? {
         val snapshot = state.snapshot
         val draft = state.draft
-        val type = draft?.type
         val host = state.hosts.firstOrNull { it.id == draft?.hostId }
+        val type = draft?.type ?: if (host?.kind == ConnectionKind.BLUETOOTH) CONTROLLER_TYPE_XBOX else null
         val hasCoreInputs = snapshot != null && draft != null
         val hasTargetSelection = type != null && host != null
         if (!hasCoreInputs || !hasTargetSelection) {
@@ -70,6 +144,7 @@ internal class ConfigureBindingsApplier(
 
     private fun finished(
         target: ApplyTarget,
+        slotId: String = target.snapshot.slotId,
         errorMessage: String? = null,
         warningMessage: String? = null,
     ) = ApplyState.Finished(
@@ -77,6 +152,7 @@ internal class ConfigureBindingsApplier(
         warningMessage = warningMessage,
         hostName = target.host.label,
         controllerName = target.snapshot.name,
+        slotId = slotId,
     )
 
     // Local delivery gates, persisted per slot. Rumble applies regardless of the controller's
@@ -100,6 +176,7 @@ internal class ConfigureBindingsApplier(
         state: ConfigUiState,
         target: ApplyTarget,
         steps: List<ApplyStep>,
+        rollback: ApplyRollback,
     ) {
         var done = 0
         _applyState.value = ApplyState.Running(steps, done)
@@ -115,22 +192,27 @@ internal class ConfigureBindingsApplier(
 
         val bound = hub.bind(slotId, target.host.id, target.type)
         if (!bound) {
+            clearActiveTracking(rollback)
             _applyState.value =
                 finished(
-                    target,
+                    target = target,
+                    slotId = slotId,
                     errorMessage =
                         context.getString(R.string.binding_apply_error_slot_gone, target.snapshot.name),
                 )
             return
         }
+        rollback.boundSlotId = slotId
 
         val applied = awaitApplied(target.host, slotId)
         done++
         _applyState.value = ApplyState.Running(steps, done)
         if (!applied) {
+            clearActiveTracking(rollback)
             _applyState.value =
                 finished(
-                    target,
+                    target = target,
+                    slotId = slotId,
                     errorMessage =
                         context.getString(R.string.binding_apply_error_no_connect, target.host.label),
                 )
@@ -138,9 +220,11 @@ internal class ConfigureBindingsApplier(
         }
 
         val fellBack = directFellBack == true
+        clearActiveTracking(rollback)
         _applyState.value =
             finished(
-                target,
+                target = target,
+                slotId = slotId,
                 warningMessage =
                     if (fellBack) {
                         context.getString(
@@ -152,6 +236,13 @@ internal class ConfigureBindingsApplier(
                         null
                     },
             )
+    }
+
+    private fun clearActiveTracking(rollback: ApplyRollback) {
+        if (activeRollback === rollback) {
+            activeRollback = null
+            activeApplyJob = null
+        }
     }
 
     // Null when this slot has no Direct path to move; otherwise whether Direct was asked for
@@ -205,14 +296,26 @@ internal class ConfigureBindingsApplier(
     // Direct replaces the framework id with a synthetic twin; Standard
     // re-enumerates the framework id. Prefer whichever exists right now.
     private fun resolveCurrentSlotId(snapshot: BindingSnapshot): String {
-        val original = snapshot.slotId.toIntOrNull() ?: return snapshot.slotId
-        if (gamepadRegistry.devices.value.containsKey(original)) return snapshot.slotId
-        if (snapshot.vendorId == 0 && snapshot.productId == 0) return snapshot.slotId
-        val twin =
-            gamepadRegistry.devices.value.values.firstOrNull {
-                it.vendorId == snapshot.vendorId && it.productId == snapshot.productId
+        val expectedTransport =
+            when (snapshot.link) {
+                BindingLink.USB -> Transport.Usb
+                BindingLink.BLUETOOTH -> Transport.Bluetooth
+                BindingLink.ONSCREEN -> null
             }
-        return twin?.id?.toString() ?: snapshot.slotId
+        return resolveCurrentSlotId(
+            identity =
+                LogicalControllerIdentity(
+                    slotId = snapshot.slotId,
+                    vendorId = snapshot.vendorId,
+                    productId = snapshot.productId,
+                    descriptor = snapshot.descriptor,
+                    name = snapshot.name,
+                    transport = expectedTransport,
+                    isUsbSynthetic = snapshot.isUsbSynthetic,
+                    isReceiverSlot = snapshot.isReceiverSlot,
+                ),
+            devices = gamepadRegistry.devices.value,
+        )
     }
 
     /**

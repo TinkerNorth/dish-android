@@ -94,7 +94,7 @@ class BluetoothHidSessionTest {
     }
 
     @Test
-    fun `onHostDisconnected from Connected drops back to Registered and clears autoConnectMac`() {
+    fun `onHostDisconnected from Connected tears down and returns to Idle`() {
         session.start(GamepadProfile.XBOX, autoConnectMac = "11:22")
         fake.fireAcquired()
         fake.fireAppRegistered()
@@ -102,9 +102,37 @@ class BluetoothHidSessionTest {
 
         fake.fireHostDisconnected("11:22")
 
-        val s = session.state.value as BluetoothSessionState.Registered
-        assertEquals(GamepadProfile.XBOX, s.profile)
-        assertEquals(null, s.autoConnectMac)
+        assertEquals(BluetoothSessionState.Idle, session.state.value)
+        assertTrue(fake.calls.any { it is FakeHidProxyClient.Call.UnregisterAndRelease })
+    }
+
+    @Test
+    fun `onHostDisconnected while Registered with matching autoConnectMac tears down and returns to Idle`() {
+        session.start(GamepadProfile.XBOX, autoConnectMac = "AA:BB:CC")
+        fake.fireAcquired()
+        fake.fireAppRegistered()
+
+        fake.fireHostDisconnected("aa:bb:cc")
+
+        assertEquals(BluetoothSessionState.Idle, session.state.value)
+        assertTrue(fake.calls.any { it is FakeHidProxyClient.Call.UnregisterAndRelease })
+    }
+
+    @Test
+    fun `onHostDisconnected while Registered with different mac or null autoConnectMac is ignored`() {
+        session.start(GamepadProfile.XBOX, autoConnectMac = "AA:BB:CC")
+        fake.fireAcquired()
+        fake.fireAppRegistered()
+
+        fake.fireHostDisconnected("11:22:33")
+        assertTrue(session.state.value is BluetoothSessionState.Registered)
+
+        session.start(GamepadProfile.XBOX, autoConnectMac = null)
+        fake.fireAcquired()
+        fake.fireAppRegistered()
+
+        fake.fireHostDisconnected("AA:BB:CC")
+        assertTrue(session.state.value is BluetoothSessionState.Registered)
     }
 
     @Test

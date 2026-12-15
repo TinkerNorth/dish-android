@@ -148,9 +148,37 @@ internal class SatellitePairingCoordinator(
         }
     }
 
+    sealed interface ManualProbeOutcome {
+        data class Keyed(
+            val sharedKey: String,
+        ) : ManualProbeOutcome
+
+        data object NeedsPin : ManualProbeOutcome
+
+        data class Failed(
+            val error: ConnectionError,
+        ) : ManualProbeOutcome
+    }
+
+    suspend fun probeManualPair(
+        id: String,
+        server: DiscoveredServer,
+    ): ManualProbeOutcome {
+        val parsed = parsePairReply(protocol.pair(id, server, pin = ""))
+        if (parsed is PairParse.Failed) return ManualProbeOutcome.Failed(parsed.error)
+        val pair = (parsed as PairParse.Ready).response
+        return if (pair.ok && pair.sharedKey != null) {
+            ManualProbeOutcome.Keyed(pair.sharedKey)
+        } else {
+            ManualProbeOutcome.NeedsPin
+        }
+    }
+
     private fun parsePairReply(reply: HttpReply?): PairParse =
         when {
             reply == null || reply.unreachable -> PairParse.Failed(unreachableMessage(reply))
+            reply.status == SatelliteProtocolNegotiator.HTTP_SERVICE_UNAVAILABLE ->
+                PairParse.Failed(ConnectionError.ServerBusy)
             reply.status == SatelliteProtocolNegotiator.HTTP_CONFLICT ->
                 PairParse.Failed(protocol.protocolRejectMessage(reply.body))
             else -> {
@@ -182,6 +210,7 @@ internal class SatellitePairingCoordinator(
         error: ConnectionError,
         generation: Int,
     ) {
+        gate.noteAwaitingApproval(conn.id, false)
         if (gate.finishCurrentApprovalPoll(conn, currentCoroutineContext().job, generation)) {
             host.onApprovalError(error)
         }

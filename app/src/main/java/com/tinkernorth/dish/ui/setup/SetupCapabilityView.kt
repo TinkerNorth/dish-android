@@ -13,24 +13,45 @@ import com.tinkernorth.dish.ui.common.setTrailingIcon
 // Bluetooth-host pick-type screen and the configure screen draw the table the
 // same way.
 fun LinearLayout.bindCapabilityRows(rows: List<SetupCapabilityRow>) {
-    removeAllViews()
-    val inflater = LayoutInflater.from(context)
-    rows.forEach { row ->
-        val rowBinding = SetupCapabilityRowBinding.inflate(inflater, this, false)
-        rowBinding.capName.setText(capabilityNameRes(row.kind))
-        val statusRes =
-            when {
-                row.available -> R.string.setup_cap_available
-                row.unknown -> R.string.setup_cap_unknown
-                else -> R.string.setup_cap_off
-            }
-        rowBinding.capStatus.setText(statusRes)
-        rowBinding.capStatus.setTextColor(context.getColor(if (row.available) R.color.colorSuccess else R.color.colorMuted))
-        if (row.inputUnknown) applyUnknown(rowBinding.capInput) else applyCheck(rowBinding.capInput, row.inputOk)
-        applyCheck(rowBinding.capDestination, row.destinationOk)
-        applyCheck(rowBinding.capType, row.typeOk)
-        addView(rowBinding.root)
+    if (childCount > rows.size) {
+        removeViews(rows.size, childCount - rows.size)
     }
+    val existingCount = childCount
+    var inflater: LayoutInflater? = null
+    for (i in rows.indices) {
+        val row = rows[i]
+        val existing = if (i < existingCount) getChildAt(i) else null
+        if (existing != null) {
+            if (existing.tag == row) continue
+            bindCapabilityRow(SetupCapabilityRowBinding.bind(existing), row)
+            existing.tag = row
+        } else {
+            val resolvedInflater = inflater ?: LayoutInflater.from(context).also { inflater = it }
+            val rowBinding = SetupCapabilityRowBinding.inflate(resolvedInflater, this, false)
+            bindCapabilityRow(rowBinding, row)
+            rowBinding.root.tag = row
+            addView(rowBinding.root)
+        }
+    }
+}
+
+private fun bindCapabilityRow(
+    rowBinding: SetupCapabilityRowBinding,
+    row: SetupCapabilityRow,
+) {
+    val context = rowBinding.root.context
+    rowBinding.capName.setText(capabilityNameRes(row.kind))
+    val statusRes =
+        when {
+            row.available -> R.string.setup_cap_available
+            row.unknown -> R.string.setup_cap_unknown
+            else -> R.string.setup_cap_off
+        }
+    rowBinding.capStatus.setText(statusRes)
+    rowBinding.capStatus.setTextColor(context.getColor(if (row.available) R.color.colorSuccess else R.color.colorMuted))
+    if (row.inputUnknown) applyUnknown(rowBinding.capInput) else applyCheck(rowBinding.capInput, row.inputOk)
+    applyCheck(rowBinding.capDestination, row.destinationOk)
+    applyCheck(rowBinding.capType, row.typeOk)
 }
 
 private fun capabilityNameRes(kind: SetupCapabilityKind): Int =

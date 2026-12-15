@@ -9,6 +9,8 @@ package com.tinkernorth.dish.source.connection
 sealed interface ConnectionError {
     data object ServerUnreachable : ConnectionError
 
+    data object ServerBusy : ConnectionError
+
     data object RepairNeeded : ConnectionError
 
     data object IdentityChanged : ConnectionError

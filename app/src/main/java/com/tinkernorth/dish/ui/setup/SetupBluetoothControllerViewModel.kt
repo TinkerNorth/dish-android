@@ -61,7 +61,7 @@ class SetupBluetoothControllerViewModel
             permission.refresh()
             combine(permission.state, registry.devices) { perm, devices ->
                 State(
-                    permissionMissing = perm.anyMissing,
+                    permissionMissing = perm.connectMissing,
                     controllers =
                         devices.values
                             .filter { it.transport == Transport.Bluetooth && !it.isDisconnecting }

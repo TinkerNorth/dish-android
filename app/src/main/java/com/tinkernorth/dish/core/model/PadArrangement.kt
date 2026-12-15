@@ -7,9 +7,30 @@ const val DEFAULT_SIZE_PERCENT = 100
 const val MIN_SIZE_PERCENT = 50
 const val MAX_SIZE_PERCENT = 200
 const val SIZE_STEP_PERCENT = 10
+const val UPRIGHT_MAX_WIDTH_DP = 560f
 
 private const val NEAR_EDGE = 0f
 private const val FAR_EDGE = 1f
+
+// Orientation bucket used to keep upright/narrow custom arrangements separate from landscape ones.
+enum class PadOrientation {
+    LANDSCAPE,
+    UPRIGHT,
+}
+
+data class PadArrangementKey(
+    val skin: GamepadSkin,
+    val orientation: PadOrientation = PadOrientation.LANDSCAPE,
+)
+
+fun padOrientationFor(
+    widthPx: Int,
+    heightPx: Int,
+    density: Float,
+): PadOrientation {
+    val narrowWidth = density > 0f && widthPx / density < UPRIGHT_MAX_WIDTH_DP
+    return if (widthPx < heightPx || narrowWidth) PadOrientation.UPRIGHT else PadOrientation.LANDSCAPE
+}
 
 // Every control the on-screen pad draws, each placed, sized and shown on its own.
 enum class PadControl {

@@ -26,6 +26,7 @@ import com.tinkernorth.dish.hotpath.input.windowFedPadIds
 import com.tinkernorth.dish.source.inputrate.FrameworkInputTimingStore
 import com.tinkernorth.dish.source.lowpower.LowPowerManager
 import com.tinkernorth.dish.source.notification.DishNotifications
+import com.tinkernorth.dish.source.store.DimTimeout
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -57,6 +58,7 @@ class GamepadActivityHost(
     private var snackbarAnchorJob: Job? = null
     private var unbufferedJoystickRequested = false
     private var performanceHintsApplied = false
+    private var useSustainedPerformance = false
     private val screenHold = MutableStateFlow(false)
     private var dims = false
 
@@ -75,6 +77,11 @@ class GamepadActivityHost(
     }
 
     val lowPower: StateFlow<LowPowerManager.State> get() = lowPowerManager.state
+
+    /** Enables or disables steady sustained clocks; only full-screen play surfaces opt in (D-82). */
+    fun setSustainedPerformance(enabled: Boolean) {
+        useSustainedPerformance = enabled
+    }
 
     fun install(notifications: DishNotifications? = null) {
         padTouchpad.install()
@@ -106,6 +113,18 @@ class GamepadActivityHost(
 
     fun cancelDimOnStop() {
         lowPowerManager.cancel()
+    }
+
+    fun setDimTimeout(timeout: DimTimeout) {
+        lowPowerManager.setInactivityDelayMs(timeout.delayMs)
+    }
+
+    fun dimNow() {
+        lowPowerManager.dimNow()
+    }
+
+    fun suppressStreamingPill() {
+        lowPowerManager.suppressStreamingHint()
     }
 
     fun setScreenHold(active: Boolean) {
@@ -209,8 +228,9 @@ class GamepadActivityHost(
 
     private fun applyPerformanceWindowHints() {
         val powerManager = activity.getSystemService(PowerManager::class.java)
-        // Trade peak clock for a stable one so latency doesn't drift as the SoC heats over a long session.
-        if (powerManager?.isSustainedPerformanceModeSupported == true) {
+        // Only full-screen play surfaces opt into sustained clocks (D-82); UI activities keep
+        // boost clocks available for smooth 60/120fps scrolling.
+        if (useSustainedPerformance && powerManager?.isSustainedPerformanceModeSupported == true) {
             window.setSustainedPerformanceMode(true)
         }
         val display = ContextCompat.getDisplayOrDefault(activity)

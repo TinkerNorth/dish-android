@@ -15,13 +15,19 @@ void BridgeQueue::pushMicMute(const int32_t deviceId, const bool muted) {
     wake_.notify();
 }
 
+void BridgeQueue::pushPointerRefused(const int32_t handle, const bool refused) {
+    (void)pointerRefused_.pushDroppingOldest(PointerRefusedEdge{handle, refused});
+    wake_.notify();
+}
+
 bool BridgeQueue::hasWork() const {
-    return stopping_.load(std::memory_order_seq_cst) || !mutes_.empty() || !reports_.empty();
+    return stopping_.load(std::memory_order_seq_cst) || !mutes_.empty() ||
+           !pointerRefused_.empty() || !reports_.empty();
 }
 
 bool BridgeQueue::waitForWork() {
     wake_.sleepUnless([this] { return hasWork(); });
-    const bool drained = mutes_.empty() && reports_.empty();
+    const bool drained = mutes_.empty() && pointerRefused_.empty() && reports_.empty();
     return !(stopping_.load(std::memory_order_seq_cst) && drained);
 }
 
@@ -31,6 +37,12 @@ size_t BridgeQueue::drain(BridgeConsumer& consumer) {
         MicMuteEdge edge;
         if (mutes_.tryPop(edge)) {
             consumer.micMute(edge.deviceId, edge.muted);
+            handed++;
+            continue;
+        }
+        PointerRefusedEdge refused;
+        if (pointerRefused_.tryPop(refused)) {
+            consumer.pointerRefused(refused.handle, refused.refused);
             handed++;
             continue;
         }

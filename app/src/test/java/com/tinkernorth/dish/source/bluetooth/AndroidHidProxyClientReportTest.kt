@@ -2,10 +2,13 @@
 
 package com.tinkernorth.dish.source.bluetooth
 
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothHidDevice
+import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.content.Context
+import com.tinkernorth.dish.core.input.GamepadProfile
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -120,5 +123,80 @@ class AndroidHidProxyClientReportTest {
         hidCallback().onConnectionStateChanged(deviceAt("AA:BB"), BluetoothProfile.STATE_DISCONNECTED)
 
         assertNull(connectedDevice())
+    }
+
+    private class RecordingEvents : HidProxyClient.Events {
+        val errors = mutableListOf<String>()
+
+        override fun onAcquired() = Unit
+
+        override fun onReleased() = Unit
+
+        override fun onAppRegistered() = Unit
+
+        override fun onAppUnregistered() = Unit
+
+        override fun onHostConnected(
+            mac: String,
+            name: String?,
+        ) = Unit
+
+        override fun onHostDisconnected(mac: String) = Unit
+
+        override fun onError(message: String) {
+            errors += message
+        }
+    }
+
+    @Test
+    fun `acquire returning false from getProfileProxy reports error immediately`() {
+        val adapter =
+            mockk<BluetoothAdapter>(relaxed = true) {
+                every { isEnabled } returns true
+                every { getProfileProxy(any(), any(), any()) } returns false
+            }
+        val manager = mockk<BluetoothManager> { every { this@mockk.adapter } returns adapter }
+        every { context.getSystemService(Context.BLUETOOTH_SERVICE) } returns manager
+        val events = RecordingEvents()
+
+        client.acquire(events)
+
+        assertTrue(events.errors.single().isNotBlank())
+    }
+
+    @Test
+    fun `registerApp returning false notifies error instead of hanging`() {
+        val hid =
+            mockk<BluetoothHidDevice>(relaxed = true) {
+                every { registerApp(any(), any(), any(), any(), any()) } returns false
+            }
+        setField("hidDevice", hid)
+        val events = RecordingEvents()
+        setField("events", events)
+
+        client.registerApp(GamepadProfile.XBOX)
+
+        assertTrue(events.errors.single().isNotBlank())
+    }
+
+    @Test
+    fun `connectToHost returning false notifies error instead of hanging`() {
+        val adapter =
+            mockk<BluetoothAdapter>(relaxed = true) {
+                every { getRemoteDevice("AA:BB:CC:DD:EE:FF") } returns deviceAt("AA:BB:CC:DD:EE:FF")
+            }
+        val manager = mockk<BluetoothManager> { every { this@mockk.adapter } returns adapter }
+        every { context.getSystemService(Context.BLUETOOTH_SERVICE) } returns manager
+        val hid =
+            mockk<BluetoothHidDevice>(relaxed = true) {
+                every { connect(any()) } returns false
+            }
+        setField("hidDevice", hid)
+        val events = RecordingEvents()
+        setField("events", events)
+
+        client.connectToHost("AA:BB:CC:DD:EE:FF")
+
+        assertTrue(events.errors.single().isNotBlank())
     }
 }

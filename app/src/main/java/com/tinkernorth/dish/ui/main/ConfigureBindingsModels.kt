@@ -57,6 +57,10 @@ data class BindingSnapshot(
     // framework device with a synthetic twin (or vice versa).
     val vendorId: Int = 0,
     val productId: Int = 0,
+    val descriptor: String = "",
+    val directNeedsReplug: Boolean = false,
+    val isUsbSynthetic: Boolean = false,
+    val isReceiverSlot: Boolean = false,
 )
 
 // One "Emulate as" choice. Rendered from the satellite's catalog; `id` is the
@@ -134,10 +138,23 @@ data class ConfigUiState(
     // refused. Both outlive a re-probe, which is why they sit beside `moonlight` rather than in it.
     val moonlightPairing: MoonlightPairingUi? = null,
     val moonlightFailure: MoonlightFailure? = null,
+    val committedHostId: String? = null,
+    val committedType: Int? = null,
+    val committedDirectOn: Boolean = false,
+    val hasUserEditedBinding: Boolean = false,
 ) {
     val selectedHost: BindingHost? get() = hosts.firstOrNull { it.id == draft?.hostId }
     val noHosts: Boolean get() = hosts.isEmpty()
     val hostChosen: Boolean get() = selectedHost != null
+    val isDirty: Boolean
+        get() {
+            val d = draft ?: return false
+            if (snapshot?.bound != true) return hasUserEditedBinding
+            val hostChanged = d.hostId != committedHostId
+            val directChanged = d.directOn != committedDirectOn
+            val typeChanged = if (committedType != null) d.type != committedType else hasUserEditedBinding
+            return hostChanged || directChanged || typeChanged
+        }
 
     // A Bluetooth host is profile-driven (always Ready); a resolved type (remembered/manual/catalog)
     // is Ready; a failed fetch with nothing cached is Error; otherwise the catalog is still loading.
@@ -272,6 +289,7 @@ sealed interface ApplyState {
         val warningMessage: String?,
         val hostName: String,
         val controllerName: String,
+        val slotId: String = "",
     ) : ApplyState
 }
 

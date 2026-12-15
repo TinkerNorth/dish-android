@@ -2,9 +2,13 @@
 
 #pragma once
 
+#if defined(__APPLE__)
+#include <dispatch/dispatch.h>
+#else
 #include <errno.h>
 #include <semaphore.h>
 #include <time.h>
+#endif
 
 #include <atomic>
 #include <cstdint>
@@ -16,15 +20,26 @@ namespace dish_hot {
 // work after it has said it is going to sleep, so no item is left waiting for the next one.
 class WorkerWake {
   public:
+#if defined(__APPLE__)
+    WorkerWake() noexcept : wake_(dispatch_semaphore_create(0)) {}
+    ~WorkerWake() {
+        if (wake_ != nullptr) dispatch_release(wake_);
+    }
+#else
     WorkerWake() noexcept { sem_init(&wake_, 0, 0); }
     ~WorkerWake() { sem_destroy(&wake_); }
+#endif
     WorkerWake(const WorkerWake&) = delete;
     WorkerWake& operator=(const WorkerWake&) = delete;
 
     void notify() noexcept {
         if (sleeping_.load(std::memory_order_seq_cst) &&
             sleeping_.exchange(false, std::memory_order_seq_cst)) {
+#if defined(__APPLE__)
+            dispatch_semaphore_signal(wake_);
+#else
             sem_post(&wake_);
+#endif
         }
     }
 
@@ -32,7 +47,11 @@ class WorkerWake {
     template <typename HasWork> void sleepUnless(HasWork&& hasWork) {
         sleeping_.store(true, std::memory_order_seq_cst);
         if (!hasWork()) {
+#if defined(__APPLE__)
+            dispatch_semaphore_wait(wake_, DISPATCH_TIME_FOREVER);
+#else
             while (sem_wait(&wake_) != 0 && errno == EINTR) {}
+#endif
         }
         sleeping_.store(false, std::memory_order_seq_cst);
     }
@@ -43,13 +62,20 @@ class WorkerWake {
     template <typename HasWork> void sleepUnlessFor(HasWork&& hasWork, const uint32_t timeoutMs) {
         sleeping_.store(true, std::memory_order_seq_cst);
         if (!hasWork()) {
+#if defined(__APPLE__)
+            const int64_t deltaNs =
+                static_cast<int64_t>(timeoutMs) * static_cast<int64_t>(NSEC_PER_MSEC);
+            dispatch_semaphore_wait(wake_, dispatch_time(DISPATCH_TIME_NOW, deltaNs));
+#else
             const timespec deadline = realtimeAfter(timeoutMs);
             while (sem_timedwait(&wake_, &deadline) != 0 && errno == EINTR) {}
+#endif
         }
         sleeping_.store(false, std::memory_order_seq_cst);
     }
 
   private:
+#if !defined(__APPLE__)
     static timespec realtimeAfter(const uint32_t ms) {
         constexpr int64_t kMsPerSecond = 1000;
         constexpr int64_t kNsPerMs = 1000000;
@@ -64,6 +90,9 @@ class WorkerWake {
     }
 
     sem_t wake_;
+#else
+    dispatch_semaphore_t wake_;
+#endif
     std::atomic<bool> sleeping_{false};
 };
 

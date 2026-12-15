@@ -31,6 +31,7 @@ class FeedbackSink {
     virtual void micLed(int handle, const dish_wire::MicLedPayload& led) = 0;
     virtual void audio(int handle, int lane, const dish_wire::AudioFrameHeader& header,
                        const uint8_t* opus, size_t opusLen) = 0;
+    virtual void pointerRefused(int handle, bool refused) = 0;
 
   protected:
     ~FeedbackSink() = default;

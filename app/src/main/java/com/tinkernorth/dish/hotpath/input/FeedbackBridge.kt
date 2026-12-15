@@ -68,4 +68,13 @@ object FeedbackBridge {
     ) {
         router?.dispatchMicLed(sessionHandle, controllerIndex, state)
     }
+
+    /** Protocol 5 MSG_POINTER_REFUSED (0x0017): UIPI refusal state on a live session handle. */
+    @JvmStatic
+    fun dispatchPointerRefused(
+        sessionHandle: Int,
+        refused: Boolean,
+    ) {
+        router?.dispatchPointerRefused(sessionHandle, refused)
+    }
 }

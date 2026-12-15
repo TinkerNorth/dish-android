@@ -14,12 +14,27 @@ import com.tinkernorth.dish.core.net.SESSION_SALT_BYTES
 import com.tinkernorth.dish.core.net.TOKEN_BYTES
 import com.tinkernorth.dish.core.net.deriveSessionKey
 import com.tinkernorth.dish.core.net.hexToBytes
+import com.tinkernorth.dish.source.store.DeviceNameStore
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.util.UUID
 
 // USER_INITIATED surfaces failures; the silent intents rely on the row chip for feedback.
 enum class ConnectIntent { USER_INITIATED, AUTO_RECONNECT, RETRY_AFTER_DEATH }
+
+sealed interface ManualSatelliteConnectResult {
+    data class Connected(
+        val connectionId: String,
+    ) : ManualSatelliteConnectResult
+
+    data class PairingRequired(
+        val server: DiscoveredServer,
+    ) : ManualSatelliteConnectResult
+
+    data class Failed(
+        val error: ConnectionError,
+    ) : ManualSatelliteConnectResult
+}
 
 sealed class ConnectionEvent {
     data class PairingRequired(
@@ -123,12 +138,31 @@ internal fun SatelliteConnection.restartForFreshPut(requiresLiveSession: Boolean
     return true
 }
 
-// Lazy per-install satellite client identity (device id persisted once, plus device model name).
+// Live heartbeat-ack occupancy snapshot for one satellite session.
+data class SatelliteLiveOccupancy(
+    val totalActiveControllers: Int,
+    val activeBitmap: Int,
+    val vigemAvailable: Boolean?,
+    val pointerRefused: Boolean,
+)
+
+// Transient & persistent link diagnostics per satellite id surfaced on PC cards (P11, P14, P16, P24, P26, P29).
+data class SatelliteLinkDiagnostics(
+    val retryAtMs: Long? = null,
+    val closeReason: Int? = null,
+    val busy503: Boolean = false,
+    val identityChanged: Boolean = false,
+    val awaitingApproval: Boolean = false,
+)
+
+// Lazy per-install satellite client identity (device id persisted once, editable display name).
 internal class SatelliteDeviceIdentity(
     private val context: Context,
+    private val deviceNameStore: DeviceNameStore? = null,
 ) {
     val deviceId: String by lazy { loadOrCreateDeviceId() }
-    val deviceName: String by lazy { Build.MODEL ?: "Android" }
+    val deviceName: String
+        get() = deviceNameStore?.currentName() ?: (Build.MODEL ?: DeviceNameStore.DEFAULT_FALLBACK)
 
     private fun loadOrCreateDeviceId(): String {
         val p = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

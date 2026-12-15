@@ -10,6 +10,7 @@ import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.net.DishProtocolCompat
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
+import com.tinkernorth.dish.source.connection.SatelliteConnection
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightTrustState
 import com.tinkernorth.dish.ui.common.StatusMarkKind
 import com.tinkernorth.dish.ui.common.StatusTone
@@ -173,14 +174,32 @@ private fun satelliteSessionDisplay(
     userStopped: Boolean,
 ): PcFactValue =
     when {
+        row.identityChanged ->
+            PcFactValue(text = CardTextSpec.Text(R.string.dish_its_key_no_longer_matches), tone = StatusTone.ERROR)
+
         row.compat == DishProtocolCompat.SATELLITE_UPDATE_REQUIRED ->
             PcFactValue(text = CardTextSpec.Text(R.string.pc_session_update_satellite), tone = StatusTone.MUTED)
 
         row.compat == DishProtocolCompat.APP_UPDATE_REQUIRED ->
             PcFactValue(text = CardTextSpec.Text(R.string.pc_session_update_dish), tone = StatusTone.MUTED)
 
+        row.awaitingApproval ->
+            PcFactValue(text = CardTextSpec.Text(R.string.dish_confirm_code_on_the_pc), tone = StatusTone.PRIMARY)
+
+        row.busy503 ->
+            PcFactValue(text = CardTextSpec.Text(R.string.dish_try_again_in_a_moment), tone = StatusTone.WARNING)
+
+        row.closeReason == SatelliteConnection.CLOSE_REASON_REPLACED ->
+            PcFactValue(text = CardTextSpec.Text(R.string.dish_replaced_by_a_newer_session), tone = StatusTone.MUTED)
+
+        row.retryRemainingSec != null ->
+            PcFactValue(
+                text = CardTextSpec.Plural(R.plurals.dish_retrying_in_n_s_slots_held, quantity = row.retryRemainingSec),
+                tone = StatusTone.WARNING,
+            )
+
         online ->
-            onlineSessionValue(row.boundPadNames, row.summary.boundSlotIds.size, row.maxSlots)
+            onlineSessionValue(row.boundPadNames, row.summary.boundSlotIds.size, row.maxSlots, row.otherSlots)
 
         userStopped ->
             PcFactValue(text = CardTextSpec.Text(R.string.pc_session_paired_not_connected), tone = StatusTone.MUTED)
@@ -199,6 +218,9 @@ private fun moonlightSessionDisplay(
         row.trust == MoonlightTrustState.NOT_PAIRED ->
             PcFactValue(text = CardTextSpec.Text(R.string.pc_session_not_paired), tone = StatusTone.MUTED)
 
+        row.takenOver && !online ->
+            PcFactValue(text = CardTextSpec.Text(R.string.dish_another_device_took_over), tone = StatusTone.WARNING)
+
         online ->
             onlineSessionValue(row.boundPadNames, maxOf(row.controllerCount, row.summary.boundSlotIds.size), row.maxSlots)
 
@@ -211,22 +233,52 @@ private fun bluetoothSessionDisplay(
 ): PcFactValue =
     when {
         online && ui.summary.boundSlotIds.isNotEmpty() ->
-            PcFactValue(text = CardTextSpec.Plural(R.plurals.pc_session_bt_one, quantity = ui.summary.boundSlotIds.size))
+            PcFactValue(text = CardTextSpec.Text(R.string.dish_one_pad_as_a_gamepad))
 
         online ->
             PcFactValue(text = CardTextSpec.Text(R.string.pc_session_bt_ready))
 
+        ui.summary.live == LinkState.Saved ->
+            PcFactValue(text = CardTextSpec.Text(R.string.dish_not_connected), tone = StatusTone.MUTED)
+
         else -> offlineSessionValue(ui.summary.live)
     }
 
-private fun onlineSessionValue(
+internal fun onlineSessionValue(
     boundPadNames: List<String>,
-    count: Int,
+    ownCount: Int,
     maxSlots: Int,
-): PcFactValue =
-    when {
-        count <= 0 -> PcFactValue(text = CardTextSpec.Plural(R.plurals.pc_session_slots_free, quantity = maxSlots))
-        count == 1 && boundPadNames.isNotEmpty() ->
+    otherSlots: Int = 0,
+): PcFactValue {
+    val total = ownCount + otherSlots
+    return when {
+        total <= 0 -> PcFactValue(text = CardTextSpec.Plural(R.plurals.dish_n_slots_free, quantity = maxSlots))
+        ownCount <= 0 && otherSlots > 0 ->
+            PcFactValue(
+                text =
+                    CardTextSpec.Plural(
+                        resId = R.plurals.dish_n_of_n_n_elsewhere,
+                        quantity = otherSlots,
+                        intArg1 = total,
+                        intArg2 = maxSlots,
+                        intArg3 = otherSlots,
+                    ),
+                tone = if (total >= maxSlots) StatusTone.WARNING else null,
+            )
+        ownCount > 0 && otherSlots > 0 ->
+            PcFactValue(
+                text =
+                    CardTextSpec.Plural(
+                        resId = R.plurals.dish_n_of_n_n_yours_n_elsewhere,
+                        quantity = total,
+                        intArg1 = total,
+                        intArg2 = maxSlots,
+                        intArg3 = ownCount,
+                        intArg4 = otherSlots,
+                    ),
+                tone = if (total >= maxSlots) StatusTone.WARNING else null,
+            )
+        ownCount == 1 && boundPadNames.isNotEmpty() ->
             PcFactValue(
                 text =
                     CardTextSpec.Text(
@@ -240,14 +292,15 @@ private fun onlineSessionValue(
             PcFactValue(
                 text =
                     CardTextSpec.Plural(
-                        resId = R.plurals.pc_session_n_of_m_yours,
-                        quantity = count,
-                        intArg1 = count,
+                        resId = R.plurals.dish_n_of_n_n_yours,
+                        quantity = ownCount,
+                        intArg1 = ownCount,
                         intArg2 = maxSlots,
-                        intArg3 = count,
+                        intArg3 = ownCount,
                     ),
             )
     }
+}
 
 private fun offlineSessionValue(live: LinkState): PcFactValue =
     when (live) {

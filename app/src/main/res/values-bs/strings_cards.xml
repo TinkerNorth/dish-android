@@ -76,23 +76,8 @@
     <string name="pc_label_session">Sesija</string>
     <string name="pc_label_pointer">Pokazivač</string>
 
-    <plurals name="pc_session_slots_free">
-        <item quantity="one">%1$d slobodan slot</item>
-        <item quantity="few">%1$d slobodna slota</item>
-        <item quantity="other">%1$d slobodnih slotova</item>
-    </plurals>
     <string name="pc_session_n_of_m_one">%1$d od %2$d · %3$s</string>
-    <plurals name="pc_session_n_of_m_yours">
-        <item quantity="one">%1$d od %2$d · %3$d tvoj</item>
-        <item quantity="few">%1$d od %2$d · %3$d tvoja</item>
-        <item quantity="other">%1$d od %2$d · %3$d tvojih</item>
-    </plurals>
     <string name="pc_session_bt_ready">Spreman za kontroler</string>
-    <plurals name="pc_session_bt_one">
-        <item quantity="one">%1$d kontroler, kao gamepad</item>
-        <item quantity="few">%1$d kontrolera, kao gamepadovi</item>
-        <item quantity="other">%1$d kontrolera, kao gamepadovi</item>
-    </plurals>
     <string name="pc_session_not_paired">Još nije uparen</string>
     <string name="pc_session_paired_not_connected">Uparen, nije povezan</string>
     <string name="pc_session_reaching">Tražim računar</string>
@@ -109,7 +94,6 @@
         <item quantity="few">%1$d izvora</item>
         <item quantity="other">%1$d izvora</item>
     </plurals>
-    <string name="pc_pointer_mouse_off">Upravljanje mišem je isključeno</string>
 
     <string name="pc_action_pair">Upari</string>
     <string name="pc_action_cancel">Otkaži</string>

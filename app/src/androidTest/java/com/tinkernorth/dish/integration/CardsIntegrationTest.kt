@@ -3,14 +3,15 @@
 
 package com.tinkernorth.dish.integration
 
-import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.constraintlayout.helper.widget.Flow
@@ -18,8 +19,6 @@ import androidx.core.view.isVisible
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
-import androidx.test.runner.lifecycle.Stage
 import com.google.android.material.button.MaterialButton
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.CONTROLLER_TYPE_DUALSENSE
@@ -64,9 +63,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
 class CardsIntegrationTest {
@@ -81,6 +77,7 @@ class CardsIntegrationTest {
 
     @After
     fun tearDown() {
+        AppSingletons.registry.removeUsbSynthetic(TEST_SYNTHETIC_PAD)
         AppSingletons.resetConnections()
         fake?.close()
         fake = null
@@ -88,31 +85,52 @@ class CardsIntegrationTest {
 
     @Test
     fun unboundVirtualControllerCard_showsPlaceholdersBindButtonAndAddControllerCard() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        ActivityScenario.launch(MainActivity::class.java).use {
             assertTrue(
-                "controller card should render unbound state",
-                await { readFrom(scenario, ::isUnboundControllerCardReady) },
+                "home empty state should show controller and connection actions",
+                await(condition = ::isHomeEmptyStateReady),
             )
-            scenario.onActivity(::assertUnboundControllerCardDetails)
+            AppSingletons.registry.addUsbSynthetic(
+                deviceId = TEST_SYNTHETIC_PAD,
+                name = "Test USB Pad",
+                hasGyro = false,
+                pollRateHz = 0,
+                vendorId = TEST_USB_VENDOR,
+                productId = TEST_USB_PRODUCT,
+            )
+            try {
+                assertTrue(
+                    "unbound virtual controller card should show placeholders and Bind",
+                    await(condition = ::isUnboundVirtualControllerCardReady),
+                )
+            } finally {
+                AppSingletons.registry.removeUsbSynthetic(TEST_SYNTHETIC_PAD)
+            }
         }
     }
 
-    private fun isUnboundControllerCardReady(activity: MainActivity): Boolean {
-        val notBound = context.getString(R.string.binding_card_not_bound)
-        val bindLabel = context.getString(R.string.card_action_bind)
-        val sends = activity.findViewById<TextView>(R.id.tvSendsToValue)?.text?.toString()
-        val bind = activity.findViewById<MaterialButton>(R.id.btnPrimaryFilled)
-        return sends == notBound && bind?.isVisible == true && bind.text.toString() == bindLabel
+    private fun isHomeEmptyStateReady(): Boolean {
+        val root = activeWindowRoot(context.packageName) ?: return false
+        return hasVisibleText(root, context.getString(R.string.dish_no_controllers_yet)) &&
+            findClickableButton(root, context.getString(R.string.dish_add_a_controller))?.isEnabled == true &&
+            hasVisibleText(root, context.getString(R.string.dish_no_connections_yet)) &&
+            findClickableButton(root, context.getString(R.string.dish_add_a_connection))?.isEnabled == true
     }
 
-    private fun assertUnboundControllerCardDetails(activity: MainActivity) {
+    private fun isUnboundVirtualControllerCardReady(): Boolean {
+        val root = activeWindowRoot(context.packageName) ?: return false
+        val virtualName = context.getString(R.string.default_virtual_controller_name)
+        val notBound = context.getString(R.string.binding_card_not_bound)
         val notSet = context.getString(R.string.card_value_not_set)
         val notStreaming = context.getString(R.string.card_value_not_streaming)
-        assertEquals(notSet, activity.findViewById<TextView>(R.id.tvEmulateValue).text.toString())
-        assertEquals(notStreaming, activity.findViewById<TextView>(R.id.tvRatesEmpty).text.toString())
-        assertFalse(activity.findViewById<View>(R.id.btnConfigure).isVisible)
-        assertNotNull(activity.findViewById<View>(R.id.cardAddController))
-        assertNotNull(activity.findViewById<View>(R.id.btnAddController))
+        val bindLabel = context.getString(R.string.card_action_bind)
+        val configureLabel = context.getString(R.string.dish_configure_binding)
+        return hasVisibleText(root, virtualName) &&
+            hasVisibleText(root, notBound) &&
+            hasVisibleText(root, notSet) &&
+            hasVisibleText(root, notStreaming) &&
+            findClickableButton(root, bindLabel)?.isEnabled == true &&
+            findClickableButton(root, configureLabel) == null
     }
 
     @Test
@@ -131,38 +149,48 @@ class CardsIntegrationTest {
         )
         assertTrue(AppSingletons.hub.bind(VIRTUAL_SLOT_ID, id, CONTROLLER_TYPE_XBOX))
 
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        ActivityScenario.launch(MainActivity::class.java).use {
             assertTrue(
                 "bound controller card should show streaming status and Open gamepad",
-                await { readFrom(scenario, ::isBoundControllerCardStreaming) },
+                await(condition = ::isBoundControllerCardStreaming),
             )
-
-            scenario.onActivity { it.findViewById<View>(R.id.btnConfigure).performClick() }
             assertTrue(
-                "Configure icon should open ConfigureBindingsActivity",
-                await { resumedActivities().any { it is ConfigureBindingsActivity } },
+                "Configure binding should open the unified controller detail pane",
+                await { clickComposeButton(R.string.dish_configure_binding) },
             )
-            finishResumed(ConfigureBindingsActivity::class.java)
+            assertTrue(
+                "in-shell controller detail should show destination Living Room PC and Unbind",
+                await { isControllerDetailShowingHost("Living Room PC") },
+            )
+        }
+
+        val standalone =
+            Intent(context, ConfigureBindingsActivity::class.java)
+                .putExtra(ConfigureBindingsActivity.EXTRA_SLOT_ID, VIRTUAL_SLOT_ID)
+        ActivityScenario.launch<ConfigureBindingsActivity>(standalone).use {
+            assertTrue(
+                "standalone ConfigureBindingsActivity should host unified controller detail",
+                await { isControllerDetailShowingHost("Living Room PC") },
+            )
         }
     }
 
-    private fun isBoundControllerCardStreaming(activity: MainActivity): Boolean {
+    private fun isBoundControllerCardStreaming(): Boolean {
+        val root = activeWindowRoot(context.packageName) ?: return false
         val streaming = context.getString(R.string.card_status_streaming)
         val openGamepad = context.getString(R.string.card_action_open_gamepad)
-        val status = activity.findViewById<TextView>(R.id.tvStatusWords)?.text?.toString()
-        val sends =
-            activity
-                .findViewById<TextView>(R.id.tvSendsToValue)
-                ?.text
-                ?.toString()
-                .orEmpty()
-        val tonal = activity.findViewById<MaterialButton>(R.id.btnPrimaryTonal)
-        val configure = activity.findViewById<View>(R.id.btnConfigure)
-        return status == streaming &&
-            sends.contains("Living Room PC") &&
-            tonal?.isVisible == true &&
-            tonal.text.toString() == openGamepad &&
-            configure?.isVisible == true
+        val configure = context.getString(R.string.dish_configure_binding)
+        return hasVisibleText(root, streaming) &&
+            hasVisibleText(root, "Living Room PC") &&
+            findClickableButton(root, openGamepad)?.isEnabled == true &&
+            findClickableButton(root, configure)?.isEnabled == true
+    }
+
+    private fun isControllerDetailShowingHost(hostName: String): Boolean {
+        val root = activeWindowRoot(context.packageName) ?: return false
+        return hasVisibleText(root, context.getString(R.string.dish_sends_to), ignoreCase = true) &&
+            hasVisibleText(root, hostName) &&
+            findClickableButton(root, context.getString(R.string.dish_unbind))?.isEnabled == true
     }
 
     @Test
@@ -180,20 +208,24 @@ class CardsIntegrationTest {
             },
         )
 
-        ActivityScenario.launch(ConnectionsActivity::class.java).use { scenario ->
+        ActivityScenario.launch(ConnectionsActivity::class.java).use {
             assertTrue(
-                "live satellite PC card should show host name and enabled Open mouse",
-                await { readFrom(scenario, ::isLiveSatellitePcCardReady) },
+                "live satellite PC card should show host name and enabled Open mouse; " +
+                    "visible=${dumpVisibleText(context.packageName)}",
+                await(condition = ::isLiveSatellitePcCardReady),
             )
 
             AppSingletons.satellite.disconnect(id)
 
             assertTrue(
                 "stopped satellite PC card should show Ready and enabled Connect",
-                await { readFrom(scenario, ::isStoppedSatellitePcCardReady) },
+                await(condition = ::isStoppedSatellitePcCardReady),
             )
 
-            scenario.onActivity { it.findViewById<View>(R.id.btnPcActionFilled).performClick() }
+            assertTrue(
+                "Connect action should be clickable on Compose Connections card",
+                await { clickComposeButton(R.string.pc_action_connect) },
+            )
 
             assertTrue(
                 "tapping Connect should bring the satellite back to Live",
@@ -206,30 +238,38 @@ class CardsIntegrationTest {
             )
             assertTrue(
                 "reconnected satellite PC card should restore enabled Open mouse",
-                await { readFrom(scenario, ::isReconnectedSatellitePcCardReady) },
+                await(condition = ::isReconnectedSatellitePcCardReady),
             )
         }
     }
 
-    private fun isLiveSatellitePcCardReady(activity: ConnectionsActivity): Boolean {
+    private fun isLiveSatellitePcCardReady(): Boolean {
+        val root = activeWindowRoot(context.packageName) ?: return false
         val openMouse = context.getString(R.string.card_action_open_mouse)
-        val title = activity.findViewById<TextView>(R.id.tvRowTitle)?.text?.toString()
-        val tonal = activity.findViewById<MaterialButton>(R.id.btnPcActionTonal)
-        return title == "Desk PC" && tonal?.isVisible == true && tonal.isEnabled && tonal.text.toString() == openMouse
+        return hasVisibleText(root, "Desk PC") &&
+            findClickableButton(root, openMouse)?.isEnabled == true
     }
 
-    private fun isStoppedSatellitePcCardReady(activity: ConnectionsActivity): Boolean {
-        val connectLabel = context.getString(R.string.pc_action_connect)
+    private fun isStoppedSatellitePcCardReady(): Boolean {
+        val root = activeWindowRoot(context.packageName) ?: return false
         val readyStatus = context.getString(R.string.pc_status_ready)
-        val status = activity.findViewById<TextView>(R.id.tvPcStatusWords)?.text?.toString()
-        val filled = activity.findViewById<MaterialButton>(R.id.btnPcActionFilled)
-        return status == readyStatus && filled?.isVisible == true && filled.isEnabled && filled.text.toString() == connectLabel
+        val connectLabel = context.getString(R.string.pc_action_connect)
+        return hasVisibleText(root, "Desk PC") &&
+            hasVisibleText(root, readyStatus) &&
+            findClickableButton(root, connectLabel)?.isEnabled == true
     }
 
-    private fun isReconnectedSatellitePcCardReady(activity: ConnectionsActivity): Boolean {
+    private fun isReconnectedSatellitePcCardReady(): Boolean {
+        val root = activeWindowRoot(context.packageName) ?: return false
         val openMouse = context.getString(R.string.card_action_open_mouse)
-        val tonal = activity.findViewById<MaterialButton>(R.id.btnPcActionTonal)
-        return tonal?.isVisible == true && tonal.isEnabled && tonal.text.toString() == openMouse
+        return hasVisibleText(root, "Desk PC") &&
+            findClickableButton(root, openMouse)?.isEnabled == true
+    }
+
+    private fun clickComposeButton(labelRes: Int): Boolean {
+        val root = activeWindowRoot(context.packageName) ?: return false
+        val button = findClickableButton(root, context.getString(labelRes)) ?: return false
+        return button.isEnabled && button.performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
 
     @Test
@@ -752,43 +792,6 @@ class CardsIntegrationTest {
             ),
         )
 
-    private fun <A : Activity> readFrom(
-        scenario: ActivityScenario<A>,
-        predicate: (A) -> Boolean,
-    ): Boolean {
-        val matched = AtomicBoolean()
-        scenario.onActivity { matched.set(predicate(it)) }
-        return matched.get()
-    }
-
-    private fun resumedActivities(): List<Activity> {
-        val activities = AtomicReference<List<Activity>>(emptyList())
-        instrumentation.runOnMainSync { activities.set(resumedActivitiesOnMain()) }
-        return activities.get()
-    }
-
-    private fun resumedActivitiesOnMain(): List<Activity> =
-        ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).toList()
-
-    private fun <A : Activity> finishResumed(clazz: Class<A>) {
-        val count = AtomicInteger()
-        instrumentation.runOnMainSync { count.set(finishResumedOnMain(clazz)) }
-        assertTrue(count.get() > 0)
-    }
-
-    private fun <A : Activity> finishResumedOnMain(clazz: Class<A>): Int {
-        var finished = 0
-        ActivityLifecycleMonitorRegistry
-            .getInstance()
-            .getActivitiesInStage(Stage.RESUMED)
-            .filterIsInstance(clazz)
-            .forEach {
-                it.finish()
-                finished++
-            }
-        return finished
-    }
-
     private class NoopSlotActionListener : SlotActionListener {
         override fun onConfigure(slotId: String) = Unit
 
@@ -833,6 +836,9 @@ class CardsIntegrationTest {
     }
 
     private companion object {
+        const val TEST_SYNTHETIC_PAD = -1001
+        const val TEST_USB_VENDOR = 0x045E
+        const val TEST_USB_PRODUCT = 0x028E
         const val CARD_WIDTH_DP = 328f
         const val NARROW_REFLOW_WIDTH_DP = 220f
         const val MIN_TOUCH_TARGET_DP = 48f

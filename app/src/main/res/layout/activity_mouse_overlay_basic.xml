@@ -14,6 +14,34 @@
             style="@style/Widget.Dish.Toolbar"
             android:layout_width="match_parent" />
 
+        <LinearLayout
+            android:id="@+id/mouseUipiBanner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@color/dish_error_fill"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="@dimen/spacing_2xl"
+            android:paddingVertical="@dimen/spacing_md"
+            android:visibility="gone">
+
+            <ImageView
+                android:layout_width="@dimen/dish_glyph_sm"
+                android:layout_height="@dimen/dish_glyph_sm"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_warning"
+                app:tint="@color/dish_error" />
+
+            <TextView
+                style="@style/TextAppearance.Dish.BodySmall"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/spacing_md"
+                android:layout_weight="1"
+                android:text="@string/mouse_uipi_refused_banner"
+                android:textColor="@color/dish_error" />
+        </LinearLayout>
+
         <!-- Last child under the toolbar: match_parent is the rest of the window. -->
         <FrameLayout
             android:id="@+id/overlayContentFrame"
@@ -24,6 +52,7 @@
                  that split without a weight above the column, whose own children divide its
                  height: one weighted level, so nothing inside is measured twice over. -->
             <androidx.constraintlayout.widget.ConstraintLayout
+                android:id="@+id/mouseSurfaceRoot"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:paddingHorizontal="@dimen/spacing_2xl"

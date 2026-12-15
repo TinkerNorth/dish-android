@@ -10,6 +10,59 @@ import android.util.AttributeSet
 import android.view.View
 import androidx.core.content.ContextCompat
 import com.tinkernorth.dish.R
+import kotlin.math.abs
+
+private const val MAX_TRAIL_POINTS = 256
+private const val MIN_TRAIL_DELTA_PX = 1.5f
+
+internal class BoundedTrailBuffer(
+    private val capacity: Int = MAX_TRAIL_POINTS,
+    private val minDeltaPx: Float = MIN_TRAIL_DELTA_PX,
+) {
+    private val xs = FloatArray(capacity)
+    private val ys = FloatArray(capacity)
+    private var head = 0
+    var size: Int = 0
+        private set
+
+    fun append(
+        x: Float,
+        y: Float,
+    ) {
+        if (capacity <= 0) return
+        if (size > 0) {
+            val lastIdx = (head + size - 1) % capacity
+            if (abs(x - xs[lastIdx]) < minDeltaPx && abs(y - ys[lastIdx]) < minDeltaPx) {
+                return
+            }
+        }
+        if (size < capacity) {
+            val tailIdx = (head + size) % capacity
+            xs[tailIdx] = x
+            ys[tailIdx] = y
+            size++
+        } else {
+            xs[head] = x
+            ys[head] = y
+            head = (head + 1) % capacity
+        }
+    }
+
+    fun populatePath(path: Path) {
+        path.rewind()
+        if (size == 0) return
+        path.moveTo(xs[head], ys[head])
+        for (i in 1 until size) {
+            val idx = (head + i) % capacity
+            path.lineTo(xs[idx], ys[idx])
+        }
+    }
+
+    fun clear() {
+        head = 0
+        size = 0
+    }
+}
 
 // Wire sticks are XUSB up-positive while screen pixels grow downward, so the stick plot
 // flips Y here and nowhere else (the touch plot draws direct: MSG_TOUCHPAD is down-positive
@@ -39,6 +92,7 @@ class StickPlotView
         private var x = 0f
         private var y = 0f
         private val trail = Path()
+        private val trailBuffer = BoundedTrailBuffer()
         private var trailActive = false
 
         private val boxPaint =
@@ -69,15 +123,15 @@ class StickPlotView
             x = sample.x.coerceIn(-1f, 1f)
             y = sample.y.coerceIn(-1f, 1f)
             if (trailActive) {
-                val px = toPxX(x)
-                val py = toPxY(y)
-                if (trail.isEmpty) trail.moveTo(px, py) else trail.lineTo(px, py)
+                trailBuffer.append(toPxX(x), toPxY(y))
+                trailBuffer.populatePath(trail)
             }
             invalidate()
         }
 
         fun startTrail() {
-            trail.reset()
+            trailBuffer.clear()
+            trail.rewind()
             trailActive = true
             invalidate()
         }
@@ -88,7 +142,8 @@ class StickPlotView
         }
 
         fun clearTrail() {
-            trail.reset()
+            trailBuffer.clear()
+            trail.rewind()
             invalidate()
         }
 
@@ -126,6 +181,8 @@ class TouchPlotView
         private var click = false
         private val trail0 = Path()
         private val trail1 = Path()
+        private val trail0Buffer = BoundedTrailBuffer()
+        private val trail1Buffer = BoundedTrailBuffer()
 
         private val boxPaint =
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -160,8 +217,8 @@ class TouchPlotView
         // Wire coords are full-range int16 in both axes, +Y down.
         fun update(snapshot: InputSnapshot) {
             click = snapshot.click
-            f0 = trackFinger(snapshot.f0Active, snapshot.f0X, snapshot.f0Y, trail0)
-            f1 = trackFinger(snapshot.f1Active, snapshot.f1X, snapshot.f1Y, trail1)
+            f0 = trackFinger(snapshot.f0Active, snapshot.f0X, snapshot.f0Y, trail0Buffer, trail0)
+            f1 = trackFinger(snapshot.f1Active, snapshot.f1X, snapshot.f1Y, trail1Buffer, trail1)
             invalidate()
         }
 
@@ -169,15 +226,20 @@ class TouchPlotView
             active: Boolean,
             wireX: Int,
             wireY: Int,
+            buffer: BoundedTrailBuffer,
             trail: Path,
         ): Pair<Float, Float>? {
             if (!active) {
-                trail.reset()
+                if (buffer.size > 0) {
+                    buffer.clear()
+                    trail.rewind()
+                }
                 return null
             }
             val px = touchPlotFraction(wireX) * width
             val py = touchPlotFraction(wireY) * height
-            if (trail.isEmpty) trail.moveTo(px, py) else trail.lineTo(px, py)
+            buffer.append(px, py)
+            buffer.populatePath(trail)
             return px to py
         }
 

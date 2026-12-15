@@ -4,6 +4,8 @@ package com.tinkernorth.dish.integration
 
 import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.core.model.DiscoveredServer
+import com.tinkernorth.dish.core.net.DISH_PROTOCOL_CURRENT
+import com.tinkernorth.dish.core.net.DISH_PROTOCOL_MIN
 import com.tinkernorth.dish.core.net.bytesToHex
 import com.tinkernorth.dish.core.net.deriveSessionKey
 import com.tinkernorth.dish.core.net.hexToBytes
@@ -73,6 +75,8 @@ class FakeSatellite(
     @Volatile private var lastClientAddress: SocketAddress? = null
 
     @Volatile private var lastControllers = JSONArray()
+
+    @Volatile private var lastMouseControlGranted = false
 
     val sessionPuts = CopyOnWriteArrayList<JSONObject>()
     val reconcileGets = CopyOnWriteArrayList<String>()
@@ -453,6 +457,7 @@ class FakeSatellite(
             )
         }
         val wantsMouse = json.optJSONObject("hostFeatures")?.optBoolean("mouseControl") ?: false
+        lastMouseControlGranted = wantsMouse
         val response =
             JSONObject()
                 .put("connectionId", "conn_fake01")
@@ -489,7 +494,7 @@ class FakeSatellite(
                 .put("connectionId", connectionId)
                 .put("epoch", ackEpochOverride ?: epoch)
                 .put("controllers", controllers)
-                .put("hostFeatures", JSONObject().put("mouseControl", JSONObject().put("granted", false)))
+                .put("hostFeatures", JSONObject().put("mouseControl", JSONObject().put("granted", lastMouseControlGranted)))
         return "200 OK" to view.toString()
     }
 
@@ -684,8 +689,8 @@ class FakeSatellite(
             .getOrElse { Cipher.getInstance("ChaCha20-Poly1305") }
 
     private companion object {
-        const val PROTOCOL_VERSION = 4
-        const val PROTOCOL_VERSION_MIN = 1
+        const val PROTOCOL_VERSION = DISH_PROTOCOL_CURRENT
+        const val PROTOCOL_VERSION_MIN = DISH_PROTOCOL_MIN
 
         const val OP_GAMEPAD = 0x0001
         const val GAMEPAD_BUTTONS_END = 7

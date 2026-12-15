@@ -4,35 +4,17 @@
     <!-- MainActivity-Dashboard. Begriffe folgen den LinkState-Chips:
          ein gemerkter/gekoppelter Eintrag ist „gekoppelt"; ein
          Connected-Eintrag ist „online". -->
-    <plurals name="status_remembered">
-        <item quantity="one">%1$d gekoppelt</item>
-        <item quantity="other">%1$d gekoppelt</item>
-    </plurals>
-    <string name="status_tap_manage">Auf Verwalten tippen, um eine hinzuzufügen</string>
-    <plurals name="status_connected_of">
-        <item quantity="one">%1$d von %2$d online</item>
-        <item quantity="other">%1$d von %2$d online</item>
-    </plurals>
     <!-- Dashboard-Chrome (activity_main.xml). -->
     <string name="section_connections">VERBINDUNGEN</string>
     <string name="section_controllers">CONTROLLER</string>
-    <string name="dashboard_connections_empty">Noch keine Verbindungen</string>
-    <string name="action_manage">Verwalten</string>
 
     <!-- Verbindungen-Seite (activity_connections.xml). -->
     <string name="title_connections">Verbindungen</string>
-    <string name="section_satellites">SATELLITEN</string>
-    <string name="section_bluetooth_hosts">BLUETOOTH-HOSTS</string>
-    <string name="action_scan">Suchen</string>
     <string name="action_scanning">Suche läuft…</string>
     <string name="action_add">Hinzufügen</string>
-    <string name="scan_all_hint">Ein Suchlauf findet Satelliten und Moonlight-Hosts</string>
-    <string name="bt_hosts_empty">Keine gemerkten Hosts. Auf Hinzufügen tippen, um einen neuen zu registrieren</string>
 
     <!-- row_connection.xml + dynamische Zeilenbeschriftungen in ConnectionsActivity. -->
-    <string name="action_connect">Verbinden</string>
     <string name="action_repair_short">Neu koppeln</string>
-    <string name="action_forget_short">Entfernen</string>
     <string name="action_cancel">Abbrechen</string>
     <string name="action_close">Schließen</string>
     <string name="bt_row_pair_from_host">Vom Host koppeln</string>
@@ -40,18 +22,12 @@
     <string name="bt_row_waiting">Warten…</string>
 
     <!-- Bestätigungsdialog für das Entfernen eines Bluetooth-Hosts. -->
-    <string name="dialog_forget_bt_title">%1$s entfernen?</string>
-    <string name="dialog_forget_bt_message">Dish merkt sich diesen Host nicht mehr. Das Telefon behält die systemseitige Kopplung. Öffne die Bluetooth-Einstellungen, um sie vollständig zu entfernen.</string>
-    <string name="dialog_forget_bt_positive">Einstellungen öffnen</string>
-    <string name="dialog_forget_bt_negative">Jetzt nicht</string>
 
     <!-- Dialog zur Auswahl des Bluetooth-Profils. -->
-    <string name="dialog_controller_profile_title">Controller-Profil</string>
 
     <!-- Banner für abgelaufene Sichtbarkeit aus ConnectionsActivity. -->
     <string name="notif_discoverability_expired_title">Sichtbarkeit abgelaufen</string>
     <string name="notif_discoverability_expired_body">Kein Host wurde rechtzeitig gekoppelt. Verlängere, um es weiter zu versuchen.</string>
-    <string name="action_re_extend">Verlängern</string>
 
     <!-- Untertitel des PIN-Dialogs, wenn der Servername bekannt ist. -->
     <string name="pair_dialog_subtitle_named">Gib den PIN ein, der auf %1$s angezeigt wird.</string>
@@ -60,7 +36,6 @@
     <string name="satellite_fallback_name">Satellit</string>
 
     <!-- item_controller-Karte (item_controller.xml). -->
-    <string name="action_unbind">Trennen</string>
 
     <!-- Touchpad-Modus-Picker. -->
     <string name="touchpad_mode_pad">Pad</string>
@@ -123,12 +98,8 @@
     <string name="bt_row_detail">%1$s • %2$s</string>
     <string name="moonlight_row_detail">Moonlight • %1$s</string>
     <string name="section_moonlight_hosts">MOONLIGHT-HOSTS</string>
-    <string name="moonlight_hosts_empty">Noch keine Moonlight-Hosts. Netzwerk scannen oder per Adresse hinzufügen.</string>
     <string name="moonlight_pin_title">Mit %1$s koppeln</string>
-    <string name="action_add_moonlight_host">Moonlight-Host hinzufügen</string>
-    <string name="add_moonlight_host_hint">Host-IP oder -Name</string>
     <string name="add_moonlight_error_host">Host-Adresse eingeben</string>
-    <string name="add_moonlight_host_helper">Nutzt der Host einen anderen Port als 47989, hänge ihn mit Doppelpunkt an: 192.168.1.20:48000</string>
     <string name="add_moonlight_error_port">Nach dem Doppelpunkt einen Port von 1 bis 65535 eingeben</string>
     <string name="add_moonlight_error_ipv6">Verwende die IPv4-Adresse des Hosts (etwa 192.168.1.20) oder seinen Namen. Eine IPv6-Adresse funktioniert hier nicht.</string>
 
@@ -200,9 +171,6 @@
 
     <string name="ml_paired_title">Mit %1$s gekoppelt</string>
     <string name="ml_paired_body">Dish startet auf diesem Host eine Sitzung, sobald ein Controller damit verbunden ist.</string>
-    <string name="ml_host_gone_body">Dish findet diesen Host nicht mehr. Erneut suchen oder per Adresse hinzufügen.</string>
-    <string name="dialog_forget_moonlight_title">%1$s entfernen?</string>
-    <string name="dialog_forget_moonlight_message">Dish löscht die Kopplung und du brauchst die PIN erneut. %1$s behält seinen eigenen Eintrag für dieses Gerät, bis du ihn dort entfernst.</string>
     <string name="ml_service_channel_name">Moonlight-Sitzung</string>
     <string name="ml_service_channel_description">Hält eine Moonlight-Sitzung aktiv, solange ein Controller damit verknüpft ist.</string>
     <string name="ml_service_title">Dish · Moonlight</string>
@@ -215,7 +183,7 @@
     <string name="ml_dest_section">Moonlight-Hosts</string>
     <string name="ml_dest_sublabel">Moonlight-Host · %1$s</string>
     <string name="ml_dest_empty_title">Keine Moonlight-Hosts gefunden</string>
-    <string name="ml_dest_empty_body">Ein PC erscheint hier, sobald Sunshine, Apollo oder Wolf darauf läuft und beide Geräte im selben Netzwerk sind. Du kannst auch einen per Adresse hinzufügen.</string>
+    <string name="ml_dest_empty_body">Ein PC erscheint hier, sobald Sunshine, Apollo oder Wolf darauf läuft und beide Geräte im selben Netzwerk sind. Du kannst auch eine benutzerdefinierte Verbindung hinzufügen.</string>
     <string name="bt_transient_ready_to_pair">Bereit zum Koppeln. Suche dieses Gerät auf deinem Host</string>
     <string name="bt_transient_acquiring">HID-Profil wird abgerufen…</string>
     <string name="bt_transient_idle">Inaktiv</string>
@@ -260,7 +228,6 @@
 
     <!-- Aktionsbeschriftungen der Dish-Benachrichtigungen. -->
     <string name="action_open_settings">Einstellungen</string>
-    <string name="action_retry">Erneut versuchen</string>
     <string name="action_open">Öffnen</string>
     <string name="action_turn_on">Einschalten</string>
     <string name="action_grant">Erlauben</string>
@@ -273,23 +240,15 @@
     <string name="notif_bt_scan_permission_title">Bluetooth-Scannen erlauben</string>
     <string name="notif_bt_scan_permission_body">Erteile die Berechtigung für Geräte in der Nähe, um neue Hosts zu finden. Gekoppelte Geräte funktionieren auch ohne sie.</string>
     <string name="discovery_source_manual">Manuell</string>
-    <string name="action_add_custom_satellite">Eigenen Satelliten hinzufügen</string>
-    <string name="add_satellite_host_hint">IP-Adresse oder Hostname</string>
-    <string name="add_satellite_https_hint">HTTPS-Port</string>
-    <string name="add_satellite_udp_hint">UDP-Port</string>
     <string name="add_satellite_error_host">IP-Adresse oder Hostname eingeben</string>
     <string name="add_satellite_error_port">Port von 1 bis 65535 eingeben</string>
     <string name="dialog_bt_device_title">Mit einem Gerät verbinden</string>
-    <string name="bt_wait_for_host">Auf Host warten</string>
-    <string name="bt_waiting_for_host_timer">Warte auf Host (%1$ds)</string>
     <string name="bt_device_empty">Noch keine Geräte gefunden</string>
     <string name="bt_device_tag_paired">Gekoppelt</string>
     <string name="bt_device_tag_available">Verfügbar</string>
     <string name="bt_scan_permission_note">Zum Scannen wird die Berechtigung für Geräte in der Nähe benötigt. Gekoppelte Geräte werden auch ohne sie angezeigt.</string>
     <string name="bt_scan_system_settings_note">Kopple ein neues Gerät zuerst in den Bluetooth-Einstellungen. Gekoppelte Geräte werden hier angezeigt.</string>
     <string name="bt_open_bluetooth_settings">Bluetooth-Einstellungen</string>
-    <string name="notif_bt_discoverability_denied_title">Sichtbarkeit abgelehnt</string>
-    <string name="notif_bt_discoverability_denied_body">Dein Host kann dieses Telefon erst sehen, wenn du es sichtbar machst.</string>
     <string name="notif_bt_adapter_off_title">Bluetooth ist aus</string>
     <string name="notif_bt_adapter_off_body">Schalte Bluetooth ein, um einen Controller-Host zu nutzen.</string>
     <string name="notif_bt_unsupported_title">Bluetooth-HID erfordert Android 9+</string>
@@ -311,6 +270,8 @@
 
     <!-- Warum eine Verbindung fehlschlug, ein String je Art, die die Verbindungsmanager melden. -->
     <string name="conn_error_server_unreachable">Server nicht erreichbar. Prüfe, ob er eingeschaltet und im selben WLAN ist.</string>
+    <string name="conn_error_title_server_busy">%1$s ist ausgelastet</string>
+    <string name="conn_error_server_busy">Gerade verbinden sich zu viele Geräte. Versuche es gleich noch einmal.</string>
     <string name="conn_error_repair_needed">Dieser Satellit erkennt dieses Gerät nicht mehr. Bitte neu koppeln.</string>
     <string name="conn_error_identity_changed">Die Sicherheitsidentität dieses Satelliten hat sich geändert. Wurde er neu installiert, entferne ihn hier und kopple ihn erneut.</string>
     <string name="conn_error_wire_failed">Der Satellit hat zugestimmt, aber die Controller-Verbindung ließ sich nicht öffnen. Versuche es erneut.</string>
@@ -341,8 +302,6 @@
     <string name="ml_notice_app_close_requested">%1$s wurde gebeten, die laufende App zu schließen.</string>
 
     <!-- Dynamischer Leer­zustand für die Satellitenliste. -->
-    <string name="discovery_empty_never_scanned">Tippe auf Suchen, um Satelliten in deinem Netzwerk zu finden</string>
-    <string name="discovery_empty_no_results">Keine Satelliten bei %1$s gefunden. Prüfe das WLAN und ob dein Host eingeschaltet ist.</string>
 
     <!-- Eigener PIN-Dialog. -->
     <string name="pair_dialog_title">Mit Satellit koppeln</string>
@@ -431,17 +390,14 @@
     <string name="error_open_url">Browser konnte nicht geöffnet werden</string>
 
     <!-- Einstellungsbildschirm (Zahnrad-Symbol auf dem Hauptbildschirm). -->
-    <string name="menu_settings">Einstellungen</string>
     <string name="settings_title">Einstellungen</string>
     <string name="settings_section_appearance">ERSCHEINUNGSBILD</string>
     <string name="settings_section_diagnostics">DIAGNOSE</string>
-    <string name="settings_section_about">INFO</string>
     <string name="settings_appearance_title">Design</string>
     <string name="settings_appearance_body">Lege fest, wie Dish aussehen soll. „System" folgt der Hell-/Dunkel-Einstellung deines Geräts.</string>
     <string name="settings_appearance_system">System</string>
     <string name="settings_appearance_light">Hell</string>
     <string name="settings_appearance_dark">Dunkel</string>
-    <string name="settings_section_leave">WENN DU DISH VERLÄSST</string>
     <string name="settings_leave_title">Dish verlassen</string>
     <string name="settings_leave_body">Lege fest, was deine Controller tun, wenn Dish nicht die App auf dem Bildschirm ist.</string>
     <string name="settings_leave_pause">Pausieren</string>
@@ -450,9 +406,7 @@
     <string name="settings_leave_pause_detail">Controller pausieren, bis du Dish wieder öffnest.</string>
     <string name="settings_leave_tile_detail">Dish verkleinert sich zu einem kleinen Fenster, wenn du es verlässt. Controller im Direkt-Modus streamen weiter und der Bildschirm bleibt an. Andere Controller pausieren, bis Dish wieder im Vollbild ist.</string>
     <string name="settings_leave_tile_detail_by_hand">Tippe auf die Streaming-Anzeige, um Dish vor dem Verlassen zu einem kleinen Fenster zu verkleinern. Controller im Direkt-Modus streamen weiter und der Bildschirm bleibt an. Andere Controller pausieren, bis Dish wieder im Vollbild ist.</string>
-    <string name="settings_section_notifications">BENACHRICHTIGUNGEN</string>
     <string name="settings_notifications_title">Benachrichtigungen</string>
-    <string name="settings_notifications_body">Während ein Controller im Hintergrund spielt, zeigt Dish, was gestreamt wird, wie lange schon, und die Stoppen-Taste.</string>
     <string name="settings_notifications_on">An. Dish zeigt seine Streaming-Benachrichtigung.</string>
     <string name="settings_notifications_off">Aus. Dish kann nicht zeigen, dass es weiter streamt.</string>
     <string name="settings_notifications_streaming_off">Die Streaming-Benachrichtigung von Dish ist in den Android-Einstellungen ausgeschaltet.</string>
@@ -471,7 +425,6 @@
     </plurals>
     <string name="settings_crash_reporting_title">Absturzberichte teilen</string>
     <string name="settings_crash_reporting_body">Teile anonymisierte Absturzprotokolle und Stack-Traces mit TinkerNorth, um Bugs zu beheben. Spielgeschehen und Controller-Eingaben sind nicht enthalten.</string>
-    <string name="settings_section_updates">UPDATES</string>
     <string name="settings_update_checks_title">Automatisch nach Updates suchen</string>
     <string name="settings_update_checks_body">Höchstens einmal pro Stunde fragt Dish bei GitHub nach, ob es eine neuere Version gibt. Die Anfrage enthält keine Kennung.</string>
     <string name="settings_update_check_now_title">Nach Updates suchen</string>
@@ -496,32 +449,24 @@
     <string name="path_reason_busy">Eine andere App verwendet diesen Controller.</string>
     <string name="path_reason_init_failed">Direktmodus konnte nicht eingerichtet werden. Standardmodus wird verwendet.</string>
     <string name="path_reason_permission_denied">USB-Berechtigung verweigert. Erteile sie für den Direktmodus.</string>    <string name="direct_failed">%1$s konnte nicht in den Direktmodus wechseln.</string>
-    <string name="path_risk_guessed">Nicht erkannt. Der Direktmodus errät die Belegung dieses Controllers, daher können einige Eingaben falsch sein. Du kannst jederzeit zurückwechseln.</string>
     <string name="direct_restore_failed">Standardmodus für %1$s konnte nicht wiederhergestellt werden. Trenne den Controller und schließe ihn erneut an.</string>
     <string name="direct_revert_to_direct">%1$s konnte nicht auf Standard wechseln. Weiterhin im Direktmodus.</string>
     <string name="path_needs_replug">Getrennt. Trenne den Controller und schließe ihn erneut an, um ihn zu verwenden.</string>
 
     <string name="binding_label_connection">Verbindung</string>
     <string name="binding_label_destination">Ziel</string>
-    <string name="binding_choose_destination">Ziel auswählen</string>
 
     <string name="binding_edge_host_lost_title">Verbindung verloren</string>
     <string name="binding_edge_host_lost_detail">%1$s reagiert nicht mehr. Eingaben kommen nicht an. Möglicherweise im Ruhezustand oder nicht im Netzwerk.</string>
     <string name="binding_edge_input_lost_title">Controller abgezogen</string>
-    <string name="binding_edge_unsteady_title">Instabile Verbindung</string>
-    <string name="binding_edge_unsteady_detail">Leitet noch weiter, aber Pakete gehen verloren. Geh näher heran oder wechsle zu USB.</string>
     <string name="binding_edge_action_reconnect">Erneut verbinden</string>
-    <string name="binding_edge_action_dismiss">Schließen</string>
-    <string name="binding_blocker_input_lost_body">Verbinde den Controller erneut, um weiter zu konfigurieren, oder schließe diesen Bildschirm.</string>
     <string name="binding_apply_error_slot_gone">%1$s ist nicht mehr verfügbar. Trennen und neu verbinden, dann erneut versuchen.</string>
     <string name="binding_apply_error_no_connect">%1$s nicht erreichbar. Stelle sicher, dass es eingeschaltet und im Netzwerk ist, und versuche es erneut.</string>
     <string name="binding_apply_warn_title">Direktmodus nicht verfügbar</string>
     <string name="binding_apply_warn_detail">%1$s ist mit %2$s im Standardmodus verbunden.</string>
     <string name="binding_label_emulate">Emulieren als</string>
-    <string name="binding_emulate_load_failed">Typen konnten nicht geladen werden. Zum Wiederholen tippen</string>
     <string name="binding_label_functions">Funktionen</string>
     <string name="binding_label_input">Eingabe</string>
-    <string name="binding_label_binding">Zuordnung</string>
     <string name="binding_link_bluetooth">Bluetooth</string>
     <string name="binding_link_onscreen">Bildschirm</string>
     <string name="binding_mode_direct">Direkt</string>
@@ -539,11 +484,9 @@
     <string name="binding_func_gyro">Gyro</string>
     <string name="binding_func_mic">Mikrofon</string>
     <string name="binding_func_speaker">Controller-Ton</string>
-    <string name="binding_mic_permission_needed">Mikrofonberechtigung nötig. Zum Erlauben tippen.</string>
     <string name="binding_mic_permission_title">Mikrofonberechtigung</string>
     <string name="binding_mic_permission_rationale">Dish nutzt das Telefonmikrofon als Mikrofon des emulierten Controllers, damit der Sprachchat am PC dich über den Controller hört. Der Ton geht nur an den gekoppelten PC, nur während du streamst, und wird nie gespeichert.</string>
     <string name="binding_mic_permission_blocked">Die Mikrofonberechtigung ist für Dish aus. Schalte sie in den Systemeinstellungen ein, um das Controller-Mikrofon zu nutzen.</string>
-    <string name="binding_mic_mute_hint">Jederzeit stummschalten: mit der Stummtaste am Controller auf dem Bildschirm oder der an einem verbundenen DualSense. Stumm heißt, es wird gar nichts gesendet.</string>
 
     <string name="mic_state_live">Mikro an</string>
     <string name="mic_state_muted">Mikro stumm</string>
@@ -558,25 +501,11 @@
     <string name="binding_rate_hz_peak">~%1$d Hz</string>
     <string name="binding_rate_pending">…</string>
     <string name="binding_card_not_bound">Nicht zugeordnet</string>
-    <string name="binding_card_no_functions">Keine</string>
     <string name="binding_action_configure">Zuordnung konfigurieren</string>
     <string name="binding_activity_title">Zuordnung konfigurieren</string>
-    <string name="binding_activity_title_bind">Controller zuordnen</string>
     <string name="binding_activity_apply">Übernehmen</string>
-    <string name="binding_activity_bind">Zuordnen</string>
-    <string name="binding_dest_carries">Überträgt</string>
-    <string name="binding_dest_no_channel">Kein Kanal</string>
-    <string name="binding_dest_host">Host</string>
-    <string name="binding_dest_bt_note">Das Telefon wird als Bluetooth-Gamepad gekoppelt. Gyro, Touchpad und Maus brauchen einen Satellit-Host.</string>
-    <string name="binding_manage_destinations">Ziele verwalten</string>
-    <string name="binding_no_hosts_title">Keine Hosts gefunden</string>
-    <string name="binding_no_hosts_body">Durchsuche dein Netzwerk nach einem Satellit-Host oder koppele einen über Bluetooth. Sobald ein Host erscheint, komm zurück, um %1$s zuzuordnen.</string>
-    <string name="binding_apply_title">Zuordnung wird übernommen…</string>
-    <string name="binding_apply_subtitle">Jede Einstellung wird an den Host gesendet.</string>
     <string name="binding_apply_success_title">Zuordnung übernommen</string>
     <string name="binding_apply_success_detail">%1$s ist auf %2$s aktiv.</string>
-    <string name="binding_apply_error_title">Einige Einstellungen wurden nicht übernommen</string>    <string name="binding_apply_action_retry">Wiederholen</string>
-    <string name="binding_desc_back">Zurück</string>
 
     <string name="settings_diagnostics_title">Diagnose</string>
     <string name="settings_diagnostics_body">Verbundene Controller und Hosts ansehen und die Eingabelatenz messen.</string>
@@ -913,8 +842,6 @@
     <string name="diagnostics_latency_estimate">Eingabe bis Host</string>
     <string name="diagnostics_estimate_parts">Poll %1$s · Telefon %2$s · Netz %3$s</string>
 
-    <string name="donate_bar_headline">Dish ist kostenlos und Open Source.</string>
-    <string name="donate_bar_dismiss">Spendenbanner schließen</string>
     <string name="donate_title">Dish unterstützen</string>
     <string name="settings_support_title">Dish unterstützen</string>
     <string name="settings_section_controller_db">CONTROLLER-DATENBANK</string>
@@ -1020,10 +947,8 @@
     <string name="overlay_action_hide_title_bar">Titelleiste ausblenden</string>
     <string name="overlay_title_bar_hidden_title">Titelleiste ausgeblendet</string>
     <string name="overlay_title_bar_hidden_body">Um sie wieder einzublenden, öffne die Einstellungen und dann Controller auf dem Bildschirm.</string>
-    <string name="settings_section_pad">CONTROLLER AUF DEM BILDSCHIRM</string>
     <string name="settings_pad_title_bar_title">Titelleiste</string>
     <string name="settings_pad_title_bar_body">Zeigt Namen, Anzeigen und Menü über den Steuerelementen. Schalte sie aus, um den Steuerelementen diesen Platz zu geben.</string>
-    <string name="settings_pad_arrange_body">Verschiebe, skaliere oder verstecke jedes Element, Stil für Stil.</string>
     <string name="pad_control_left_stick">Linker Stick</string>
     <string name="pad_control_right_stick">Rechter Stick</string>
     <string name="pad_control_left_stick_click">Klick linker Stick</string>

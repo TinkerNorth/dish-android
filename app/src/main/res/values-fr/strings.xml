@@ -3,37 +3,17 @@
 
     <!-- Tableau de bord MainActivity. Vocabulaire aligné avec les puces LinkState :
          une entrée mémorisée/appairée est « appairée » ; une entrée Connected est « en ligne ». -->
-    <plurals name="status_remembered">
-        <item quantity="one">%1$d appairée</item>
-        <item quantity="many">%1$d appairées</item>
-        <item quantity="other">%1$d appairées</item>
-    </plurals>
-    <string name="status_tap_manage">Touchez Gérer pour en ajouter une</string>
-    <plurals name="status_connected_of">
-        <item quantity="one">%1$d sur %2$d en ligne</item>
-        <item quantity="many">%1$d sur %2$d en ligne</item>
-        <item quantity="other">%1$d sur %2$d en ligne</item>
-    </plurals>
     <!-- Chrome du tableau de bord (activity_main.xml). -->
     <string name="section_connections">CONNEXIONS</string>
     <string name="section_controllers">MANETTES</string>
-    <string name="dashboard_connections_empty">Aucune connexion pour l\'instant</string>
-    <string name="action_manage">Gérer</string>
 
     <!-- Page Connexions (activity_connections.xml). -->
     <string name="title_connections">Connexions</string>
-    <string name="section_satellites">SATELLITES</string>
-    <string name="section_bluetooth_hosts">HÔTES BLUETOOTH</string>
-    <string name="action_scan">Scanner</string>
     <string name="action_scanning">Recherche…</string>
     <string name="action_add">Ajouter</string>
-    <string name="scan_all_hint">Un scan trouve les satellites et les hôtes Moonlight</string>
-    <string name="bt_hosts_empty">Aucun hôte mémorisé : touchez Ajouter pour en enregistrer un</string>
 
     <!-- row_connection.xml + libellés dynamiques des lignes dans ConnectionsActivity. -->
-    <string name="action_connect">Connecter</string>
     <string name="action_repair_short">Réappairer</string>
-    <string name="action_forget_short">Oublier</string>
     <string name="action_cancel">Annuler</string>
     <string name="action_close">Fermer</string>
     <string name="bt_row_pair_from_host">Appairer depuis l\'hôte</string>
@@ -41,18 +21,12 @@
     <string name="bt_row_waiting">En attente…</string>
 
     <!-- Boîte de dialogue de confirmation d\'oubli d\'un hôte Bluetooth. -->
-    <string name="dialog_forget_bt_title">Oublier %1$s ?</string>
-    <string name="dialog_forget_bt_message">Dish ne mémorisera plus cet hôte. Le téléphone conserve l\'appairage au niveau système. Ouvrez les paramètres Bluetooth pour le supprimer complètement.</string>
-    <string name="dialog_forget_bt_positive">Ouvrir les paramètres</string>
-    <string name="dialog_forget_bt_negative">Plus tard</string>
 
     <!-- Boîte de dialogue de sélection de profil Bluetooth. -->
-    <string name="dialog_controller_profile_title">Profil de manette</string>
 
     <!-- Bannière de fin de période de visibilité publiée depuis ConnectionsActivity. -->
     <string name="notif_discoverability_expired_title">Visibilité expirée</string>
     <string name="notif_discoverability_expired_body">Aucun hôte appairé à temps. Prolongez pour réessayer.</string>
-    <string name="action_re_extend">Prolonger</string>
 
     <!-- Sous-titre de la boîte de dialogue PIN quand le nom du serveur est connu. -->
     <string name="pair_dialog_subtitle_named">Saisissez le PIN affiché sur %1$s.</string>
@@ -61,7 +35,6 @@
     <string name="satellite_fallback_name">satellite</string>
 
     <!-- Carte item_controller (item_controller.xml). -->
-    <string name="action_unbind">Délier</string>
 
     <!-- Sélecteur du mode pavé tactile. -->
     <string name="touchpad_mode_pad">Pavé</string>
@@ -124,12 +97,8 @@
     <string name="bt_row_detail">%1$s • %2$s</string>
     <string name="moonlight_row_detail">Moonlight • %1$s</string>
     <string name="section_moonlight_hosts">HÔTES MOONLIGHT</string>
-    <string name="moonlight_hosts_empty">Aucun hôte Moonlight. Scannez le réseau ou ajoutez-en un par adresse.</string>
     <string name="moonlight_pin_title">Associer à %1$s</string>
-    <string name="action_add_moonlight_host">Ajouter un hôte Moonlight</string>
-    <string name="add_moonlight_host_hint">IP ou nom de l\'hôte</string>
     <string name="add_moonlight_error_host">Saisissez l\'adresse de l\'hôte</string>
-    <string name="add_moonlight_host_helper">Si l\'hôte utilise un autre port que 47989, ajoutez-le après deux-points : 192.168.1.20:48000</string>
     <string name="add_moonlight_error_port">Après les deux-points, saisissez un port de 1 à 65535</string>
     <string name="add_moonlight_error_ipv6">Utilisez l\'adresse IPv4 de l\'hôte (par exemple 192.168.1.20) ou son nom. Une adresse IPv6 ne fonctionne pas ici.</string>
 
@@ -201,9 +170,6 @@
 
     <string name="ml_paired_title">Associé à %1$s</string>
     <string name="ml_paired_body">Dish démarre une session sur cet hôte dès que vous y associez une manette.</string>
-    <string name="ml_host_gone_body">Dish ne trouve plus cet hôte. Relancez la recherche ou ajoutez-le par adresse.</string>
-    <string name="dialog_forget_moonlight_title">Oublier %1$s ?</string>
-    <string name="dialog_forget_moonlight_message">Dish supprime son association et le code vous sera redemandé. %1$s conserve sa propre fiche pour cet appareil tant que vous ne la supprimez pas sur cet hôte.</string>
     <string name="ml_service_channel_name">Session Moonlight</string>
     <string name="ml_service_channel_description">Maintient une session Moonlight active tant qu\'une manette y est liée.</string>
     <string name="ml_service_title">Dish · Moonlight</string>
@@ -217,7 +183,7 @@
     <string name="ml_dest_section">Hôtes Moonlight</string>
     <string name="ml_dest_sublabel">Hôte Moonlight · %1$s</string>
     <string name="ml_dest_empty_title">Aucun hôte Moonlight trouvé</string>
-    <string name="ml_dest_empty_body">Un PC apparaît ici dès que Sunshine, Apollo ou Wolf y tourne et que les deux machines sont sur le même réseau. Vous pouvez aussi en ajouter un par adresse.</string>
+    <string name="ml_dest_empty_body">Un PC apparaît ici dès que Sunshine, Apollo ou Wolf y tourne et que les deux machines sont sur le même réseau. Vous pouvez aussi ajouter une connexion personnalisée.</string>
     <string name="bt_transient_ready_to_pair">Prête à appairer : repérez cet appareil sur votre hôte</string>
     <string name="bt_transient_acquiring">Acquisition du profil HID…</string>
     <string name="bt_transient_idle">Inactive</string>
@@ -262,7 +228,6 @@
 
     <!-- Libellés d\'action des notifications Dish. -->
     <string name="action_open_settings">Paramètres</string>
-    <string name="action_retry">Réessayer</string>
     <string name="action_open">Ouvrir</string>
     <string name="action_turn_on">Activer</string>
     <string name="action_grant">Autoriser</string>
@@ -275,23 +240,15 @@
     <string name="notif_bt_scan_permission_title">Autoriser l\'analyse Bluetooth</string>
     <string name="notif_bt_scan_permission_body">Accordez l\'autorisation Appareils à proximité pour trouver de nouveaux hôtes. Les appareils associés fonctionnent sans elle.</string>
     <string name="discovery_source_manual">Manuel</string>
-    <string name="action_add_custom_satellite">Ajouter un satellite personnalisé</string>
-    <string name="add_satellite_host_hint">Adresse IP ou nom d\'hôte</string>
-    <string name="add_satellite_https_hint">Port HTTPS</string>
-    <string name="add_satellite_udp_hint">Port UDP</string>
     <string name="add_satellite_error_host">Saisissez une adresse IP ou un nom d\'hôte</string>
     <string name="add_satellite_error_port">Saisissez un port de 1 à 65535</string>
     <string name="dialog_bt_device_title">Se connecter à un appareil</string>
-    <string name="bt_wait_for_host">Attendre l\'hôte</string>
-    <string name="bt_waiting_for_host_timer">En attente de l\'hôte (%1$ds)</string>
     <string name="bt_device_empty">Aucun appareil trouvé pour l\'instant</string>
     <string name="bt_device_tag_paired">Associé</string>
     <string name="bt_device_tag_available">Disponible</string>
     <string name="bt_scan_permission_note">L\'analyse nécessite l\'autorisation Appareils à proximité. Les appareils associés s\'affichent sans elle.</string>
     <string name="bt_scan_system_settings_note">Associez d\'abord un nouvel appareil dans les paramètres Bluetooth. Les appareils associés s\'affichent ici.</string>
     <string name="bt_open_bluetooth_settings">Paramètres Bluetooth</string>
-    <string name="notif_bt_discoverability_denied_title">Visibilité refusée</string>
-    <string name="notif_bt_discoverability_denied_body">Votre hôte ne peut pas voir ce téléphone tant que vous ne l\'avez pas rendu visible.</string>
     <string name="notif_bt_adapter_off_title">Bluetooth désactivé</string>
     <string name="notif_bt_adapter_off_body">Activez le Bluetooth pour utiliser un hôte manette.</string>
     <string name="notif_bt_unsupported_title">Le Bluetooth HID nécessite Android 9+</string>
@@ -313,6 +270,8 @@
 
     <!-- Pourquoi une connexion a échoué, une chaîne par type signalé par les gestionnaires de connexion. -->
     <string name="conn_error_server_unreachable">Serveur injoignable. Vérifiez qu\'il est allumé et sur le même Wi-Fi.</string>
+    <string name="conn_error_title_server_busy">%1$s est occupé</string>
+    <string name="conn_error_server_busy">Trop d\'appareils se connectent en ce moment. Réessayez dans un instant.</string>
     <string name="conn_error_repair_needed">Ce satellite ne reconnaît plus cet appareil. Un nouvel appairage est nécessaire.</string>
     <string name="conn_error_identity_changed">L\'identité de sécurité de ce satellite a changé. S\'il a été réinstallé, oubliez-le ici et appairez-le à nouveau.</string>
     <string name="conn_error_wire_failed">Le satellite a accepté, mais la liaison de la manette ne s\'est pas ouverte. Réessayez.</string>
@@ -343,8 +302,6 @@
     <string name="ml_notice_app_close_requested">Demande envoyée à %1$s pour fermer l\'appli en cours.</string>
 
     <!-- État vide dynamique de la liste satellite. -->
-    <string name="discovery_empty_never_scanned">Touchez Scanner pour trouver des satellites sur votre réseau</string>
-    <string name="discovery_empty_no_results">Aucun satellite trouvé à %1$s. Vérifiez le Wi-Fi et que votre hôte est allumé.</string>
 
     <!-- Boîte de dialogue PIN personnalisée. -->
     <string name="pair_dialog_title">Appairer avec un satellite</string>
@@ -439,17 +396,14 @@
     <string name="error_open_url">Impossible d\'ouvrir le navigateur</string>
 
     <!-- Écran Paramètres (icône d\'engrenage sur l\'écran principal). -->
-    <string name="menu_settings">Paramètres</string>
     <string name="settings_title">Paramètres</string>
     <string name="settings_section_appearance">APPARENCE</string>
     <string name="settings_section_diagnostics">DIAGNOSTICS</string>
-    <string name="settings_section_about">À PROPOS</string>
     <string name="settings_appearance_title">Thème</string>
     <string name="settings_appearance_body">Choisissez l\'apparence de Dish. « Système » suit le réglage clair ou sombre de votre appareil.</string>
     <string name="settings_appearance_system">Système</string>
     <string name="settings_appearance_light">Clair</string>
     <string name="settings_appearance_dark">Sombre</string>
-    <string name="settings_section_leave">QUAND VOUS QUITTEZ DISH</string>
     <string name="settings_leave_title">Quitter Dish</string>
     <string name="settings_leave_body">Choisissez ce que font vos manettes quand Dish n\'est pas l\'appli à l\'écran.</string>
     <string name="settings_leave_pause">Pause</string>
@@ -458,9 +412,7 @@
     <string name="settings_leave_pause_detail">Les manettes se mettent en pause jusqu\'à ce que vous rouvriez Dish.</string>
     <string name="settings_leave_tile_detail">Dish se réduit en petite fenêtre quand vous le quittez. Les manettes en mode Direct continuent de diffuser et l\'écran reste allumé. Les autres manettes se mettent en pause jusqu\'au retour de Dish en plein écran.</string>
     <string name="settings_leave_tile_detail_by_hand">Touchez l\'indicateur de diffusion pour réduire Dish en petite fenêtre avant de le quitter. Les manettes en mode Direct continuent de diffuser et l\'écran reste allumé. Les autres manettes se mettent en pause jusqu\'au retour de Dish en plein écran.</string>
-    <string name="settings_section_notifications">NOTIFICATIONS</string>
     <string name="settings_notifications_title">Notifications</string>
-    <string name="settings_notifications_body">Pendant qu\'une manette joue en arrière-plan, Dish montre ce qui est diffusé, depuis combien de temps, et son bouton Arrêter.</string>
     <string name="settings_notifications_on">Activées. Dish affiche sa notification de diffusion.</string>
     <string name="settings_notifications_off">Désactivées. Dish ne peut pas montrer qu\'il diffuse encore.</string>
     <string name="settings_notifications_streaming_off">La notification de diffusion de Dish est désactivée dans les réglages d\'Android.</string>
@@ -480,7 +432,6 @@
     </plurals>
     <string name="settings_crash_reporting_title">Partager les rapports de plantage</string>
     <string name="settings_crash_reporting_body">Partagez avec TinkerNorth des journaux de plantage anonymisés et des traces de pile pour aider à corriger les bugs. Aucune partie ni entrée de manette n\'est incluse.</string>
-    <string name="settings_section_updates">MISES À JOUR</string>
     <string name="settings_update_checks_title">Rechercher les mises à jour automatiquement</string>
     <string name="settings_update_checks_body">Au plus une fois par heure, Dish demande à GitHub si une version plus récente existe. La requête ne contient aucun identifiant.</string>
     <string name="settings_update_check_now_title">Rechercher les mises à jour</string>
@@ -505,32 +456,24 @@
     <string name="path_reason_busy">Une autre app utilise cette manette.</string>
     <string name="path_reason_init_failed">Impossible d\'activer le Mode direct. Mode standard utilisé.</string>
     <string name="path_reason_permission_denied">Autorisation USB refusée. Accordez-la pour le Mode direct.</string>    <string name="direct_failed">Impossible de passer %1$s en Mode direct.</string>
-    <string name="path_risk_guessed">Non reconnue. Le Mode direct devine la disposition de cette manette, donc certaines entrées peuvent être mal lues. Vous pouvez revenir à tout moment.</string>
     <string name="direct_restore_failed">Impossible de restaurer le Mode standard pour %1$s. Débranchez-le puis rebranchez-le.</string>
     <string name="direct_revert_to_direct">Impossible de passer %1$s en Standard. Toujours en Mode direct.</string>
     <string name="path_needs_replug">Déconnectée. Débranchez puis rebranchez pour utiliser cette manette.</string>
 
     <string name="binding_label_connection">Connexion</string>
     <string name="binding_label_destination">Destination</string>
-    <string name="binding_choose_destination">Choisir une destination</string>
 
     <string name="binding_edge_host_lost_title">Connexion perdue</string>
     <string name="binding_edge_host_lost_detail">%1$s ne répond plus. Les entrées ne passent pas. L\'appareil est peut-être en veille ou hors du réseau.</string>
     <string name="binding_edge_input_lost_title">Manette débranchée</string>
-    <string name="binding_edge_unsteady_title">Liaison instable</string>
-    <string name="binding_edge_unsteady_detail">Toujours en cours d\'acheminement, mais des paquets sont perdus. Rapprochez-vous ou passez à l\'USB.</string>
     <string name="binding_edge_action_reconnect">Reconnecter</string>
-    <string name="binding_edge_action_dismiss">Ignorer</string>
-    <string name="binding_blocker_input_lost_body">Reconnectez la manette pour continuer la configuration ou fermez cet écran.</string>
     <string name="binding_apply_error_slot_gone">%1$s n\'est plus disponible. Débranchez-le et reconnectez-le, puis réessayez.</string>
     <string name="binding_apply_error_no_connect">Impossible de joindre %1$s. Vérifiez qu\'il est allumé et sur votre réseau, puis réessayez.</string>
     <string name="binding_apply_warn_title">Mode Direct indisponible</string>
     <string name="binding_apply_warn_detail">%1$s est lié à %2$s en mode Standard à la place.</string>
     <string name="binding_label_emulate">Émuler comme</string>
-    <string name="binding_emulate_load_failed">Impossible de charger les types. Appuyez pour réessayer</string>
     <string name="binding_label_functions">Fonctions</string>
     <string name="binding_label_input">Entrée</string>
-    <string name="binding_label_binding">Liaison</string>
     <string name="binding_link_bluetooth">Bluetooth</string>
     <string name="binding_link_onscreen">À l\'écran</string>
     <string name="binding_mode_direct">Direct</string>
@@ -548,11 +491,9 @@
     <string name="binding_func_gyro">Gyro</string>
     <string name="binding_func_mic">Microphone</string>
     <string name="binding_func_speaker">Son de la manette</string>
-    <string name="binding_mic_permission_needed">Autorisation micro requise. Touchez pour autoriser.</string>
     <string name="binding_mic_permission_title">Autorisation du micro</string>
     <string name="binding_mic_permission_rationale">Dish utilise le micro du téléphone comme micro de la manette émulée, pour que le chat vocal de votre PC vous entende à travers la manette. L\'audio part uniquement vers le PC que vous avez appairé, uniquement pendant la diffusion, et il n\'est jamais conservé.</string>
     <string name="binding_mic_permission_blocked">L\'autorisation du micro est désactivée pour Dish. Activez-la dans les réglages du système pour utiliser le micro de la manette.</string>
-    <string name="binding_mic_mute_hint">Coupez le micro quand vous voulez avec le bouton de la manette à l\'écran, ou celui d\'une DualSense connectée. Micro coupé veut dire que rien n\'est envoyé.</string>
 
     <string name="mic_state_live">Micro actif</string>
     <string name="mic_state_muted">Micro coupé</string>
@@ -567,25 +508,11 @@
     <string name="binding_rate_hz_peak">~%1$d Hz</string>
     <string name="binding_rate_pending">…</string>
     <string name="binding_card_not_bound">Non liée</string>
-    <string name="binding_card_no_functions">Aucune</string>
     <string name="binding_action_configure">Configurer la liaison</string>
     <string name="binding_activity_title">Configurer la liaison</string>
-    <string name="binding_activity_title_bind">Lier la manette</string>
     <string name="binding_activity_apply">Appliquer</string>
-    <string name="binding_activity_bind">Lier</string>
-    <string name="binding_dest_carries">Transmet</string>
-    <string name="binding_dest_no_channel">Aucun canal</string>
-    <string name="binding_dest_host">Hôte</string>
-    <string name="binding_dest_bt_note">Le téléphone s\'appaire comme manette Bluetooth. Le gyro, le pavé tactile et la souris nécessitent un hôte Satellite.</string>
-    <string name="binding_manage_destinations">Gérer les destinations</string>
-    <string name="binding_no_hosts_title">Aucun hôte trouvé</string>
-    <string name="binding_no_hosts_body">Recherchez un hôte Satellite sur votre réseau, ou appairez-en un via Bluetooth. Dès qu\'un hôte apparaît, revenez pour lier %1$s.</string>
-    <string name="binding_apply_title">Application de la liaison…</string>
-    <string name="binding_apply_subtitle">Envoi de chaque paramètre à l\'hôte.</string>
     <string name="binding_apply_success_title">Liaison appliquée</string>
     <string name="binding_apply_success_detail">%1$s est actif sur %2$s.</string>
-    <string name="binding_apply_error_title">Certains paramètres n\'ont pas été appliqués</string>    <string name="binding_apply_action_retry">Réessayer</string>
-    <string name="binding_desc_back">Retour</string>
 
     <string name="settings_diagnostics_title">Diagnostics</string>
     <string name="settings_diagnostics_body">Voir les manettes et hôtes connectés, et mesurer la latence d\'entrée.</string>
@@ -933,8 +860,6 @@
     <string name="diagnostics_latency_estimate">Entrée vers hôte</string>
     <string name="diagnostics_estimate_parts">poll %1$s · téléphone %2$s · réseau %3$s</string>
 
-    <string name="donate_bar_headline">Dish est gratuit et open source.</string>
-    <string name="donate_bar_dismiss">Fermer la bannière de don</string>
     <string name="donate_title">Soutenir Dish</string>
     <string name="settings_support_title">Soutenir Dish</string>
     <string name="settings_section_controller_db">BASE DE DONNÉES DES MANETTES</string>
@@ -1040,10 +965,8 @@
     <string name="overlay_action_hide_title_bar">Masquer la barre de titre</string>
     <string name="overlay_title_bar_hidden_title">Barre de titre masquée</string>
     <string name="overlay_title_bar_hidden_body">Pour l\'afficher à nouveau, ouvrez Paramètres, puis Manette à l\'écran.</string>
-    <string name="settings_section_pad">MANETTE À L\'ÉCRAN</string>
     <string name="settings_pad_title_bar_title">Barre de titre</string>
     <string name="settings_pad_title_bar_body">Affiche le nom, les indicateurs et le menu au-dessus des commandes. Désactivez-la pour laisser cette place aux commandes.</string>
-    <string name="settings_pad_arrange_body">Déplacez, redimensionnez ou masquez chaque commande, style par style.</string>
     <string name="pad_control_left_stick">Stick gauche</string>
     <string name="pad_control_right_stick">Stick droit</string>
     <string name="pad_control_left_stick_click">Clic du stick gauche</string>

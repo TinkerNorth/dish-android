@@ -74,6 +74,11 @@ class SatelliteCapabilitiesRepository
                 speaker = probed.controllerSpeaker,
                 hapticAudio = probed.controllerHapticAudio,
             )
+            hostFeaturesStore.noteHostRuntime(
+                satelliteId,
+                mouseControlDenyReason = probed.mouseControlDenyReason,
+                backendUnavailable = probed.backendUnavailable,
+            )
             runtimeStore.setRuntime(satelliteId, SatelliteHostRuntime(motionBackendOk = caps.motion?.available != false))
             return caps
         }

@@ -52,6 +52,7 @@
     public static void dispatchTriggerEffects(int, int, byte[]);
     public static void dispatchPlayerLeds(int, int, int);
     public static void dispatchMicLed(int, int, int);
+    public static void dispatchPointerRefused(int, boolean);
 }
 -keep class com.tinkernorth.dish.hotpath.input.MoonlightGamepadBridge {
     public static void dispatchReport(java.lang.String, int, int, int, int, int, int, int, int);

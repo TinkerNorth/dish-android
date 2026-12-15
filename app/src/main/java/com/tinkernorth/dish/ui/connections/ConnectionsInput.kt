@@ -3,7 +3,6 @@
 
 package com.tinkernorth.dish.ui.connections
 
-import com.tinkernorth.dish.core.net.isIpv6Literal
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 
 private const val MIN_PORT = 1
@@ -35,22 +34,23 @@ internal fun parseTypedSatellite(
     httpsPort: String?,
     udpPort: String?,
 ): TypedSatelliteResult {
-    val trimmedHost = host?.trim().orEmpty()
+    val parsedHost = parseHostPort(host, parsePort(httpsPort) ?: DEFAULT_HTTPS_PORT_FALLBACK)
     val https = parsePort(httpsPort)
     val udp = parsePort(udpPort)
-    val hostMissing = trimmedHost.isEmpty()
-    val hostIsIpv6 = isIpv6Literal(trimmedHost)
-    val hostInvalid = hostMissing || hostIsIpv6
+    val hostMissing = host?.trim().isNullOrEmpty()
+    val hostInvalid = parsedHost is HostPortResult.Rejected
     val portsInvalid = https == null || udp == null
     if (hostInvalid || portsInvalid) {
         return TypedSatelliteResult.Rejected(
-            hostMissing = hostMissing,
-            httpsPortInvalid = https == null,
+            hostMissing = hostMissing || (parsedHost as? HostPortResult.Rejected)?.problem == HostPortProblem.HOST_MISSING,
+            httpsPortInvalid = https == null || (parsedHost as? HostPortResult.Rejected)?.problem == HostPortProblem.PORT_INVALID,
             udpPortInvalid = udp == null,
-            hostIsIpv6 = hostIsIpv6,
+            hostIsIpv6 = false,
         )
     }
-    return TypedSatelliteResult.Accepted(TypedSatellite(trimmedHost, https, udp))
+    val accepted = (parsedHost as HostPortResult.Accepted).value
+    val effectiveHttps = if (hostHasExplicitPort(host.orEmpty())) accepted.port else https
+    return TypedSatelliteResult.Accepted(TypedSatellite(accepted.host, effectiveHttps, udp))
 }
 
 internal data class TypedMoonlightHost(
@@ -70,30 +70,30 @@ internal sealed interface TypedMoonlightResult {
     ) : TypedMoonlightResult
 }
 
-// A host alone, or a host and the port it listens on after one colon: the form every Moonlight client
-// takes. Only an IPv6 address has more colons than that, and the URLs the host is asked through
-// carry no brackets, so any of those is refused as one.
-internal fun parseTypedMoonlightHost(text: String?): TypedMoonlightResult {
-    val typed = text?.trim().orEmpty()
-    val colons = typed.count { it == ':' }
-    val isAnIpv6Attempt = typed.startsWith('[') || isIpv6Literal(typed) || colons > 1
-    return when {
-        typed.isEmpty() -> TypedMoonlightResult.Rejected(MoonlightAddressProblem.HOST_MISSING)
-        isAnIpv6Attempt -> TypedMoonlightResult.Rejected(MoonlightAddressProblem.IPV6)
-        colons == 0 -> TypedMoonlightResult.Accepted(TypedMoonlightHost(typed, MoonlightHost.DEFAULT_HTTP_PORT))
-        else -> parseHostAndPort(typed)
+internal fun parseTypedMoonlightHost(text: String?): TypedMoonlightResult =
+    when (val parsed = parseHostPort(text, MoonlightHost.DEFAULT_HTTP_PORT)) {
+        is HostPortResult.Accepted ->
+            TypedMoonlightResult.Accepted(TypedMoonlightHost(parsed.value.host, parsed.value.port))
+        is HostPortResult.Rejected ->
+            TypedMoonlightResult.Rejected(
+                when (parsed.problem) {
+                    HostPortProblem.HOST_MISSING -> MoonlightAddressProblem.HOST_MISSING
+                    HostPortProblem.PORT_INVALID -> MoonlightAddressProblem.PORT_INVALID
+                    HostPortProblem.HOST_INVALID -> MoonlightAddressProblem.IPV6
+                },
+            )
     }
+
+private fun hostHasExplicitPort(raw: String): Boolean {
+    val trimmed = raw.trim()
+    if (trimmed.startsWith('[')) {
+        val close = trimmed.indexOf(']')
+        return close > 0 && trimmed.substring(close + 1).trim().startsWith(':')
+    }
+    return trimmed.count { it == ':' } == 1
 }
 
-private fun parseHostAndPort(typed: String): TypedMoonlightResult {
-    val host = typed.substringBefore(':').trim()
-    val port = parsePort(typed.substringAfter(':'))
-    return when {
-        host.isEmpty() -> TypedMoonlightResult.Rejected(MoonlightAddressProblem.HOST_MISSING)
-        port == null -> TypedMoonlightResult.Rejected(MoonlightAddressProblem.PORT_INVALID)
-        else -> TypedMoonlightResult.Accepted(TypedMoonlightHost(host, port))
-    }
-}
+private const val DEFAULT_HTTPS_PORT_FALLBACK = 9443
 
 internal fun parsePort(text: String?): Int? {
     val port = text?.trim()?.toIntOrNull() ?: return null

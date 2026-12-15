@@ -10,6 +10,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
+import androidx.core.view.ViewGroupCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -87,9 +88,15 @@ class LowPowerDim internal constructor(
     private val insetsController = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
     private val step = activity.resources.getDimensionPixelSize(R.dimen.low_power_drift_step)
     private val margin = activity.resources.getDimensionPixelSize(R.dimen.low_power_drift_margin)
+    private val compactMargin = activity.resources.getDimensionPixelSize(R.dimen.spacing_md)
 
     internal fun install() {
+        // Below API 30, sibling root views returning WindowInsetsCompat.CONSUMED abort parent
+        // ViewGroup dispatch to later siblings (like this overlay); compat dispatch isolates each
+        // sibling branch so both the host screen and the low-power dim always receive system insets.
+        ViewGroupCompat.installCompatInsetsDispatch(content)
         ViewCompat.setOnApplyWindowInsetsListener(dim.root, ::keepClearOfTheEdges)
+        ViewCompat.requestApplyInsets(dim.root)
         lowPower.onEach(::tellTheProcess).launchIn(activity.lifecycleScope)
         activity.lifecycleScope.launch {
             activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -131,10 +138,12 @@ class LowPowerDim internal constructor(
     }
 
     private fun hideTheScreen(beneath: List<Beneath>) {
+        ViewCompat.getRootWindowInsets(dim.root)?.let { applyEdgeClearance(dim.root, it) }
         dim.root.visibility = View.VISIBLE
         beneath.forEach { it.view.visibility = View.INVISIBLE }
         insetsController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         insetsController.hide(WindowInsetsCompat.Type.systemBars())
+        ViewCompat.requestApplyInsets(dim.root)
     }
 
     private fun giveTheScreenBack(
@@ -161,9 +170,29 @@ class LowPowerDim internal constructor(
         showText(dim.tvLowPowerDetail, tileDetailFor(tile, activity.resources))
         showText(dim.tvLowPowerPaused, tilePausedFor(tile, activity.resources))
         paintMicGlyph(dim.ivLowPowerMic, micChipPaintFor(face.tile.mic))
-        dim.tvLowPowerTapToWake.isVisible = face.showsTapToWake
+        updateTapToWakeHint(face.showsTapToWake)
         val note = face.note?.let(::lowPowerNoteTextFor)?.let(activity::getString)
         showText(dim.tvLowPowerDimBody, note)
+    }
+
+    private fun updateTapToWakeHint(show: Boolean) {
+        val hint = dim.tvLowPowerTapToWake
+        hint.animate().cancel()
+        if (show) {
+            hint.alpha = 1f
+            hint.isVisible = true
+        } else if (hint.isVisible) {
+            hint
+                .animate()
+                .alpha(0f)
+                .setDuration(HINT_FADE_MS)
+                .withEndAction(::hideTapToWakeHint)
+                .start()
+        }
+    }
+
+    private fun hideTapToWakeHint() {
+        dim.tvLowPowerTapToWake.isVisible = false
     }
 
     private suspend fun drift() {
@@ -190,15 +219,31 @@ class LowPowerDim internal constructor(
         view: View,
         insets: WindowInsetsCompat,
     ): WindowInsetsCompat {
+        applyEdgeClearance(view, insets)
+        return WindowInsetsCompat.CONSUMED
+    }
+
+    private fun applyEdgeClearance(
+        view: View,
+        insets: WindowInsetsCompat,
+    ) {
         val bars = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars())
         val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
         val edges = Insets.max(bars, cutout)
-        view.setPadding(edges.left + margin, edges.top + margin, edges.right + margin, edges.bottom + margin)
-        return insets
+        val verticalMargin =
+            if (activity.resources.configuration.screenHeightDp < COMPACT_HEIGHT_DP) compactMargin else margin
+        view.setPadding(
+            edges.left + margin,
+            edges.top + verticalMargin,
+            edges.right + margin,
+            edges.bottom + verticalMargin,
+        )
     }
 
     private companion object {
         const val HINTS_SHOWN_MS = 10_000L
+        const val HINT_FADE_MS = 300L
+        const val COMPACT_HEIGHT_DP = 480
     }
 }
 

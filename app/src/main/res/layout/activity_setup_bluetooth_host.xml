@@ -30,10 +30,18 @@
         android:paddingTop="@dimen/spacing_md"
         android:paddingBottom="@dimen/low_power_chip_scroll_clearance">
 
-        <LinearLayout
+        <androidx.constraintlayout.widget.ConstraintLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical">
+            android:layout_height="wrap_content">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent"
+                app:layout_constraintWidth_max="@dimen/welcome_content_max_width">
 
             <include
                 android:id="@+id/breadcrumb"
@@ -106,8 +114,9 @@
                         app:tint="@color/colorWarning" />
 
                     <LinearLayout
-                        android:layout_width="wrap_content"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
+                        android:layout_weight="1"
                         android:layout_marginStart="@dimen/config_callout_icon_gap"
                         android:orientation="vertical">
 
@@ -119,6 +128,7 @@
                             android:text="@string/setup_bth_permission_callout_title" />
 
                         <TextView
+                            android:id="@+id/tvPermissionBody"
                             style="@style/TextAppearance.Dish.BodySmall"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
@@ -269,7 +279,8 @@
                     android:visibility="gone"
                     tools:visibility="visible" />
             </LinearLayout>
-        </LinearLayout>
+            </LinearLayout>
+        </androidx.constraintlayout.widget.ConstraintLayout>
     </androidx.core.widget.NestedScrollView>
 
     <LinearLayout

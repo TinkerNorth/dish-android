@@ -183,6 +183,15 @@ int handleWith(const SessionRef& session, const Material& m, const uint8_t* buf,
         const dish_wire::MicLedPayload led = dish_wire::decodeMicLedPayload(decrypted + 4);
         if (!dish_wire::micLedStateValid(led.state)) return 1;
         sink.micLed(handle, led);
+    } else if (msgType == dish_wire::MSG_POINTER_REFUSED &&
+               msgLen == dish_wire::POINTER_REFUSED_PAYLOAD_BYTES &&
+               decLen >= 4 + dish_wire::POINTER_REFUSED_PAYLOAD_BYTES) {
+        const dish_wire::PointerRefusedPayload pr =
+            dish_wire::decodePointerRefusedPayload(decrypted + 4);
+        if (!dish_wire::pointerRefusedStateValid(pr.state)) return 1;
+        const bool refused = pr.state == dish_wire::POINTER_REFUSED_ACTIVE;
+        s.pointerRefused.store(refused ? 1 : 0, std::memory_order_release);
+        sink.pointerRefused(handle, refused);
     }
     return 1;
 }

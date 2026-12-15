@@ -63,6 +63,21 @@ class PackageBoundaryRulesTest {
     }
 
     @Test
+    fun `pure compose ui kit importing ViewModel, Context, or data layers is caught`() {
+        val source =
+            """
+            package com.tinkernorth.dish.ui.kit
+            import android.content.Context
+            import androidx.lifecycle.ViewModel
+            import com.tinkernorth.dish.source.store.DeviceNameStore
+            import com.tinkernorth.dish.repository.ControllerRepository
+            import com.tinkernorth.dish.hotpath.input.RumbleRouter
+            """.trimIndent()
+        val hits = scanProductionBoundaries("app/src/main/java/com/tinkernorth/dish/ui/kit/BadKit.kt", source)
+        assertEquals(5, hits.size)
+    }
+
+    @Test
     fun `unit test importing Robolectric or Hilt is caught`() {
         val source =
             """
@@ -96,6 +111,8 @@ internal fun scanProductionBoundaries(
             scanSourceAndRepoImports(relativePath, pkg, imports)
         pkg.startsWith("com.tinkernorth.dish.hotpath") ->
             scanHotpathBoundaries(relativePath, source, imports)
+        pkg.startsWith("com.tinkernorth.dish.ui.kit") ->
+            scanUiKitImports(relativePath, pkg, imports)
         else -> emptyList()
     }
 }
@@ -224,11 +241,35 @@ private fun isQualifiedAndroidLogAt(
     return matchesPrefix && tokens[index + 3].kind == TokKind.DOT && tokens[index + 4].text == "Log"
 }
 
+private fun scanUiKitImports(
+    relativePath: String,
+    pkg: String,
+    imports: List<String>,
+): List<String> =
+    imports
+        .filter { imp -> UI_KIT_FORBIDDEN_IMPORTS.any(imp::startsWith) }
+        .map { imp -> "$relativePath: pure Compose kit $pkg must not import $imp" }
+
+private val UI_KIT_FORBIDDEN_IMPORTS =
+    listOf(
+        "android.app.",
+        "android.content.Context",
+        "androidx.lifecycle.ViewModel",
+        "androidx.lifecycle.viewmodel.",
+        "dagger.",
+        "javax.inject.",
+        "com.tinkernorth.dish.source.",
+        "com.tinkernorth.dish.repository.",
+        "com.tinkernorth.dish.hotpath.",
+        "com.tinkernorth.dish.composer.",
+    )
+
 private val CORE_AND_COMPOSER_FORBIDDEN_IMPORTS =
     listOf(
         "android.view.",
         "android.widget.",
         "androidx.appcompat.",
+        "androidx.compose.",
         "com.google.android.material.",
         "com.tinkernorth.dish.ui.",
     )

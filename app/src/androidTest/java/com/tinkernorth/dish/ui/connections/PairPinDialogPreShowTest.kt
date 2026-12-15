@@ -35,7 +35,13 @@ class PairPinDialogPreShowTest {
     }
 
     private fun assertDialogRetainsTitleAndSubtitle(activity: MainActivity) {
-        val dialog = PairPinDialog(activity) { }
+        var cancelCalls = 0
+
+        fun recordCancel() {
+            cancelCalls++
+        }
+
+        val dialog = PairPinDialog(activity, onCancel = ::recordCancel) {}
 
         dialog.dishTitle = "TITLE"
         dialog.dishSubtitle = "SUBTITLE"
@@ -45,9 +51,14 @@ class PairPinDialogPreShowTest {
 
         try {
             dialog.show()
+            dialog.setBusy(true)
 
             assertEquals("TITLE", dialog.dishTitle.toString())
             assertEquals("SUBTITLE", dialog.dishSubtitle.toString())
+            val cancelButton = dialog.findViewById<android.view.View>(com.tinkernorth.dish.R.id.btnPairCancel)
+            org.junit.Assert.assertTrue(cancelButton.isEnabled)
+            dialog.cancel()
+            assertEquals(1, cancelCalls)
         } finally {
             dialog.dismiss()
         }

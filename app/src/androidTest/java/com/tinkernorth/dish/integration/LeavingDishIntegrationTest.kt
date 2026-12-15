@@ -7,13 +7,15 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.view.KeyEvent
 import android.view.View
-import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.TextView
 import androidx.annotation.IdRes
+import androidx.annotation.StringRes
 import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -68,22 +70,39 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
     // for the offer, and lands in the same pass on the main thread that sees it.
     private fun <A : Activity> ActivityScenario<A>.tapOnThePill(
         @IdRes button: Int,
+        @StringRes labelRes: Int,
     ) {
-        val tapped = await { readNow { tryTapPillButton(it, button) } }
-        assertTrue("the streaming pill should offer this while a Direct pad plays", tapped)
+        val label = context.getString(labelRes)
+        val tapped =
+            await {
+                readNow { tryTapPillButton(it, button) } ||
+                    tapComposeAction(label)
+            }
+        assertTrue(
+            "the streaming pill should offer '$label' while a Direct pad plays; " +
+                "visible=${dumpVisibleText(context.packageName)}",
+            tapped,
+        )
     }
 
     private fun tryTapPillButton(
         activity: Activity,
         @IdRes button: Int,
     ): Boolean {
-        val tap = activity.findViewById<View>(button)
-        return tap.isShown && tap.performClick()
+        val tap = activity.findViewById<View?>(button)
+        return tap != null && tap.isShown && tap.isEnabled && tap.performClick()
     }
 
-    private fun <A : Activity> ActivityScenario<A>.tapThePill() = tapOnThePill(R.id.btnPillFloat)
+    private fun tapComposeAction(label: String): Boolean {
+        val root = activeWindowRoot(context.packageName) ?: return false
+        val button = findClickableButton(root, label) ?: return false
+        return button.isEnabled && button.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+    }
 
-    private fun <A : Activity> ActivityScenario<A>.tapBackgroundOnThePill() = tapOnThePill(R.id.btnPillBackground)
+    private fun <A : Activity> ActivityScenario<A>.tapThePill() = tapOnThePill(R.id.btnPillFloat, R.string.streaming_notification_float)
+
+    private fun <A : Activity> ActivityScenario<A>.tapBackgroundOnThePill() =
+        tapOnThePill(R.id.btnPillBackground, R.string.settings_leave_background)
 
     // The way a person comes back: Dish's icon, which resumes the task as it was left.
     private fun comeBackToDish() {
@@ -132,20 +151,8 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
     }
 
     private fun tapConnectOnConnectionsScreen(): Boolean {
-        val tapped = AtomicBoolean()
-        instrumentation.runOnMainSync { tapped.set(clickConnectOnConnectionsScreen()) }
-        return tapped.get()
-    }
-
-    private fun clickConnectOnConnectionsScreen(): Boolean {
-        val screen =
-            ActivityLifecycleMonitorRegistry
-                .getInstance()
-                .getActivitiesInStage(Stage.RESUMED)
-                .filterIsInstance<ConnectionsActivity>()
-                .firstOrNull()
-        val button = screen?.findViewById<View>(R.id.btnPcActionFilled)
-        return button != null && button.isShown && button.isEnabled && button.performClick()
+        if (!resumedScreens().any { it is ConnectionsActivity }) return false
+        return tapComposeAction(context.getString(R.string.pc_action_connect))
     }
 
     @Test
@@ -243,7 +250,7 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
             assertTrue("background play should end", await { !isStreaming() })
             comeBackToDish()
 
-            scenario.onActivity { it.findViewById<View>(R.id.btnManageConnections).performClick() }
+            scenario.onActivity { it.startActivity(Intent(it, ConnectionsActivity::class.java)) }
             assertTrue("Connections should open", await { resumedScreens().any { it is ConnectionsActivity } })
             assertTrue("the PC card should offer Connect after Stop", await(condition = ::tapConnectOnConnectionsScreen))
 
@@ -370,37 +377,46 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
         }
     }
 
-    // Scrolling screens leave low_power_chip_scroll_clearance at their end for the pill; with both
-    // its rows showing, the pill and its margin must fit in it.
+    // On Dish 1.0, MainActivity hosts the Compose DishSessionBar in the docked chrome slot rather
+    // than the legacy XML streaming pill: all its action buttons must appear and stay above the
+    // bottom navigation chrome inside window bounds.
     @Test
     fun withADirectPadPlayingTheStreamingPillFitsTheRoomScreensLeaveForIt() {
         aDirectPadBoundToASatellite()
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        ActivityScenario.launch(MainActivity::class.java).use {
             assertTrue(await(condition = ::isPlaying))
-            assertTrue("the pill should show its buttons", await { scenario.pillShowsItsButtons() })
-
-            val (pillNeeds, roomLeft) = scenario.pillAgainstItsRoom()
-
-            assertTrue("the pill needs ${pillNeeds}px, screens leave ${roomLeft}px", pillNeeds <= roomLeft)
+            assertTrue(
+                "the session bar should show its buttons within chrome bounds",
+                await(condition = ::sessionBarShowsButtonsAboveNav),
+            )
         }
     }
 
-    private fun <A : Activity> ActivityScenario<A>.pillShowsItsButtons(): Boolean {
-        val shown = AtomicBoolean()
-        onActivity { shown.set(it.findViewById<View>(R.id.llPillActions).isShown) }
-        return shown.get()
-    }
-
-    private fun <A : Activity> ActivityScenario<A>.pillAgainstItsRoom(): Pair<Int, Int> {
-        val measured = AtomicReference(0 to 0)
-        onActivity { measured.set(measurePillAgainstRoom(it)) }
-        return measured.get()
-    }
-
-    private fun measurePillAgainstRoom(activity: Activity): Pair<Int, Int> {
-        val pill = activity.findViewById<View>(R.id.llStreamingHint)
-        val margin = (pill.layoutParams as ViewGroup.MarginLayoutParams).bottomMargin
-        return pill.height + margin to activity.resources.getDimensionPixelSize(R.dimen.low_power_chip_scroll_clearance)
+    private fun sessionBarShowsButtonsAboveNav(): Boolean {
+        val root = activeWindowRoot(context.packageName) ?: return false
+        val rootBounds = visibleBounds(root)
+        val requiredLabels =
+            buildList {
+                add(context.getString(R.string.settings_leave_background))
+                add(context.getString(R.string.session_bar_dim))
+                add(context.getString(R.string.dish_open_mouse))
+                if (canFloat()) add(context.getString(R.string.streaming_notification_float))
+            }
+        val buttons =
+            requiredLabels.map { label ->
+                val node = findClickableButton(root, label) ?: return false
+                if (!node.isEnabled) return false
+                visibleBounds(node)
+            }
+        val navBounds = findVisibleNodeWithExactText(root, context.getString(R.string.nav_home))?.let(::visibleBounds)
+        return buttons.all { bounds ->
+            bounds.width() > 0 &&
+                bounds.height() > 0 &&
+                bounds.left >= rootBounds.left &&
+                bounds.right <= rootBounds.right &&
+                bounds.bottom <= rootBounds.bottom &&
+                (navBounds == null || !Rect.intersects(bounds, navBounds))
+        }
     }
 
     // The input overlays float like every other screen: their own touch controls stop in a tile,
@@ -644,7 +660,7 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             assertTrue("the pad should play while Dish is on screen", await(condition = ::isPlaying))
 
-            scenario.onActivity { it.findViewById<View>(R.id.btnSettings).performClick() }
+            scenario.onActivity { it.startActivity(Intent(it, SettingsActivity::class.java)) }
 
             assertTrue("Settings should open", await { resumedScreens().any { it is SettingsActivity } })
             Thread.sleep(QUIET_MS)

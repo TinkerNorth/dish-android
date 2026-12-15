@@ -12,7 +12,9 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
+import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
+import androidx.core.view.ViewGroupCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
 import com.tinkernorth.dish.R
@@ -24,12 +26,10 @@ import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.overlay.GamepadActivityHost
 import com.tinkernorth.dish.source.inputrate.FrameworkInputTimingStore
 import com.tinkernorth.dish.source.notification.DishNotifications
-import com.tinkernorth.dish.ui.donate.wireDonateButton
 
 fun AppCompatActivity.setupDishToolbar(toolbar: Toolbar) {
     setSupportActionBar(toolbar)
     toolbar.setNavigationOnClickListener { finish() }
-    wireDonateButton()
 }
 
 // micIndicator null means the screen suppresses the app-wide mic chip; every screen but the
@@ -55,20 +55,30 @@ fun AppCompatActivity.attachGamepadHost(
 // SystemBarStyle.auto flips icon colour with the resolved uiMode; chosen over the theme-level
 // windowLightStatusBar / windowLightNavigationBar attrs (API 23 / 27 gated) so the bars track
 // AppCompatDelegate.setDefaultNightMode across the full minSdk range.
-fun AppCompatActivity.applyDishSystemBars(root: View) {
+fun AppCompatActivity.enableDishEdgeToEdge() {
     val barStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT)
     enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
-    ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets -> padRootForSystemBars(v, insets) }
 }
 
-// The room the bars take whether they show or not, so a screen stays put while the dim hides them.
+fun AppCompatActivity.applyDishSystemBars(root: View) {
+    enableDishEdgeToEdge()
+    (root.parent as? View)?.let(ViewGroupCompat::installCompatInsetsDispatch)
+    ViewCompat.setOnApplyWindowInsetsListener(root, ::padRootForSystemBars)
+}
+
+// The room the bars, display cutouts and IME take, applied once at the root and consumed so
+// child views (including hosted ComposeViews) never double-pad. Ignoring system-bar visibility
+// keeps a screen stationary while the OLED dim hides the bars.
 private fun padRootForSystemBars(
     v: View,
     insets: WindowInsetsCompat,
 ): WindowInsetsCompat {
     val bars = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars())
-    v.updatePadding(bars.left, bars.top, bars.right, bars.bottom)
-    return insets
+    val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+    val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+    val edges = Insets.max(Insets.max(bars, cutout), ime)
+    v.updatePadding(edges.left, edges.top, edges.right, edges.bottom)
+    return WindowInsetsCompat.CONSUMED
 }
 
 // Pre-34 has no CLOSE override; the OPEN-only fallback is fine since the platform close cut is

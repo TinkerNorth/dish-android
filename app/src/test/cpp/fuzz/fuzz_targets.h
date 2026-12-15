@@ -37,6 +37,7 @@ class NullFeedbackSink final : public dish_receive::FeedbackSink {
     void playerLeds(int, const dish_wire::PlayerLedsPayload&) override {}
     void micLed(int, const dish_wire::MicLedPayload&) override {}
     void audio(int, int, const dish_wire::AudioFrameHeader&, const uint8_t*, size_t) override {}
+    void pointerRefused(int, bool) override {}
 };
 
 // Exercises HID report descriptor parsing and layout-driven report decoding over arbitrary bytes.
