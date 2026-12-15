@@ -177,5 +177,15 @@ class DishAdaptiveLayoutTest {
                 imeBottomInset = 260.dp,
             ),
         )
+        assertEquals(
+            640.dp,
+            dishBoundedSheetMaxHeight(
+                viewportHeight = 800.dp,
+                topSafeInset = 40.dp,
+                bottomSafeInset = 48.dp,
+                imeBottomInset = 0.dp,
+                dragHandleHeight = SHEET_DRAG_HANDLE_HEIGHT,
+            ),
+        )
     }
 }

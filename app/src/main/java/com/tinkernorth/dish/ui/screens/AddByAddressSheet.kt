@@ -55,6 +55,7 @@ import com.tinkernorth.dish.ui.connections.ParsedSatelliteAddress
 import com.tinkernorth.dish.ui.kit.DishErrorBanner
 import com.tinkernorth.dish.ui.kit.DishPrimaryButton
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
+import com.tinkernorth.dish.ui.kit.dishIsolateSheetScroll
 import com.tinkernorth.dish.ui.kit.dishSheetMaxBodyHeight
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSize
@@ -173,6 +174,7 @@ private fun AddByAddressFormBody(
             .union(WindowInsets.displayCutout)
             .union(WindowInsets.ime)
     val maxBodyHeight = dishSheetMaxBodyHeight()
+    val scrollState = rememberScrollState()
     Box(modifier = Modifier.fillMaxWidth().windowInsetsPadding(sheetInsets)) {
         Column(
             verticalArrangement = Arrangement.spacedBy(DishSpace.s5),
@@ -180,7 +182,9 @@ private fun AddByAddressFormBody(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(max = maxBodyHeight)
-                    .verticalScroll(rememberScrollState())
+                    .dishIsolateSheetScroll(
+                        enabled = { scrollState.canScrollForward || scrollState.canScrollBackward },
+                    ).verticalScroll(scrollState)
                     .padding(horizontal = DishSpace.s8, vertical = DishSpace.s5),
         ) {
             Text(

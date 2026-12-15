@@ -5,7 +5,9 @@ package com.tinkernorth.dish.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -13,8 +15,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
@@ -44,6 +46,7 @@ import com.tinkernorth.dish.ui.kit.DishPrimaryButton
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.kit.DishTonalButton
 import com.tinkernorth.dish.ui.kit.DishTone
+import com.tinkernorth.dish.ui.kit.dishIsolateSheetScroll
 import com.tinkernorth.dish.ui.theme.DishShape
 import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
@@ -63,38 +66,31 @@ internal fun HostPairingContent(
             R.string.setup_bth_type_xbox
         }
     val profileTitle = stringResource(id = profileTitleRes)
+    val resolvedError =
+        ui.errorMessage ?: ui.pairingError?.let { error ->
+            if (error.hostName.isNotEmpty()) {
+                stringResource(id = error.kind.messageRes, error.hostName)
+            } else {
+                stringResource(id = error.kind.messageRes)
+            }
+        }
+
     Column(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(DishSpace.s4),
+        // Pinned header stays outside the scroll barrier so dragging the drag handle or title
+        // cleanly dismisses the sheet without colliding with list scrolling.
+        HostPairingHeader(profileTitle = profileTitle)
+        Box(
             modifier =
                 Modifier
+                    .fillMaxWidth()
                     .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = DishSpace.s10),
+                    .dishIsolateSheetScroll(),
         ) {
-            Text(text = stringResource(id = R.string.dialog_bt_device_title), style = DishType.heading, color = DishTheme.colors.onSurface)
-            Text(
-                text = stringResource(id = R.string.bt_sheet_host_subtitle, profileTitle),
-                style = DishType.detail,
-                color = DishTheme.colors.muted,
+            HostPairingLazyBody(
+                ui = ui,
+                resolvedError = resolvedError,
+                actions = actions,
             )
-            val resolvedError =
-                ui.errorMessage ?: ui.pairingError?.let { error ->
-                    if (error.hostName.isNotEmpty()) {
-                        stringResource(id = error.kind.messageRes, error.hostName)
-                    } else {
-                        stringResource(id = error.kind.messageRes)
-                    }
-                }
-            if (resolvedError != null) {
-                HostErrorBannerSection(
-                    message = resolvedError,
-                    canRetry = ui.canRetryError,
-                    actions = actions,
-                )
-            }
-            HostGateOrReadyBody(ui = ui, actions = actions)
-            Spacer(modifier = Modifier.height(DishSpace.s4))
         }
         PinnedBluetoothSheetFooter(
             leftLabel = stringResource(id = R.string.action_back),
@@ -107,7 +103,89 @@ internal fun HostPairingContent(
 }
 
 @Composable
-private fun HostErrorBannerSection(
+private fun HostPairingHeader(profileTitle: String) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(DishSpace.s2),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = DishSpace.s10)
+                .padding(bottom = DishSpace.s4),
+    ) {
+        Text(
+            text = stringResource(id = R.string.dialog_bt_device_title),
+            style = DishType.heading,
+            color = DishTheme.colors.onSurface,
+        )
+        Text(
+            text = stringResource(id = R.string.bt_sheet_host_subtitle, profileTitle),
+            style = DishType.detail,
+            color = DishTheme.colors.muted,
+        )
+    }
+}
+
+@Composable
+private fun HostPairingLazyBody(
+    ui: BluetoothHostSheetUi,
+    resolvedError: String?,
+    actions: BluetoothHostSheetActions,
+) {
+    val bonded = ui.devices.filter { it.bonded }
+    val nearby = ui.devices.filterNot { it.bonded }
+    val hasFooter = hostDiscoveryNote(ui.hostDiscovery) != null || ui.hostDiscovery == HostDiscovery.SystemSettings
+    LazyColumn(
+        verticalArrangement = Arrangement.spacedBy(DishSpace.s4),
+        contentPadding = PaddingValues(start = DishSpace.s10, end = DishSpace.s10, bottom = DishSpace.s4),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        if (resolvedError != null) {
+            item(key = "error_banner") { HostErrorBanner(resolvedError, ui.canRetryError, actions) }
+        }
+        if (ui.gate != BluetoothHostGate.READY) {
+            item(key = "gate_${ui.gate.name}") { HostGateBlock(ui = ui, actions = actions) }
+            return@LazyColumn
+        }
+        item(key = "discoverability_banner") {
+            DiscoverabilityOrConnectBanner(
+                ui = ui,
+                onMakeDiscoverable = actions::onMakeDiscoverable,
+                onCancelConnect = { actions.onRecovery(BluetoothHostRecoveryAction.CANCEL_CONNECT) },
+            )
+        }
+        if (bonded.isNotEmpty()) {
+            item(key = "paired_header") { DishEyebrow(text = stringResource(id = R.string.bt_sheet_paired_devices)) }
+            items(items = bonded, key = { "bonded_${it.mac}" }) { device ->
+                BluetoothDeviceRow(device = device, onClick = { actions.onSelectDevice(device) })
+            }
+        }
+        if (ui.scanning) {
+            item(key = "scanning_indicator") {
+                Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s2)) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Text(stringResource(id = R.string.bt_sheet_scanning_devices), style = DishType.caption, color = DishTheme.colors.muted)
+                }
+            }
+        }
+        if (nearby.isNotEmpty()) {
+            item(key = "nearby_header") { DishEyebrow(text = stringResource(id = R.string.bt_sheet_nearby_devices)) }
+            items(items = nearby, key = { "nearby_${it.mac}" }) { device ->
+                BluetoothDeviceRow(device = device, onClick = { actions.onSelectDevice(device) })
+            }
+        }
+        if (bonded.isEmpty() && nearby.isEmpty() && !ui.scanning) {
+            item(key = "empty_devices") {
+                Text(stringResource(id = R.string.bt_device_empty), style = DishType.detail, color = DishTheme.colors.muted)
+            }
+        }
+        if (hasFooter) {
+            item(key = "discovery_footer") { HostDiscoveryFooter(ui.hostDiscovery, actions::onOpenBluetoothSettings) }
+        }
+    }
+}
+
+@Composable
+private fun HostErrorBanner(
     message: String,
     canRetry: Boolean,
     actions: BluetoothHostSheetActions,
@@ -124,7 +202,7 @@ private fun HostErrorBannerSection(
 }
 
 @Composable
-private fun HostGateOrReadyBody(
+private fun HostGateBlock(
     ui: BluetoothHostSheetUi,
     actions: BluetoothHostSheetActions,
 ) {
@@ -166,7 +244,7 @@ private fun HostGateOrReadyBody(
                     ),
                 onAction = actions::onGrantPermission,
             )
-        BluetoothHostGate.READY -> ReadyPairingBody(ui = ui, actions = actions)
+        BluetoothHostGate.READY -> Unit
     }
 }
 
@@ -202,104 +280,52 @@ private fun GateBlock(
 }
 
 @Composable
-private fun ReadyPairingBody(
-    ui: BluetoothHostSheetUi,
-    actions: BluetoothHostSheetActions,
-) {
-    DiscoverabilityOrConnectBanner(
-        ui = ui,
-        onMakeDiscoverable = actions::onMakeDiscoverable,
-        onCancelConnect = { actions.onRecovery(BluetoothHostRecoveryAction.CANCEL_CONNECT) },
-    )
-    BluetoothDeviceListSections(
-        devices = ui.devices,
-        scanning = ui.scanning,
-        onSelectDevice = actions::onSelectDevice,
-    )
-    HostDiscoveryFooter(
-        hostDiscovery = ui.hostDiscovery,
-        onOpenBluetoothSettings = actions::onOpenBluetoothSettings,
-    )
-}
-
-@Composable
 private fun DiscoverabilityOrConnectBanner(
     ui: BluetoothHostSheetUi,
     onMakeDiscoverable: () -> Unit,
     onCancelConnect: () -> Unit,
 ) {
-    if (ui.connectingHostName != null) {
-        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
+    Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s4), modifier = Modifier.fillMaxWidth()) {
+        if (ui.connectingHostName != null) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = stringResource(id = R.string.bt_sheet_connecting_host, ui.connectingHostName),
+                    style = DishType.detail,
+                    color = DishTheme.colors.primary,
+                    modifier = Modifier.weight(1f),
+                )
+                DishSecondaryButton(
+                    text = stringResource(id = R.string.dish_cancel),
+                    onClick = onCancelConnect,
+                    maxLines = 2,
+                )
+            }
+            return@Column
+        }
+        if (ui.discoverableRemainingSec > 0) {
+            DiscoverableActiveCard(remainingSec = ui.discoverableRemainingSec)
+            return@Column
+        }
+        if (ui.discoverabilityExpired) {
+            DishCallout(
+                message =
+                    "${stringResource(id = R.string.notif_discoverability_expired_title)} · " +
+                        stringResource(id = R.string.notif_discoverability_expired_body),
+                tone = DishTone.WARNING,
+                iconRes = R.drawable.ic_bluetooth_off,
+            )
+        }
+        DishTonalButton(
+            text = stringResource(id = R.string.bt_sheet_make_discoverable),
+            onClick = onMakeDiscoverable,
+            iconRes = R.drawable.ic_bluetooth_searching,
             modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(
-                text = stringResource(id = R.string.bt_sheet_connecting_host, ui.connectingHostName),
-                style = DishType.detail,
-                color = DishTheme.colors.primary,
-                modifier = Modifier.weight(1f),
-            )
-            DishSecondaryButton(
-                text = stringResource(id = R.string.dish_cancel),
-                onClick = onCancelConnect,
-                maxLines = 2,
-            )
-        }
-        return
-    }
-    if (ui.discoverableRemainingSec > 0) {
-        DiscoverableActiveCard(remainingSec = ui.discoverableRemainingSec)
-        return
-    }
-    if (ui.discoverabilityExpired) {
-        DishCallout(
-            message =
-                "${stringResource(id = R.string.notif_discoverability_expired_title)} · " +
-                    stringResource(id = R.string.notif_discoverability_expired_body),
-            tone = DishTone.WARNING,
-            iconRes = R.drawable.ic_bluetooth_off,
         )
-    }
-    DishTonalButton(
-        text = stringResource(id = R.string.bt_sheet_make_discoverable),
-        onClick = onMakeDiscoverable,
-        iconRes = R.drawable.ic_bluetooth_searching,
-        modifier = Modifier.fillMaxWidth(),
-    )
-}
-
-@Composable
-private fun BluetoothDeviceListSections(
-    devices: List<BluetoothDeviceScanner.Device>,
-    scanning: Boolean,
-    onSelectDevice: (BluetoothDeviceScanner.Device) -> Unit,
-) {
-    val bonded = devices.filter { it.bonded }
-    val nearby = devices.filterNot { it.bonded }
-    if (bonded.isNotEmpty()) {
-        DishEyebrow(text = stringResource(id = R.string.bt_sheet_paired_devices))
-        bonded.forEach { device ->
-            BluetoothDeviceRow(device = device, onClick = { onSelectDevice(device) })
-        }
-    }
-    if (scanning) {
-        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        Text(
-            text = stringResource(id = R.string.bt_sheet_scanning_devices),
-            style = DishType.caption,
-            color = DishTheme.colors.muted,
-        )
-    }
-    if (nearby.isNotEmpty()) {
-        DishEyebrow(text = stringResource(id = R.string.bt_sheet_nearby_devices))
-        nearby.forEach { device ->
-            BluetoothDeviceRow(device = device, onClick = { onSelectDevice(device) })
-        }
-    }
-    if (bonded.isEmpty() && nearby.isEmpty() && !scanning) {
-        Text(text = stringResource(id = R.string.bt_device_empty), style = DishType.detail, color = DishTheme.colors.muted)
     }
 }
 
@@ -308,20 +334,22 @@ private fun HostDiscoveryFooter(
     hostDiscovery: HostDiscovery,
     onOpenBluetoothSettings: () -> Unit,
 ) {
-    val discoveryNoteRes = hostDiscoveryNote(hostDiscovery)
-    if (discoveryNoteRes != null) {
-        Text(
-            text = stringResource(id = discoveryNoteRes),
-            style = DishType.caption,
-            color = DishTheme.colors.muted,
-        )
-    }
-    if (hostDiscovery == HostDiscovery.SystemSettings) {
-        DishSecondaryButton(
-            text = stringResource(id = R.string.bt_open_bluetooth_settings),
-            onClick = onOpenBluetoothSettings,
-            iconRes = R.drawable.ic_bluetooth,
-        )
+    Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s3), modifier = Modifier.fillMaxWidth()) {
+        val discoveryNoteRes = hostDiscoveryNote(hostDiscovery)
+        if (discoveryNoteRes != null) {
+            Text(
+                text = stringResource(id = discoveryNoteRes),
+                style = DishType.caption,
+                color = DishTheme.colors.muted,
+            )
+        }
+        if (hostDiscovery == HostDiscovery.SystemSettings) {
+            DishSecondaryButton(
+                text = stringResource(id = R.string.bt_open_bluetooth_settings),
+                onClick = onOpenBluetoothSettings,
+                iconRes = R.drawable.ic_bluetooth,
+            )
+        }
     }
 }
 

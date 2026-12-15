@@ -325,6 +325,19 @@ class D84BluetoothAndChromeContractTest {
         assertFalse(File(mainDir, "java/com/tinkernorth/dish/ui/connections/ConnectionsBannersHost.kt").exists())
     }
 
+    @Test
+    fun `compose modal bottom sheets isolate scrollable bodies from sheet swipe nested scroll`() {
+        val stepTwo =
+            File(mainDir, "java/com/tinkernorth/dish/ui/screens/BluetoothHostStepTwoSections.kt").readText()
+        assertTrue(stepTwo.contains("LazyColumn("))
+        assertTrue(stepTwo.contains("dishIsolateSheetScroll("))
+
+        for (sheetFile in listOf("BluetoothHostSheet.kt", "AddByAddressSheet.kt", "PairingSheet.kt")) {
+            val source = File(mainDir, "java/com/tinkernorth/dish/ui/screens/$sheetFile").readText()
+            assertTrue("$sheetFile must isolate vertical scroll overflow", source.contains("dishIsolateSheetScroll("))
+        }
+    }
+
     private fun dummyControllerCard(): DishControllerCardUi =
         DishControllerCardUi(
             id = "0",

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -48,6 +49,8 @@ import com.tinkernorth.dish.ui.kit.DishPinCells
 import com.tinkernorth.dish.ui.kit.DishPrimaryButton
 import com.tinkernorth.dish.ui.kit.DishTone
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
+import com.tinkernorth.dish.ui.kit.dishIsolateSheetScroll
+import com.tinkernorth.dish.ui.kit.dishSheetMaxBodyHeight
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
@@ -116,6 +119,8 @@ private fun PairingModalBody(
 ) {
     val sideBySide = currentDishWindowMetrics().supportsSideBySidePairing
     val sheetInsets = WindowInsets.navigationBars.union(WindowInsets.displayCutout).union(WindowInsets.ime)
+    val maxBodyHeight = dishSheetMaxBodyHeight()
+    val scrollState = rememberScrollState()
 
     var typedPin by rememberSaveable(ui.pcName) { mutableStateOf("") }
     var editingName by rememberSaveable { mutableStateOf(false) }
@@ -126,8 +131,11 @@ private fun PairingModalBody(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
                 .windowInsetsPadding(sheetInsets)
+                .heightIn(max = maxBodyHeight)
+                .dishIsolateSheetScroll(
+                    enabled = { scrollState.canScrollForward || scrollState.canScrollBackward },
+                ).verticalScroll(scrollState)
                 .padding(
                     horizontal = if (sideBySide) DishSpace.s8 else DishSpace.s10,
                     vertical = if (sideBySide) DishSpace.s4 else DishSpace.s6,

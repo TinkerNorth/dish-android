@@ -44,6 +44,7 @@ import com.tinkernorth.dish.ui.connections.BluetoothHostStep
 import com.tinkernorth.dish.ui.kit.DishPrimaryButton
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.kit.DishSelectableRadioRow
+import com.tinkernorth.dish.ui.kit.dishIsolateSheetScroll
 import com.tinkernorth.dish.ui.kit.dishSheetMaxBodyHeight
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSize
@@ -104,13 +105,16 @@ private fun ProfilePickerContent(
     selected: GamepadProfile,
     actions: BluetoothHostSheetActions,
 ) {
+    val scrollState = rememberScrollState()
     Column(modifier = Modifier.fillMaxWidth()) {
         Column(
             verticalArrangement = Arrangement.spacedBy(DishSpace.s4),
             modifier =
                 Modifier
                     .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState())
+                    .dishIsolateSheetScroll(
+                        enabled = { scrollState.canScrollForward || scrollState.canScrollBackward },
+                    ).verticalScroll(scrollState)
                     .padding(horizontal = DishSpace.s10),
         ) {
             Text(text = stringResource(id = R.string.dish_pair_bluetooth), style = DishType.heading, color = DishTheme.colors.onSurface)

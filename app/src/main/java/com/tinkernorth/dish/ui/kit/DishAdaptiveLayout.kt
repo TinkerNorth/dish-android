@@ -191,7 +191,8 @@ fun currentDishWindowMetrics(): DishWindowMetrics {
 }
 
 /**
- * Computes the D-84.1 maximum body height (`viewportHeight - topSafeInset - max(bottomSafeInset, imeBottomInset) - 24 dp`)
+ * Computes the D-84.1 maximum body height
+ * (`viewportHeight - topSafeInset - max(bottomSafeInset, imeBottomInset) - topClearance - dragHandleHeight`)
  * for modal bottom sheets after bottom/cutout/IME padding has been applied.
  */
 fun dishBoundedSheetMaxHeight(
@@ -200,14 +201,15 @@ fun dishBoundedSheetMaxHeight(
     bottomSafeInset: Dp,
     imeBottomInset: Dp,
     topClearance: Dp = DishSpace.sectionGap,
+    dragHandleHeight: Dp = 0.dp,
 ): Dp {
     val occludedBottom = maxOf(bottomSafeInset, imeBottomInset)
-    val available = viewportHeight - topSafeInset - occludedBottom - topClearance
+    val available = viewportHeight - topSafeInset - occludedBottom - topClearance - dragHandleHeight
     return available.coerceAtLeast(MIN_BOUNDED_SHEET_HEIGHT)
 }
 
 @Composable
-fun dishSheetMaxBodyHeight(): Dp {
+fun dishSheetMaxBodyHeight(hasDragHandle: Boolean = true): Dp {
     val metrics = currentDishWindowMetrics()
     val density = LocalDensity.current
     val topInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout)
@@ -221,10 +223,12 @@ fun dishSheetMaxBodyHeight(): Dp {
         topSafeInset = topSafe,
         bottomSafeInset = bottomSafe,
         imeBottomInset = imeBottom,
+        dragHandleHeight = if (hasDragHandle) SHEET_DRAG_HANDLE_HEIGHT else 0.dp,
     )
 }
 
 private val MIN_BOUNDED_SHEET_HEIGHT: Dp = 120.dp
+val SHEET_DRAG_HANDLE_HEIGHT: Dp = 48.dp
 
 val COMPACT_BOTTOM_BAR_HEIGHT: Dp = 56.dp
 val STANDARD_BOTTOM_BAR_HEIGHT: Dp = 80.dp
