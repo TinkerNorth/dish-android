@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -42,6 +43,13 @@ internal fun BoxScope.FloatingDockOverlay(
     sessionBarContent: @Composable (compactHeight: Boolean) -> Unit,
 ) {
     if (dockVisible) {
+        val backgroundColor = DishTheme.colors.background
+        val scrimBrush =
+            remember(backgroundColor) {
+                Brush.verticalGradient(
+                    listOf(Color.Transparent, backgroundColor.copy(alpha = FLOATING_SCRIM_ALPHA)),
+                )
+            }
         Box(
             modifier =
                 Modifier
@@ -49,11 +57,7 @@ internal fun BoxScope.FloatingDockOverlay(
                     .zIndex(1f)
                     .fillMaxWidth()
                     .height(FLOATING_SCRIM_HEIGHT)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.Transparent, DishTheme.colors.background.copy(alpha = FLOATING_SCRIM_ALPHA)),
-                        ),
-                    ),
+                    .background(scrimBrush),
         )
     }
     Box(

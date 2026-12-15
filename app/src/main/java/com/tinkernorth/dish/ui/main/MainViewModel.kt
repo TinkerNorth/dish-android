@@ -15,11 +15,13 @@ import com.tinkernorth.dish.composer.TouchpadSource
 import com.tinkernorth.dish.core.jni.PhysicalInputNative
 import com.tinkernorth.dish.core.model.Feature
 import com.tinkernorth.dish.core.model.GamepadSkin
+import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.SlotCapabilities
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.core.model.gamepadSkinForBtProfile
 import com.tinkernorth.dish.core.model.gamepadSkinForControllerType
 import com.tinkernorth.dish.core.model.gamepadSkinForMoonlightType
+import com.tinkernorth.dish.core.net.DishProtocolCompat
 import com.tinkernorth.dish.core.net.moonlight.AUTO
 import com.tinkernorth.dish.core.net.moonlight.XBOX
 import com.tinkernorth.dish.core.net.moonlight.fromStored
@@ -44,6 +46,9 @@ import com.tinkernorth.dish.source.usb.UsbController
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -53,14 +58,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import javax.inject.Inject
+import kotlin.coroutines.ContinuationInterceptor
 
 @HiltViewModel
 class MainViewModel
@@ -82,6 +90,10 @@ class MainViewModel
 
         // Absence means "user has not toggled"; use isMotionEnabled() for default rather than reading directly.
         val motionEnabled: StateFlow<Map<String, Boolean>> = motionEnabledStore.state
+        val connections: StateFlow<List<ConnectionSummary>> get() = hub.connections
+
+        private val defaultVirtualName: String = context.getString(R.string.default_virtual_controller_name)
+        private val effectiveComputeDispatcher: CoroutineDispatcher = resolveComputeDispatcher(viewModelScope)
 
         private val _uiState = MutableStateFlow(MainUiState())
         val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
@@ -90,24 +102,7 @@ class MainViewModel
         val events: SharedFlow<MainEvent> = _events.asSharedFlow()
 
         init {
-            val slotsBase =
-                combine(
-                    hub.connections,
-                    hub.bindings,
-                    gamepadRegistry.devices,
-                    batteryStatusStore.samples,
-                    capabilityComposer.state,
-                    ::slotsBaseFor,
-                )
-
-            // Keyed off path prefs so a choice re-evaluates promptly; the cards themselves are
-            // derived from the live device state, so the badge and toggle always show the actual mode.
-            combine(
-                slotsBase,
-                pads.pathPrefs.state,
-                inputRateStore.state,
-                usbGamepadManager.controllers,
-            ) { base, _, rates, usbControllers -> slotsRenderFor(base, rates, usbControllers) }
+            buildSlotsRenderFlow(effectiveComputeDispatcher)
                 .onEach(::publishSlotsRender)
                 .launchIn(viewModelScope)
 
@@ -121,17 +116,50 @@ class MainViewModel
                 .launchIn(viewModelScope)
 
             capabilityComposer.state
+                .map(::pointerSlotsForCaps)
+                .distinctUntilChanged()
+                .flowOn(effectiveComputeDispatcher)
                 .onEach(::publishPointerSlots)
                 .launchIn(viewModelScope)
 
             hostFacts.features.state
-                .onEach { features ->
-                    _uiState.update { it.copy(hostCompat = features.mapValues { (_, f) -> f.compat }) }
-                }.launchIn(viewModelScope)
+                .map(::hostCompatForFeatures)
+                .distinctUntilChanged()
+                .flowOn(effectiveComputeDispatcher)
+                .onEach(::publishHostCompat)
+                .launchIn(viewModelScope)
 
             observeSlotAssignments()
-                .onEach { assignments -> _uiState.update { it.copy(slotAssignments = assignments) } }
+                .distinctUntilChanged()
+                .flowOn(effectiveComputeDispatcher)
+                .onEach(::publishSlotAssignments)
                 .launchIn(viewModelScope)
+        }
+
+        internal fun buildSlotsRenderFlow(computeDispatcher: CoroutineDispatcher = effectiveComputeDispatcher): Flow<SlotsRender> {
+            val slotsBase =
+                combine(
+                    hub.connections,
+                    hub.bindings,
+                    gamepadRegistry.devices,
+                    batteryStatusStore.samples,
+                    capabilityComposer.state,
+                    ::slotsBaseFor,
+                )
+            val normalizedRates =
+                inputRateStore.state
+                    .map(::stripRateTimestamps)
+                    .distinctUntilChanged()
+            // Keyed off path prefs so a choice re-evaluates promptly; the cards themselves are
+            // derived from the live device state, so the badge and toggle always show the actual mode.
+            return combine(
+                slotsBase,
+                pads.pathPrefs.state,
+                normalizedRates,
+                usbGamepadManager.controllers,
+            ) { base, _, rates, usbControllers -> slotsRenderFor(base, rates, usbControllers) }
+                .distinctUntilChanged()
+                .flowOn(computeDispatcher)
         }
 
         @OptIn(ExperimentalCoroutinesApi::class)
@@ -201,7 +229,7 @@ class MainViewModel
                 ControllerSlot(
                     id = VIRTUAL_SLOT_ID,
                     inputType = SlotInputType.VIRTUAL,
-                    name = context.getString(R.string.default_virtual_controller_name),
+                    name = defaultVirtualName,
                 )
             val hiddenRoutedIds = routedTwinIdsHiddenBySynthetics(devices.values)
             val physical =
@@ -266,6 +294,17 @@ class MainViewModel
             }
         }
 
+        private fun hostCompatForFeatures(features: Map<String, HostFeatureSet>): Map<String, DishProtocolCompat> =
+            features.mapValues { (_, f) -> f.compat }
+
+        private fun publishHostCompat(compat: Map<String, DishProtocolCompat>) {
+            _uiState.update { it.copy(hostCompat = compat) }
+        }
+
+        private fun publishSlotAssignments(assignments: Map<String, SlotAssignment>) {
+            _uiState.update { it.copy(slotAssignments = assignments) }
+        }
+
         private suspend fun onConnectionEvent(event: ConnectionEvent) {
             when (event) {
                 is ConnectionEvent.PairingRequired ->
@@ -278,8 +317,10 @@ class MainViewModel
         // never offer a surface the satellite would dead-letter: touch needs the type
         // to carry a trackpad, mouse needs the host grant, and both need the phone to
         // be the slot's touch source.
-        private fun publishPointerSlots(caps: Map<String, SlotCapabilities>) {
-            val pointerSlots = caps.mapValues { (slotId, cap) -> pointerSlotFor(slotId, cap) }
+        private fun pointerSlotsForCaps(caps: Map<String, SlotCapabilities>): Map<String, PointerSlotUi> =
+            caps.mapValues { (slotId, cap) -> pointerSlotFor(slotId, cap) }
+
+        private fun publishPointerSlots(pointerSlots: Map<String, PointerSlotUi>) {
             _uiState.update { it.copy(pointerBySlot = pointerSlots) }
         }
 
@@ -437,14 +478,14 @@ class MainViewModel
             usbGamepadManager.setPathChoice(device.vendorId, device.productId, choice)
         }
 
-        private data class SlotsBase(
+        internal data class SlotsBase(
             val slots: List<ControllerSlot>,
             val connections: List<ConnectionSummary>,
             val motionCapabilities: Map<String, SlotCapabilities>,
             val devices: Map<Int, PhysicalGamepadRegistry.Device>,
         )
 
-        private data class SlotsRender(
+        internal data class SlotsRender(
             val slots: List<ControllerSlot>,
             val connections: List<ConnectionSummary>,
             val motionCapabilities: Map<String, SlotCapabilities>,
@@ -457,3 +498,15 @@ class MainViewModel
             const val EVENT_BUFFER = 8
         }
     }
+
+internal fun stripRateTimestamps(rates: InputRates): InputRates =
+    InputRates(
+        screenPeakHz = rates.screenPeakHz,
+        slots = rates.slots.mapValues { (_, slotRates) -> slotRates.copy(lastInputAtMs = 0L) },
+    )
+
+internal fun resolveComputeDispatcher(scope: CoroutineScope): CoroutineDispatcher {
+    val interceptor = scope.coroutineContext[ContinuationInterceptor]
+    val isTestMain = interceptor?.javaClass?.name?.startsWith("kotlinx.coroutines.test.") == true
+    return if (isTestMain && interceptor is CoroutineDispatcher) interceptor else Dispatchers.Default
+}

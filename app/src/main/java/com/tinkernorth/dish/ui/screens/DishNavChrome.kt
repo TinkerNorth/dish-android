@@ -6,11 +6,11 @@ package com.tinkernorth.dish.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,11 +28,11 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,11 +46,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.zIndex
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.COMPACT_BOTTOM_BAR_HEIGHT
 import com.tinkernorth.dish.ui.kit.DishNavChromeKind
@@ -60,7 +62,7 @@ import com.tinkernorth.dish.ui.kit.DishUpdateChipUi
 import com.tinkernorth.dish.ui.kit.DishWindowMetrics
 import com.tinkernorth.dish.ui.kit.LocalDishBottomChromeClearance
 import com.tinkernorth.dish.ui.kit.LocalDishWindowMetrics
-import com.tinkernorth.dish.ui.kit.dishWindowMetricsFor
+import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
 import com.tinkernorth.dish.ui.theme.DishShape
 import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
@@ -75,7 +77,9 @@ import com.tinkernorth.dish.ui.theme.DishType
  *   compact `56 dp` bottom bar.
  * - `CompactWidth × Medium/ExpandedHeight`: standard bottom `NavigationBar`.
  *
- * Paints edge-to-edge grounds and applies `systemBars`, `displayCutout`, and `ime` insets ONCE
+ * Single-canvas overdraw strategy: `Theme.Dish` (`android:windowBackground = @color/colorBackground`)
+ * owns the page background canvas, so [DishAppChrome] does NOT repaint a full-screen background
+ * layer underneath scrolling lists. Applies `systemBars`, `displayCutout`, and `ime` insets ONCE
  * at the owning container boundary. In `CompactHeight`, folds `DishUpdateChip` out of the
  * bottom dock (into the active screen's scrolling top header) and compacts `DishSessionBar` to
  * a slim single-row `44–48 dp` strip.
@@ -91,19 +95,16 @@ fun DishAppChrome(
     sessionBarContent: @Composable (compactHeight: Boolean) -> Unit,
     content: @Composable (compactUpdateSlot: (@Composable () -> Unit)?) -> Unit,
 ) {
-    BoxWithConstraints(modifier = Modifier.fillMaxSize().background(DishTheme.colors.background)) {
-        val metrics = dishWindowMetricsFor(maxWidth, maxHeight)
-        val compactUpdateSlot: (@Composable () -> Unit)? =
-            updateChip?.takeIf { metrics.isCompactHeight && it.visible }?.let { chip ->
-                {
-                    DishUpdateChip(
-                        ui = chip,
-                        dismissDescription = stringResource(id = R.string.update_pill_dismiss),
-                        onOpenUpdate = onOpenUpdate,
-                        onDismiss = onDismissUpdate,
-                        compact = true,
-                    )
-                }
+    Box(modifier = Modifier.fillMaxSize()) {
+        val metrics = currentDishWindowMetrics()
+        val compactUpdateSlot =
+            remember(updateChip, metrics.isCompactHeight, onOpenUpdate, onDismissUpdate) {
+                buildCompactUpdateSlot(
+                    updateChip = updateChip,
+                    compactHeight = metrics.isCompactHeight,
+                    onOpenUpdate = onOpenUpdate,
+                    onDismissUpdate = onDismissUpdate,
+                )
             }
         CompositionLocalProvider(LocalDishWindowMetrics provides metrics) {
             if (metrics.navChromeKind == DishNavChromeKind.NAVIGATION_RAIL) {
@@ -135,6 +136,25 @@ fun DishAppChrome(
     }
 }
 
+private fun buildCompactUpdateSlot(
+    updateChip: DishUpdateChipUi?,
+    compactHeight: Boolean,
+    onOpenUpdate: () -> Unit,
+    onDismissUpdate: () -> Unit,
+): (@Composable () -> Unit)? {
+    val chip = updateChip?.takeIf { compactHeight && it.visible } ?: return null
+    val slot: @Composable () -> Unit = {
+        DishUpdateChip(
+            ui = chip,
+            dismissDescription = stringResource(id = R.string.update_pill_dismiss),
+            onOpenUpdate = onOpenUpdate,
+            onDismiss = onDismissUpdate,
+            compact = true,
+        )
+    }
+    return slot
+}
+
 @Composable
 private fun DishRailShell(
     metrics: DishWindowMetrics,
@@ -148,7 +168,7 @@ private fun DishRailShell(
     content: @Composable () -> Unit,
 ) {
     val safeBars = WindowInsets.systemBars.union(WindowInsets.displayCutout)
-    Row(modifier = Modifier.fillMaxSize().background(DishTheme.colors.background)) {
+    Row(modifier = Modifier.fillMaxSize()) {
         DishNavigationRail(
             selectedPlace = selectedPlace,
             compactHeight = metrics.isCompactHeight,
@@ -156,20 +176,19 @@ private fun DishRailShell(
             onSelectPlace = onSelectPlace,
         )
         VerticalDivider(color = DishTheme.colors.outlineSubtle)
-        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-            DishChromeScaffoldBody(
-                compactHeight = metrics.isCompactHeight,
-                constrainDockWidth = true,
-                updateChip = if (metrics.isCompactHeight) null else updateChip,
-                snackbarHostState = snackbarHostState,
-                contentWindowInsets = safeBars.union(WindowInsets.ime).only(WindowInsetsSides.Vertical + WindowInsetsSides.End),
-                bottomNav = null,
-                onOpenUpdate = onOpenUpdate,
-                onDismissUpdate = onDismissUpdate,
-                sessionBarContent = sessionBarContent,
-                content = content,
-            )
-        }
+        DishChromeScaffoldBody(
+            compactHeight = metrics.isCompactHeight,
+            constrainDockWidth = true,
+            updateChip = if (metrics.isCompactHeight) null else updateChip,
+            snackbarHostState = snackbarHostState,
+            contentWindowInsets = safeBars.union(WindowInsets.ime).only(WindowInsetsSides.Vertical + WindowInsetsSides.End),
+            bottomNav = null,
+            onOpenUpdate = onOpenUpdate,
+            onDismissUpdate = onDismissUpdate,
+            sessionBarContent = sessionBarContent,
+            content = content,
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+        )
     }
 }
 
@@ -230,18 +249,19 @@ private fun DishBottomNavShell(
         constrainDockWidth = false,
         updateChip = if (metrics.isCompactHeight) null else updateChip,
         snackbarHostState = snackbarHostState,
-        contentWindowInsets = safeBars.union(WindowInsets.ime),
+        contentWindowInsets = safeBars.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
         bottomNav = {
+            val navBarInsets = safeBars.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
             if (metrics.navChromeKind == DishNavChromeKind.COMPACT_BOTTOM_BAR) {
                 DishCompactBottomBar(
                     selectedPlace = selectedPlace,
-                    windowInsets = safeBars.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+                    windowInsets = navBarInsets,
                     onSelectPlace = onSelectPlace,
                 )
             } else {
                 DishStandardBottomBar(
                     selectedPlace = selectedPlace,
-                    windowInsets = safeBars.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+                    windowInsets = navBarInsets,
                     onSelectPlace = onSelectPlace,
                 )
             }
@@ -327,13 +347,18 @@ private fun DishCompactBottomBarItem(
                 .selectable(selected = selected, role = Role.Tab, onClick = onClick)
                 .padding(horizontal = DishSpace.s1, vertical = DishSpace.s2),
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier =
+        val pillModifier =
+            if (selected) {
                 Modifier
                     .clip(DishShape.pill)
-                    .background(if (selected) DishTheme.colors.primaryFill else DishTheme.colors.surface)
-                    .padding(horizontal = DishSpace.s5, vertical = DishSpace.s1),
+                    .background(DishTheme.colors.primaryFill)
+                    .padding(horizontal = DishSpace.s5, vertical = DishSpace.s1)
+            } else {
+                Modifier.padding(horizontal = DishSpace.s5, vertical = DishSpace.s1)
+            }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = pillModifier,
         ) {
             Icon(
                 painter = painterResource(id = place.iconRes),
@@ -373,33 +398,26 @@ private fun DishChromeScaffoldBody(
     onDismissUpdate: () -> Unit,
     sessionBarContent: @Composable (compactHeight: Boolean) -> Unit,
     content: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     var dockHeightPx by remember { mutableIntStateOf(0) }
+    var bottomNavHeightPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val dockVisible = dockHeightPx > 0
     val bottomClearance = if (dockVisible) with(density) { dockHeightPx.toDp() } else DishSpace.s0
-    Scaffold(
-        containerColor = DishTheme.colors.background,
-        contentColor = DishTheme.colors.onSurface,
-        contentWindowInsets = contentWindowInsets,
-        snackbarHost = {
-            DishToastHost(
-                hostState = snackbarHostState,
-                modifier = Modifier.padding(bottom = bottomClearance),
+    val effectiveInsets =
+        if (bottomNav != null) {
+            contentWindowInsets.union(WindowInsets(bottom = bottomNavHeightPx).union(WindowInsets.ime))
+        } else {
+            contentWindowInsets
+        }
+    Box(modifier = modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize().windowInsetsPadding(effectiveInsets).consumeWindowInsets(effectiveInsets)) {
+            CompositionLocalProvider(
+                LocalContentColor provides DishTheme.colors.onSurface,
+                LocalDishBottomChromeClearance provides bottomClearance,
+                content = content,
             )
-        },
-        bottomBar = { bottomNav?.invoke() },
-    ) { innerPadding ->
-        Box(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .background(DishTheme.colors.background)
-                    .padding(innerPadding),
-        ) {
-            CompositionLocalProvider(LocalDishBottomChromeClearance provides bottomClearance) {
-                content()
-            }
             FloatingDockOverlay(
                 dockVisible = dockVisible,
                 compactHeight = compactHeight,
@@ -410,6 +428,17 @@ private fun DishChromeScaffoldBody(
                 onMeasuredHeight = { dockHeightPx = it },
                 sessionBarContent = sessionBarContent,
             )
+            DishToastHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.align(Alignment.BottomCenter).zIndex(TOAST_Z_INDEX).padding(bottom = bottomClearance),
+            )
+        }
+        if (bottomNav != null) {
+            Box(modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { bottomNavHeightPx = it.height }) {
+                bottomNav()
+            }
         }
     }
 }
+
+private const val TOAST_Z_INDEX = 3f

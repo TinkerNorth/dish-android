@@ -11,13 +11,27 @@ import java.util.TimeZone
 
 private const val EVENT_TIME_PATTERN = "HH:mm:ss"
 
+private val EVENT_TIME_FORMAT = ThreadLocal<SimpleDateFormat>()
+
+private fun eventTimeFormat(zone: TimeZone): SimpleDateFormat {
+    val cached = EVENT_TIME_FORMAT.get()
+    if (cached != null) {
+        if (cached.timeZone != zone) {
+            cached.timeZone = zone
+        }
+        return cached
+    }
+    return SimpleDateFormat(EVENT_TIME_PATTERN, Locale.US).apply {
+        timeZone = zone
+        EVENT_TIME_FORMAT.set(this)
+    }
+}
+
 // Log lines are export material (English, fixed clock format), so bug reports paste uniformly.
 internal fun formatEvent(
     entry: DiagnosticsLogEntry,
     zone: TimeZone = TimeZone.getDefault(),
 ): String {
-    val format = SimpleDateFormat(EVENT_TIME_PATTERN, Locale.US)
-    format.timeZone = zone
-    val time = format.format(Date(entry.atMs))
+    val time = eventTimeFormat(zone).format(Date(entry.atMs))
     return "$time [${entry.tag}] ${entry.message}"
 }

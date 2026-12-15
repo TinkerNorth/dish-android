@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.ui.screens
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.LinkState
@@ -39,10 +40,14 @@ import com.tinkernorth.dish.ui.main.MouseOverlayActivity
 import com.tinkernorth.dish.ui.main.isTwinOfIdentity
 import com.tinkernorth.dish.ui.main.mapControllerCard
 import com.tinkernorth.dish.ui.main.refreshedWith
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 private const val PAIRING_COUNTDOWN_SECONDS = 120
 
+@Immutable
 internal data class ActivePairingState(
     val server: DiscoveredServer,
     val clientPin: String,
@@ -53,6 +58,7 @@ internal data class ActivePairingState(
     val errorMessage: String? = null,
 )
 
+@Immutable
 internal data class ShellNavigationState(
     val place: DishPlace = DishPlace.HOME,
     val selectedSlotId: String? = null,
@@ -88,6 +94,10 @@ internal class MainShellController(
     private val hooks: MainShellActivityHooks,
 ) {
     val state: StateFlow<ShellNavigationState> get() = navViewModel.state
+    val chromeState: Flow<ShellNavigationState>
+        get() = navViewModel.state.map(::stripPairingForChrome).distinctUntilChanged()
+    val activePairing: Flow<ActivePairingState?>
+        get() = navViewModel.state.map { it.activePairing }.distinctUntilChanged()
 
     fun openPairing(server: DiscoveredServer) {
         val pin = generatePin()
@@ -112,12 +122,13 @@ internal class MainShellController(
 
     fun dismissPairingIfConnected(connections: ConnectionsUiState) {
         val active = state.value.activePairing ?: return
-        val id = satelliteConnectionIdFor(active.server)
-        val connected =
-            connections.satelliteRows.any {
-                it is SatelliteRow.Known && it.summary.id == id && it.summary.live == LinkState.Connected
-            }
-        if (connected) navViewModel.update { it.copy(activePairing = null) }
+        if (isSatelliteConnectedInUi(connections, satelliteConnectionIdFor(active.server))) {
+            navViewModel.update { it.copy(activePairing = null) }
+        }
+    }
+
+    fun dismissPairingOnConnect() {
+        navViewModel.update { it.copy(activePairing = null) }
     }
 
     fun tickPairingCountdown() {
@@ -660,3 +671,13 @@ internal interface MainShellActivityHooks {
 
     fun showUnbindUndoToast(token: UnboundUndoToken)
 }
+
+private fun stripPairingForChrome(state: ShellNavigationState): ShellNavigationState = state.copy(activePairing = null)
+
+internal fun isSatelliteConnectedInUi(
+    connections: ConnectionsUiState,
+    connectionId: String,
+): Boolean =
+    connections.satelliteRows.any {
+        it is SatelliteRow.Known && it.summary.id == connectionId && it.summary.live == LinkState.Connected
+    }

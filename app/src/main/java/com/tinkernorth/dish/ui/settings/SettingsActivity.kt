@@ -99,15 +99,24 @@ private fun SettingsActivityComposeBody(
     viewModel: DishSettingsViewModel,
     onIntent: (SettingsIntent) -> Unit,
 ) {
-    val ui by viewModel.ui.collectAsStateWithLifecycle()
-    DishTheme(darkTheme = resolveDarkTheme(ui.themeMode)) {
-        SettingsScreen(
-            ui = ui,
-            onIntent = onIntent,
-            showTitle = false,
-            extraBottomPadding = STANDALONE_PILL_CLEARANCE,
-        )
+    val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    DishTheme(darkTheme = resolveDarkTheme(themeMode)) {
+        SettingsActivityContentLeaf(viewModel = viewModel, onIntent = onIntent)
     }
+}
+
+@Composable
+private fun SettingsActivityContentLeaf(
+    viewModel: DishSettingsViewModel,
+    onIntent: (SettingsIntent) -> Unit,
+) {
+    val ui by viewModel.ui.collectAsStateWithLifecycle()
+    SettingsScreen(
+        ui = ui,
+        onIntent = onIntent,
+        showTitle = false,
+        extraBottomPadding = STANDALONE_PILL_CLEARANCE,
+    )
 }
 
 private val STANDALONE_PILL_CLEARANCE = 96.dp

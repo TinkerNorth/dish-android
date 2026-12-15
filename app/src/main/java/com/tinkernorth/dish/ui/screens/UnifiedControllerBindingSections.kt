@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -33,7 +34,6 @@ import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
-import com.tinkernorth.dish.ui.theme.dishTabular
 import java.util.Locale
 
 @Composable
@@ -128,11 +128,13 @@ internal fun UnifiedDestinationSection(
             }
         } else {
             ui.hosts.forEach { host ->
-                DestinationHostRadioRow(
-                    host = host,
-                    selected = host.id == ui.selectedHostId,
-                    onSelect = { onIntent(ControllerDetailIntent.SelectHost(host.id)) },
-                )
+                key(host.id) {
+                    DestinationHostRadioRow(
+                        host = host,
+                        selected = host.id == ui.selectedHostId,
+                        onSelect = { onIntent(ControllerDetailIntent.SelectHost(host.id)) },
+                    )
+                }
             }
             ManageConnectionsButton(onManageConnections = { onIntent(ControllerDetailIntent.ManageConnections) })
         }
@@ -152,7 +154,7 @@ private fun DestinationHostRadioRow(
             if (host.slotSummary.isNotBlank()) {
                 Text(
                     text = host.slotSummary,
-                    style = DishType.monoDetail.dishTabular(),
+                    style = DishType.monoDetail,
                     color = if (selected) DishTheme.colors.primary else DishTheme.colors.muted,
                 )
             }
@@ -250,12 +252,14 @@ private fun EmulateTypesRadioList(
     onSelectType: (Int) -> Unit,
 ) {
     types.forEach { option ->
-        DishSelectableRadioRow(
-            selected = option.id == selectedTypeId,
-            onSelect = { onSelectType(option.id) },
-            trailing = { LastUsedTypeTrailing(lastUsedHere = option.lastUsedHere) },
-        ) {
-            Text(text = option.label, style = DishType.detail, color = DishTheme.colors.onSurface)
+        key(option.id) {
+            DishSelectableRadioRow(
+                selected = option.id == selectedTypeId,
+                onSelect = { onSelectType(option.id) },
+                trailing = { LastUsedTypeTrailing(lastUsedHere = option.lastUsedHere) },
+            ) {
+                Text(text = option.label, style = DishType.detail, color = DishTheme.colors.onSurface)
+            }
         }
     }
 }
@@ -291,10 +295,12 @@ internal fun UnifiedFeaturePreviewSection(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     features.forEach { item ->
-                        DishCapabilityChip(
-                            label = item.label,
-                            tone = if (item.active) DishTone.PRIMARY else DishTone.MUTED,
-                        )
+                        key(item.label) {
+                            DishCapabilityChip(
+                                label = item.label,
+                                tone = if (item.active) DishTone.PRIMARY else DishTone.MUTED,
+                            )
+                        }
                     }
                 }
             }

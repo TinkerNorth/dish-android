@@ -22,6 +22,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -131,8 +132,7 @@ private fun HostPairingLazyBody(
     resolvedError: String?,
     actions: BluetoothHostSheetActions,
 ) {
-    val bonded = ui.devices.filter { it.bonded }
-    val nearby = ui.devices.filterNot { it.bonded }
+    val (bonded, nearby) = remember(ui.devices) { ui.devices.partition { it.bonded } }
     val hasFooter = hostDiscoveryNote(ui.hostDiscovery) != null || ui.hostDiscovery == HostDiscovery.SystemSettings
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(DishSpace.s4),
@@ -140,13 +140,13 @@ private fun HostPairingLazyBody(
         modifier = Modifier.fillMaxWidth(),
     ) {
         if (resolvedError != null) {
-            item(key = "error_banner") { HostErrorBanner(resolvedError, ui.canRetryError, actions) }
+            item(key = "error_banner", contentType = "error_banner") { HostErrorBanner(resolvedError, ui.canRetryError, actions) }
         }
         if (ui.gate != BluetoothHostGate.READY) {
-            item(key = "gate_${ui.gate.name}") { HostGateBlock(ui = ui, actions = actions) }
+            item(key = "gate_${ui.gate.name}", contentType = "gate") { HostGateBlock(ui = ui, actions = actions) }
             return@LazyColumn
         }
-        item(key = "discoverability_banner") {
+        item(key = "discoverability_banner", contentType = "discoverability_banner") {
             DiscoverabilityOrConnectBanner(
                 ui = ui,
                 onMakeDiscoverable = actions::onMakeDiscoverable,
@@ -154,13 +154,15 @@ private fun HostPairingLazyBody(
             )
         }
         if (bonded.isNotEmpty()) {
-            item(key = "paired_header") { DishEyebrow(text = stringResource(id = R.string.bt_sheet_paired_devices)) }
-            items(items = bonded, key = { "bonded_${it.mac}" }) { device ->
+            item(key = "paired_header", contentType = "section_header") {
+                DishEyebrow(text = stringResource(id = R.string.bt_sheet_paired_devices))
+            }
+            items(items = bonded, key = { "bonded_${it.mac}" }, contentType = { "bt_device_row" }) { device ->
                 BluetoothDeviceRow(device = device, onClick = { actions.onSelectDevice(device) })
             }
         }
         if (ui.scanning) {
-            item(key = "scanning_indicator") {
+            item(key = "scanning_indicator", contentType = "scanning_indicator") {
                 Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s2)) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     Text(stringResource(id = R.string.bt_sheet_scanning_devices), style = DishType.caption, color = DishTheme.colors.muted)
@@ -168,18 +170,22 @@ private fun HostPairingLazyBody(
             }
         }
         if (nearby.isNotEmpty()) {
-            item(key = "nearby_header") { DishEyebrow(text = stringResource(id = R.string.bt_sheet_nearby_devices)) }
-            items(items = nearby, key = { "nearby_${it.mac}" }) { device ->
+            item(key = "nearby_header", contentType = "section_header") {
+                DishEyebrow(text = stringResource(id = R.string.bt_sheet_nearby_devices))
+            }
+            items(items = nearby, key = { "nearby_${it.mac}" }, contentType = { "bt_device_row" }) { device ->
                 BluetoothDeviceRow(device = device, onClick = { actions.onSelectDevice(device) })
             }
         }
         if (bonded.isEmpty() && nearby.isEmpty() && !ui.scanning) {
-            item(key = "empty_devices") {
+            item(key = "empty_devices", contentType = "empty_devices") {
                 Text(stringResource(id = R.string.bt_device_empty), style = DishType.detail, color = DishTheme.colors.muted)
             }
         }
         if (hasFooter) {
-            item(key = "discovery_footer") { HostDiscoveryFooter(ui.hostDiscovery, actions::onOpenBluetoothSettings) }
+            item(key = "discovery_footer", contentType = "discovery_footer") {
+                HostDiscoveryFooter(ui.hostDiscovery, actions::onOpenBluetoothSettings)
+            }
         }
     }
 }
@@ -370,7 +376,7 @@ private fun DiscoverableActiveCard(remainingSec: Int) {
             Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s1), modifier = Modifier.weight(1f)) {
                 Text(
                     text = stringResource(id = R.string.bt_sheet_discoverable_active, remainingSec),
-                    style = DishType.body.dishTabular(),
+                    style = BodyTabularStyle,
                     color = DishTheme.colors.primary,
                 )
                 Text(
@@ -388,11 +394,13 @@ private fun BluetoothDeviceRow(
     device: BluetoothDeviceScanner.Device,
     onClick: () -> Unit,
 ) {
+    val borderColor = DishTheme.colors.outlineSubtle
+    val border = remember(borderColor) { BorderStroke(1.dp, borderColor) }
     Surface(
         onClick = onClick,
         shape = DishShape.control,
         color = DishTheme.colors.controlFill,
-        border = BorderStroke(1.dp, DishTheme.colors.outlineSubtle),
+        border = border,
         modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = DishSize.target),
     ) {
         Row(
@@ -426,3 +434,5 @@ private fun BluetoothDeviceRow(
         }
     }
 }
+
+private val BodyTabularStyle = DishType.body.dishTabular()

@@ -6,6 +6,7 @@ package com.tinkernorth.dish.ui.screens
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -13,8 +14,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.repository.TrackpadPick
 import com.tinkernorth.dish.source.audio.MicIndicatorState
+import com.tinkernorth.dish.source.store.GlobalFeatureSettings
 import com.tinkernorth.dish.source.store.RemapButton
+import com.tinkernorth.dish.source.store.StickDeadzones
 import com.tinkernorth.dish.ui.kit.DishSessionBar
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
 import com.tinkernorth.dish.ui.kit.classifyShellPlaceTransition
@@ -33,12 +37,9 @@ internal fun SessionBarLeaf(
     val playState by sources.play.state.collectAsStateWithLifecycle()
     val micState by sources.micIndicator.state.collectAsStateWithLifecycle(initialValue = MicIndicatorState.HIDDEN)
     val features by sources.hostFeatures.state.collectAsStateWithLifecycle()
-    val mainUi by sources.viewModels.main.uiState
-        .collectAsStateWithLifecycle()
-    val settingsUi by sources.viewModels.settings.ui
-        .collectAsStateWithLifecycle()
-    val connections = mainUi.connections
-    val canFloatTile = settingsUi.canFloatTile
+    val mainVm = sources.viewModels.main
+    val connections by mainVm.connections.collectAsStateWithLifecycle()
+    val canFloatTile = sources.viewModels.settings.canFloatTile
     val strings = remember(context) { sessionBarStringsFrom(context) }
     val sessionBar =
         remember(connections, features, micState, playState, strings, canFloatTile) {
@@ -145,14 +146,28 @@ private fun HomePlaceHost(
     val fgDiscovery by sources.foregroundDiscovery.foregroundDiscoveryActive.collectAsStateWithLifecycle()
     val needsLocalNetwork by sources.foregroundDiscovery.localNetworkNeedsPermission.collectAsStateWithLifecycle()
     val deniedLocalNetwork by sources.foregroundDiscovery.localNetworkDenied.collectAsStateWithLifecycle()
+    val controllerCards =
+        remember(context, mainUi) {
+            controllerRowsFrom(mainUi).map { controllerCardUiFrom(context, it, selected = false) }
+        }
+    val connectionCards =
+        remember(context, connUi) {
+            allPcCardsFrom(context, connUi, selectedId = null)
+        }
+    val showNoControllersEmpty = remember(mainUi) { showNoControllersEmptyFor(mainUi) }
     val homeUi =
-        remember(context, mainUi, connUi, fgDiscovery, needsLocalNetwork, deniedLocalNetwork) {
-            val controllers = controllerRowsFrom(mainUi).map { controllerCardUiFrom(context, it, selected = false) }
-            val connections = allPcCardsFrom(context, connUi, selectedId = null)
+        remember(
+            controllerCards,
+            connectionCards,
+            showNoControllersEmpty,
+            fgDiscovery,
+            needsLocalNetwork,
+            deniedLocalNetwork,
+        ) {
             HomeScreenUi(
-                controllers = controllers,
-                connections = connections,
-                showNoControllersEmpty = showNoControllersEmptyFor(mainUi),
+                controllers = controllerCards,
+                connections = connectionCards,
+                showNoControllersEmpty = showNoControllersEmpty,
                 scanningConnections = fgDiscovery && !needsLocalNetwork,
                 localNetworkNeedsPermission = needsLocalNetwork,
                 localNetworkDenied = deniedLocalNetwork,
@@ -239,30 +254,25 @@ private fun ControllersDetailPane(
         return
     }
     val context = LocalContext.current
-    val remaps = collectDetailStoreRevisions(sources.viewModels.detail)
-    val configState by sources.viewModels.binding.ui
-        .collectAsStateWithLifecycle()
-    val applyState by sources.viewModels.binding.applyState
-        .collectAsStateWithLifecycle()
-    val connUi by sources.viewModels.connections.ui
-        .collectAsStateWithLifecycle()
+    val vms = sources.viewModels
+    val detailStores = collectDetailStoreSnapshot(vms.detail)
+    val configState by vms.binding.ui.collectAsStateWithLifecycle()
+    val applyState by vms.binding.applyState.collectAsStateWithLifecycle()
+    val connUi by vms.connections.ui.collectAsStateWithLifecycle()
     val hostMeta = remember(connUi) { hostDestinationMetaMap(connUi) }
-    val selectedRow = remember(rows, effectiveSlotId) { rows.firstOrNull { it.slot.id == effectiveSlotId } }
+    val detailRow =
+        remember(rows, effectiveSlotId) {
+            rows.firstOrNull { it.slot.id == effectiveSlotId }?.copy(inputRates = null, screenPeakHz = 0)
+        }
     val detailUi =
-        buildUnifiedControllerDetailUi(
-            context = context,
-            row = selectedRow,
-            detailViewModel = sources.viewModels.detail,
-            bindingViewModel = sources.viewModels.binding,
-            configState = configState,
-            applyState = applyState,
-            hostMetaById = hostMeta,
-        )
+        remember(context, detailRow, detailStores, vms.detail, vms.binding, configState, applyState, hostMeta) {
+            buildUnifiedControllerDetailUi(context, detailRow, vms.detail, vms.binding, configState, applyState, hostMeta)
+        }
     when {
         showingRemapForSlotId != null && detailUi != null ->
             ButtonRemapScreen(
                 controllerName = detailUi.name,
-                overrides = remaps[showingRemapForSlotId].orEmpty(),
+                overrides = detailStores.remaps[showingRemapForSlotId].orEmpty(),
                 onSetMapping = { src, dst -> onIntent(ShellIntent.SetRemap(showingRemapForSlotId, src, dst)) },
                 onResetAll = { onIntent(ShellIntent.ResetRemaps(showingRemapForSlotId)) },
                 onBack = { onIntent(ShellIntent.CloseRemap) },
@@ -357,8 +367,20 @@ private fun SettingsPlaceHost(
     )
 }
 
+@Immutable
+private data class DetailStoreSnapshot(
+    val deadzones: Map<String, StickDeadzones>,
+    val globals: GlobalFeatureSettings,
+    val motion: Map<String, Boolean>,
+    val rumble: Map<String, Boolean>,
+    val mic: Map<String, Boolean>,
+    val speaker: Map<String, Boolean>,
+    val trackpad: Map<String, TrackpadPick>,
+    val remaps: Map<String, Map<RemapButton, RemapButton>>,
+)
+
 @Composable
-private fun collectDetailStoreRevisions(detailViewModel: ControllerDetailViewModel): Map<String, Map<RemapButton, RemapButton>> {
+private fun collectDetailStoreSnapshot(detailViewModel: ControllerDetailViewModel): DetailStoreSnapshot {
     val deadzones by detailViewModel.deadzoneMap.collectAsStateWithLifecycle()
     val globals by detailViewModel.globalFeatures.collectAsStateWithLifecycle()
     val motion by detailViewModel.motionState.collectAsStateWithLifecycle()
@@ -367,9 +389,9 @@ private fun collectDetailStoreRevisions(detailViewModel: ControllerDetailViewMod
     val speaker by detailViewModel.speakerState.collectAsStateWithLifecycle()
     val trackpad by detailViewModel.trackpadState.collectAsStateWithLifecycle()
     val remaps by detailViewModel.remapMap.collectAsStateWithLifecycle()
-    // Reading each state ensures Compose subscribes this detail scope to every toggle store.
-    val observed = deadzones.size + motion.size + rumble.size + mic.size + speaker.size + trackpad.size
-    return remaps.takeUnless { observed < 0 && globals.lightBarMode.wireKey.isEmpty() }.orEmpty()
+    return remember(deadzones, globals, motion, rumble, mic, speaker, trackpad, remaps) {
+        DetailStoreSnapshot(deadzones, globals, motion, rumble, mic, speaker, trackpad, remaps)
+    }
 }
 
 private fun syncSelectedSlotAndTwin(

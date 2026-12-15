@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -77,7 +79,8 @@ internal fun UnifiedMoonlightSessionSection(
     hostLabel: String,
     onIntent: (ControllerDetailIntent) -> Unit,
 ) {
-    val strings = ContextStringLookup(LocalContext.current)
+    val context = LocalContext.current
+    val strings = remember(context) { ContextStringLookup(context) }
     val titleText = session.title(hostLabel, strings)
     val bodyText = session.body(hostLabel, strings)
     val noteRes = session.noteRes()
@@ -142,11 +145,13 @@ private fun MoonlightAppPicker(
     Spacer(modifier = Modifier.height(DishSpace.s4))
     Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
         apps.forEach { app ->
-            DishSelectableRadioRow(
-                selected = app.id == selectedAppId,
-                onSelect = { onSelectApp(app) },
-            ) {
-                Text(text = app.title, style = DishType.detail, color = DishTheme.colors.onSurface)
+            key(app.id) {
+                DishSelectableRadioRow(
+                    selected = app.id == selectedAppId,
+                    onSelect = { onSelectApp(app) },
+                ) {
+                    Text(text = app.title, style = DishType.detail, color = DishTheme.colors.onSurface)
+                }
             }
         }
     }

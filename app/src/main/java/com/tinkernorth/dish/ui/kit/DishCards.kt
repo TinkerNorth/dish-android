@@ -8,7 +8,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -209,7 +208,7 @@ private fun CardHeaderRow(
         if (trailingBadge != null) {
             Text(
                 text = trailingBadge,
-                style = DishType.monoDetail.dishTabular(),
+                style = DishType.monoDetail,
                 color = trailingTone.foreground(),
             )
         }
@@ -230,10 +229,10 @@ private fun CardStatusStrip(
     fixLabel: String?,
     onFix: (() -> Unit)?,
 ) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(DishSpace.s4),
-        verticalArrangement = Arrangement.spacedBy(DishSpace.s2),
-        itemVerticalAlignment = Alignment.CenterVertically,
+    DishResponsiveRow(
+        horizontalSpacing = DishSpace.s4,
+        verticalSpacing = DishSpace.s2,
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -250,7 +249,7 @@ private fun CardStatusStrip(
         if (status.latencyText != null) {
             Text(
                 text = status.latencyText,
-                style = DishType.monoDetail.dishTabular(),
+                style = DishType.monoDetail,
                 color = DishTheme.colors.muted,
             )
         }
@@ -299,7 +298,7 @@ private fun CardFactRow(fact: DishFactRowUi) {
             }
             Text(
                 text = fact.value,
-                style = DishType.detail.dishTabular(),
+                style = DetailTabularStyle,
                 color = fact.tone.foreground(),
             )
         }
@@ -315,9 +314,9 @@ private fun CardActionRow(
 ) {
     if (primary == null && secondary == null) return
     Spacer(modifier = Modifier.height(DishSpace.s6))
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(DishSpace.clusterGap),
-        verticalArrangement = Arrangement.spacedBy(DishSpace.s3),
+    DishResponsiveRow(
+        horizontalSpacing = DishSpace.clusterGap,
+        verticalSpacing = DishSpace.s3,
         modifier = Modifier.fillMaxWidth(),
     ) {
         if (primary != null) {
@@ -360,4 +359,5 @@ private fun DishActionButton(
     }
 }
 
+private val DetailTabularStyle = DishType.detail.dishTabular()
 private val FACT_LABEL_WIDTH = 74.dp

@@ -6,7 +6,6 @@ package com.tinkernorth.dish.ui.screens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -54,6 +53,7 @@ import com.tinkernorth.dish.ui.connections.ParsedHostPort
 import com.tinkernorth.dish.ui.connections.ParsedSatelliteAddress
 import com.tinkernorth.dish.ui.kit.DishErrorBanner
 import com.tinkernorth.dish.ui.kit.DishPrimaryButton
+import com.tinkernorth.dish.ui.kit.DishResponsiveRow
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.kit.dishIsolateSheetScroll
 import com.tinkernorth.dish.ui.kit.dishSheetMaxBodyHeight
@@ -299,7 +299,7 @@ private fun AddHostKindRow(
     enabled: Boolean,
     onSelectKind: (AddHostTargetKind) -> Unit,
 ) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
+    DishResponsiveRow(horizontalSpacing = DishSpace.s3) {
         FilterChip(
             selected = kind == AddHostTargetKind.SATELLITE,
             enabled = enabled,

@@ -5,6 +5,8 @@ package com.tinkernorth.dish.ui.kit
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -17,9 +19,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.ui.theme.DishShape
 import com.tinkernorth.dish.ui.theme.DishSpace
@@ -100,6 +105,8 @@ fun DishSecondaryButton(
     @DrawableRes iconRes: Int? = null,
     maxLines: Int = 1,
 ) {
+    val borderColor = if (enabled) DishTheme.colors.outlineStrong else DishTheme.colors.outline
+    val border = remember(borderColor) { BorderStroke(width = 1.dp, color = borderColor) }
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
@@ -111,11 +118,7 @@ fun DishSecondaryButton(
                 disabledContainerColor = DishTheme.colors.disabledFill,
                 disabledContentColor = DishTheme.colors.disabled,
             ),
-        border =
-            BorderStroke(
-                width = 1.dp,
-                color = if (enabled) DishTheme.colors.outlineStrong else DishTheme.colors.outline,
-            ),
+        border = border,
         contentPadding = dishButtonContentPadding(hasIcon = iconRes != null),
         modifier = modifier.defaultMinSize(minHeight = DISH_BUTTON_MIN_HEIGHT),
     ) {
@@ -140,9 +143,41 @@ private fun DishButtonLabel(
     Text(text = text, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 }
 
-private fun dishButtonContentPadding(hasIcon: Boolean): PaddingValues =
+/**
+ * Lays out chip or button clusters in a single-pass wrapping [FlowRow] so items stay on one row
+ * whenever width allows and wrap cleanly across narrow phones, long translations, and large fonts.
+ */
+@Composable
+fun DishResponsiveRow(
+    horizontalSpacing: Dp,
+    modifier: Modifier = Modifier,
+    verticalSpacing: Dp = DishSpace.s2,
+    verticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
+    content: @Composable () -> Unit,
+) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(horizontalSpacing),
+        verticalArrangement = Arrangement.spacedBy(verticalSpacing),
+        itemVerticalAlignment = verticalAlignment,
+        modifier = modifier,
+    ) {
+        content()
+    }
+}
+
+private fun dishButtonContentPadding(hasIcon: Boolean): PaddingValues = if (hasIcon) ButtonPaddingWithIcon else ButtonPaddingDefault
+
+private val ButtonPaddingDefault =
     PaddingValues(
-        start = if (hasIcon) DishSpace.s6 else DishSpace.s8,
+        start = DishSpace.s8,
+        top = DishSpace.s4,
+        end = DishSpace.s8,
+        bottom = DishSpace.s4,
+    )
+
+private val ButtonPaddingWithIcon =
+    PaddingValues(
+        start = DishSpace.s6,
         top = DishSpace.s4,
         end = DishSpace.s8,
         bottom = DishSpace.s4,

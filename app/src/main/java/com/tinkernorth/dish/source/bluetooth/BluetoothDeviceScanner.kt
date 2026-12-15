@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.util.Log
+import androidx.compose.runtime.Immutable
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import com.tinkernorth.dish.core.bestEffort
@@ -23,6 +24,7 @@ class BluetoothDeviceScanner(
     private val context: Context,
     private val adapterProvider: () -> BluetoothAdapter?,
 ) {
+    @Immutable
     data class Device(
         val mac: String,
         val name: String?,

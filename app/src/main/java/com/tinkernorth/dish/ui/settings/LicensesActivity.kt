@@ -3,12 +3,16 @@
 package com.tinkernorth.dish.ui.settings
 
 import android.os.Bundle
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.databinding.ActivityLicensesBinding
 import com.tinkernorth.dish.ui.common.BaseGamepadHostActivity
 import com.tinkernorth.dish.ui.common.setupDishToolbar
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
 @AndroidEntryPoint
@@ -21,11 +25,12 @@ class LicensesActivity : BaseGamepadHostActivity() {
         setupDishToolbar(binding.toolbar)
 
         binding.toolbar.title = getString(R.string.settings_open_source_licenses_title)
-
-        val manifest = loadManifest()
         binding.recyclerLicenses.layoutManager = LinearLayoutManager(this)
-        binding.recyclerLicenses.adapter =
-            LicensesAdapter(manifest.libraries) { entry -> openLicenseUrl(entry) }
+
+        lifecycleScope.launch {
+            val manifest = withContext(Dispatchers.IO) { loadManifest() }
+            binding.recyclerLicenses.adapter = LicensesAdapter(manifest.libraries, ::openLicenseUrl)
+        }
     }
 
     private fun loadManifest(): LicenseManifest =

@@ -28,6 +28,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,15 +70,16 @@ fun DishSessionBar(
     if (!ui.visible) return
     var expanded by rememberSaveable { mutableStateOf(false) }
     val multiPc = ui.entries.size > 1
-    val outerPadding =
-        if (compact) PaddingValues(horizontal = DishSpace.s5, vertical = DishSpace.s2) else PaddingValues(DishSpace.cardInsetDense)
+    val outerPadding = if (compact) CompactBarPadding else RegularBarPadding
     val floatingElevation = DishShadows.floatingDark.offsetY
+    val borderColor = DishTheme.colors.outlineStrong
+    val border = remember(borderColor) { BorderStroke(1.dp, borderColor) }
     Surface(
         shape = DishShape.floating,
         color = DishTheme.colors.surfaceFloating,
-        border = BorderStroke(1.dp, DishTheme.colors.outlineStrong),
+        border = border,
         shadowElevation = floatingElevation,
-        tonalElevation = floatingElevation,
+        tonalElevation = 0.dp,
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(outerPadding)) {
@@ -489,13 +491,15 @@ fun DishUpdateChip(
         return
     }
     val floatingElevation = DishShadows.floatingDark.offsetY
+    val borderColor = DishTheme.colors.outlineStrong
+    val border = remember(borderColor) { BorderStroke(1.dp, borderColor) }
     Surface(
         onClick = onOpenUpdate,
         shape = DishShape.floating,
         color = DishTheme.colors.surfaceFloating,
-        border = BorderStroke(1.dp, DishTheme.colors.outlineStrong),
+        border = border,
         shadowElevation = floatingElevation,
-        tonalElevation = floatingElevation,
+        tonalElevation = 0.dp,
         modifier = modifier.fillMaxWidth(),
     ) {
         Row(
@@ -530,11 +534,13 @@ private fun CompactUpdatePill(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val borderColor = DishTheme.colors.outline
+    val border = remember(borderColor) { BorderStroke(1.dp, borderColor) }
     Surface(
         onClick = onOpenUpdate,
         shape = DishShape.pill,
         color = DishTheme.colors.primaryFill,
-        border = BorderStroke(1.dp, DishTheme.colors.outline),
+        border = border,
         modifier = modifier,
     ) {
         Row(
@@ -562,6 +568,8 @@ private fun CompactUpdatePill(
     }
 }
 
+private val CompactBarPadding = PaddingValues(horizontal = DishSpace.s5, vertical = DishSpace.s2)
+private val RegularBarPadding = PaddingValues(DishSpace.cardInsetDense)
 private val COMPACT_ROW_MIN_HEIGHT = 36.dp
 private val COMPACT_EXPANDED_LIST_MAX_HEIGHT = 120.dp
 private val REGULAR_EXPANDED_LIST_MAX_HEIGHT = 220.dp

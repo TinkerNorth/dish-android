@@ -126,11 +126,43 @@ class D82ScrollAndChromeContractTest {
     }
 
     @Test
-    fun `Scaffold bottomBar contains only bottomNav while FloatingDockOverlay renders outside Scaffold bottomBar`() {
+    fun `Direct chrome layout removes BoxWithConstraints and Scaffold while keeping FloatingDockOverlay and compositionLocalOf`() {
         val chrome = File(sourceRoot, "ui/screens/DishNavChrome.kt").readText()
-        assertTrue(chrome.contains("bottomBar = { bottomNav?.invoke() }"))
+        val adaptive = File(sourceRoot, "ui/kit/DishAdaptiveLayout.kt").readText()
+        val dock = File(sourceRoot, "ui/screens/DishFloatingDock.kt").readText()
         assertTrue(chrome.contains("FloatingDockOverlay("))
+        assertFalse(chrome.contains("BoxWithConstraints("))
+        val configureBindings = File(sourceRoot, "ui/main/ConfigureBindingsActivity.kt").readText()
+        val bindingEditor = File(sourceRoot, "ui/screens/BindingEditorScreen.kt").readText()
+        assertFalse(chrome.contains("Scaffold("))
         assertFalse(chrome.contains("bottomBar = { ChromeBottomDock"))
+        assertTrue(chrome.contains("remember(updateChip, metrics.isCompactHeight, onOpenUpdate, onDismissUpdate)"))
+        assertEquals(0, Regex("""\.background\(DishTheme\.colors\.background\)""").findAll(chrome).count())
+        assertEquals(0, Regex("""\.background\(DishTheme\.colors\.background\)""").findAll(configureBindings).count())
+        assertEquals(0, Regex("""\.background\(DishTheme\.colors\.background\)""").findAll(bindingEditor).count())
+        assertTrue(adaptive.contains("compositionLocalOf"))
+        assertFalse(adaptive.contains("staticCompositionLocalOf"))
+        assertTrue(dock.contains("remember(backgroundColor)"))
+    }
+
+    @Test
+    fun `Settings and Home LazyColumns emit fine-grained contentTypes and slice card state cleanly`() {
+        val settings = File(sourceRoot, "ui/screens/SettingsScreen.kt").readText()
+        val settingsSections = File(sourceRoot, "ui/screens/SettingsSections.kt").readText()
+        val homeTwoCol = File(sourceRoot, "ui/screens/HomeTwoColumnLayout.kt").readText()
+        val pairing = File(sourceRoot, "ui/screens/PairingSheet.kt").readText()
+        val licenses = File(sourceRoot, "ui/settings/LicensesActivity.kt").readText()
+
+        assertTrue(settingsSections.contains("contentType = \"settings_action_card\""))
+        assertTrue(settingsSections.contains("contentType = \"settings_kv_card\""))
+        assertTrue(settings.contains("contentType = \"settings_device_card\""))
+        assertTrue(settings.contains("contentType = \"settings_chip_card\""))
+        assertTrue(settings.contains("contentType = \"settings_switch_card\""))
+        assertFalse(settingsSections.contains("ui: SettingsScreenUi"))
+
+        assertTrue(homeTwoCol.contains("\"\${left}_\$right\""))
+        assertFalse(pairing.contains("IntrinsicSize.Min"))
+        assertTrue(licenses.contains("Dispatchers.IO"))
     }
 
     @Test

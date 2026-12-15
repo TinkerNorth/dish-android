@@ -18,10 +18,16 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.repository.TrackpadPick
 import com.tinkernorth.dish.source.store.StickDeadzones
@@ -32,7 +38,6 @@ import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
-import com.tinkernorth.dish.ui.theme.dishTabular
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -138,7 +143,7 @@ private fun DetailSwitchRow(
             Text(text = title, style = DishType.detail, color = DishTheme.colors.onSurface)
             if (overriddenLabel != null) {
                 if (onOpenSettings != null) {
-                    TextButton(onClick = onOpenSettings, contentPadding = PaddingValues()) {
+                    TextButton(onClick = onOpenSettings, contentPadding = ZeroButtonPadding) {
                         Text(text = overriddenLabel, style = DishType.caption, color = DishTheme.colors.warning)
                     }
                 } else {
@@ -165,7 +170,7 @@ private fun TrackpadPickRow(
             color = DishTheme.colors.onSurface,
         )
         if (offInSettings) {
-            TextButton(onClick = onOpenSettings, contentPadding = PaddingValues()) {
+            TextButton(onClick = onOpenSettings, contentPadding = ZeroButtonPadding) {
                 Text(
                     text = stringResource(id = R.string.controller_off_in_settings),
                     style = DishType.caption,
@@ -201,11 +206,13 @@ internal fun ControllerTuningCard(
             }
         }
         DeadzoneSliderRow(
+            slotId = ui.slotId,
             label = stringResource(id = R.string.controller_deadzone_left),
             value = ui.leftDeadzone,
             onChange = { next -> onIntent(ControllerDetailIntent.SetDeadzones(next, ui.rightDeadzone)) },
         )
         DeadzoneSliderRow(
+            slotId = ui.slotId,
             label = stringResource(id = R.string.controller_deadzone_right),
             value = ui.rightDeadzone,
             onChange = { next -> onIntent(ControllerDetailIntent.SetDeadzones(ui.leftDeadzone, next)) },
@@ -231,11 +238,16 @@ internal fun ControllerTuningCard(
 
 @Composable
 private fun DeadzoneSliderRow(
+    slotId: String,
     label: String,
     value: Float,
     onChange: (Float) -> Unit,
 ) {
-    val pct = (value * PERCENT_SCALE).roundToInt()
+    val clampedValue = value.coerceIn(StickDeadzones.MIN_DEADZONE, StickDeadzones.MAX_DEADZONE)
+    var dragValue by remember(slotId) { mutableFloatStateOf(Float.NaN) }
+    LaunchedEffect(slotId, clampedValue) { dragValue = Float.NaN }
+    val displayValue = if (dragValue.isNaN()) clampedValue else dragValue
+    val pct = (displayValue * PERCENT_SCALE).roundToInt()
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -244,16 +256,32 @@ private fun DeadzoneSliderRow(
             Text(text = label, style = DishType.detail, color = DishTheme.colors.onSurface)
             Text(
                 text = String.format(Locale.ROOT, "%d%%", pct),
-                style = DishType.monoDetail.dishTabular(),
+                style = DishType.monoDetail,
                 color = DishTheme.colors.muted,
             )
         }
         Slider(
-            value = value.coerceIn(StickDeadzones.MIN_DEADZONE, StickDeadzones.MAX_DEADZONE),
-            onValueChange = onChange,
+            value = displayValue,
+            onValueChange = { dragValue = it },
+            onValueChangeFinished = { commitDeadzoneDrag(dragValue, clampedValue, onChange) { dragValue = Float.NaN } },
             valueRange = StickDeadzones.MIN_DEADZONE..StickDeadzones.MAX_DEADZONE,
         )
     }
 }
 
+private fun commitDeadzoneDrag(
+    dragValue: Float,
+    fallbackValue: Float,
+    onChange: (Float) -> Unit,
+    clearDrag: () -> Unit,
+) {
+    val committed = if (dragValue.isNaN()) fallbackValue else dragValue
+    if (committed == fallbackValue) {
+        clearDrag()
+    } else {
+        onChange(committed)
+    }
+}
+
+private val ZeroButtonPadding = PaddingValues(0.dp)
 private const val PERCENT_SCALE = 100f

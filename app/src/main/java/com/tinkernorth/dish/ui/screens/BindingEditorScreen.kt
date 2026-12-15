@@ -4,7 +4,6 @@
 package com.tinkernorth.dish.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -79,10 +78,7 @@ fun BindingEditorScreen(
 
     Box(
         contentAlignment = Alignment.TopCenter,
-        modifier =
-            modifier
-                .fillMaxSize()
-                .background(DishTheme.colors.background),
+        modifier = modifier.fillMaxSize(),
     ) {
         BindingEditorScaffold(
             ui = ui,

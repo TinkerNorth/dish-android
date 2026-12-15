@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.ui.screens
 
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
 import com.tinkernorth.dish.repository.TrackpadPick
 import com.tinkernorth.dish.ui.kit.DishStatusUi
 import com.tinkernorth.dish.ui.kit.DishTone
@@ -192,6 +193,7 @@ sealed interface ControllerDetailIntent {
     data object ResetDeadzones : ControllerDetailIntent
 }
 
+@Stable
 internal class UnifiedDetailCallbacks(
     val onOpenButtonRemap: (slotId: String) -> Unit,
     val onCheckButtons: (slotId: String, name: String) -> Unit,

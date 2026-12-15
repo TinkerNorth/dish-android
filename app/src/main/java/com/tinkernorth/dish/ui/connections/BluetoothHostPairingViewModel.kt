@@ -6,6 +6,7 @@ package com.tinkernorth.dish.ui.connections
 import android.os.Build
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tinkernorth.dish.R
@@ -114,6 +115,7 @@ internal enum class BluetoothHostRecoveryAction {
  * Callbacks dispatched from [com.tinkernorth.dish.ui.screens.BluetoothHostSheet] into
  * [BluetoothHostPairingViewModel].
  */
+@Stable
 internal interface BluetoothHostSheetActions {
     fun onSelectProfile(profile: GamepadProfile)
 

@@ -6,7 +6,6 @@ package com.tinkernorth.dish.ui.screens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
@@ -28,6 +27,7 @@ import com.tinkernorth.dish.ui.kit.DishEyebrow
 import com.tinkernorth.dish.ui.kit.DishPcCard
 import com.tinkernorth.dish.ui.kit.DishPcCardUi
 import com.tinkernorth.dish.ui.kit.DishPrimaryButton
+import com.tinkernorth.dish.ui.kit.DishResponsiveRow
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.kit.DishTonalButton
 import com.tinkernorth.dish.ui.theme.DishSize
@@ -37,7 +37,8 @@ import com.tinkernorth.dish.ui.theme.DishType
 
 @Composable
 internal fun HomeTwoColumnSectionHeaders(
-    ui: HomeScreenUi,
+    showSeeAllControllers: Boolean,
+    showManageConnections: Boolean,
     onIntent: (HomeIntent) -> Unit,
 ) {
     Row(
@@ -45,10 +46,10 @@ internal fun HomeTwoColumnSectionHeaders(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Box(modifier = Modifier.weight(1f)) {
-            HomeControllersHeader(showAction = homeShowsSeeAllControllers(ui), onIntent = onIntent)
+            HomeControllersHeader(showAction = showSeeAllControllers, onIntent = onIntent)
         }
         Box(modifier = Modifier.weight(1f)) {
-            HomeConnectionsHeader(showAction = homeShowsManageConnections(ui), onIntent = onIntent)
+            HomeConnectionsHeader(showAction = showManageConnections, onIntent = onIntent)
         }
     }
 }
@@ -123,10 +124,7 @@ internal fun HomeEmptyConnectionsCard(
             if (scanningConnections) {
                 HomeConnectionsScanningProgress()
             }
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
-                verticalArrangement = Arrangement.spacedBy(DishSpace.s3),
-            ) {
+            DishResponsiveRow(horizontalSpacing = DishSpace.s3, verticalSpacing = DishSpace.s3) {
                 DishPrimaryButton(
                     text = stringResource(id = R.string.dish_add_a_connection),
                     onClick = { onIntent(HomeIntent.AddConnection) },
@@ -190,10 +188,7 @@ private fun HomeLocalNetworkPrimerCard(
                 style = DishType.detail,
                 color = DishTheme.colors.muted,
             )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
-                verticalArrangement = Arrangement.spacedBy(DishSpace.s3),
-            ) {
+            DishResponsiveRow(horizontalSpacing = DishSpace.s3, verticalSpacing = DishSpace.s3) {
                 DishPrimaryButton(
                     text = stringResource(id = primaryLabelRes),
                     onClick = { onIntent(primaryIntent) },

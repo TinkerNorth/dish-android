@@ -29,7 +29,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -259,10 +261,12 @@ private fun PcStatusAndSlotsCard(
             Spacer(modifier = Modifier.height(DishSpace.s4))
             Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s2)) {
                 ui.boundControllers.forEach { controller ->
-                    PcBoundControllerRow(
-                        controller = controller,
-                        onOpen = { onIntent(PcDetailIntent.OpenController(controller.slotId)) },
-                    )
+                    key(controller.slotId) {
+                        PcBoundControllerRow(
+                            controller = controller,
+                            onOpen = { onIntent(PcDetailIntent.OpenController(controller.slotId)) },
+                        )
+                    }
                 }
             }
         }
@@ -283,11 +287,13 @@ private fun PcBoundControllerRow(
     controller: PcBoundControllerUi,
     onOpen: () -> Unit,
 ) {
+    val borderColor = DishTheme.colors.outlineSubtle
+    val border = remember(borderColor) { BorderStroke(1.dp, borderColor) }
     Surface(
         onClick = onOpen,
         shape = DishShape.control,
         color = DishTheme.colors.controlFill,
-        border = BorderStroke(1.dp, DishTheme.colors.outlineSubtle),
+        border = border,
         modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = DishSize.target),
     ) {
         Row(

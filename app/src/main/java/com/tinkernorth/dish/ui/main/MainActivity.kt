@@ -4,6 +4,7 @@ package com.tinkernorth.dish.ui.main
 
 import android.Manifest
 import android.content.Intent
+import android.graphics.PixelFormat
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -239,6 +240,9 @@ class MainActivity :
             )
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        // Override GameActivity.onSetUpWindow()'s 16-bit RGB_565 default with 32-bit opaque RGBX_8888
+        // (full 8-bit RGB fidelity while letting SurfaceFlinger skip wallpaper alpha-blending).
+        window.setFormat(PixelFormat.RGBX_8888)
         gamepadHost =
             attachHost().also { host ->
                 host.suppressStreamingPill()

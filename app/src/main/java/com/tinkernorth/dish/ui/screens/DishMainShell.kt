@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -33,7 +34,7 @@ import com.tinkernorth.dish.ui.theme.DishType
 internal fun DishMainShell(
     place: DishPlace,
     updateChip: DishUpdateChipUi?,
-    pairingSheet: PairingSheetUi?,
+    pairingSheet: PairingSheetUi? = null,
     btSheetUi: BluetoothHostSheetUi = BluetoothHostSheetUi(),
     btSheetActions: BluetoothHostSheetActions? = null,
     showAddAddressSheet: Boolean,
@@ -53,6 +54,11 @@ internal fun DishMainShell(
     val controllersListState = rememberLazyListState()
     val connectionsListState = rememberLazyListState()
     val settingsListState = rememberLazyListState()
+    val listStates =
+        remember(homeListState, controllersListState, connectionsListState, settingsListState) {
+            ShellListStates(homeListState, controllersListState, connectionsListState, settingsListState)
+        }
+    val listStateFor = remember(listStates) { listStates::forPlace }
 
     DishAppChrome(
         selectedPlace = place,
@@ -63,14 +69,6 @@ internal fun DishMainShell(
         onDismissUpdate = { onIntent(ShellIntent.DismissUpdateChip) },
         sessionBarContent = sessionBarContent,
     ) { compactUpdateSlot ->
-        val listStateFor: (DishPlace) -> LazyListState = { target ->
-            when (target) {
-                DishPlace.HOME -> homeListState
-                DishPlace.CONTROLLERS -> controllersListState
-                DishPlace.CONNECTIONS -> connectionsListState
-                DishPlace.SETTINGS -> settingsListState
-            }
-        }
         placeContent(place, listStateFor, compactUpdateSlot)
     }
 

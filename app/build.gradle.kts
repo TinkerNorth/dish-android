@@ -134,6 +134,9 @@ android {
         getByName("testAmazon") {
             kotlin.directories += "src/testStoreUpdates/java"
         }
+        // Custom `benchmark` buildType is outside the androidx.baselineprofile plugin's default
+        // `release` hook, so wire the generated profile directory explicitly into `benchmark`.
+        maybeCreate("benchmark").baselineProfiles.directories += "src/main/generated/baselineProfiles"
     }
 
     signingConfigs {
@@ -171,15 +174,15 @@ android {
                 }
             }
         }
-        // Optimized measurement build: production native (-O3 + ThinLTO, because it is
-        // non-debuggable) but debug-signed so it installs locally, with the hot-path
-        // bench enabled. Never shipped; exists to measure the real (release-grade) hot
-        // path instead of the -O0 debug one. R8 is left off so the JNI/receiver the
-        // bench relies on can't be stripped; native optimization is the axis that matters.
+        // Optimized measurement build: release-grade R8 + resource shrinking + profileable
+        // ART/native (-O3 + ThinLTO) and debug-signed so it installs locally, with the
+        // hot-path bench enabled and preserved via proguard-benchmark-rules.pro. Never shipped.
         create("benchmark") {
             initWith(getByName("release"))
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            isProfileable = true
+            proguardFile("proguard-benchmark-rules.pro")
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "release"
             buildConfigField("boolean", "HOTPATH_BENCH", "true")
@@ -267,6 +270,19 @@ android {
             }
         }
     }
+}
+
+composeCompiler {
+    if (providers.gradleProperty("dish.composeMetrics").orNull == "true") {
+        val out = layout.buildDirectory.dir("compose_compiler")
+        metricsDestination.set(out)
+        reportsDestination.set(out)
+    }
+}
+
+baselineProfile {
+    mergeIntoMain = true
+    dexLayoutOptimization = true
 }
 
 // Every lint analysis runs after every Hilt compilation in the same build. One analysis of the GitHub

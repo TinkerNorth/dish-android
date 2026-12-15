@@ -170,7 +170,7 @@ private fun RemapPickerDialog(
         title = { Text(text = stringResource(id = R.string.controller_remap_pick_title, source.label)) },
         text = {
             LazyColumn {
-                items(RemapButton.entries, key = { it.wireKey }) { option ->
+                items(RemapButton.entries, key = { it.wireKey }, contentType = { "remap_option" }) { option ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,

@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
@@ -35,7 +34,6 @@ import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
-import kotlin.math.max
 
 @Immutable
 data class HomeScreenUi(
@@ -181,26 +179,40 @@ private fun HomeSingleColumnLayout(
             item(key = "header", contentType = "home_header") {
                 HomeTopHeaderRow(compactHeight = compactHeight, headerAccessory = headerAccessory)
             }
-            homeControllerItems(ui = ui, onIntent = onIntent)
-            homeConnectionItems(ui = ui, onIntent = onIntent)
+            homeControllerItems(
+                controllers = ui.controllers,
+                showNoControllersEmpty = ui.showNoControllersEmpty,
+                showSeeAll = homeShowsSeeAllControllers(ui),
+                onIntent = onIntent,
+            )
+            homeConnectionItems(
+                connections = ui.connections,
+                showManageConnections = homeShowsManageConnections(ui),
+                scanningConnections = ui.scanningConnections,
+                localNetworkNeedsPermission = ui.localNetworkNeedsPermission,
+                localNetworkDenied = ui.localNetworkDenied,
+                onIntent = onIntent,
+            )
         }
     }
 }
 
 private fun LazyListScope.homeControllerItems(
-    ui: HomeScreenUi,
+    controllers: List<DishControllerCardUi>,
+    showNoControllersEmpty: Boolean,
+    showSeeAll: Boolean,
     onIntent: (HomeIntent) -> Unit,
 ) {
     item(key = "controllers_hdr", contentType = "section_header") {
-        HomeControllersHeader(showAction = homeShowsSeeAllControllers(ui), onIntent = onIntent)
+        HomeControllersHeader(showAction = showSeeAll, onIntent = onIntent)
     }
-    if (ui.showNoControllersEmpty || ui.controllers.isEmpty()) {
+    if (showNoControllersEmpty || controllers.isEmpty()) {
         item(key = "controllers_empty", contentType = "empty_card") {
             HomeEmptyControllersCard(onIntent = onIntent)
         }
     } else {
         items(
-            items = ui.controllers,
+            items = controllers,
             key = { "ctrl:${it.id}" },
             contentType = { "controller_card" },
         ) { card ->
@@ -210,24 +222,28 @@ private fun LazyListScope.homeControllerItems(
 }
 
 private fun LazyListScope.homeConnectionItems(
-    ui: HomeScreenUi,
+    connections: List<DishPcCardUi>,
+    showManageConnections: Boolean,
+    scanningConnections: Boolean,
+    localNetworkNeedsPermission: Boolean,
+    localNetworkDenied: Boolean,
     onIntent: (HomeIntent) -> Unit,
 ) {
     item(key = "connections_hdr", contentType = "section_header") {
-        HomeConnectionsHeader(showAction = homeShowsManageConnections(ui), onIntent = onIntent)
+        HomeConnectionsHeader(showAction = showManageConnections, onIntent = onIntent)
     }
-    if (ui.connections.isEmpty()) {
+    if (connections.isEmpty()) {
         item(key = "connections_empty", contentType = "empty_card") {
             HomeEmptyConnectionsCard(
-                scanningConnections = ui.scanningConnections,
-                localNetworkNeedsPermission = ui.localNetworkNeedsPermission,
-                localNetworkDenied = ui.localNetworkDenied,
+                scanningConnections = scanningConnections,
+                localNetworkNeedsPermission = localNetworkNeedsPermission,
+                localNetworkDenied = localNetworkDenied,
                 onIntent = onIntent,
             )
         }
     } else {
         items(
-            items = ui.connections,
+            items = connections,
             key = { "conn:${it.id}" },
             contentType = { "pc_card" },
         ) { card ->
@@ -236,135 +252,10 @@ private fun LazyListScope.homeConnectionItems(
     }
 }
 
-@Composable
-private fun HomeTwoColumnLayout(
-    ui: HomeScreenUi,
-    listState: LazyListState,
-    pageInset: Dp,
-    verticalPad: Dp,
-    bottomClearance: Dp,
-    compactHeight: Boolean,
-    headerAccessory: (@Composable () -> Unit)?,
-    onIntent: (HomeIntent) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val controllersEmpty = ui.showNoControllersEmpty || ui.controllers.isEmpty()
-    val connectionsEmpty = ui.connections.isEmpty()
-    val leftCount = if (controllersEmpty) 1 else ui.controllers.size
-    val rightCount = if (connectionsEmpty) 1 else ui.connections.size
-    val rowCount = max(leftCount, rightCount)
-
-    Box(contentAlignment = Alignment.TopCenter, modifier = modifier.fillMaxSize()) {
-        LazyColumn(
-            state = listState,
-            contentPadding =
-                PaddingValues(
-                    start = pageInset,
-                    top = verticalPad,
-                    end = pageInset,
-                    bottom = verticalPad + bottomClearance,
-                ),
-            verticalArrangement = Arrangement.spacedBy(DishSpace.cardGap),
-            modifier =
-                Modifier
-                    .widthIn(max = DishLayout.contentMaxGrid)
-                    .fillMaxSize(),
-        ) {
-            item(key = "header", contentType = "home_header") {
-                HomeTopHeaderRow(compactHeight = compactHeight, headerAccessory = headerAccessory)
-            }
-            item(key = "section_headers", contentType = "section_headers_row") {
-                HomeTwoColumnSectionHeaders(ui = ui, onIntent = onIntent)
-            }
-            items(
-                count = rowCount,
-                key = { row ->
-                    homeTwoColumnRowKey(
-                        index = row,
-                        controllersEmpty = controllersEmpty,
-                        controllerId = if (controllersEmpty) null else ui.controllers.getOrNull(row)?.id,
-                        connectionsEmpty = connectionsEmpty,
-                        connectionId = if (connectionsEmpty) null else ui.connections.getOrNull(row)?.id,
-                    )
-                },
-                contentType = { "two_col_row" },
-            ) { index ->
-                HomeTwoColumnRow(
-                    index = index,
-                    controllersEmpty = controllersEmpty,
-                    connectionsEmpty = connectionsEmpty,
-                    ui = ui,
-                    onIntent = onIntent,
-                )
-            }
-        }
-    }
-}
-
-internal fun homeTwoColumnRowKey(
-    index: Int,
-    controllersEmpty: Boolean,
-    controllerId: String?,
-    connectionsEmpty: Boolean,
-    connectionId: String?,
-): String {
-    val leftPart =
-        when {
-            controllersEmpty && index == 0 -> "empty_ctrl"
-            controllerId != null -> "ctrl:$controllerId"
-            else -> "none_ctrl"
-        }
-    val rightPart =
-        when {
-            connectionsEmpty && index == 0 -> "empty_conn"
-            connectionId != null -> "conn:$connectionId"
-            else -> "none_conn"
-        }
-    return "row:$leftPart:$rightPart"
-}
-
 private val NAVIGATION_RAIL_WIDTH = 80.dp
 
 @Composable
-private fun HomeTwoColumnRow(
-    index: Int,
-    controllersEmpty: Boolean,
-    connectionsEmpty: Boolean,
-    ui: HomeScreenUi,
-    onIntent: (HomeIntent) -> Unit,
-) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(DishSpace.cardGap),
-        verticalAlignment = Alignment.Top,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Box(modifier = Modifier.weight(1f)) {
-            when {
-                controllersEmpty && index == 0 -> HomeEmptyControllersCard(onIntent = onIntent)
-                !controllersEmpty && index < ui.controllers.size ->
-                    HomeControllerCardItem(card = ui.controllers[index], onIntent = onIntent)
-                else -> Spacer(modifier = Modifier.fillMaxWidth())
-            }
-        }
-        Box(modifier = Modifier.weight(1f)) {
-            when {
-                connectionsEmpty && index == 0 ->
-                    HomeEmptyConnectionsCard(
-                        scanningConnections = ui.scanningConnections,
-                        localNetworkNeedsPermission = ui.localNetworkNeedsPermission,
-                        localNetworkDenied = ui.localNetworkDenied,
-                        onIntent = onIntent,
-                    )
-                !connectionsEmpty && index < ui.connections.size ->
-                    HomeConnectionCardItem(card = ui.connections[index], onIntent = onIntent)
-                else -> Spacer(modifier = Modifier.fillMaxWidth())
-            }
-        }
-    }
-}
-
-@Composable
-private fun HomeTopHeaderRow(
+internal fun HomeTopHeaderRow(
     compactHeight: Boolean,
     headerAccessory: (@Composable () -> Unit)?,
 ) {

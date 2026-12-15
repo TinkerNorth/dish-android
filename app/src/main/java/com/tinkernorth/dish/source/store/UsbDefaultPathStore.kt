@@ -5,12 +5,14 @@ package com.tinkernorth.dish.source.store
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.compose.runtime.Immutable
 import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
+@Immutable
 enum class UsbDefaultPath(
     val wireKey: String,
 ) {
@@ -18,6 +20,7 @@ enum class UsbDefaultPath(
     STANDARD("standard"),
 }
 
+@Immutable
 data class UsbInputPreferences(
     val defaultPath: UsbDefaultPath = UsbDefaultPath.DIRECT,
     val autoClaim: Boolean = true,

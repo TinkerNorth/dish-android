@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
@@ -25,11 +24,13 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -119,9 +120,9 @@ fun DishEyebrow(
     modifier: Modifier = Modifier,
     tone: DishTone = DishTone.MUTED,
 ) {
-    val locale = LocalConfiguration.current.locales.get(0) ?: Locale.ROOT
+    val uppercased = remember(text) { text.uppercase(Locale.getDefault()) }
     Text(
-        text = text.uppercase(locale),
+        text = uppercased,
         style = DishType.eyebrow,
         color = tone.foreground(),
         maxLines = 1,
@@ -180,12 +181,13 @@ fun DishCard(
             else -> DishTheme.colors.outline
         }
     val borderWidth = if (selected) 2.dp else 1.dp
+    val border = remember(borderWidth, borderColor) { BorderStroke(borderWidth, borderColor) }
     if (onClick != null) {
         Surface(
             onClick = onClick,
             shape = DishShape.card,
             color = DishTheme.colors.surface,
-            border = BorderStroke(borderWidth, borderColor),
+            border = border,
             modifier = modifier.fillMaxWidth(),
         ) {
             DishCardBody(bandTone = bandTone, content = content)
@@ -194,7 +196,7 @@ fun DishCard(
         Surface(
             shape = DishShape.card,
             color = DishTheme.colors.surface,
-            border = BorderStroke(borderWidth, borderColor),
+            border = border,
             modifier = modifier.fillMaxWidth(),
         ) {
             DishCardBody(bandTone = bandTone, content = content)
@@ -207,21 +209,26 @@ private fun DishCardBody(
     bandTone: DishTone?,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        if (bandTone != null) {
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .background(bandTone.foreground()),
-            )
+    val bandColor = bandTone?.foreground()
+    val bandModifier =
+        if (bandColor != null) {
+            Modifier.drawBehind { drawRect(color = bandColor, size = Size(size.width, CARD_BAND_HEIGHT.toPx())) }
+        } else {
+            Modifier
         }
-        Column(
-            modifier = Modifier.padding(DishSpace.cardInset),
-            content = content,
-        )
-    }
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .then(bandModifier)
+                .padding(
+                    start = DishSpace.cardInset,
+                    top = if (bandColor != null) DishSpace.cardInset + CARD_BAND_HEIGHT else DishSpace.cardInset,
+                    end = DishSpace.cardInset,
+                    bottom = DishSpace.cardInset,
+                ),
+        content = content,
+    )
 }
 
 /**
@@ -238,11 +245,12 @@ fun DishSelectableRadioRow(
 ) {
     val borderColor = if (selected) DishTheme.colors.primary else DishTheme.colors.outline
     val borderWidth = if (selected) SELECTED_BORDER_WIDTH else 1.dp
+    val border = remember(borderWidth, borderColor) { BorderStroke(borderWidth, borderColor) }
     val backgroundColor = if (selected) DishTheme.colors.primaryFill else DishTheme.colors.surface
     Surface(
         shape = DishShape.card,
         color = backgroundColor,
-        border = BorderStroke(borderWidth, borderColor),
+        border = border,
         modifier = modifier.fillMaxWidth(),
     ) {
         Row(
@@ -268,3 +276,4 @@ fun DishSelectableRadioRow(
 
 private val RADIO_ROW_MIN_HEIGHT = 56.dp
 private val SELECTED_BORDER_WIDTH = 1.5.dp
+private val CARD_BAND_HEIGHT = 3.dp

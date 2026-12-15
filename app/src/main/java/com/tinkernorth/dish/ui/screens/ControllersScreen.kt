@@ -24,7 +24,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.Dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishControllerCard
 import com.tinkernorth.dish.ui.kit.DishControllerCardUi
@@ -60,76 +59,118 @@ fun ControllersScreen(
     listState: LazyListState = rememberLazyListState(),
     headerAccessory: (@Composable () -> Unit)? = null,
 ) {
-    val metrics = currentDishWindowMetrics()
-    val twoPane = metrics.supportsTwoPane
-    val listPageInset = metrics.listPanePageInset
-    val verticalPad = if (metrics.isCompactHeight) DishSpace.s4 else DishSpace.s8
-    val bottomClearance = LocalDishBottomChromeClearance.current
-    val listPane: @Composable (Modifier) -> Unit = { paneModifier ->
+    val twoPane = currentDishWindowMetrics().supportsTwoPane
+    Box(contentAlignment = Alignment.TopCenter, modifier = modifier.fillMaxSize()) {
+        if (twoPane) {
+            ControllersTwoPaneBody(
+                controllers = controllers,
+                selectedSlotId = selectedSlotId,
+                showNoControllersEmpty = showNoControllersEmpty,
+                listState = listState,
+                headerAccessory = headerAccessory,
+                onSelectSlot = onSelectSlot,
+                onPrimaryAction = onPrimaryAction,
+                onSecondaryAction = onSecondaryAction,
+                onFixAction = onFixAction,
+                onAddController = onAddController,
+                detailPane = detailPane,
+            )
+        } else {
+            ControllersSinglePaneBody(
+                controllers = controllers,
+                selectedSlotId = selectedSlotId,
+                showNoControllersEmpty = showNoControllersEmpty,
+                listState = listState,
+                headerAccessory = headerAccessory,
+                onSelectSlot = onSelectSlot,
+                onPrimaryAction = onPrimaryAction,
+                onSecondaryAction = onSecondaryAction,
+                onFixAction = onFixAction,
+                onAddController = onAddController,
+                detailPane = detailPane,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ControllersTwoPaneBody(
+    controllers: List<DishControllerCardUi>,
+    selectedSlotId: String?,
+    showNoControllersEmpty: Boolean,
+    listState: LazyListState,
+    headerAccessory: (@Composable () -> Unit)?,
+    onSelectSlot: (String) -> Unit,
+    onPrimaryAction: (String) -> Unit,
+    onSecondaryAction: (String) -> Unit,
+    onFixAction: (String) -> Unit,
+    onAddController: () -> Unit,
+    detailPane: @Composable (showBackButton: Boolean, slotId: String?) -> Unit,
+) {
+    Row(modifier = Modifier.widthIn(max = DishLayout.contentMaxGrid).fillMaxSize()) {
         ControllersListPane(
             controllers = controllers,
-            selectedSlotId = if (twoPane) selectedSlotId else null,
+            selectedSlotId = selectedSlotId,
             showNoControllersEmpty = showNoControllersEmpty,
             listState = listState,
-            pageInset = listPageInset,
-            verticalPad = verticalPad,
-            bottomClearance = bottomClearance,
-            compactHeight = metrics.isCompactHeight,
             headerAccessory = headerAccessory,
             onSelectSlot = onSelectSlot,
             onPrimaryAction = onPrimaryAction,
             onSecondaryAction = onSecondaryAction,
             onFixAction = onFixAction,
             onAddController = onAddController,
-            modifier = paneModifier,
+            modifier = Modifier.weight(LIST_PANE_WEIGHT),
         )
+        VerticalDivider(color = DishTheme.colors.outlineSubtle)
+        Column(modifier = Modifier.weight(DETAIL_PANE_WEIGHT).fillMaxHeight()) {
+            detailPane(false, selectedSlotId)
+        }
     }
-    ControllersPaneScaffold(
-        twoPane = twoPane,
-        selectedSlotId = selectedSlotId,
-        listPane = listPane,
-        detailPane = detailPane,
-        modifier = modifier,
-    )
 }
 
 @Composable
-private fun ControllersPaneScaffold(
-    twoPane: Boolean,
+private fun ControllersSinglePaneBody(
+    controllers: List<DishControllerCardUi>,
     selectedSlotId: String?,
-    listPane: @Composable (Modifier) -> Unit,
+    showNoControllersEmpty: Boolean,
+    listState: LazyListState,
+    headerAccessory: (@Composable () -> Unit)?,
+    onSelectSlot: (String) -> Unit,
+    onPrimaryAction: (String) -> Unit,
+    onSecondaryAction: (String) -> Unit,
+    onFixAction: (String) -> Unit,
+    onAddController: () -> Unit,
     detailPane: @Composable (showBackButton: Boolean, slotId: String?) -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val reduceMotion = LocalDishReduceMotion.current
-    Box(contentAlignment = Alignment.TopCenter, modifier = modifier.fillMaxSize()) {
-        if (twoPane) {
-            Row(modifier = Modifier.widthIn(max = DishLayout.contentMaxGrid).fillMaxSize()) {
-                listPane(Modifier.weight(LIST_PANE_WEIGHT))
-                VerticalDivider(color = DishTheme.colors.outlineSubtle)
-                Column(modifier = Modifier.weight(DETAIL_PANE_WEIGHT).fillMaxHeight()) {
-                    detailPane(false, selectedSlotId)
-                }
-            }
+    AnimatedContent(
+        targetState = selectedSlotId,
+        transitionSpec = {
+            dishContentTransform(
+                direction = classifyListDetailTransition(initialState, targetState),
+                reduceMotion = reduceMotion,
+            )
+        },
+        label = "controllers_list_detail",
+        modifier = Modifier.fillMaxSize(),
+    ) { animatedSlotId ->
+        if (animatedSlotId != null) {
+            detailPane(true, animatedSlotId)
         } else {
-            AnimatedContent(
-                targetState = selectedSlotId,
-                transitionSpec = {
-                    dishContentTransform(
-                        direction = classifyListDetailTransition(initialState, targetState),
-                        reduceMotion = reduceMotion,
-                    )
-                },
-                label = "controllers_list_detail",
-                modifier = Modifier.fillMaxSize(),
-            ) { animatedSlotId ->
-                if (animatedSlotId != null) {
-                    detailPane(true, animatedSlotId)
-                } else {
-                    Box(contentAlignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize()) {
-                        listPane(Modifier.widthIn(max = DishLayout.contentMaxReading).fillMaxSize())
-                    }
-                }
+            Box(contentAlignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize()) {
+                ControllersListPane(
+                    controllers = controllers,
+                    selectedSlotId = null,
+                    showNoControllersEmpty = showNoControllersEmpty,
+                    listState = listState,
+                    headerAccessory = headerAccessory,
+                    onSelectSlot = onSelectSlot,
+                    onPrimaryAction = onPrimaryAction,
+                    onSecondaryAction = onSecondaryAction,
+                    onFixAction = onFixAction,
+                    onAddController = onAddController,
+                    modifier = Modifier.widthIn(max = DishLayout.contentMaxReading).fillMaxSize(),
+                )
             }
         }
     }
@@ -141,10 +182,6 @@ private fun ControllersListPane(
     selectedSlotId: String?,
     showNoControllersEmpty: Boolean,
     listState: LazyListState,
-    pageInset: Dp,
-    verticalPad: Dp,
-    bottomClearance: Dp,
-    compactHeight: Boolean,
     headerAccessory: (@Composable () -> Unit)?,
     onSelectSlot: (String) -> Unit,
     onPrimaryAction: (String) -> Unit,
@@ -153,13 +190,16 @@ private fun ControllersListPane(
     onAddController: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val metrics = currentDishWindowMetrics()
+    val verticalPad = if (metrics.isCompactHeight) DishSpace.s4 else DishSpace.s8
+    val bottomClearance = LocalDishBottomChromeClearance.current
     LazyColumn(
         state = listState,
         contentPadding =
             PaddingValues(
-                start = pageInset,
+                start = metrics.listPanePageInset,
                 top = verticalPad,
-                end = pageInset,
+                end = metrics.listPanePageInset,
                 bottom = verticalPad + bottomClearance,
             ),
         verticalArrangement = Arrangement.spacedBy(DishSpace.cardGap),
@@ -167,7 +207,7 @@ private fun ControllersListPane(
     ) {
         item(key = "hdr", contentType = "controllers_header") {
             ControllersHeaderRow(
-                compactHeight = compactHeight,
+                compactHeight = metrics.isCompactHeight,
                 headerAccessory = headerAccessory,
                 onAddController = onAddController,
             )
@@ -188,8 +228,10 @@ private fun ControllersListPane(
                 key = { it.id },
                 contentType = { "controller_card" },
             ) { card ->
+                val selected = card.id == selectedSlotId
+                val displayCard = if (card.selected == selected) card else card.copy(selected = selected)
                 DishControllerCard(
-                    ui = card.copy(selected = card.id == selectedSlotId),
+                    ui = displayCard,
                     onOpenDetail = { onSelectSlot(card.id) },
                     onPrimaryAction = { onPrimaryAction(card.id) },
                     onSecondaryAction = { onSecondaryAction(card.id) },

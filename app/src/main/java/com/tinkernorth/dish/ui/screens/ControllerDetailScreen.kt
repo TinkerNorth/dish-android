@@ -101,7 +101,7 @@ private fun ControllerDetailBody(
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
-        contentPadding = PaddingValues(horizontal = DishSpace.s8, vertical = DishSpace.s6),
+        contentPadding = DetailBodyPadding,
         verticalArrangement = Arrangement.spacedBy(DishSpace.s6),
         modifier = modifier.fillMaxWidth(),
     ) {
@@ -247,3 +247,5 @@ private fun handleLeaveDetail(
 ) {
     if (isDirty) onPromptDiscard() else onLeave()
 }
+
+private val DetailBodyPadding = PaddingValues(horizontal = DishSpace.s8, vertical = DishSpace.s6)

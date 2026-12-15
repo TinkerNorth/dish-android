@@ -127,9 +127,9 @@ class DiagnosticsActivity : BaseGamepadHostActivity() {
                 emptyList()
             } else {
                 listOf(DiagCardSpec(key = "ignored_hdr", title = getString(R.string.diagnostics_ignored_inputs_header), isHeader = true)) +
-                    ignored.mapIndexed { idx, device ->
+                    ignored.map { device ->
                         DiagCardSpec(
-                            key = "ignored:$idx:${device.id}",
+                            key = "ignored:${device.id}",
                             title = device.name.ifBlank { getString(R.string.diagnostics_unknown) },
                             lines = ignoredInputCardLines(device),
                         )
@@ -349,7 +349,7 @@ class DiagnosticsActivity : BaseGamepadHostActivity() {
                         link.linkSpeedMbps,
                     )
             }
-        binding.tvWifiLink.text = getString(R.string.diagnostics_kv, getString(R.string.diagnostics_wifi), value)
+        binding.tvWifiLink.setTextIfChanged(getString(R.string.diagnostics_kv, getString(R.string.diagnostics_wifi), value))
     }
 
     private companion object {

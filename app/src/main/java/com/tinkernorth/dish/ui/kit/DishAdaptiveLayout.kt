@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
@@ -80,13 +80,13 @@ data class DishWindowMetrics(
         get() = if (supportsTwoPane) DishSpace.pageInset else pageInset
 }
 
-val LocalDishWindowMetrics = staticCompositionLocalOf<DishWindowMetrics?> { null }
+val LocalDishWindowMetrics = compositionLocalOf<DishWindowMetrics?> { null }
 
 /**
  * Measured vertical space occluded by the overlaid floating bottom session dock (D-82) so
  * scrollable lists clear it completely at rest while scrolling right behind it mid-scroll.
  */
-val LocalDishBottomChromeClearance = staticCompositionLocalOf { 0.dp }
+val LocalDishBottomChromeClearance = compositionLocalOf { 0.dp }
 
 /**
  * Resolves [DishWindowMetrics] from actual window width and height in dp (D-080).
