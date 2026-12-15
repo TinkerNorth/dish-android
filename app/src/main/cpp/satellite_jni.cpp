@@ -705,13 +705,13 @@ JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_SlotReportNative_s
     const dish_session::SessionRef s = g_sessionTable.find(handle);
     if (!s) return JNI_FALSE;
     gamepad::TouchpadState t;
-    t.f0Active = (flagsAndButtons & 0x01) != 0;
-    t.f1Active = (flagsAndButtons & 0x02) != 0;
-    t.clickDown = (flagsAndButtons & 0x04) != 0;
-    const bool rightPressed = (flagsAndButtons & 0x08) != 0;
-    const bool middlePressed = (flagsAndButtons & 0x10) != 0;
+    t.f0Active = dish_bits::anyBit(flagsAndButtons, 0x01U);
+    t.f1Active = dish_bits::anyBit(flagsAndButtons, 0x02U);
+    t.clickDown = dish_bits::anyBit(flagsAndButtons, 0x04U);
+    const bool rightPressed = dish_bits::anyBit(flagsAndButtons, 0x08U);
+    const bool middlePressed = dish_bits::anyBit(flagsAndButtons, 0x10U);
     t.f0Id = dish_bits::lowByte(trackingIds);
-    t.f1Id = dish_bits::lowByte(trackingIds >> 8);
+    t.f1Id = dish_bits::byteOf(dish_bits::asUint32(trackingIds), 1U);
     t.f0X = (int16_t)f0x;
     t.f0Y = (int16_t)f0y;
     t.f1X = (int16_t)f1x;
@@ -822,21 +822,19 @@ JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_SessionNative_startRec
 
 static std::atomic<bool> g_discoveryCancelled{false};
 
-JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_SessionNative_resetDiscoveryCancel(
-    JNIEnv*, jobject) {
+JNIEXPORT void JNICALL
+Java_com_tinkernorth_dish_core_jni_SessionNative_resetDiscoveryCancel(JNIEnv*, jobject) {
     g_discoveryCancelled.store(false, std::memory_order_release);
 }
 
 JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_SessionNative_cancelDiscovery(JNIEnv*,
-                                                                                       jobject) {
+                                                                                        jobject) {
     g_discoveryCancelled.store(true, std::memory_order_release);
 }
 
 JNIEXPORT jstring JNICALL Java_com_tinkernorth_dish_core_jni_SessionNative_discoverServers(
     JNIEnv* env, jobject, jint discPort, jint timeoutMs) {
-    if (g_discoveryCancelled.load(std::memory_order_acquire)) {
-        return env->NewStringUTF("[]");
-    }
+    if (g_discoveryCancelled.load(std::memory_order_acquire)) { return env->NewStringUTF("[]"); }
     int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     if (sock < 0) return env->NewStringUTF("[]");
     int reuse = 1;
