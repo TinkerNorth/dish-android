@@ -152,7 +152,7 @@ internal class SatelliteProtocolNegotiator(
                 identity.deviceName,
                 proof,
                 controllersArrayJson(descriptors),
-                conn.wantsMouseControl(),
+                conn.wantsMouseControl(version),
                 version,
             )
         }

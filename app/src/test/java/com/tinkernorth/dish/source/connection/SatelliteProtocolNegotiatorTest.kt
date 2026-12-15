@@ -5,6 +5,7 @@ package com.tinkernorth.dish.source.connection
 
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.net.DISH_PROTOCOL_CURRENT
+import com.tinkernorth.dish.core.net.DISH_PROTOCOL_SESSION_POINTER
 import com.tinkernorth.dish.core.net.DiscoveryGateway
 import com.tinkernorth.dish.core.net.HttpReply
 import com.tinkernorth.dish.repository.SatelliteCapabilitiesRepository
@@ -70,7 +71,7 @@ class SatelliteProtocolNegotiatorTest {
     fun `putSession 409 echoing supported equal to offered does not retry redundantly`() =
         runTest {
             val conn = mockk<SatelliteConnection>(relaxed = true)
-            every { conn.wantsMouseControl() } returns false
+            every { conn.wantsMouseControl(any()) } returns false
             coEvery {
                 gateway.putSession(any(), any(), any(), any(), any(), any(), any(), eq(DISH_PROTOCOL_CURRENT))
             } returns HttpReply(409, """{"error":"protocol version unsupported","supported":$DISH_PROTOCOL_CURRENT}""", null)
@@ -80,6 +81,29 @@ class SatelliteProtocolNegotiatorTest {
             assertEquals(409, put?.reply?.status)
             coVerify(exactly = 1) {
                 gateway.putSession(any(), any(), any(), any(), any(), any(), any(), any())
+            }
+        }
+
+    @Test
+    fun `putSession evaluates wantsMouseControl against the offered version before adoption`() =
+        runTest {
+            val conn = SatelliteConnection("sat-1", server, this, mockk(relaxed = true))
+            coEvery {
+                gateway.putSession(any(), any(), any(), any(), any(), any(), eq(true), eq(DISH_PROTOCOL_SESSION_POINTER))
+            } returns HttpReply(409, """{"error":"protocol version unsupported","supported":4}""", null)
+            coEvery {
+                gateway.putSession(any(), any(), any(), any(), any(), any(), eq(false), eq(4))
+            } returns HttpReply(200, """{"connectionId":"conn-1","token":"00000001","sessionSalt":"0011223344556677","epoch":1}""", null)
+
+            val put = negotiator.putSession("sat-1", conn, server, "proof", emptyList())
+
+            assertEquals(200, put?.reply?.status)
+            assertEquals(4, put?.speak)
+            coVerify(exactly = 1) {
+                gateway.putSession(any(), any(), any(), any(), any(), any(), eq(true), eq(DISH_PROTOCOL_SESSION_POINTER))
+            }
+            coVerify(exactly = 1) {
+                gateway.putSession(any(), any(), any(), any(), any(), any(), eq(false), eq(4))
             }
         }
 }

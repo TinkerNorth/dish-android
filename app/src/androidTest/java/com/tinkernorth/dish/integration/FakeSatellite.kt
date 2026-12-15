@@ -76,6 +76,8 @@ class FakeSatellite(
 
     @Volatile private var lastControllers = JSONArray()
 
+    @Volatile private var lastMouseControlGranted = false
+
     val sessionPuts = CopyOnWriteArrayList<JSONObject>()
     val reconcileGets = CopyOnWriteArrayList<String>()
     val unpairCalls = CopyOnWriteArrayList<String>()
@@ -455,6 +457,7 @@ class FakeSatellite(
             )
         }
         val wantsMouse = json.optJSONObject("hostFeatures")?.optBoolean("mouseControl") ?: false
+        lastMouseControlGranted = wantsMouse
         val response =
             JSONObject()
                 .put("connectionId", "conn_fake01")
@@ -491,7 +494,7 @@ class FakeSatellite(
                 .put("connectionId", connectionId)
                 .put("epoch", ackEpochOverride ?: epoch)
                 .put("controllers", controllers)
-                .put("hostFeatures", JSONObject().put("mouseControl", JSONObject().put("granted", false)))
+                .put("hostFeatures", JSONObject().put("mouseControl", JSONObject().put("granted", lastMouseControlGranted)))
         return "200 OK" to view.toString()
     }
 

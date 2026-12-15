@@ -470,7 +470,7 @@ class SatelliteConnection(
             .firstOrNull { it.value.controllerIndex == ctrlIdx }
             ?.key
 
-    internal fun wantsMouseControl(): Boolean =
+    internal fun wantsMouseControl(protocolVersion: Int = this.protocolVersion): Boolean =
         protocolVersion >= DISH_PROTOCOL_SESSION_POINTER ||
             _slots.value.keys.any { touchpadModeFor(it) == ControllerDescriptor.TOUCHPAD_MODE_MOUSE }
 
