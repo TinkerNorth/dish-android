@@ -11,10 +11,13 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.KeyEvent
+import android.view.KeyboardShortcutGroup
+import android.view.Menu
 import android.view.MotionEvent
 import android.view.View
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.annotation.StringRes
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -59,9 +62,11 @@ import com.tinkernorth.dish.source.system.BackgroundPlayLedger
 import com.tinkernorth.dish.source.system.BluetoothPermissionStateObserver
 import com.tinkernorth.dish.source.system.PERMISSION
 import com.tinkernorth.dish.source.system.StoppedInBackground
+import com.tinkernorth.dish.source.system.requestPinPcShortcut
 import com.tinkernorth.dish.source.update.UpdateNotices
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
 import com.tinkernorth.dish.ui.common.DishNavigator
+import com.tinkernorth.dish.ui.common.FoldAwareSession
 import com.tinkernorth.dish.ui.common.LowPowerDims
 import com.tinkernorth.dish.ui.common.NotificationsAsk
 import com.tinkernorth.dish.ui.common.NotificationsAsks
@@ -95,6 +100,8 @@ import com.tinkernorth.dish.ui.screens.MainShellViewModels
 import com.tinkernorth.dish.ui.screens.ShellNavigationState
 import com.tinkernorth.dish.ui.screens.ShellSessionAction
 import com.tinkernorth.dish.ui.screens.UnboundUndoToken
+import com.tinkernorth.dish.ui.screens.buildDishKeyboardShortcutGroups
+import com.tinkernorth.dish.ui.system.requestAddDishQuickSettingsTile
 import com.tinkernorth.dish.ui.theme.applyDishRoleOverlay
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
@@ -182,6 +189,7 @@ class MainActivity :
     private lateinit var shellController: MainShellController
     private lateinit var moonlightPinHost: MoonlightPinDialogHost
     private lateinit var btPairingFlow: BluetoothHostPairingFlow
+    private lateinit var foldAwareSession: FoldAwareSession
 
     private val nav by lazy { DishNavigator(this) }
     private val snackbarHostState = SnackbarHostState()
@@ -210,7 +218,7 @@ class MainActivity :
         applyDishRoleOverlay(this)
         dropReplayedFloatRequest(intent, isRecreated = savedInstanceState != null)
         if (redirectedAwayFromTheDashboard()) return
-        installDashboard()
+        installDashboard(isRecreated = savedInstanceState != null)
     }
 
     private fun redirectedAwayFromTheDashboard(): Boolean {
@@ -228,7 +236,8 @@ class MainActivity :
         return true
     }
 
-    private fun installDashboard() {
+    private fun installDashboard(isRecreated: Boolean) {
+        foldAwareSession = FoldAwareSession(this, this)
         notificationsAsk = notificationsAsks.register(this)
         moonlightPinHost = MoonlightPinDialogHost(this, connectionsViewModel::cancelMoonlightPairing)
         btPairingFlow =
@@ -265,12 +274,14 @@ class MainActivity :
                         hub = hub,
                         notifications = notifications,
                         nav = nav,
+                        localNetworkNeedsPermission = foregroundDiscovery.localNetworkNeedsPermission,
                     ),
                 navViewModel = shellNavViewModel,
                 hooks = this,
             )
         installComposeShell()
         observeActivityStreams()
+        takeDishDeepLink(intent = intent, isRecreated = isRecreated)?.let(shellController::queuePendingDeepLink)
         splashHandler.postDelayed(releaseSplashHold, SPLASH_HOLD_MAX_MS)
     }
 
@@ -289,7 +300,11 @@ class MainActivity :
             )
         binding.composeMainShell.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
         binding.composeMainShell.setContent {
-            MainShellComposeRoot(sources = sources, onFirstStateRendered = ::onFirstComposeFrame)
+            MainShellComposeRoot(
+                sources = sources,
+                onFirstStateRendered = ::onFirstComposeFrame,
+                posture = foldAwareSession.posture,
+            )
         }
     }
 
@@ -431,6 +446,18 @@ class MainActivity :
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (::shellController.isInitialized) {
+            takeDishDeepLink(intent = intent, isRecreated = false)?.let(shellController::queuePendingDeepLink)
+        }
+    }
+
+    override fun onProvideKeyboardShortcuts(
+        data: MutableList<KeyboardShortcutGroup>?,
+        menu: Menu?,
+        deviceId: Int,
+    ) {
+        super.onProvideKeyboardShortcuts(data, menu, deviceId)
+        data?.addAll(buildDishKeyboardShortcutGroups(this))
     }
 
     private fun floatIfAsked() {
@@ -536,10 +563,24 @@ class MainActivity :
 
     override fun performSessionAction(action: ShellSessionAction) {
         when (action) {
-            ShellSessionAction.DIM_NOW -> if (::gamepadHost.isInitialized) gamepadHost.dimNow()
-            ShellSessionAction.FLOAT_TILE -> if (::streamTile.isInitialized) streamTile.float()
-            ShellSessionAction.BACKGROUND -> if (::streamTile.isInitialized) streamTile.keepPlayingInTheBackground()
-            ShellSessionAction.TOGGLE_MIC_MUTE -> micIndicator.toggleAll()
+            ShellSessionAction.DimNow -> if (::gamepadHost.isInitialized) gamepadHost.dimNow()
+            ShellSessionAction.FloatTile -> if (::streamTile.isInitialized) streamTile.float()
+            ShellSessionAction.Background -> if (::streamTile.isInitialized) streamTile.keepPlayingInTheBackground()
+            ShellSessionAction.ToggleMicMute -> micIndicator.toggleAll()
+            ShellSessionAction.RequestAddQsTile -> requestAddDishQuickSettingsTile(this)
+            is ShellSessionAction.PinPcShortcut -> requestPinPcShortcut(this, action.connectionId, action.label, action.kind)
+            is ShellSessionAction.ShowNotice -> showNoticeSnackbar(action.messageRes)
+        }
+    }
+
+    private fun showNoticeSnackbar(
+        @StringRes messageRes: Int,
+    ) {
+        lifecycleScope.launch {
+            snackbarHostState.showSnackbar(
+                message = getString(messageRes),
+                duration = SnackbarDuration.Short,
+            )
         }
     }
 

@@ -137,4 +137,32 @@
         <item quantity="one">Streaming to %1$d PC (%2$d pads)</item>
         <item quantity="other">Streaming to %1$d PCs (%2$d pads)</item>
     </plurals>
+    <string name="card_menu_more_actions">More actions</string>
+    <string name="deep_link_controller_missing">That controller is not connected.</string>
+    <string name="deep_link_pc_missing">That connection is no longer available.</string>
+    <string name="pc_detail_pin_shortcut">Pin to home screen</string>
+    <string name="qs_tile_idle_subtitle">Tap to open</string>
+    <string name="qs_tile_mic_label">Dish mic</string>
+    <string name="qs_tile_mic_muted">Muted</string>
+    <string name="qs_tile_mic_unavailable">No active mic</string>
+    <string name="qs_tile_stream_label">Dish</string>
+    <string name="settings_qs_tile_body">Control streaming directly from your Quick Settings panel.</string>
+    <string name="settings_qs_tile_title">Add Quick Settings tile</string>
+    <string name="shortcut_add_controller_long">Add a controller</string>
+    <string name="shortcut_add_controller_short">Add controller</string>
+    <string name="shortcut_connections_long">Open connections</string>
+    <string name="shortcut_connections_short">Connections</string>
+    <string name="shortcut_disabled_forgotten">This connection was forgotten.</string>
+    <string name="shortcut_settings_long">Open settings</string>
+    <string name="shortcut_settings_short">Settings</string>
+    <string name="shortcuts_group_actions">Actions</string>
+    <string name="shortcuts_group_navigation">Navigation</string>
+    <string name="tooltip_resize_panes">Resize panes</string>
+    <string name="widget_dish_description">View streaming status and open Dish controls from your home screen.</string>
+    <string name="widget_dish_idle_subtitle">Ready to play</string>
+    <string name="widget_dish_label">Dish status</string>
+    <plurals name="qs_tile_streaming_subtitle">
+        <item quantity="one">%1$s · %2$d pad</item>
+        <item quantity="other">%1$s · %2$d pads</item>
+    </plurals>
 </resources>

@@ -36,7 +36,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -392,29 +395,36 @@ private fun MicLivePill(
 ) {
     val tint = if (muted) DishTheme.colors.muted else DishTheme.colors.micChipLive
     val fill = if (muted) DishTheme.colors.surfaceDim else DishTheme.colors.errorFill
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier =
-            Modifier
-                .defaultMinSize(minWidth = DishSize.target, minHeight = DishSize.target)
-                .clickable(role = Role.Button, onClick = onClick),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(DishSpace.s2),
+    val haptics = LocalHapticFeedback.current
+    val tooltipText = stringResource(id = if (muted) R.string.mic_action_unmute else R.string.mic_action_mute)
+    DishTooltip(text = tooltipText) {
+        Box(
+            contentAlignment = Alignment.Center,
             modifier =
                 Modifier
-                    .clip(DishShape.pill)
-                    .background(fill)
-                    .padding(horizontal = DishSpace.s4, vertical = DishSpace.s2),
+                    .defaultMinSize(minWidth = DishSize.target, minHeight = DishSize.target)
+                    .clickable(
+                        role = Role.Button,
+                        onClick = { haptics.dishInvokeWithHaptic(HapticFeedbackType.ContextClick, action = onClick) },
+                    ),
         ) {
-            Icon(
-                painter = painterResource(id = if (muted) R.drawable.ic_mic_off else R.drawable.ic_mic),
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier.size(DishSize.glyphSm),
-            )
-            Text(text = label, style = DishType.caption, color = tint)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(DishSpace.s2),
+                modifier =
+                    Modifier
+                        .clip(DishShape.pill)
+                        .background(fill)
+                        .padding(horizontal = DishSpace.s4, vertical = DishSpace.s2),
+            ) {
+                Icon(
+                    painter = painterResource(id = if (muted) R.drawable.ic_mic_off else R.drawable.ic_mic),
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier.size(DishSize.glyphSm),
+                )
+                Text(text = label, style = DishType.caption, color = tint)
+            }
         }
     }
 }
@@ -516,12 +526,14 @@ fun DishUpdateChip(
                 }
             }
             if (ui.dismissible) {
-                IconButton(onClick = onDismiss) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_close),
-                        contentDescription = dismissDescription,
-                        tint = DishTheme.colors.muted,
-                    )
+                DishTooltip(text = dismissDescription) {
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_close),
+                            contentDescription = dismissDescription,
+                            tint = DishTheme.colors.muted,
+                        )
+                    }
                 }
             }
         }
@@ -559,13 +571,15 @@ private fun CompactUpdatePill(
                 modifier = Modifier.weight(1f, fill = false),
             )
             if (ui.dismissible) {
-                IconButton(onClick = onDismiss) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_close),
-                        contentDescription = dismissDescription,
-                        tint = DishTheme.colors.muted,
-                        modifier = Modifier.size(DishSize.glyphSm),
-                    )
+                DishTooltip(text = dismissDescription) {
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_close),
+                            contentDescription = dismissDescription,
+                            tint = DishTheme.colors.muted,
+                            modifier = Modifier.size(DishSize.glyphSm),
+                        )
+                    }
                 }
             }
         }

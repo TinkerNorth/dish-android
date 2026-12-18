@@ -60,6 +60,10 @@ internal fun connectionsHeaderActionsFor(ui: ConnectionsScreenUi): ConnectionsHe
         scanningInProgress = ui.manualScanning,
     )
 
+internal fun connectionsCanPullToRefresh(ui: ConnectionsScreenUi): Boolean = !isDiscoveryBlocked(ui)
+
+internal fun connectionsPullRefreshIndicatorActive(ui: ConnectionsScreenUi): Boolean = connectionsCanPullToRefresh(ui) && ui.manualScanning
+
 internal fun connectionsBodySectionOrder(ui: ConnectionsScreenUi): List<ConnectionsBodySectionKind> {
     val discoveryBlocked = isDiscoveryBlocked(ui)
     val activeScan = (ui.scanning || ui.manualScanning) && !discoveryBlocked
@@ -69,9 +73,13 @@ internal fun connectionsBodySectionOrder(ui: ConnectionsScreenUi): List<Connecti
     return buildPopulatedBodySections(ui = ui, discoveryBlocked = discoveryBlocked, activeScan = activeScan)
 }
 
+internal fun hasNetworkConnectivityBlocker(blockers: List<ConnectionBlockerUi>): Boolean =
+    blockers.any { it.id == BLOCKER_NETWORK_NONE || it.id == BLOCKER_NETWORK_CELLULAR }
+
 private fun isDiscoveryBlocked(ui: ConnectionsScreenUi): Boolean =
     ui.localNetworkNeedsPermission ||
-        ui.blockers.any { it.id == BLOCKER_NETWORK_NONE || it.id == BLOCKER_NETWORK_CELLULAR }
+        ui.localNetworkDenied ||
+        hasNetworkConnectivityBlocker(ui.blockers)
 
 private fun buildPopulatedBodySections(
     ui: ConnectionsScreenUi,

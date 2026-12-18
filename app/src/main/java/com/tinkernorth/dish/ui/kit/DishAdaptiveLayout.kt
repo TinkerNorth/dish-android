@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
@@ -87,6 +88,30 @@ val LocalDishWindowMetrics = compositionLocalOf<DishWindowMetrics?> { null }
  * scrollable lists clear it completely at rest while scrolling right behind it mid-scroll.
  */
 val LocalDishBottomChromeClearance = compositionLocalOf { 0.dp }
+
+/**
+ * Window-space vertical hinge rectangles for book-posture foldables (provided from
+ * `FoldAwareSession` when `Posture.Book` is active) so `ListDetailPaneScaffold` avoids placing
+ * content across the physical fold.
+ */
+val LocalDishHingeBounds = compositionLocalOf<List<Rect>> { emptyList() }
+
+/**
+ * Pure conversion from vertical book-posture hinge pixel bounds to the [List] passed to
+ * `PaneScaffoldDirective.excludedBounds`.
+ */
+fun dishBookHingeBounds(
+    isBookPosture: Boolean,
+    leftPx: Float,
+    topPx: Float,
+    rightPx: Float,
+    bottomPx: Float,
+): List<Rect> =
+    if (isBookPosture && rightPx > leftPx && bottomPx > topPx) {
+        listOf(Rect(left = leftPx, top = topPx, right = rightPx, bottom = bottomPx))
+    } else {
+        emptyList()
+    }
 
 /**
  * Resolves [DishWindowMetrics] from actual window width and height in dp (D-080).

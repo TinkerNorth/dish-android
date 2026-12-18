@@ -7,6 +7,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,8 +32,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
@@ -41,7 +47,6 @@ import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
-import java.util.Locale
 
 @Composable
 fun DishTone.foreground(): Color =
@@ -120,14 +125,15 @@ fun DishEyebrow(
     modifier: Modifier = Modifier,
     tone: DishTone = DishTone.MUTED,
 ) {
-    val uppercased = remember(text) { text.uppercase(Locale.getDefault()) }
+    val platformLocale = LocalLocale.current.platformLocale
+    val uppercased = remember(text, platformLocale) { text.uppercase(platformLocale) }
     Text(
         text = uppercased,
         style = DishType.eyebrow,
         color = tone.foreground(),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = modifier,
+        modifier = modifier.semantics { heading() },
     )
 }
 
@@ -171,7 +177,10 @@ fun DishCard(
     modifier: Modifier = Modifier,
     selected: Boolean = false,
     bandTone: DishTone? = null,
+    groupPosition: DishCardGroupPosition = DishCardGroupPosition.SINGLE,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val borderColor =
@@ -182,10 +191,32 @@ fun DishCard(
         }
     val borderWidth = if (selected) 2.dp else 1.dp
     val border = remember(borderWidth, borderColor) { BorderStroke(borderWidth, borderColor) }
-    if (onClick != null) {
+    val cardShape = dishCardShapeFor(groupPosition)
+    val haptics = LocalHapticFeedback.current
+    if (onLongClick != null) {
+        val triggerLongClick = { haptics.dishInvokeWithHaptic(HapticFeedbackType.LongPress, action = onLongClick) }
+        Surface(
+            shape = cardShape,
+            color = DishTheme.colors.surface,
+            border = border,
+            modifier =
+                modifier
+                    .fillMaxWidth()
+                    .clip(cardShape)
+                    .secondaryClickPointer(onSecondaryClick = triggerLongClick)
+                    .combinedClickable(
+                        onClick = onClick ?: {},
+                        onLongClick = triggerLongClick,
+                        onLongClickLabel = onLongClickLabel,
+                        hapticFeedbackEnabled = false,
+                    ),
+        ) {
+            DishCardBody(bandTone = bandTone, content = content)
+        }
+    } else if (onClick != null) {
         Surface(
             onClick = onClick,
-            shape = DishShape.card,
+            shape = cardShape,
             color = DishTheme.colors.surface,
             border = border,
             modifier = modifier.fillMaxWidth(),
@@ -194,7 +225,7 @@ fun DishCard(
         }
     } else {
         Surface(
-            shape = DishShape.card,
+            shape = cardShape,
             color = DishTheme.colors.surface,
             border = border,
             modifier = modifier.fillMaxWidth(),
@@ -247,6 +278,7 @@ fun DishSelectableRadioRow(
     val borderWidth = if (selected) SELECTED_BORDER_WIDTH else 1.dp
     val border = remember(borderWidth, borderColor) { BorderStroke(borderWidth, borderColor) }
     val backgroundColor = if (selected) DishTheme.colors.primaryFill else DishTheme.colors.surface
+    val haptics = LocalHapticFeedback.current
     Surface(
         shape = DishShape.card,
         color = backgroundColor,
@@ -259,8 +291,17 @@ fun DishSelectableRadioRow(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
-                    .defaultMinSize(minHeight = RADIO_ROW_MIN_HEIGHT)
+                    .selectable(
+                        selected = selected,
+                        role = Role.RadioButton,
+                        onClick = {
+                            haptics.dishInvokeWithHaptic(
+                                type = HapticFeedbackType.SegmentTick,
+                                shouldPerform = !selected,
+                                action = onSelect,
+                            )
+                        },
+                    ).defaultMinSize(minHeight = RADIO_ROW_MIN_HEIGHT)
                     .padding(horizontal = DishSpace.cardInset, vertical = DishSpace.cardInsetDense),
         ) {
             RadioButton(selected = selected, onClick = null)

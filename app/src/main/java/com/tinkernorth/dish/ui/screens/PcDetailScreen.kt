@@ -3,7 +3,6 @@
 
 package com.tinkernorth.dish.ui.screens
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,8 +20,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -36,20 +35,26 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishActionUi
 import com.tinkernorth.dish.ui.kit.DishCard
+import com.tinkernorth.dish.ui.kit.DishDetailTopAppBar
 import com.tinkernorth.dish.ui.kit.DishErrorBanner
 import com.tinkernorth.dish.ui.kit.DishEyebrow
+import com.tinkernorth.dish.ui.kit.DishPredictiveBackContainer
 import com.tinkernorth.dish.ui.kit.DishPrimaryButton
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.kit.DishSlotMeter
 import com.tinkernorth.dish.ui.kit.DishStatusMark
 import com.tinkernorth.dish.ui.kit.DishStatusUi
 import com.tinkernorth.dish.ui.kit.LocalDishBottomChromeClearance
+import com.tinkernorth.dish.ui.kit.dishSharedContainerBounds
+import com.tinkernorth.dish.ui.kit.rememberDishDetailTopAppBarScrollBehavior
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishShape
 import com.tinkernorth.dish.ui.theme.DishSize
@@ -91,6 +96,7 @@ data class PcDetailUi(
     val canDisconnect: Boolean = false,
     val disconnectLabelRes: Int = R.string.dish_disconnect,
     val canForget: Boolean = false,
+    val canPinShortcut: Boolean = false,
 )
 
 @Immutable
@@ -107,6 +113,8 @@ sealed interface PcDetailIntent {
 
     data object InspectHost : PcDetailIntent
 
+    data object PinToHomeScreen : PcDetailIntent
+
     data class OpenController(
         val slotId: String,
     ) : PcDetailIntent
@@ -117,6 +125,7 @@ sealed interface PcDetailIntent {
  * displays [DishSlotMeter], private "elsewhere" occupancy, Open mouse (enabled at 0 pads on v5+),
  * TOFU fingerprint / security identity state, and Forget confirmation naming bound controllers.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PcDetailScreen(
     ui: PcDetailUi,
@@ -126,17 +135,34 @@ fun PcDetailScreen(
     modifier: Modifier = Modifier,
 ) {
     var confirmForget by rememberSaveable { mutableStateOf(false) }
-    BackHandler(enabled = showBackButton, onBack = onBack)
+    val scrollBehavior = rememberDishDetailTopAppBarScrollBehavior()
+    val subtitle = if (ui.address.isNullOrBlank()) ui.kindLabel else "${ui.kindLabel} · ${ui.address}"
 
-    Box(contentAlignment = Alignment.TopCenter, modifier = modifier.fillMaxSize()) {
-        Column(modifier = Modifier.widthIn(max = DishLayout.contentMaxReading).fillMaxSize()) {
-            PcDetailTopBar(
-                name = ui.name,
-                subtitle = if (ui.address.isNullOrBlank()) ui.kindLabel else "${ui.kindLabel} · ${ui.address}",
-                showBackButton = showBackButton,
-                onBack = onBack,
-            )
-            PcDetailBody(ui = ui, onIntent = onIntent, onRequestForget = { confirmForget = true })
+    DishPredictiveBackContainer(
+        enabled = showBackButton,
+        onBack = onBack,
+        modifier = modifier.fillMaxSize(),
+    ) {
+        Box(contentAlignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier =
+                    Modifier
+                        .widthIn(max = DishLayout.contentMaxReading)
+                        .fillMaxSize()
+                        .dishSharedContainerBounds("pc_card_${ui.id}")
+                        .nestedScroll(scrollBehavior.nestedScrollConnection),
+            ) {
+                DishDetailTopAppBar(
+                    title = ui.name,
+                    subtitle = subtitle,
+                    showBackButton = showBackButton,
+                    backDescription = stringResource(id = R.string.action_back),
+                    onBack = onBack,
+                    scrollBehavior = scrollBehavior,
+                    subtitleOverflow = TextOverflow.MiddleEllipsis,
+                )
+                PcDetailBody(ui = ui, onIntent = onIntent, onRequestForget = { confirmForget = true })
+            }
         }
     }
 
@@ -198,40 +224,12 @@ private fun PcDetailBody(
                 canDisconnect = ui.canDisconnect,
                 disconnectLabelRes = ui.disconnectLabelRes,
                 canForget = ui.canForget,
+                canPinShortcut = ui.canPinShortcut,
                 onDisconnect = { onIntent(PcDetailIntent.Disconnect) },
                 onInspect = { onIntent(PcDetailIntent.InspectHost) },
+                onPinShortcut = { onIntent(PcDetailIntent.PinToHomeScreen) },
                 onRequestForget = onRequestForget,
             )
-        }
-    }
-}
-
-@Composable
-private fun PcDetailTopBar(
-    name: String,
-    subtitle: String,
-    showBackButton: Boolean,
-    onBack: () -> Unit,
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = DishSpace.s6, vertical = DishSpace.s4),
-    ) {
-        if (showBackButton) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_chevron_left),
-                    contentDescription = stringResource(id = R.string.action_back),
-                    tint = DishTheme.colors.onSurface,
-                )
-            }
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = name, style = DishType.heading, color = DishTheme.colors.onSurface)
-            Text(text = subtitle, style = DishType.caption, color = DishTheme.colors.muted)
         }
     }
 }
@@ -355,12 +353,17 @@ private fun PcManagementCard(
     canDisconnect: Boolean,
     disconnectLabelRes: Int,
     canForget: Boolean,
+    canPinShortcut: Boolean,
     onDisconnect: () -> Unit,
     onInspect: () -> Unit,
+    onPinShortcut: () -> Unit,
     onRequestForget: () -> Unit,
 ) {
     DishCard {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(DishSpace.s4)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(DishSpace.s4),
+            verticalArrangement = Arrangement.spacedBy(DishSpace.s3),
+        ) {
             if (canDisconnect) {
                 DishSecondaryButton(
                     text = stringResource(id = disconnectLabelRes),
@@ -371,6 +374,12 @@ private fun PcManagementCard(
                 text = stringResource(id = R.string.pc_detail_inspect),
                 onClick = onInspect,
             )
+            if (canPinShortcut) {
+                DishSecondaryButton(
+                    text = stringResource(id = R.string.pc_detail_pin_shortcut),
+                    onClick = onPinShortcut,
+                )
+            }
             if (canForget) {
                 TextButton(onClick = onRequestForget) {
                     Text(text = stringResource(id = R.string.dish_forget), color = DishTheme.colors.error)
@@ -381,7 +390,7 @@ private fun PcManagementCard(
 }
 
 @Composable
-private fun ConfirmForgetPcDialog(
+internal fun ConfirmForgetPcDialog(
     pcName: String,
     boundControllerNames: List<String>,
     onDismiss: () -> Unit,

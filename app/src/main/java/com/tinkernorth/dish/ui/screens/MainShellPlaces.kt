@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.repository.TrackpadPick
@@ -19,6 +20,7 @@ import com.tinkernorth.dish.source.audio.MicIndicatorState
 import com.tinkernorth.dish.source.store.GlobalFeatureSettings
 import com.tinkernorth.dish.source.store.RemapButton
 import com.tinkernorth.dish.source.store.StickDeadzones
+import com.tinkernorth.dish.ui.connections.ConnectionsUiState
 import com.tinkernorth.dish.ui.kit.DishSessionBar
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
 import com.tinkernorth.dish.ui.kit.classifyShellPlaceTransition
@@ -146,31 +148,35 @@ private fun HomePlaceHost(
     val fgDiscovery by sources.foregroundDiscovery.foregroundDiscoveryActive.collectAsStateWithLifecycle()
     val needsLocalNetwork by sources.foregroundDiscovery.localNetworkNeedsPermission.collectAsStateWithLifecycle()
     val deniedLocalNetwork by sources.foregroundDiscovery.localNetworkDenied.collectAsStateWithLifecycle()
+    val blockers by sources.blockerFeed.blockers.collectAsStateWithLifecycle(initialValue = emptyList())
+    val networkBlocked = remember(blockers) { hasNetworkConnectivityBlocker(blockers) }
     val controllerCards =
-        remember(context, mainUi) {
-            controllerRowsFrom(mainUi).map { controllerCardUiFrom(context, it, selected = false) }
-        }
-    val connectionCards =
-        remember(context, connUi) {
-            allPcCardsFrom(context, connUi, selectedId = null)
-        }
+        remember(context, mainUi) { controllerRowsFrom(mainUi).map { controllerCardUiFrom(context, it, selected = false) } }
+    val controllerMenus = remember(context, mainUi) { buildControllerMenuMap(context, controllerRowsFrom(mainUi)) }
+    val connectionCards = remember(context, connUi) { allPcCardsFrom(context, connUi, selectedId = null) }
+    val connectionMenus = remember(context, connUi, connectionCards) { buildPcMenuMap(context, connectionCards.map { it.id }, connUi) }
     val showNoControllersEmpty = remember(mainUi) { showNoControllersEmptyFor(mainUi) }
+    val manualScanning = connUi.scanning || connUi.moonlightScanning
     val homeUi =
         remember(
             controllerCards,
             connectionCards,
             showNoControllersEmpty,
             fgDiscovery,
+            manualScanning,
             needsLocalNetwork,
             deniedLocalNetwork,
+            networkBlocked,
         ) {
             HomeScreenUi(
                 controllers = controllerCards,
                 connections = connectionCards,
                 showNoControllersEmpty = showNoControllersEmpty,
                 scanningConnections = fgDiscovery && !needsLocalNetwork,
+                manualScanningConnections = manualScanning,
                 localNetworkNeedsPermission = needsLocalNetwork,
                 localNetworkDenied = deniedLocalNetwork,
+                discoveryBlockedByNetwork = networkBlocked,
             )
         }
     HomeScreen(
@@ -178,6 +184,8 @@ private fun HomePlaceHost(
         listState = listState,
         onIntent = { home -> onIntent(mapHomeIntent(home)) },
         headerAccessory = compactUpdateSlot,
+        controllerMenuItemsFor = { controllerMenus[it].orEmpty() },
+        connectionMenuItemsFor = { connectionMenus[it].orEmpty() },
     )
 }
 
@@ -216,6 +224,7 @@ private fun ControllersPlaceHost(
         remember(context, rows, effectiveSlotId) {
             rows.map { controllerCardUiFrom(context, it, it.slot.id == effectiveSlotId) }
         }
+    val controllerMenus = remember(context, rows) { buildControllerMenuMap(context, rows) }
     ControllersScreen(
         controllers = controllerCards,
         selectedSlotId = effectiveSlotId,
@@ -227,6 +236,8 @@ private fun ControllersPlaceHost(
         onFixAction = { onIntent(ShellIntent.ControllerFix(it)) },
         onAddController = { onIntent(ShellIntent.AddController) },
         headerAccessory = compactUpdateSlot,
+        menuItemsFor = { controllerMenus[it].orEmpty() },
+        onCardMenuAction = { slotId, actionId -> onIntent(ShellIntent.ControllerContextMenu(slotId, actionId)) },
         detailPane = { showBack, animatedSlotId ->
             ControllersDetailPane(
                 sources = sources,
@@ -307,6 +318,12 @@ private fun ConnectionsPlaceHost(
         remember(context, connUi, selectedConnectionId) {
             partitionedPcCardsFrom(context, connUi, selectedConnectionId)
         }
+    val connectionMenus =
+        remember(context, connUi, partitionedCards) {
+            val ids = partitionedCards.paired.map { it.id } + partitionedCards.found.map { it.id }
+            buildPcMenuMap(context, ids, connUi)
+        }
+    val canPinShortcut = remember(context) { ShortcutManagerCompat.isRequestPinShortcutSupported(context) }
     val manualScanning = connUi.scanning || connUi.moonlightScanning
     ConnectionsScreen(
         ui =
@@ -332,23 +349,43 @@ private fun ConnectionsPlaceHost(
         onPrimaryAction = { onIntent(ShellIntent.ConnectionPrimary(it)) },
         onSecondaryAction = { onIntent(ShellIntent.ConnectionSecondary(it)) },
         headerAccessory = compactUpdateSlot,
+        menuItemsFor = { connectionMenus[it].orEmpty() },
+        onCardMenuAction = { connectionId, actionId -> onIntent(ShellIntent.PcContextMenu(connectionId, actionId)) },
         detailPane = { showBack, animatedConnectionId ->
-            val selectedPcDetail =
-                remember(context, connUi, animatedConnectionId) {
-                    animatedConnectionId?.let { pcDetailUiFor(context, connUi, it) }
-                }
-            if (selectedPcDetail == null) {
-                EmptyDetailPane()
-            } else {
-                PcDetailScreen(
-                    ui = selectedPcDetail,
-                    showBackButton = showBack,
-                    onBack = { onIntent(ShellIntent.SelectConnection(null)) },
-                    onIntent = { onIntent(ShellIntent.PcDetail(selectedPcDetail.id, it)) },
-                )
-            }
+            ConnectionsDetailPaneLeaf(
+                connUi = connUi,
+                animatedConnectionId = animatedConnectionId,
+                canPinShortcut = canPinShortcut,
+                showBack = showBack,
+                onIntent = onIntent,
+            )
         },
     )
+}
+
+@Composable
+private fun ConnectionsDetailPaneLeaf(
+    connUi: ConnectionsUiState,
+    animatedConnectionId: String?,
+    canPinShortcut: Boolean,
+    showBack: Boolean,
+    onIntent: (ShellIntent) -> Unit,
+) {
+    val context = LocalContext.current
+    val selectedPcDetail =
+        remember(context, connUi, animatedConnectionId, canPinShortcut) {
+            animatedConnectionId?.let { pcDetailUiFor(context, connUi, it, canPinShortcut = canPinShortcut) }
+        }
+    if (selectedPcDetail == null) {
+        EmptyDetailPane()
+    } else {
+        PcDetailScreen(
+            ui = selectedPcDetail,
+            showBackButton = showBack,
+            onBack = { onIntent(ShellIntent.SelectConnection(null)) },
+            onIntent = { onIntent(ShellIntent.PcDetail(selectedPcDetail.id, it)) },
+        )
+    }
 }
 
 @Composable

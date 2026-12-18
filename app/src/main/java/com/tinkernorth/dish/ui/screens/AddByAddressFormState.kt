@@ -85,11 +85,14 @@ internal suspend fun runAddByAddressSubmit(
     onSubmitSatellite: suspend (ParsedSatelliteAddress) -> CustomConnectionSubmitResult,
     onSubmitMoonlight: suspend (ParsedHostPort) -> CustomConnectionSubmitResult,
     onDone: () -> Unit,
+    onConfirm: () -> Unit = {},
+    onReject: () -> Unit = {},
 ) {
     if (state.probing) return
     val udpText = if (state.showAdvancedUdp) state.udpPortText else ""
     val validated = validateCustomConnectionInput(state.kind, state.hostPortText, udpText)
     if (validated is AddByAddressValidation.Rejected) {
+        onReject()
         onStateChange(
             state.copy(
                 hostErrorRes = validated.hostErrorRes,
@@ -108,10 +111,12 @@ internal suspend fun runAddByAddressSubmit(
         }
     when (outcome) {
         CustomConnectionSubmitResult.Done -> {
+            onConfirm()
             onStateChange(probingState.copy(probing = false, probeErrorMessage = null))
             onDone()
         }
         is CustomConnectionSubmitResult.Error -> {
+            onReject()
             onStateChange(probingState.copy(probing = false, probeErrorMessage = outcome.message))
         }
     }
@@ -125,12 +130,14 @@ internal fun launchCustomConnectionProbe(
     onSubmitSatellite: suspend (ParsedSatelliteAddress) -> CustomConnectionSubmitResult,
     onSubmitMoonlight: suspend (ParsedHostPort) -> CustomConnectionSubmitResult,
     onDone: () -> Unit,
+    onConfirm: () -> Unit = {},
+    onReject: () -> Unit = {},
 ): Job? =
     if (state.probing) {
         currentJob
     } else {
         scope.launch {
-            runAddByAddressSubmit(state, onStateChange, onSubmitSatellite, onSubmitMoonlight, onDone)
+            runAddByAddressSubmit(state, onStateChange, onSubmitSatellite, onSubmitMoonlight, onDone, onConfirm, onReject)
         }
     }
 

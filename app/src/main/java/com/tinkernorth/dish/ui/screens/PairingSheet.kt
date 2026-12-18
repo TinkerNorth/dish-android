@@ -30,6 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -38,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -50,6 +52,7 @@ import com.tinkernorth.dish.ui.kit.DishPrimaryButton
 import com.tinkernorth.dish.ui.kit.DishTone
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
 import com.tinkernorth.dish.ui.kit.dishIsolateSheetScroll
+import com.tinkernorth.dish.ui.kit.dishReject
 import com.tinkernorth.dish.ui.kit.dishSheetMaxBodyHeight
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
@@ -121,6 +124,11 @@ private fun PairingModalBody(
     val sheetInsets = WindowInsets.navigationBars.union(WindowInsets.displayCutout).union(WindowInsets.ime)
     val maxBodyHeight = dishSheetMaxBodyHeight()
     val scrollState = rememberScrollState()
+    val haptics = LocalHapticFeedback.current
+
+    LaunchedEffect(ui.wrongPinCount, ui.errorMessage) {
+        if (ui.wrongPinCount > 0 || ui.errorMessage != null) haptics.dishReject()
+    }
 
     var typedPin by rememberSaveable(ui.pcName) { mutableStateOf("") }
     var editingName by rememberSaveable { mutableStateOf(false) }

@@ -4,14 +4,15 @@
 package com.tinkernorth.dish.ui.screens
 
 import android.content.Context
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionCoordinator
+import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
-import com.tinkernorth.dish.source.bluetooth.isBluetoothSessionId
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.generatePin
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
@@ -21,27 +22,27 @@ import com.tinkernorth.dish.source.usb.PathChoice
 import com.tinkernorth.dish.ui.common.DishNavigator
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
 import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
-import com.tinkernorth.dish.ui.connections.MoonlightRow
 import com.tinkernorth.dish.ui.connections.ParsedHostPort
 import com.tinkernorth.dish.ui.connections.ParsedSatelliteAddress
-import com.tinkernorth.dish.ui.connections.PcActionKind
 import com.tinkernorth.dish.ui.connections.SatelliteRow
-import com.tinkernorth.dish.ui.connections.bluetoothActionDisplay
-import com.tinkernorth.dish.ui.connections.mapSatelliteKnownCard
-import com.tinkernorth.dish.ui.connections.moonlightActionDisplay
 import com.tinkernorth.dish.ui.main.ConfigureBindingsViewModel
 import com.tinkernorth.dish.ui.main.ControllerFixTarget
 import com.tinkernorth.dish.ui.main.ControllerPrimaryTarget
 import com.tinkernorth.dish.ui.main.ControllerRow
+import com.tinkernorth.dish.ui.main.DishDeepLink
 import com.tinkernorth.dish.ui.main.LogicalControllerIdentity
 import com.tinkernorth.dish.ui.main.MainUiState
 import com.tinkernorth.dish.ui.main.MainViewModel
-import com.tinkernorth.dish.ui.main.MouseOverlayActivity
 import com.tinkernorth.dish.ui.main.isTwinOfIdentity
 import com.tinkernorth.dish.ui.main.mapControllerCard
 import com.tinkernorth.dish.ui.main.refreshedWith
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -66,9 +67,13 @@ internal data class ShellNavigationState(
     val showingRemapForSlotId: String? = null,
     val selectedConnectionId: String? = null,
     val showAddAddressSheet: Boolean = false,
+    val addAddressPrefill: AddAddressPrefill? = null,
     val updateChipDismissed: Boolean = false,
     val activePairing: ActivePairingState? = null,
     val pendingNavigation: ShellIntent? = null,
+    val pendingDeepLink: PendingDeepLink? = null,
+    val pendingContextUnbind: PendingUnbindPrompt? = null,
+    val pendingContextForget: PendingForgetPrompt? = null,
 )
 
 internal class MainShellDeps(
@@ -80,6 +85,7 @@ internal class MainShellDeps(
     val hub: ConnectionCoordinator,
     val notifications: DishNotifications,
     val nav: DishNavigator,
+    val localNetworkNeedsPermission: StateFlow<Boolean> = MutableStateFlow(false),
 ) {
     val mainViewModel: MainViewModel get() = viewModels.main
     val connectionsViewModel: ConnectionsViewModel get() = viewModels.connections
@@ -89,15 +95,39 @@ internal class MainShellDeps(
 }
 
 internal class MainShellController(
-    private val deps: MainShellDeps,
-    private val navViewModel: MainShellNavigationViewModel,
-    private val hooks: MainShellActivityHooks,
+    internal val deps: MainShellDeps,
+    internal val navViewModel: MainShellNavigationViewModel,
+    internal val hooks: MainShellActivityHooks,
 ) {
+    private val _scrollToTopEvents =
+        MutableSharedFlow<DishPlace>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    val scrollToTopEvents: SharedFlow<DishPlace> = _scrollToTopEvents.asSharedFlow()
+
+    private var nextDeepLinkToken = 0L
+
     val state: StateFlow<ShellNavigationState> get() = navViewModel.state
     val chromeState: Flow<ShellNavigationState>
         get() = navViewModel.state.map(::stripPairingForChrome).distinctUntilChanged()
     val activePairing: Flow<ActivePairingState?>
         get() = navViewModel.state.map { it.activePairing }.distinctUntilChanged()
+    val pendingDeepLink: Flow<PendingDeepLink?>
+        get() = navViewModel.state.map { it.pendingDeepLink }.distinctUntilChanged()
+
+    fun queuePendingDeepLink(deepLink: DishDeepLink) {
+        nextDeepLinkToken += 1L
+        val pending = PendingDeepLink(token = nextDeepLinkToken, link = deepLink)
+        navViewModel.update { it.copy(pendingDeepLink = pending) }
+    }
+
+    internal fun replayPendingDeepLink(
+        pending: PendingDeepLink,
+        mainUi: MainUiState,
+        connectionsUi: ConnectionsUiState,
+    ) {
+        if (state.value.pendingDeepLink != pending) return
+        navViewModel.update { it.copy(pendingDeepLink = null) }
+        dispatchDeepLink(deepLink = pending.link, mainUi = mainUi, connectionsUi = connectionsUi)
+    }
 
     fun openPairing(server: DiscoveredServer) {
         val pin = generatePin()
@@ -171,13 +201,15 @@ internal class MainShellController(
     ): Boolean {
         when (intent) {
             is ShellIntent.SelectPlace -> requestPlaceSwitch(intent.place)
+            ShellIntent.NavigateBack -> handleKeyboardBack()
+            is ShellIntent.OpenDeepLink -> dispatchDeepLink(intent.deepLink, deps.mainViewModel.uiState.value, connectionsUi)
             ShellIntent.ConfirmDiscardNavigation -> confirmDiscardAndNavigate()
             ShellIntent.DismissDiscardNavigation -> navViewModel.update { it.copy(pendingNavigation = null) }
             is ShellIntent.OpenSessionMouse -> openMouseForConnection(intent.connectionId, connectionsUi)
-            ShellIntent.DimNow -> hooks.performSessionAction(ShellSessionAction.DIM_NOW)
-            ShellIntent.FloatTile -> hooks.performSessionAction(ShellSessionAction.FLOAT_TILE)
-            ShellIntent.KeepInBackground -> hooks.performSessionAction(ShellSessionAction.BACKGROUND)
-            ShellIntent.ToggleMicMute -> hooks.performSessionAction(ShellSessionAction.TOGGLE_MIC_MUTE)
+            ShellIntent.DimNow -> hooks.performSessionAction(ShellSessionAction.DimNow)
+            ShellIntent.FloatTile -> hooks.performSessionAction(ShellSessionAction.FloatTile)
+            ShellIntent.KeepInBackground -> hooks.performSessionAction(ShellSessionAction.Background)
+            ShellIntent.ToggleMicMute -> hooks.performSessionAction(ShellSessionAction.ToggleMicMute)
             ShellIntent.OpenUpdateDownload -> openUpdateDownload()
             ShellIntent.DismissUpdateChip -> navViewModel.update { it.copy(updateChipDismissed = true) }
             else -> return false
@@ -194,6 +226,12 @@ internal class MainShellController(
             is ShellIntent.ControllerPrimary -> handleControllerPrimary(intent.slotId, mainUi)
             is ShellIntent.ControllerSecondary -> requestSelectController(intent.slotId)
             is ShellIntent.ControllerFix -> handleControllerFix(intent.slotId, mainUi)
+            is ShellIntent.ControllerContextMenu -> handleControllerContextMenu(intent.slotId, intent.actionId, mainUi)
+            is ShellIntent.ConfirmContextUnbind -> {
+                navViewModel.update { it.copy(pendingContextUnbind = null) }
+                performUnbind(intent.slotId, mainUi)
+            }
+            ShellIntent.DismissContextUnbind -> navViewModel.update { it.copy(pendingContextUnbind = null) }
             ShellIntent.AddController -> deps.nav.toSetupInput()
             is ShellIntent.Detail -> handleDetailIntent(intent.slotId, intent.intent, mainUi)
             is ShellIntent.SetRemap -> deps.detailViewModel.setRemap(intent.slotId, intent.source, intent.target)
@@ -213,13 +251,17 @@ internal class MainShellController(
             ShellIntent.RequestLocalNetworkPermission -> hooks.requestConnectionDiscovery(promptPermissionOnly = true)
             ShellIntent.OpenAppSettings -> hooks.openAppSettings()
             ShellIntent.OpenAddAddressSheet -> openAddAddressSheet()
-            ShellIntent.DismissAddAddressSheet -> navViewModel.update { it.copy(showAddAddressSheet = false) }
+            ShellIntent.DismissAddAddressSheet ->
+                navViewModel.update { it.copy(showAddAddressSheet = false, addAddressPrefill = null) }
             ShellIntent.AddBluetoothHost -> hooks.addBluetoothHost()
             ShellIntent.OpenGetSatellite -> hooks.openExternalUrl(deps.context.getString(R.string.url_github))
             is ShellIntent.BlockerAction -> hooks.onBlockerAction(intent.blockerId)
             is ShellIntent.SelectConnection -> selectConnection(intent.connectionId)
             is ShellIntent.ConnectionPrimary -> handleConnectionPrimary(intent.connectionId, connectionsUi)
             is ShellIntent.ConnectionSecondary -> selectConnection(intent.connectionId)
+            is ShellIntent.PcContextMenu -> handlePcContextMenu(intent.connectionId, intent.actionId, connectionsUi)
+            is ShellIntent.ConfirmContextForget -> confirmForgetConnection(intent.connectionId)
+            ShellIntent.DismissContextForget -> navViewModel.update { it.copy(pendingContextForget = null) }
             is ShellIntent.PcDetail -> handlePcDetail(intent.connectionId, intent.intent, connectionsUi)
             else -> return false
         }
@@ -242,19 +284,97 @@ internal class MainShellController(
     }
 
     private fun requestPlaceSwitch(place: DishPlace) {
-        if (place == state.value.place) return
-        if (state.value.selectedSlotId != null && deps.bindingViewModel.ui.value.isDirty) {
+        val current = state.value
+        if (place == current.place) {
+            handleActivePlaceRetap(current)
+            return
+        }
+        if (current.selectedSlotId != null && deps.bindingViewModel.ui.value.isDirty) {
             navViewModel.update { it.copy(pendingNavigation = ShellIntent.SelectPlace(place)) }
             return
         }
         applyPlaceSwitch(place)
     }
 
+    private fun handleActivePlaceRetap(current: ShellNavigationState) {
+        when (current.place) {
+            DishPlace.CONTROLLERS ->
+                if (current.showingRemapForSlotId != null || current.selectedSlotId != null) {
+                    requestSelectController(null)
+                } else {
+                    _scrollToTopEvents.tryEmit(DishPlace.CONTROLLERS)
+                }
+            DishPlace.CONNECTIONS ->
+                if (current.selectedConnectionId != null) {
+                    selectConnection(null)
+                } else {
+                    _scrollToTopEvents.tryEmit(DishPlace.CONNECTIONS)
+                }
+            DishPlace.HOME, DishPlace.SETTINGS -> _scrollToTopEvents.tryEmit(current.place)
+        }
+    }
+
+    private fun handleKeyboardBack() {
+        val current = state.value
+        when {
+            current.showingRemapForSlotId != null -> navViewModel.update { it.copy(showingRemapForSlotId = null) }
+            current.place == DishPlace.CONTROLLERS && current.selectedSlotId != null -> requestSelectController(null)
+            current.place == DishPlace.CONNECTIONS && current.selectedConnectionId != null -> selectConnection(null)
+        }
+    }
+
+    internal fun navigatePlaceFromDeepLink(place: DishPlace) {
+        val current = state.value
+        if (current.selectedSlotId != null && deps.bindingViewModel.ui.value.isDirty) {
+            navViewModel.update { it.copy(pendingNavigation = ShellIntent.SelectPlace(place)) }
+            return
+        }
+        applyPlaceSwitch(place)
+    }
+
+    internal fun openDiagnosticsFromDeepLink() = deps.nav.toDiagnostics()
+
+    internal fun openAddAddressPrefilled(link: DishDeepLink.CustomConnection) {
+        navViewModel.update {
+            it.copy(
+                place = DishPlace.CONNECTIONS,
+                showAddAddressSheet = true,
+                addAddressPrefill =
+                    AddAddressPrefill(
+                        kind = link.kind ?: AddHostTargetKind.SATELLITE,
+                        host = link.host.orEmpty(),
+                        udpPort = link.udpPort.orEmpty(),
+                    ),
+            )
+        }
+    }
+
+    internal fun openGamepadFromDeepLink(
+        connectionId: String?,
+        mainUi: MainUiState,
+    ) {
+        val slotId = findGamepadSlotForDeepLink(connectionId, mainUi) ?: return
+        openGamepadFor(slotId, mainUi)
+    }
+
+    internal fun openTouchpadFromDeepLink(
+        slotId: String?,
+        mainUi: MainUiState,
+    ) {
+        val targetSlot = findTouchpadSlotForDeepLink(slotId, mainUi) ?: return
+        openTouchpadFor(targetSlot, mainUi)
+    }
+
+    internal fun openMouseFromDeepLink(
+        connectionId: String?,
+        connectionsUi: ConnectionsUiState,
+    ) = openMouseForConnection(connectionId, connectionsUi)
+
     private fun applyPlaceSwitch(place: DishPlace) {
         navViewModel.update { it.copy(place = place, showingRemapForSlotId = null, pendingNavigation = null) }
     }
 
-    private fun requestSelectController(slotId: String?) {
+    internal fun requestSelectController(slotId: String?) {
         val current = state.value
         val identity = current.selectedControllerIdentity
         if (slotId != null && identity != null && isTwinOfIdentity(identity, slotId, deps.detailViewModel.devices.value)) {
@@ -276,6 +396,13 @@ internal class MainShellController(
         when (pending) {
             is ShellIntent.SelectPlace -> applyPlaceSwitch(pending.place)
             is ShellIntent.SelectController -> selectController(pending.slotId)
+            is ShellIntent.OpenDeepLink ->
+                dispatchDeepLink(
+                    deepLink = pending.deepLink,
+                    mainUi = deps.mainViewModel.uiState.value,
+                    connectionsUi = deps.connectionsViewModel.ui.value,
+                    skipDirtyGuard = true,
+                )
             else -> handle(pending)
         }
     }
@@ -306,7 +433,7 @@ internal class MainShellController(
         }
     }
 
-    private fun selectConnection(connectionId: String?) {
+    internal fun selectConnection(connectionId: String?) {
         navViewModel.update {
             it.copy(
                 place = if (connectionId != null) DishPlace.CONNECTIONS else it.place,
@@ -315,7 +442,7 @@ internal class MainShellController(
         }
     }
 
-    private fun handleControllerPrimary(
+    internal fun handleControllerPrimary(
         slotId: String,
         mainUi: MainUiState,
     ) {
@@ -328,7 +455,7 @@ internal class MainShellController(
         }
     }
 
-    private fun handleControllerFix(
+    internal fun handleControllerFix(
         slotId: String,
         mainUi: MainUiState,
     ) {
@@ -370,7 +497,7 @@ internal class MainShellController(
         )
     }
 
-    private fun openButtonRemapFor(slotId: String) {
+    internal fun openButtonRemapFor(slotId: String) {
         navViewModel.update { it.copy(showingRemapForSlotId = slotId) }
     }
 
@@ -383,14 +510,14 @@ internal class MainShellController(
     }
 
     private fun openAddAddressSheet() {
-        navViewModel.update { it.copy(showAddAddressSheet = true) }
+        navViewModel.update { it.copy(showAddAddressSheet = true, addAddressPrefill = null) }
     }
 
     private fun confirmUnbindFor(slotId: String) {
         performUnbind(slotId, deps.mainViewModel.uiState.value)
     }
 
-    private fun performUnbind(
+    internal fun performUnbind(
         slotId: String,
         mainUi: MainUiState,
     ) {
@@ -398,142 +525,6 @@ internal class MainShellController(
         val streaming = row != null && deps.detailViewModel.detailFor(row).isStreaming
         val token = deps.detailViewModel.unbindWithUndo(slotId) ?: return
         if (!streaming) hooks.showUnbindUndoToast(token)
-    }
-
-    private fun handleConnectionPrimary(
-        connectionId: String,
-        connectionsUi: ConnectionsUiState,
-    ) {
-        val satKnown = connectionsUi.satelliteRows.filterIsInstance<SatelliteRow.Known>().firstOrNull { it.summary.id == connectionId }
-        if (satKnown != null) {
-            handleSatelliteAction(satKnown)
-            return
-        }
-        val satDisc =
-            connectionsUi.satelliteRows.filterIsInstance<SatelliteRow.Discovered>().firstOrNull {
-                satelliteConnectionIdFor(it.server) == connectionId
-            }
-        if (satDisc != null) {
-            deps.satellite.connect(satDisc.server)
-            return
-        }
-        val moonKnown = connectionsUi.moonlightRows.filterIsInstance<MoonlightRow.Known>().firstOrNull { it.summary.id == connectionId }
-        if (moonKnown != null) {
-            handleMoonlightAction(moonKnown)
-            return
-        }
-        val moonDisc = connectionsUi.moonlightRows.filterIsInstance<MoonlightRow.Discovered>().firstOrNull { it.host.id == connectionId }
-        if (moonDisc != null) {
-            hooks.pairMoonlight(moonDisc.host)
-            return
-        }
-        val btSummary = connectionsUi.bluetoothSummaries.firstOrNull { it.id == connectionId }
-        if (btSummary != null) {
-            handleBluetoothAction(btSummary)
-        }
-    }
-
-    private fun handleMoonlightAction(row: MoonlightRow.Known) {
-        val online = row.summary.live == LinkState.Connected
-        val action = moonlightActionDisplay(row, online)
-        when (action.kind) {
-            PcActionKind.PAIR, PcActionKind.PAIR_AGAIN -> {
-                val host = deps.moonlight.rememberedHost(row.summary.id) ?: return
-                hooks.pairMoonlight(host)
-            }
-            PcActionKind.CONNECT, PcActionKind.RECONNECT -> deps.hub.reconnectForThePerson(row.summary.id)
-            PcActionKind.CANCEL -> deps.moonlight.disconnect(row.summary.id)
-            PcActionKind.OPEN_MOUSE -> selectConnection(row.summary.id)
-            else -> Unit
-        }
-    }
-
-    private fun handleBluetoothAction(summary: com.tinkernorth.dish.composer.ConnectionSummary) {
-        val action = bluetoothActionDisplay(summary) ?: return
-        when (action.kind) {
-            PcActionKind.CONNECT, PcActionKind.RECONNECT -> deps.hub.reconnectForThePerson(summary.id)
-            PcActionKind.PAIR_AGAIN -> hooks.onBlockerAction("bt-stale:${summary.id}")
-            PcActionKind.CANCEL -> deps.btRegistry.stop(summary.id)
-            else -> Unit
-        }
-    }
-
-    private fun handleSatelliteAction(row: SatelliteRow.Known) {
-        val action = mapSatelliteKnownCard(row).action ?: return
-        when (action.kind) {
-            PcActionKind.CONNECT, PcActionKind.RECONNECT -> deps.hub.reconnectForThePerson(row.summary.id)
-            PcActionKind.CANCEL -> deps.satellite.disconnect(row.summary.id)
-            PcActionKind.PAIR, PcActionKind.PAIR_AGAIN -> {
-                val remembered = deps.satellite.remembered().firstOrNull { it.id == row.summary.id }
-                if (remembered != null) openPairing(remembered.toDiscovered())
-            }
-            PcActionKind.OPEN_MOUSE -> openMouseForSatellite(row)
-            PcActionKind.HOW_TO_UPDATE, PcActionKind.UPDATE_DISH ->
-                hooks.openExternalUrl(deps.context.getString(R.string.url_github))
-        }
-    }
-
-    private fun handlePcDetail(
-        connectionId: String,
-        intent: PcDetailIntent,
-        connectionsUi: ConnectionsUiState,
-    ) {
-        when (intent) {
-            PcDetailIntent.PrimaryAction -> handleConnectionPrimary(connectionId, connectionsUi)
-            PcDetailIntent.OpenMouse -> openMouseForConnection(connectionId, connectionsUi)
-            PcDetailIntent.Disconnect -> disconnectConnection(connectionId)
-            PcDetailIntent.PairAgain -> pairAgainConnection(connectionId)
-            PcDetailIntent.ForgetConfirmed -> {
-                deps.hub.forgetConnection(connectionId)
-                navViewModel.update { it.copy(selectedConnectionId = null) }
-            }
-            PcDetailIntent.InspectHost -> {
-                val label = deps.hub.summary(connectionId)?.label ?: connectionId
-                deps.nav.toHostInspector(connectionId, label)
-            }
-            is PcDetailIntent.OpenController -> requestSelectController(intent.slotId)
-        }
-    }
-
-    private fun disconnectConnection(connectionId: String) {
-        deps.satellite.disconnect(connectionId)
-        deps.moonlight.disconnect(connectionId)
-        if (isBluetoothSessionId(connectionId)) deps.btRegistry.disconnect(connectionId)
-    }
-
-    private fun pairAgainConnection(connectionId: String) {
-        val rememberedSat = deps.satellite.remembered().firstOrNull { it.id == connectionId }
-        if (rememberedSat != null) {
-            openPairing(rememberedSat.toDiscovered())
-            return
-        }
-        val moonlightHost = deps.moonlight.rememberedHost(connectionId)
-        if (moonlightHost != null) {
-            hooks.pairMoonlight(moonlightHost)
-        }
-    }
-
-    private fun openMouseForConnection(
-        connectionId: String?,
-        connectionsUi: ConnectionsUiState,
-    ) {
-        val target =
-            if (connectionId != null) {
-                connectionsUi.satelliteRows.filterIsInstance<SatelliteRow.Known>().firstOrNull { it.summary.id == connectionId }
-            } else {
-                connectionsUi.satelliteRows.filterIsInstance<SatelliteRow.Known>().firstOrNull {
-                    it.summary.live == LinkState.Connected && it.mouseControlSupported
-                }
-            } ?: return
-        openMouseForSatellite(target)
-    }
-
-    private fun openMouseForSatellite(row: SatelliteRow.Known) {
-        if (row.summary.live != LinkState.Connected || !row.mouseControlSupported) return
-        val slotId =
-            row.summary.boundSlotIds.firstOrNull()
-                ?: if (row.sessionScopedPointer) MouseOverlayActivity.SLOT_SESSION_POINTER else return
-        deps.nav.toMouse(connectionId = row.summary.id, slotId = slotId)
     }
 
     suspend fun submitManualSatellite(address: ParsedSatelliteAddress): CustomConnectionSubmitResult =
@@ -563,51 +554,7 @@ internal class MainShellController(
         deps.satellite.requestApproval(active.server, active.clientPin)
     }
 
-    private fun handleSettingsIntent(intent: SettingsIntent) {
-        if (handleSettingsPreferenceIntent(intent)) return
-        handleSettingsNavigationIntent(intent)
-    }
-
-    private fun handleSettingsPreferenceIntent(intent: SettingsIntent): Boolean {
-        when (intent) {
-            is SettingsIntent.SetDeviceName -> deps.settingsViewModel.setDeviceName(intent.name)
-            SettingsIntent.ResetDeviceName -> deps.settingsViewModel.resetDeviceName()
-            is SettingsIntent.SetThemeMode -> deps.settingsViewModel.setThemeMode(intent.mode)
-            is SettingsIntent.SetGlobalMotion -> deps.settingsViewModel.setGlobalMotion(intent.enabled)
-            is SettingsIntent.SetGlobalRumble -> deps.settingsViewModel.setGlobalRumble(intent.enabled)
-            is SettingsIntent.SetGlobalTouchpad -> deps.settingsViewModel.setGlobalTouchpad(intent.enabled)
-            is SettingsIntent.SetGlobalLightBar -> deps.settingsViewModel.setGlobalLightBar(intent.mode)
-            is SettingsIntent.SetDimTimeout -> deps.settingsViewModel.setDimTimeout(intent.timeout)
-            is SettingsIntent.SetLeaveBehavior -> deps.settingsViewModel.setLeaveBehavior(intent.behavior)
-            is SettingsIntent.SetUsbDefaultPath -> deps.settingsViewModel.setUsbDefaultPath(intent.path)
-            is SettingsIntent.SetUsbAutoClaim -> deps.settingsViewModel.setUsbAutoClaim(intent.autoClaim)
-            is SettingsIntent.SetPadTitleBar -> deps.settingsViewModel.setPadTitleBar(intent.shown)
-            else -> return false
-        }
-        return true
-    }
-
-    private fun handleSettingsNavigationIntent(intent: SettingsIntent) {
-        when (intent) {
-            SettingsIntent.OpenPadArrange -> deps.nav.toPadArrange()
-            is SettingsIntent.SetAppUpdateChecks -> deps.settingsViewModel.setAppUpdateChecks(intent.enabled)
-            SettingsIntent.CheckOrDownloadAppUpdate -> openUpdateDownload()
-            is SettingsIntent.SetControllerDbChecks -> deps.settingsViewModel.setControllerDbChecks(intent.enabled)
-            SettingsIntent.CheckControllerDbNow -> deps.settingsViewModel.checkControllerDbNow()
-            SettingsIntent.OpenSetupWizard -> deps.nav.toSetupInput()
-            SettingsIntent.OpenHelp -> deps.nav.toHelp()
-            SettingsIntent.TurnOnNotifications -> hooks.turnOnNotifications()
-            SettingsIntent.OpenDiagnostics -> deps.nav.toDiagnostics()
-            is SettingsIntent.SetCrashReporting -> deps.settingsViewModel.setCrashReporting(intent.enabled)
-            SettingsIntent.OpenPrivacyPolicy ->
-                hooks.openExternalUrl(deps.context.getString(R.string.url_privacy_policy))
-            SettingsIntent.OpenLicenses -> deps.nav.toLicenses()
-            SettingsIntent.OpenSupportDish -> deps.nav.toDonate()
-            else -> Unit
-        }
-    }
-
-    private fun openUpdateDownload() {
+    internal fun openUpdateDownload() {
         val url = deps.settingsViewModel.checkOrDownloadUrl() ?: return
         hooks.openExternalUrl(url)
     }
@@ -637,17 +584,32 @@ internal class MainShellController(
         deps.nav.toTouchpad(connectionId = cid, slotId = slotId)
     }
 
-    private fun findRow(
+    internal fun findRow(
         slotId: String,
         mainUi: MainUiState,
     ): ControllerRow? = controllerRowsFrom(mainUi).firstOrNull { it.slot.id == slotId }
 }
 
-enum class ShellSessionAction {
-    DIM_NOW,
-    FLOAT_TILE,
-    BACKGROUND,
-    TOGGLE_MIC_MUTE,
+sealed interface ShellSessionAction {
+    data object DimNow : ShellSessionAction
+
+    data object FloatTile : ShellSessionAction
+
+    data object Background : ShellSessionAction
+
+    data object ToggleMicMute : ShellSessionAction
+
+    data object RequestAddQsTile : ShellSessionAction
+
+    data class PinPcShortcut(
+        val connectionId: String,
+        val label: String,
+        val kind: ConnectionKind,
+    ) : ShellSessionAction
+
+    data class ShowNotice(
+        @param:StringRes val messageRes: Int,
+    ) : ShellSessionAction
 }
 
 internal interface MainShellActivityHooks {
@@ -672,7 +634,8 @@ internal interface MainShellActivityHooks {
     fun showUnbindUndoToast(token: UnboundUndoToken)
 }
 
-private fun stripPairingForChrome(state: ShellNavigationState): ShellNavigationState = state.copy(activePairing = null)
+private fun stripPairingForChrome(state: ShellNavigationState): ShellNavigationState =
+    state.copy(activePairing = null, pendingDeepLink = null)
 
 internal fun isSatelliteConnectedInUi(
     connections: ConnectionsUiState,

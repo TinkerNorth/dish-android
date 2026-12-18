@@ -5,6 +5,7 @@ package com.tinkernorth.dish.ui.screens
 
 import androidx.compose.runtime.Immutable
 import com.tinkernorth.dish.source.store.RemapButton
+import com.tinkernorth.dish.ui.main.DishDeepLink
 
 /**
  * UI intents dispatched from [DishMainShell] into [MainShellController].
@@ -13,6 +14,12 @@ import com.tinkernorth.dish.source.store.RemapButton
 sealed interface ShellIntent {
     data class SelectPlace(
         val place: DishPlace,
+    ) : ShellIntent
+
+    data object NavigateBack : ShellIntent
+
+    data class OpenDeepLink(
+        val deepLink: DishDeepLink,
     ) : ShellIntent
 
     data object ConfirmDiscardNavigation : ShellIntent
@@ -50,6 +57,17 @@ sealed interface ShellIntent {
     data class ControllerFix(
         val slotId: String,
     ) : ShellIntent
+
+    data class ControllerContextMenu(
+        val slotId: String,
+        val actionId: String,
+    ) : ShellIntent
+
+    data class ConfirmContextUnbind(
+        val slotId: String,
+    ) : ShellIntent
+
+    data object DismissContextUnbind : ShellIntent
 
     data object AddController : ShellIntent
 
@@ -99,6 +117,17 @@ sealed interface ShellIntent {
     data class ConnectionSecondary(
         val connectionId: String,
     ) : ShellIntent
+
+    data class PcContextMenu(
+        val connectionId: String,
+        val actionId: String,
+    ) : ShellIntent
+
+    data class ConfirmContextForget(
+        val connectionId: String,
+    ) : ShellIntent
+
+    data object DismissContextForget : ShellIntent
 
     data class PcDetail(
         val connectionId: String,
