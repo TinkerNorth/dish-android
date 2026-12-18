@@ -140,4 +140,31 @@
         <item quantity="many">Streaming vers %1$d PC (%2$d manettes)</item>
         <item quantity="other">Streaming vers %1$d PC (%2$d manettes)</item>
     </plurals>
+    <string name="card_menu_more_actions">Plus d\'actions</string>
+    <string name="pc_detail_pin_shortcut">Épingler sur l\'écran d\'accueil</string>
+    <string name="qs_tile_idle_subtitle">Appuyer pour ouvrir</string>
+    <string name="qs_tile_mic_label">Micro Dish</string>
+    <string name="qs_tile_mic_muted">Coupé</string>
+    <string name="qs_tile_mic_unavailable">Aucun micro actif</string>
+    <string name="qs_tile_stream_label">Dish</string>
+    <string name="settings_qs_tile_body">Contrôlez le streaming directement depuis les Paramètres rapides.</string>
+    <string name="settings_qs_tile_title">Ajouter une vignette Paramètres rapides</string>
+    <string name="shortcut_add_controller_long">Ajouter une manette</string>
+    <string name="shortcut_add_controller_short">Ajouter manette</string>
+    <string name="shortcut_connections_long">Ouvrir les connexions</string>
+    <string name="shortcut_connections_short">Connexions</string>
+    <string name="shortcut_disabled_forgotten">Cette connexion a été oubliée.</string>
+    <string name="shortcut_settings_long">Ouvrir les paramètres</string>
+    <string name="shortcut_settings_short">Paramètres</string>
+    <string name="shortcuts_group_actions">Actions</string>
+    <string name="shortcuts_group_navigation">Navigation</string>
+    <string name="tooltip_resize_panes">Redimensionner les volets</string>
+    <string name="widget_dish_description">Consultez l\'état du streaming et ouvrez les commandes Dish depuis l\'écran d\'accueil.</string>
+    <string name="widget_dish_idle_subtitle">Prêt à jouer</string>
+    <string name="widget_dish_label">État de Dish</string>
+    <plurals name="qs_tile_streaming_subtitle">
+        <item quantity="one">%1$s · %2$d manette</item>
+        <item quantity="many">%1$s · %2$d manettes</item>
+        <item quantity="other">%1$s · %2$d manettes</item>
+    </plurals>
 </resources>

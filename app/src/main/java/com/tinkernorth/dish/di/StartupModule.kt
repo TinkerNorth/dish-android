@@ -55,4 +55,8 @@ abstract class StartupModule {
     @Binds
     @IntoSet
     abstract fun bindDiagnosticsAndDatabase(impl: DiagnosticsAndDatabaseInitializer): NativeStartupInitializer
+
+    @Binds
+    @IntoSet
+    abstract fun bindSystemEcosystem(impl: SystemEcosystemInitializer): NativeStartupInitializer
 }

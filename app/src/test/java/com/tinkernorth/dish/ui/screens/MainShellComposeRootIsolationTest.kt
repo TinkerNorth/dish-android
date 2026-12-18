@@ -21,11 +21,16 @@ import com.tinkernorth.dish.ui.connections.BluetoothHostPairingViewModel
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
 import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
 import com.tinkernorth.dish.ui.connections.SatelliteRow
+import com.tinkernorth.dish.ui.main.ConfigUiState
 import com.tinkernorth.dish.ui.main.ConfigureBindingsViewModel
+import com.tinkernorth.dish.ui.main.ControllerSlot
+import com.tinkernorth.dish.ui.main.DishDeepLink
 import com.tinkernorth.dish.ui.main.MainUiState
 import com.tinkernorth.dish.ui.main.MainViewModel
+import com.tinkernorth.dish.ui.main.SlotInputType
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -64,20 +69,25 @@ class MainShellComposeRootIsolationTest {
         Dispatchers.resetMain()
     }
 
-    private fun buildController(): MainShellController {
+    private fun buildController(
+        bindingUi: MutableStateFlow<ConfigUiState> = MutableStateFlow(ConfigUiState()),
+        mainUi: MutableStateFlow<MainUiState> = MutableStateFlow(MainUiState()),
+        detailVm: ControllerDetailViewModel = mockk(relaxed = true),
+        hooks: MainShellActivityHooks = mockk(relaxed = true),
+    ): MainShellController {
         val deps =
             MainShellDeps(
                 context = mockk<Context>(relaxed = true),
                 viewModels =
                     MainShellViewModels(
-                        main = mockk<MainViewModel>(relaxed = true) { every { uiState } returns MutableStateFlow(MainUiState()) },
+                        main = mockk<MainViewModel>(relaxed = true) { every { uiState } returns mainUi },
                         connections =
                             mockk<ConnectionsViewModel>(relaxed = true) {
                                 every { ui } returns MutableStateFlow(ConnectionsUiState.Empty)
                             },
-                        detail = mockk<ControllerDetailViewModel>(relaxed = true),
+                        detail = detailVm,
                         settings = mockk<DishSettingsViewModel>(relaxed = true),
-                        binding = mockk<ConfigureBindingsViewModel>(relaxed = true),
+                        binding = mockk<ConfigureBindingsViewModel>(relaxed = true) { every { ui } returns bindingUi },
                         btPairing = mockk<BluetoothHostPairingViewModel>(relaxed = true),
                     ),
                 satellite = mockk<SatelliteConnectionManager>(relaxed = true),
@@ -90,9 +100,115 @@ class MainShellComposeRootIsolationTest {
         return MainShellController(
             deps = deps,
             navViewModel = MainShellNavigationViewModel(SavedStateHandle()),
-            hooks = mockk<MainShellActivityHooks>(relaxed = true),
+            hooks = hooks,
         )
     }
+
+    @Test
+    fun `active tab re-tap pops pushed detail or remap before emitting scrollToTopEvents`() =
+        runTest(dispatcher) {
+            val controller = buildController()
+            val scrollEvents = mutableListOf<DishPlace>()
+            val job = backgroundScope.launch { controller.scrollToTopEvents.collect(scrollEvents::add) }
+            dispatcher.scheduler.runCurrent()
+
+            // Already at root HOME -> re-tap emits scroll-to-top.
+            controller.handle(ShellIntent.SelectPlace(DishPlace.HOME))
+            dispatcher.scheduler.runCurrent()
+            assertEquals(listOf(DishPlace.HOME), scrollEvents)
+
+            // Push controller detail, then re-tap CONTROLLERS -> pops detail without emitting scroll-to-top.
+            controller.handle(ShellIntent.SelectController("pad-1"))
+            dispatcher.scheduler.runCurrent()
+            assertEquals(DishPlace.CONTROLLERS, controller.state.value.place)
+            assertEquals("pad-1", controller.state.value.selectedSlotId)
+
+            controller.handle(ShellIntent.SelectPlace(DishPlace.CONTROLLERS))
+            dispatcher.scheduler.runCurrent()
+            assertNull(controller.state.value.selectedSlotId)
+            assertEquals(1, scrollEvents.size)
+
+            // Second re-tap at CONTROLLERS root emits scroll-to-top.
+            controller.handle(ShellIntent.SelectPlace(DishPlace.CONTROLLERS))
+            dispatcher.scheduler.runCurrent()
+            assertEquals(listOf(DishPlace.HOME, DishPlace.CONTROLLERS), scrollEvents)
+
+            // Push PC detail, re-tap CONNECTIONS pops detail; second re-tap scrolls to top.
+            controller.handle(ShellIntent.SelectConnection("pc-1"))
+            dispatcher.scheduler.runCurrent()
+            assertEquals("pc-1", controller.state.value.selectedConnectionId)
+
+            controller.handle(ShellIntent.SelectPlace(DishPlace.CONNECTIONS))
+            dispatcher.scheduler.runCurrent()
+            assertNull(controller.state.value.selectedConnectionId)
+            assertEquals(2, scrollEvents.size)
+
+            controller.handle(ShellIntent.SelectPlace(DishPlace.CONNECTIONS))
+            dispatcher.scheduler.runCurrent()
+            assertEquals(listOf(DishPlace.HOME, DishPlace.CONTROLLERS, DishPlace.CONNECTIONS), scrollEvents)
+            job.cancel()
+        }
+
+    @Test
+    fun `active tab re-tap on dirty controller detail triggers N-14 discard guard`() =
+        runTest(dispatcher) {
+            val dirtyState = mockk<ConfigUiState>(relaxed = true) { every { isDirty } returns true }
+            val controller = buildController(MutableStateFlow(dirtyState))
+
+            controller.handle(ShellIntent.SelectController("pad-1"))
+            assertEquals("pad-1", controller.state.value.selectedSlotId)
+
+            controller.handle(ShellIntent.SelectPlace(DishPlace.CONTROLLERS))
+            assertEquals("pad-1", controller.state.value.selectedSlotId)
+            assertEquals(ShellIntent.SelectController(null), controller.state.value.pendingNavigation)
+        }
+
+    @Test
+    fun `deep link unknown IDs calmly fall back to place root without selecting bogus detail`() =
+        runTest(dispatcher) {
+            val controller = buildController()
+
+            controller.handle(ShellIntent.OpenDeepLink(DishDeepLink.ControllerDetail("missing-pad")))
+            assertEquals(DishPlace.CONTROLLERS, controller.state.value.place)
+            assertNull(controller.state.value.selectedSlotId)
+
+            controller.handle(ShellIntent.OpenDeepLink(DishDeepLink.PcDetail("missing-pc")))
+            assertEquals(DishPlace.CONNECTIONS, controller.state.value.place)
+            assertNull(controller.state.value.selectedConnectionId)
+        }
+
+    @Test
+    fun `context menu Unbind shows idle Undo toast vs streaming confirmation dialog per D-85_4`() =
+        runTest(dispatcher) {
+            val slot = ControllerSlot(id = "pad-1", inputType = SlotInputType.PHYSICAL, name = "DualSense", boundConnectionId = "pc-1")
+            val undoToken = UnboundUndoToken(slotId = "pad-1", connectionId = "pc-1", emulatedType = 0)
+            val detailVm = mockk<ControllerDetailViewModel>(relaxed = true)
+            val hooks = mockk<MainShellActivityHooks>(relaxed = true)
+            val idleDetail = mockk<ControllerDetailUi>(relaxed = true) { every { isStreaming } returns false }
+            val streamingDetail =
+                mockk<ControllerDetailUi>(relaxed = true) {
+                    every { isStreaming } returns true
+                    every { boundHostLabel } returns "Desk PC"
+                }
+            every { detailVm.unbindWithUndo("pad-1") } returns undoToken
+            val controller =
+                buildController(
+                    mainUi = MutableStateFlow(MainUiState(slots = listOf(slot))),
+                    detailVm = detailVm,
+                    hooks = hooks,
+                )
+
+            every { detailVm.detailFor(any()) } returns idleDetail
+            controller.handle(ShellIntent.ControllerContextMenu("pad-1", MENU_CTRL_UNBIND))
+            assertNull(controller.state.value.pendingContextUnbind)
+            verify(exactly = 1) { hooks.showUnbindUndoToast(undoToken) }
+
+            every { detailVm.detailFor(any()) } returns streamingDetail
+            controller.handle(ShellIntent.ControllerContextMenu("pad-1", MENU_CTRL_UNBIND))
+            val pendingUnbind = controller.state.value.pendingContextUnbind
+            assertEquals("Desk PC", pendingUnbind?.hostName)
+            verify(exactly = 1) { hooks.showUnbindUndoToast(undoToken) }
+        }
 
     @Test
     fun `pairing countdown ticks emit only activePairing and zero chromeState updates`() =

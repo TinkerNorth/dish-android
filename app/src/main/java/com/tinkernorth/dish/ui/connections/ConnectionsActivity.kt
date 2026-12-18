@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
+import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -41,6 +42,7 @@ import com.tinkernorth.dish.source.store.DeviceNameStore
 import com.tinkernorth.dish.source.store.ThemePreferenceStore
 import com.tinkernorth.dish.source.system.BluetoothPermissionStateObserver
 import com.tinkernorth.dish.source.system.PERMISSION
+import com.tinkernorth.dish.source.system.requestPinPcShortcut
 import com.tinkernorth.dish.ui.common.BaseGamepadHostActivity
 import com.tinkernorth.dish.ui.common.DishNavigator
 import com.tinkernorth.dish.ui.common.applyDishActivityTransitions
@@ -66,6 +68,7 @@ import com.tinkernorth.dish.ui.screens.isSatelliteConnectedInUi
 import com.tinkernorth.dish.ui.screens.pairingUiFor
 import com.tinkernorth.dish.ui.screens.partitionedPcCardsFrom
 import com.tinkernorth.dish.ui.screens.pcDetailUiFor
+import com.tinkernorth.dish.ui.screens.resolveConnectionKindForShortcut
 import com.tinkernorth.dish.ui.screens.resolveDarkTheme
 import com.tinkernorth.dish.ui.theme.DishTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -282,8 +285,17 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
             PcDetailIntent.PairAgain -> pairAgainConnection(connectionId)
             PcDetailIntent.ForgetConfirmed -> hub.forgetConnection(connectionId)
             PcDetailIntent.InspectHost -> nav.toHostInspector(connectionId, hub.summary(connectionId)?.label ?: connectionId)
+            PcDetailIntent.PinToHomeScreen -> pinPcShortcut(connectionId, state)
             is PcDetailIntent.OpenController -> nav.toConfigureBindings(intent.slotId)
         }
+    }
+
+    private fun pinPcShortcut(
+        connectionId: String,
+        state: ConnectionsUiState,
+    ) {
+        val (label, kind) = resolveConnectionKindForShortcut(connectionId, state) ?: return
+        requestPinPcShortcut(this, connectionId, label, kind)
     }
 
     internal fun submitPairingPin(pin: String) = viewModel.submitSatellitePairingPin(pin)
@@ -530,7 +542,11 @@ private fun ConnectionsActivityScreenContent(
         showTitle = false,
         extraBottomPadding = STANDALONE_CONNECTIONS_PILL_CLEARANCE,
         detailPane = { showBack, animatedConnectionId ->
-            val detail = remember(context, state, animatedConnectionId) { animatedConnectionId?.let { pcDetailUiFor(context, state, it) } }
+            val detail =
+                remember(context, state, animatedConnectionId) {
+                    val canPin = ShortcutManagerCompat.isRequestPinShortcutSupported(context)
+                    animatedConnectionId?.let { pcDetailUiFor(context, state, it, canPinShortcut = canPin) }
+                }
             if (detail != null) {
                 PcDetailScreen(
                     ui = detail,

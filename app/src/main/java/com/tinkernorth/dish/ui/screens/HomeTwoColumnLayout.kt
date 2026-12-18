@@ -17,11 +17,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
+import com.tinkernorth.dish.ui.kit.DishCardMenuItem
 import com.tinkernorth.dish.ui.kit.DishControllerCardUi
 import com.tinkernorth.dish.ui.kit.DishPcCardUi
+import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
+import com.tinkernorth.dish.ui.kit.dishAnimateItem
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
 import kotlin.math.max
+
+internal fun homeCanPullToRefresh(ui: HomeScreenUi): Boolean = !ui.localNetworkNeedsPermission && !ui.localNetworkDenied
+
+internal fun homePullRefreshIndicatorActive(ui: HomeScreenUi): Boolean = homeCanPullToRefresh(ui) && ui.manualScanningConnections
 
 @Composable
 internal fun HomeTwoColumnLayout(
@@ -31,10 +38,14 @@ internal fun HomeTwoColumnLayout(
     verticalPad: Dp,
     bottomClearance: Dp,
     compactHeight: Boolean,
+    showInlineHeader: Boolean,
     headerAccessory: (@Composable () -> Unit)?,
+    controllerMenuItemsFor: (String) -> List<DishCardMenuItem>,
+    connectionMenuItemsFor: (String) -> List<DishCardMenuItem>,
     onIntent: (HomeIntent) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val reduceMotion = LocalDishReduceMotion.current
     val controllersEmpty = ui.showNoControllersEmpty || ui.controllers.isEmpty()
     val connectionsEmpty = ui.connections.isEmpty()
     val leftCount = if (controllersEmpty) 1 else ui.controllers.size
@@ -50,8 +61,10 @@ internal fun HomeTwoColumnLayout(
             verticalArrangement = Arrangement.spacedBy(DishSpace.cardGap),
             modifier = Modifier.widthIn(max = DishLayout.contentMaxGrid).fillMaxSize(),
         ) {
-            item(key = "header", contentType = "home_header") {
-                HomeTopHeaderRow(compactHeight = compactHeight, headerAccessory = headerAccessory)
+            if (showInlineHeader) {
+                item(key = "header", contentType = "home_header") {
+                    HomeTopHeaderRow(compactHeight = compactHeight, headerAccessory = headerAccessory)
+                }
             }
             item(key = "section_headers", contentType = "section_headers_row") {
                 HomeTwoColumnSectionHeaders(showSeeAllControllers = showSeeAll, showManageConnections = showManage, onIntent = onIntent)
@@ -67,7 +80,16 @@ internal fun HomeTwoColumnLayout(
                     homeTwoColumnRowContentType(row, controllersEmpty, leftCount, connectionsEmpty, rightCount)
                 },
             ) { index ->
-                HomeTwoColumnRowSlot(index, controllersEmpty, connectionsEmpty, ui, onIntent)
+                HomeTwoColumnRowSlot(
+                    index = index,
+                    controllersEmpty = controllersEmpty,
+                    connectionsEmpty = connectionsEmpty,
+                    ui = ui,
+                    controllerMenuItemsFor = controllerMenuItemsFor,
+                    connectionMenuItemsFor = connectionMenuItemsFor,
+                    onIntent = onIntent,
+                    modifier = Modifier.dishAnimateItem(this, reduceMotion),
+                )
             }
         }
     }
@@ -101,18 +123,26 @@ private fun HomeTwoColumnRowSlot(
     controllersEmpty: Boolean,
     connectionsEmpty: Boolean,
     ui: HomeScreenUi,
+    controllerMenuItemsFor: (String) -> List<DishCardMenuItem>,
+    connectionMenuItemsFor: (String) -> List<DishCardMenuItem>,
     onIntent: (HomeIntent) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val showEmptyConn = connectionsEmpty && index == 0
+    val controller = if (controllersEmpty) null else ui.controllers.getOrNull(index)
+    val connection = if (connectionsEmpty) null else ui.connections.getOrNull(index)
     HomeTwoColumnRow(
         showEmptyControllers = controllersEmpty && index == 0,
-        controller = if (controllersEmpty) null else ui.controllers.getOrNull(index),
+        controller = controller,
+        controllerMenuItems = controller?.id?.let(controllerMenuItemsFor).orEmpty(),
         showEmptyConnections = showEmptyConn,
-        connection = if (connectionsEmpty) null else ui.connections.getOrNull(index),
+        connection = connection,
+        connectionMenuItems = connection?.id?.let(connectionMenuItemsFor).orEmpty(),
         scanningConnections = showEmptyConn && ui.scanningConnections,
         localNetworkNeedsPermission = showEmptyConn && ui.localNetworkNeedsPermission,
         localNetworkDenied = showEmptyConn && ui.localNetworkDenied,
         onIntent = onIntent,
+        modifier = modifier,
     )
 }
 
@@ -142,22 +172,26 @@ internal fun homeTwoColumnRowKey(
 private fun HomeTwoColumnRow(
     showEmptyControllers: Boolean,
     controller: DishControllerCardUi?,
+    controllerMenuItems: List<DishCardMenuItem>,
     showEmptyConnections: Boolean,
     connection: DishPcCardUi?,
+    connectionMenuItems: List<DishCardMenuItem>,
     scanningConnections: Boolean,
     localNetworkNeedsPermission: Boolean,
     localNetworkDenied: Boolean,
     onIntent: (HomeIntent) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(DishSpace.cardGap),
         verticalAlignment = Alignment.Top,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
     ) {
         Box(modifier = Modifier.weight(1f)) {
             when {
                 showEmptyControllers -> HomeEmptyControllersCard(onIntent = onIntent)
-                controller != null -> HomeControllerCardItem(card = controller, onIntent = onIntent)
+                controller != null ->
+                    HomeControllerCardItem(card = controller, menuItems = controllerMenuItems, onIntent = onIntent)
                 else -> Spacer(modifier = Modifier.fillMaxWidth())
             }
         }
@@ -170,7 +204,8 @@ private fun HomeTwoColumnRow(
                         localNetworkDenied = localNetworkDenied,
                         onIntent = onIntent,
                     )
-                connection != null -> HomeConnectionCardItem(card = connection, onIntent = onIntent)
+                connection != null ->
+                    HomeConnectionCardItem(card = connection, menuItems = connectionMenuItems, onIntent = onIntent)
                 else -> Spacer(modifier = Modifier.fillMaxWidth())
             }
         }

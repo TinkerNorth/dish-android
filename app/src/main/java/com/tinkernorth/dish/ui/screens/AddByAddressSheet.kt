@@ -28,7 +28,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -44,6 +43,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -53,9 +53,12 @@ import com.tinkernorth.dish.ui.connections.ParsedHostPort
 import com.tinkernorth.dish.ui.connections.ParsedSatelliteAddress
 import com.tinkernorth.dish.ui.kit.DishErrorBanner
 import com.tinkernorth.dish.ui.kit.DishPrimaryButton
-import com.tinkernorth.dish.ui.kit.DishResponsiveRow
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
+import com.tinkernorth.dish.ui.kit.DishSegmentOption
+import com.tinkernorth.dish.ui.kit.DishSegmentedChoice
+import com.tinkernorth.dish.ui.kit.dishConfirm
 import com.tinkernorth.dish.ui.kit.dishIsolateSheetScroll
+import com.tinkernorth.dish.ui.kit.dishReject
 import com.tinkernorth.dish.ui.kit.dishSheetMaxBodyHeight
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSize
@@ -74,6 +77,8 @@ import kotlinx.coroutines.Job
 @Composable
 fun AddByAddressModalSheet(
     initialKind: AddHostTargetKind = AddHostTargetKind.SATELLITE,
+    initialHostPort: String = "",
+    initialUdpPort: String = "",
     onSubmitSatellite: suspend (ParsedSatelliteAddress) -> CustomConnectionSubmitResult,
     onSubmitMoonlight: suspend (ParsedHostPort) -> CustomConnectionSubmitResult,
     onDismiss: () -> Unit,
@@ -88,6 +93,8 @@ fun AddByAddressModalSheet(
     ) {
         AddByAddressForm(
             initialKind = initialKind,
+            initialHostPort = initialHostPort,
+            initialUdpPort = initialUdpPort,
             onSubmitSatellite = onSubmitSatellite,
             onSubmitMoonlight = onSubmitMoonlight,
             onDismiss = onDismiss,
@@ -98,18 +105,21 @@ fun AddByAddressModalSheet(
 @Composable
 private fun AddByAddressForm(
     initialKind: AddHostTargetKind,
+    initialHostPort: String,
+    initialUdpPort: String,
     onSubmitSatellite: suspend (ParsedSatelliteAddress) -> CustomConnectionSubmitResult,
     onSubmitMoonlight: suspend (ParsedHostPort) -> CustomConnectionSubmitResult,
     onDismiss: () -> Unit,
 ) {
     var kind by rememberSaveable { mutableStateOf(initialKind) }
-    var hostPortText by rememberSaveable { mutableStateOf("") }
-    var showAdvancedUdp by rememberSaveable { mutableStateOf(false) }
-    var udpPortText by rememberSaveable { mutableStateOf("") }
+    var hostPortText by rememberSaveable { mutableStateOf(initialHostPort) }
+    var showAdvancedUdp by rememberSaveable { mutableStateOf(initialUdpPort.isNotBlank()) }
+    var udpPortText by rememberSaveable { mutableStateOf(initialUdpPort) }
     var hostErrorRes by rememberSaveable { mutableStateOf<Int?>(null) }
     var udpError by rememberSaveable { mutableStateOf(false) }
     var probeErrorMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var probing by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
     var activeProbeJob by remember { mutableStateOf<Job?>(null) }
 
@@ -152,6 +162,8 @@ private fun AddByAddressForm(
                     onSubmitSatellite = onSubmitSatellite,
                     onSubmitMoonlight = onSubmitMoonlight,
                     onDone = onDismiss,
+                    onConfirm = haptics::dishConfirm,
+                    onReject = haptics::dishReject,
                 )
         },
         onCancel = {
@@ -299,20 +311,23 @@ private fun AddHostKindRow(
     enabled: Boolean,
     onSelectKind: (AddHostTargetKind) -> Unit,
 ) {
-    DishResponsiveRow(horizontalSpacing = DishSpace.s3) {
-        FilterChip(
-            selected = kind == AddHostTargetKind.SATELLITE,
-            enabled = enabled,
-            onClick = { onSelectKind(AddHostTargetKind.SATELLITE) },
-            label = { Text(text = stringResource(id = R.string.dish_satellite)) },
+    val options =
+        listOf(
+            DishSegmentOption(
+                value = AddHostTargetKind.SATELLITE,
+                label = stringResource(id = R.string.dish_satellite),
+            ),
+            DishSegmentOption(
+                value = AddHostTargetKind.MOONLIGHT,
+                label = stringResource(id = R.string.dish_moonlight_host),
+            ),
         )
-        FilterChip(
-            selected = kind == AddHostTargetKind.MOONLIGHT,
-            enabled = enabled,
-            onClick = { onSelectKind(AddHostTargetKind.MOONLIGHT) },
-            label = { Text(text = stringResource(id = R.string.dish_moonlight_host)) },
-        )
-    }
+    DishSegmentedChoice(
+        options = options,
+        selected = kind,
+        onSelect = onSelectKind,
+        enabled = enabled,
+    )
 }
 
 @Composable

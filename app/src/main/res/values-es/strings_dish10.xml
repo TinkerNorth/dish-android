@@ -140,4 +140,31 @@
     <string name="binding_standard_description">Usa la capa de entrada integrada de Android para mayor compatibilidad.</string>
     <string name="binding_what_reaches_game">Qué llega a tu juego</string>
     <string name="controller_section_this_controller">Este mando</string>
+    <string name="card_menu_more_actions">Más acciones</string>
+    <string name="pc_detail_pin_shortcut">Fijar en la pantalla de inicio</string>
+    <string name="qs_tile_idle_subtitle">Toca para abrir</string>
+    <string name="qs_tile_mic_label">Micrófono de Dish</string>
+    <string name="qs_tile_mic_muted">Silenciado</string>
+    <string name="qs_tile_mic_unavailable">Sin micrófono activo</string>
+    <string name="qs_tile_stream_label">Dish</string>
+    <string name="settings_qs_tile_body">Controla la transmisión directamente desde los Ajustes rápidos.</string>
+    <string name="settings_qs_tile_title">Añadir ajuste rápido</string>
+    <string name="shortcut_add_controller_long">Añadir un mando</string>
+    <string name="shortcut_add_controller_short">Añadir mando</string>
+    <string name="shortcut_connections_long">Abrir conexiones</string>
+    <string name="shortcut_connections_short">Conexiones</string>
+    <string name="shortcut_disabled_forgotten">Esta conexión se olvidó.</string>
+    <string name="shortcut_settings_long">Abrir ajustes</string>
+    <string name="shortcut_settings_short">Ajustes</string>
+    <string name="shortcuts_group_actions">Acciones</string>
+    <string name="shortcuts_group_navigation">Navegación</string>
+    <string name="tooltip_resize_panes">Cambiar tamaño de paneles</string>
+    <string name="widget_dish_description">Consulta el estado de transmisión y abre los controles de Dish desde la pantalla de inicio.</string>
+    <string name="widget_dish_idle_subtitle">Listo para jugar</string>
+    <string name="widget_dish_label">Estado de Dish</string>
+    <plurals name="qs_tile_streaming_subtitle">
+        <item quantity="one">%1$s · %2$d mando</item>
+        <item quantity="many">%1$s · %2$d mandos</item>
+        <item quantity="other">%1$s · %2$d mandos</item>
+    </plurals>
 </resources>

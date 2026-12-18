@@ -281,6 +281,7 @@ class DishSettingsViewModel
                 privacyPolicyHost = hostOf(context.getString(R.string.url_privacy_policy)),
                 versionText = "${BuildConfig.VERSION_NAME} · build ${BuildConfig.VERSION_CODE}",
                 supportDishBody = ask?.let { context.getString(it.settingsBody) },
+                canRequestQuickSettingsTile = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
             )
         }
 

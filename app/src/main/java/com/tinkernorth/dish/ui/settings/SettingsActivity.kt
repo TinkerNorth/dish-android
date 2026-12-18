@@ -20,6 +20,7 @@ import com.tinkernorth.dish.ui.screens.DishSettingsViewModel
 import com.tinkernorth.dish.ui.screens.SettingsIntent
 import com.tinkernorth.dish.ui.screens.SettingsScreen
 import com.tinkernorth.dish.ui.screens.resolveDarkTheme
+import com.tinkernorth.dish.ui.system.requestAddDishQuickSettingsTile
 import com.tinkernorth.dish.ui.theme.DishTheme
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -83,6 +84,7 @@ class SettingsActivity : BaseGamepadHostActivity() {
             SettingsIntent.CheckControllerDbNow -> viewModel.checkControllerDbNow()
             SettingsIntent.OpenSetupWizard -> nav.toSetupInput()
             SettingsIntent.OpenHelp -> nav.toHelp()
+            SettingsIntent.RequestAddQuickSettingsTile -> requestAddDishQuickSettingsTile(this)
             SettingsIntent.TurnOnNotifications -> notificationsAsk.turnOn()
             SettingsIntent.OpenDiagnostics -> nav.toDiagnostics()
             is SettingsIntent.SetCrashReporting -> viewModel.setCrashReporting(intent.enabled)

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: LGPL-3.0-or-later -->
+<!-- API 24 fallback resource; static launcher shortcuts require API 25+ (see res/xml-v25/shortcuts.xml). -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android" />

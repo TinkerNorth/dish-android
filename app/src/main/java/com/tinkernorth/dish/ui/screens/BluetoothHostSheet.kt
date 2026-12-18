@@ -41,6 +41,7 @@ import com.tinkernorth.dish.core.input.GamepadProfile
 import com.tinkernorth.dish.ui.connections.BluetoothHostSheetActions
 import com.tinkernorth.dish.ui.connections.BluetoothHostSheetUi
 import com.tinkernorth.dish.ui.connections.BluetoothHostStep
+import com.tinkernorth.dish.ui.kit.DishPredictiveBackContainer
 import com.tinkernorth.dish.ui.kit.DishPrimaryButton
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.kit.DishSelectableRadioRow
@@ -78,9 +79,7 @@ internal fun BluetoothHostSheet(
                 .union(WindowInsets.displayCutout)
                 .union(WindowInsets.ime)
         val maxBodyHeight = dishSheetMaxBodyHeight()
-        BackHandler {
-            if (ui.step == BluetoothHostStep.HOST_PAIRING) actions.onBackStep() else actions.onDismiss()
-        }
+        BackHandler(enabled = ui.step == BluetoothHostStep.PROFILE_PICKER, onBack = actions::onDismiss)
         Box(modifier = Modifier.fillMaxWidth().windowInsetsPadding(insets)) {
             Column(modifier = Modifier.fillMaxWidth().heightIn(max = maxBodyHeight)) {
                 when (ui.step) {
@@ -90,10 +89,16 @@ internal fun BluetoothHostSheet(
                             actions = actions,
                         )
                     BluetoothHostStep.HOST_PAIRING ->
-                        HostPairingContent(
-                            ui = ui,
-                            actions = actions,
-                        )
+                        DishPredictiveBackContainer(
+                            enabled = true,
+                            onBack = actions::onBackStep,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            HostPairingContent(
+                                ui = ui,
+                                actions = actions,
+                            )
+                        }
                 }
             }
         }

@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -48,9 +49,12 @@ fun DishPinCells(
     val sanitized = sanitizePinDigits(value)
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val haptics = LocalHapticFeedback.current
     BasicTextField(
         value = sanitized,
-        onValueChange = { incoming -> dispatchPinInput(incoming, sanitized, onValueChange, onComplete) },
+        onValueChange = { incoming ->
+            dispatchPinInput(incoming, sanitized, onValueChange, onComplete, haptics::dishConfirm)
+        },
         enabled = enabled,
         singleLine = true,
         cursorBrush = SolidColor(DishTheme.colors.primary),
@@ -118,10 +122,12 @@ private fun dispatchPinInput(
     previous: String,
     onValueChange: (String) -> Unit,
     onComplete: (String) -> Unit,
+    onConfirmHaptic: () -> Unit,
 ) {
     val cleaned = sanitizePinDigits(incoming)
     onValueChange(cleaned)
     if (cleaned.length == PIN_CELL_COUNT && cleaned != previous) {
+        onConfirmHaptic()
         onComplete(cleaned)
     }
 }

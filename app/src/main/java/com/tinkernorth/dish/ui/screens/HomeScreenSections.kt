@@ -20,6 +20,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishCard
+import com.tinkernorth.dish.ui.kit.DishCardMenuItem
 import com.tinkernorth.dish.ui.kit.DishControllerCard
 import com.tinkernorth.dish.ui.kit.DishControllerCardUi
 import com.tinkernorth.dish.ui.kit.DishEmptyCard
@@ -207,6 +208,8 @@ private fun HomeLocalNetworkPrimerCard(
 internal fun HomeControllerCardItem(
     card: DishControllerCardUi,
     onIntent: (HomeIntent) -> Unit,
+    modifier: Modifier = Modifier,
+    menuItems: List<DishCardMenuItem> = emptyList(),
 ) {
     DishControllerCard(
         ui = card,
@@ -214,6 +217,10 @@ internal fun HomeControllerCardItem(
         onPrimaryAction = { onIntent(HomeIntent.ControllerPrimary(card.id)) },
         onSecondaryAction = { onIntent(HomeIntent.ControllerSecondary(card.id)) },
         onFixAction = { onIntent(HomeIntent.ControllerFix(card.id)) },
+        menuItems = menuItems,
+        menuActionLabel = stringResource(id = R.string.card_menu_more_actions),
+        onMenuItemClick = { onIntent(HomeIntent.ControllerContextMenu(card.id, it)) },
+        modifier = modifier,
     )
 }
 
@@ -221,12 +228,18 @@ internal fun HomeControllerCardItem(
 internal fun HomeConnectionCardItem(
     card: DishPcCardUi,
     onIntent: (HomeIntent) -> Unit,
+    modifier: Modifier = Modifier,
+    menuItems: List<DishCardMenuItem> = emptyList(),
 ) {
     DishPcCard(
         ui = card,
         onOpenDetail = { onIntent(HomeIntent.OpenConnection(card.id)) },
         onPrimaryAction = { onIntent(HomeIntent.ConnectionPrimary(card.id)) },
         onSecondaryAction = { onIntent(HomeIntent.ConnectionSecondary(card.id)) },
+        menuItems = menuItems,
+        menuActionLabel = stringResource(id = R.string.card_menu_more_actions),
+        onMenuItemClick = { onIntent(HomeIntent.ConnectionContextMenu(card.id, it)) },
+        modifier = modifier,
     )
 }
 

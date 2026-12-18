@@ -60,6 +60,10 @@ internal fun connectionsHeaderActionsFor(ui: ConnectionsScreenUi): ConnectionsHe
         scanningInProgress = ui.manualScanning,
     )
 
+internal fun connectionsCanPullToRefresh(ui: ConnectionsScreenUi): Boolean = !isDiscoveryBlocked(ui)
+
+internal fun connectionsPullRefreshIndicatorActive(ui: ConnectionsScreenUi): Boolean = connectionsCanPullToRefresh(ui) && ui.manualScanning
+
 internal fun connectionsBodySectionOrder(ui: ConnectionsScreenUi): List<ConnectionsBodySectionKind> {
     val discoveryBlocked = isDiscoveryBlocked(ui)
     val activeScan = (ui.scanning || ui.manualScanning) && !discoveryBlocked

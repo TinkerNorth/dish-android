@@ -17,25 +17,32 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishApplyOverlay
+import com.tinkernorth.dish.ui.kit.DishDetailTopAppBar
 import com.tinkernorth.dish.ui.kit.DishErrorBanner
 import com.tinkernorth.dish.ui.kit.DishEyebrow
+import com.tinkernorth.dish.ui.kit.DishPredictiveBackContainer
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.kit.DishStatusMark
+import com.tinkernorth.dish.ui.kit.dishReject
+import com.tinkernorth.dish.ui.kit.dishSharedContainerBounds
+import com.tinkernorth.dish.ui.kit.rememberDishDetailTopAppBarScrollBehavior
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
@@ -48,6 +55,7 @@ import com.tinkernorth.dish.ui.theme.DishType
  * preview, visually separated `THIS CONTROLLER` immediate toggles & tuning, and pinned footer
  * with `Discard`/`Unbind`/`Bind`/`Apply` and `N-14` dirty-draft leave guard.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ControllerDetailScreen(
     ui: ControllerDetailUi,
@@ -58,28 +66,51 @@ fun ControllerDetailScreen(
 ) {
     var confirmStreamingUnbind by rememberSaveable { mutableStateOf(false) }
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
+    val scrollBehavior = rememberDishDetailTopAppBarScrollBehavior()
     val requestLeave = { handleLeaveDetail(isDirty = ui.isDirty, onPromptDiscard = { confirmDiscard = true }, onLeave = onBack) }
+    LaunchedEffect(ui.applyErrorMessage) {
+        if (ui.applyErrorMessage != null) haptics.dishReject()
+    }
     BackHandler(enabled = ui.applyingMessage != null) { onIntent(ControllerDetailIntent.CancelApply) }
-    BackHandler(enabled = (showBackButton || ui.isDirty) && ui.applyingMessage == null, onBack = requestLeave)
 
-    Box(contentAlignment = Alignment.TopCenter, modifier = modifier.fillMaxSize()) {
-        Column(modifier = Modifier.widthIn(max = DishLayout.contentMaxReading).fillMaxSize()) {
-            ControllerDetailHeader(ui = ui, showBackButton = showBackButton, onBack = requestLeave)
-            ControllerDetailBody(ui = ui, onIntent = onIntent, modifier = Modifier.weight(1f))
-            ControllerBindingFooter(
-                ui = ui,
-                showBackButton = showBackButton,
-                onBack = requestLeave,
-                onIntent = onIntent,
-                onRequestStreamingUnbind = { confirmStreamingUnbind = true },
-            )
-        }
-        if (ui.applyingMessage != null) {
-            DishApplyOverlay(
-                message = ui.applyingMessage,
-                cancelLabel = stringResource(id = R.string.dish_cancel),
-                onCancel = { onIntent(ControllerDetailIntent.CancelApply) },
-            )
+    DishPredictiveBackContainer(
+        enabled = (showBackButton || ui.isDirty) && ui.applyingMessage == null,
+        resist = ui.isDirty,
+        onBack = requestLeave,
+        modifier = modifier.fillMaxSize(),
+    ) {
+        Box(contentAlignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier =
+                    Modifier
+                        .widthIn(max = DishLayout.contentMaxReading)
+                        .fillMaxSize()
+                        .dishSharedContainerBounds("ctrl_card_${ui.slotId}")
+                        .nestedScroll(scrollBehavior.nestedScrollConnection),
+            ) {
+                ControllerDetailHeader(
+                    ui = ui,
+                    showBackButton = showBackButton,
+                    scrollBehavior = scrollBehavior,
+                    onBack = requestLeave,
+                )
+                ControllerDetailBody(ui = ui, onIntent = onIntent, modifier = Modifier.weight(1f))
+                ControllerBindingFooter(
+                    ui = ui,
+                    showBackButton = showBackButton,
+                    onBack = requestLeave,
+                    onIntent = onIntent,
+                    onRequestStreamingUnbind = { confirmStreamingUnbind = true },
+                )
+            }
+            if (ui.applyingMessage != null) {
+                DishApplyOverlay(
+                    message = ui.applyingMessage,
+                    cancelLabel = stringResource(id = R.string.dish_cancel),
+                    onCancel = { onIntent(ControllerDetailIntent.CancelApply) },
+                )
+            }
         }
     }
 
@@ -203,38 +234,32 @@ private fun CheckButtonsInspectButton(onIntent: (ControllerDetailIntent) -> Unit
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ControllerDetailHeader(
     ui: ControllerDetailUi,
     showBackButton: Boolean,
+    scrollBehavior: TopAppBarScrollBehavior,
     onBack: () -> Unit,
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = DishSpace.s6, vertical = DishSpace.s4),
-    ) {
-        if (showBackButton) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_chevron_left),
-                    contentDescription = stringResource(id = R.string.action_back),
-                    tint = DishTheme.colors.onSurface,
-                )
+    DishDetailTopAppBar(
+        title = ui.name,
+        subtitle = ui.transportLabel,
+        showBackButton = showBackButton,
+        backDescription = stringResource(id = R.string.action_back),
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+        actions = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(DishSpace.s2),
+                modifier = Modifier.padding(end = DishSpace.s6),
+            ) {
+                DishStatusMark(mark = ui.status.mark, tone = ui.status.tone)
+                Text(text = ui.status.label, style = DishType.caption, color = DishTheme.colors.muted)
             }
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = ui.name, style = DishType.heading, color = DishTheme.colors.onSurface)
-            Text(text = ui.transportLabel, style = DishType.caption, color = DishTheme.colors.muted)
-        }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(DishSpace.s2),
-        ) {
-            DishStatusMark(mark = ui.status.mark, tone = ui.status.tone)
-            Text(text = ui.status.label, style = DishType.caption, color = DishTheme.colors.muted)
-        }
-    }
+        },
+    )
 }
 
 private fun hasAnyImmediateControl(ui: ControllerDetailUi): Boolean =
