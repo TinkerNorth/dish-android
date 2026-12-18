@@ -2304,19 +2304,6 @@
     },
     {
       "group": "org.jetbrains.kotlin",
-      "artifact": "kotlin-stdlib-common",
-      "version": "2.4.21",
-      "name": "Kotlin Stdlib Common",
-      "url": "https://kotlinlang.org/",
-      "licenses": [
-        {
-          "name": "Apache-2.0",
-          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
-        }
-      ]
-    },
-    {
-      "group": "org.jetbrains.kotlin",
       "artifact": "kotlin-stdlib-jdk7",
       "version": "2.1.21",
       "name": "Kotlin Stdlib Jdk7",
