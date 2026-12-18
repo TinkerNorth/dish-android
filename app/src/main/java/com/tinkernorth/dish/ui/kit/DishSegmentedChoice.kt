@@ -17,10 +17,51 @@ import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
+
+/**
+ * Computes the effective detail-pane container width for a screen rendered inside Dish's
+ * adaptive list/detail layout, accounting for the `80 dp` navigation rail and `380 dp` list pane
+ * in two-pane mode so nested controls wrap cleanly on split-pane tablets.
+ */
+fun dishDetailPaneMaxWidth(metrics: DishWindowMetrics): Dp {
+    val contentWidth =
+        if (metrics.navChromeKind == DishNavChromeKind.NAVIGATION_RAIL) {
+            (metrics.width - NAVIGATION_RAIL_WIDTH).coerceAtLeast(0.dp)
+        } else {
+            metrics.width
+        }
+    if (!metrics.supportsTwoPane) return minOf(contentWidth, DishLayout.contentMaxReading)
+    return (contentWidth - DISH_LIST_PANE_PREFERRED_WIDTH - DishSpace.s4)
+        .coerceAtLeast(0.dp)
+        .coerceAtMost(DishLayout.contentMaxReading)
+}
+
+/**
+ * Estimates available inner width for [DishSegmentedChoice] from the owning container's max width
+ * (e.g., split-pane detail width, `DishLayout.sheetMaxWidth` modal sheet, or single-pane reading
+ * column) rather than full window width so `en-XA` and `200%` text wrap cleanly everywhere.
+ */
+fun dishSegmentedAvailableWidthDp(
+    metrics: DishWindowMetrics,
+    maxContainerWidth: Dp? = null,
+    horizontalChromeInset: Dp? = null,
+): Float {
+    val contentWidth =
+        if (maxContainerWidth != null) {
+            minOf(metrics.width, maxContainerWidth)
+        } else if (metrics.navChromeKind == DishNavChromeKind.NAVIGATION_RAIL) {
+            minOf((metrics.width - NAVIGATION_RAIL_WIDTH).coerceAtLeast(0.dp), DishLayout.contentMaxReading)
+        } else {
+            minOf(metrics.width, DishLayout.contentMaxReading)
+        }
+    val inset = horizontalChromeInset ?: (metrics.pageInset * 2 + DishSpace.cardInset * 2)
+    return (contentWidth - inset).value.coerceAtLeast(0f)
+}
 
 /**
  * Pure width and font-scale fallback policy for [DishSegmentedChoice]: uses Material 3
@@ -42,8 +83,8 @@ fun dishShouldWrapSegmentedChoice(
 
 /**
  * Material 3 [SingleChoiceSegmentedButtonRow] + [SegmentedButton] for compact 2–3 option picks
- * with automatic wrap fallback to [FilterChip]s under narrow widths, `en-XA` expansion, or large
- * font scales, plus tactile [androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick].
+ * with automatic wrap fallback to [FilterChip]s under narrow container widths, `en-XA` expansion,
+ * or large font scales, plus tactile [androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick].
  */
 @Composable
 fun <T> DishSegmentedChoice(
@@ -52,19 +93,25 @@ fun <T> DishSegmentedChoice(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    maxContainerWidth: Dp? = null,
+    horizontalChromeInset: Dp? = null,
 ) {
     if (options.isEmpty()) return
     val metrics = currentDishWindowMetrics()
     val fontScale = LocalDensity.current.fontScale
     val haptics = LocalHapticFeedback.current
     val maxChars = remember(options) { options.maxOfOrNull { it.label.length } ?: 0 }
-    val estimatedCardWidth =
-        minOf(metrics.width, DishLayout.contentMaxReading) - metrics.pageInset * 2 - DishSpace.cardInset * 2
+    val availableWidthDp =
+        dishSegmentedAvailableWidthDp(
+            metrics = metrics,
+            maxContainerWidth = maxContainerWidth,
+            horizontalChromeInset = horizontalChromeInset,
+        )
     val shouldWrap =
         dishShouldWrapSegmentedChoice(
             optionCount = options.size,
             maxLabelChars = maxChars,
-            availableWidthDp = estimatedCardWidth.value.coerceAtLeast(0f),
+            availableWidthDp = availableWidthDp,
             fontScale = fontScale,
         )
     if (shouldWrap) {
@@ -160,6 +207,7 @@ private fun <T> selectOptionWithHaptic(
     }
 }
 
+private val NAVIGATION_RAIL_WIDTH = 80.dp
 private const val MIN_SEGMENT_OPTIONS = 2
 private const val MAX_SEGMENT_OPTIONS = 3
 private const val WRAP_FONT_SCALE_THRESHOLD = 1.5f

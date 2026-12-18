@@ -52,6 +52,7 @@ internal fun DishMainShell(
     showDiscardNavDialog: Boolean,
     pendingContextUnbind: PendingUnbindPrompt? = null,
     pendingContextForget: PendingForgetPrompt? = null,
+    hasExternalModalOpen: Boolean = false,
     scrollToTopEvents: Flow<DishPlace> = emptyFlow(),
     snackbarHostState: SnackbarHostState,
     onIntent: (ShellIntent) -> Unit,
@@ -81,7 +82,8 @@ internal fun DishMainShell(
             pairingSheet != null ||
             btSheetUi.open ||
             pendingContextUnbind != null ||
-            pendingContextForget != null
+            pendingContextForget != null ||
+            hasExternalModalOpen
 
     LaunchedEffect(scrollToTopEvents, listStates, reduceMotion, haptics) {
         scrollToTopEvents.collect { targetPlace ->

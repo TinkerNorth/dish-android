@@ -208,6 +208,7 @@ fun DishCard(
                         onClick = onClick ?: {},
                         onLongClick = triggerLongClick,
                         onLongClickLabel = onLongClickLabel,
+                        hapticFeedbackEnabled = false,
                     ),
         ) {
             DishCardBody(bandTone = bandTone, content = content)

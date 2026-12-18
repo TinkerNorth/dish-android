@@ -7,10 +7,10 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.LinkState
-import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
 import com.tinkernorth.dish.ui.connections.MoonlightRow
+import com.tinkernorth.dish.ui.connections.PcActionKind
 import com.tinkernorth.dish.ui.connections.SatelliteRow
 import com.tinkernorth.dish.ui.connections.bluetoothActionDisplay
 import com.tinkernorth.dish.ui.connections.mapSatelliteKnownCard
@@ -18,8 +18,6 @@ import com.tinkernorth.dish.ui.connections.moonlightActionDisplay
 import com.tinkernorth.dish.ui.main.ControllerPrimaryTarget
 import com.tinkernorth.dish.ui.main.ControllerRow
 import com.tinkernorth.dish.ui.main.MainUiState
-import com.tinkernorth.dish.ui.main.SlotInputType
-import com.tinkernorth.dish.ui.main.isSlotStreaming
 import com.tinkernorth.dish.ui.main.mapControllerCard
 
 internal fun hasConnectionId(
@@ -94,13 +92,10 @@ internal fun findTouchpadSlotForDeepLink(
     }
 
 internal fun controllerMenuInputFor(row: ControllerRow): ControllerMenuInput {
-    val slot = row.slot
     val display = mapControllerCard(row)
-    val isPhysical = slot.inputType == SlotInputType.PHYSICAL
     return ControllerMenuInput(
-        isBound = slot.boundConnectionId != null,
-        isStreaming = !slot.isDisconnecting && isSlotStreaming(slot.boundStatus, row.slotAssignment),
-        supportsRemap = isPhysical && slot.id != VIRTUAL_SLOT_ID,
+        isBound = row.slot.boundConnectionId != null,
+        fixActionLabelRes = display.status.fix?.labelRes,
         primaryActionLabelRes = display.actionBar.primaryLabelRes,
         primaryOpensConfig = display.actionBar.primaryTarget == ControllerPrimaryTarget.OPEN_CONFIG,
     )
@@ -119,7 +114,6 @@ internal fun pcMenuInputFor(
         bt != null -> bluetoothMenuInput(bt, connectionId in connectionsUi.rememberedBtIds)
         else ->
             PcMenuInput(
-                isKnown = false,
                 canOpenMouse = false,
                 canDisconnect = false,
                 canForget = false,
@@ -131,37 +125,53 @@ internal fun pcMenuInputFor(
 private fun satelliteKnownMenuInput(row: SatelliteRow.Known): PcMenuInput {
     val online = row.summary.live == LinkState.Connected
     val canMouse = online && row.mouseControlSupported && (row.sessionScopedPointer || row.summary.boundSlotIds.isNotEmpty())
-    val canDisconnect = online || row.summary.live == LinkState.Unstable || row.summary.live == LinkState.Connecting
+    val action = mapSatelliteKnownCard(row).action?.takeIf { it.enabled }
+    val primaryRes = action?.takeIf { it.kind != PcActionKind.OPEN_MOUSE && it.kind != PcActionKind.CANCEL }?.labelRes
+    val canDisconnect =
+        online ||
+            row.summary.live == LinkState.Unstable ||
+            row.summary.live == LinkState.Connecting ||
+            row.awaitingApproval ||
+            row.retryRemainingSec != null
+    val disconnectIsCancel = row.summary.live == LinkState.Connecting || row.awaitingApproval
     return PcMenuInput(
-        isKnown = true,
         canOpenMouse = canMouse,
         canDisconnect = canDisconnect,
-        disconnectIsCancel = row.summary.live == LinkState.Connecting,
+        disconnectIsCancel = disconnectIsCancel,
         canForget = true,
-        primaryActionLabelRes = mapSatelliteKnownCard(row).action?.labelRes,
+        primaryActionLabelRes = primaryRes,
     )
 }
 
 private fun moonlightKnownMenuInput(row: MoonlightRow.Known): PcMenuInput {
     val online = row.summary.live == LinkState.Connected
+    val action = moonlightActionDisplay(row, online).takeIf { it.enabled }
+    val primaryRes = action?.takeIf { it.kind != PcActionKind.OPEN_MOUSE && it.kind != PcActionKind.CANCEL }?.labelRes
+    val canDisconnect = online || row.summary.live == LinkState.Unstable || row.summary.live == LinkState.Connecting
     return PcMenuInput(
-        isKnown = true,
         canOpenMouse = false,
-        canDisconnect = online,
+        canDisconnect = canDisconnect,
+        disconnectIsCancel = row.summary.live == LinkState.Connecting,
         canForget = true,
-        primaryActionLabelRes = moonlightActionDisplay(row, online).labelRes,
+        primaryActionLabelRes = primaryRes,
     )
 }
 
 private fun bluetoothMenuInput(
     summary: ConnectionSummary,
     remembered: Boolean,
-): PcMenuInput =
-    PcMenuInput(
-        isKnown = true,
+): PcMenuInput {
+    val action = bluetoothActionDisplay(summary)?.takeIf { it.enabled }
+    val primaryRes = action?.takeIf { it.kind != PcActionKind.CANCEL }?.labelRes
+    val canDisconnect =
+        summary.live == LinkState.Connected ||
+            summary.live == LinkState.Connecting ||
+            summary.live == LinkState.Unstable
+    return PcMenuInput(
         canOpenMouse = false,
-        canDisconnect = summary.live == LinkState.Connected || summary.live == LinkState.Connecting,
+        canDisconnect = canDisconnect,
         disconnectIsCancel = summary.live == LinkState.Connecting,
         canForget = remembered,
-        primaryActionLabelRes = bluetoothActionDisplay(summary)?.labelRes,
+        primaryActionLabelRes = primaryRes,
     )
+}

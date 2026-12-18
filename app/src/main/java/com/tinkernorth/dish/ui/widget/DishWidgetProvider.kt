@@ -172,7 +172,7 @@ class DishWidgetUpdater
                     views.setViewVisibility(R.id.widgetSecondaryAction, View.VISIBLE)
                     views.setTextViewText(R.id.widgetSecondaryAction, context.getString(R.string.dish_open_mouse))
                     val mouseUri =
-                        state.primaryConnectionId?.let { "dish://play/mouse?pc=${Uri.encode(it)}" } ?: "dish://play/mouse"
+                        state.mouseConnectionId?.let { "dish://play/mouse?pc=${Uri.encode(it)}" } ?: "dish://play/mouse"
                     views.setOnClickPendingIntent(R.id.widgetSecondaryAction, deepLinkPendingIntent(mouseUri, REQ_OPEN_MOUSE))
                 } else {
                     views.setViewVisibility(R.id.widgetSecondaryAction, View.GONE)

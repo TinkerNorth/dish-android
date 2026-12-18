@@ -6,11 +6,13 @@ package com.tinkernorth.dish.ui.screens
 import android.content.Context
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.lifecycle.SavedStateHandle
+import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.DiscoveredServer
+import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
@@ -72,8 +74,11 @@ class MainShellComposeRootIsolationTest {
     private fun buildController(
         bindingUi: MutableStateFlow<ConfigUiState> = MutableStateFlow(ConfigUiState()),
         mainUi: MutableStateFlow<MainUiState> = MutableStateFlow(MainUiState()),
+        connectionsUi: MutableStateFlow<ConnectionsUiState> = MutableStateFlow(ConnectionsUiState.Empty),
         detailVm: ControllerDetailViewModel = mockk(relaxed = true),
         hooks: MainShellActivityHooks = mockk(relaxed = true),
+        nav: DishNavigator = mockk(relaxed = true),
+        localNetworkNeedsPermission: MutableStateFlow<Boolean> = MutableStateFlow(false),
     ): MainShellController {
         val deps =
             MainShellDeps(
@@ -83,7 +88,7 @@ class MainShellComposeRootIsolationTest {
                         main = mockk<MainViewModel>(relaxed = true) { every { uiState } returns mainUi },
                         connections =
                             mockk<ConnectionsViewModel>(relaxed = true) {
-                                every { ui } returns MutableStateFlow(ConnectionsUiState.Empty)
+                                every { ui } returns connectionsUi
                             },
                         detail = detailVm,
                         settings = mockk<DishSettingsViewModel>(relaxed = true),
@@ -95,7 +100,8 @@ class MainShellComposeRootIsolationTest {
                 btRegistry = mockk<BluetoothGamepadRegistry>(relaxed = true),
                 hub = mockk<ConnectionCoordinator>(relaxed = true),
                 notifications = mockk<DishNotifications>(relaxed = true),
-                nav = mockk<DishNavigator>(relaxed = true),
+                nav = nav,
+                localNetworkNeedsPermission = localNetworkNeedsPermission,
             )
         return MainShellController(
             deps = deps,
@@ -164,17 +170,153 @@ class MainShellComposeRootIsolationTest {
         }
 
     @Test
-    fun `deep link unknown IDs calmly fall back to place root without selecting bogus detail`() =
+    fun `deep link unknown IDs calmly fall back to place root and post calm snackbar notice`() =
         runTest(dispatcher) {
-            val controller = buildController()
+            val hooks = mockk<MainShellActivityHooks>(relaxed = true)
+            val controller = buildController(hooks = hooks)
 
             controller.handle(ShellIntent.OpenDeepLink(DishDeepLink.ControllerDetail("missing-pad")))
             assertEquals(DishPlace.CONTROLLERS, controller.state.value.place)
             assertNull(controller.state.value.selectedSlotId)
+            verify(exactly = 1) {
+                hooks.performSessionAction(ShellSessionAction.ShowNotice(R.string.deep_link_controller_missing))
+            }
 
             controller.handle(ShellIntent.OpenDeepLink(DishDeepLink.PcDetail("missing-pc")))
             assertEquals(DishPlace.CONNECTIONS, controller.state.value.place)
             assertNull(controller.state.value.selectedConnectionId)
+            verify(exactly = 1) {
+                hooks.performSessionAction(ShellSessionAction.ShowNotice(R.string.deep_link_pc_missing))
+            }
+        }
+
+    @Test
+    fun `cold-launch deep links wait for hydrated connectionsUi before replaying pc and play mouse`() =
+        runTest(dispatcher) {
+            val mainFlow = MutableStateFlow(MainUiState())
+            val connFlow = MutableStateFlow(ConnectionsUiState.Empty)
+            val nav = mockk<DishNavigator>(relaxed = true)
+            val controller = buildController(mainUi = mainFlow, connectionsUi = connFlow, nav = nav)
+            val hydratedConn =
+                ConnectionsUiState.Empty.copy(
+                    padNames = mapOf(VIRTUAL_SLOT_ID to "On-screen controller"),
+                    satelliteRows =
+                        listOf(
+                            SatelliteRow.Known(
+                                summary =
+                                    ConnectionSummary(
+                                        id = "sat-1",
+                                        kind = ConnectionKind.SATELLITE,
+                                        label = "Desk",
+                                        detail = "",
+                                        live = LinkState.Connected,
+                                        boundSlotIds = listOf("pad-1"),
+                                    ),
+                                mouseControlSupported = true,
+                            ),
+                        ),
+                )
+
+            controller.queuePendingDeepLink(DishDeepLink.PcDetail("sat-1"))
+            val pcPending = controller.state.value.pendingDeepLink!!
+            val pcJob = backgroundScope.launch { awaitAndReplayPendingDeepLink(pcPending, mainFlow, connFlow, controller) }
+            dispatcher.scheduler.runCurrent()
+            assertNull(controller.state.value.selectedConnectionId)
+
+            connFlow.value = hydratedConn
+            dispatcher.scheduler.runCurrent()
+            assertEquals(DishPlace.CONNECTIONS, controller.state.value.place)
+            assertEquals("sat-1", controller.state.value.selectedConnectionId)
+            assertNull(controller.state.value.pendingDeepLink)
+            pcJob.cancel()
+
+            connFlow.value = ConnectionsUiState.Empty
+            controller.queuePendingDeepLink(DishDeepLink.PlayMouse("sat-1"))
+            val mousePending = controller.state.value.pendingDeepLink!!
+            val mouseJob = backgroundScope.launch { awaitAndReplayPendingDeepLink(mousePending, mainFlow, connFlow, controller) }
+            dispatcher.scheduler.runCurrent()
+            verify(exactly = 0) { nav.toMouse(any(), any()) }
+
+            connFlow.value = hydratedConn
+            dispatcher.scheduler.runCurrent()
+            verify(exactly = 1) { nav.toMouse(connectionId = "sat-1", slotId = "pad-1") }
+            mouseJob.cancel()
+        }
+
+    @Test
+    fun `cold-launch controller deep link waits for hydrated mainUi before selecting detail`() =
+        runTest(dispatcher) {
+            val mainFlow = MutableStateFlow(MainUiState())
+            val connFlow = MutableStateFlow(ConnectionsUiState.Empty)
+            val controller = buildController(mainUi = mainFlow, connectionsUi = connFlow)
+
+            controller.queuePendingDeepLink(DishDeepLink.ControllerDetail("pad-1"))
+            val ctrlPending = controller.state.value.pendingDeepLink!!
+            val ctrlJob = backgroundScope.launch { awaitAndReplayPendingDeepLink(ctrlPending, mainFlow, connFlow, controller) }
+            dispatcher.scheduler.runCurrent()
+            assertNull(controller.state.value.selectedSlotId)
+
+            mainFlow.value =
+                MainUiState(
+                    slots =
+                        listOf(
+                            ControllerSlot(id = VIRTUAL_SLOT_ID, inputType = SlotInputType.VIRTUAL, name = "On-screen"),
+                            ControllerSlot(id = "pad-1", inputType = SlotInputType.PHYSICAL, name = "DualSense"),
+                        ),
+                )
+            dispatcher.scheduler.runCurrent()
+            assertEquals(DishPlace.CONTROLLERS, controller.state.value.place)
+            assertEquals("pad-1", controller.state.value.selectedSlotId)
+            ctrlJob.cancel()
+        }
+
+    @Test
+    fun `OpenDeepLink enforces N-14 dirty-draft guard uniformly and Scan respects unprimed local network permission`() =
+        runTest(dispatcher) {
+            val dirtyFlow = MutableStateFlow(mockk<ConfigUiState>(relaxed = true) { every { isDirty } returns true })
+            val hooks = mockk<MainShellActivityHooks>(relaxed = true)
+            val nav = mockk<DishNavigator>(relaxed = true)
+            val needsLocalNet = MutableStateFlow(true)
+            val controller =
+                buildController(
+                    bindingUi = dirtyFlow,
+                    hooks = hooks,
+                    nav = nav,
+                    localNetworkNeedsPermission = needsLocalNet,
+                )
+
+            controller.handle(ShellIntent.SelectController("pad-1"))
+            val guardedLinks =
+                listOf(
+                    DishDeepLink.PcDetail("sat-1"),
+                    DishDeepLink.CustomConnection(host = "192.168.1.5"),
+                    DishDeepLink.Diagnostics,
+                    DishDeepLink.Setup,
+                    DishDeepLink.Scan,
+                    DishDeepLink.PlayGamepad("sat-1"),
+                    DishDeepLink.PlayTouchpad("pad-1"),
+                    DishDeepLink.PlayMouse("sat-1"),
+                    DishDeepLink.Dim,
+                )
+            for (link in guardedLinks) {
+                controller.handle(ShellIntent.OpenDeepLink(link))
+                assertEquals(ShellIntent.OpenDeepLink(link), controller.state.value.pendingNavigation)
+                assertEquals("pad-1", controller.state.value.selectedSlotId)
+            }
+            verify(exactly = 0) { nav.toDiagnostics() }
+            verify(exactly = 0) { nav.toSetupInput() }
+            verify(exactly = 0) { hooks.requestConnectionDiscovery(any()) }
+
+            // Clean draft + unprimed Local Network permission -> Scan lands on Connections without firing OS dialog.
+            dirtyFlow.value = ConfigUiState()
+            controller.handle(ShellIntent.OpenDeepLink(DishDeepLink.Scan))
+            assertEquals(DishPlace.CONNECTIONS, controller.state.value.place)
+            verify(exactly = 0) { hooks.requestConnectionDiscovery(any()) }
+
+            // Once Local Network permission is primed -> Scan starts discovery.
+            needsLocalNet.value = false
+            controller.handle(ShellIntent.OpenDeepLink(DishDeepLink.Scan))
+            verify(exactly = 1) { hooks.requestConnectionDiscovery(promptPermissionOnly = false) }
         }
 
     @Test

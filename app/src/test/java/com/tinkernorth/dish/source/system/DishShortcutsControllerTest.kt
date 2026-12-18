@@ -39,12 +39,38 @@ class DishShortcutsControllerTest {
     }
 
     @Test
-    fun `forgottenShortcutIds emits disabled shortcut IDs strictly for removed connections`() {
-        val disabled =
-            forgottenShortcutIds(
-                previousKnownIds = setOf("pc-a", "pc-b", "pc-c"),
-                currentKnownIds = setOf("pc-b", "pc-d"),
+    fun `forgottenShortcutIds keeps Stale Bluetooth hosts enabled and detects re-paired shortcuts`() {
+        val before =
+            rememberedConnectionIdsForShortcuts(
+                listOf(
+                    ConnectionSummary("bt-1", ConnectionKind.BLUETOOTH, "Deck", "", LinkState.Connected, emptyList()),
+                    ConnectionSummary("sat-1", ConnectionKind.SATELLITE, "Desk", "", LinkState.Connected, emptyList()),
+                    ConnectionSummary("found-1", ConnectionKind.SATELLITE, "Nearby", "", LinkState.Found, emptyList()),
+                ),
             )
-        assertEquals(listOf("pc:pc-a", "pc:pc-c"), disabled)
+        val afterStale =
+            rememberedConnectionIdsForShortcuts(
+                listOf(
+                    ConnectionSummary("bt-1", ConnectionKind.BLUETOOTH, "Deck", "", LinkState.Stale, emptyList()),
+                    ConnectionSummary("sat-1", ConnectionKind.SATELLITE, "Desk", "", LinkState.Saved, emptyList()),
+                ),
+            )
+        assertEquals(setOf("bt-1", "sat-1"), before)
+        assertEquals(emptyList<String>(), forgottenShortcutIds(before, afterStale))
+
+        val afterForget =
+            rememberedConnectionIdsForShortcuts(
+                listOf(
+                    ConnectionSummary("sat-1", ConnectionKind.SATELLITE, "Desk", "", LinkState.Saved, emptyList()),
+                ),
+            )
+        assertEquals(listOf("pc:bt-1"), forgottenShortcutIds(afterStale, afterForget))
+
+        val repaired =
+            repairedShortcutConnectionIds(
+                disabledConnectionIds = setOf("bt-1", "old-pc"),
+                currentRememberedIds = setOf("sat-1", "bt-1"),
+            )
+        assertEquals(setOf("bt-1"), repaired)
     }
 }

@@ -141,6 +141,8 @@
     <string name="binding_what_reaches_game">Šta stiže do igre</string>
     <string name="controller_section_this_controller">Ovaj kontroler</string>
     <string name="card_menu_more_actions">Više radnji</string>
+    <string name="deep_link_controller_missing">Taj kontroler nije povezan.</string>
+    <string name="deep_link_pc_missing">Ta veza više nije dostupna.</string>
     <string name="pc_detail_pin_shortcut">Prikači na početni ekran</string>
     <string name="qs_tile_idle_subtitle">Dodirnite za otvaranje</string>
     <string name="qs_tile_mic_label">Dish mikrofon</string>

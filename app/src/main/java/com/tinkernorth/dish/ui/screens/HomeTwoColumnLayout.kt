@@ -26,7 +26,8 @@ import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
 import kotlin.math.max
 
-internal fun homeCanPullToRefresh(ui: HomeScreenUi): Boolean = !ui.localNetworkNeedsPermission && !ui.localNetworkDenied
+internal fun homeCanPullToRefresh(ui: HomeScreenUi): Boolean =
+    !ui.localNetworkNeedsPermission && !ui.localNetworkDenied && !ui.discoveryBlockedByNetwork
 
 internal fun homePullRefreshIndicatorActive(ui: HomeScreenUi): Boolean = homeCanPullToRefresh(ui) && ui.manualScanningConnections
 

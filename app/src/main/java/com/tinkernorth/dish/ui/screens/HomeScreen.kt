@@ -50,6 +50,7 @@ data class HomeScreenUi(
     val manualScanningConnections: Boolean = false,
     val localNetworkNeedsPermission: Boolean = false,
     val localNetworkDenied: Boolean = false,
+    val discoveryBlockedByNetwork: Boolean = false,
 )
 
 internal fun homeShowsSeeAllControllers(ui: HomeScreenUi): Boolean = !ui.showNoControllersEmpty && ui.controllers.isNotEmpty()

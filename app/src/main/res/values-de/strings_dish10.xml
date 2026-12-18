@@ -138,6 +138,8 @@
         <item quantity="other">Streamt an %1$d PCs (%2$d Controller)</item>
     </plurals>
     <string name="card_menu_more_actions">Weitere Aktionen</string>
+    <string name="deep_link_controller_missing">Dieser Controller ist nicht verbunden.</string>
+    <string name="deep_link_pc_missing">Diese Verbindung ist nicht mehr verfügbar.</string>
     <string name="pc_detail_pin_shortcut">Auf Startbildschirm anheften</string>
     <string name="qs_tile_idle_subtitle">Tippen zum Öffnen</string>
     <string name="qs_tile_mic_label">Dish-Mikrofon</string>

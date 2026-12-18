@@ -43,6 +43,8 @@ import com.tinkernorth.dish.ui.kit.DishEyebrow
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.kit.DishSegmentOption
 import com.tinkernorth.dish.ui.kit.DishSegmentedChoice
+import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
+import com.tinkernorth.dish.ui.kit.dishDetailPaneMaxWidth
 import com.tinkernorth.dish.ui.kit.dishSliderStepHaptic
 import com.tinkernorth.dish.ui.kit.dishToggle
 import com.tinkernorth.dish.ui.theme.DishSize
@@ -209,10 +211,12 @@ private fun TrackpadPickRow(
                     label = stringResource(id = trackpadPickLabelRes(choice)),
                 )
             }
+        val detailPaneWidth = dishDetailPaneMaxWidth(currentDishWindowMetrics())
         DishSegmentedChoice(
             options = options,
             selected = selected,
             onSelect = onPick,
+            maxContainerWidth = detailPaneWidth,
         )
     }
 }

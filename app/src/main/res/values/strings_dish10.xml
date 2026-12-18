@@ -138,6 +138,8 @@
         <item quantity="other">Streaming to %1$d PCs (%2$d pads)</item>
     </plurals>
     <string name="card_menu_more_actions">More actions</string>
+    <string name="deep_link_controller_missing">That controller is not connected.</string>
+    <string name="deep_link_pc_missing">That connection is no longer available.</string>
     <string name="pc_detail_pin_shortcut">Pin to home screen</string>
     <string name="qs_tile_idle_subtitle">Tap to open</string>
     <string name="qs_tile_mic_label">Dish mic</string>

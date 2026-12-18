@@ -67,7 +67,7 @@ fun DishControllerCard(
             if (ui.fixActionLabel != null) {
                 TextButton(
                     onClick = onFixAction,
-                    modifier = Modifier.semantics { traversalIndex = TRAVERSAL_PRIMARY },
+                    modifier = Modifier.semantics { traversalIndex = TRAVERSAL_FIX },
                 ) {
                     Text(text = ui.fixActionLabel, color = DishTheme.colors.primary)
                 }
@@ -96,7 +96,7 @@ private fun ControllerCardSummary(ui: DishControllerCardUi) {
         modifier =
             Modifier
                 .fillMaxWidth()
-                .semantics(mergeDescendants = true) { traversalIndex = TRAVERSAL_SUMMARY },
+                .semantics { traversalIndex = TRAVERSAL_SUMMARY },
     ) {
         CardHeaderRow(
             glyphRes = ui.glyphRes,
@@ -167,7 +167,7 @@ private fun PcCardSummary(ui: DishPcCardUi) {
         modifier =
             Modifier
                 .fillMaxWidth()
-                .semantics(mergeDescendants = true) { traversalIndex = TRAVERSAL_SUMMARY },
+                .semantics { traversalIndex = TRAVERSAL_SUMMARY },
     ) {
         CardHeaderRow(
             glyphRes = ui.glyphRes,
@@ -434,5 +434,6 @@ private fun DishActionButton(
 private val DetailTabularStyle = DishType.detail.dishTabular()
 private val FACT_LABEL_WIDTH = 74.dp
 private const val TRAVERSAL_SUMMARY = 0f
-private const val TRAVERSAL_PRIMARY = 1f
-private const val TRAVERSAL_SECONDARY = 2f
+private const val TRAVERSAL_FIX = 1f
+private const val TRAVERSAL_PRIMARY = 2f
+private const val TRAVERSAL_SECONDARY = 3f

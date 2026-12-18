@@ -29,6 +29,7 @@ data class DishWidgetState(
     val padCount: Int = 0,
     val canOpenMouse: Boolean = false,
     val primaryConnectionId: String? = null,
+    val mouseConnectionId: String? = null,
 )
 
 /**
@@ -66,6 +67,7 @@ fun dishWidgetStateFor(
             padCount = playState.playing.size,
             canOpenMouse = mouseHost != null,
             primaryConnectionId = primaryId,
+            mouseConnectionId = mouseHost?.id,
         )
     }
     val readyHost = connections.firstOrNull { linkStreams(it.live) }
@@ -76,6 +78,7 @@ fun dishWidgetStateFor(
             padCount = 0,
             canOpenMouse = mouseHost != null,
             primaryConnectionId = readyHost.id,
+            mouseConnectionId = mouseHost?.id,
         )
     }
     return DishWidgetState(mode = DishWidgetMode.IDLE)

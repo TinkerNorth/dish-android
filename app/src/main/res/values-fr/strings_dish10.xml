@@ -141,6 +141,8 @@
         <item quantity="other">Streaming vers %1$d PC (%2$d manettes)</item>
     </plurals>
     <string name="card_menu_more_actions">Plus d\'actions</string>
+    <string name="deep_link_controller_missing">Cette manette n\'est pas connectée.</string>
+    <string name="deep_link_pc_missing">Cette connexion n\'est plus disponible.</string>
     <string name="pc_detail_pin_shortcut">Épingler sur l\'écran d\'accueil</string>
     <string name="qs_tile_idle_subtitle">Appuyer pour ouvrir</string>
     <string name="qs_tile_mic_label">Micro Dish</string>

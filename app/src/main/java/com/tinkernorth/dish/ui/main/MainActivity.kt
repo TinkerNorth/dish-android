@@ -17,6 +17,7 @@ import android.view.MotionEvent
 import android.view.View
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.annotation.StringRes
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -96,7 +97,6 @@ import com.tinkernorth.dish.ui.screens.MainShellController
 import com.tinkernorth.dish.ui.screens.MainShellDeps
 import com.tinkernorth.dish.ui.screens.MainShellNavigationViewModel
 import com.tinkernorth.dish.ui.screens.MainShellViewModels
-import com.tinkernorth.dish.ui.screens.ShellIntent
 import com.tinkernorth.dish.ui.screens.ShellNavigationState
 import com.tinkernorth.dish.ui.screens.ShellSessionAction
 import com.tinkernorth.dish.ui.screens.UnboundUndoToken
@@ -274,13 +274,14 @@ class MainActivity :
                         hub = hub,
                         notifications = notifications,
                         nav = nav,
+                        localNetworkNeedsPermission = foregroundDiscovery.localNetworkNeedsPermission,
                     ),
                 navViewModel = shellNavViewModel,
                 hooks = this,
             )
         installComposeShell()
         observeActivityStreams()
-        takeDishDeepLink(intent = intent, isRecreated = isRecreated)?.let { shellController.handle(ShellIntent.OpenDeepLink(it)) }
+        takeDishDeepLink(intent = intent, isRecreated = isRecreated)?.let(shellController::queuePendingDeepLink)
         splashHandler.postDelayed(releaseSplashHold, SPLASH_HOLD_MAX_MS)
     }
 
@@ -446,7 +447,7 @@ class MainActivity :
         super.onNewIntent(intent)
         setIntent(intent)
         if (::shellController.isInitialized) {
-            takeDishDeepLink(intent = intent, isRecreated = false)?.let { shellController.handle(ShellIntent.OpenDeepLink(it)) }
+            takeDishDeepLink(intent = intent, isRecreated = false)?.let(shellController::queuePendingDeepLink)
         }
     }
 
@@ -568,6 +569,18 @@ class MainActivity :
             ShellSessionAction.ToggleMicMute -> micIndicator.toggleAll()
             ShellSessionAction.RequestAddQsTile -> requestAddDishQuickSettingsTile(this)
             is ShellSessionAction.PinPcShortcut -> requestPinPcShortcut(this, action.connectionId, action.label, action.kind)
+            is ShellSessionAction.ShowNotice -> showNoticeSnackbar(action.messageRes)
+        }
+    }
+
+    private fun showNoticeSnackbar(
+        @StringRes messageRes: Int,
+    ) {
+        lifecycleScope.launch {
+            snackbarHostState.showSnackbar(
+                message = getString(messageRes),
+                duration = SnackbarDuration.Short,
+            )
         }
     }
 

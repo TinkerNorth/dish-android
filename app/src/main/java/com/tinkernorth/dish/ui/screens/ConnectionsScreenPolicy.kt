@@ -73,9 +73,13 @@ internal fun connectionsBodySectionOrder(ui: ConnectionsScreenUi): List<Connecti
     return buildPopulatedBodySections(ui = ui, discoveryBlocked = discoveryBlocked, activeScan = activeScan)
 }
 
+internal fun hasNetworkConnectivityBlocker(blockers: List<ConnectionBlockerUi>): Boolean =
+    blockers.any { it.id == BLOCKER_NETWORK_NONE || it.id == BLOCKER_NETWORK_CELLULAR }
+
 private fun isDiscoveryBlocked(ui: ConnectionsScreenUi): Boolean =
     ui.localNetworkNeedsPermission ||
-        ui.blockers.any { it.id == BLOCKER_NETWORK_NONE || it.id == BLOCKER_NETWORK_CELLULAR }
+        ui.localNetworkDenied ||
+        hasNetworkConnectivityBlocker(ui.blockers)
 
 private fun buildPopulatedBodySections(
     ui: ConnectionsScreenUi,

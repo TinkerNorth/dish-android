@@ -9,8 +9,10 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishCardMenuItem
 
 /**
- * Pure D-49 / D-71 card context-menu item specification (group 0 = open/configure, group 1 = live
- * actions & inspection, group 2 = destructive actions).
+ * Pure D-49 / D-71 / D-85.4 card context-menu item specification:
+ * - group 0: `Open` alone
+ * - group 1: state-available card actions in the card's order (hidden when unavailable, never dimmed)
+ * - group 2: destructive action (`Unbind` or `Forget`) alone
  */
 @Immutable
 data class CardContextMenuSpec(
@@ -26,8 +28,7 @@ data class CardContextMenuSpec(
 @Immutable
 data class ControllerMenuInput(
     val isBound: Boolean,
-    val isStreaming: Boolean,
-    val supportsRemap: Boolean,
+    val fixActionLabelRes: Int? = null,
     val primaryActionLabelRes: Int? = null,
     val primaryOpensConfig: Boolean = false,
 )
@@ -37,7 +38,6 @@ data class ControllerMenuInput(
  */
 @Immutable
 data class PcMenuInput(
-    val isKnown: Boolean,
     val canOpenMouse: Boolean,
     val canDisconnect: Boolean,
     val disconnectIsCancel: Boolean = false,
@@ -45,35 +45,37 @@ data class PcMenuInput(
     val primaryActionLabelRes: Int? = null,
 )
 
-const val MENU_CTRL_CONFIGURE = "ctrl_configure"
+const val MENU_CTRL_OPEN = "ctrl_open"
+const val MENU_CTRL_FIX = "ctrl_fix"
 const val MENU_CTRL_PRIMARY = "ctrl_primary"
-const val MENU_CTRL_CHECK_BUTTONS = "ctrl_check_buttons"
-const val MENU_CTRL_REMAP = "ctrl_remap"
+const val MENU_CTRL_CONFIGURE = "ctrl_configure"
 const val MENU_CTRL_UNBIND = "ctrl_unbind"
 
+const val MENU_PC_OPEN = "pc_open"
 const val MENU_PC_PRIMARY = "pc_primary"
 const val MENU_PC_OPEN_MOUSE = "pc_open_mouse"
 const val MENU_PC_DISCONNECT = "pc_disconnect"
-const val MENU_PC_INSPECT = "pc_inspect"
 const val MENU_PC_FORGET = "pc_forget"
 
-private const val MENU_GROUP_PRIMARY = 0
-private const val MENU_GROUP_SECONDARY = 1
+private const val MENU_GROUP_OPEN = 0
+private const val MENU_GROUP_ACTIONS = 1
 private const val MENU_GROUP_DESTRUCTIVE = 2
 
 /**
- * Builds controller card context menu items following D-49 3-group ownership rules and D-71
- * unbind safeguards (idle unbind with Undo snackbar, streaming unbind with confirmation dialog).
+ * Builds controller card context menu items following D-49 / D-85.4 3-group ownership rules
+ * (`<= 3` groups, `<= 5` items, zero `Bind to <PC>` submenus) and D-71 unbind safeguards.
  */
 fun controllerContextMenuSpecs(input: ControllerMenuInput): List<CardContextMenuSpec> =
     buildList {
-        add(CardContextMenuSpec(MENU_CTRL_CONFIGURE, R.string.dish_configure_binding, MENU_GROUP_PRIMARY))
-        if (input.primaryActionLabelRes != null && !input.primaryOpensConfig) {
-            add(CardContextMenuSpec(MENU_CTRL_PRIMARY, input.primaryActionLabelRes, MENU_GROUP_PRIMARY))
+        add(CardContextMenuSpec(MENU_CTRL_OPEN, R.string.dish_open, MENU_GROUP_OPEN))
+        if (input.fixActionLabelRes != null) {
+            add(CardContextMenuSpec(MENU_CTRL_FIX, input.fixActionLabelRes, MENU_GROUP_ACTIONS))
         }
-        add(CardContextMenuSpec(MENU_CTRL_CHECK_BUTTONS, R.string.dish_check_buttons, MENU_GROUP_SECONDARY))
-        if (input.supportsRemap) {
-            add(CardContextMenuSpec(MENU_CTRL_REMAP, R.string.controller_remap_title, MENU_GROUP_SECONDARY))
+        if (input.primaryActionLabelRes != null) {
+            add(CardContextMenuSpec(MENU_CTRL_PRIMARY, input.primaryActionLabelRes, MENU_GROUP_ACTIONS))
+        }
+        if (input.isBound && !input.primaryOpensConfig) {
+            add(CardContextMenuSpec(MENU_CTRL_CONFIGURE, R.string.dish_configure_binding, MENU_GROUP_ACTIONS))
         }
         if (input.isBound) {
             add(
@@ -88,23 +90,22 @@ fun controllerContextMenuSpecs(input: ControllerMenuInput): List<CardContextMenu
     }
 
 /**
- * Builds PC / connection card context menu items following D-49 3-group ownership rules and D-71
- * Forget confirmation naming bound controllers.
+ * Builds PC / connection card context menu items following D-49 / D-85.4 3-group ownership rules
+ * (`<= 3` groups, `<= 5` items, hidden never dimmed) and D-71 Forget confirmation naming bound
+ * controllers.
  */
 fun pcContextMenuSpecs(input: PcMenuInput): List<CardContextMenuSpec> =
     buildList {
-        if (input.primaryActionLabelRes != null && input.primaryActionLabelRes != R.string.dish_open_mouse) {
-            add(CardContextMenuSpec(MENU_PC_PRIMARY, input.primaryActionLabelRes, MENU_GROUP_PRIMARY))
+        add(CardContextMenuSpec(MENU_PC_OPEN, R.string.dish_open, MENU_GROUP_OPEN))
+        if (input.primaryActionLabelRes != null) {
+            add(CardContextMenuSpec(MENU_PC_PRIMARY, input.primaryActionLabelRes, MENU_GROUP_ACTIONS))
         }
         if (input.canOpenMouse) {
-            add(CardContextMenuSpec(MENU_PC_OPEN_MOUSE, R.string.dish_open_mouse, MENU_GROUP_PRIMARY))
+            add(CardContextMenuSpec(MENU_PC_OPEN_MOUSE, R.string.dish_open_mouse, MENU_GROUP_ACTIONS))
         }
         if (input.canDisconnect) {
             val labelRes = if (input.disconnectIsCancel) R.string.dish_cancel else R.string.dish_disconnect
-            add(CardContextMenuSpec(MENU_PC_DISCONNECT, labelRes, MENU_GROUP_PRIMARY))
-        }
-        if (input.isKnown) {
-            add(CardContextMenuSpec(MENU_PC_INSPECT, R.string.pc_detail_inspect, MENU_GROUP_SECONDARY))
+            add(CardContextMenuSpec(MENU_PC_DISCONNECT, labelRes, MENU_GROUP_ACTIONS))
         }
         if (input.canForget) {
             add(

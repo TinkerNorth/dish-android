@@ -77,6 +77,7 @@ internal fun MainShellComposeRoot(
     DishTheme(darkTheme = resolveDarkTheme(themeMode)) {
         CompositionLocalProvider(LocalDishReduceMotion provides reduceMotion) {
             ShellChromeAndContentLeaf(sources = sources, postureFlow = posture)
+            DeepLinkHydrationLeaf(sources = sources)
             PairingSheetLeaf(
                 controller = sources.controller,
                 connections = vms.connections,
@@ -88,15 +89,40 @@ internal fun MainShellComposeRoot(
 }
 
 @Composable
+private fun DeepLinkHydrationLeaf(sources: MainShellComposeSources) {
+    val controller = sources.controller
+    val initialPending = remember(controller) { controller.state.value.pendingDeepLink }
+    val pending by remember(controller) { controller.pendingDeepLink }
+        .collectAsStateWithLifecycle(initialValue = initialPending)
+    LaunchedEffect(pending, controller) {
+        val next = pending ?: return@LaunchedEffect
+        awaitAndReplayPendingDeepLink(
+            pending = next,
+            mainUiFlow = sources.viewModels.main.uiState,
+            connectionsUiFlow = sources.viewModels.connections.ui,
+            controller = controller,
+        )
+    }
+}
+
+@Composable
 private fun ShellChromeAndContentLeaf(
     sources: MainShellComposeSources,
     postureFlow: StateFlow<Posture>,
 ) {
     val context = LocalContext.current
     val controller = sources.controller
-    val initialChrome = remember(controller) { controller.state.value.copy(activePairing = null) }
+    val initialChrome = remember(controller) { controller.state.value.copy(activePairing = null, pendingDeepLink = null) }
     val chromeState by remember(controller) { controller.chromeState }
         .collectAsStateWithLifecycle(initialValue = initialChrome)
+    val pairingOpen by remember(controller) {
+        controller.activePairing.map { it != null }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false)
+    val btSheetOpen by remember(sources.viewModels.btPairing) {
+        sources.viewModels.btPairing.ui
+            .map { it.open }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false)
     val posture by postureFlow.collectAsStateWithLifecycle()
     val bookHingeBounds = remember(posture) { bookHingeBoundsFor(posture) }
     val updateChip = rememberUpdateChipUi(context = context, sources = sources, dismissed = chromeState.updateChipDismissed)
@@ -111,6 +137,7 @@ private fun ShellChromeAndContentLeaf(
             showDiscardNavDialog = chromeState.pendingNavigation != null,
             pendingContextUnbind = chromeState.pendingContextUnbind,
             pendingContextForget = chromeState.pendingContextForget,
+            hasExternalModalOpen = pairingOpen || btSheetOpen,
             scrollToTopEvents = controller.scrollToTopEvents,
             snackbarHostState = sources.snackbarHostState,
             onIntent = onIntent,

@@ -57,6 +57,14 @@ class DishStreamTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
+        if (isLocked) {
+            unlockAndRun(::performTileClick)
+        } else {
+            performTileClick()
+        }
+    }
+
+    private fun performTileClick() {
         val model = currentModel()
         if (model.phase == StreamTilePhase.STREAMING) {
             streamingStop.stopEverything()

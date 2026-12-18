@@ -141,6 +141,8 @@
     <string name="binding_what_reaches_game">Qué llega a tu juego</string>
     <string name="controller_section_this_controller">Este mando</string>
     <string name="card_menu_more_actions">Más acciones</string>
+    <string name="deep_link_controller_missing">Ese mando no está conectado.</string>
+    <string name="deep_link_pc_missing">Esa conexión ya no está disponible.</string>
     <string name="pc_detail_pin_shortcut">Fijar en la pantalla de inicio</string>
     <string name="qs_tile_idle_subtitle">Toca para abrir</string>
     <string name="qs_tile_mic_label">Micrófono de Dish</string>

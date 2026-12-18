@@ -141,6 +141,8 @@
         <item quantity="other">Transmitindo para %1$d PCs (%2$d controles)</item>
     </plurals>
     <string name="card_menu_more_actions">Mais ações</string>
+    <string name="deep_link_controller_missing">Esse controle não está conectado.</string>
+    <string name="deep_link_pc_missing">Essa conexão não está mais disponível.</string>
     <string name="pc_detail_pin_shortcut">Fixar na tela inicial</string>
     <string name="qs_tile_idle_subtitle">Toque para abrir</string>
     <string name="qs_tile_mic_label">Microfone Dish</string>

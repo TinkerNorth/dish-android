@@ -26,6 +26,10 @@ class CardContextMenuAndRefreshPolicyTest {
         assertFalse(connectionsCanPullToRefresh(needsPermission))
         assertFalse(connectionsPullRefreshIndicatorActive(needsPermission))
 
+        val deniedPermission = ConnectionsScreenUi(manualScanning = true, localNetworkDenied = true)
+        assertFalse(connectionsCanPullToRefresh(deniedPermission))
+        assertFalse(connectionsPullRefreshIndicatorActive(deniedPermission))
+
         val offline =
             ConnectionsScreenUi(
                 manualScanning = true,
@@ -43,7 +47,7 @@ class CardContextMenuAndRefreshPolicyTest {
     }
 
     @Test
-    fun `Home pull-to-refresh binds strictly to manualScanningConnections and disables when local network is blocked`() {
+    fun `Home pull-to-refresh binds strictly to manualScanningConnections and disables when local network or connectivity is blocked`() {
         val fgOnly =
             HomeScreenUi(
                 controllers = emptyList(),
@@ -65,86 +69,107 @@ class CardContextMenuAndRefreshPolicyTest {
         val denied = manual.copy(localNetworkDenied = true)
         assertFalse(homeCanPullToRefresh(denied))
         assertFalse(homePullRefreshIndicatorActive(denied))
+
+        val offlineOrCellular = manual.copy(discoveryBlockedByNetwork = true)
+        assertFalse(homeCanPullToRefresh(offlineOrCellular))
+        assertFalse(homePullRefreshIndicatorActive(offlineOrCellular))
     }
 
     @Test
-    fun `controller context menu follows D-49 3-group ownership across unbound, bound, streaming, and virtual pads`() {
-        val unboundPhysical =
+    fun `controller context menu enforces D-49 and D-85_4 3-group invariants across covering states`() {
+        val unboundWithFix =
             controllerContextMenuSpecs(
                 ControllerMenuInput(
                     isBound = false,
-                    isStreaming = false,
-                    supportsRemap = true,
-                    primaryActionLabelRes = R.string.dish_configure_binding,
+                    fixActionLabelRes = R.string.card_fix_use_direct,
+                    primaryActionLabelRes = R.string.card_action_bind,
                     primaryOpensConfig = true,
                 ),
             )
-        assertEquals(listOf(MENU_CTRL_CONFIGURE, MENU_CTRL_CHECK_BUTTONS, MENU_CTRL_REMAP), unboundPhysical.map { it.id })
-        assertTrue(unboundPhysical.none { it.destructive })
+        assertEquals(listOf(MENU_CTRL_OPEN, MENU_CTRL_FIX, MENU_CTRL_PRIMARY), unboundWithFix.map { it.id })
+        assertEquals(listOf(0, 1, 1), unboundWithFix.map { it.group })
+        assertEquals(R.string.dish_open, unboundWithFix.first().labelRes)
+        assertTrue(unboundWithFix.none { it.destructive })
+        assertTrue(unboundWithFix.size <= 5)
 
-        val boundStreaming =
+        val boundStreamingWithFixAndTouchpad =
             controllerContextMenuSpecs(
                 ControllerMenuInput(
                     isBound = true,
-                    isStreaming = true,
-                    supportsRemap = true,
-                    primaryActionLabelRes = R.string.dish_open_touchpad,
+                    fixActionLabelRes = R.string.card_fix_use_direct,
+                    primaryActionLabelRes = R.string.card_action_open_touchpad,
                     primaryOpensConfig = false,
                 ),
             )
         assertEquals(
-            listOf(MENU_CTRL_CONFIGURE, MENU_CTRL_PRIMARY, MENU_CTRL_CHECK_BUTTONS, MENU_CTRL_REMAP, MENU_CTRL_UNBIND),
-            boundStreaming.map { it.id },
+            listOf(MENU_CTRL_OPEN, MENU_CTRL_FIX, MENU_CTRL_PRIMARY, MENU_CTRL_CONFIGURE, MENU_CTRL_UNBIND),
+            boundStreamingWithFixAndTouchpad.map { it.id },
         )
-        assertEquals(listOf(0, 0, 1, 1, 2), boundStreaming.map { it.group })
-        assertTrue(boundStreaming.last().destructive)
+        assertEquals(listOf(0, 1, 1, 1, 2), boundStreamingWithFixAndTouchpad.map { it.group })
+        assertEquals(1, boundStreamingWithFixAndTouchpad.count { it.group == 0 })
+        assertEquals(1, boundStreamingWithFixAndTouchpad.count { it.group == 2 })
+        assertTrue(boundStreamingWithFixAndTouchpad.last().destructive)
+        assertTrue(boundStreamingWithFixAndTouchpad.size <= 5)
 
-        val virtualPad =
+        val boundStandardPhysical =
             controllerContextMenuSpecs(
                 ControllerMenuInput(
                     isBound = true,
-                    isStreaming = false,
-                    supportsRemap = false,
-                    primaryActionLabelRes = R.string.dish_open_gamepad,
-                    primaryOpensConfig = false,
+                    fixActionLabelRes = null,
+                    primaryActionLabelRes = R.string.binding_action_configure,
+                    primaryOpensConfig = true,
                 ),
             )
-        assertFalse(virtualPad.any { it.id == MENU_CTRL_REMAP })
-        assertTrue(virtualPad.any { it.id == MENU_CTRL_UNBIND })
+        assertEquals(listOf(MENU_CTRL_OPEN, MENU_CTRL_PRIMARY, MENU_CTRL_UNBIND), boundStandardPhysical.map { it.id })
+        assertEquals(listOf(0, 1, 2), boundStandardPhysical.map { it.group })
     }
 
     @Test
-    fun `PC context menu follows D-49 3-group ownership across discovered, connected Satellite, and Bluetooth hosts`() {
+    fun `PC context menu enforces D-49 and D-85_4 3-group invariants with hidden-never-dimmed actions`() {
         val discovered =
             pcContextMenuSpecs(
                 PcMenuInput(
-                    isKnown = false,
                     canOpenMouse = false,
                     canDisconnect = false,
                     canForget = false,
                     primaryActionLabelRes = R.string.dish_pair,
                 ),
             )
-        assertEquals(listOf(MENU_PC_PRIMARY), discovered.map { it.id })
+        assertEquals(listOf(MENU_PC_OPEN, MENU_PC_PRIMARY), discovered.map { it.id })
+        assertEquals(listOf(0, 1), discovered.map { it.group })
+        assertEquals(R.string.dish_open, discovered.first().labelRes)
 
         val connectedSatellite =
             pcContextMenuSpecs(
                 PcMenuInput(
-                    isKnown = true,
                     canOpenMouse = true,
                     canDisconnect = true,
                     canForget = true,
-                    primaryActionLabelRes = R.string.dish_open_mouse,
+                    primaryActionLabelRes = null,
                 ),
             )
-        assertEquals(listOf(MENU_PC_OPEN_MOUSE, MENU_PC_DISCONNECT, MENU_PC_INSPECT, MENU_PC_FORGET), connectedSatellite.map { it.id })
-        assertEquals(listOf(0, 0, 1, 2), connectedSatellite.map { it.group })
+        assertEquals(listOf(MENU_PC_OPEN, MENU_PC_OPEN_MOUSE, MENU_PC_DISCONNECT, MENU_PC_FORGET), connectedSatellite.map { it.id })
+        assertEquals(listOf(0, 1, 1, 2), connectedSatellite.map { it.group })
+        assertEquals(1, connectedSatellite.count { it.group == 0 })
+        assertEquals(1, connectedSatellite.count { it.group == 2 })
         assertTrue(connectedSatellite.last().destructive)
+        assertTrue(connectedSatellite.size <= 5)
+
+        val offlineRemembered =
+            pcContextMenuSpecs(
+                PcMenuInput(
+                    canOpenMouse = false,
+                    canDisconnect = false,
+                    canForget = true,
+                    primaryActionLabelRes = null,
+                ),
+            )
+        assertEquals(listOf(MENU_PC_OPEN, MENU_PC_FORGET), offlineRemembered.map { it.id })
+        assertEquals(listOf(0, 2), offlineRemembered.map { it.group })
 
         val connectingBt =
             pcContextMenuSpecs(
                 PcMenuInput(
-                    isKnown = true,
                     canOpenMouse = false,
                     canDisconnect = true,
                     disconnectIsCancel = true,
@@ -152,7 +177,8 @@ class CardContextMenuAndRefreshPolicyTest {
                     primaryActionLabelRes = null,
                 ),
             )
-        assertEquals(listOf(MENU_PC_DISCONNECT, MENU_PC_INSPECT), connectingBt.map { it.id })
-        assertEquals(R.string.dish_cancel, connectingBt.first().labelRes)
+        assertEquals(listOf(MENU_PC_OPEN, MENU_PC_DISCONNECT), connectingBt.map { it.id })
+        assertEquals(listOf(0, 1), connectingBt.map { it.group })
+        assertEquals(R.string.dish_cancel, connectingBt[1].labelRes)
     }
 }

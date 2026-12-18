@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,6 +64,7 @@ import com.tinkernorth.dish.ui.connections.MoonlightPinDialogHost
 import com.tinkernorth.dish.ui.connections.ParsedHostPort
 import com.tinkernorth.dish.ui.connections.ParsedSatelliteAddress
 import com.tinkernorth.dish.ui.connections.postMoonlightEventNotification
+import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
 import com.tinkernorth.dish.ui.screens.AddByAddressModalSheet
 import com.tinkernorth.dish.ui.screens.ButtonRemapScreen
 import com.tinkernorth.dish.ui.screens.ControllerDetailScreen
@@ -75,6 +77,7 @@ import com.tinkernorth.dish.ui.screens.buildUnifiedControllerDetailUi
 import com.tinkernorth.dish.ui.screens.controllerRowsFrom
 import com.tinkernorth.dish.ui.screens.dispatchUnifiedDetailIntent
 import com.tinkernorth.dish.ui.screens.hostDestinationMetaMap
+import com.tinkernorth.dish.ui.screens.isReduceMotionEnabled
 import com.tinkernorth.dish.ui.screens.isSatelliteConnectedInUi
 import com.tinkernorth.dish.ui.screens.pairingUiFor
 import com.tinkernorth.dish.ui.screens.resolveDarkTheme
@@ -271,27 +274,31 @@ private fun ConfigureBindingsComposeRoot(
     onNavigateBack: () -> Unit,
 ) {
     val themeMode by themePreferenceStore.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val reduceMotion = remember(context) { isReduceMotionEnabled(context) }
 
     DishTheme(darkTheme = resolveDarkTheme(themeMode)) {
-        ConfigureBindingsContentLeaf(
-            initialSlotId = initialSlotId,
-            viewModel = viewModel,
-            detailViewModel = detailViewModel,
-            mainViewModel = mainViewModel,
-            connectionsViewModel = connectionsViewModel,
-            onCheckButtons = onCheckButtons,
-            onOpenSettings = onOpenSettings,
-            onManageConnections = onManageConnections,
-            onSubmitSatellite = onSubmitSatellite,
-            onSubmitMoonlight = onSubmitMoonlight,
-            onRequestMicPermission = onRequestMicPermission,
-            onFinishedSuccess = onFinishedSuccess,
-            onNavigateBack = onNavigateBack,
-        )
-        ConfigureBindingsPairingLeaf(
-            connectionsViewModel = connectionsViewModel,
-            deviceNameStore = deviceNameStore,
-        )
+        CompositionLocalProvider(LocalDishReduceMotion provides reduceMotion) {
+            ConfigureBindingsContentLeaf(
+                initialSlotId = initialSlotId,
+                viewModel = viewModel,
+                detailViewModel = detailViewModel,
+                mainViewModel = mainViewModel,
+                connectionsViewModel = connectionsViewModel,
+                onCheckButtons = onCheckButtons,
+                onOpenSettings = onOpenSettings,
+                onManageConnections = onManageConnections,
+                onSubmitSatellite = onSubmitSatellite,
+                onSubmitMoonlight = onSubmitMoonlight,
+                onRequestMicPermission = onRequestMicPermission,
+                onFinishedSuccess = onFinishedSuccess,
+                onNavigateBack = onNavigateBack,
+            )
+            ConfigureBindingsPairingLeaf(
+                connectionsViewModel = connectionsViewModel,
+                deviceNameStore = deviceNameStore,
+            )
+        }
     }
 }
 

@@ -65,6 +65,7 @@ class DishWidgetStateTest {
             )
         assertEquals(DishWidgetMode.STREAMING, streamingMoon.mode)
         assertFalse(streamingMoon.canOpenMouse)
+        assertEquals(null, streamingMoon.mouseConnectionId)
 
         val ready =
             dishWidgetStateFor(
@@ -85,6 +86,31 @@ class DishWidgetStateTest {
             )
         assertEquals(DishWidgetMode.IDLE, idle.mode)
         assertFalse(idle.canOpenMouse)
+    }
+
+    @Test
+    fun `dishWidgetStateFor targets Satellite mouseConnectionId even while streaming to Moonlight`() {
+        val sat = ConnectionSummary("sat-1", ConnectionKind.SATELLITE, "Desk PC", "", LinkState.Connected, listOf("1"))
+        val moon = ConnectionSummary("moon-1", ConnectionKind.MOONLIGHT, "TV PC", "", LinkState.Connected, listOf("2"))
+        val satFeatures =
+            mapOf(
+                "sat-1" to
+                    HostFeatureSet.SATELLITE_DEFAULT.copy(
+                        mouseControl = true,
+                        protocolVersion = DISH_PROTOCOL_SESSION_POINTER,
+                    ),
+            )
+        val state =
+            dishWidgetStateFor(
+                playState = PlayState(playing = setOf("2")),
+                bindings = mapOf("2" to "moon-1"),
+                connections = listOf(moon, sat),
+                features = satFeatures,
+            )
+        assertEquals(DishWidgetMode.STREAMING, state.mode)
+        assertEquals("moon-1", state.primaryConnectionId)
+        assertTrue(state.canOpenMouse)
+        assertEquals("sat-1", state.mouseConnectionId)
     }
 
     @Test
@@ -157,6 +183,8 @@ class DishWidgetStateTest {
         val REQUIRED_BEST_IN_CLASS_STRINGS =
             listOf(
                 "card_menu_more_actions",
+                "deep_link_controller_missing",
+                "deep_link_pc_missing",
                 "pc_detail_pin_shortcut",
                 "qs_tile_idle_subtitle",
                 "qs_tile_mic_label",

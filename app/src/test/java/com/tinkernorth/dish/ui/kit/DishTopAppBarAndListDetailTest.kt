@@ -70,19 +70,62 @@ class DishTopAppBarAndListDetailTest {
     }
 
     @Test
-    fun `pane drag anchor floor honors Dish 328dp card minimum plus pane insets`() {
+    fun `pane drag anchor floor and initial anchor honor Dish 328dp card minimum at 840dp`() {
         assertTrue(DISH_LIST_PANE_MIN_WIDTH >= DishLayout.cardMinWidth)
         assertEquals(360.dp, DISH_LIST_PANE_MIN_WIDTH)
-        assertTrue(DISH_PANE_EXPANSION_ANCHORS.first() is PaneExpansionAnchor.Offset)
+        assertEquals(PaneExpansionAnchor.Offset.fromStart(360.dp), DISH_PANE_EXPANSION_ANCHORS[0])
+        assertEquals(PaneExpansionAnchor.Offset.fromStart(380.dp), DISH_PANE_EXPANSION_ANCHORS[INITIAL_PANE_ANCHOR_INDEX])
+        assertEquals(PaneExpansionAnchor.Proportion(0.50f), DISH_PANE_EXPANSION_ANCHORS[2])
+
+        val postRailViewport = 760.dp
+        val fullViewport = 840.dp
+        for (anchor in DISH_PANE_EXPANSION_ANCHORS) {
+            val postRailInner = dishListCardInnerWidth(dishListPaneWidthForAnchor(anchor, postRailViewport))
+            val fullInner = dishListCardInnerWidth(dishListPaneWidthForAnchor(anchor, fullViewport))
+            assertTrue("Expected >= 328dp at 760dp post-rail, got $postRailInner", postRailInner >= DishLayout.cardMinWidth)
+            assertTrue("Expected >= 328dp at 840dp viewport, got $fullInner", fullInner >= DishLayout.cardMinWidth)
+        }
     }
 
     @Test
-    fun `DishSegmentedChoice wraps on 4+ options, large font scale, and en-XA expanded labels`() {
+    fun `DishSegmentedChoice wraps cleanly using split-pane detail and modal-sheet container widths`() {
         assertFalse(dishShouldWrapSegmentedChoice(optionCount = 3, maxLabelChars = 6, availableWidthDp = 360f, fontScale = 1.0f))
         assertFalse(dishShouldWrapSegmentedChoice(optionCount = 2, maxLabelChars = 11, availableWidthDp = 360f, fontScale = 1.0f))
         assertTrue(dishShouldWrapSegmentedChoice(optionCount = 5, maxLabelChars = 5, availableWidthDp = 600f, fontScale = 1.0f))
         assertTrue(dishShouldWrapSegmentedChoice(optionCount = 3, maxLabelChars = 6, availableWidthDp = 600f, fontScale = 2.0f))
         assertTrue(dishShouldWrapSegmentedChoice(optionCount = 3, maxLabelChars = 18, availableWidthDp = 340f, fontScale = 1.0f))
+
+        // Split-pane tablet (840dp): 80dp rail + 380dp list + 8dp gap leaves 372dp detail container,
+        // so 3 expanded en-XA Trackpad options wrap instead of clipping against full window width.
+        val tablet840 = dishWindowMetricsFor(width = 840.dp, height = 720.dp)
+        val detailWidth = dishDetailPaneMaxWidth(tablet840)
+        assertEquals(372.dp, detailWidth)
+        val detailAvailable = dishSegmentedAvailableWidthDp(tablet840, maxContainerWidth = detailWidth)
+        assertTrue(
+            dishShouldWrapSegmentedChoice(
+                optionCount = 3,
+                maxLabelChars = 14,
+                availableWidthDp = detailAvailable,
+                fontScale = 1.0f,
+            ),
+        )
+
+        // Modal bottom sheet on compact phone (360dp) capped at sheetMaxWidth wraps en-XA host picks.
+        val phone360 = dishWindowMetricsFor(width = 360.dp, height = 800.dp)
+        val sheetAvailable =
+            dishSegmentedAvailableWidthDp(
+                metrics = phone360,
+                maxContainerWidth = DishLayout.sheetMaxWidth,
+                horizontalChromeInset = 32.dp,
+            )
+        assertTrue(
+            dishShouldWrapSegmentedChoice(
+                optionCount = 2,
+                maxLabelChars = 20,
+                availableWidthDp = sheetAvailable,
+                fontScale = 1.0f,
+            ),
+        )
     }
 
     @Test

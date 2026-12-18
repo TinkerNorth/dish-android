@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.ui.screens
 
 import android.content.Context
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionCoordinator
@@ -38,6 +39,7 @@ import com.tinkernorth.dish.ui.main.refreshedWith
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -69,6 +71,7 @@ internal data class ShellNavigationState(
     val updateChipDismissed: Boolean = false,
     val activePairing: ActivePairingState? = null,
     val pendingNavigation: ShellIntent? = null,
+    val pendingDeepLink: PendingDeepLink? = null,
     val pendingContextUnbind: PendingUnbindPrompt? = null,
     val pendingContextForget: PendingForgetPrompt? = null,
 )
@@ -82,6 +85,7 @@ internal class MainShellDeps(
     val hub: ConnectionCoordinator,
     val notifications: DishNotifications,
     val nav: DishNavigator,
+    val localNetworkNeedsPermission: StateFlow<Boolean> = MutableStateFlow(false),
 ) {
     val mainViewModel: MainViewModel get() = viewModels.main
     val connectionsViewModel: ConnectionsViewModel get() = viewModels.connections
@@ -99,11 +103,31 @@ internal class MainShellController(
         MutableSharedFlow<DishPlace>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val scrollToTopEvents: SharedFlow<DishPlace> = _scrollToTopEvents.asSharedFlow()
 
+    private var nextDeepLinkToken = 0L
+
     val state: StateFlow<ShellNavigationState> get() = navViewModel.state
     val chromeState: Flow<ShellNavigationState>
         get() = navViewModel.state.map(::stripPairingForChrome).distinctUntilChanged()
     val activePairing: Flow<ActivePairingState?>
         get() = navViewModel.state.map { it.activePairing }.distinctUntilChanged()
+    val pendingDeepLink: Flow<PendingDeepLink?>
+        get() = navViewModel.state.map { it.pendingDeepLink }.distinctUntilChanged()
+
+    fun queuePendingDeepLink(deepLink: DishDeepLink) {
+        nextDeepLinkToken += 1L
+        val pending = PendingDeepLink(token = nextDeepLinkToken, link = deepLink)
+        navViewModel.update { it.copy(pendingDeepLink = pending) }
+    }
+
+    internal fun replayPendingDeepLink(
+        pending: PendingDeepLink,
+        mainUi: MainUiState,
+        connectionsUi: ConnectionsUiState,
+    ) {
+        if (state.value.pendingDeepLink != pending) return
+        navViewModel.update { it.copy(pendingDeepLink = null) }
+        dispatchDeepLink(deepLink = pending.link, mainUi = mainUi, connectionsUi = connectionsUi)
+    }
 
     fun openPairing(server: DiscoveredServer) {
         val pin = generatePin()
@@ -372,6 +396,13 @@ internal class MainShellController(
         when (pending) {
             is ShellIntent.SelectPlace -> applyPlaceSwitch(pending.place)
             is ShellIntent.SelectController -> selectController(pending.slotId)
+            is ShellIntent.OpenDeepLink ->
+                dispatchDeepLink(
+                    deepLink = pending.deepLink,
+                    mainUi = deps.mainViewModel.uiState.value,
+                    connectionsUi = deps.connectionsViewModel.ui.value,
+                    skipDirtyGuard = true,
+                )
             else -> handle(pending)
         }
     }
@@ -424,7 +455,7 @@ internal class MainShellController(
         }
     }
 
-    private fun handleControllerFix(
+    internal fun handleControllerFix(
         slotId: String,
         mainUi: MainUiState,
     ) {
@@ -575,6 +606,10 @@ sealed interface ShellSessionAction {
         val label: String,
         val kind: ConnectionKind,
     ) : ShellSessionAction
+
+    data class ShowNotice(
+        @param:StringRes val messageRes: Int,
+    ) : ShellSessionAction
 }
 
 internal interface MainShellActivityHooks {
@@ -599,7 +634,8 @@ internal interface MainShellActivityHooks {
     fun showUnbindUndoToast(token: UnboundUndoToken)
 }
 
-private fun stripPairingForChrome(state: ShellNavigationState): ShellNavigationState = state.copy(activePairing = null)
+private fun stripPairingForChrome(state: ShellNavigationState): ShellNavigationState =
+    state.copy(activePairing = null, pendingDeepLink = null)
 
 internal fun isSatelliteConnectedInUi(
     connections: ConnectionsUiState,

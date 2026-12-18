@@ -169,8 +169,25 @@ val DISH_LIST_PANE_MIN_WIDTH: Dp = DishLayout.cardMinWidth + DishSpace.pageInset
 val DISH_PANE_EXPANSION_ANCHORS: List<PaneExpansionAnchor> =
     listOf(
         PaneExpansionAnchor.Offset.fromStart(DISH_LIST_PANE_MIN_WIDTH),
-        PaneExpansionAnchor.Proportion(0.44f),
+        PaneExpansionAnchor.Offset.fromStart(DISH_LIST_PANE_PREFERRED_WIDTH),
         PaneExpansionAnchor.Proportion(0.50f),
     )
 
-private const val INITIAL_PANE_ANCHOR_INDEX = 1
+internal const val INITIAL_PANE_ANCHOR_INDEX = 1
+
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+internal fun dishListPaneWidthForAnchor(
+    anchor: PaneExpansionAnchor,
+    viewportWidth: Dp,
+): Dp =
+    when (anchor) {
+        PaneExpansionAnchor.Offset.fromStart(DISH_LIST_PANE_MIN_WIDTH) -> DISH_LIST_PANE_MIN_WIDTH
+        PaneExpansionAnchor.Offset.fromStart(DISH_LIST_PANE_PREFERRED_WIDTH) -> DISH_LIST_PANE_PREFERRED_WIDTH
+        is PaneExpansionAnchor.Proportion -> viewportWidth * anchor.proportion
+        else -> DISH_LIST_PANE_PREFERRED_WIDTH
+    }
+
+internal fun dishListCardInnerWidth(
+    paneWidth: Dp,
+    pageInset: Dp = DishSpace.pageInset,
+): Dp = (paneWidth - pageInset * 2).coerceAtLeast(0.dp)

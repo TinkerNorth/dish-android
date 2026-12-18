@@ -56,18 +56,27 @@ import com.tinkernorth.dish.ui.main.ContextStringLookup
 import com.tinkernorth.dish.ui.main.MouseOverlayActivity
 import com.tinkernorth.dish.ui.screens.AddByAddressModalSheet
 import com.tinkernorth.dish.ui.screens.BluetoothHostSheet
+import com.tinkernorth.dish.ui.screens.ConfirmForgetPcDialog
 import com.tinkernorth.dish.ui.screens.ConnectionBlockerUi
 import com.tinkernorth.dish.ui.screens.ConnectionsScreen
 import com.tinkernorth.dish.ui.screens.ConnectionsScreenUi
 import com.tinkernorth.dish.ui.screens.CustomConnectionSubmitResult
+import com.tinkernorth.dish.ui.screens.MENU_PC_DISCONNECT
+import com.tinkernorth.dish.ui.screens.MENU_PC_FORGET
+import com.tinkernorth.dish.ui.screens.MENU_PC_OPEN
+import com.tinkernorth.dish.ui.screens.MENU_PC_OPEN_MOUSE
+import com.tinkernorth.dish.ui.screens.MENU_PC_PRIMARY
 import com.tinkernorth.dish.ui.screens.PairingModalSheet
 import com.tinkernorth.dish.ui.screens.PcDetailIntent
 import com.tinkernorth.dish.ui.screens.PcDetailScreen
+import com.tinkernorth.dish.ui.screens.PendingForgetPrompt
+import com.tinkernorth.dish.ui.screens.buildPcMenuMap
 import com.tinkernorth.dish.ui.screens.isReduceMotionEnabled
 import com.tinkernorth.dish.ui.screens.isSatelliteConnectedInUi
 import com.tinkernorth.dish.ui.screens.pairingUiFor
 import com.tinkernorth.dish.ui.screens.partitionedPcCardsFrom
 import com.tinkernorth.dish.ui.screens.pcDetailUiFor
+import com.tinkernorth.dish.ui.screens.resolveBoundNamesForConnection
 import com.tinkernorth.dish.ui.screens.resolveConnectionKindForShortcut
 import com.tinkernorth.dish.ui.screens.resolveDarkTheme
 import com.tinkernorth.dish.ui.theme.DishTheme
@@ -354,6 +363,19 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
         notifications.error(glyph = R.drawable.ic_satellite_off, title = getString(R.string.satellite_fallback_name), body = message)
     }
 
+    internal fun disconnectOrCancelConnection(
+        connectionId: String,
+        state: ConnectionsUiState,
+    ) {
+        val connectingBt =
+            state.bluetoothSummaries.any { it.id == connectionId && it.live == LinkState.Connecting }
+        if (connectingBt) {
+            btRegistry.stop(connectionId)
+        } else {
+            disconnectConnection(connectionId)
+        }
+    }
+
     private fun disconnectConnection(connectionId: String) {
         satellite.disconnect(connectionId)
         moonlight.disconnect(connectionId)
@@ -424,6 +446,11 @@ private class ConnectionsComposeActions(
         state: ConnectionsUiState,
     ) = activity.handlePcDetailIntent(id, intent, state)
 
+    fun disconnectOrCancel(
+        id: String,
+        state: ConnectionsUiState,
+    ) = activity.disconnectOrCancelConnection(id, state)
+
     fun submitPin(pin: String) = activity.submitPairingPin(pin)
 
     fun retryApproval() = activity.retryPairingApproval()
@@ -481,6 +508,7 @@ private fun ConnectionsActivityScreenLeaf(
     val blockers by blockerFeed.blockers.collectAsStateWithLifecycle(initialValue = emptyList())
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var showAddSheet by rememberSaveable { mutableStateOf(false) }
+    var pendingForget by remember { mutableStateOf<PendingForgetPrompt?>(null) }
 
     ConnectionsActivityScreenContent(
         state = state,
@@ -492,12 +520,31 @@ private fun ConnectionsActivityScreenLeaf(
         actions = actions,
         onSelectId = { selectedId = it },
         onShowAddSheet = { showAddSheet = true },
+        onRequestForget = { pendingForget = it },
     )
     if (showAddSheet) {
         AddByAddressModalSheet(
             onSubmitSatellite = actions::submitSatellite,
             onSubmitMoonlight = actions::submitMoonlight,
             onDismiss = { showAddSheet = false },
+        )
+    }
+    val forgetPrompt = pendingForget
+    if (forgetPrompt != null) {
+        ConfirmForgetPcDialog(
+            pcName = forgetPrompt.pcName,
+            boundControllerNames = forgetPrompt.boundControllerNames,
+            onDismiss = { pendingForget = null },
+            onConfirm = {
+                confirmStandalonePcForget(
+                    connectionId = forgetPrompt.connectionId,
+                    state = state,
+                    selectedId = selectedId,
+                    actions = actions,
+                    onClearSelection = { selectedId = null },
+                    onDismissPrompt = { pendingForget = null },
+                )
+            },
         )
     }
 }
@@ -513,10 +560,16 @@ private fun ConnectionsActivityScreenContent(
     actions: ConnectionsComposeActions,
     onSelectId: (String?) -> Unit,
     onShowAddSheet: () -> Unit,
+    onRequestForget: (PendingForgetPrompt) -> Unit,
 ) {
     val context = LocalContext.current
     val manualScanning = state.scanning || state.moonlightScanning
     val partitioned = remember(context, state, selectedId) { partitionedPcCardsFrom(context, state, selectedId) }
+    val connectionMenus =
+        remember(context, state, partitioned) {
+            val ids = partitioned.paired.map { it.id } + partitioned.found.map { it.id }
+            buildPcMenuMap(context, ids, state)
+        }
     ConnectionsScreen(
         ui =
             ConnectionsScreenUi(
@@ -539,6 +592,10 @@ private fun ConnectionsActivityScreenContent(
         onSelectConnection = onSelectId,
         onPrimaryAction = { id -> actions.primaryAction(id, state) },
         onSecondaryAction = onSelectId,
+        menuItemsFor = { connectionMenus[it].orEmpty() },
+        onCardMenuAction = { id, actionId ->
+            dispatchStandalonePcContextMenu(id, actionId, state, actions, onSelectId, onRequestForget)
+        },
         showTitle = false,
         extraBottomPadding = STANDALONE_CONNECTIONS_PILL_CLEARANCE,
         detailPane = { showBack, animatedConnectionId ->
@@ -557,6 +614,39 @@ private fun ConnectionsActivityScreenContent(
             }
         },
     )
+}
+
+private fun dispatchStandalonePcContextMenu(
+    connectionId: String,
+    actionId: String,
+    state: ConnectionsUiState,
+    actions: ConnectionsComposeActions,
+    onSelectId: (String?) -> Unit,
+    onRequestForget: (PendingForgetPrompt) -> Unit,
+) {
+    when (actionId) {
+        MENU_PC_OPEN -> onSelectId(connectionId)
+        MENU_PC_PRIMARY -> actions.primaryAction(connectionId, state)
+        MENU_PC_OPEN_MOUSE -> actions.pcDetail(connectionId, PcDetailIntent.OpenMouse, state)
+        MENU_PC_DISCONNECT -> actions.disconnectOrCancel(connectionId, state)
+        MENU_PC_FORGET -> {
+            val (name, boundNames) = resolveBoundNamesForConnection(connectionId, state) ?: return
+            onRequestForget(PendingForgetPrompt(connectionId, name, boundNames))
+        }
+    }
+}
+
+private fun confirmStandalonePcForget(
+    connectionId: String,
+    state: ConnectionsUiState,
+    selectedId: String?,
+    actions: ConnectionsComposeActions,
+    onClearSelection: () -> Unit,
+    onDismissPrompt: () -> Unit,
+) {
+    actions.pcDetail(connectionId, PcDetailIntent.ForgetConfirmed, state)
+    if (selectedId == connectionId) onClearSelection()
+    onDismissPrompt()
 }
 
 @Composable

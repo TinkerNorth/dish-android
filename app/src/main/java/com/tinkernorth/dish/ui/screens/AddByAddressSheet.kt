@@ -327,6 +327,8 @@ private fun AddHostKindRow(
         selected = kind,
         onSelect = onSelectKind,
         enabled = enabled,
+        maxContainerWidth = DishLayout.sheetMaxWidth,
+        horizontalChromeInset = DishSpace.s8 * 2,
     )
 }
 

@@ -148,22 +148,13 @@ private fun HomePlaceHost(
     val fgDiscovery by sources.foregroundDiscovery.foregroundDiscoveryActive.collectAsStateWithLifecycle()
     val needsLocalNetwork by sources.foregroundDiscovery.localNetworkNeedsPermission.collectAsStateWithLifecycle()
     val deniedLocalNetwork by sources.foregroundDiscovery.localNetworkDenied.collectAsStateWithLifecycle()
+    val blockers by sources.blockerFeed.blockers.collectAsStateWithLifecycle(initialValue = emptyList())
+    val networkBlocked = remember(blockers) { hasNetworkConnectivityBlocker(blockers) }
     val controllerCards =
-        remember(context, mainUi) {
-            controllerRowsFrom(mainUi).map { controllerCardUiFrom(context, it, selected = false) }
-        }
-    val controllerMenus =
-        remember(context, mainUi) {
-            buildControllerMenuMap(context, controllerRowsFrom(mainUi))
-        }
-    val connectionCards =
-        remember(context, connUi) {
-            allPcCardsFrom(context, connUi, selectedId = null)
-        }
-    val connectionMenus =
-        remember(context, connUi, connectionCards) {
-            buildPcMenuMap(context, connectionCards.map { it.id }, connUi)
-        }
+        remember(context, mainUi) { controllerRowsFrom(mainUi).map { controllerCardUiFrom(context, it, selected = false) } }
+    val controllerMenus = remember(context, mainUi) { buildControllerMenuMap(context, controllerRowsFrom(mainUi)) }
+    val connectionCards = remember(context, connUi) { allPcCardsFrom(context, connUi, selectedId = null) }
+    val connectionMenus = remember(context, connUi, connectionCards) { buildPcMenuMap(context, connectionCards.map { it.id }, connUi) }
     val showNoControllersEmpty = remember(mainUi) { showNoControllersEmptyFor(mainUi) }
     val manualScanning = connUi.scanning || connUi.moonlightScanning
     val homeUi =
@@ -175,6 +166,7 @@ private fun HomePlaceHost(
             manualScanning,
             needsLocalNetwork,
             deniedLocalNetwork,
+            networkBlocked,
         ) {
             HomeScreenUi(
                 controllers = controllerCards,
@@ -184,6 +176,7 @@ private fun HomePlaceHost(
                 manualScanningConnections = manualScanning,
                 localNetworkNeedsPermission = needsLocalNetwork,
                 localNetworkDenied = deniedLocalNetwork,
+                discoveryBlockedByNetwork = networkBlocked,
             )
         }
     HomeScreen(
