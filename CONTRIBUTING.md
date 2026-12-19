@@ -25,12 +25,14 @@ scripts/ci-local.sh
 
 `scripts/ci-local.sh` runs what the build job of `android-ci.yml` runs, through
 the same scripts: the pinned clang-format over the JNI, the Play metadata and
-translation checks, the release script tests, the check that no build script or
+translation checks, the release script tests, `scripts/check-dependency-locks.sh`,
+the check that no build script or
 plugin calls a deprecated Gradle API, root-level `ktlintCheck` and `detekt`, the
-three flavours' lint and unit tests, the C++ host tests, the
-three debug APKs with their ABI check, and the unsigned minified release builds
+three flavours' lint and unit tests, `:app:verifyComposeMetrics`, the C++ host tests, the
+three debug APKs with their ABI check, `:baselineprofile:assembleBenchmarkRelease`,
+`scripts/check-tidy.sh`, the unsigned minified release builds
 (the GitHub APK, the Play APK and bundle, the Amazon APK) with the ABI check and
-`scripts/check_jni_keeps.py`. A green run there is a green "Build, test, lint,
+`scripts/check_jni_keeps.py`, and `scripts/check_sodium_ti_mode.py`. A green run there is a green "Build, test, lint,
 format" job. It needs `ANDROID_HOME`, a JDK to start Gradle and `python3`. A missing tool fails the run; `--allow-missing` turns that into a
 notice, so a green run never hides a skipped gate.
 
@@ -45,7 +47,7 @@ in `app/build.gradle.kts` and `baselineprofile/build.gradle.kts`; there is no
 
 | Flag | Effect |
 |---|---|
-| `--quick` | the fast gates only: format, metadata, translations, script tests, Gradle deprecations, ktlint, detekt, JVM unit tests |
+| `--quick` | the fast gates only: format, metadata, translations, version consistency, script tests, action pins, allowlist, dependency locks, Gradle deprecations, ktlint, detekt, JVM unit tests |
 | `--arch` | only the architecture, code-shape, and boundary tests (`:app:checkArchitecture`) |
 | `--with-instrumented` | also run the instrumented tests (everything outside `screenshots`) on the attached device or emulator. Start an emulator with `-read-only -dns-server 8.8.8.8,1.1.1.1` so it reaches the network |
 | `--with-gmd` | also run it on the `pixel6Api34` managed device |
@@ -60,9 +62,11 @@ run under `qemu-arm` stays in CI unless you pass `--with-armv7`.
 
 What `ci-local.sh` cannot run is listed in its header: the API 35 and API 28
 emulator jobs of `android-ci.yml` (`--with-instrumented` is the local
-counterpart of the first), CodeQL, `security.yml`, and, because they need a
-secret, signing, the Crashlytics symbol upload, the baseline profile and the
-store uploads.
+counterpart of the first), CodeQL, GitHub's pull-request dependency review
+(the rest of `security.yml` — action-pin lint, allowlist expiry, OSV-Scanner,
+and gitleaks — **does** run in `scripts/ci-local.sh`), baseline-profile
+generation (which needs a KVM emulator lane), and, because they need a secret,
+signing, the Crashlytics symbol upload, and the store uploads.
 
 The formatter is pinned once, as `CLANG_FORMAT_VERSION` in `scripts/tools.sh`,
 and installed into `build/tools` by `scripts/check-format.sh`, which CI and
@@ -98,7 +102,8 @@ rules and the reasons.
 | the satellite boundary: JNI bindings, HTTPS, wire types | `core/` (`core/jni`, `core/net`, `core/model`) |
 | the controller database's reading and its pure decisions | `core/controllerdb/`; fetching and storing it is `source/controllerdb/` |
 | per-event code that must not allocate or block | `hotpath/`, and the C++ under `app/src/main/cpp` |
-| a screen | an Activity in `ui/`, inflating a layout XML, navigated to through `DishNavigator` |
+| a Compose tab, detail screen, or sheet | `ui/screens/` (reusing stateless primitives from `ui/kit/`) |
+| a legacy View screen or full-screen play overlay | an Activity in `ui/`, inflating a layout XML, navigated to through `DishNavigator` |
 | anything testable in the JNI | one of the host-buildable files under `app/src/main/cpp`, with its googletest target in `app/src/test/cpp`; `satellite_jni.cpp` is Android-only glue |
 
 Flavour code lives in `app/src/github`, `play` and `amazon`, with the code two
@@ -119,6 +124,58 @@ built in code; standard screens go through
 from `DESIGN.md` is either deliberately one-off (the file says where) or new
 drift: name it there and route the call site through it. `nav_graph.xml` and
 the destination table in `DESIGN.md` are held equal by a test.
+
+### Jetpack Compose UI and scroll performance
+
+Dish's interactive screens (`Home`, `Controllers`, `Connections`, `Settings`,
+detail screens, and modal sheets) live in Jetpack Compose under `ui/kit/` and
+`ui/screens/`. `docs/ARCHITECTURE.md` ("Compose UI architecture and
+frame-pacing contract") explains the full design; the hard rules enforced by
+CI are:
+
+- **Lifecycle-aware collection and `O(visible)` telemetry leaves**: always use
+  `collectAsStateWithLifecycle()` (never raw `collectAsState()`). Keep live
+  ticking telemetry (`PollRateStore`, `InputRateStore.uiRates`,
+  `HostTelemetryStore`, `BatteryStatusStore`, and countdown deadline
+  timestamps) out of structural `StateFlow`s and `PhysicalGamepadRegistry.Device`,
+  and collect it strictly inside leaf composables (`ui/screens/ShellTelemetryLeaves.kt`).
+- **Lean Foundation hot-list primitives**: repeating cards in `ui/kit/` use
+  `DishCard`, `DishWrapRow`, `DishButtonBase` (`DishPrimaryButton` /
+  `DishTonalButton` / `DishSecondaryButton` / `DishTextButton`), `DishText`,
+  `DishSegmentedChoice`, `DishSelectableRadioRow`, `DishSlotMeter`, and
+  `DishStatusMark` / `DishStatusDot` / `DishRadioIndicator`
+  (`DishStatusMarks.kt`) rather than Material 3 `Surface`, `*Card`, `*Button`,
+  `FlowRow`, `RadioButton`, or `SegmentedButton`. Keep Material 3 on
+  low-frequency sheets, dialogs, inputs, and `ListDetailPaneScaffold`.
+- **Zero-resize scrolling, lazy menus, and zero-coroutine pointer input**:
+  never put `BoxWithConstraints` in `ui/kit/`, `ui/screens/`, or `Lazy*`
+  items; never use `MediumTopAppBar` / `LargeTopAppBar` in `ui/kit/` or
+  `ui/screens/` (use `DishMediumTopAppBarContainer` + Item-0
+  `DishCollapsingExpandedTitle`, or `DishOverlayDetailTopAppBarContainer`);
+  guard every `DropdownMenu` (in `ui/kit/` and `ui/screens/`) and
+  `DishCardContextMenu` (anywhere in `ui/`) so closed cards compose 0 popups;
+  never use `PointerEventPass.Initial` or un-remembered callback/lambda/ref
+  keys in `pointerInput(...)` in `ui/kit/` or `ui/screens/` (use
+  `PointerInputModifierNode` on `PointerEventPass.Main`); never enable
+  `setSustainedPerformanceMode(true)` outside play overlays; never call
+  `removeAllViews()` in `ui/diagnostics/`.
+- **Verify Compose compiler metrics locally** after touching `ui/kit/`,
+  `ui/screens/`, or `app/compose_compiler_config.conf`:
+
+  ```bash
+  ./gradlew :app:verifyComposeMetrics -Pdish.composeMetrics=true -Pkotlin.incremental=false
+  ```
+
+- **Regenerate Baseline Profiles** (`app/src/main/generated/baselineProfiles/baseline-prof.txt`
+  and `startup-prof.txt`) whenever you change the JVM signature of a hot
+  composable (otherwise `BaselineProfileFreshnessTest` fails on the JVM):
+
+  ```bash
+  # Uses the pixel6Api34 managed device (or pass -Pdish.useConnectedDevices=true
+  # for an attached emulator/test device):
+  ./gradlew :app:generateBaselineProfile
+  ./gradlew :app:generateBaselineProfile -Pdish.useConnectedDevices=true
+  ```
 
 ## Translations
 
@@ -330,12 +387,23 @@ app, JNI and test code alike.
 - Screens with reactive state or multi-step flows get a ViewModel exposing
   one immutable UiState `StateFlow`; static content screens may render
   directly. Derivation lives in composers/ViewModels, never in an Activity.
-- Views are defined in layout XML and inflated; no programmatic View
-  construction. Standard screens go through
-  `BaseGamepadHostActivity.setScaffoldContent`.
+- For legacy View screens and full-screen play overlays, views are defined in
+  layout XML and inflated (no programmatic View construction) and standard View
+  screens go through `BaseGamepadHostActivity.setScaffoldContent`. Interactive
+  app tabs, detail screens, and sheets live in Jetpack Compose under
+  `ui/screens/` and `ui/kit/`.
 - Pure decision and mapping logic belongs in a reducer or a mapper, not in a
   coordinator. [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) defines both
   and says where the line is.
+- In Compose code, always collect flows with `collectAsStateWithLifecycle()`
+  (never raw `collectAsState()`), mark UI models `@Immutable` / `@Stable`, and
+  wrap collection parameters in `DishList`, `DishMap`, or `DishSegmentOptions`
+  (or list genuinely immutable non-UI domain models in
+  `app/compose_compiler_config.conf`) so `:app:verifyComposeMetrics` proves
+  every restartable composable in `ui/kit/` and `ui/screens/` skippable.
+- Keep `ui/kit/` pure and stateless: no `android.app.*`, `Context`,
+  `ViewModel`, Dagger/Hilt, `source/`, `repository/`, `hotpath/`, or
+  `composer/` imports (`PackageBoundaryRulesTest` enforces this).
 
 ### JNI / C++
 
@@ -386,17 +454,30 @@ app, JNI and test code alike.
 - `NativeLookupKeepRulesTest` ties every member the JNI looks up by name to a
   rule in `app/proguard-rules.pro` (see "Adding a JNI lookup", under Touching
   the hot path).
-- `./gradlew checkArchitecture` runs the architecture, code-shape, singleton,
-  suppression, package-boundary, UI-discipline, SPDX, resource, and doc
-  invariant tests (`CodeShapeRulesTest`, `SingletonRulesTest`,
+- `./gradlew :app:checkArchitecture` runs the architecture, code-shape,
+  singleton, suppression, package-boundary, UI-discipline, Compose-performance,
+  baseline-profile-freshness, SPDX, resource, doc, and D-82–D-85/Foundation
+  contract tests (`CodeShapeRulesTest`, `SingletonRulesTest`,
   `SuppressionRulesTest`, `PackageBoundaryRulesTest`, `UiDisciplineRulesTest`,
+  `ComposePerformanceRulesTest`, `BaselineProfileFreshnessTest`,
+  `HotPathAllocationCoverageTest`, `NumberFormatLocaleTest`,
   `SpdxHeaderRulesTest`, `LayoutResourceRulesTest`,
   `StreamingScreenCoverageTest`, `NativeLookupKeepRulesTest`,
-  `DocumentationAgreesWithCodeTest`, `BackupRulesTest`) without running the
-  full unit test suite.
+  `DocumentationAgreesWithCodeTest`, `BackupRulesTest`,
+  `D82ScrollAndChromeContractTest`, `D83CtaAndLoaderContractTest`,
+  `D84BluetoothAndChromeContractTest`, `MainShellComposeRootIsolationTest`,
+  `CardContextMenuAndRefreshPolicyTest`, `DishFoundationKitContractTest`)
+  without running the full unit test suite.
+- `./gradlew :app:verifyComposeMetrics -Pdish.composeMetrics=true -Pkotlin.incremental=false`
+  parses the Compose compiler metrics reports (`VerifyComposeMetricsTask`) to
+  verify skippability, parameter/class stability, and applier diagnostics across
+  all Compose UI packages (`ui.kit`, `ui.screens`, `ui.connections`, `ui.main`,
+  `ui.settings`, `ui.setup`, `ui.theme`).
 - `app/src/androidTest`: instrumented tests for what genuinely needs a
-  device; `app/src/androidTestGithub` and `app/src/androidTestAmazon` hold
-  the ones about a single flavour.
+  device, including `ComposePerformanceBudgetTest` (deterministic integer
+  recomposition-isolation and unmerged semantics-node budget assertions with
+  zero wall-clock thresholds); `app/src/androidTestGithub` and
+  `app/src/androidTestAmazon` hold the ones about a single flavour.
 
 ### Test-driven, every flow
 
@@ -452,21 +533,30 @@ Build + style:
 - `android-ci.yml`, job "Build, test, lint, format": `scripts/check-format.sh`
   (the pinned clang-format over `app/src/main/cpp/`), `scripts/check_play_metadata.py`,
   `scripts/check-translations.py`, the release script tests (`python3 -m
-  unittest discover -s scripts -p '*_test.py' -t scripts`), `./gradlew
+  unittest discover -s scripts -p '*_test.py' -t scripts`),
+  `scripts/check-dependency-locks.sh` (`app/gradle.lockfile` and `licenses.json`), `./gradlew
   --warning-mode fail --no-configuration-cache help` (no build script or plugin calls
   a deprecated Gradle API), `./gradlew ktlintCheck`, `./gradlew detekt` (every source set of both modules; see "What detekt reads"), `./gradlew lintGithubDebug lintPlayDebug
   lintAmazonDebug`, `./gradlew testGithubDebugUnitTest testPlayDebugUnitTest
-  testAmazonDebugUnitTest`, `./gradlew :app:nativeTest`, then
-  `scripts/check-builds.sh debug` (the three debug APKs, uploaded as a CI
-  artifact, each checked with `scripts/check_apk_abis.py` for its flavour's exact
-  ABI set, `armeabi-v7a` included), `scripts/check-builds.sh release` (the
+  testAmazonDebugUnitTest`, `./gradlew :app:verifyComposeMetrics
+  -Pdish.composeMetrics=true -Pkotlin.incremental=false` (Compose stability,
+  skippability, and applier gate, also run by `scripts/ci-local.sh`),
+  `./gradlew :app:nativeTest`, then `scripts/check-builds.sh debug` (the three
+  debug APKs, uploaded as a CI artifact, each checked with
+  `scripts/check_apk_abis.py` for its flavour's exact ABI set, `armeabi-v7a`
+  included), `./gradlew :baselineprofile:assembleBenchmarkRelease`,
+  `scripts/check-tidy.sh` (clang-tidy over the JNI, run against the debug
+  build's compile database before the release builds),
+  `scripts/check-builds.sh release` (the
   unsigned minified GitHub, Play and Amazon builds, the Play bundle among them,
   each checked for its ABIs and, with `scripts/check_jni_keeps.py`, for every
-  member native code resolves by name), `scripts/check-tidy.sh` (clang-tidy over the JNI, run
-  after the debug build) and `scripts/check_sodium_ti_mode.py`
-  (libsodium's 128-bit arithmetic on the 64-bit ABIs only).
+  member native code resolves by name), `scripts/check_sodium_ti_mode.py`
+  (libsodium's 128-bit arithmetic on the 64-bit ABIs only), and
+  `scripts/check-builds.sh stage`.
 - `android-ci.yml`, "Integration tests (emulator)": `connectedGithubDebugAndroidTest`
-  over every instrumented test outside the `screenshots` package on an API 35
+  over every instrumented test outside the `screenshots` package (including
+  `ComposePerformanceBudgetTest`'s deterministic recomposition-isolation and
+  semantics-budget checks) on an API 35
   emulator, followed by the Play flavor smoke tests (`connectedPlayDebugAndroidTest`),
   after `scripts/ci_system_dialogs.sh` has hidden Android's error dialogs and dismissed
   one the boot put up, whose window would take the tests' taps. Before it,
@@ -481,6 +571,10 @@ Build + style:
   with the runner's own g++, the lock-statistics bench and its smoke runs, and
   the measurements report tests over the JSON they wrote (`scripts/native-tests.sh
   host`).
+- `android-ci.yml`, "C++ host tests (ASan+UBSan and TSan)" (`native-sanitizers`):
+  runs the C++ host tests and parser fuzz-corpus replay under AddressSanitizer +
+  UBSan (`scripts/native-tests.sh host-asan`) and ThreadSanitizer
+  (`scripts/native-tests.sh host-tsan`) on every PR and push to `main`.
 - `android-ci.yml`, "Integration tests (API 28, armeabi-v7a through ARM
   translation)": `connectedAmazonDebugAndroidTest` over every instrumented test
   outside the `screenshots` package on an API 28 x86 emulator, which runs the
@@ -514,6 +608,12 @@ Security gates (also blocking):
   high-severity advisory (it needs the repository's Dependency graph setting, which is on).
   Release artifacts additionally get a Grype scan
   in the shared `_release_harden.yml`.
+- `.github/workflows/native-advisories.yml`: builds and checks the components
+  SBOM (`scripts/sbom.py`, covering the fetched C sources libsodium and libopus
+  plus locked Maven components) and scans it with SHA-256-pinned Grype
+  (`--fail-on high`) weekly and on every pull request or push touching
+  `app/src/main/cpp/CMakeLists.txt`, `app/gradle.lockfile`,
+  `app/src/main/assets/licenses/licenses.json`, or `scripts/sbom.py`.
 - `android-ci.yml`, "Release hardening (dry run)": the tag's whole hardening path (`_release_harden.yml`
   with `dry-run: true`) on the unsigned release files the build job just made: Grype, the SBOMs,
   `SHA256SUMS`, and a Sigstore bundle per file signed with a throwaway key and then checked. It

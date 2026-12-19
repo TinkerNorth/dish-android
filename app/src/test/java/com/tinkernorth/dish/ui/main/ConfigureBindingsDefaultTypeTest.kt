@@ -32,6 +32,7 @@ import com.tinkernorth.dish.source.store.SpeakerEnabledStore
 import com.tinkernorth.dish.source.store.TrackpadPickStore
 import com.tinkernorth.dish.source.system.MicPermissionGate
 import com.tinkernorth.dish.source.usb.PhysicalPadSources
+import com.tinkernorth.dish.source.usb.PollRateStore
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
 import io.mockk.coEvery
 import io.mockk.every
@@ -136,31 +137,37 @@ class ConfigureBindingsDefaultTypeTest {
         every { catalogRepo.cached(any()) } returns null
         coEvery { capabilitiesRepo.refresh(any(), any()) } returns null
 
-        vm =
-            ConfigureBindingsViewModel(
-                context,
-                hub,
-                PhysicalPadSources(gamepadRegistry, native, usbGamepadManager, mockk(relaxed = true), mockk(relaxed = true)),
-                SlotToggleStores(
-                    motionEnabledStore,
-                    rumbleEnabledStore,
-                    micEnabledStore,
-                    speakerEnabledStore,
-                    mockk<TrackpadPickStore> { every { pickFor(any()) } returns null },
-                ),
-                micPermission,
-                capabilityComposer,
-                satellite,
-                moonlight,
-                SatelliteHostFacts(
-                    features = SatelliteHostFeaturesStore(),
-                    runtime = mockk(),
-                    motionBackend = mockk(),
-                    catalog = catalogRepo,
-                    capabilities = capabilitiesRepo,
-                ),
-            )
+        vm = buildConfigureViewModel()
     }
+
+    private fun buildConfigureViewModel(): ConfigureBindingsViewModel =
+        ConfigureBindingsViewModel(
+            context,
+            hub,
+            PhysicalPadSources(gamepadRegistry, native, usbGamepadManager, mockk(relaxed = true), mockk(relaxed = true)),
+            SlotToggleStores(
+                motionEnabledStore,
+                rumbleEnabledStore,
+                micEnabledStore,
+                speakerEnabledStore,
+                mockk<TrackpadPickStore> { every { pickFor(any()) } returns null },
+            ),
+            micPermission,
+            capabilityComposer,
+            ConfigureBindingsHostSources(
+                satellite = satellite,
+                moonlight = moonlight,
+                hostFacts =
+                    SatelliteHostFacts(
+                        features = SatelliteHostFeaturesStore(),
+                        runtime = mockk(),
+                        motionBackend = mockk(),
+                        catalog = catalogRepo,
+                        capabilities = capabilitiesRepo,
+                    ),
+            ),
+            PollRateStore(),
+        )
 
     @After
     fun tearDown() {

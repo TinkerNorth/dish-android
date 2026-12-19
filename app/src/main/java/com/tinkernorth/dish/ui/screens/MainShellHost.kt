@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.ui.screens
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import com.tinkernorth.dish.R
@@ -11,6 +12,7 @@ import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.DiscoveredServer
+import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
@@ -46,17 +48,26 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
-private const val PAIRING_COUNTDOWN_SECONDS = 120
+private const val PAIRING_COUNTDOWN_MS = 120_000L
 
 @Immutable
 internal data class ActivePairingState(
     val server: DiscoveredServer,
     val clientPin: String,
-    val remainingSec: Int = PAIRING_COUNTDOWN_SECONDS,
+    val expiresAtElapsedMs: Long? = null,
     val awaitingApproval: Boolean = true,
     val submittingPin: Boolean = false,
     val wrongPinCount: Int = 0,
     val errorMessage: String? = null,
+)
+
+@Immutable
+internal data class ShellOverlayState(
+    val showAddAddressSheet: Boolean = false,
+    val addAddressPrefill: AddAddressPrefill? = null,
+    val showDiscardNavDialog: Boolean = false,
+    val pendingContextUnbind: PendingUnbindPrompt? = null,
+    val pendingContextForget: PendingForgetPrompt? = null,
 )
 
 @Immutable
@@ -92,6 +103,7 @@ internal class MainShellDeps(
     val detailViewModel: ControllerDetailViewModel get() = viewModels.detail
     val bindingViewModel: ConfigureBindingsViewModel get() = viewModels.binding
     val settingsViewModel: DishSettingsViewModel get() = viewModels.settings
+    val hostFeatures: Map<String, HostFeatureSet> get() = mainViewModel.currentHostFeatures()
 }
 
 internal class MainShellController(
@@ -108,6 +120,8 @@ internal class MainShellController(
     val state: StateFlow<ShellNavigationState> get() = navViewModel.state
     val chromeState: Flow<ShellNavigationState>
         get() = navViewModel.state.map(::stripPairingForChrome).distinctUntilChanged()
+    val overlayState: Flow<ShellOverlayState>
+        get() = navViewModel.state.map(::overlayStateOf).distinctUntilChanged()
     val activePairing: Flow<ActivePairingState?>
         get() = navViewModel.state.map { it.activePairing }.distinctUntilChanged()
     val pendingDeepLink: Flow<PendingDeepLink?>
@@ -131,7 +145,17 @@ internal class MainShellController(
 
     fun openPairing(server: DiscoveredServer) {
         val pin = generatePin()
-        navViewModel.update { it.copy(activePairing = ActivePairingState(server = server, clientPin = pin)) }
+        val deadline = SystemClock.elapsedRealtime() + PAIRING_COUNTDOWN_MS
+        navViewModel.update {
+            it.copy(
+                activePairing =
+                    ActivePairingState(
+                        server = server,
+                        clientPin = pin,
+                        expiresAtElapsedMs = deadline,
+                    ),
+            )
+        }
         deps.satellite.requestApproval(server, pin)
     }
 
@@ -141,6 +165,7 @@ internal class MainShellController(
             current.copy(
                 activePairing =
                     active.copy(
+                        expiresAtElapsedMs = null,
                         submittingPin = false,
                         awaitingApproval = false,
                         wrongPinCount = active.wrongPinCount + 1,
@@ -161,21 +186,10 @@ internal class MainShellController(
         navViewModel.update { it.copy(activePairing = null) }
     }
 
-    fun tickPairingCountdown() {
-        navViewModel.update { current ->
-            val active = current.activePairing ?: return@update current
-            if (!active.awaitingApproval || active.remainingSec <= 0) return@update current
-            val next = active.remainingSec - 1
-            current.copy(activePairing = active.copy(remainingSec = next, awaitingApproval = next > 0))
-        }
-    }
-
     fun handle(intent: ShellIntent) {
-        val mainUi = deps.mainViewModel.uiState.value
-        val connectionsUi = deps.connectionsViewModel.ui.value
-        if (handleChromeIntent(intent, connectionsUi)) return
-        if (handleControllerIntent(intent, mainUi)) return
-        if (handleConnectionIntent(intent, connectionsUi)) return
+        if (handleChromeIntent(intent)) return
+        if (handleControllerIntent(intent, deps.mainViewModel.uiState.value)) return
+        if (handleConnectionIntent(intent, deps.connectionsViewModel.ui.value)) return
         handlePairingOrSettingsIntent(intent)
     }
 
@@ -195,17 +209,15 @@ internal class MainShellController(
         }
     }
 
-    private fun handleChromeIntent(
-        intent: ShellIntent,
-        connectionsUi: ConnectionsUiState,
-    ): Boolean {
+    private fun handleChromeIntent(intent: ShellIntent): Boolean {
         when (intent) {
             is ShellIntent.SelectPlace -> requestPlaceSwitch(intent.place)
             ShellIntent.NavigateBack -> handleKeyboardBack()
-            is ShellIntent.OpenDeepLink -> dispatchDeepLink(intent.deepLink, deps.mainViewModel.uiState.value, connectionsUi)
+            is ShellIntent.OpenDeepLink ->
+                dispatchDeepLink(intent.deepLink, deps.mainViewModel.uiState.value, deps.connectionsViewModel.ui.value)
             ShellIntent.ConfirmDiscardNavigation -> confirmDiscardAndNavigate()
             ShellIntent.DismissDiscardNavigation -> navViewModel.update { it.copy(pendingNavigation = null) }
-            is ShellIntent.OpenSessionMouse -> openMouseForConnection(intent.connectionId, connectionsUi)
+            is ShellIntent.OpenSessionMouse -> openMouseForConnection(intent.connectionId)
             ShellIntent.DimNow -> hooks.performSessionAction(ShellSessionAction.DimNow)
             ShellIntent.FloatTile -> hooks.performSessionAction(ShellSessionAction.FloatTile)
             ShellIntent.KeepInBackground -> hooks.performSessionAction(ShellSessionAction.Background)
@@ -502,7 +514,7 @@ internal class MainShellController(
     }
 
     private fun openSettingsTab() {
-        navViewModel.update { it.copy(place = DishPlace.SETTINGS) }
+        requestPlaceSwitch(DishPlace.SETTINGS)
     }
 
     private fun navigateToConnectionsPlace() {
@@ -541,12 +553,13 @@ internal class MainShellController(
 
     private fun retryPairingApproval() {
         val active = state.value.activePairing ?: return
+        val deadline = SystemClock.elapsedRealtime() + PAIRING_COUNTDOWN_MS
         navViewModel.update {
             it.copy(
                 activePairing =
                     active.copy(
                         awaitingApproval = true,
-                        remainingSec = PAIRING_COUNTDOWN_SECONDS,
+                        expiresAtElapsedMs = deadline,
                         errorMessage = null,
                     ),
             )
@@ -587,7 +600,7 @@ internal class MainShellController(
     internal fun findRow(
         slotId: String,
         mainUi: MainUiState,
-    ): ControllerRow? = controllerRowsFrom(mainUi).firstOrNull { it.slot.id == slotId }
+    ): ControllerRow? = deps.mainViewModel.rowFor(slotId) ?: controllerRowsFrom(mainUi).firstOrNull { it.slot.id == slotId }
 }
 
 sealed interface ShellSessionAction {
@@ -634,8 +647,25 @@ internal interface MainShellActivityHooks {
     fun showUnbindUndoToast(token: UnboundUndoToken)
 }
 
-private fun stripPairingForChrome(state: ShellNavigationState): ShellNavigationState =
-    state.copy(activePairing = null, pendingDeepLink = null)
+internal fun stripPairingForChrome(state: ShellNavigationState): ShellNavigationState =
+    state.copy(
+        showAddAddressSheet = false,
+        addAddressPrefill = null,
+        activePairing = null,
+        pendingNavigation = null,
+        pendingDeepLink = null,
+        pendingContextUnbind = null,
+        pendingContextForget = null,
+    )
+
+internal fun overlayStateOf(state: ShellNavigationState): ShellOverlayState =
+    ShellOverlayState(
+        showAddAddressSheet = state.showAddAddressSheet,
+        addAddressPrefill = state.addAddressPrefill,
+        showDiscardNavDialog = state.pendingNavigation != null,
+        pendingContextUnbind = state.pendingContextUnbind,
+        pendingContextForget = state.pendingContextForget,
+    )
 
 internal fun isSatelliteConnectedInUi(
     connections: ConnectionsUiState,

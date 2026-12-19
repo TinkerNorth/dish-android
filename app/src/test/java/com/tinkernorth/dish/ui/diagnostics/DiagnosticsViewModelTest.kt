@@ -9,7 +9,7 @@ import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.jni.PhysicalInputNative
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.source.store.LatencyProfilingStore
-import com.tinkernorth.dish.source.system.WifiLinkSource
+import com.tinkernorth.dish.source.system.WifiLink
 import io.mockk.every
 import io.mockk.justRun
 import io.mockk.mockk
@@ -41,7 +41,6 @@ class DiagnosticsViewModelTest {
             justRun { setLatencyProbe(any()) }
             every { hotPathBenchJson(false) } returns """{"rtt_us":{"n":4,"p50":6000.0}}"""
         }
-    private val wifi = mockk<WifiLinkSource>(relaxed = true)
     private val sources = mockk<DiagnosticsSources>(relaxed = true)
 
     @Before
@@ -59,7 +58,6 @@ class DiagnosticsViewModelTest {
         DiagnosticsViewModel(
             store,
             native,
-            wifi,
             Json { ignoreUnknownKeys = true },
             sources,
             mockk(relaxed = true),
@@ -211,6 +209,19 @@ class DiagnosticsViewModelTest {
 
             verify { native.setLatencyProbe(false) }
             assertEquals(DiagnosticsViewModel.LatencyUi.Off, vm.latency.value)
+            job.cancel()
+        }
+
+    @Test
+    fun `wifi reads directly from world radios without a duplicate polling loop`() =
+        runTest(dispatcher.scheduler) {
+            val link = WifiLink(rssiDbm = -54, frequencyMhz = 5180, linkSpeedMbps = 866)
+            every { sources.world } returns flowOf(worldWithOneSatellite().copy(radios = RadioFacts.NONE.copy(wifi = link)))
+            val vm = viewModel()
+            val job = launch { vm.wifi.collect {} }
+            dispatcher.scheduler.runCurrent()
+
+            assertEquals(link, vm.wifi.value)
             job.cancel()
         }
 

@@ -28,16 +28,18 @@ class RememberedBtRepository
 
         private val writeLock = Any()
 
-        private val _entries = MutableStateFlow(all())
+        private val _entries = MutableStateFlow(readAllFromPrefs())
 
         // Observable mirror so derived state reacts to remember/forget instead of re-reading prefs on a tick.
         val entries: StateFlow<List<RememberedBt>> = _entries.asStateFlow()
 
         override fun keyOf(value: RememberedBt): String = value.id
 
-        override fun get(key: String): RememberedBt? = all().firstOrNull { it.id == key }
+        override fun get(key: String): RememberedBt? = _entries.value.firstOrNull { it.id == key }
 
-        override fun all(): List<RememberedBt> {
+        override fun all(): List<RememberedBt> = _entries.value
+
+        private fun readAllFromPrefs(): List<RememberedBt> {
             val raw = prefs.getString(KEY_BT, null) ?: return emptyList()
             return runCatching {
                 json.decodeFromString(ListSerializer(RememberedBt.serializer()), raw)
@@ -57,17 +59,18 @@ class RememberedBtRepository
             value: RememberedBt,
         ) {
             synchronized(writeLock) {
-                val list = all().toMutableList()
+                val list = _entries.value.toMutableList()
                 list.removeAll { it.id == key }
                 list += value
-                persist(list)
-                _entries.value = list.toList()
+                val updated = list.toList()
+                persist(updated)
+                _entries.value = updated
             }
         }
 
         override fun remove(key: String) {
             synchronized(writeLock) {
-                val list = all().filterNot { it.id == key }
+                val list = _entries.value.filterNot { it.id == key }
                 persist(list)
                 _entries.value = list
             }

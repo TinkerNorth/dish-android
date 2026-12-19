@@ -8,6 +8,7 @@ import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.layout.PaneAdaptedValue
 import androidx.compose.material3.adaptive.layout.PaneExpansionAnchor
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishShape
@@ -31,6 +32,42 @@ class DishTopAppBarAndListDetailTest {
     }
 
     @Test
+    fun `zero-resize medium top bar collapse fraction and title alphas interpolate smoothly across scroll`() {
+        assertEquals(0f, dishTopBarCollapseFraction(0, 0, thresholdPx = 120f), 1e-5f)
+        assertEquals(0.5f, dishTopBarCollapseFraction(0, 60, thresholdPx = 120f), 1e-5f)
+        assertEquals(1f, dishTopBarCollapseFraction(0, 120, thresholdPx = 120f), 1e-5f)
+        assertEquals(1f, dishTopBarCollapseFraction(1, 0, thresholdPx = 120f), 1e-5f)
+
+        assertEquals(0f, dishCollapsedTitleAlpha(0f), 1e-5f)
+        assertEquals(0f, dishCollapsedTitleAlpha(0.4f), 1e-5f)
+        assertEquals(1f, dishCollapsedTitleAlpha(1f), 1e-5f)
+
+        assertEquals(1f, dishExpandedTitleAlpha(0f), 1e-5f)
+        assertEquals(0f, dishExpandedTitleAlpha(0.75f), 1e-5f)
+        assertEquals(0f, dishExpandedTitleAlpha(1f), 1e-5f)
+    }
+
+    @Test
+    fun `DishOverlayTopBarState translates in CompactHeight and stays pinned in regular height`() {
+        val compactState = DishOverlayTopBarState(collapsible = true).apply { barHeightPx = 192f }
+        compactState.onPreScrollDelta(-80f)
+        assertEquals(-80f, compactState.barOffsetPx.floatValue, 1e-4f)
+        compactState.onPreScrollDelta(-200f)
+        assertEquals(-192f, compactState.barOffsetPx.floatValue, 1e-4f)
+        compactState.onPreScrollDelta(50f)
+        assertEquals(-142f, compactState.barOffsetPx.floatValue, 1e-4f)
+        compactState.onPostScroll(consumedY = -120f, availableY = 0f)
+        assertEquals(-120f, compactState.contentScrollPx.floatValue, 1e-4f)
+        compactState.onPostScroll(consumedY = 0f, availableY = 24f)
+        assertEquals(0f, compactState.contentScrollPx.floatValue, 1e-4f)
+        assertEquals(0f, compactState.barOffsetPx.floatValue, 1e-4f)
+
+        val pinnedState = DishOverlayTopBarState(collapsible = false).apply { barHeightPx = 192f }
+        pinnedState.onPreScrollDelta(-100f)
+        assertEquals(0f, pinnedState.barOffsetPx.floatValue, 1e-4f)
+    }
+
+    @Test
     fun `dishPaneScaffoldDirective enforces 2D two-pane gate, 380dp preferred width, and book hinge avoidance`() {
         val phone = dishWindowMetricsFor(width = 412.dp, height = 915.dp)
         val landscapePhone = dishWindowMetricsFor(width = 880.dp, height = 412.dp)
@@ -48,7 +85,7 @@ class DishTopAppBarAndListDetailTest {
         val foldableDirective = dishPaneScaffoldDirective(bookFoldable, hinge)
         assertEquals(2, foldableDirective.maxHorizontalPartitions)
         assertEquals(380.dp, foldableDirective.defaultPanePreferredWidth)
-        assertEquals(hinge, foldableDirective.excludedBounds)
+        assertEquals(hinge.rects, foldableDirective.excludedBounds)
     }
 
     @Test
@@ -88,44 +125,80 @@ class DishTopAppBarAndListDetailTest {
     }
 
     @Test
-    fun `DishSegmentedChoice wraps cleanly using split-pane detail and modal-sheet container widths`() {
-        assertFalse(dishShouldWrapSegmentedChoice(optionCount = 3, maxLabelChars = 6, availableWidthDp = 360f, fontScale = 1.0f))
-        assertFalse(dishShouldWrapSegmentedChoice(optionCount = 2, maxLabelChars = 11, availableWidthDp = 360f, fontScale = 1.0f))
-        assertTrue(dishShouldWrapSegmentedChoice(optionCount = 5, maxLabelChars = 5, availableWidthDp = 600f, fontScale = 1.0f))
-        assertTrue(dishShouldWrapSegmentedChoice(optionCount = 3, maxLabelChars = 6, availableWidthDp = 600f, fontScale = 2.0f))
-        assertTrue(dishShouldWrapSegmentedChoice(optionCount = 3, maxLabelChars = 18, availableWidthDp = 340f, fontScale = 1.0f))
-
-        // Split-pane tablet (840dp): 80dp rail + 380dp list + 8dp gap leaves 372dp detail container,
-        // so 3 expanded en-XA Trackpad options wrap instead of clipping against full window width.
-        val tablet840 = dishWindowMetricsFor(width = 840.dp, height = 720.dp)
-        val detailWidth = dishDetailPaneMaxWidth(tablet840)
-        assertEquals(372.dp, detailWidth)
-        val detailAvailable = dishSegmentedAvailableWidthDp(tablet840, maxContainerWidth = detailWidth)
-        assertTrue(
-            dishShouldWrapSegmentedChoice(
-                optionCount = 3,
-                maxLabelChars = 14,
-                availableWidthDp = detailAvailable,
-                fontScale = 1.0f,
-            ),
-        )
-
-        // Modal bottom sheet on compact phone (360dp) capped at sheetMaxWidth wraps en-XA host picks.
-        val phone360 = dishWindowMetricsFor(width = 360.dp, height = 800.dp)
-        val sheetAvailable =
-            dishSegmentedAvailableWidthDp(
-                metrics = phone360,
-                maxContainerWidth = DishLayout.sheetMaxWidth,
-                horizontalChromeInset = 32.dp,
+    fun `single-pass DishSegmentedChoice joins fitting 2-3 options and wraps wide or 4-plus options`() {
+        // 3 short options fit inside 360px -> equal-width joined bar with exact width coverage.
+        val joinedThree =
+            dishSolveAdaptiveSegments(
+                naturalWidths = intArrayOf(90, 100, 110),
+                itemHeights = intArrayOf(48, 48, 48),
+                maxWidthPx = 361,
+                chipHGapPx = 6,
+                chipVGapPx = 4,
             )
-        assertTrue(
-            dishShouldWrapSegmentedChoice(
-                optionCount = 2,
-                maxLabelChars = 20,
-                availableWidthDp = sheetAvailable,
-                fontScale = 1.0f,
-            ),
-        )
+        assertTrue(joinedThree.joined)
+        assertEquals(361, joinedThree.width)
+        assertEquals(listOf(121, 120, 120), joinedThree.itemW.toList())
+        assertEquals(listOf(0, 121, 241), joinedThree.itemX.toList())
+
+        // 3 expanded en-XA or 200%-font options exceed equal-share width -> wrap into chip rows.
+        val wrappedThree =
+            dishSolveAdaptiveSegments(
+                naturalWidths = intArrayOf(150, 160, 140),
+                itemHeights = intArrayOf(56, 56, 56),
+                maxWidthPx = 340,
+                chipHGapPx = 8,
+                chipVGapPx = 6,
+            )
+        assertFalse(wrappedThree.joined)
+        assertEquals(listOf(0, 158, 0), wrappedThree.itemX.toList())
+        assertEquals(listOf(0, 0, 62), wrappedThree.itemY.toList())
+
+        // 5 options always wrap cleanly into chip rows regardless of container width.
+        val wrappedFive =
+            dishSolveAdaptiveSegments(
+                naturalWidths = intArrayOf(70, 70, 70, 70, 70),
+                itemHeights = intArrayOf(48, 48, 48, 48, 48),
+                maxWidthPx = 600,
+                chipHGapPx = 8,
+                chipVGapPx = 6,
+            )
+        assertFalse(wrappedFive.joined)
+        assertEquals(0, wrappedFive.itemY.max())
+
+        // Split-pane tablet detail width calculation stays intact.
+        val tablet840 = dishWindowMetricsFor(width = 840.dp, height = 720.dp)
+        assertEquals(372.dp, dishDetailPaneMaxWidth(tablet840))
+    }
+
+    @Test
+    fun `dishSolveWrapRow places single-row and multi-row items with exact spacing`() {
+        val singleRow =
+            dishSolveWrapRow(
+                itemWidths = intArrayOf(80, 90, 70),
+                itemHeights = intArrayOf(40, 48, 40),
+                maxWidth = 300,
+                horizontalGapPx = 10,
+                verticalGapPx = 8,
+            )
+        assertEquals(1, singleRow.rowCount)
+        assertEquals(260, singleRow.width)
+        assertEquals(48, singleRow.height)
+        assertEquals(listOf(0, 90, 190), singleRow.itemX.toList())
+
+        val wrapped =
+            dishSolveWrapRow(
+                itemWidths = intArrayOf(120, 120, 100),
+                itemHeights = intArrayOf(40, 48, 44),
+                maxWidth = 260,
+                horizontalGapPx = 12,
+                verticalGapPx = 8,
+            )
+        assertEquals(2, wrapped.rowCount)
+        assertEquals(252, wrapped.width)
+        assertEquals(100, wrapped.height)
+        assertEquals(listOf(0, 132, 0), wrapped.itemX.toList())
+        assertEquals(listOf(0, 0, 1), wrapped.itemRow.toList())
+        assertEquals(listOf(0, 56), wrapped.rowY.take(wrapped.rowCount))
     }
 
     @Test
@@ -140,5 +213,21 @@ class DishTopAppBarAndListDetailTest {
             RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomEnd = 12.dp, bottomStart = 12.dp),
             dishCardShapeFor(DishCardGroupPosition.BOTTOM),
         )
+    }
+
+    @Test
+    fun `dishSegmentShapeFor uses square interior corners when joined and full control radius when wrapped`() {
+        assertEquals(
+            RoundedCornerShape(topStart = 10.dp, topEnd = 0.dp, bottomEnd = 0.dp, bottomStart = 10.dp),
+            dishSegmentShapeFor(joined = true, index = 0, count = 3),
+        )
+        assertEquals(RectangleShape, dishSegmentShapeFor(joined = true, index = 1, count = 3))
+        assertEquals(
+            RoundedCornerShape(topStart = 0.dp, topEnd = 10.dp, bottomEnd = 10.dp, bottomStart = 0.dp),
+            dishSegmentShapeFor(joined = true, index = 2, count = 3),
+        )
+        assertEquals(DishShape.control, dishSegmentShapeFor(joined = false, index = 0, count = 3))
+        assertEquals(DishShape.control, dishSegmentShapeFor(joined = false, index = 1, count = 3))
+        assertEquals(DishShape.control, dishSegmentShapeFor(joined = true, index = 0, count = 1))
     }
 }

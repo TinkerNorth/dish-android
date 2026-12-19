@@ -4,16 +4,12 @@
 package com.tinkernorth.dish.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Text
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,7 +24,10 @@ import com.tinkernorth.dish.ui.kit.DishEyebrow
 import com.tinkernorth.dish.ui.kit.DishPrimaryButton
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.kit.DishSelectableRadioRow
+import com.tinkernorth.dish.ui.kit.DishSpinner
+import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTone
+import com.tinkernorth.dish.ui.kit.DishWrapRow
 import com.tinkernorth.dish.ui.main.ContextStringLookup
 import com.tinkernorth.dish.ui.main.MoonlightAction
 import com.tinkernorth.dish.ui.main.MoonlightAppUi
@@ -49,14 +48,14 @@ import com.tinkernorth.dish.ui.theme.DishType
 @Composable
 internal fun ControllerGoneBannerCard(ui: ControllerDetailUi) {
     DishCard {
-        Text(
+        DishText(
             text = stringResource(id = R.string.binding_gone_message),
             style = DishType.detail,
             color = DishTheme.colors.onSurface,
         )
         if (ui.boundHostLabel != null) {
             Spacer(modifier = Modifier.height(DishSpace.s3))
-            Text(
+            DishText(
                 text = "${stringResource(id = R.string.dish_sends_to)}: ${ui.boundHostLabel}",
                 style = DishType.caption,
                 color = DishTheme.colors.muted,
@@ -64,7 +63,7 @@ internal fun ControllerGoneBannerCard(ui: ControllerDetailUi) {
         }
         if (ui.emulateLabel != null) {
             Spacer(modifier = Modifier.height(DishSpace.s1))
-            Text(
+            DishText(
                 text = "${stringResource(id = R.string.dish_emulate_as)}: ${ui.emulateLabel}",
                 style = DishType.caption,
                 color = DishTheme.colors.muted,
@@ -73,10 +72,75 @@ internal fun ControllerGoneBannerCard(ui: ControllerDetailUi) {
     }
 }
 
-@Composable
-internal fun UnifiedMoonlightSessionSection(
+/**
+ * Emits the Moonlight session card and virtualizes `NewSession.apps` directly into the host
+ * [LazyListScope] so hosts exposing 50–200+ apps never eagerly compose every radio row up front.
+ */
+internal fun LazyListScope.unifiedMoonlightSessionItems(
     session: MoonlightSessionUi,
     hostLabel: String,
+    onIntent: (ControllerDetailIntent) -> Unit,
+) {
+    if (session is MoonlightSessionUi.NewSession) {
+        item(key = "moonlight_session_hdr", contentType = "moonlight_session_header") {
+            UnifiedMoonlightSessionCard(
+                session = session,
+                hostLabel = hostLabel,
+                includeActions = false,
+                onIntent = onIntent,
+            )
+        }
+        items(
+            items = session.apps,
+            key = { "ml_app:${it.id}" },
+            contentType = { "moonlight_app_row" },
+        ) { app ->
+            MoonlightAppRow(
+                app = app,
+                selected = app.id == session.selectedAppId,
+                onIntent = onIntent,
+            )
+        }
+        if (session.actions().isNotEmpty()) {
+            item(key = "moonlight_session_actions", contentType = "moonlight_session_actions") {
+                MoonlightSessionStandaloneActions(
+                    session = session,
+                    hostLabel = hostLabel,
+                    onIntent = onIntent,
+                )
+            }
+        }
+    } else {
+        item(key = "moonlight_session", contentType = "moonlight_session_card") {
+            UnifiedMoonlightSessionCard(
+                session = session,
+                hostLabel = hostLabel,
+                includeActions = true,
+                onIntent = onIntent,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MoonlightAppRow(
+    app: MoonlightAppUi,
+    selected: Boolean,
+    onIntent: (ControllerDetailIntent) -> Unit,
+) {
+    DishSelectableRadioRow(
+        selected = selected,
+        onSelect = { onIntent(ControllerDetailIntent.SelectMoonlightApp(app)) },
+    ) {
+        DishText(text = app.title, style = DishType.detail, color = DishTheme.colors.onSurface)
+    }
+}
+
+@Composable
+private fun UnifiedMoonlightSessionCard(
+    session: MoonlightSessionUi,
+    hostLabel: String,
+    includeActions: Boolean,
     onIntent: (ControllerDetailIntent) -> Unit,
 ) {
     val context = LocalContext.current
@@ -92,25 +156,37 @@ internal fun UnifiedMoonlightSessionSection(
             MoonlightHeaderRow(titleText = titleText, showsSpinner = session.showsSpinner, toneColor = moonlightToneColor(tone))
             Spacer(modifier = Modifier.height(DishSpace.s2))
         }
-        Text(text = bodyText, style = DishType.detail, color = DishTheme.colors.onSurface)
+        DishText(text = bodyText, style = DishType.detail, color = DishTheme.colors.onSurface)
         if (noteRes != 0) {
             Spacer(modifier = Modifier.height(DishSpace.s2))
-            Text(text = stringResource(id = noteRes, hostLabel), style = DishType.caption, color = DishTheme.colors.muted)
+            DishText(text = stringResource(id = noteRes, hostLabel), style = DishType.caption, color = DishTheme.colors.muted)
         }
-        if (session is MoonlightSessionUi.NewSession) {
-            MoonlightAppPicker(
-                apps = session.apps,
-                selectedAppId = session.selectedAppId,
-                onSelectApp = { onIntent(ControllerDetailIntent.SelectMoonlightApp(it)) },
+        if (includeActions) {
+            MoonlightActionsRow(
+                session = session,
+                hostLabel = hostLabel,
+                strings = strings,
+                onAction = { onIntent(ControllerDetailIntent.OnMoonlightAction(it)) },
             )
         }
-        MoonlightActionsRow(
-            session = session,
-            hostLabel = hostLabel,
-            strings = strings,
-            onAction = { onIntent(ControllerDetailIntent.OnMoonlightAction(it)) },
-        )
     }
+}
+
+@Composable
+private fun MoonlightSessionStandaloneActions(
+    session: MoonlightSessionUi,
+    hostLabel: String,
+    onIntent: (ControllerDetailIntent) -> Unit,
+) {
+    val context = LocalContext.current
+    val strings = remember(context) { ContextStringLookup(context) }
+    MoonlightActionsRow(
+        session = session,
+        hostLabel = hostLabel,
+        strings = strings,
+        topPadding = false,
+        onAction = { onIntent(ControllerDetailIntent.OnMoonlightAction(it)) },
+    )
 }
 
 @Composable
@@ -124,35 +200,14 @@ private fun MoonlightHeaderRow(
         horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
     ) {
         if (showsSpinner) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(DishSize.glyphSm),
+            DishSpinner(
                 color = toneColor,
+                size = DishSize.glyphSm,
                 strokeWidth = MOONLIGHT_SPINNER_STROKE,
             )
         }
         if (titleText != null) {
-            Text(text = titleText, style = DishType.heading, color = toneColor)
-        }
-    }
-}
-
-@Composable
-private fun MoonlightAppPicker(
-    apps: List<MoonlightAppUi>,
-    selectedAppId: String?,
-    onSelectApp: (MoonlightAppUi) -> Unit,
-) {
-    Spacer(modifier = Modifier.height(DishSpace.s4))
-    Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
-        apps.forEach { app ->
-            key(app.id) {
-                DishSelectableRadioRow(
-                    selected = app.id == selectedAppId,
-                    onSelect = { onSelectApp(app) },
-                ) {
-                    Text(text = app.title, style = DishType.detail, color = DishTheme.colors.onSurface)
-                }
-            }
+            DishText(text = titleText, style = DishType.heading, color = toneColor)
         }
     }
 }
@@ -163,13 +218,14 @@ private fun MoonlightActionsRow(
     hostLabel: String,
     strings: ContextStringLookup,
     onAction: (MoonlightAction) -> Unit,
+    topPadding: Boolean = true,
 ) {
     val actions = session.actions()
     if (actions.isEmpty()) return
-    Spacer(modifier = Modifier.height(DishSpace.s4))
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
-        verticalArrangement = Arrangement.spacedBy(DishSpace.s2),
+    if (topPadding) Spacer(modifier = Modifier.height(DishSpace.s4))
+    DishWrapRow(
+        horizontalSpacing = DishSpace.s3,
+        verticalSpacing = DishSpace.s2,
     ) {
         actions.forEachIndexed { index, action ->
             val labelText = action.label(hostLabel, strings)
@@ -200,9 +256,9 @@ internal fun UnifiedBlockerBanner(
         )
     } else {
         DishCard(bandTone = DishTone.WARNING) {
-            Text(text = blocker.title, style = DishType.heading, color = DishTheme.colors.onSurface)
+            DishText(text = blocker.title, style = DishType.heading, color = DishTheme.colors.onSurface)
             Spacer(modifier = Modifier.height(DishSpace.s2))
-            Text(text = blocker.detail, style = DishType.detail, color = DishTheme.colors.muted)
+            DishText(text = blocker.detail, style = DishType.detail, color = DishTheme.colors.muted)
         }
     }
 }

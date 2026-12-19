@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntOffset
 import com.tinkernorth.dish.ui.theme.DishMotion
@@ -27,7 +28,7 @@ import com.tinkernorth.dish.ui.theme.DishMotion
  * Pure Compose signal for Android's Remove Animations / reduced-motion setting.
  * Provided by screen/activity hosts that hold Android Context access.
  */
-val LocalDishReduceMotion = compositionLocalOf { false }
+val LocalDishReduceMotion = staticCompositionLocalOf { false }
 
 /**
  * Carries active [SharedTransitionScope] + [AnimatedVisibilityScope] into single-pane list and

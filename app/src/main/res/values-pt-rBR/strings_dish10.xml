@@ -76,6 +76,8 @@
     <string name="session_bar_dim">Escurecer</string>
     <string name="session_bar_mic_live">Mic ativo</string>
     <string name="session_bar_mouse_ready_pc">Conectado a %1$s</string>
+    <string name="session_bar_state_collapsed">Recolhido</string>
+    <string name="session_bar_state_expanded">Expandido</string>
     <string name="settings_device_name_body">Nome exibido no PC ao emparelhar ou transmitir.</string>
     <string name="settings_device_name_label">Nome do dispositivo</string>
     <string name="settings_dim_15s">15 s</string>

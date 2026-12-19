@@ -20,6 +20,7 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.MicIndicatorCoordinator
 import com.tinkernorth.dish.composer.PlayComposer
+import com.tinkernorth.dish.composer.PlayState
 import com.tinkernorth.dish.composer.StreamTileModel
 import com.tinkernorth.dish.composer.StreamTilePhase
 import com.tinkernorth.dish.composer.StreamingStop
@@ -29,6 +30,9 @@ import com.tinkernorth.dish.source.notification.dishDeepLinkIntent
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -50,9 +54,32 @@ class DishStreamTileService : TileService() {
 
     @Inject lateinit var streamingStop: StreamingStop
 
+    private var listeningScope: CoroutineScope? = null
+
     override fun onStartListening() {
         super.onStartListening()
-        renderCurrentState()
+        renderModel(currentModel())
+        listeningScope?.cancel()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        listeningScope = scope
+        scope.launch {
+            combine(play.state, hub.bindings, hub.connections, ::streamTileModelFor)
+                .distinctUntilChanged()
+                .drop(1)
+                .collect(::renderModel)
+        }
+    }
+
+    override fun onStopListening() {
+        listeningScope?.cancel()
+        listeningScope = null
+        super.onStopListening()
+    }
+
+    override fun onDestroy() {
+        listeningScope?.cancel()
+        listeningScope = null
+        super.onDestroy()
     }
 
     override fun onClick() {
@@ -67,8 +94,14 @@ class DishStreamTileService : TileService() {
     private fun performTileClick() {
         val model = currentModel()
         if (model.phase == StreamTilePhase.STREAMING) {
+            val optimistic =
+                streamTileModelFor(
+                    playState = PlayState(),
+                    bindings = hub.bindings.value,
+                    connections = hub.connections.value,
+                )
             streamingStop.stopEverything()
-            renderCurrentState()
+            renderModel(optimistic)
             return
         }
         val launchIntent = dishDeepLinkIntent(this, "dish://home")
@@ -90,9 +123,8 @@ class DishStreamTileService : TileService() {
             connections = hub.connections.value,
         )
 
-    private fun renderCurrentState() {
+    private fun renderModel(model: StreamTileModel) {
         val tile = qsTile ?: return
-        val model = currentModel()
         tile.label = getString(R.string.qs_tile_stream_label)
         tile.icon = Icon.createWithResource(this, R.drawable.ic_dish_connected)
         tile.state =

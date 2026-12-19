@@ -6,9 +6,12 @@ import com.tinkernorth.dish.source.audio.MicIndicatorState
 import com.tinkernorth.dish.source.audio.micIndicatorStateOf
 import com.tinkernorth.dish.source.audio.toggleAll
 import com.tinkernorth.dish.source.store.MicMuteStore
-import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -28,9 +31,17 @@ class MicIndicatorCoordinator
     constructor(
         private val micCapture: MicCaptureComposer,
         private val micMute: MicMuteStore,
+        scope: CoroutineScope,
     ) {
-        val state: Flow<MicIndicatorState> =
-            micCapture.state.map(::micIndicatorStateOf).distinctUntilChanged()
+        val state: StateFlow<MicIndicatorState> =
+            micCapture.state
+                .map(::micIndicatorStateOf)
+                .distinctUntilChanged()
+                .stateIn(
+                    scope = scope,
+                    started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+                    initialValue = micIndicatorStateOf(micCapture.state.value),
+                )
 
         /**
          * Mute every armed slot, or unmute every armed slot — whichever the current plan says
@@ -41,5 +52,9 @@ class MicIndicatorCoordinator
         fun toggleAll() {
             val order = toggleAll(micCapture.state.value) ?: return
             for (slotId in order.slotIds) micMute.setMuted(slotId, order.muted)
+        }
+
+        private companion object {
+            const val STOP_TIMEOUT_MS = 5_000L
         }
     }

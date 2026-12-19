@@ -884,18 +884,21 @@ class PhysicalGamepadRegistryLifecycleTest {
     }
 
     @Test
-    fun `a removed pad counts down five seconds then disappears`() =
+    fun `a removed pad holds disconnecting for five seconds with zero intermediate ticks then disappears`() =
         runTest(dispatcher) {
             val registry = buildRegistry(scope = this)
             addPad(registry, frameworkPad(PAD))
 
             registry.onInputDeviceRemoved(PAD)
             dispatcher.scheduler.runCurrent()
-            assertEquals(DISCONNECT_GRACE_SEC, countdownOf(registry, PAD))
+            val disconnectingSnapshot = registry.devices.value
+            assertTrue(disconnectingSnapshot.getValue(PAD).isDisconnecting)
 
             dispatcher.scheduler.advanceTimeBy(TWO_TICKS_MS)
             dispatcher.scheduler.runCurrent()
-            assertEquals(DISCONNECT_GRACE_SEC - 2, countdownOf(registry, PAD))
+            assertSame(disconnectingSnapshot, registry.devices.value)
+            val heldDevice = registry.devices.value.getValue(PAD)
+            assertTrue(heldDevice.isDisconnecting)
 
             dispatcher.scheduler.advanceTimeBy(THREE_TICKS_MS)
             dispatcher.scheduler.runCurrent()

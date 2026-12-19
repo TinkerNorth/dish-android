@@ -34,6 +34,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.google.androidgamesdk.GameActivity
 import com.tinkernorth.dish.DishApplication
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.bench.BenchFixtureSeeder
 import com.tinkernorth.dish.composer.AwayMeter
 import com.tinkernorth.dish.composer.AwayNumbers
 import com.tinkernorth.dish.composer.CapabilityComposer
@@ -47,7 +48,6 @@ import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.databinding.ActivityMainBinding
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.overlay.GamepadActivityHost
-import com.tinkernorth.dish.source.bluetooth.BluetoothDeviceScanner
 import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
 import com.tinkernorth.dish.source.connection.ConnectionEvent
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
@@ -97,13 +97,13 @@ import com.tinkernorth.dish.ui.screens.MainShellController
 import com.tinkernorth.dish.ui.screens.MainShellDeps
 import com.tinkernorth.dish.ui.screens.MainShellNavigationViewModel
 import com.tinkernorth.dish.ui.screens.MainShellViewModels
-import com.tinkernorth.dish.ui.screens.ShellNavigationState
 import com.tinkernorth.dish.ui.screens.ShellSessionAction
 import com.tinkernorth.dish.ui.screens.UnboundUndoToken
 import com.tinkernorth.dish.ui.screens.buildDishKeyboardShortcutGroups
 import com.tinkernorth.dish.ui.system.requestAddDishQuickSettingsTile
-import com.tinkernorth.dish.ui.theme.applyDishRoleOverlay
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -179,9 +179,9 @@ class MainActivity :
 
     @Inject lateinit var btRegistry: BluetoothGamepadRegistry
 
-    @Inject lateinit var btScanner: BluetoothDeviceScanner
-
     @Inject lateinit var btPermissionState: BluetoothPermissionStateObserver
+
+    @Inject lateinit var benchFixtureSeeder: BenchFixtureSeeder
 
     private lateinit var gamepadHost: GamepadActivityHost
     private lateinit var streamTile: StreamTileController
@@ -194,6 +194,7 @@ class MainActivity :
     private val nav by lazy { DishNavigator(this) }
     private val snackbarHostState = SnackbarHostState()
     private var shellStarted = false
+    private var benchFixtureApplied = false
 
     private val localNetworkPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission(), ::onLocalNetworkPermission)
@@ -215,8 +216,8 @@ class MainActivity :
         val splash = installSplashScreen()
         splash.setKeepOnScreenCondition { splashHoldUntilFirstRender }
         super.onCreate(savedInstanceState)
-        applyDishRoleOverlay(this)
         dropReplayedFloatRequest(intent, isRecreated = savedInstanceState != null)
+        benchFixtureApplied = benchFixtureSeeder.applyFromIntentIfPresent(intent)
         if (redirectedAwayFromTheDashboard()) return
         installDashboard(isRecreated = savedInstanceState != null)
     }
@@ -344,7 +345,10 @@ class MainActivity :
         observeWhileStarted(backgroundPlayLedger.state, ::tellOfAStopInTheBackground)
         observeWhileStarted(awayMeter.state, ::tellOfTheTimeAway)
         observeWhileStarted(connectionsViewModel.moonlightPin, moonlightPinHost::render)
-        observeWhileStarted(shellNavViewModel.state, ::onShellNavChanged)
+        observeWhileStarted(
+            shellNavViewModel.state.map { it.place == DishPlace.CONNECTIONS }.distinctUntilChanged(),
+            ::onConnectionsTabChanged,
+        )
         observeWhileStarted(btRegistry.errors, ::showBtRegistryError)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.events.collect(::handleMainEvent) }
@@ -366,10 +370,10 @@ class MainActivity :
         }
     }
 
-    private fun onShellNavChanged(state: ShellNavigationState) {
+    private fun onConnectionsTabChanged(onConnectionsTab: Boolean) {
         foregroundDiscovery.setMainActivityShellState(
             started = shellStarted,
-            onConnectionsTab = state.place == DishPlace.CONNECTIONS,
+            onConnectionsTab = onConnectionsTab,
         )
     }
 
@@ -437,7 +441,7 @@ class MainActivity :
             foregroundDiscovery.refreshPermission(
                 shouldShowRationale = ActivityCompat.shouldShowRequestPermissionRationale(this, PERMISSION),
             )
-        if (wasMissingLocalNetwork && nowGranted) {
+        if (wasMissingLocalNetwork && nowGranted && !benchFixtureApplied) {
             hub.autoReconnectAll()
         }
         floatIfAsked()
@@ -446,6 +450,9 @@ class MainActivity :
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (benchFixtureSeeder.applyFromIntentIfPresent(intent)) {
+            benchFixtureApplied = true
+        }
         if (::shellController.isInitialized) {
             takeDishDeepLink(intent = intent, isRecreated = false)?.let(shellController::queuePendingDeepLink)
         }

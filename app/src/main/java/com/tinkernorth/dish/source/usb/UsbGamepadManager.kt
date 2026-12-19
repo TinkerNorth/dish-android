@@ -34,7 +34,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
@@ -105,10 +107,15 @@ class UsbGamepadManager
                 ContextCompat.RECEIVER_NOT_EXPORTED,
             )
             registry.devices
-                .onEach { devices -> withContext(Dispatchers.Main) { syncFromRegistry(devices) } }
+                .map(::frameworkDevicesForSync)
+                .distinctUntilChanged()
+                .onEach(::dispatchSyncFromRegistry)
                 .launchIn(scope)
             reconcileForeground()
         }
+
+        private suspend fun dispatchSyncFromRegistry(devices: Map<Int, PhysicalGamepadRegistry.Device>) =
+            withContext(Dispatchers.Main) { syncFromRegistry(devices) }
 
         // The served rows reached native: a pad classified before them, left on Standard by default,
         // takes the path they give its model. Main thread only.
@@ -593,3 +600,6 @@ class UsbGamepadManager
             const val TRANSITION_TIMEOUT_MS = 4000L
         }
     }
+
+private fun frameworkDevicesForSync(devices: Map<Int, PhysicalGamepadRegistry.Device>): Map<Int, PhysicalGamepadRegistry.Device> =
+    devices.filterValues { !it.isUsbSynthetic }

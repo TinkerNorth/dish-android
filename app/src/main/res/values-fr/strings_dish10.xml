@@ -76,6 +76,8 @@
     <string name="session_bar_dim">Assombrir</string>
     <string name="session_bar_mic_live">Micro actif</string>
     <string name="session_bar_mouse_ready_pc">Connecté à %1$s</string>
+    <string name="session_bar_state_collapsed">Réduit</string>
+    <string name="session_bar_state_expanded">Développé</string>
     <string name="settings_device_name_body">Nom affiché sur le PC lors de l\'association ou du streaming.</string>
     <string name="settings_device_name_label">Nom de l\'appareil</string>
     <string name="settings_dim_15s">15 s</string>

@@ -64,6 +64,8 @@
     <string name="session_bar_dim">Atenuar</string>
     <string name="session_bar_mic_live">Mic activo</string>
     <string name="session_bar_mouse_ready_pc">Conectado a %1$s</string>
+    <string name="session_bar_state_collapsed">Contraído</string>
+    <string name="session_bar_state_expanded">Expandido</string>
     <string name="settings_device_name_body">Nombre mostrado en el PC al emparejar o transmitir.</string>
     <string name="settings_device_name_label">Nombre del dispositivo</string>
     <string name="settings_dim_15s">15 s</string>

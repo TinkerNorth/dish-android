@@ -254,6 +254,7 @@
     <string name="notif_bt_adapter_off_body">Activa el Bluetooth para usar un host de mando.</string>
     <string name="notif_bt_unsupported_title">Bluetooth HID requiere Android 9+</string>
     <string name="notif_bt_unsupported_body">Este dispositivo no puede emparejarse como mando Bluetooth.</string>
+    <string name="setup_bth_error_unsupported">Este dispositivo no es compatible con Bluetooth HID.</string>
     <string name="notif_bt_key_missing_title">Reemparejar %1$s</string>
     <string name="notif_bt_key_missing_body">El host ha olvidado su parte del emparejamiento. Olvídalo en ambos lados y vuelve a emparejar.</string>
     <string name="notif_bt_bond_removed_title">%1$s desemparejado</string>

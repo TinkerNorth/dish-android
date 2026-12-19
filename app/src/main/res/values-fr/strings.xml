@@ -253,6 +253,7 @@
     <string name="notif_bt_adapter_off_body">Activez le Bluetooth pour utiliser un hôte manette.</string>
     <string name="notif_bt_unsupported_title">Le Bluetooth HID nécessite Android 9+</string>
     <string name="notif_bt_unsupported_body">Cet appareil ne peut pas s\'appairer comme manette Bluetooth.</string>
+    <string name="setup_bth_error_unsupported">Le Bluetooth HID n\'est pas pris en charge sur cet appareil.</string>
     <string name="notif_bt_key_missing_title">Réappairer %1$s</string>
     <string name="notif_bt_key_missing_body">L\'hôte a oublié sa part d\'appairage. Oubliez des deux côtés puis réappairez.</string>
     <string name="notif_bt_bond_removed_title">%1$s désappairée</string>

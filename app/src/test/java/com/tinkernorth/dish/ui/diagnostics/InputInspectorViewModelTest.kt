@@ -37,6 +37,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -371,6 +373,8 @@ class InputInspectorViewModelTest {
             val world = MutableStateFlow(world())
             every { sources.world } returns world
             val vm = viewModel()
+            val job = launch { vm.ui.collect {} }
+            dispatcher.scheduler.runCurrent()
             vm.cycleLightbar()
             vm.cyclePlayerLeds()
             advanceTimeBy(PLAYER_LED_CYCLE_MS + 1)
@@ -382,6 +386,31 @@ class InputInspectorViewModelTest {
 
             assertNull(vm.question.value)
             assertNull(outcomes.lastOutcomeFor(SLOT_ID))
+            job.cancel()
+        }
+
+    @Test
+    fun `world is collected once while ui is active and unsubscribes after stop timeout`() =
+        runTest(dispatcher) {
+            var starts = 0
+            var completions = 0
+            every { sources.world } returns
+                MutableStateFlow(world())
+                    .onStart { starts++ }
+                    .onCompletion { completions++ }
+            val vm = viewModel()
+            dispatcher.scheduler.runCurrent()
+            assertEquals("no upstream collection while idle", 0, starts)
+
+            val job = launch { vm.ui.collect {} }
+            dispatcher.scheduler.runCurrent()
+            assertEquals("single shared collection while ui is observed", 1, starts)
+            assertEquals(0, completions)
+
+            job.cancel()
+            advanceTimeBy(WORLD_STOP_TIMEOUT_MS + 1)
+            dispatcher.scheduler.runCurrent()
+            assertEquals("upstream unsubscribes after WhileSubscribed timeout", 1, completions)
         }
 
     @Test
@@ -646,6 +675,7 @@ class InputInspectorViewModelTest {
         const val ANSWERED_LATER_MS = 5000L
         const val STOPPED_AFTER_MS = 3000L
         const val CAPTURE_ENDED_MS = 3000L
+        const val WORLD_STOP_TIMEOUT_MS = 5000L
 
         // The bench's three colors, one 400 ms step each.
         const val LIGHTBAR_CYCLE_MS = 3 * CYCLE_STEP_MS

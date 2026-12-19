@@ -96,3 +96,11 @@
 -keepclasseswithmembers class **$$serializer {
     static **$$serializer INSTANCE;
 }
+
+# ── Release logging strip ───────────────────────────────────────────────────
+# Strip verbose/debug logs from release builds while preserving info/warn/error diagnostics
+# (HotPathBenchController JSON output in benchmark builds and LogcatReader.ownLines() reports).
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+}

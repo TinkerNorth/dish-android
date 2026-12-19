@@ -46,9 +46,9 @@ class DiagnosticsSupport
             draft: ReportDraft,
         ): PreparedReport {
             val now = System.currentTimeMillis()
-            val extras = report.extras(overview, draft)
             val text =
                 withContext(io) {
+                    val extras = report.extras(overview, draft)
                     val envelope = BundleEnvelope(now, appFacts(), report.device(world.radios.wifi), logcat.ownLines())
                     val inputs =
                         bundleInputsOf(world, overview.controllers, overview.hosts, captures.snapshot(), log.state.value, envelope, extras)

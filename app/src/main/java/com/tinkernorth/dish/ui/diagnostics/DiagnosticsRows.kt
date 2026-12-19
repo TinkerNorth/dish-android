@@ -16,7 +16,7 @@ private const val TAG_BODY = "dish_diag_body"
 internal fun ViewGroup.bodyRow(text: String): View =
     DiagnosticsBodyRowBinding.inflate(LayoutInflater.from(context), this, false).root.apply { this.text = text }
 
-internal fun ViewGroup.emptyRow(text: String): View =
+internal fun ViewGroup.emptyRow(text: String): TextView =
     DiagnosticsEmptyRowBinding.inflate(LayoutInflater.from(context), this, false).root.apply { this.text = text }
 
 internal fun ViewGroup.addTaggedBodyRow(text: String) {
@@ -31,9 +31,7 @@ internal fun ViewGroup.renderLines(
         renderEmptyState(emptyText)
         return
     }
-    if ((0 until childCount).any { getChildAt(it).tag != TAG_BODY }) {
-        removeAllViews()
-    }
+    removeNonBodyChildren(childCount)
     syncLinePrefix(lines = lines, existingLineCount = childCount, hasTrailing = false)
 }
 
@@ -45,17 +43,20 @@ internal fun ViewGroup.renderLinesWithSparkline(
 ) {
     val existingSpark = if (isNotEmpty() && getChildAt(childCount - 1) is SparklineView) getChildAt(childCount - 1) else null
     val lineChildCount = if (existingSpark != null) childCount - 1 else childCount
-    if ((0 until lineChildCount).any { getChildAt(it).tag != TAG_BODY }) {
-        if (existingSpark != null) removeViews(0, lineChildCount) else removeAllViews()
-        syncLinePrefix(lines = lines, existingLineCount = 0, hasTrailing = existingSpark != null)
-    } else {
-        syncLinePrefix(lines = lines, existingLineCount = lineChildCount, hasTrailing = existingSpark != null)
-    }
+    removeNonBodyChildren(lineChildCount)
+    val remainingLines = if (existingSpark != null) childCount - 1 else childCount
+    syncLinePrefix(lines = lines, existingLineCount = remainingLines, hasTrailing = existingSpark != null)
     if (hasSparkline) {
         val spark = existingSpark ?: createSparkline(this).also { addView(it) }
         updateSparkline(spark)
     } else if (existingSpark != null) {
         removeView(existingSpark)
+    }
+}
+
+private fun ViewGroup.removeNonBodyChildren(count: Int) {
+    for (i in count - 1 downTo 0) {
+        if (getChildAt(i).tag != TAG_BODY) removeViewAt(i)
     }
 }
 
@@ -83,13 +84,13 @@ internal fun TextView.setTextIfChanged(value: String) {
 
 private fun ViewGroup.renderEmptyState(emptyText: String?) {
     if (emptyText == null) {
-        if (isNotEmpty()) removeAllViews()
+        if (isNotEmpty()) removeViews(0, childCount)
         return
     }
     if (childCount == 1 && getChildAt(0).tag == TAG_EMPTY) {
         (getChildAt(0) as? TextView)?.setTextIfChanged(emptyText)
         return
     }
-    removeAllViews()
+    if (isNotEmpty()) removeViews(0, childCount)
     addView(emptyRow(emptyText).apply { tag = TAG_EMPTY })
 }

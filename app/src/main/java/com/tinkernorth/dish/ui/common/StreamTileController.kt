@@ -145,6 +145,7 @@ class StreamTileController internal constructor(
 ) : DefaultLifecycleObserver {
     private val tile = OverlayStreamTileBinding.bind(root)
     private val pill = OverlayLowPowerChipBinding.bind(root)
+    private val mainShell: View? = root.findViewById(R.id.composeMainShell)
 
     // Android shares one copy of the dot's shape between every status dot that has not asked for
     // its own, so a colour set on the shared one would follow into the dots drawn after it.
@@ -202,6 +203,7 @@ class StreamTileController internal constructor(
     private fun showAs(isTile: Boolean) {
         presence.setTile(isTile)
         tile.llStreamTile.visibility = if (isTile) View.VISIBLE else View.GONE
+        mainShell?.visibility = if (isTile) View.INVISIBLE else View.VISIBLE
     }
 
     private fun plans(): Flow<TilePlan> = combine(play.state, mic.state, ::tilePlanFor).distinctUntilChanged()

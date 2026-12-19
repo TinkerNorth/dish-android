@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.composer
 
 import com.tinkernorth.dish.source.audio.MicIndicatorState
+import com.tinkernorth.dish.ui.system.optimisticMicModelAfterToggle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -48,5 +49,12 @@ class QuickSettingsTileStateTest {
         assertEquals(MicTileModel(MicTilePhase.LIVE), micTileModelFor(MicIndicatorState.LIVE))
         assertEquals(MicTileModel(MicTilePhase.MUTED), micTileModelFor(MicIndicatorState.MUTED))
         assertEquals(MicTileModel(MicTilePhase.UNAVAILABLE), micTileModelFor(MicIndicatorState.HIDDEN))
+    }
+
+    @Test
+    fun `optimisticMicModelAfterToggle flips LIVE and MUTED and leaves UNAVAILABLE unchanged`() {
+        assertEquals(MicTileModel(MicTilePhase.MUTED), optimisticMicModelAfterToggle(MicTileModel(MicTilePhase.LIVE)))
+        assertEquals(MicTileModel(MicTilePhase.LIVE), optimisticMicModelAfterToggle(MicTileModel(MicTilePhase.MUTED)))
+        assertEquals(MicTileModel(MicTilePhase.UNAVAILABLE), optimisticMicModelAfterToggle(MicTileModel(MicTilePhase.UNAVAILABLE)))
     }
 }

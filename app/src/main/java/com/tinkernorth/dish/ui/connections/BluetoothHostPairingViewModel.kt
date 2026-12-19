@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.ui.connections
 
 import android.os.Build
+import android.os.SystemClock
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
@@ -78,13 +79,21 @@ data class BluetoothHostSheetUi(
     val hostDiscovery: HostDiscovery = HostDiscovery.InApp,
     val devices: List<BluetoothDeviceScanner.Device> = emptyList(),
     val scanning: Boolean = false,
-    val discoverableRemainingSec: Int = 0,
+    val discoverableUntilElapsedMs: Long? = null,
     val discoverabilityExpired: Boolean = false,
     val connectingHostName: String? = null,
     val errorMessage: String? = null,
     val pairingError: BluetoothPairingError? = null,
     val canRetryError: Boolean = false,
-)
+) {
+    /**
+     * Compatibility snapshot of remaining seconds derived from [discoverableUntilElapsedMs].
+     * UI leaves should observe [discoverableUntilElapsedMs] with a local countdown timer so the
+     * host list never recomposes at 1 Hz.
+     */
+    val discoverableRemainingSec: Int
+        get() = remainingDiscoverableSeconds(discoverableUntilElapsedMs, SystemClock.elapsedRealtime())
+}
 
 /** One-shot Activity events emitted by [BluetoothHostPairingViewModel]. */
 sealed interface BluetoothHostPairingEvent {
@@ -184,6 +193,7 @@ class BluetoothHostPairingViewModel
         private val btPermissionState: BluetoothPermissionStateObserver,
         private val sdkInt: Int,
         private val nowMs: () -> Long,
+        private val elapsedMs: () -> Long = SystemClock::elapsedRealtime,
     ) : ViewModel() {
         @Inject
         constructor(
@@ -198,6 +208,7 @@ class BluetoothHostPairingViewModel
             btPermissionState = btPermissionState,
             sdkInt = Build.VERSION.SDK_INT,
             nowMs = System::currentTimeMillis,
+            elapsedMs = SystemClock::elapsedRealtime,
         )
 
         private enum class PairingAttemptMode {
@@ -303,7 +314,7 @@ class BluetoothHostPairingViewModel
             _ui.update {
                 it.copy(
                     step = BluetoothHostStep.PROFILE_PICKER,
-                    discoverableRemainingSec = 0,
+                    discoverableUntilElapsedMs = null,
                     discoverabilityExpired = false,
                     connectingHostName = null,
                     errorMessage = null,
@@ -404,7 +415,7 @@ class BluetoothHostPairingViewModel
             if (!granted) {
                 discoverabilityJob?.cancel()
                 discoverabilityJob = null
-                _ui.update { it.copy(discoverableRemainingSec = 0) }
+                _ui.update { it.copy(discoverableUntilElapsedMs = null) }
                 return
             }
             cleanupActiveSession(stopScanner = false)
@@ -444,7 +455,7 @@ class BluetoothHostPairingViewModel
             resumeScannerIfReady()
             _ui.update {
                 it.copy(
-                    discoverableRemainingSec = 0,
+                    discoverableUntilElapsedMs = null,
                     discoverabilityExpired = false,
                     connectingHostName = null,
                     errorMessage = null,
@@ -482,7 +493,7 @@ class BluetoothHostPairingViewModel
             seenActiveInRegistry = false
             _ui.update {
                 it.copy(
-                    discoverableRemainingSec = 0,
+                    discoverableUntilElapsedMs = null,
                     discoverabilityExpired = false,
                     connectingHostName = hostLabel,
                     errorMessage = null,
@@ -512,7 +523,7 @@ class BluetoothHostPairingViewModel
                 seenActiveInRegistry = false
                 _ui.update {
                     it.copy(
-                        discoverableRemainingSec = 0,
+                        discoverableUntilElapsedMs = null,
                         discoverabilityExpired = false,
                         connectingHostName = hostLabel,
                         errorMessage = null,
@@ -532,7 +543,7 @@ class BluetoothHostPairingViewModel
                 resumeScannerIfReady()
                 _ui.update {
                     it.copy(
-                        discoverableRemainingSec = 0,
+                        discoverableUntilElapsedMs = null,
                         discoverabilityExpired = false,
                         connectingHostName = null,
                         errorMessage = null,
@@ -566,7 +577,7 @@ class BluetoothHostPairingViewModel
                     resumeScannerIfReady()
                     _ui.update {
                         it.copy(
-                            discoverableRemainingSec = 0,
+                            discoverableUntilElapsedMs = null,
                             connectingHostName = null,
                             errorMessage = null,
                             pairingError = BluetoothPairingError(BluetoothPairingErrorKind.PAIRING_FAILED, hostName),
@@ -646,7 +657,7 @@ class BluetoothHostPairingViewModel
                 }
             _ui.update {
                 it.copy(
-                    discoverableRemainingSec = 0,
+                    discoverableUntilElapsedMs = null,
                     connectingHostName = null,
                     errorMessage = null,
                     pairingError = error,
@@ -663,7 +674,7 @@ class BluetoothHostPairingViewModel
             resumeScannerIfReady()
             _ui.update {
                 it.copy(
-                    discoverableRemainingSec = 0,
+                    discoverableUntilElapsedMs = null,
                     connectingHostName = null,
                     errorMessage = message,
                     pairingError = null,
@@ -686,7 +697,7 @@ class BluetoothHostPairingViewModel
                     resumeScannerIfReady()
                     _ui.update {
                         it.copy(
-                            discoverableRemainingSec = 0,
+                            discoverableUntilElapsedMs = null,
                             connectingHostName = null,
                             errorMessage = null,
                             pairingError = error,
@@ -701,28 +712,26 @@ class BluetoothHostPairingViewModel
             durationSec: Int,
         ) {
             discoverabilityJob?.cancel()
+            val durationMs = durationSec * TICK_MS
+            val deadlineMs = elapsedMs() + durationMs
+            _ui.update {
+                it.copy(
+                    discoverableUntilElapsedMs = deadlineMs,
+                    discoverabilityExpired = false,
+                    errorMessage = null,
+                    pairingError = null,
+                    canRetryError = false,
+                )
+            }
             discoverabilityJob =
                 viewModelScope.launch {
-                    var remaining = durationSec
-                    while (remaining > 0) {
-                        _ui.update {
-                            it.copy(
-                                discoverableRemainingSec = remaining,
-                                discoverabilityExpired = false,
-                                errorMessage = null,
-                                pairingError = null,
-                                canRetryError = false,
-                            )
-                        }
-                        delay(TICK_MS)
-                        remaining--
-                    }
+                    delay(durationMs)
                     if (activePairingConnId == tempId) {
                         cleanupActiveSession(stopScanner = false)
                     }
                     _ui.update {
                         it.copy(
-                            discoverableRemainingSec = 0,
+                            discoverableUntilElapsedMs = null,
                             discoverabilityExpired = true,
                         )
                     }
@@ -807,3 +816,16 @@ class BluetoothHostPairingViewModel
             const val TICK_MS = 1_000L
         }
     }
+
+internal fun remainingDiscoverableSeconds(
+    deadlineElapsedMs: Long?,
+    nowElapsedMs: Long,
+): Int {
+    val target = deadlineElapsedMs ?: return 0
+    val remainingMs = target - nowElapsedMs
+    if (remainingMs <= 0L) return 0
+    return ((remainingMs + DISCOVERABLE_ROUND_MS) / DISCOVERABLE_MS_PER_SEC).toInt().coerceAtLeast(1)
+}
+
+private const val DISCOVERABLE_MS_PER_SEC = 1_000L
+private const val DISCOVERABLE_ROUND_MS = 999L

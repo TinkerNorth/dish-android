@@ -95,7 +95,9 @@ class GamepadTouchView
             set(value) {
                 if (field == value) return
                 field = value
-                drawables.load(context, value)
+                if (isAttachedToWindow) {
+                    ensureDrawablesLoaded()
+                }
                 relayout()
                 invalidate()
             }
@@ -203,6 +205,7 @@ class GamepadTouchView
             }
 
         private val drawables = GamepadSkinDrawables()
+        private var loadedSkin: GamepadSkin? = null
         private val renderer = GamepadPadRenderer(context, drawables)
         private var safeInsets = NO_INSETS
         private var density = 1f
@@ -211,10 +214,37 @@ class GamepadTouchView
         private var arrangingPointerId = NO_POINTER
         private val recognizer = GamepadGestureRecognizer()
         private var trackpadClickFlash = false
+        private var pendingTrackpadTap: GamepadGestureRecognizer.TrackpadTap? = null
+        private val endTrackpadPulseRunnable = Runnable(::endPendingTrackpadClickPulse)
+        private val micPulseRunnable = Runnable(::invalidate)
 
         init {
-            drawables.load(context, skin)
             ViewCompat.setOnApplyWindowInsetsListener(this, ::onSafeInsetsChanged)
+        }
+
+        private fun ensureDrawablesLoaded() {
+            if (loadedSkin == skin) return
+            drawables.load(context, skin)
+            loadedSkin = skin
+        }
+
+        internal fun scheduleMicPulse() {
+            if (!isAttachedToWindow) return
+            removeCallbacks(micPulseRunnable)
+            postOnAnimationDelayed(micPulseRunnable, MIC_PULSE_FRAME_MS)
+        }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            ensureDrawablesLoaded()
+        }
+
+        override fun onDetachedFromWindow() {
+            removeCallbacks(endTrackpadPulseRunnable)
+            removeCallbacks(micPulseRunnable)
+            pendingTrackpadTap = null
+            trackpadClickFlash = false
+            super.onDetachedFromWindow()
         }
 
         private fun onSafeInsetsChanged(
@@ -264,6 +294,7 @@ class GamepadTouchView
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
+            ensureDrawablesLoaded()
             renderer.draw(canvas, this, layout, recognizer, density, trackpadClickFlash)
         }
 
@@ -342,6 +373,7 @@ class GamepadTouchView
         // one pulse so a report cadence as slow as the resend tick still sees it.
         private fun pulseTrackpadClick(tap: GamepadGestureRecognizer.TrackpadTap) {
             trackpadClickFlash = true
+            pendingTrackpadTap = tap
             listener?.onTrackpadStateChanged(
                 TouchpadState(
                     finger0Active = true,
@@ -352,12 +384,15 @@ class GamepadTouchView
                     eventTimeMs = tap.eventTimeMs,
                 ),
             )
-            postDelayed({ endTrackpadClickPulse(tap) }, TRACKPAD_CLICK_PULSE_MS)
+            removeCallbacks(endTrackpadPulseRunnable)
+            postDelayed(endTrackpadPulseRunnable, TRACKPAD_CLICK_PULSE_MS)
         }
 
         // A finger that landed during the pulse owns the surface now, so the lift is not
         // published over it. The flash clears either way.
-        private fun endTrackpadClickPulse(tap: GamepadGestureRecognizer.TrackpadTap) {
+        private fun endPendingTrackpadClickPulse() {
+            val tap = pendingTrackpadTap ?: return
+            pendingTrackpadTap = null
             trackpadClickFlash = false
             if (!recognizer.trackpadState.anyFingerDown()) {
                 listener?.onTrackpadStateChanged(
@@ -367,3 +402,5 @@ class GamepadTouchView
             invalidate()
         }
     }
+
+private const val MIC_PULSE_FRAME_MS = 33L

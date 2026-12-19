@@ -8,8 +8,12 @@ import com.tinkernorth.dish.source.audio.MicIndicatorState
 import com.tinkernorth.dish.source.store.MicMuteStore
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,6 +25,7 @@ import org.junit.Test
  * notification action both land here, so what is pinned is that a tap converges the whole
  * device onto one mute state and that a stale tap with nothing armed writes nothing.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class MicIndicatorCoordinatorTest {
     private val virtual = MicCaptureTarget("virtual", "satellite:abc")
     private val pad = MicCaptureTarget("-1000", "satellite:abc")
@@ -31,6 +36,7 @@ class MicIndicatorCoordinatorTest {
         MicIndicatorCoordinator(
             micCapture = mockk<MicCaptureComposer> { every { state } returns plans },
             micMute = mute,
+            scope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher()),
         )
 
     @Test

@@ -4,7 +4,11 @@
 package com.tinkernorth.dish.ui.screens
 
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.composer.ConnectionKind
+import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.LinkState
+import com.tinkernorth.dish.core.model.HostFeatureSet
+import com.tinkernorth.dish.core.net.DISH_PROTOCOL_SESSION_POINTER
 import com.tinkernorth.dish.source.bluetooth.isBluetoothSessionId
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
@@ -15,6 +19,7 @@ import com.tinkernorth.dish.ui.connections.bluetoothActionDisplay
 import com.tinkernorth.dish.ui.connections.mapSatelliteKnownCard
 import com.tinkernorth.dish.ui.connections.moonlightActionDisplay
 import com.tinkernorth.dish.ui.main.MouseOverlayActivity
+import kotlinx.coroutines.flow.StateFlow
 
 internal fun MainShellController.handleConnectionPrimary(
     connectionId: String,
@@ -52,7 +57,7 @@ private fun MainShellController.handleMoonlightAction(row: MoonlightRow.Known) {
     }
 }
 
-private fun MainShellController.handleBluetoothAction(summary: com.tinkernorth.dish.composer.ConnectionSummary) {
+private fun MainShellController.handleBluetoothAction(summary: ConnectionSummary) {
     val action = bluetoothActionDisplay(summary) ?: return
     when (action.kind) {
         PcActionKind.CONNECT, PcActionKind.RECONNECT -> deps.hub.reconnectForThePerson(summary.id)
@@ -123,8 +128,15 @@ private fun MainShellController.pairAgainConnection(connectionId: String) {
 
 internal fun MainShellController.openMouseForConnection(
     connectionId: String?,
-    connectionsUi: ConnectionsUiState,
+    connectionsUi: ConnectionsUiState = ConnectionsUiState.Empty,
 ) {
+    val connectionsFlow: StateFlow<*> = deps.hub.connections
+    val liveConns = (connectionsFlow.value as? List<*>)?.filterIsInstance<ConnectionSummary>().orEmpty()
+    if (liveConns.isNotEmpty()) {
+        val (targetId, slotId) = resolveLiveMouseTarget(connectionId, liveConns, deps.hostFeatures) ?: return
+        deps.nav.toMouse(connectionId = targetId, slotId = slotId)
+        return
+    }
     val target =
         if (connectionId != null) {
             connectionsUi.satelliteRows
@@ -137,6 +149,27 @@ internal fun MainShellController.openMouseForConnection(
         } ?: return
     openMouseForSatellite(target)
 }
+
+private fun resolveLiveMouseTarget(
+    connectionId: String?,
+    connections: List<ConnectionSummary>,
+    features: Map<String, HostFeatureSet>,
+): Pair<String, String>? =
+    connections.firstNotNullOfOrNull { summary ->
+        val matchesId = connectionId == null || summary.id == connectionId
+        val feat = features[summary.id]
+        val mouseSupported = feat?.mouseControl ?: HostFeatureSet.SATELLITE_DEFAULT.mouseControl
+        val sessionScopedPointer = (feat?.protocolVersion ?: 0) >= DISH_PROTOCOL_SESSION_POINTER
+        val slotId =
+            when {
+                !matchesId || summary.kind != ConnectionKind.SATELLITE || summary.live != LinkState.Connected -> null
+                !mouseSupported -> null
+                summary.boundSlotIds.isNotEmpty() -> summary.boundSlotIds.first()
+                sessionScopedPointer -> MouseOverlayActivity.SLOT_SESSION_POINTER
+                else -> null
+            }
+        slotId?.let { summary.id to it }
+    }
 
 private fun MainShellController.openMouseForSatellite(row: SatelliteRow.Known) {
     if (row.summary.live != LinkState.Connected || !row.mouseControlSupported) return

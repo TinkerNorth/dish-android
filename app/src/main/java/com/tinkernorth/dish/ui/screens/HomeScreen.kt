@@ -15,21 +15,27 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.pullToRefresh
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishCardMenuItem
+import com.tinkernorth.dish.ui.kit.DishCollapsingExpandedTitle
 import com.tinkernorth.dish.ui.kit.DishControllerCardUi
+import com.tinkernorth.dish.ui.kit.DishList
 import com.tinkernorth.dish.ui.kit.DishMediumTopAppBarContainer
 import com.tinkernorth.dish.ui.kit.DishNavChromeKind
 import com.tinkernorth.dish.ui.kit.DishPcCardUi
+import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.LocalDishBottomChromeClearance
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
@@ -128,51 +134,108 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
     headerAccessory: (@Composable () -> Unit)? = null,
-    controllerMenuItemsFor: (String) -> List<DishCardMenuItem> = { emptyList() },
-    connectionMenuItemsFor: (String) -> List<DishCardMenuItem> = { emptyList() },
+    onResolveControllerMenuItems: ((String) -> DishList<DishCardMenuItem>)? = null,
+    onResolveConnectionMenuItems: ((String) -> DishList<DishCardMenuItem>)? = null,
+    controllerBatteryBadge: (@Composable (String) -> Unit)? = null,
+    controllerTelemetryFooter: (@Composable (String) -> Unit)? = null,
+    connectionStatusSuffix: (@Composable (String) -> Unit)? = null,
+    connectionSessionTelemetry: (@Composable (DishPcCardUi) -> Unit)? = null,
 ) {
     val metrics = currentDishWindowMetrics()
     val useMediumTopBar = dishUsesMediumTopAppBar(metrics = metrics)
-    val contentBody: @Composable () -> Unit = {
-        HomePullToRefreshContainer(
-            canRefresh = homeCanPullToRefresh(ui),
-            refreshing = homePullRefreshIndicatorActive(ui),
-            onRefresh = { onIntent(HomeIntent.RefreshConnections) },
+    val title = stringResource(id = R.string.brand_name)
+    if (useMediumTopBar) {
+        DishMediumTopAppBarContainer(
+            title = title,
+            listState = listState,
+            actions = { headerAccessory?.invoke() },
+            modifier = modifier,
         ) {
-            HomeAdaptiveColumns(
+            HomeScreenBody(
                 ui = ui,
+                title = title,
                 listState = listState,
-                showInlineHeader = !useMediumTopBar,
+                useMediumTopBar = true,
                 headerAccessory = headerAccessory,
-                controllerMenuItemsFor = controllerMenuItemsFor,
-                connectionMenuItemsFor = connectionMenuItemsFor,
+                onResolveControllerMenuItems = onResolveControllerMenuItems,
+                onResolveConnectionMenuItems = onResolveConnectionMenuItems,
+                controllerBatteryBadge = controllerBatteryBadge,
+                controllerTelemetryFooter = controllerTelemetryFooter,
+                connectionStatusSuffix = connectionStatusSuffix,
+                connectionSessionTelemetry = connectionSessionTelemetry,
+                onIntent = onIntent,
+            )
+        }
+    } else {
+        Box(modifier = modifier.fillMaxSize()) {
+            HomeScreenBody(
+                ui = ui,
+                title = title,
+                listState = listState,
+                useMediumTopBar = false,
+                headerAccessory = headerAccessory,
+                onResolveControllerMenuItems = onResolveControllerMenuItems,
+                onResolveConnectionMenuItems = onResolveConnectionMenuItems,
+                controllerBatteryBadge = controllerBatteryBadge,
+                controllerTelemetryFooter = controllerTelemetryFooter,
+                connectionStatusSuffix = connectionStatusSuffix,
+                connectionSessionTelemetry = connectionSessionTelemetry,
                 onIntent = onIntent,
             )
         }
     }
-    if (useMediumTopBar) {
-        DishMediumTopAppBarContainer(
-            title = stringResource(id = R.string.brand_name),
-            actions = { headerAccessory?.invoke() },
-            modifier = modifier,
-        ) {
-            contentBody()
-        }
-    } else {
-        Box(modifier = modifier.fillMaxSize()) {
-            contentBody()
-        }
+}
+
+@Composable
+private fun HomeScreenBody(
+    ui: HomeScreenUi,
+    title: String,
+    listState: LazyListState,
+    useMediumTopBar: Boolean,
+    headerAccessory: (@Composable () -> Unit)?,
+    onResolveControllerMenuItems: ((String) -> DishList<DishCardMenuItem>)?,
+    onResolveConnectionMenuItems: ((String) -> DishList<DishCardMenuItem>)?,
+    controllerBatteryBadge: (@Composable (String) -> Unit)?,
+    controllerTelemetryFooter: (@Composable (String) -> Unit)?,
+    connectionStatusSuffix: (@Composable (String) -> Unit)?,
+    connectionSessionTelemetry: (@Composable (DishPcCardUi) -> Unit)?,
+    onIntent: (HomeIntent) -> Unit,
+) {
+    HomePullToRefreshContainer(
+        canRefresh = homeCanPullToRefresh(ui),
+        refreshing = homePullRefreshIndicatorActive(ui),
+        onRefresh = { onIntent(HomeIntent.RefreshConnections) },
+    ) {
+        HomeAdaptiveColumns(
+            ui = ui,
+            title = title,
+            listState = listState,
+            useMediumTopBar = useMediumTopBar,
+            headerAccessory = headerAccessory,
+            onResolveControllerMenuItems = onResolveControllerMenuItems,
+            onResolveConnectionMenuItems = onResolveConnectionMenuItems,
+            controllerBatteryBadge = controllerBatteryBadge,
+            controllerTelemetryFooter = controllerTelemetryFooter,
+            connectionStatusSuffix = connectionStatusSuffix,
+            connectionSessionTelemetry = connectionSessionTelemetry,
+            onIntent = onIntent,
+        )
     }
 }
 
 @Composable
 private fun HomeAdaptiveColumns(
     ui: HomeScreenUi,
+    title: String,
     listState: LazyListState,
-    showInlineHeader: Boolean,
+    useMediumTopBar: Boolean,
     headerAccessory: (@Composable () -> Unit)?,
-    controllerMenuItemsFor: (String) -> List<DishCardMenuItem>,
-    connectionMenuItemsFor: (String) -> List<DishCardMenuItem>,
+    onResolveControllerMenuItems: ((String) -> DishList<DishCardMenuItem>)?,
+    onResolveConnectionMenuItems: ((String) -> DishList<DishCardMenuItem>)?,
+    controllerBatteryBadge: (@Composable (String) -> Unit)?,
+    controllerTelemetryFooter: (@Composable (String) -> Unit)?,
+    connectionStatusSuffix: (@Composable (String) -> Unit)?,
+    connectionSessionTelemetry: (@Composable (DishPcCardUi) -> Unit)?,
     onIntent: (HomeIntent) -> Unit,
 ) {
     val metrics = currentDishWindowMetrics()
@@ -189,30 +252,40 @@ private fun HomeAdaptiveColumns(
     if (twoColumns) {
         HomeTwoColumnLayout(
             ui = ui,
+            title = title,
             listState = listState,
             pageInset = pageInset,
             verticalPad = verticalPad,
             bottomClearance = bottomClearance,
             compactHeight = metrics.isCompactHeight,
-            showInlineHeader = showInlineHeader,
+            useMediumTopBar = useMediumTopBar,
             headerAccessory = headerAccessory,
-            controllerMenuItemsFor = controllerMenuItemsFor,
-            connectionMenuItemsFor = connectionMenuItemsFor,
+            onResolveControllerMenuItems = onResolveControllerMenuItems,
+            onResolveConnectionMenuItems = onResolveConnectionMenuItems,
+            controllerBatteryBadge = controllerBatteryBadge,
+            controllerTelemetryFooter = controllerTelemetryFooter,
+            connectionStatusSuffix = connectionStatusSuffix,
+            connectionSessionTelemetry = connectionSessionTelemetry,
             onIntent = onIntent,
             modifier = Modifier.fillMaxSize(),
         )
     } else {
         HomeSingleColumnLayout(
             ui = ui,
+            title = title,
             listState = listState,
             pageInset = pageInset,
             verticalPad = verticalPad,
             bottomClearance = bottomClearance,
             compactHeight = metrics.isCompactHeight,
-            showInlineHeader = showInlineHeader,
+            useMediumTopBar = useMediumTopBar,
             headerAccessory = headerAccessory,
-            controllerMenuItemsFor = controllerMenuItemsFor,
-            connectionMenuItemsFor = connectionMenuItemsFor,
+            onResolveControllerMenuItems = onResolveControllerMenuItems,
+            onResolveConnectionMenuItems = onResolveConnectionMenuItems,
+            controllerBatteryBadge = controllerBatteryBadge,
+            controllerTelemetryFooter = controllerTelemetryFooter,
+            connectionStatusSuffix = connectionStatusSuffix,
+            connectionSessionTelemetry = connectionSessionTelemetry,
             onIntent = onIntent,
             modifier = Modifier.fillMaxSize(),
         )
@@ -226,31 +299,46 @@ private fun HomePullToRefreshContainer(
     onRefresh: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    if (canRefresh) {
-        PullToRefreshBox(
-            isRefreshing = refreshing,
-            onRefresh = onRefresh,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            content()
-        }
-    } else {
+    val pullState = rememberPullToRefreshState()
+    Box(
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .pullToRefresh(
+                    isRefreshing = refreshing,
+                    state = pullState,
+                    enabled = canRefresh,
+                    onRefresh = onRefresh,
+                ),
+    ) {
         content()
+        if (canRefresh) {
+            PullToRefreshDefaults.Indicator(
+                state = pullState,
+                isRefreshing = refreshing,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+        }
     }
 }
 
 @Composable
 private fun HomeSingleColumnLayout(
     ui: HomeScreenUi,
+    title: String,
     listState: LazyListState,
     pageInset: Dp,
     verticalPad: Dp,
     bottomClearance: Dp,
     compactHeight: Boolean,
-    showInlineHeader: Boolean,
+    useMediumTopBar: Boolean,
     headerAccessory: (@Composable () -> Unit)?,
-    controllerMenuItemsFor: (String) -> List<DishCardMenuItem>,
-    connectionMenuItemsFor: (String) -> List<DishCardMenuItem>,
+    onResolveControllerMenuItems: ((String) -> DishList<DishCardMenuItem>)?,
+    onResolveConnectionMenuItems: ((String) -> DishList<DishCardMenuItem>)?,
+    controllerBatteryBadge: (@Composable (String) -> Unit)?,
+    controllerTelemetryFooter: (@Composable (String) -> Unit)?,
+    connectionStatusSuffix: (@Composable (String) -> Unit)?,
+    connectionSessionTelemetry: (@Composable (DishPcCardUi) -> Unit)?,
     onIntent: (HomeIntent) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -261,7 +349,7 @@ private fun HomeSingleColumnLayout(
             contentPadding =
                 PaddingValues(
                     start = pageInset,
-                    top = verticalPad,
+                    top = if (useMediumTopBar) 0.dp else verticalPad,
                     end = pageInset,
                     bottom = verticalPad + bottomClearance,
                 ),
@@ -271,7 +359,11 @@ private fun HomeSingleColumnLayout(
                     .widthIn(max = DishLayout.contentMaxReading)
                     .fillMaxSize(),
         ) {
-            if (showInlineHeader) {
+            if (useMediumTopBar) {
+                item(key = "expanded_title", contentType = "expanded_title") {
+                    DishCollapsingExpandedTitle(title = title, listState = listState)
+                }
+            } else {
                 item(key = "header", contentType = "home_header") {
                     HomeTopHeaderRow(compactHeight = compactHeight, headerAccessory = headerAccessory)
                 }
@@ -281,13 +373,17 @@ private fun HomeSingleColumnLayout(
                 showNoControllersEmpty = ui.showNoControllersEmpty,
                 showSeeAll = homeShowsSeeAllControllers(ui),
                 reduceMotion = reduceMotion,
-                menuItemsFor = controllerMenuItemsFor,
+                onResolveMenuItems = onResolveControllerMenuItems,
+                batteryBadge = controllerBatteryBadge,
+                telemetryFooter = controllerTelemetryFooter,
                 onIntent = onIntent,
             )
             homeConnectionItems(
                 ui = ui,
                 reduceMotion = reduceMotion,
-                menuItemsFor = connectionMenuItemsFor,
+                onResolveMenuItems = onResolveConnectionMenuItems,
+                statusSuffix = connectionStatusSuffix,
+                sessionTelemetry = connectionSessionTelemetry,
                 onIntent = onIntent,
             )
         }
@@ -299,14 +395,16 @@ private fun LazyListScope.homeControllerItems(
     showNoControllersEmpty: Boolean,
     showSeeAll: Boolean,
     reduceMotion: Boolean,
-    menuItemsFor: (String) -> List<DishCardMenuItem>,
+    onResolveMenuItems: ((String) -> DishList<DishCardMenuItem>)?,
+    batteryBadge: (@Composable (String) -> Unit)?,
+    telemetryFooter: (@Composable (String) -> Unit)?,
     onIntent: (HomeIntent) -> Unit,
 ) {
     item(key = "controllers_hdr", contentType = "section_header") {
         HomeControllersHeader(showAction = showSeeAll, onIntent = onIntent)
     }
     if (showNoControllersEmpty || controllers.isEmpty()) {
-        item(key = "controllers_empty", contentType = "empty_card") {
+        item(key = "controllers_empty", contentType = "controllers_empty_card") {
             HomeEmptyControllersCard(onIntent = onIntent)
         }
     } else {
@@ -317,7 +415,9 @@ private fun LazyListScope.homeControllerItems(
         ) { card ->
             HomeControllerCardItem(
                 card = card,
-                menuItems = menuItemsFor(card.id),
+                onResolveMenuItems = onResolveMenuItems,
+                batteryBadge = batteryBadge,
+                telemetryFooter = telemetryFooter,
                 onIntent = onIntent,
                 modifier = Modifier.dishAnimateItem(this, reduceMotion),
             )
@@ -328,14 +428,17 @@ private fun LazyListScope.homeControllerItems(
 private fun LazyListScope.homeConnectionItems(
     ui: HomeScreenUi,
     reduceMotion: Boolean,
-    menuItemsFor: (String) -> List<DishCardMenuItem>,
+    onResolveMenuItems: ((String) -> DishList<DishCardMenuItem>)?,
+    statusSuffix: (@Composable (String) -> Unit)?,
+    sessionTelemetry: (@Composable (DishPcCardUi) -> Unit)?,
     onIntent: (HomeIntent) -> Unit,
 ) {
     item(key = "connections_hdr", contentType = "section_header") {
         HomeConnectionsHeader(showAction = homeShowsManageConnections(ui), onIntent = onIntent)
     }
     if (ui.connections.isEmpty()) {
-        item(key = "connections_empty", contentType = "empty_card") {
+        val emptyType = if (ui.localNetworkNeedsPermission) "connections_primer_card" else "connections_empty_card"
+        item(key = "connections_empty", contentType = emptyType) {
             HomeEmptyConnectionsCard(
                 scanningConnections = ui.scanningConnections,
                 localNetworkNeedsPermission = ui.localNetworkNeedsPermission,
@@ -351,7 +454,9 @@ private fun LazyListScope.homeConnectionItems(
         ) { card ->
             HomeConnectionCardItem(
                 card = card,
-                menuItems = menuItemsFor(card.id),
+                onResolveMenuItems = onResolveMenuItems,
+                statusSuffix = statusSuffix,
+                sessionTelemetry = sessionTelemetry,
                 onIntent = onIntent,
                 modifier = Modifier.dishAnimateItem(this, reduceMotion),
             )
@@ -371,11 +476,11 @@ internal fun HomeTopHeaderRow(
         horizontalArrangement = Arrangement.spacedBy(DishSpace.s4),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Text(
+        DishText(
             text = stringResource(id = R.string.brand_name),
             style = if (compactHeight) DishType.title else DishType.display,
             color = DishTheme.colors.onSurface,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).semantics { heading() },
         )
         headerAccessory?.invoke()
     }

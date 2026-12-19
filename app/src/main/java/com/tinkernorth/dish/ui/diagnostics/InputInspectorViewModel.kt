@@ -28,6 +28,7 @@ import com.tinkernorth.dish.source.system.MicPermissionGate
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -36,8 +37,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -167,20 +170,22 @@ class InputInspectorViewModel
         val slotId: String = savedState.get<String>(EXTRA_SLOT_ID) ?: VIRTUAL_SLOT_ID
         val deviceId: Int? = slotId.toIntOrNull()
         private val isVirtual = slotId == VIRTUAL_SLOT_ID
+        private val computeDispatcher = diagnosticsComputeDispatcher(viewModelScope)
+
+        private val world: Flow<DiagnosticsWorld> =
+            sources.world.shareIn(viewModelScope, SharingStarted.WhileSubscribed(WORLD_STOP_TIMEOUT_MS), replay = 1)
+
+        private var lastPadPresent: Boolean? = null
 
         val ui: StateFlow<InspectorUiState> =
-            combine(sources.world, micPermission.state) { world, granted ->
-                InspectorUiState(
-                    controller = controllerDiags(world, sources::touchpadMode).firstOrNull { it.slotId == slotId },
-                    bench = featureBenchFor(world.caps[slotId], isVirtual, deviceId in world.pads.micLamps),
-                    micPermissionGranted = granted,
-                    nowMs = world.nowMs,
+            combine(world, micPermission.state, ::buildUiState)
+                .flowOn(computeDispatcher)
+                .onEach(::syncPresenceFromUi)
+                .stateIn(
+                    viewModelScope,
+                    SharingStarted.WhileSubscribed(),
+                    InspectorUiState(controller = null, bench = FeatureBench.NONE, micPermissionGranted = micPermission.granted),
                 )
-            }.stateIn(
-                viewModelScope,
-                SharingStarted.WhileSubscribed(),
-                InspectorUiState(controller = null, bench = FeatureBench.NONE, micPermissionGranted = micPermission.granted),
-            )
 
         private val _micTest = MutableStateFlow<MicTestUi>(MicTestUi.Idle)
         val micTest: StateFlow<MicTestUi> = _micTest.asStateFlow()
@@ -208,15 +213,6 @@ class InputInspectorViewModel
         // Each lane's running test. Touched on the main thread only, by the presses and by the tests.
         private val runs = HashMap<BenchLane, Job>()
         private var micJob: Job? = null
-
-        init {
-            viewModelScope.launch {
-                sources.world
-                    .map(::holdsThisPad)
-                    .distinctUntilChanged()
-                    .collect(::onPresence)
-            }
-        }
 
         fun answer(worked: Boolean) {
             val asked = _question.value ?: return
@@ -326,9 +322,22 @@ class InputInspectorViewModel
             if (oneIsWaiting) waiting.addLast(ended) else _question.value = ended
         }
 
-        private fun holdsThisPad(world: DiagnosticsWorld): Boolean {
-            val diags = controllerDiags(world, sources::touchpadMode)
-            return diags.any { it.slotId == slotId }
+        private fun buildUiState(
+            world: DiagnosticsWorld,
+            granted: Boolean,
+        ): InspectorUiState =
+            InspectorUiState(
+                controller = controllerDiags(world, sources::touchpadMode).firstOrNull { it.slotId == slotId },
+                bench = featureBenchFor(world.caps[slotId], isVirtual, deviceId in world.pads.micLamps),
+                micPermissionGranted = granted,
+                nowMs = world.nowMs,
+            )
+
+        private fun syncPresenceFromUi(state: InspectorUiState) {
+            val present = state.controller != null
+            if (present == lastPadPresent) return
+            lastPadPresent = present
+            onPresence(present)
         }
 
         // A pad that detaches takes its unanswered questions with it: an answer would be kept against
@@ -464,6 +473,7 @@ class InputInspectorViewModel
             private const val TEST_BUZZ_MS = 400
             private const val TRIGGERS_STOPPED = 0
             private const val CYCLE_STEP_MS = 400L
+            private const val WORLD_STOP_TIMEOUT_MS = 5000L
 
             // The trigger pulse and the mic lamp hold their surface this long before giving it back.
             private const val STATE_HOLD_MS = 2000L

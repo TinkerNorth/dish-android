@@ -16,9 +16,18 @@ import com.tinkernorth.dish.composer.MicIndicatorCoordinator
 import com.tinkernorth.dish.composer.MicTileModel
 import com.tinkernorth.dish.composer.MicTilePhase
 import com.tinkernorth.dish.composer.micTileModelFor
+import com.tinkernorth.dish.source.audio.MicCapturePlan
 import com.tinkernorth.dish.source.audio.micIndicatorStateOf
 import com.tinkernorth.dish.source.notification.dishDeepLinkIntent
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
@@ -32,9 +41,33 @@ class DishMicTileService : TileService() {
 
     @Inject lateinit var micIndicator: MicIndicatorCoordinator
 
+    private var listeningScope: CoroutineScope? = null
+
     override fun onStartListening() {
         super.onStartListening()
-        renderCurrentState()
+        renderModel(currentModel())
+        listeningScope?.cancel()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        listeningScope = scope
+        scope.launch {
+            micCapture.state
+                .map(::modelForPlan)
+                .distinctUntilChanged()
+                .drop(1)
+                .collect(::renderModel)
+        }
+    }
+
+    override fun onStopListening() {
+        listeningScope?.cancel()
+        listeningScope = null
+        super.onStopListening()
+    }
+
+    override fun onDestroy() {
+        listeningScope?.cancel()
+        listeningScope = null
+        super.onDestroy()
     }
 
     override fun onClick() {
@@ -64,15 +97,17 @@ class DishMicTileService : TileService() {
     }
 
     private fun toggleMicAndRefresh() {
+        val optimistic = optimisticMicModelAfterToggle(currentModel())
         micIndicator.toggleAll()
-        renderCurrentState()
+        renderModel(optimistic)
     }
 
-    private fun currentModel(): MicTileModel = micTileModelFor(micIndicatorStateOf(micCapture.state.value))
+    private fun currentModel(): MicTileModel = modelForPlan(micCapture.state.value)
 
-    private fun renderCurrentState() {
+    private fun modelForPlan(plan: MicCapturePlan): MicTileModel = micTileModelFor(micIndicatorStateOf(plan))
+
+    private fun renderModel(model: MicTileModel) {
         val tile = qsTile ?: return
-        val model = currentModel()
         tile.label = getString(R.string.qs_tile_mic_label)
         val iconRes = if (model.phase == MicTilePhase.LIVE) R.drawable.ic_mic else R.drawable.ic_mic_off
         tile.icon = Icon.createWithResource(this, iconRes)
@@ -97,3 +132,10 @@ class DishMicTileService : TileService() {
         const val MIC_TILE_REQUEST_CODE = 1002
     }
 }
+
+internal fun optimisticMicModelAfterToggle(current: MicTileModel): MicTileModel =
+    when (current.phase) {
+        MicTilePhase.LIVE -> MicTileModel(MicTilePhase.MUTED)
+        MicTilePhase.MUTED -> MicTileModel(MicTilePhase.LIVE)
+        MicTilePhase.UNAVAILABLE -> current
+    }

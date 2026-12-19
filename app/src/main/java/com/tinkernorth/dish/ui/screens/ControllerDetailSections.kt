@@ -5,7 +5,6 @@ package com.tinkernorth.dish.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -15,8 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,25 +25,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.repository.TrackpadPick
 import com.tinkernorth.dish.source.store.StickDeadzones
 import com.tinkernorth.dish.ui.common.trackpadPickLabelRes
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishEyebrow
+import com.tinkernorth.dish.ui.kit.DishList
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.kit.DishSegmentOption
 import com.tinkernorth.dish.ui.kit.DishSegmentedChoice
-import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
-import com.tinkernorth.dish.ui.kit.dishDetailPaneMaxWidth
+import com.tinkernorth.dish.ui.kit.DishText
+import com.tinkernorth.dish.ui.kit.DishTextButton
 import com.tinkernorth.dish.ui.kit.dishSliderStepHaptic
 import com.tinkernorth.dish.ui.kit.dishToggle
+import com.tinkernorth.dish.ui.kit.toDishList
+import com.tinkernorth.dish.ui.kit.toDishSegmentOptions
 import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
@@ -91,8 +91,9 @@ private fun ControllerCoreToggles(
         )
     }
     if (ui.trackpadChoices.isNotEmpty()) {
+        val choices = remember(ui.trackpadChoices) { ui.trackpadChoices.toDishList() }
         TrackpadPickRow(
-            choices = ui.trackpadChoices,
+            choices = choices,
             selected = ui.trackpadPick,
             offInSettings = ui.touchpadOffInSettings,
             onPick = { onIntent(ControllerDetailIntent.SetTrackpadPick(it)) },
@@ -165,58 +166,60 @@ private fun DetailSwitchRow(
                     ),
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(text = title, style = DishType.detail, color = DishTheme.colors.onSurface)
+                DishText(text = title, style = DishType.detail, color = DishTheme.colors.onSurface)
                 if (overriddenLabel != null && onOpenSettings == null) {
-                    Text(text = overriddenLabel, style = DishType.caption, color = DishTheme.colors.muted)
+                    DishText(text = overriddenLabel, style = DishType.caption, color = DishTheme.colors.muted)
                 }
             }
             Switch(checked = checked, onCheckedChange = null)
         }
         if (overriddenLabel != null && onOpenSettings != null) {
-            TextButton(onClick = onOpenSettings, contentPadding = ZeroButtonPadding) {
-                Text(text = overriddenLabel, style = DishType.caption, color = DishTheme.colors.warning)
-            }
+            DishTextButton(
+                text = overriddenLabel,
+                contentColor = DishTheme.colors.warning,
+                onClick = onOpenSettings,
+            )
         }
     }
 }
 
 @Composable
 private fun TrackpadPickRow(
-    choices: List<TrackpadPick>,
+    choices: DishList<TrackpadPick>,
     selected: TrackpadPick,
     offInSettings: Boolean,
     onPick: (TrackpadPick) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
+    val resources = LocalResources.current
+    val options =
+        remember(resources, choices) {
+            choices
+                .map { choice ->
+                    DishSegmentOption(
+                        value = choice,
+                        label = resources.getString(trackpadPickLabelRes(choice)),
+                    )
+                }.toDishSegmentOptions()
+        }
     Column(modifier = Modifier.padding(vertical = DishSpace.s3)) {
-        Text(
+        DishText(
             text = stringResource(id = R.string.binding_func_trackpads),
             style = DishType.detail,
             color = DishTheme.colors.onSurface,
         )
         if (offInSettings) {
-            TextButton(onClick = onOpenSettings, contentPadding = ZeroButtonPadding) {
-                Text(
-                    text = stringResource(id = R.string.controller_off_in_settings),
-                    style = DishType.caption,
-                    color = DishTheme.colors.warning,
-                )
-            }
+            DishTextButton(
+                text = stringResource(id = R.string.controller_off_in_settings),
+                contentColor = DishTheme.colors.warning,
+                onClick = onOpenSettings,
+            )
         }
         Spacer(modifier = Modifier.height(DishSpace.s2))
-        val options =
-            choices.map { choice ->
-                DishSegmentOption(
-                    value = choice,
-                    label = stringResource(id = trackpadPickLabelRes(choice)),
-                )
-            }
-        val detailPaneWidth = dishDetailPaneMaxWidth(currentDishWindowMetrics())
         DishSegmentedChoice(
             options = options,
             selected = selected,
             onSelect = onPick,
-            maxContainerWidth = detailPaneWidth,
         )
     }
 }
@@ -232,9 +235,10 @@ internal fun ControllerTuningCard(
             modifier = Modifier.fillMaxWidth(),
         ) {
             DishEyebrow(text = stringResource(id = R.string.controller_tuning_eyebrow), modifier = Modifier.weight(1f))
-            TextButton(onClick = { onIntent(ControllerDetailIntent.ResetDeadzones) }) {
-                Text(text = stringResource(id = R.string.action_reset_all), color = DishTheme.colors.primary)
-            }
+            DishTextButton(
+                text = stringResource(id = R.string.action_reset_all),
+                onClick = { onIntent(ControllerDetailIntent.ResetDeadzones) },
+            )
         }
         DeadzoneSliderRow(
             slotId = ui.slotId,
@@ -289,8 +293,8 @@ private fun DeadzoneSliderRow(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text(text = label, style = DishType.detail, color = DishTheme.colors.onSurface)
-            Text(
+            DishText(text = label, style = DishType.detail, color = DishTheme.colors.onSurface)
+            DishText(
                 text = String.format(Locale.ROOT, "%d%%", pct),
                 style = DishType.monoDetail,
                 color = DishTheme.colors.muted,
@@ -350,5 +354,4 @@ private fun commitDeadzoneDrag(
     }
 }
 
-private val ZeroButtonPadding = PaddingValues(0.dp)
 private const val PERCENT_SCALE = 100f

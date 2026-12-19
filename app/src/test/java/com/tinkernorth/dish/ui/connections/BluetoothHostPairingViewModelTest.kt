@@ -239,14 +239,28 @@ class BluetoothHostPairingViewModelTest {
             vm.onDiscoverableResult(granted = true, durationSec = 120)
             runCurrent()
             verify(exactly = 1) { btRegistry.start("bt-pending-99000", GamepadProfile.XBOX, null) }
+            assertEquals(120_000L, vm.ui.value.discoverableUntilElapsedMs)
             assertEquals(120, vm.ui.value.discoverableRemainingSec)
 
-            advanceTimeBy(120_000L)
+            val statesDuringWindow = mutableListOf<BluetoothHostSheetUi>()
+            val collectJob = backgroundScope.launch { vm.ui.collect(statesDuringWindow::add) }
+            runCurrent()
+            val afterStartCount = statesDuringWindow.size
+
+            // Advancing through 119 s emits ZERO 1 Hz updates to BluetoothHostSheetUi.
+            advanceTimeBy(119_000L)
+            runCurrent()
+            assertEquals(afterStartCount, statesDuringWindow.size)
+
+            advanceTimeBy(1_000L)
             runCurrent()
 
             verify(exactly = 1) { btRegistry.stop("bt-pending-99000") }
+            assertNull(vm.ui.value.discoverableUntilElapsedMs)
             assertEquals(0, vm.ui.value.discoverableRemainingSec)
             assertTrue(vm.ui.value.discoverabilityExpired)
+            assertEquals(afterStartCount + 1, statesDuringWindow.size)
+            collectJob.cancel()
         }
 
     @Test

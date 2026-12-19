@@ -106,4 +106,14 @@ class DishPredictiveBackContainerTest {
         assertEquals(1f - MAX_SCALE_DROP, over.scale, 1e-5f)
         assertEquals(DishPredictiveBackTransform(), under)
     }
+
+    @Test
+    fun `quantized predictive-back corner shape lookup returns cached instances without per-frame allocation`() {
+        val a = predictiveBackCornerShape(12f)
+        val b = predictiveBackCornerShape(12f)
+        val clampedHigh = predictiveBackCornerShape(99f)
+        val clampedMax = predictiveBackCornerShape(MAX_CORNER_RADIUS_DP)
+        assertTrue(a === b)
+        assertTrue(clampedHigh === clampedMax)
+    }
 }

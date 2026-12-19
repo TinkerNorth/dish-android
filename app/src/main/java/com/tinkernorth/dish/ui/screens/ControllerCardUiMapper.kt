@@ -13,6 +13,7 @@ import com.tinkernorth.dish.ui.kit.DishFactRowUi
 import com.tinkernorth.dish.ui.kit.DishMarkKind
 import com.tinkernorth.dish.ui.kit.DishStatusUi
 import com.tinkernorth.dish.ui.kit.DishTone
+import com.tinkernorth.dish.ui.main.BatteryUi
 import com.tinkernorth.dish.ui.main.CardButtonEmphasis
 import com.tinkernorth.dish.ui.main.ControllerBatteryDisplay
 import com.tinkernorth.dish.ui.main.ControllerCardDisplay
@@ -21,6 +22,7 @@ import com.tinkernorth.dish.ui.main.EmulateAsDisplay
 import com.tinkernorth.dish.ui.main.RateValueDisplay
 import com.tinkernorth.dish.ui.main.RatesDisplay
 import com.tinkernorth.dish.ui.main.SendsToDisplay
+import com.tinkernorth.dish.ui.main.batteryStateRes
 import com.tinkernorth.dish.ui.main.mapControllerCard
 import com.tinkernorth.dish.ui.main.resolveCardText
 import java.util.Locale
@@ -95,6 +97,15 @@ private fun controllerCardUiFromDisplay(
     )
 }
 
+internal fun formatBatteryUiBadge(
+    context: Context,
+    battery: BatteryUi,
+): String {
+    val pct = battery.level ?: return context.getString(batteryStateRes(battery))
+    val base = String.format(Locale.ROOT, "%d%%", pct)
+    return if (battery.charging) "$base · ${context.getString(R.string.dish_charging)}" else base
+}
+
 private fun formatBatteryBadge(
     context: Context,
     battery: ControllerBatteryDisplay,
@@ -143,7 +154,7 @@ private fun formatEmulateAsFact(
     )
 }
 
-private fun formatRatesFact(
+internal fun formatRatesFact(
     context: Context,
     rates: RatesDisplay,
 ): DishFactRowUi =

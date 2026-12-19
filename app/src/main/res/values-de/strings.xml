@@ -253,6 +253,7 @@
     <string name="notif_bt_adapter_off_body">Schalte Bluetooth ein, um einen Controller-Host zu nutzen.</string>
     <string name="notif_bt_unsupported_title">Bluetooth-HID erfordert Android 9+</string>
     <string name="notif_bt_unsupported_body">Dieses Gerät kann sich nicht als Bluetooth-Controller koppeln.</string>
+    <string name="setup_bth_error_unsupported">Bluetooth-HID wird auf diesem Gerät nicht unterstützt.</string>
     <string name="notif_bt_key_missing_title">%1$s neu koppeln</string>
     <string name="notif_bt_key_missing_body">Der Host hat seinen Teil der Kopplung verloren. Auf beiden Seiten entfernen und neu koppeln.</string>
     <string name="notif_bt_bond_removed_title">%1$s entkoppelt</string>

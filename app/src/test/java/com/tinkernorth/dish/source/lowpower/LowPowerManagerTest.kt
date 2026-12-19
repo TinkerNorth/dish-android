@@ -334,4 +334,15 @@ class LowPowerManagerTest {
         assertEquals(LowPowerManager.State.IDLE, debounced.state.value)
         verify(exactly = 1) { inactivityHandler.postDelayed(any(), 15_000L) }
     }
+
+    @Test
+    fun `starting countdown without attached views keeps state IDLE`() {
+        lpm.views = null
+        val startCountdown = LowPowerManager::class.java.getDeclaredMethod("startCountdown")
+        startCountdown.isAccessible = true
+
+        startCountdown.invoke(lpm)
+
+        assertEquals(LowPowerManager.State.IDLE, lpm.state.value)
+    }
 }

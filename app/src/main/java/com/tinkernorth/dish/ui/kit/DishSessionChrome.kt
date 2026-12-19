@@ -3,30 +3,18 @@
 
 package com.tinkernorth.dish.ui.kit
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,20 +24,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.ui.theme.DishShadows
+import com.tinkernorth.dish.ui.theme.DishColorRipple
 import com.tinkernorth.dish.ui.theme.DishShape
 import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
+import com.tinkernorth.dish.ui.theme.dishFloatingShadow
 
 /**
  * Docked live session bar (S0-S9, D-62, D-75, D-80): surfaces active streaming status,
@@ -77,45 +68,52 @@ fun DishSessionBar(
     var expanded by rememberSaveable { mutableStateOf(false) }
     val multiPc = ui.entries.size > 1
     val outerPadding = if (compact) CompactBarPadding else RegularBarPadding
-    val floatingElevation = DishShadows.floatingDark.offsetY
-    val borderColor = DishTheme.colors.outlineStrong
-    val border = remember(borderColor) { BorderStroke(1.dp, borderColor) }
-    Surface(
-        shape = DishShape.floating,
-        color = DishTheme.colors.surfaceFloating,
-        border = border,
-        shadowElevation = floatingElevation,
-        tonalElevation = 0.dp,
-        modifier = modifier.fillMaxWidth(),
+    val colors = DishTheme.colors
+    val floatingShadow = dishFloatingShadow(colors)
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .shadow(
+                    elevation = floatingShadow.offsetY,
+                    shape = DishShape.floating,
+                    clip = false,
+                    ambientColor = floatingShadow.color,
+                    spotColor = floatingShadow.color,
+                ).drawDishSurface(
+                    shape = DishShape.floating,
+                    fillColor = colors.surfaceFloating,
+                    borderColor = colors.outlineStrong,
+                ).padding(outerPadding),
     ) {
-        Column(modifier = Modifier.padding(outerPadding)) {
-            SessionBarHeaderRow(
-                ui = ui,
-                compact = compact,
-                micLiveLabel = micLiveLabel,
-                openMouseLabel = openMouseLabel,
-                dimLabel = dimLabel,
-                floatLabel = floatLabel,
-                backgroundLabel = backgroundLabel,
-                multiPc = multiPc,
-                onExpandToggle = { expanded = !expanded },
-                onOpenMouse = { onOpenMouse(ui.entries.firstOrNull()?.connectionId) },
-                onDimNow = onDimNow,
-                onFloatTile = onFloatTile,
-                onKeepInBackground = onKeepInBackground,
-                onToggleMicMute = onToggleMicMute,
+        SessionBarHeaderRow(
+            ui = ui,
+            compact = compact,
+            micLiveLabel = micLiveLabel,
+            openMouseLabel = openMouseLabel,
+            dimLabel = dimLabel,
+            floatLabel = floatLabel,
+            backgroundLabel = backgroundLabel,
+            multiPc = multiPc,
+            expanded = expanded,
+            onExpandToggle = { expanded = !expanded },
+            onOpenMouse = { onOpenMouse(ui.entries.firstOrNull()?.connectionId) },
+            onDimNow = onDimNow,
+            onFloatTile = onFloatTile,
+            onKeepInBackground = onKeepInBackground,
+            onToggleMicMute = onToggleMicMute,
+        )
+        if (multiPc && expanded) {
+            DishDivider(
+                color = colors.outlineSubtle,
+                modifier = Modifier.padding(top = if (compact) DishSpace.s2 else DishSpace.s4, bottom = DishSpace.s2),
             )
-            if (multiPc && expanded) {
-                Spacer(modifier = Modifier.height(if (compact) DishSpace.s2 else DishSpace.s4))
-                HorizontalDivider(color = DishTheme.colors.outlineSubtle)
-                Spacer(modifier = Modifier.height(DishSpace.s2))
-                SessionEntriesList(
-                    entries = ui.entries,
-                    openMouseLabel = openMouseLabel,
-                    compact = compact,
-                    onOpenMouse = onOpenMouse,
-                )
-            }
+            SessionEntriesList(
+                entries = ui.entries,
+                openMouseLabel = openMouseLabel,
+                compact = compact,
+                onOpenMouse = onOpenMouse,
+            )
         }
     }
 }
@@ -130,6 +128,7 @@ private fun SessionBarHeaderRow(
     floatLabel: String,
     backgroundLabel: String,
     multiPc: Boolean,
+    expanded: Boolean,
     onExpandToggle: () -> Unit,
     onOpenMouse: () -> Unit,
     onDimNow: () -> Unit,
@@ -145,6 +144,7 @@ private fun SessionBarHeaderRow(
             dimLabel = dimLabel,
             floatLabel = floatLabel,
             multiPc = multiPc,
+            expanded = expanded,
             onExpandToggle = onExpandToggle,
             onOpenMouse = onOpenMouse,
             onDimNow = onDimNow,
@@ -160,6 +160,7 @@ private fun SessionBarHeaderRow(
             floatLabel = floatLabel,
             backgroundLabel = backgroundLabel,
             multiPc = multiPc,
+            expanded = expanded,
             onExpandToggle = onExpandToggle,
             onOpenMouse = onOpenMouse,
             onDimNow = onDimNow,
@@ -178,33 +179,29 @@ private fun CompactSessionBarRow(
     dimLabel: String,
     floatLabel: String,
     multiPc: Boolean,
+    expanded: Boolean,
     onExpandToggle: () -> Unit,
     onOpenMouse: () -> Unit,
     onDimNow: () -> Unit,
     onFloatTile: () -> Unit,
     onToggleMicMute: () -> Unit,
 ) {
+    val colors = DishTheme.colors
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
         modifier = Modifier.fillMaxWidth().heightIn(min = COMPACT_ROW_MIN_HEIGHT),
     ) {
-        val summaryModifier =
-            if (multiPc) {
-                Modifier.weight(1f).defaultMinSize(minHeight = DishSize.target).clickable(role = Role.Button, onClick = onExpandToggle)
-            } else {
-                Modifier.weight(1f)
-            }
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
-            modifier = summaryModifier,
+            modifier = Modifier.weight(1f).sessionBarExpandToggle(multiPc, expanded, onExpandToggle),
         ) {
             DishStatusDot(tone = DishTone.SUCCESS)
-            Text(
+            DishText(
                 text = ui.summaryText,
                 style = DishType.caption,
-                color = DishTheme.colors.onSurface,
+                color = colors.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -227,40 +224,40 @@ private fun CompactSessionPillAction(
     filled: Boolean,
     onClick: () -> Unit,
 ) {
-    val fill = if (filled) DishTheme.colors.primaryFill else DishTheme.colors.surfaceDim
-    val tint = if (filled) DishTheme.colors.onPrimaryFill else DishTheme.colors.primary
-    Box(
-        contentAlignment = Alignment.Center,
+    val colors = DishTheme.colors
+    val fill = if (filled) colors.primaryFill else colors.surfaceDim
+    val tint = if (filled) colors.onPrimaryFill else colors.primary
+    val ripple = remember(tint) { DishColorRipple(color = tint) }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(DishSpace.s2),
         modifier =
             Modifier
-                .defaultMinSize(minWidth = DishSize.target, minHeight = DishSize.target)
-                .clickable(role = Role.Button, onClick = onClick),
+                .dishMinTouchTarget()
+                .dishFocusRing(shape = DishShape.pill, color = colors.primary)
+                .clip(DishShape.pill)
+                .drawDishSurface(shape = DishShape.pill, fillColor = fill)
+                .clickable(
+                    interactionSource = null,
+                    indication = ripple,
+                    role = Role.Button,
+                    onClick = onClick,
+                ).padding(horizontal = DishSpace.s4, vertical = DishSpace.s2),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(DishSpace.s2),
-            modifier =
-                Modifier
-                    .clip(DishShape.pill)
-                    .background(fill)
-                    .padding(horizontal = DishSpace.s4, vertical = DishSpace.s2),
-        ) {
-            if (iconRes != null) {
-                Icon(
-                    painter = painterResource(id = iconRes),
-                    contentDescription = null,
-                    tint = tint,
-                    modifier = Modifier.size(DishSize.glyphSm),
-                )
-            }
-            Text(
-                text = label,
-                style = DishType.caption,
-                color = tint,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+        if (iconRes != null) {
+            DishIcon(
+                iconRes = iconRes,
+                tint = tint,
+                size = DishSize.glyphSm,
             )
         }
+        DishText(
+            text = label,
+            style = DishType.caption,
+            color = tint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -273,6 +270,7 @@ private fun SessionBarPrimaryRow(
     floatLabel: String,
     backgroundLabel: String,
     multiPc: Boolean,
+    expanded: Boolean,
     onExpandToggle: () -> Unit,
     onOpenMouse: () -> Unit,
     onDimNow: () -> Unit,
@@ -280,44 +278,19 @@ private fun SessionBarPrimaryRow(
     onKeepInBackground: () -> Unit,
     onToggleMicMute: () -> Unit,
 ) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(DishSpace.s4),
-        verticalArrangement = Arrangement.spacedBy(DishSpace.s3),
-        itemVerticalAlignment = Alignment.CenterVertically,
+    DishWrapRow(
+        horizontalSpacing = DishSpace.s4,
+        verticalSpacing = DishSpace.s3,
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
-            modifier =
-                if (multiPc) {
-                    Modifier
-                        .defaultMinSize(minHeight = DishSize.target)
-                        .clickable(role = Role.Button, onClick = onExpandToggle)
-                } else {
-                    Modifier
-                },
-        ) {
-            DishStatusDot(tone = DishTone.SUCCESS)
-            Column {
-                Text(
-                    text = ui.summaryText,
-                    style = DishType.detail,
-                    color = DishTheme.colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (ui.detailText.isNotBlank()) {
-                    Text(
-                        text = ui.detailText,
-                        style = DishType.caption,
-                        color = DishTheme.colors.muted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
+        SessionBarSummaryLabel(
+            summaryText = ui.summaryText,
+            detailText = ui.detailText,
+            multiPc = multiPc,
+            expanded = expanded,
+            onExpandToggle = onExpandToggle,
+        )
         if (ui.micLive) {
             MicLivePill(
                 label = micLiveLabel,
@@ -336,6 +309,42 @@ private fun SessionBarPrimaryRow(
             onFloatTile = onFloatTile,
             onKeepInBackground = onKeepInBackground,
         )
+    }
+}
+
+@Composable
+private fun SessionBarSummaryLabel(
+    summaryText: String,
+    detailText: String,
+    multiPc: Boolean,
+    expanded: Boolean,
+    onExpandToggle: () -> Unit,
+) {
+    val colors = DishTheme.colors
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
+        modifier = Modifier.sessionBarExpandToggle(multiPc, expanded, onExpandToggle),
+    ) {
+        DishStatusDot(tone = DishTone.SUCCESS)
+        Column {
+            DishText(
+                text = summaryText,
+                style = DishType.detail,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (detailText.isNotBlank()) {
+                DishText(
+                    text = detailText,
+                    style = DishType.caption,
+                    color = colors.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 
@@ -359,31 +368,24 @@ private fun SessionBarActionButtons(
         )
     }
     if (ui.canFloatTile && floatLabel.isNotBlank()) {
-        TextButton(onClick = onFloatTile) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_float_tile),
-                contentDescription = null,
-                tint = DishTheme.colors.primary,
-                modifier = Modifier.size(DishSize.glyphSm),
-            )
-            Text(text = floatLabel, color = DishTheme.colors.primary, modifier = Modifier.padding(start = DishSpace.s2))
-        }
+        DishTextButton(
+            text = floatLabel,
+            onClick = onFloatTile,
+            iconRes = R.drawable.ic_float_tile,
+        )
     }
     if (ui.canKeepInBackground && backgroundLabel.isNotBlank()) {
-        TextButton(onClick = onKeepInBackground) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_background),
-                contentDescription = null,
-                tint = DishTheme.colors.primary,
-                modifier = Modifier.size(DishSize.glyphSm),
-            )
-            Text(text = backgroundLabel, color = DishTheme.colors.primary, modifier = Modifier.padding(start = DishSpace.s2))
-        }
+        DishTextButton(
+            text = backgroundLabel,
+            onClick = onKeepInBackground,
+            iconRes = R.drawable.ic_background,
+        )
     }
     if (ui.canDim) {
-        TextButton(onClick = onDimNow) {
-            Text(text = dimLabel, color = DishTheme.colors.primary)
-        }
+        DishTextButton(
+            text = dimLabel,
+            onClick = onDimNow,
+        )
     }
 }
 
@@ -393,49 +395,47 @@ private fun MicLivePill(
     muted: Boolean,
     onClick: () -> Unit,
 ) {
-    val tint = if (muted) DishTheme.colors.muted else DishTheme.colors.micChipLive
-    val fill = if (muted) DishTheme.colors.surfaceDim else DishTheme.colors.errorFill
+    val colors = DishTheme.colors
+    val tint = if (muted) colors.muted else colors.micChipLive
+    val fill = if (muted) colors.surfaceDim else colors.errorFill
+    val ripple = remember(tint) { DishColorRipple(color = tint) }
     val haptics = LocalHapticFeedback.current
     val tooltipText = stringResource(id = if (muted) R.string.mic_action_unmute else R.string.mic_action_mute)
     DishTooltip(text = tooltipText) {
-        Box(
-            contentAlignment = Alignment.Center,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(DishSpace.s2),
             modifier =
                 Modifier
-                    .defaultMinSize(minWidth = DishSize.target, minHeight = DishSize.target)
+                    .dishMinTouchTarget()
+                    .dishFocusRing(shape = DishShape.pill, color = colors.primary)
+                    .clip(DishShape.pill)
+                    .drawDishSurface(shape = DishShape.pill, fillColor = fill)
                     .clickable(
+                        interactionSource = null,
+                        indication = ripple,
                         role = Role.Button,
                         onClick = { haptics.dishInvokeWithHaptic(HapticFeedbackType.ContextClick, action = onClick) },
-                    ),
+                    ).padding(horizontal = DishSpace.s4, vertical = DishSpace.s2),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(DishSpace.s2),
-                modifier =
-                    Modifier
-                        .clip(DishShape.pill)
-                        .background(fill)
-                        .padding(horizontal = DishSpace.s4, vertical = DishSpace.s2),
-            ) {
-                Icon(
-                    painter = painterResource(id = if (muted) R.drawable.ic_mic_off else R.drawable.ic_mic),
-                    contentDescription = null,
-                    tint = tint,
-                    modifier = Modifier.size(DishSize.glyphSm),
-                )
-                Text(text = label, style = DishType.caption, color = tint)
-            }
+            DishIcon(
+                iconRes = if (muted) R.drawable.ic_mic_off else R.drawable.ic_mic,
+                tint = tint,
+                size = DishSize.glyphSm,
+            )
+            DishText(text = label, style = DishType.caption, color = tint)
         }
     }
 }
 
 @Composable
 private fun SessionEntriesList(
-    entries: List<DishSessionEntryUi>,
+    entries: DishList<DishSessionEntryUi>,
     openMouseLabel: String,
     compact: Boolean,
     onOpenMouse: (String) -> Unit,
 ) {
+    val colors = DishTheme.colors
     val maxHeight = if (compact) COMPACT_EXPANDED_LIST_MAX_HEIGHT else REGULAR_EXPANDED_LIST_MAX_HEIGHT
     Column(
         verticalArrangement = Arrangement.spacedBy(DishSpace.s3),
@@ -452,138 +452,54 @@ private fun SessionEntriesList(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
+                    DishText(
                         text = entry.pcName,
                         style = DishType.detail,
-                        color = DishTheme.colors.onSurface,
+                        color = colors.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
+                    DishText(
                         text = entry.detail,
                         style = DishType.caption,
-                        color = DishTheme.colors.muted,
+                        color = colors.muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
                 if (entry.canOpenMouse) {
-                    TextButton(onClick = { onOpenMouse(entry.connectionId) }) {
-                        Text(text = openMouseLabel, color = DishTheme.colors.primary)
-                    }
+                    DishTextButton(
+                        text = openMouseLabel,
+                        onClick = { onOpenMouse(entry.connectionId) },
+                    )
                 }
             }
         }
     }
 }
 
-/**
- * Update notice chip (GitHub flavor only; store flavors never supply a visible [DishUpdateChipUi]).
- * In `CompactHeight`, folds into a slim single-row header pill (`compact = true`) so it consumes
- * zero non-scrolling docked vertical chrome (D-080 Law 2).
- */
 @Composable
-fun DishUpdateChip(
-    ui: DishUpdateChipUi?,
-    dismissDescription: String,
-    onOpenUpdate: () -> Unit,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-    compact: Boolean = false,
-) {
-    if (ui == null || !ui.visible) return
-    if (compact) {
-        CompactUpdatePill(
-            ui = ui,
-            dismissDescription = dismissDescription,
-            onOpenUpdate = onOpenUpdate,
-            onDismiss = onDismiss,
-            modifier = modifier,
+private fun Modifier.sessionBarExpandToggle(
+    multiPc: Boolean,
+    expanded: Boolean,
+    onExpandToggle: () -> Unit,
+): Modifier {
+    if (!multiPc) return this
+    val stateDesc =
+        stringResource(
+            id = if (expanded) R.string.session_bar_state_expanded else R.string.session_bar_state_collapsed,
         )
-        return
-    }
-    val floatingElevation = DishShadows.floatingDark.offsetY
-    val borderColor = DishTheme.colors.outlineStrong
-    val border = remember(borderColor) { BorderStroke(1.dp, borderColor) }
-    Surface(
-        onClick = onOpenUpdate,
-        shape = DishShape.floating,
-        color = DishTheme.colors.surfaceFloating,
-        border = border,
-        shadowElevation = floatingElevation,
-        tonalElevation = 0.dp,
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(DishSpace.s4),
-            modifier = Modifier.padding(horizontal = DishSpace.s6, vertical = DishSpace.s4),
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = ui.headline, style = DishType.detail, color = DishTheme.colors.onSurface)
-                if (ui.detail.isNotBlank()) {
-                    Text(text = ui.detail, style = DishType.caption, color = DishTheme.colors.muted)
-                }
-            }
-            if (ui.dismissible) {
-                DishTooltip(text = dismissDescription) {
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_close),
-                            contentDescription = dismissDescription,
-                            tint = DishTheme.colors.muted,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CompactUpdatePill(
-    ui: DishUpdateChipUi,
-    dismissDescription: String,
-    onOpenUpdate: () -> Unit,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val borderColor = DishTheme.colors.outline
-    val border = remember(borderColor) { BorderStroke(1.dp, borderColor) }
-    Surface(
-        onClick = onOpenUpdate,
-        shape = DishShape.pill,
-        color = DishTheme.colors.primaryFill,
-        border = border,
-        modifier = modifier,
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
-            modifier = Modifier.padding(horizontal = DishSpace.s5, vertical = DishSpace.s2),
-        ) {
-            Text(
-                text = ui.headline,
-                style = DishType.caption,
-                color = DishTheme.colors.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            if (ui.dismissible) {
-                DishTooltip(text = dismissDescription) {
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_close),
-                            contentDescription = dismissDescription,
-                            tint = DishTheme.colors.muted,
-                            modifier = Modifier.size(DishSize.glyphSm),
-                        )
-                    }
-                }
-            }
-        }
-    }
+    return this
+        .defaultMinSize(minHeight = DishSize.target)
+        .dishFocusRing(shape = DishShape.control, color = DishTheme.colors.primary)
+        .clip(DishShape.control)
+        .semantics { stateDescription = stateDesc }
+        .clickable(
+            interactionSource = null,
+            indication = LocalIndication.current,
+            role = Role.Button,
+            onClick = onExpandToggle,
+        )
 }
 
 private val CompactBarPadding = PaddingValues(horizontal = DishSpace.s5, vertical = DishSpace.s2)

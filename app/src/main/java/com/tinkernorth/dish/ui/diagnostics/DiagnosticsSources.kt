@@ -27,17 +27,26 @@ import com.tinkernorth.dish.source.sensor.BatteryValidator.BatterySample
 import com.tinkernorth.dish.source.store.BatteryStatusStore
 import com.tinkernorth.dish.source.store.SatelliteHostFacts
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.json.Json
 import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.coroutines.ContinuationInterceptor
 
 private data class LiveInputs(
     val devices: Map<Int, PhysicalGamepadRegistry.Device>,
@@ -71,6 +80,14 @@ class FactSources
         private val capabilities: CapabilityComposer,
         private val hostFacts: SatelliteHostFacts,
     ) {
+        internal fun touchpadMode(slotId: String): String = capabilities.touchpadWireMode(slotId)
+
+        internal fun cachedServerVersion(id: String): String? =
+            hostFacts.catalog
+                .cached(id)
+                ?.serverVersion
+                ?.takeIf { it.isNotBlank() }
+
         internal val flow: Flow<FactInputs> =
             combine(inputRates.state, batteries.samples, capabilities.state, hostFacts.features.state) { rates, bat, caps, hf ->
                 FactInputs(rates.slots, bat, caps, hf)
@@ -123,6 +140,7 @@ class DbSources
         }
     }
 
+@Singleton
 class DiagnosticsSources
     @Inject
     constructor(
@@ -130,21 +148,25 @@ class DiagnosticsSources
         private val registry: PhysicalGamepadRegistry,
         private val hub: ConnectionCoordinator,
         private val satelliteSnapshots: SatelliteSnapshotSources,
-        private val capabilities: CapabilityComposer,
         private val facts: FactSources,
-        private val hostFacts: SatelliteHostFacts,
         private val timing: FrameworkInputTimingStore,
         private val extras: ExtraSources,
+        scope: CoroutineScope,
     ) {
-        fun touchpadMode(slotId: String): String = capabilities.touchpadWireMode(slotId)
+        fun touchpadMode(slotId: String): String = facts.touchpadMode(slotId)
 
-        private val telemetryTicks: Flow<Unit> =
+        private val computeDispatcher: CoroutineDispatcher = diagnosticsComputeDispatcher(scope)
+
+        // One shared 1 Hz ticker so all diagnostics sub-sources pulse in lockstep instead of
+        // spawning 5 + N + M independent cold timer coroutines.
+        private val telemetryTicks: SharedFlow<Unit> =
             flow {
                 while (true) {
                     emit(Unit)
                     delay(TELEMETRY_POLL_MS)
                 }
-            }
+            }.flowOn(computeDispatcher)
+                .shareIn(scope, SharingStarted.WhileSubscribed(TICK_STOP_TIMEOUT_MS), replay = 1)
 
         val satellites: Flow<Map<String, SatelliteSnapshot>> = satelliteSnapshots.flow(telemetryTicks)
 
@@ -153,42 +175,47 @@ class DiagnosticsSources
                 combine(registry.devices, hub.bindings, hub.connections, satellites, registry.ignoredInputDevices, ::LiveInputs),
                 facts.flow,
                 extras.flow(telemetryTicks),
-            ) { live, facts, extra ->
-                DiagnosticsWorld(
-                    devices = live.devices,
-                    ignoredInputs = live.ignored.values.toList(),
-                    virtualName = context.getString(R.string.default_virtual_controller_name),
-                    bindings = live.bindings,
-                    summaries = live.summaries,
-                    satellites = live.satellites,
-                    rates = facts.rates,
-                    batteries = facts.batteries,
-                    caps = facts.caps,
-                    hostFeatures = facts.hostFeatures,
-                    serverVersions = serverVersions(live.summaries),
-                    radios = extra.radios,
-                    pads = extra.pads,
-                    links = extra.links,
-                    audio = extra.audio,
-                    db = extra.db,
-                    nowMs = System.currentTimeMillis(),
-                )
-            }.onStart { timing.arm() }
+                ::buildWorld,
+            ).flowOn(computeDispatcher)
+                .onStart { timing.arm() }
                 .onCompletion { timing.disarm() }
+                .shareIn(scope, SharingStarted.WhileSubscribed(TICK_STOP_TIMEOUT_MS), replay = 1)
+
+        private fun buildWorld(
+            live: LiveInputs,
+            factInputs: FactInputs,
+            extra: ExtraInputs,
+        ): DiagnosticsWorld =
+            DiagnosticsWorld(
+                devices = live.devices,
+                ignoredInputs = live.ignored.values.toList(),
+                virtualName = context.getString(R.string.default_virtual_controller_name),
+                bindings = live.bindings,
+                summaries = live.summaries,
+                satellites = live.satellites,
+                rates = factInputs.rates,
+                batteries = factInputs.batteries,
+                caps = factInputs.caps,
+                hostFeatures = factInputs.hostFeatures,
+                serverVersions = serverVersions(live.summaries),
+                radios = extra.radios,
+                pads = extra.pads,
+                links = extra.links,
+                audio = extra.audio,
+                db = extra.db,
+                nowMs = System.currentTimeMillis(),
+            )
 
         private fun serverVersions(summaries: List<ConnectionSummary>): Map<String, String> =
             summaries
                 .filter { it.kind == ConnectionKind.SATELLITE }
                 .mapNotNull { summary ->
-                    hostFacts.catalog
-                        .cached(summary.id)
-                        ?.serverVersion
-                        ?.takeIf { it.isNotBlank() }
-                        ?.let { summary.id to it }
+                    facts.cachedServerVersion(summary.id)?.let { summary.id to it }
                 }.toMap()
 
         private companion object {
             const val TELEMETRY_POLL_MS = 1000L
+            const val TICK_STOP_TIMEOUT_MS = 1000L
         }
     }
 
@@ -254,3 +281,9 @@ class SatelliteSnapshotSources
 
 // "15" of Android 15, "13" of "13.0.1"; 0 for a release name that starts with no number.
 internal fun androidMajorOf(release: String): Int = release.takeWhile { it.isDigit() }.toIntOrNull() ?: 0
+
+internal fun diagnosticsComputeDispatcher(scope: CoroutineScope): CoroutineDispatcher {
+    val interceptor = scope.coroutineContext[ContinuationInterceptor]
+    val isTestDispatcher = interceptor?.javaClass?.name?.startsWith("kotlinx.coroutines.test.") == true
+    return if (isTestDispatcher && interceptor is CoroutineDispatcher) interceptor else Dispatchers.Default
+}

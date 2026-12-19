@@ -3,12 +3,15 @@
 
 package com.tinkernorth.dish.ui.screens
 
+import androidx.compose.runtime.Immutable
+
 /**
  * Pure draft state machine for the Binding Editor (D-70, D-5, N-14).
  *
  * The Binding Editor drafts ONLY Destination (`hostId`) and Emulated controller type (`emulatedType`),
  * keeping immediate per-controller toggles on `ControllerDetailScreen`.
  */
+@Immutable
 data class BindingEditorDraft(
     val initialHostId: String?,
     val initialEmulatedType: Int?,

@@ -303,6 +303,7 @@
     <string name="notif_bt_adapter_off_body">Turn on Bluetooth to use a controller host.</string>
     <string name="notif_bt_unsupported_title">Bluetooth HID requires Android 9+</string>
     <string name="notif_bt_unsupported_body">This device can\'t pair as a Bluetooth controller.</string>
+    <string name="setup_bth_error_unsupported">Bluetooth HID is not supported on this device.</string>
     <string name="notif_bt_key_missing_title">Re-pair %1$s</string>
     <string name="notif_bt_key_missing_body">The host forgot its end of the pairing. Forget on both sides + re-pair.</string>
     <string name="notif_bt_bond_removed_title">%1$s unpaired</string>

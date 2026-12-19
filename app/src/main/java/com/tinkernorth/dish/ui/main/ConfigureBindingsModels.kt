@@ -2,6 +2,7 @@
 
 package com.tinkernorth.dish.ui.main
 
+import androidx.compose.runtime.Immutable
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
@@ -29,6 +30,7 @@ fun BindingLink.iconRes(): Int =
         BindingLink.USB -> R.drawable.ic_gamepad
     }
 
+@Immutable
 data class BindingHost(
     val id: String,
     val label: String,
@@ -45,6 +47,7 @@ internal fun destinationPotential(candidates: List<SlotCapabilities>): Capabilit
         CapabilitySet(acc.features + (c.transport intersect c.type intersect c.host).features)
     }
 
+@Immutable
 data class BindingSnapshot(
     val slotId: String,
     val name: String,
@@ -52,7 +55,8 @@ data class BindingSnapshot(
     val directCapable: Boolean,
     val directVerified: Boolean,
     val bound: Boolean,
-    val directPollHz: Int,
+    // Kept defaulted for Wave 2 migration; live measured Direct poll rate lives in PollRateStore.
+    val directPollHz: Int = 0,
     // Used to re-resolve the slot after a USB path switch replaces the
     // framework device with a synthetic twin (or vice versa).
     val vendorId: Int = 0,
@@ -65,11 +69,13 @@ data class BindingSnapshot(
 
 // One "Emulate as" choice. Rendered from the satellite's catalog; `id` is the
 // wire enum value the descriptor carries.
+@Immutable
 data class TypeOption(
     val id: Int,
     val label: String,
 )
 
+@Immutable
 data class BindingDraft(
     val hostId: String?,
     // null until the host's catalog resolves the type (or a remembered/manual pick sets it); never a
@@ -84,9 +90,11 @@ data class BindingDraft(
     val trackpadPick: TrackpadPick? = null,
 )
 
+@Immutable
 sealed interface BindingBlocker {
     data object InputLost : BindingBlocker
 
+    @Immutable
     data class HostLost(
         val hostLabel: String,
         val reconnecting: Boolean,
@@ -98,6 +106,7 @@ sealed interface BindingBlocker {
 // The "Emulate as" type is host-owned: a satellite host resolves it from the catalog, so the
 // configure screen shows a loader until it arrives (Error → tap-to-retry) rather than a guessed
 // default. A Bluetooth host is always Ready (its type is profile-driven).
+@Immutable
 sealed interface TypeLoad {
     data object Loading : TypeLoad
 
@@ -106,6 +115,7 @@ sealed interface TypeLoad {
     data object Error : TypeLoad
 }
 
+@Immutable
 data class ConfigUiState(
     val loaded: Boolean = false,
     val snapshot: BindingSnapshot? = null,
@@ -117,6 +127,7 @@ data class ConfigUiState(
     val trackpadChoices: List<TrackpadPick> = emptyList(),
     val trackpadPickInForce: TrackpadPick = TrackpadPick.OFF,
     val connections: List<ConnectionSummary> = emptyList(),
+    val connectionsById: Map<String, ConnectionSummary> = emptyMap(),
     val knownHostLabels: Map<String, String> = emptyMap(),
     val controllerPresent: Boolean = true,
     val dismissedUnsteadyHostIds: Set<String> = emptySet(),
@@ -209,7 +220,7 @@ data class ConfigUiState(
             if (!controllerPresent) return BindingBlocker.InputLost
             if (isMoonlightHost) return null
             val hostId = draft?.hostId ?: return null
-            val summary = connections.firstOrNull { it.id == hostId }
+            val summary = connectionsById[hostId] ?: connections.firstOrNull { it.id == hostId }
             return when {
                 summary == null || !summary.live.isLiveLink() ->
                     BindingBlocker.HostLost(
@@ -252,6 +263,7 @@ data class ConfigUiState(
     val inputUnknown: Boolean get() = !inputFuncs.known
 }
 
+@Immutable
 data class ApplyStep(
     val key: String,
     val label: String,
@@ -276,14 +288,17 @@ internal data class ApplyTarget(
     val host: BindingHost,
 )
 
+@Immutable
 sealed interface ApplyState {
     data object Idle : ApplyState
 
+    @Immutable
     data class Running(
         val steps: List<ApplyStep>,
         val doneCount: Int,
     ) : ApplyState
 
+    @Immutable
     data class Finished(
         val errorMessage: String?,
         val warningMessage: String?,

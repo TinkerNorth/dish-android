@@ -242,9 +242,17 @@ internal class GamepadPadRenderer(
         val control = selected ?: return
         val bounds = l.boundsOf(control) ?: return
         val gap = SELECTION_OUTLINE_GAP_DP * density
-        val ring = Box(bounds.left - gap, bounds.top - gap, bounds.right + gap, bounds.bottom + gap)
+        val corner = SELECTION_OUTLINE_CORNER_DP * density
         paintSelection.strokeWidth = SELECTION_OUTLINE_STROKE_DP * density
-        c.drawRoundBox(ring, SELECTION_OUTLINE_CORNER_DP * density, paintSelection)
+        c.drawRoundRect(
+            bounds.left - gap,
+            bounds.top - gap,
+            bounds.right + gap,
+            bounds.bottom + gap,
+            corner,
+            corner,
+            paintSelection,
+        )
     }
 
     private fun drawMicMute(
@@ -268,7 +276,7 @@ internal class GamepadPadRenderer(
         paintTriggerEffect.alpha = alpha
         c.drawRoundBox(rect, r, paintTriggerEffect)
         paintTriggerEffect.alpha = MIC_MUTE_LAMP_ALPHA
-        if (state == GamepadTouchView.MIC_LED_STATE_PULSE) view.postInvalidateOnAnimation()
+        if (state == GamepadTouchView.MIC_LED_STATE_PULSE) view.scheduleMicPulse()
     }
 
     private fun drawDpad(

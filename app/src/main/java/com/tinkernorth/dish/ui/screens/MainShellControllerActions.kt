@@ -8,6 +8,8 @@ import androidx.compose.runtime.Immutable
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
 import com.tinkernorth.dish.ui.kit.DishCardMenuItem
+import com.tinkernorth.dish.ui.kit.DishList
+import com.tinkernorth.dish.ui.kit.toDishList
 import com.tinkernorth.dish.ui.main.ControllerRow
 import com.tinkernorth.dish.ui.main.DishDeepLink
 import com.tinkernorth.dish.ui.main.MainUiState
@@ -123,19 +125,15 @@ internal fun MainShellController.confirmForgetConnection(connectionId: String) {
     }
 }
 
-internal fun buildControllerMenuMap(
+internal fun resolveControllerCardMenuItems(
     context: Context,
-    rows: List<ControllerRow>,
-): Map<String, List<DishCardMenuItem>> =
-    rows.associate { row ->
-        row.slot.id to resolveCardMenuItems(controllerContextMenuSpecs(controllerMenuInputFor(row)), context::getString)
-    }
+    row: ControllerRow,
+): DishList<DishCardMenuItem> =
+    resolveCardMenuItems(controllerContextMenuSpecs(controllerMenuInputFor(row)), context::getString).toDishList()
 
-internal fun buildPcMenuMap(
+internal fun resolvePcCardMenuItems(
     context: Context,
-    ids: List<String>,
+    connectionId: String,
     connectionsUi: ConnectionsUiState,
-): Map<String, List<DishCardMenuItem>> =
-    ids.associateWith { id ->
-        resolveCardMenuItems(pcContextMenuSpecs(pcMenuInputFor(id, connectionsUi)), context::getString)
-    }
+): DishList<DishCardMenuItem> =
+    resolveCardMenuItems(pcContextMenuSpecs(pcMenuInputFor(connectionId, connectionsUi)), context::getString).toDishList()

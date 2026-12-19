@@ -7,7 +7,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,19 +22,16 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishApplyOverlay
@@ -43,11 +39,17 @@ import com.tinkernorth.dish.ui.kit.DishCapabilityChip
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishErrorBanner
 import com.tinkernorth.dish.ui.kit.DishEyebrow
+import com.tinkernorth.dish.ui.kit.DishIconButton
+import com.tinkernorth.dish.ui.kit.DishList
 import com.tinkernorth.dish.ui.kit.DishPrimaryButton
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.kit.DishSelectableRadioRow
 import com.tinkernorth.dish.ui.kit.DishStatusDot
+import com.tinkernorth.dish.ui.kit.DishText
+import com.tinkernorth.dish.ui.kit.DishTextButton
 import com.tinkernorth.dish.ui.kit.DishTone
+import com.tinkernorth.dish.ui.kit.DishWrapRow
+import com.tinkernorth.dish.ui.kit.toDishList
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
@@ -115,6 +117,9 @@ private fun BindingEditorScaffold(
     onRequestLeave: () -> Unit,
 ) {
     val safeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout).union(WindowInsets.ime)
+    val hosts = remember(ui.hosts) { ui.hosts.toDishList() }
+    val types = remember(ui.types) { ui.types.toDishList() }
+    val features = remember(ui.featurePreview) { ui.featurePreview.toDishList() }
     Column(
         modifier =
             Modifier
@@ -137,7 +142,7 @@ private fun BindingEditorScaffold(
             }
             item(key = "dest", contentType = "destination_section") {
                 DestinationPickerCard(
-                    hosts = ui.hosts,
+                    hosts = hosts,
                     selectedHostId = ui.selectedHostId,
                     onSelectHost = onSelectHost,
                     onManageConnections = onManageConnections,
@@ -146,15 +151,15 @@ private fun BindingEditorScaffold(
             if (ui.selectedHostId != null) {
                 item(key = "type", contentType = "emulate_as_section") {
                     EmulateTypePickerCard(
-                        types = ui.types,
+                        types = types,
                         selectedTypeId = ui.selectedTypeId,
                         lastUsedHint = ui.lastUsedHint,
                         onSelectType = onSelectType,
                     )
                 }
             }
-            if (ui.featurePreview.isNotEmpty()) {
-                item(key = "features", contentType = "feature_preview_section") { FeaturePreviewCard(features = ui.featurePreview) }
+            if (features.isNotEmpty()) {
+                item(key = "features", contentType = "feature_preview_section") { FeaturePreviewCard(features = features) }
             }
         }
         BindingEditorFooter(
@@ -179,23 +184,22 @@ private fun BindingEditorTopBar(
                 .fillMaxWidth()
                 .padding(horizontal = DishSpace.s4, vertical = DishSpace.s4),
     ) {
-        IconButton(onClick = onBack) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_chevron_left),
-                contentDescription = stringResource(id = R.string.action_back),
-                tint = DishTheme.colors.onSurface,
-            )
-        }
+        DishIconButton(
+            iconRes = R.drawable.ic_chevron_left,
+            contentDescription = stringResource(id = R.string.action_back),
+            tint = DishTheme.colors.onSurface,
+            onClick = onBack,
+        )
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = DishType.heading, color = DishTheme.colors.onSurface)
-            Text(text = subtitle, style = DishType.caption, color = DishTheme.colors.muted)
+            DishText(text = title, style = DishType.heading, color = DishTheme.colors.onSurface)
+            DishText(text = subtitle, style = DishType.caption, color = DishTheme.colors.muted)
         }
     }
 }
 
 @Composable
 private fun DestinationPickerCard(
-    hosts: List<BindingHostOptionUi>,
+    hosts: DishList<BindingHostOptionUi>,
     selectedHostId: String?,
     onSelectHost: (String) -> Unit,
     onManageConnections: () -> Unit,
@@ -204,7 +208,7 @@ private fun DestinationPickerCard(
         DishEyebrow(text = stringResource(id = R.string.dish_sends_to))
         Spacer(modifier = Modifier.height(DishSpace.s4))
         if (hosts.isEmpty()) {
-            Text(
+            DishText(
                 text = stringResource(id = R.string.dish_no_connections_yet),
                 style = DishType.detail,
                 color = DishTheme.colors.muted,
@@ -215,7 +219,10 @@ private fun DestinationPickerCard(
                 onClick = onManageConnections,
             )
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(DishSpace.s3),
+                modifier = Modifier.fillMaxWidth().selectableGroup(),
+            ) {
                 for (host in hosts) {
                     DishSelectableRadioRow(
                         selected = host.id == selectedHostId,
@@ -226,9 +233,9 @@ private fun DestinationPickerCard(
                             horizontalArrangement = Arrangement.spacedBy(DishSpace.s2),
                         ) {
                             DishStatusDot(tone = host.statusTone)
-                            Text(text = host.label, style = DishType.detail, color = DishTheme.colors.onSurface)
+                            DishText(text = host.label, style = DishType.detail, color = DishTheme.colors.onSurface)
                         }
-                        Text(text = host.kindLabel, style = DishType.caption, color = DishTheme.colors.muted)
+                        DishText(text = host.kindLabel, style = DishType.caption, color = DishTheme.colors.muted)
                     }
                 }
             }
@@ -238,7 +245,7 @@ private fun DestinationPickerCard(
 
 @Composable
 private fun EmulateTypePickerCard(
-    types: List<BindingTypeOptionUi>,
+    types: DishList<BindingTypeOptionUi>,
     selectedTypeId: Int?,
     lastUsedHint: String?,
     onSelectType: (Int) -> Unit,
@@ -247,10 +254,13 @@ private fun EmulateTypePickerCard(
         DishEyebrow(text = stringResource(id = R.string.dish_emulate_as))
         if (lastUsedHint != null) {
             Spacer(modifier = Modifier.height(DishSpace.s2))
-            Text(text = lastUsedHint, style = DishType.caption, color = DishTheme.colors.primary)
+            DishText(text = lastUsedHint, style = DishType.caption, color = DishTheme.colors.primary)
         }
         Spacer(modifier = Modifier.height(DishSpace.s4))
-        Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(DishSpace.s3),
+            modifier = Modifier.fillMaxWidth().selectableGroup(),
+        ) {
             for (option in types) {
                 DishSelectableRadioRow(
                     selected = option.id == selectedTypeId,
@@ -264,7 +274,7 @@ private fun EmulateTypePickerCard(
                         }
                     },
                 ) {
-                    Text(text = option.label, style = DishType.detail, color = DishTheme.colors.onSurface)
+                    DishText(text = option.label, style = DishType.detail, color = DishTheme.colors.onSurface)
                 }
             }
         }
@@ -272,13 +282,13 @@ private fun EmulateTypePickerCard(
 }
 
 @Composable
-internal fun FeaturePreviewCard(features: List<FeaturePreviewChipUi>) {
+internal fun FeaturePreviewCard(features: DishList<FeaturePreviewChipUi>) {
     DishCard {
         DishEyebrow(text = stringResource(id = R.string.binding_what_reaches_game))
         Spacer(modifier = Modifier.height(DishSpace.s4))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
-            verticalArrangement = Arrangement.spacedBy(DishSpace.s3),
+        DishWrapRow(
+            horizontalSpacing = DishSpace.s3,
+            verticalSpacing = DishSpace.s3,
         ) {
             for (item in features) {
                 DishCapabilityChip(
@@ -325,17 +335,20 @@ private fun DiscardDraftDialog(
 ) {
     AlertDialog(
         onDismissRequest = onStay,
-        title = { Text(text = stringResource(id = R.string.binding_discard_title)) },
-        text = { Text(text = stringResource(id = R.string.binding_discard_body)) },
+        title = { DishText(text = stringResource(id = R.string.binding_discard_title), style = DishType.heading) },
+        text = { DishText(text = stringResource(id = R.string.binding_discard_body), style = DishType.detail) },
         confirmButton = {
-            TextButton(onClick = onDiscard) {
-                Text(text = stringResource(id = R.string.action_discard), color = DishTheme.colors.error)
-            }
+            DishTextButton(
+                text = stringResource(id = R.string.action_discard),
+                contentColor = DishTheme.colors.error,
+                onClick = onDiscard,
+            )
         },
         dismissButton = {
-            TextButton(onClick = onStay) {
-                Text(text = stringResource(id = R.string.action_keep_editing))
-            }
+            DishTextButton(
+                text = stringResource(id = R.string.action_keep_editing),
+                onClick = onStay,
+            )
         },
     )
 }

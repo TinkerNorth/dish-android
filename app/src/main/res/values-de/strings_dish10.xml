@@ -75,6 +75,8 @@
     <string name="session_bar_dim">Dimmen</string>
     <string name="session_bar_mic_live">Mikro aktiv</string>
     <string name="session_bar_mouse_ready_pc">Verbunden mit %1$s</string>
+    <string name="session_bar_state_collapsed">Reduziert</string>
+    <string name="session_bar_state_expanded">Erweitert</string>
     <string name="settings_device_name_body">Name, der am PC beim Koppeln oder Streamen angezeigt wird.</string>
     <string name="settings_device_name_label">Gerätename</string>
     <string name="settings_dim_15s">15 s</string>

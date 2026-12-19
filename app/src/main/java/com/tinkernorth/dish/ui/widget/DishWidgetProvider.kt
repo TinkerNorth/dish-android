@@ -14,6 +14,7 @@ import android.os.Bundle
 import android.util.SizeF
 import android.view.View
 import android.widget.RemoteViews
+import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionCoordinator
@@ -91,11 +92,7 @@ class DishWidgetUpdater
             widgetIds: IntArray,
         ) {
             if (widgetIds.isEmpty()) return
-            val state = currentState()
-            for (widgetId in widgetIds) {
-                val options = manager.getAppWidgetOptions(widgetId)
-                manager.updateAppWidget(widgetId, buildRemoteViews(state, options))
-            }
+            pushStateToWidgets(manager, widgetIds, currentState())
         }
 
         fun updateSingleWidget(
@@ -119,7 +116,19 @@ class DishWidgetUpdater
             val component = ComponentName(context, DishWidgetProvider::class.java)
             val ids = manager.getAppWidgetIds(component)
             if (ids.isEmpty()) return
-            for (widgetId in ids) {
+            pushStateToWidgets(manager, ids, state)
+        }
+
+        private fun pushStateToWidgets(
+            manager: AppWidgetManager,
+            widgetIds: IntArray,
+            state: DishWidgetState,
+        ) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                manager.updateAppWidget(widgetIds, buildResponsiveViews(state))
+                return
+            }
+            for (widgetId in widgetIds) {
                 val options = manager.getAppWidgetOptions(widgetId)
                 manager.updateAppWidget(widgetId, buildRemoteViews(state, options))
             }
@@ -130,14 +139,7 @@ class DishWidgetUpdater
             options: Bundle,
         ): RemoteViews {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val compact = buildCompactViews(state)
-                val wide = buildWideViews(state)
-                return RemoteViews(
-                    mapOf(
-                        SizeF(COMPACT_WIDTH_DP, WIDGET_HEIGHT_DP) to compact,
-                        SizeF(WIDGET_WIDE_MIN_WIDTH_DP.toFloat(), WIDGET_HEIGHT_DP) to wide,
-                    ),
-                )
+                return buildResponsiveViews(state)
             }
             val minWidthDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, COMPACT_WIDTH_DP.toInt())
             return when (widgetSizeClassFor(minWidthDp)) {
@@ -145,6 +147,15 @@ class DishWidgetUpdater
                 DishWidgetSizeClass.COMPACT -> buildCompactViews(state)
             }
         }
+
+        @RequiresApi(Build.VERSION_CODES.S)
+        private fun buildResponsiveViews(state: DishWidgetState): RemoteViews =
+            RemoteViews(
+                mapOf(
+                    SizeF(COMPACT_WIDTH_DP, WIDGET_HEIGHT_DP) to buildCompactViews(state),
+                    SizeF(WIDGET_WIDE_MIN_WIDTH_DP.toFloat(), WIDGET_HEIGHT_DP) to buildWideViews(state),
+                ),
+            )
 
         private fun buildCompactViews(state: DishWidgetState): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_dish_compact)
@@ -215,18 +226,19 @@ class DishWidgetUpdater
                     DishWidgetMode.READY -> context.getString(R.string.dish_ready)
                     DishWidgetMode.IDLE -> context.getString(R.string.widget_dish_idle_subtitle)
                 }
-            val dotColor =
-                ContextCompat.getColor(
-                    context,
-                    when (state.mode) {
-                        DishWidgetMode.STREAMING -> R.color.dish_success
-                        DishWidgetMode.READY -> R.color.dish_primary
-                        DishWidgetMode.IDLE -> R.color.dish_muted
-                    },
-                )
+            val dotColorRes =
+                when (state.mode) {
+                    DishWidgetMode.STREAMING -> R.color.dish_success
+                    DishWidgetMode.READY -> R.color.dish_primary
+                    DishWidgetMode.IDLE -> R.color.dish_muted
+                }
             views.setTextViewText(R.id.widgetTitle, title)
             views.setTextViewText(R.id.widgetSubtitle, subtitle)
-            views.setInt(R.id.widgetStatusDot, "setColorFilter", dotColor)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                views.setColorStateList(R.id.widgetStatusDot, "setImageTintList", dotColorRes)
+            } else {
+                views.setInt(R.id.widgetStatusDot, "setColorFilter", ContextCompat.getColor(context, dotColorRes))
+            }
         }
 
         private fun deepLinkPendingIntent(

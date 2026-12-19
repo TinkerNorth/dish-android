@@ -10,6 +10,7 @@ import android.util.Log
 import android.view.View
 import android.widget.Toast
 import androidx.activity.viewModels
+import androidx.appcompat.app.AlertDialog
 import androidx.core.content.FileProvider
 import com.google.android.material.chip.Chip
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -33,6 +34,7 @@ class SupportReportActivity : BaseGamepadHostActivity() {
     // The controller chips the screen shows, by the slot each names.
     private var renderedSlots: List<String> = emptyList()
     private var defaultApplied = false
+    private var previewDialog: AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -130,14 +132,23 @@ class SupportReportActivity : BaseGamepadHostActivity() {
         }
     }
 
+    override fun onDestroy() {
+        previewDialog?.dismiss()
+        previewDialog = null
+        super.onDestroy()
+    }
+
     private fun showPreview(text: String) {
         val preview = DialogReportPreviewBinding.inflate(layoutInflater)
         preview.tvReportPreview.text = text
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.report_preview)
-            .setView(preview.root)
-            .setPositiveButton(R.string.action_close, null)
-            .show()
+        previewDialog?.dismiss()
+        previewDialog =
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.report_preview)
+                .setView(preview.root)
+                .setPositiveButton(R.string.action_close, null)
+                .setOnDismissListener { previewDialog = null }
+                .show()
     }
 
     private fun sendMail(ready: SupportReportViewModel.Event.MailReady) {

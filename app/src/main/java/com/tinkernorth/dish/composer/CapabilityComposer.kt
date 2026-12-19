@@ -164,22 +164,26 @@ class CapabilityComposer
                 toggles.mic.state,
                 toggles.speaker.state,
                 toggles.global.state,
-            ) { motion, rumble, mic, speaker, global ->
-                SlotToggles(motion, rumble, mic, speaker, global)
-            }
+                ::SlotToggles,
+            ).distinctUntilChanged()
 
         private val slotToggles: Flow<SlotToggles> =
             combine(perSlotToggles, padAudio.routes.state) { t, _ -> t }
 
         private val hostInputs: Flow<HostInputs> =
             combine(hostFacts.features.state, hostFacts.motionBackend.state, padAudio.refusals.state, ::HostInputs)
+                .distinctUntilChanged()
 
         private val bindingInputs: Flow<BindingInputs> =
             combine(hub.bindings, hub.connections, announcedMoonlightPads(hub.moonlightSessions), ::BindingInputs)
+                .distinctUntilChanged()
+
+        private val capabilityDevices: Flow<Map<Int, PhysicalGamepadRegistry.Device>> =
+            registry.devices.distinctUntilChanged(::capabilityDevicesEqual)
 
         override fun upstream(): Flow<Map<String, SlotCapabilities>> =
             combine(
-                registry.devices,
+                capabilityDevices,
                 bindingInputs,
                 slotToggles,
                 hostInputs,
@@ -689,3 +693,23 @@ class CapabilityComposer
             val ALL = CapabilitySet(Feature.entries.toSet())
         }
     }
+
+private fun capabilityDevicesEqual(
+    old: Map<Int, PhysicalGamepadRegistry.Device>,
+    new: Map<Int, PhysicalGamepadRegistry.Device>,
+): Boolean =
+    old === new ||
+        (old.size == new.size && old.all { (id, a) -> new[id]?.let { b -> sameCapabilityDevice(a, b) } == true })
+
+private fun sameCapabilityDevice(
+    a: PhysicalGamepadRegistry.Device,
+    b: PhysicalGamepadRegistry.Device,
+): Boolean =
+    a.vendorId == b.vendorId &&
+        a.productId == b.productId &&
+        a.isUsbSynthetic == b.isUsbSynthetic &&
+        a.transport == b.transport &&
+        a.hasGyro == b.hasGyro &&
+        a.hasRumble == b.hasRumble &&
+        a.hasLightbar == b.hasLightbar &&
+        a.touchpadDeviceId == b.touchpadDeviceId

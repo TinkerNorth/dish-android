@@ -44,6 +44,7 @@ import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.store.UsbPathPreferenceStore
 import com.tinkernorth.dish.source.usb.PathChoice
 import com.tinkernorth.dish.source.usb.PhysicalPadSources
+import com.tinkernorth.dish.source.usb.PollRateStore
 import com.tinkernorth.dish.source.usb.UsbController
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
 import com.tinkernorth.dish.source.usb.UsbPhase
@@ -89,6 +90,7 @@ class MainViewModelTest {
     private lateinit var steamBle: SteamBleManager
     private val steamBlePermissionNeeded = MutableStateFlow(false)
     private lateinit var inputRateStore: InputRateStore
+    private lateinit var pollRateStore: PollRateStore
     private val hostFeaturesStore = SatelliteHostFeaturesStore()
     private lateinit var vm: MainViewModel
 
@@ -128,6 +130,7 @@ class MainViewModelTest {
         every { gamepadRegistry.devices } returns devicesFlow
         every { gamepadRegistry.frameworkCapsFor(any(), any()) } returns null
         every { satellite.events } returns satelliteEvents
+        every { satellite.connections } returns MutableStateFlow(emptyMap())
         every { pathPrefs.state } returns MutableStateFlow(emptyMap())
         inputRateStore =
             InputRateStore(
@@ -136,6 +139,7 @@ class MainViewModelTest {
                 LowPowerSignal(),
                 CoroutineScope(SupervisorJob()),
             )
+        pollRateStore = PollRateStore()
         val context = mockk<Context>(relaxed = true)
         vm =
             MainViewModel(
@@ -143,10 +147,9 @@ class MainViewModelTest {
                 satellite,
                 hub,
                 PhysicalPadSources(gamepadRegistry, native, usbGamepadManager, pathPrefs, steamBle),
-                batteryStore,
                 motionEnabledStore,
                 capabilityComposer,
-                inputRateStore,
+                MainTelemetrySources(batteryStore, inputRateStore, pollRateStore),
                 SatelliteHostFacts(
                     features = hostFeaturesStore,
                     runtime = mockk(),
@@ -1067,10 +1070,9 @@ class MainViewModelTest {
                     satellite,
                     hub,
                     PhysicalPadSources(gamepadRegistry, native, usbGamepadManager, pathPrefs, steamBle),
-                    batteryStore,
                     motionEnabledStore,
                     capabilityComposer,
-                    inputRateStore,
+                    MainTelemetrySources(batteryStore, inputRateStore, pollRateStore),
                     SatelliteHostFacts(
                         features = hostFeaturesStore,
                         runtime = mockk(),
@@ -1127,6 +1129,129 @@ class MainViewModelTest {
 
             assertEquals(2, render.slots.size)
             assertTrue("Expected DefaultDispatcher worker, got $mappingThread", mappingThread.startsWith("DefaultDispatcher-worker"))
+        }
+
+    @Test
+    fun `structuralUiState ignores rate, battery, and poll-rate updates and never recomputes pathCard JNI calls`() =
+        runTest(dispatcher) {
+            devicesFlow.value = mapOf(-1000 to synthetic(-1000, 0x054C, 0x0CE6, pollRateHz = 250))
+            val structuralStates = mutableListOf<MainUiState>()
+            val job = backgroundScope.launch { vm.structuralUiState.collect(structuralStates::add) }
+            dispatcher.scheduler.runCurrent()
+
+            val settled = structuralStates.size
+            assertEquals("Pad", vm.rowFor("-1000")?.slot?.name)
+            val structuralSlot =
+                vm.structuralUiState.value.slots
+                    .first { it.id == "-1000" }
+            assertNull(structuralSlot.battery)
+            assertTrue(
+                vm.structuralUiState.value.inputRates
+                    .isEmpty(),
+            )
+
+            io.mockk.clearMocks(native, answers = false)
+            every { native.getDeviceUrbCount(-1000) } returns 0L
+            inputRateStore.sampleAll(nowMs = 1_000L)
+            every { native.getDeviceUrbCount(-1000) } returns 125L
+            inputRateStore.sampleAll(nowMs = 1_500L)
+            batteryStore.put("-1000", BatterySample(level = 75, status = BatteryValidator.STATUS_DISCHARGING))
+            pollRateStore.record(-1000, 500)
+            dispatcher.scheduler.runCurrent()
+
+            assertEquals(settled, structuralStates.size)
+            verify(exactly = 0) { native.isKnownFastLaneModel(any(), any()) }
+            verify(exactly = 0) { native.modelHasRumble(any(), any()) }
+            verify(exactly = 0) { native.modelHasImu(any(), any()) }
+            verify(exactly = 0) { native.modelHasTouchpad(any(), any()) }
+            job.cancel()
+        }
+
+    @Test
+    fun `rateTelemetryFor, batteryTelemetryFor, and directPollRateFor isolate updates per slot`() =
+        runTest(dispatcher) {
+            devicesFlow.value =
+                mapOf(
+                    -1000 to synthetic(-1000, 1, 2),
+                    7 to PhysicalGamepadRegistry.Device(7, "BT Pad"),
+                )
+            val rate7 = mutableListOf<ControllerRateTelemetry>()
+            val rateVirtual = mutableListOf<ControllerRateTelemetry>()
+            val battery7 = mutableListOf<ControllerBatteryTelemetry>()
+            val directPoll = mutableListOf<Int?>()
+            val j1 = backgroundScope.launch { vm.rateTelemetryFor("7").collect(rate7::add) }
+            val j2 = backgroundScope.launch { vm.rateTelemetryFor(VIRTUAL_SLOT_ID).collect(rateVirtual::add) }
+            val j3 = backgroundScope.launch { vm.batteryTelemetryFor("7").collect(battery7::add) }
+            val j4 = backgroundScope.launch { vm.directPollRateFor("-1000").collect(directPoll::add) }
+            dispatcher.scheduler.runCurrent()
+
+            val initialRate7Count = rate7.size
+            val initialBattery7Count = battery7.size
+
+            // Screen peak Hz wakes virtual slot only, never physical slot "7".
+            inputRateStore.sampleAll(nowMs = 1_000L)
+            repeat(60) { inputRateStore.recordScreenSample() }
+            inputRateStore.sampleAll(nowMs = 1_500L)
+            batteryStore.put("-1000", BatterySample(level = 50, status = BatteryValidator.STATUS_DISCHARGING))
+            pollRateStore.record(-1000, 250)
+            dispatcher.scheduler.runCurrent()
+
+            assertEquals(initialRate7Count, rate7.size)
+            assertEquals(120, rateVirtual.last().screenPeakHz)
+            assertEquals(initialBattery7Count, battery7.size)
+            assertEquals(250, directPoll.last())
+
+            batteryStore.put("7", BatterySample(level = 80, status = BatteryValidator.STATUS_CHARGING))
+            dispatcher.scheduler.runCurrent()
+            assertEquals(BatteryUi(level = 80, charging = true), battery7.last().battery)
+
+            j1.cancel()
+            j2.cancel()
+            j3.cancel()
+            j4.cancel()
+        }
+
+    @Test
+    fun `rowFor stays fresh with no structuralUiState collector and runs pathCard JNI once per change`() =
+        runTest(dispatcher) {
+            io.mockk.clearMocks(native, answers = false)
+            devicesFlow.value = mapOf(42 to routed(42, 0x054C, 0x0CE6))
+            dispatcher.scheduler.runCurrent()
+
+            assertEquals("Pad", vm.rowFor("42")?.slot?.name)
+            verify(exactly = 1) { native.isKnownFastLaneModel(0x054C, 0x0CE6) }
+            verify(exactly = 1) { native.modelHasRumble(0x054C, 0x0CE6) }
+            verify(exactly = 1) { native.modelHasImu(0x054C, 0x0CE6) }
+            verify(exactly = 1) { native.modelHasTouchpad(0x054C, 0x0CE6) }
+
+            // Subscribe and unsubscribe, then advance well past 5s to confirm structural rows never go stale.
+            val sub = backgroundScope.launch { vm.structuralUiState.collect {} }
+            dispatcher.scheduler.runCurrent()
+            sub.cancel()
+            dispatcher.scheduler.advanceTimeBy(10_000L)
+            dispatcher.scheduler.runCurrent()
+
+            val summary =
+                ConnectionSummary(
+                    id = "s:1",
+                    kind = ConnectionKind.SATELLITE,
+                    label = "PC",
+                    detail = "10.0.0.2",
+                    live = LinkState.Connected,
+                    boundSlotIds = listOf("42"),
+                )
+            connectionsFlow.value = listOf(summary)
+            bindingsFlow.value = mapOf("42" to "s:1")
+            devicesFlow.value = mapOf(42 to routed(42, 0x054C, 0x0CE6).copy(name = "DualSense Renamed"))
+            dispatcher.scheduler.runCurrent()
+
+            val updated = vm.rowFor("42")
+            assertEquals("DualSense Renamed", updated?.slot?.name)
+            assertEquals("s:1", updated?.slot?.boundConnectionId)
+
+            devicesFlow.value = emptyMap()
+            dispatcher.scheduler.runCurrent()
+            assertNull(vm.rowFor("42"))
         }
 
     private companion object {

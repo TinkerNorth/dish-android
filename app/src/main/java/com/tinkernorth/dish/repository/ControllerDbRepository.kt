@@ -14,25 +14,33 @@ import com.tinkernorth.dish.core.controllerdb.MANIFEST_FILE
 import com.tinkernorth.dish.core.controllerdb.ParsedDb
 import com.tinkernorth.dish.core.controllerdb.ParsedManifest
 import com.tinkernorth.dish.core.controllerdb.checkFile
+import com.tinkernorth.dish.core.controllerdb.localeOfStringsPath
 import com.tinkernorth.dish.core.controllerdb.parseControllerDb
 import com.tinkernorth.dish.core.controllerdb.parseManifest
-import com.tinkernorth.dish.core.controllerdb.stringsOf
+import com.tinkernorth.dish.core.controllerdb.parseStrings
+import com.tinkernorth.dish.core.controllerdb.stringsLocaleFor
+import com.tinkernorth.dish.core.controllerdb.stringsLocaleForList
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.IOException
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
 // The controller database's two copies: the bundled one in the APK's assets, and the last verified
 // download under the app's files directory. A download is written whole into a directory beside
-// the cache and renamed over it, so a reader sees the old copy or the new one, never half of one,
-// and every file is checked against its manifest again when it is read.
+// the cache and renamed over it, so a reader sees the old copy or the new one, never half of one.
+// Downloaded files in filesDir are always SHA-256 verified against their manifest on read; bundled
+// APK assets are already integrity-protected by APK signing and skip redundant SHA-256 hashing.
+// Only English and the active locale are parsed eagerly; any other locale is loaded lazily on demand.
 @Singleton
 class ControllerDbRepository internal constructor(
     private val cacheRoot: File,
     private val readBundled: (String) -> ByteArray,
     private val json: Json,
+    private val activeLocale: () -> String = ::defaultLocaleTag,
 ) {
     @Inject
     constructor(
@@ -42,20 +50,22 @@ class ControllerDbRepository internal constructor(
         cacheRoot = File(context.filesDir, CACHE_DIR),
         readBundled = { path -> readAsset(context, path) },
         json = json,
+        activeLocale = { contextLocaleTag(context) },
     )
 
     private val writeLock = Any()
 
     // The copy built from the same file the native tables were generated from; a bundled copy that
     // does not load is a broken APK.
-    fun bundled(): LoadedControllerDb = loadFrom(readBundled) ?: error("the bundled controller database does not load")
+    fun bundled(): LoadedControllerDb =
+        loadFrom(read = readBundled, verifyHashes = false) ?: error("the bundled controller database does not load")
 
     // The last verified download, or null when there is none or it no longer checks out.
     fun cached(): LoadedControllerDb? {
         val current = File(cacheRoot, CURRENT)
         val dir = if (current.isDirectory) current else File(cacheRoot, PREVIOUS)
         if (!dir.isDirectory) return null
-        return loadFrom { path -> readIfThere(File(dir, path)) }
+        return loadFrom(read = { path -> readIfThere(File(dir, path)) }, verifyHashes = true)
     }
 
     // Whether a download was ever stored here, whether or not it still checks out.
@@ -88,20 +98,71 @@ class ControllerDbRepository internal constructor(
         file.writeBytes(bytes)
     }
 
-    private fun loadFrom(read: (String) -> ByteArray?): LoadedControllerDb? {
+    private fun loadFrom(
+        read: (String) -> ByteArray?,
+        verifyHashes: Boolean,
+    ): LoadedControllerDb? {
         val manifest = read(MANIFEST_FILE)?.let { parseManifest(it, json) } as? ParsedManifest.Ok ?: return null
-        val files = verifiedFiles(manifest.manifest, read) ?: return null
-        return loadedOf(manifest.manifest, files)
+        return if (verifyHashes) {
+            val files = verifiedFiles(manifest.manifest, read) ?: return null
+            loadedFromFiles(manifest.manifest, files)
+        } else {
+            loadedBundled(manifest.manifest, read)
+        }
     }
 
-    // The database and every strings file, English among them; null when any is not what it says.
-    private fun loadedOf(
+    private fun loadedBundled(
+        manifest: ControllerDbManifest,
+        read: (String) -> ByteArray?,
+    ): LoadedControllerDb? {
+        val controllerBytes = read(CONTROLLERS_FILE) ?: return null
+        val db = parseControllerDb(controllerBytes, manifest.dbVersion, json) as? ParsedDb.Ok ?: return null
+        val pathsByLocale = stringsPathsByLocale(manifest)
+        val strings = buildLazyStrings(pathsByLocale, read) ?: return null
+        return LoadedControllerDb(db.db, strings)
+    }
+
+    private fun loadedFromFiles(
         manifest: ControllerDbManifest,
         files: Map<String, ByteArray>,
     ): LoadedControllerDb? {
         val db = parseControllerDb(files.getValue(CONTROLLERS_FILE), manifest.dbVersion, json) as? ParsedDb.Ok ?: return null
-        val strings = stringsOf(files, json)?.takeIf { ENGLISH in it } ?: return null
+        val pathsByLocale = stringsPathsByLocale(manifest)
+        val strings = buildLazyStrings(pathsByLocale) { path -> files[path] } ?: return null
         return LoadedControllerDb(db.db, strings)
+    }
+
+    private fun stringsPathsByLocale(manifest: ControllerDbManifest): Map<String, String> {
+        val paths = LinkedHashMap<String, String>()
+        for (path in manifest.files.keys) {
+            val locale = localeOfStringsPath(path) ?: continue
+            paths[locale] = path
+        }
+        return paths
+    }
+
+    // Eagerly parse English and the active locale (if present), deferring all other locale files
+    // until queried so startup does not read or decode unused translations.
+    private fun buildLazyStrings(
+        pathsByLocale: Map<String, String>,
+        readPath: (String) -> ByteArray?,
+    ): Map<String, Map<String, String>>? {
+        val englishPath = pathsByLocale[ENGLISH] ?: return null
+        val english = readPath(englishPath)?.let { parseStrings(it, json) } ?: return null
+        val eager = ConcurrentHashMap<String, Map<String, String>>()
+        eager[ENGLISH] = english
+        val current = activeLocale()
+        val currentPath = if (current != ENGLISH) pathsByLocale[current] else null
+        if (currentPath != null) {
+            val localized = readPath(currentPath)?.let { parseStrings(it, json) } ?: return null
+            eager[current] = localized
+        }
+        return LazyLocaleStringsMap(
+            parsed = eager,
+            pathsByLocale = pathsByLocale,
+            readPath = readPath,
+            json = json,
+        )
     }
 
     private fun verifiedFiles(
@@ -125,7 +186,49 @@ class ControllerDbRepository internal constructor(
     }
 }
 
+private class LazyLocaleStringsMap(
+    private val parsed: ConcurrentHashMap<String, Map<String, String>>,
+    private val pathsByLocale: Map<String, String>,
+    private val readPath: (String) -> ByteArray?,
+    private val json: Json,
+) : AbstractMap<String, Map<String, String>>() {
+    override val size: Int get() = pathsByLocale.size
+
+    override fun containsKey(key: String): Boolean = key in pathsByLocale
+
+    override fun get(key: String): Map<String, String>? {
+        parsed[key]?.let { return it }
+        val path = pathsByLocale[key] ?: return null
+        val loaded = readPath(path)?.let { parseStrings(it, json) } ?: return null
+        return parsed.putIfAbsent(key, loaded) ?: loaded
+    }
+
+    override val entries: Set<Map.Entry<String, Map<String, String>>>
+        get() {
+            for (locale in pathsByLocale.keys) {
+                if (!parsed.containsKey(locale)) {
+                    val decoded = readPath(pathsByLocale.getValue(locale))?.let { parseStrings(it, json) }
+                    if (decoded != null) {
+                        parsed.putIfAbsent(locale, decoded)
+                    }
+                }
+            }
+            return parsed.entries
+        }
+}
+
 private const val ASSET_DIR = "controllers/v1"
+
+private fun defaultLocaleTag(): String {
+    val locale = Locale.getDefault()
+    return stringsLocaleFor(locale.language, locale.country)
+}
+
+private fun contextLocaleTag(context: Context): String {
+    val locales = context.resources.configuration.locales
+    val pairs = (0 until locales.size()).map { i -> locales[i].let { it.language to it.country } }
+    return stringsLocaleForList(pairs)
+}
 
 private fun readIfThere(file: File): ByteArray? = if (file.isFile) file.readBytes() else null
 

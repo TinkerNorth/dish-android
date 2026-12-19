@@ -5,7 +5,10 @@ package com.tinkernorth.dish.ui.settings
 import android.os.Bundle
 import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -16,9 +19,11 @@ import com.tinkernorth.dish.ui.common.DishNavigator
 import com.tinkernorth.dish.ui.common.NotificationsAsk
 import com.tinkernorth.dish.ui.common.NotificationsAsks
 import com.tinkernorth.dish.ui.common.setupDishToolbar
+import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
 import com.tinkernorth.dish.ui.screens.DishSettingsViewModel
 import com.tinkernorth.dish.ui.screens.SettingsIntent
 import com.tinkernorth.dish.ui.screens.SettingsScreen
+import com.tinkernorth.dish.ui.screens.isReduceMotionEnabled
 import com.tinkernorth.dish.ui.screens.resolveDarkTheme
 import com.tinkernorth.dish.ui.system.requestAddDishQuickSettingsTile
 import com.tinkernorth.dish.ui.theme.DishTheme
@@ -102,8 +107,12 @@ private fun SettingsActivityComposeBody(
     onIntent: (SettingsIntent) -> Unit,
 ) {
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val reduceMotion = remember(context) { isReduceMotionEnabled(context) }
     DishTheme(darkTheme = resolveDarkTheme(themeMode)) {
-        SettingsActivityContentLeaf(viewModel = viewModel, onIntent = onIntent)
+        CompositionLocalProvider(LocalDishReduceMotion provides reduceMotion) {
+            SettingsActivityContentLeaf(viewModel = viewModel, onIntent = onIntent)
+        }
     }
 }
 

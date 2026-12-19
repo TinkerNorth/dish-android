@@ -16,8 +16,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -70,9 +72,10 @@ private fun reachableSinksFlow(
         satConns.values.map { it.slots } + moonConns.values.map { it.pads }
     val innerTrigger: Flow<Unit> =
         if (innerFlows.isEmpty()) flowOf(Unit) else combine(innerFlows) { }
-    return combine(devices, bindings, summaries, presence, innerTrigger) { devs, binds, summ, where, _ ->
-        reachableSinks(padsAbleToReport(devs.keys, where), binds, summ, satConns, moonConns)
-    }
+    val deviceIds: Flow<Set<Int>> = devices.map { it.keys }.distinctUntilChanged()
+    return combine(deviceIds, bindings, summaries, presence, innerTrigger) { ids, binds, summ, where, _ ->
+        reachableSinks(padsAbleToReport(ids, where), binds, summ, satConns, moonConns)
+    }.distinctUntilChanged()
 }
 
 // A pad the window feeds is quiet while Dish has no screen in front, so nothing of it (motion,

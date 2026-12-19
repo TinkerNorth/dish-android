@@ -26,6 +26,7 @@ import com.tinkernorth.dish.source.connection.moonlight.MoonlightManualAddResult
 import com.tinkernorth.dish.source.store.MoonlightHostFactsStore
 import com.tinkernorth.dish.source.store.MouseSurfaceStore
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
+import com.tinkernorth.dish.ui.connections.ConnectionsHostSources
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
 import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
 import io.mockk.coEvery
@@ -359,10 +360,14 @@ class DiscoveryNoChurnDiffTest : SatelliteConnectionManagerFixture() {
         return ConnectionsViewModel(
             context = mockk(relaxed = true),
             hub = hub,
-            satellite = satellite,
-            moonlight = moonlight,
-            store = connStore,
-            hostFeatures = SatelliteHostFeaturesStore(),
+            hosts =
+                ConnectionsHostSources(
+                    satellite = satellite,
+                    moonlight = moonlight,
+                    store = connStore,
+                    hostFeatures = SatelliteHostFeaturesStore(),
+                    hostTelemetry = mockk(relaxed = true),
+                ),
             gamepadRegistry = gamepadRegistry,
             mouseSurfaceStore = MouseSurfaceStore(),
             capabilityComposer = capComposer,

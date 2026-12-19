@@ -47,13 +47,14 @@ internal fun partitionedPcCardsFrom(
     context: Context,
     state: ConnectionsUiState,
     selectedId: String? = null,
+    includeLiveTelemetry: Boolean = true,
 ): PartitionedPcCards {
     val pairedOrKnown = mutableListOf<DishPcCardUi>()
     val discoveredOrUnpaired = mutableListOf<DishPcCardUi>()
     for (row in state.satelliteRows) {
         when (row) {
             is SatelliteRow.Known -> {
-                val card = satelliteKnownCardUi(context, row, row.summary.id == selectedId)
+                val card = satelliteKnownCardUi(context, row, row.summary.id == selectedId, includeLiveTelemetry)
                 if (row.summary.live == LinkState.Found) discoveredOrUnpaired.add(card) else pairedOrKnown.add(card)
             }
             is SatelliteRow.Discovered ->
@@ -64,7 +65,7 @@ internal fun partitionedPcCardsFrom(
     for (row in state.moonlightRows) {
         when (row) {
             is MoonlightRow.Known -> {
-                val card = moonlightKnownCardUi(context, row, row.summary.id == selectedId)
+                val card = moonlightKnownCardUi(context, row, row.summary.id == selectedId, includeLiveTelemetry)
                 if (row.trust.holdsPairing()) pairedOrKnown.add(card) else discoveredOrUnpaired.add(card)
             }
             is MoonlightRow.Discovered -> discoveredOrUnpaired.add(moonlightDiscoveredCardUi(context, row.host, row.host.id == selectedId))
@@ -84,8 +85,9 @@ internal fun allPcCardsFrom(
     context: Context,
     state: ConnectionsUiState,
     selectedId: String? = null,
+    includeLiveTelemetry: Boolean = true,
 ): List<DishPcCardUi> {
-    val partitioned = partitionedPcCardsFrom(context, state, selectedId)
+    val partitioned = partitionedPcCardsFrom(context, state, selectedId, includeLiveTelemetry)
     return partitioned.paired + partitioned.found
 }
 

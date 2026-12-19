@@ -74,6 +74,7 @@ class MouseOverlayActivity : BaseInputOverlayActivity() {
     private var leftHeld = false
     private var rightHeld = false
     private var middleHeld = false
+    private val releaseMiddleClickRunnable = Runnable(::releaseMiddleClick)
 
     // UI-thread only: what the Moonlight host was last told, and the finger anchor the
     // relative moves accumulate against.
@@ -224,6 +225,8 @@ class MouseOverlayActivity : BaseInputOverlayActivity() {
     }
 
     override fun onStop() {
+        views.root.removeCallbacks(releaseMiddleClickRunnable)
+        middleHeld = false
         super.onStop()
         mouseSurfaceStore.setOpen(mouseSurfaceKey(), false)
         releaseMoonlightButtons()
@@ -242,7 +245,8 @@ class MouseOverlayActivity : BaseInputOverlayActivity() {
     private fun pulseMiddleClick() {
         middleHeld = true
         report(latestFingers())
-        views.root.postDelayed(::releaseMiddleClick, MIDDLE_CLICK_PULSE_MS)
+        views.root.removeCallbacks(releaseMiddleClickRunnable)
+        views.root.postDelayed(releaseMiddleClickRunnable, MIDDLE_CLICK_PULSE_MS)
     }
 
     private fun releaseMiddleClick() {

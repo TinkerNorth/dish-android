@@ -3,10 +3,8 @@
 
 package com.tinkernorth.dish.ui.screens
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -15,16 +13,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.repository.TrackpadPick
-import com.tinkernorth.dish.source.audio.MicIndicatorState
-import com.tinkernorth.dish.source.store.GlobalFeatureSettings
-import com.tinkernorth.dish.source.store.RemapButton
-import com.tinkernorth.dish.source.store.StickDeadzones
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
+import com.tinkernorth.dish.ui.kit.DishList
 import com.tinkernorth.dish.ui.kit.DishSessionBar
-import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
-import com.tinkernorth.dish.ui.kit.classifyShellPlaceTransition
-import com.tinkernorth.dish.ui.kit.dishContentTransform
+import com.tinkernorth.dish.ui.kit.emptyDishList
+import com.tinkernorth.dish.ui.kit.toDishList
 import com.tinkernorth.dish.ui.main.ConfigureBindingsViewModel
 import com.tinkernorth.dish.ui.main.ControllerRow
 import com.tinkernorth.dish.ui.main.resolveCurrentSlotId
@@ -37,7 +30,7 @@ internal fun SessionBarLeaf(
 ) {
     val context = LocalContext.current
     val playState by sources.play.state.collectAsStateWithLifecycle()
-    val micState by sources.micIndicator.state.collectAsStateWithLifecycle(initialValue = MicIndicatorState.HIDDEN)
+    val micState by sources.micIndicator.state.collectAsStateWithLifecycle()
     val features by sources.hostFeatures.state.collectAsStateWithLifecycle()
     val mainVm = sources.viewModels.main
     val connections by mainVm.connections.collectAsStateWithLifecycle()
@@ -81,22 +74,7 @@ internal fun ShellPlaceRouter(
     sources: MainShellComposeSources,
     onIntent: (ShellIntent) -> Unit,
 ) {
-    val reduceMotion = LocalDishReduceMotion.current
-    AnimatedContent(
-        targetState = place,
-        transitionSpec = {
-            val enteringDetail =
-                (targetState == DishPlace.CONTROLLERS && navState.selectedSlotId != null) ||
-                    (targetState == DishPlace.CONNECTIONS && navState.selectedConnectionId != null)
-            val direction =
-                classifyShellPlaceTransition(
-                    leavingHome = initialState == DishPlace.HOME,
-                    enteringDetail = enteringDetail,
-                )
-            dishContentTransform(direction = direction, reduceMotion = reduceMotion)
-        },
-        label = "dish_shell_place",
-    ) { targetPlace ->
+    DishRetainedTabHost(activePlace = place) { targetPlace ->
         val listState = listStateFor(targetPlace)
         when (targetPlace) {
             DishPlace.HOME ->
@@ -141,51 +119,48 @@ private fun HomePlaceHost(
     onIntent: (ShellIntent) -> Unit,
 ) {
     val context = LocalContext.current
-    val mainUi by sources.viewModels.main.uiState
-        .collectAsStateWithLifecycle()
-    val connUi by sources.viewModels.connections.ui
-        .collectAsStateWithLifecycle()
+    val mainVm = sources.viewModels.main
+    val connVm = sources.viewModels.connections
+    val mainUi by mainVm.structuralUiState.collectAsStateWithLifecycle()
+    val connUi by connVm.ui.collectAsStateWithLifecycle()
     val fgDiscovery by sources.foregroundDiscovery.foregroundDiscoveryActive.collectAsStateWithLifecycle()
     val needsLocalNetwork by sources.foregroundDiscovery.localNetworkNeedsPermission.collectAsStateWithLifecycle()
     val deniedLocalNetwork by sources.foregroundDiscovery.localNetworkDenied.collectAsStateWithLifecycle()
-    val blockers by sources.blockerFeed.blockers.collectAsStateWithLifecycle(initialValue = emptyList())
-    val networkBlocked = remember(blockers) { hasNetworkConnectivityBlocker(blockers) }
-    val controllerCards =
-        remember(context, mainUi) { controllerRowsFrom(mainUi).map { controllerCardUiFrom(context, it, selected = false) } }
-    val controllerMenus = remember(context, mainUi) { buildControllerMenuMap(context, controllerRowsFrom(mainUi)) }
-    val connectionCards = remember(context, connUi) { allPcCardsFrom(context, connUi, selectedId = null) }
-    val connectionMenus = remember(context, connUi, connectionCards) { buildPcMenuMap(context, connectionCards.map { it.id }, connUi) }
+    val networkBlocked by sources.blockerFeed.isNetworkBlocked.collectAsStateWithLifecycle()
+    val rows = remember(mainUi) { controllerRowsFrom(mainUi) }
+    val rowsById = remember(rows) { rows.associateBy { it.slot.id } }
+    val controllerCards = remember(context, rows) { rows.map { controllerCardUiFrom(context, it, selected = false) } }
+    val connectionCards = remember(context, connUi) { allPcCardsFrom(context, connUi, selectedId = null, includeLiveTelemetry = false) }
     val showNoControllersEmpty = remember(mainUi) { showNoControllersEmptyFor(mainUi) }
     val manualScanning = connUi.scanning || connUi.moonlightScanning
     val homeUi =
-        remember(
-            controllerCards,
-            connectionCards,
-            showNoControllersEmpty,
-            fgDiscovery,
-            manualScanning,
-            needsLocalNetwork,
-            deniedLocalNetwork,
-            networkBlocked,
-        ) {
-            HomeScreenUi(
-                controllers = controllerCards,
-                connections = connectionCards,
-                showNoControllersEmpty = showNoControllersEmpty,
-                scanningConnections = fgDiscovery && !needsLocalNetwork,
-                manualScanningConnections = manualScanning,
-                localNetworkNeedsPermission = needsLocalNetwork,
-                localNetworkDenied = deniedLocalNetwork,
-                discoveryBlockedByNetwork = networkBlocked,
-            )
+        HomeScreenUi(
+            controllers = controllerCards,
+            connections = connectionCards,
+            showNoControllersEmpty = showNoControllersEmpty,
+            scanningConnections = fgDiscovery && !needsLocalNetwork,
+            manualScanningConnections = manualScanning,
+            localNetworkNeedsPermission = needsLocalNetwork,
+            localNetworkDenied = deniedLocalNetwork,
+            discoveryBlockedByNetwork = networkBlocked,
+        )
+    val resolveControllerMenu =
+        remember(context, mainVm) {
+            { slotId: String -> mainVm.rowFor(slotId)?.let { resolveControllerCardMenuItems(context, it) } ?: emptyDishList() }
         }
+    val resolveConnectionMenu =
+        remember(context, connVm) { { connectionId: String -> resolvePcCardMenuItems(context, connectionId, connVm.ui.value) } }
     HomeScreen(
         ui = homeUi,
         listState = listState,
         onIntent = { home -> onIntent(mapHomeIntent(home)) },
         headerAccessory = compactUpdateSlot,
-        controllerMenuItemsFor = { controllerMenus[it].orEmpty() },
-        connectionMenuItemsFor = { connectionMenus[it].orEmpty() },
+        onResolveControllerMenuItems = resolveControllerMenu,
+        onResolveConnectionMenuItems = resolveConnectionMenu,
+        controllerBatteryBadge = { slotId -> ControllerBatteryLeaf(slotId = slotId, row = rowsById[slotId], main = mainVm) },
+        controllerTelemetryFooter = { slotId -> ControllerRateLeaf(slotId = slotId, row = rowsById[slotId], main = mainVm) },
+        connectionStatusSuffix = { connectionId -> PcStatusTelemetryLeaf(connectionId = connectionId, connections = connVm) },
+        connectionSessionTelemetry = { card -> PcSessionTelemetryLeaf(card = card, connections = connVm) },
     )
 }
 
@@ -198,33 +173,30 @@ private fun ControllersPlaceHost(
     onIntent: (ShellIntent) -> Unit,
 ) {
     val context = LocalContext.current
-    val mainUi by sources.viewModels.main.uiState
-        .collectAsStateWithLifecycle()
+    val mainVm = sources.viewModels.main
+    val mainUi by mainVm.structuralUiState.collectAsStateWithLifecycle()
     val devices by sources.viewModels.detail.devices
         .collectAsStateWithLifecycle()
-    val rows = remember(mainUi) { controllerRowsFrom(mainUi) }
+    val rows = remember(mainUi) { controllerRowsFrom(mainUi).toDishList() }
+    val rowsById = remember(rows) { rows.associateBy { it.slot.id } }
     val slotIds = remember(rows) { rows.mapTo(hashSetOf()) { it.slot.id } }
     val effectiveSlotId =
         remember(navState.selectedSlotId, navState.selectedControllerIdentity, devices, slotIds) {
             navState.selectedSlotId?.let { id ->
-                navState.selectedControllerIdentity?.let { identity ->
-                    resolveCurrentSlotId(identity, devices, slotIds)
-                } ?: id
+                navState.selectedControllerIdentity?.let { resolveCurrentSlotId(it, devices, slotIds) } ?: id
             }
         }
     LaunchedEffect(effectiveSlotId, navState.selectedSlotId) {
-        syncSelectedSlotAndTwin(
-            effectiveSlotId = effectiveSlotId,
-            navSelectedSlotId = navState.selectedSlotId,
-            controller = sources.controller,
-            bindingViewModel = sources.viewModels.binding,
-        )
+        syncSelectedSlotAndTwin(effectiveSlotId, navState.selectedSlotId, sources.controller, sources.viewModels.binding)
     }
     val controllerCards =
         remember(context, rows, effectiveSlotId) {
-            rows.map { controllerCardUiFrom(context, it, it.slot.id == effectiveSlotId) }
+            rows.map { controllerCardUiFrom(context, it, it.slot.id == effectiveSlotId) }.toDishList()
         }
-    val controllerMenus = remember(context, rows) { buildControllerMenuMap(context, rows) }
+    val resolveControllerMenu =
+        remember(context, mainVm) {
+            { slotId: String -> mainVm.rowFor(slotId)?.let { resolveControllerCardMenuItems(context, it) } ?: emptyDishList() }
+        }
     ControllersScreen(
         controllers = controllerCards,
         selectedSlotId = effectiveSlotId,
@@ -236,8 +208,10 @@ private fun ControllersPlaceHost(
         onFixAction = { onIntent(ShellIntent.ControllerFix(it)) },
         onAddController = { onIntent(ShellIntent.AddController) },
         headerAccessory = compactUpdateSlot,
-        menuItemsFor = { controllerMenus[it].orEmpty() },
+        onResolveMenuItems = resolveControllerMenu,
         onCardMenuAction = { slotId, actionId -> onIntent(ShellIntent.ControllerContextMenu(slotId, actionId)) },
+        batteryBadge = { slotId -> ControllerBatteryLeaf(slotId = slotId, row = rowsById[slotId], main = mainVm) },
+        telemetryFooter = { slotId -> ControllerRateLeaf(slotId = slotId, row = rowsById[slotId], main = mainVm) },
         detailPane = { showBack, animatedSlotId ->
             ControllersDetailPane(
                 sources = sources,
@@ -254,7 +228,7 @@ private fun ControllersPlaceHost(
 @Composable
 private fun ControllersDetailPane(
     sources: MainShellComposeSources,
-    rows: List<ControllerRow>,
+    rows: DishList<ControllerRow>,
     effectiveSlotId: String?,
     showingRemapForSlotId: String?,
     showBack: Boolean,
@@ -266,14 +240,14 @@ private fun ControllersDetailPane(
     }
     val context = LocalContext.current
     val vms = sources.viewModels
-    val detailStores = collectDetailStoreSnapshot(vms.detail)
+    val detailStores = collectSlotDetailStoreSnapshot(effectiveSlotId, vms.detail)
     val configState by vms.binding.ui.collectAsStateWithLifecycle()
     val applyState by vms.binding.applyState.collectAsStateWithLifecycle()
     val connUi by vms.connections.ui.collectAsStateWithLifecycle()
     val hostMeta = remember(connUi) { hostDestinationMetaMap(connUi) }
     val detailRow =
         remember(rows, effectiveSlotId) {
-            rows.firstOrNull { it.slot.id == effectiveSlotId }?.copy(inputRates = null, screenPeakHz = 0)
+            rows.firstOrNull { it.slot.id == effectiveSlotId }
         }
     val detailUi =
         remember(context, detailRow, detailStores, vms.detail, vms.binding, configState, applyState, hostMeta) {
@@ -283,7 +257,7 @@ private fun ControllersDetailPane(
         showingRemapForSlotId != null && detailUi != null ->
             ButtonRemapScreen(
                 controllerName = detailUi.name,
-                overrides = detailStores.remaps[showingRemapForSlotId].orEmpty(),
+                overrides = detailStores.remaps,
                 onSetMapping = { src, dst -> onIntent(ShellIntent.SetRemap(showingRemapForSlotId, src, dst)) },
                 onResetAll = { onIntent(ShellIntent.ResetRemaps(showingRemapForSlotId)) },
                 onBack = { onIntent(ShellIntent.CloseRemap) },
@@ -294,6 +268,15 @@ private fun ControllersDetailPane(
                 showBackButton = showBack,
                 onBack = { onIntent(ShellIntent.SelectController(null)) },
                 onIntent = { onIntent(ShellIntent.Detail(detailUi.slotId, it)) },
+                directPollBadge = {
+                    DirectPollRateLeaf(
+                        slotId = detailUi.slotId,
+                        usbDirectEnabled = detailUi.usbDirectEnabled,
+                        directVerified = detailUi.directVerified,
+                        fallbackPollHz = detailUi.directPollHz,
+                        binding = vms.binding,
+                    )
+                },
             )
         else -> EmptyDetailPane()
     }
@@ -308,25 +291,20 @@ private fun ConnectionsPlaceHost(
     onIntent: (ShellIntent) -> Unit,
 ) {
     val context = LocalContext.current
-    val connUi by sources.viewModels.connections.ui
-        .collectAsStateWithLifecycle()
+    val connVm = sources.viewModels.connections
+    val connUi by connVm.ui.collectAsStateWithLifecycle()
     val blockers by sources.blockerFeed.blockers.collectAsStateWithLifecycle(initialValue = emptyList())
     val fgDiscovery by sources.foregroundDiscovery.foregroundDiscoveryActive.collectAsStateWithLifecycle()
     val needsLocalNetwork by sources.foregroundDiscovery.localNetworkNeedsPermission.collectAsStateWithLifecycle()
     val deniedLocalNetwork by sources.foregroundDiscovery.localNetworkDenied.collectAsStateWithLifecycle()
     val partitionedCards =
         remember(context, connUi, selectedConnectionId) {
-            partitionedPcCardsFrom(context, connUi, selectedConnectionId)
-        }
-    val connectionMenus =
-        remember(context, connUi, partitionedCards) {
-            val ids = partitionedCards.paired.map { it.id } + partitionedCards.found.map { it.id }
-            buildPcMenuMap(context, ids, connUi)
+            partitionedPcCardsFrom(context, connUi, selectedConnectionId, includeLiveTelemetry = false)
         }
     val canPinShortcut = remember(context) { ShortcutManagerCompat.isRequestPinShortcutSupported(context) }
     val manualScanning = connUi.scanning || connUi.moonlightScanning
-    ConnectionsScreen(
-        ui =
+    val screenUi =
+        remember(partitionedCards, blockers, fgDiscovery, manualScanning, needsLocalNetwork, deniedLocalNetwork, selectedConnectionId) {
             ConnectionsScreenUi(
                 pairedCards = partitionedCards.paired,
                 foundCards = partitionedCards.found,
@@ -336,7 +314,12 @@ private fun ConnectionsPlaceHost(
                 localNetworkNeedsPermission = needsLocalNetwork,
                 localNetworkDenied = deniedLocalNetwork,
                 selectedConnectionId = selectedConnectionId,
-            ),
+            )
+        }
+    val resolveConnectionMenu =
+        remember(context, connVm) { { connectionId: String -> resolvePcCardMenuItems(context, connectionId, connVm.ui.value) } }
+    ConnectionsScreen(
+        ui = screenUi,
         listState = listState,
         onScan = { onIntent(ShellIntent.ScanConnections) },
         onAddByAddress = { onIntent(ShellIntent.OpenAddAddressSheet) },
@@ -349,16 +332,12 @@ private fun ConnectionsPlaceHost(
         onPrimaryAction = { onIntent(ShellIntent.ConnectionPrimary(it)) },
         onSecondaryAction = { onIntent(ShellIntent.ConnectionSecondary(it)) },
         headerAccessory = compactUpdateSlot,
-        menuItemsFor = { connectionMenus[it].orEmpty() },
+        onResolveMenuItems = resolveConnectionMenu,
         onCardMenuAction = { connectionId, actionId -> onIntent(ShellIntent.PcContextMenu(connectionId, actionId)) },
+        statusSuffix = { connectionId -> PcStatusTelemetryLeaf(connectionId = connectionId, connections = connVm) },
+        sessionTelemetry = { card -> PcSessionTelemetryLeaf(card = card, connections = connVm) },
         detailPane = { showBack, animatedConnectionId ->
-            ConnectionsDetailPaneLeaf(
-                connUi = connUi,
-                animatedConnectionId = animatedConnectionId,
-                canPinShortcut = canPinShortcut,
-                showBack = showBack,
-                onIntent = onIntent,
-            )
+            ConnectionsDetailPaneLeaf(connUi, animatedConnectionId, canPinShortcut, showBack, onIntent)
         },
     )
 }
@@ -402,33 +381,6 @@ private fun SettingsPlaceHost(
         onIntent = { onIntent(ShellIntent.Settings(it)) },
         headerAccessory = compactUpdateSlot,
     )
-}
-
-@Immutable
-private data class DetailStoreSnapshot(
-    val deadzones: Map<String, StickDeadzones>,
-    val globals: GlobalFeatureSettings,
-    val motion: Map<String, Boolean>,
-    val rumble: Map<String, Boolean>,
-    val mic: Map<String, Boolean>,
-    val speaker: Map<String, Boolean>,
-    val trackpad: Map<String, TrackpadPick>,
-    val remaps: Map<String, Map<RemapButton, RemapButton>>,
-)
-
-@Composable
-private fun collectDetailStoreSnapshot(detailViewModel: ControllerDetailViewModel): DetailStoreSnapshot {
-    val deadzones by detailViewModel.deadzoneMap.collectAsStateWithLifecycle()
-    val globals by detailViewModel.globalFeatures.collectAsStateWithLifecycle()
-    val motion by detailViewModel.motionState.collectAsStateWithLifecycle()
-    val rumble by detailViewModel.rumbleState.collectAsStateWithLifecycle()
-    val mic by detailViewModel.micState.collectAsStateWithLifecycle()
-    val speaker by detailViewModel.speakerState.collectAsStateWithLifecycle()
-    val trackpad by detailViewModel.trackpadState.collectAsStateWithLifecycle()
-    val remaps by detailViewModel.remapMap.collectAsStateWithLifecycle()
-    return remember(deadzones, globals, motion, rumble, mic, speaker, trackpad, remaps) {
-        DetailStoreSnapshot(deadzones, globals, motion, rumble, mic, speaker, trackpad, remaps)
-    }
 }
 
 private fun syncSelectedSlotAndTwin(

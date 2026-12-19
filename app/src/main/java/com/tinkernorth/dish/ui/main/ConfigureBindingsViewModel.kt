@@ -16,6 +16,7 @@ import com.tinkernorth.dish.core.jni.PhysicalInputNative
 import com.tinkernorth.dish.core.model.CapabilitySet
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.SlotCapabilities
+import com.tinkernorth.dish.core.net.DishProtocolCompat
 import com.tinkernorth.dish.core.net.moonlight.fromStored
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.repository.SatelliteCapabilitiesRepository
@@ -30,20 +31,38 @@ import com.tinkernorth.dish.source.store.SlotToggleStores
 import com.tinkernorth.dish.source.system.MicPermissionGate
 import com.tinkernorth.dish.source.usb.PathChoice
 import com.tinkernorth.dish.source.usb.PhysicalPadSources
+import com.tinkernorth.dish.source.usb.PollRateStore
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class ConfigureBindingsHostSources
+    @Inject
+    constructor(
+        val satellite: SatelliteConnectionManager,
+        val moonlight: MoonlightConnectionManager,
+        val hostFacts: SatelliteHostFacts,
+    )
 
 @HiltViewModel
 class ConfigureBindingsViewModel
@@ -55,16 +74,19 @@ class ConfigureBindingsViewModel
         private val toggles: SlotToggleStores,
         private val micPermission: MicPermissionGate,
         private val capabilityComposer: CapabilityComposer,
-        private val satellite: SatelliteConnectionManager,
-        private val moonlight: MoonlightConnectionManager,
-        private val hostFacts: SatelliteHostFacts,
+        private val hosts: ConfigureBindingsHostSources,
+        private val pollRateStore: PollRateStore,
     ) : ViewModel() {
+        private val satellite: SatelliteConnectionManager get() = hosts.satellite
+        private val moonlight: MoonlightConnectionManager get() = hosts.moonlight
+        private val hostFacts: SatelliteHostFacts get() = hosts.hostFacts
         private val gamepadRegistry: PhysicalGamepadRegistry get() = pads.registry
         private val usbGamepadManager: UsbGamepadManager get() = pads.usb
         private val native: PhysicalInputNative get() = pads.native
         private val catalogRepo: SatelliteCatalogRepository get() = hostFacts.catalog
         private val capabilitiesRepo: SatelliteCapabilitiesRepository get() = hostFacts.capabilities
         private val hostFeaturesStore: SatelliteHostFeaturesStore get() = hostFacts.features
+        private val effectiveComputeDispatcher: CoroutineDispatcher = resolveComputeDispatcher(viewModelScope)
 
         private val _ui = MutableStateFlow(ConfigUiState())
         val ui: StateFlow<ConfigUiState> = _ui.asStateFlow()
@@ -94,19 +116,35 @@ class ConfigureBindingsViewModel
         private val _micPermissionRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         val micPermissionRequests: SharedFlow<Unit> = _micPermissionRequests.asSharedFlow()
 
-        private var loadedSlotId: String? = null
+        private val slotLock = Any()
+
+        @Volatile private var loadedSlotId: String? = null
         private var collectorsStarted = false
-        private var currentIdentity: LogicalControllerIdentity? = null
+        private var catalogFetchJob: Job? = null
+
+        @Volatile private var currentIdentity: LogicalControllerIdentity? = null
+
+        /** O(visible) live Direct-USB poll rate leaf backed by [PollRateStore] for [slotId]. */
+        fun directPollRateFor(slotId: String): Flow<Int?> {
+            val deviceId = slotId.toIntOrNull() ?: return flowOf(null)
+            return pollRateStore.rateFor(deviceId)
+        }
 
         fun load(slotId: String) {
-            if (loadedSlotId == slotId) return
-            loadedSlotId = slotId
-            currentIdentity = identityForDevice(slotId, slotId.toIntOrNull()?.let { gamepadRegistry.devices.value[it] })
-            moonlightController.loadedSlotId = slotId
-            applier.dismissResult()
+            val draft =
+                synchronized(slotLock) {
+                    if (loadedSlotId == slotId) return
+                    catalogFetchJob?.cancel()
+                    catalogFetchJob = null
+                    loadedSlotId = slotId
+                    currentIdentity = identityForDevice(slotId, slotId.toIntOrNull()?.let { gamepadRegistry.devices.value[it] })
+                    moonlightController.loadedSlotId = slotId
+                    applier.dismissResult()
 
-            val draft = buildSeedDraft(slotId)
-            _ui.value = seedStateFor(slotId, draft)
+                    val seed = buildSeedDraft(slotId)
+                    _ui.value = seedStateFor(slotId, seed)
+                    seed
+                }
             draft.hostId?.let { refreshTypeOptions(it) }
 
             startCollectorsIfNeeded()
@@ -125,46 +163,79 @@ class ConfigureBindingsViewModel
 
         /** Clears active editor state when leaving controller detail selection. */
         fun clear() {
-            loadedSlotId = null
-            currentIdentity = null
-            moonlightController.loadedSlotId = null
-            applier.cancelApply()
-            _ui.value = ConfigUiState()
+            synchronized(slotLock) {
+                catalogFetchJob?.cancel()
+                catalogFetchJob = null
+                loadedSlotId = null
+                currentIdentity = null
+                moonlightController.loadedSlotId = null
+                applier.cancelApply()
+                _ui.value = ConfigUiState()
+            }
         }
 
         override fun onCleared() {
+            synchronized(slotLock) {
+                catalogFetchJob?.cancel()
+                catalogFetchJob = null
+            }
             applier.cancelApply()
         }
 
         /** Reverts unsaved binding draft edits back to committed/initial baseline (D-82, N-14). */
         fun discardDraft() {
-            val slotId = loadedSlotId ?: return
-            val seed = buildSeedDraft(slotId)
-            val boundHostId = hub.bindings.value[slotId]
-            val boundType = boundHostId?.let { hub.satTypes.value[it to slotId] }
-            _ui.update { state ->
-                state
-                    .copy(
-                        snapshot = buildSnapshot(slotId),
-                        draft = seed,
-                        committedHostId = boundHostId,
-                        committedType = boundType,
-                        committedDirectOn = seed.directOn,
-                        hasUserEditedBinding = false,
-                        moonlight = null,
-                    ).withCapabilities()
-            }
+            val seed =
+                synchronized(slotLock) {
+                    val slotId = loadedSlotId ?: return
+                    catalogFetchJob?.cancel()
+                    catalogFetchJob = null
+                    val seed = buildSeedDraft(slotId)
+                    val boundHostId = hub.bindings.value[slotId]
+                    val boundType = boundHostId?.let { hub.satTypes.value[it to slotId] }
+                    val snap = buildSnapshot(slotId)
+                    _ui.update { state ->
+                        if (!state.loaded || loadedSlotId != slotId) return@update state
+                        state
+                            .copy(
+                                snapshot = snap,
+                                draft = seed,
+                                committedHostId = boundHostId,
+                                committedType = boundType,
+                                committedDirectOn = seed.directOn,
+                                hasUserEditedBinding = false,
+                                moonlight = null,
+                            ).withCapabilities()
+                    }
+                    seed
+                }
             seed.hostId?.let { refreshTypeOptions(it) }
         }
 
         private fun startCollectorsIfNeeded() {
             if (collectorsStarted) return
             collectorsStarted = true
-            hub.connections.onEach(::onConnectionsChanged).launchIn(viewModelScope)
-            hub.bindings.onEach(::onBindingsChanged).launchIn(viewModelScope)
-            gamepadRegistry.devices.onEach(::onDevicesChanged).launchIn(viewModelScope)
-            hostFeaturesStore.state.onEach(::onHostCompatChanged).launchIn(viewModelScope)
-            applier.applyState.onEach(::onApplyStateChanged).launchIn(viewModelScope)
+            hub.connections
+                .onEach(::onConnectionsChanged)
+                .flowOn(effectiveComputeDispatcher)
+                .launchIn(viewModelScope)
+            hub.bindings
+                .onEach(::onBindingsChanged)
+                .flowOn(effectiveComputeDispatcher)
+                .launchIn(viewModelScope)
+            gamepadRegistry.devices
+                .onEach(::onDevicesChanged)
+                .flowOn(effectiveComputeDispatcher)
+                .launchIn(viewModelScope)
+            hostFeaturesStore.state
+                .map(::hostCompatMapFor)
+                .distinctUntilChanged()
+                .onEach(::onHostCompatChanged)
+                .flowOn(effectiveComputeDispatcher)
+                .launchIn(viewModelScope)
+            applier.applyState
+                .onEach(::onApplyStateChanged)
+                .flowOn(effectiveComputeDispatcher)
+                .launchIn(viewModelScope)
             moonlightController.observeEvents()
         }
 
@@ -174,6 +245,7 @@ class ConfigureBindingsViewModel
         ): ConfigUiState {
             val snapshot = buildSnapshot(slotId)
             val conns = hub.connections.value
+            val connsById = conns.associateBy { it.id }
             val boundHostId = hub.bindings.value[slotId]
             val boundType = resolvedTypeForHost(boundHostId, slotId)
             return ConfigUiState(
@@ -183,6 +255,7 @@ class ConfigureBindingsViewModel
                 draft = draft,
                 typeOptions = buildBundledTypeOptions(context),
                 connections = conns,
+                connectionsById = connsById,
                 knownHostLabels = conns.associate { it.id to it.label },
                 controllerPresent = controllerPresent(snapshot),
                 micPermissionGranted = micPermission.granted,
@@ -195,105 +268,140 @@ class ConfigureBindingsViewModel
 
         // Refresh the host list as connections come and go, without disturbing the in-progress draft.
         private fun onConnectionsChanged(latest: List<ConnectionSummary>) {
-            if (loadedSlotId == null) return
-            val nextHosts = buildHosts()
-            _ui.update { state ->
-                state
-                    .copy(
-                        hosts = nextHosts,
-                        connections = latest,
-                        knownHostLabels = state.knownHostLabels + latest.associate { it.id to it.label },
-                    ).withCapabilities()
-            }
-        }
-
-        private fun onBindingsChanged(bindings: Map<String, String>) {
-            val activeId = loadedSlotId ?: return
-            val resolvedId =
-                if (bindings[activeId] == null) {
-                    currentIdentity?.let { resolveCurrentSlotId(it, gamepadRegistry.devices.value, bindings.keys) } ?: activeId
-                } else {
-                    activeId
-                }
-            if (resolvedId != activeId && bindings.containsKey(resolvedId)) {
-                followTwinSlot(resolvedId)
-                return
-            }
-            val boundHostId = bindings[activeId]
-            val boundType = resolvedTypeForHost(boundHostId, activeId)
-            _ui.update { state ->
-                state
-                    .copy(
-                        snapshot = buildSnapshot(activeId),
-                        hosts = buildHosts(),
-                        committedHostId = boundHostId,
-                        committedType = boundType,
-                    ).withCapabilities()
-            }
-        }
-
-        private fun onDevicesChanged(devices: Map<Int, PhysicalGamepadRegistry.Device>) {
-            val activeId = loadedSlotId ?: return
-            val resolvedId = currentIdentity?.let { resolveCurrentSlotId(it, devices) } ?: activeId
-            if (resolvedId != activeId && resolvedId.toIntOrNull()?.let(devices::containsKey) == true) {
-                followTwinSlot(resolvedId)
-            } else {
-                val refreshed = buildSnapshot(activeId)
+            synchronized(slotLock) {
+                val activeId = loadedSlotId ?: return
+                val nextHosts = buildHosts()
+                val nextById = latest.associateBy { it.id }
+                val latestLabels = latest.associate { it.id to it.label }
                 _ui.update { state ->
+                    if (!state.loaded || loadedSlotId != activeId) return@update state
                     state
                         .copy(
-                            snapshot = refreshed,
-                            controllerPresent = computeSlotPresence(refreshed, devices),
+                            hosts = nextHosts,
+                            connections = latest,
+                            connectionsById = nextById,
+                            knownHostLabels = state.knownHostLabels + latestLabels,
                         ).withCapabilities()
                 }
             }
         }
 
-        private fun onHostCompatChanged(features: Map<String, HostFeatureSet>) {
-            if (loadedSlotId == null) return
-            _ui.update { state -> state.copy(hostCompat = features.mapValues { (_, f) -> f.compat }) }
+        private fun onBindingsChanged(bindings: Map<String, String>) {
+            synchronized(slotLock) {
+                val activeId = loadedSlotId ?: return
+                val resolvedId =
+                    if (bindings[activeId] == null) {
+                        currentIdentity?.let { resolveCurrentSlotId(it, gamepadRegistry.devices.value, bindings.keys) } ?: activeId
+                    } else {
+                        activeId
+                    }
+                if (resolvedId != activeId && bindings.containsKey(resolvedId)) {
+                    followTwinSlot(resolvedId)
+                    return
+                }
+                val boundHostId = bindings[activeId]
+                val boundType = resolvedTypeForHost(boundHostId, activeId)
+                val nextSnapshot = buildSnapshot(activeId)
+                val nextHosts = buildHosts()
+                _ui.update { state ->
+                    if (!state.loaded || loadedSlotId != activeId) return@update state
+                    state
+                        .copy(
+                            snapshot = nextSnapshot,
+                            hosts = nextHosts,
+                            committedHostId = boundHostId,
+                            committedType = boundType,
+                        ).withCapabilities()
+                }
+            }
         }
 
-        private fun onApplyStateChanged(apply: ApplyState) {
-            val finished = apply as? ApplyState.Finished ?: return
-            if (finished.errorMessage != null) return
-            val targetSlotId = finished.slotId.ifBlank { loadedSlotId ?: return }
-            if (targetSlotId != loadedSlotId) followTwinSlot(targetSlotId)
-            val snap = buildSnapshot(targetSlotId)
-            _ui.update { state ->
-                val d = state.draft
-                state.copy(
-                    snapshot = snap,
-                    committedHostId = d?.hostId,
-                    committedType = d?.type,
-                    committedDirectOn = d?.directOn == true,
-                    hasUserEditedBinding = false,
-                )
+        private fun onDevicesChanged(devices: Map<Int, PhysicalGamepadRegistry.Device>) {
+            synchronized(slotLock) {
+                val activeId = loadedSlotId ?: return
+                val resolvedId = currentIdentity?.let { resolveCurrentSlotId(it, devices) } ?: activeId
+                if (resolvedId != activeId && resolvedId.toIntOrNull()?.let(devices::containsKey) == true) {
+                    followTwinSlot(resolvedId)
+                } else {
+                    val refreshed = buildSnapshot(activeId)
+                    val present = computeSlotPresence(refreshed, devices)
+                    _ui.update { state ->
+                        if (!state.loaded || loadedSlotId != activeId) return@update state
+                        state
+                            .copy(
+                                snapshot = refreshed,
+                                controllerPresent = present,
+                            ).withCapabilities()
+                    }
+                }
+            }
+        }
+
+        private fun onHostCompatChanged(compat: Map<String, DishProtocolCompat>) {
+            synchronized(slotLock) {
+                val activeId = loadedSlotId ?: return
+                _ui.update { state ->
+                    if (!state.loaded || loadedSlotId != activeId || state.hostCompat == compat) return@update state
+                    state.copy(hostCompat = compat)
+                }
+            }
+        }
+
+        internal fun onApplyStateChanged(apply: ApplyState) {
+            val finished = (apply as? ApplyState.Finished)?.takeIf { it.errorMessage == null } ?: return
+            synchronized(slotLock) {
+                val activeId = loadedSlotId ?: return
+                val targetSlotId = finished.slotId.ifBlank { activeId }
+                if (targetSlotId != activeId) {
+                    val identity = currentIdentity
+                    if (identity == null || !isTwinOfIdentity(identity, targetSlotId, gamepadRegistry.devices.value)) return
+                    followTwinSlot(targetSlotId)
+                }
+                val snap = buildSnapshot(targetSlotId)
+                _ui.update { state ->
+                    if (state.loaded && loadedSlotId == targetSlotId) {
+                        val d = state.draft
+                        state.copy(
+                            snapshot = snap,
+                            committedHostId = d?.hostId,
+                            committedType = d?.type,
+                            committedDirectOn = d?.directOn == true,
+                            hasUserEditedBinding = false,
+                        )
+                    } else {
+                        state
+                    }
+                }
             }
         }
 
         private fun followTwinSlot(newSlotId: String) {
-            loadedSlotId = newSlotId
-            moonlightController.loadedSlotId = newSlotId
-            val dev = newSlotId.toIntOrNull()?.let { gamepadRegistry.devices.value[it] }
-            currentIdentity = currentIdentity?.refreshedWith(newSlotId, dev) ?: identityForDevice(newSlotId, dev)
-            val nextSnapshot = buildSnapshot(newSlotId)
-            val present = computeSlotPresence(nextSnapshot, gamepadRegistry.devices.value)
-            val boundHostId = hub.bindings.value[newSlotId]
-            val boundType = resolvedTypeForHost(boundHostId, newSlotId)
-            val nextDirectOn = seedDirectOn(dev, desiredUsbPathFor(dev))
-            _ui.update { state ->
-                reduceFollowTwinState(
-                    state = state,
-                    newSlotId = newSlotId,
-                    nextSnapshot = nextSnapshot,
-                    nextHosts = buildHosts(),
-                    controllerPresent = present,
-                    boundHostId = boundHostId,
-                    boundType = boundType,
-                    nextDirectOn = nextDirectOn,
-                    capabilityComposer = capabilityComposer,
-                )
+            synchronized(slotLock) {
+                if (loadedSlotId == null) return
+                loadedSlotId = newSlotId
+                moonlightController.loadedSlotId = newSlotId
+                val dev = newSlotId.toIntOrNull()?.let { gamepadRegistry.devices.value[it] }
+                currentIdentity = currentIdentity?.refreshedWith(newSlotId, dev) ?: identityForDevice(newSlotId, dev)
+                val nextSnapshot = buildSnapshot(newSlotId)
+                val nextHosts = buildHosts()
+                val present = computeSlotPresence(nextSnapshot, gamepadRegistry.devices.value)
+                val boundHostId = hub.bindings.value[newSlotId]
+                val boundType = resolvedTypeForHost(boundHostId, newSlotId)
+                val nextDirectOn = seedDirectOn(dev, desiredUsbPathFor(dev))
+                _ui.update { state ->
+                    if (!state.loaded || loadedSlotId != newSlotId) return@update state
+                    reduceFollowTwinState(
+                        state = state,
+                        newSlotId = newSlotId,
+                        nextSnapshot = nextSnapshot,
+                        nextHosts = nextHosts,
+                        controllerPresent = present,
+                        boundHostId = boundHostId,
+                        boundType = boundType,
+                        nextDirectOn = nextDirectOn,
+                        capabilityComposer = capabilityComposer,
+                    )
+                }
             }
         }
 
@@ -464,24 +572,33 @@ class ConfigureBindingsViewModel
         // answered before the satellite lookup: satellite.get() is null for a Moonlight id, which
         // used to leave the type unresolved forever and Apply disabled with it.
         private fun refreshTypeOptions(hostId: String) {
+            synchronized(slotLock) {
+                catalogFetchJob?.cancel()
+                catalogFetchJob = null
+            }
             when (hub.summary(hostId)?.kind) {
-                ConnectionKind.MOONLIGHT -> {
-                    refreshMoonlightTypeOptions(hostId)
-                    return
+                ConnectionKind.MOONLIGHT -> refreshMoonlightTypeOptions(hostId)
+                ConnectionKind.BLUETOOTH -> refreshBluetoothTypeOptions()
+                else -> {
+                    val expectedSlotId = loadedSlotId ?: return
+                    val conn = satellite.get(hostId)
+                    if (conn == null) {
+                        synchronized(slotLock) {
+                            _ui.update { state ->
+                                if (!state.loaded || loadedSlotId != expectedSlotId || state.draft?.hostId != hostId) return@update state
+                                state.copy(typeOptions = buildBundledTypeOptions(context))
+                            }
+                        }
+                    } else {
+                        seedSatelliteTypeOptionsFromCache(expectedSlotId, hostId)
+                        synchronized(slotLock) {
+                            if (loadedSlotId == expectedSlotId) {
+                                catalogFetchJob = viewModelScope.launch { fetchSatelliteCatalog(conn, expectedSlotId, hostId) }
+                            }
+                        }
+                    }
                 }
-                ConnectionKind.BLUETOOTH -> {
-                    refreshBluetoothTypeOptions()
-                    return
-                }
-                else -> Unit
             }
-            val conn = satellite.get(hostId)
-            if (conn == null) {
-                _ui.update { it.copy(typeOptions = buildBundledTypeOptions(context)) }
-                return
-            }
-            seedSatelliteTypeOptionsFromCache(hostId)
-            viewModelScope.launch { fetchSatelliteCatalog(conn, hostId) }
         }
 
         private fun refreshBluetoothTypeOptions() {
@@ -510,47 +627,74 @@ class ConfigureBindingsViewModel
         }
 
         // Fresh resolve for this satellite host: clear any prior error, seed from cache if present.
-        private fun seedSatelliteTypeOptionsFromCache(hostId: String) {
-            _ui.update { state ->
-                val cleared = state.copy(typeFetchFailed = false)
-                val cached = catalogRepo.cached(hostId) ?: return@update cleared
-                applyCatalogDefaultType(
-                    state = cleared.copy(typeOptions = buildCatalogTypeOptions(context, cached.controllerTypes)),
-                    types = cached.controllerTypes,
-                )
+        private fun seedSatelliteTypeOptionsFromCache(
+            expectedSlotId: String,
+            hostId: String,
+        ) {
+            synchronized(slotLock) {
+                _ui.update { state ->
+                    if (!state.loaded || loadedSlotId != expectedSlotId || state.draft?.hostId != hostId) return@update state
+                    val cleared = state.copy(typeFetchFailed = false)
+                    val cached = catalogRepo.cached(hostId) ?: return@update cleared
+                    applyCatalogDefaultType(
+                        state = cleared.copy(typeOptions = buildCatalogTypeOptions(context, cached.controllerTypes)),
+                        types = cached.controllerTypes,
+                    )
+                }
             }
         }
 
         private suspend fun fetchSatelliteCatalog(
             conn: SatelliteConnection,
+            expectedSlotId: String,
             hostId: String,
         ) {
             // Probe live host state first: it seeds the host layer + pre-bind runtime (motion
             // backend up/down) before the catalog round-trip, so the candidate report reflects the
             // real receiver even if the catalog is slow or unreachable.
             capabilitiesRepo.refresh(conn.server.value, hostId)
-            _ui.update { state -> state.withCapabilities() }
+            synchronized(slotLock) {
+                _ui.update { state ->
+                    if (!state.loaded || loadedSlotId != expectedSlotId || state.draft?.hostId != hostId) return@update state
+                    state.withCapabilities()
+                }
+            }
 
             val catalog = catalogRepo.catalogFor(conn.server.value, hostId)
             if (catalog == null) {
-                markCatalogFetchFailed(hostId)
+                markCatalogFetchFailed(expectedSlotId, hostId)
                 return
             }
             // Recompute the gates too: the fetched catalog's per-type features now back the type
             // layer, not just the picker labels.
-            _ui.update { state ->
-                applyCatalogDefaultType(
-                    state = state.copy(typeOptions = buildCatalogTypeOptions(context, catalog.controllerTypes), typeFetchFailed = false),
-                    types = catalog.controllerTypes,
-                ).withCapabilities()
+            synchronized(slotLock) {
+                _ui.update { state ->
+                    if (!state.loaded || loadedSlotId != expectedSlotId || state.draft?.hostId != hostId) return@update state
+                    applyCatalogDefaultType(
+                        state =
+                            state.copy(
+                                typeOptions = buildCatalogTypeOptions(context, catalog.controllerTypes),
+                                typeFetchFailed = false,
+                            ),
+                        types = catalog.controllerTypes,
+                    ).withCapabilities()
+                }
             }
         }
 
         // Surface Error only when nothing is cached: a cache still resolves the type.
-        private fun markCatalogFetchFailed(hostId: String) {
+        private fun markCatalogFetchFailed(
+            expectedSlotId: String,
+            hostId: String,
+        ) {
             val nothingCached = catalogRepo.cached(hostId) == null
             if (!nothingCached) return
-            _ui.update { state -> state.copy(typeFetchFailed = true) }
+            synchronized(slotLock) {
+                _ui.update { state ->
+                    if (!state.loaded || loadedSlotId != expectedSlotId || state.draft?.hostId != hostId) return@update state
+                    state.copy(typeFetchFailed = true)
+                }
+            }
         }
 
         private fun buildSnapshot(slotId: String): BindingSnapshot =
@@ -598,3 +742,6 @@ class ConfigureBindingsViewModel
         private fun desiredUsbPathFor(device: PhysicalGamepadRegistry.Device?): PathChoice? =
             device?.let { usbGamepadManager.controllers.value[vidPidKey(it.vendorId, it.productId)]?.desired }
     }
+
+private fun hostCompatMapFor(features: Map<String, HostFeatureSet>): Map<String, DishProtocolCompat> =
+    features.mapValues { (_, f) -> f.compat }

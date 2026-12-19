@@ -4,120 +4,76 @@
 package com.tinkernorth.dish.ui.kit
 
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLocale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.tinkernorth.dish.R
+import com.tinkernorth.dish.ui.theme.DishColors
 import com.tinkernorth.dish.ui.theme.DishShape
 import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
 
-@Composable
-fun DishTone.foreground(): Color =
+/** Resolves foreground colour for this [DishTone] without composable overhead. */
+fun DishTone.foreground(colors: DishColors): Color =
     when (this) {
-        DishTone.PRIMARY -> DishTheme.colors.primary
-        DishTone.SUCCESS -> DishTheme.colors.success
-        DishTone.WARNING -> DishTheme.colors.warning
-        DishTone.ERROR -> DishTheme.colors.error
-        DishTone.MUTED -> DishTheme.colors.muted
-        DishTone.ON_SURFACE -> DishTheme.colors.onSurface
+        DishTone.PRIMARY -> colors.primary
+        DishTone.SUCCESS -> colors.success
+        DishTone.WARNING -> colors.warning
+        DishTone.ERROR -> colors.error
+        DishTone.MUTED -> colors.muted
+        DishTone.ON_SURFACE -> colors.onSurface
     }
 
-@Composable
-fun DishTone.fill(): Color =
+/** Resolves container fill colour for this [DishTone] without composable overhead. */
+fun DishTone.fill(colors: DishColors): Color =
     when (this) {
-        DishTone.PRIMARY -> DishTheme.colors.primaryFill
-        DishTone.SUCCESS -> DishTheme.colors.successFill
-        DishTone.WARNING -> DishTheme.colors.warningFill
-        DishTone.ERROR -> DishTheme.colors.errorFill
-        DishTone.MUTED -> DishTheme.colors.surfaceDim
-        DishTone.ON_SURFACE -> DishTheme.colors.surfaceDim
+        DishTone.PRIMARY -> colors.primaryFill
+        DishTone.SUCCESS -> colors.successFill
+        DishTone.WARNING -> colors.warningFill
+        DishTone.ERROR -> colors.errorFill
+        DishTone.MUTED -> colors.surfaceDim
+        DishTone.ON_SURFACE -> colors.surfaceDim
     }
 
 @Composable
-fun DishStatusDot(
-    tone: DishTone,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier =
-            modifier
-                .size(DishSize.statusDot)
-                .clip(CircleShape)
-                .background(tone.foreground()),
-    )
-}
+@ReadOnlyComposable
+fun DishTone.foreground(): Color = foreground(DishTheme.colors)
 
 @Composable
-fun DishStatusMark(
-    mark: DishMarkKind,
-    tone: DishTone,
-    modifier: Modifier = Modifier,
-) {
-    val color = tone.foreground()
-    when (mark) {
-        DishMarkKind.SPINNER ->
-            CircularProgressIndicator(
-                modifier = modifier.size(DishSize.glyphSm),
-                color = color,
-                strokeWidth = 2.dp,
-            )
-        DishMarkKind.DOT -> DishStatusDot(tone = tone, modifier = modifier)
-        else ->
-            Icon(
-                painter = painterResource(id = statusMarkDrawable(mark)),
-                contentDescription = null,
-                tint = color,
-                modifier = modifier.size(DishSize.glyphSm),
-            )
-    }
-}
-
-@DrawableRes
-private fun statusMarkDrawable(mark: DishMarkKind): Int =
-    when (mark) {
-        DishMarkKind.DOT, DishMarkKind.SPINNER -> R.drawable.ic_mark_dot
-        DishMarkKind.RING -> R.drawable.ic_mark_ring
-        DishMarkKind.TRIANGLE -> R.drawable.ic_mark_triangle
-        DishMarkKind.CROSS -> R.drawable.ic_mark_cross
-        DishMarkKind.DASH -> R.drawable.ic_mark_dash
-    }
+@ReadOnlyComposable
+fun DishTone.fill(): Color = fill(DishTheme.colors)
 
 @Composable
 fun DishEyebrow(
@@ -127,7 +83,7 @@ fun DishEyebrow(
 ) {
     val platformLocale = LocalLocale.current.platformLocale
     val uppercased = remember(text, platformLocale) { text.uppercase(platformLocale) }
-    Text(
+    DishText(
         text = uppercased,
         style = DishType.eyebrow,
         color = tone.foreground(),
@@ -144,34 +100,41 @@ fun DishCapabilityChip(
     tone: DishTone = DishTone.PRIMARY,
     @DrawableRes iconRes: Int? = null,
 ) {
+    val colors = DishTheme.colors
+    val fgColor = tone.foreground(colors)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DishSpace.s2),
         modifier =
             modifier
-                .clip(DishShape.chip)
-                .background(tone.fill())
-                .border(1.dp, DishTheme.colors.outlineSubtle, DishShape.chip)
-                .padding(horizontal = DishSpace.s4, vertical = DishSpace.s2),
+                .drawDishSurface(
+                    shape = DishShape.chip,
+                    fillColor = tone.fill(colors),
+                    borderColor = colors.outlineSubtle,
+                ).padding(horizontal = DishSpace.s4, vertical = DishSpace.s2),
     ) {
         if (iconRes != null) {
-            Icon(
-                painter = painterResource(id = iconRes),
-                contentDescription = null,
-                tint = tone.foreground(),
-                modifier = Modifier.size(DishSize.glyphSm),
+            DishIcon(
+                iconRes = iconRes,
+                tint = fgColor,
+                size = DishSize.glyphSm,
             )
         }
-        Text(
+        DishText(
             text = label,
             style = DishType.caption,
-            color = tone.foreground(),
+            color = fgColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
+/**
+ * Single-node Foundation card container: zero Material 3 `Surface`, single `drawWithCache`
+ * fill/band/border pass, single `.clip()` only when interactive or banded, lightweight focus ring,
+ * lazy `combinedClickable` + zero-coroutine secondary click, and direct padding on the `Column`.
+ */
 @Composable
 fun DishCard(
     modifier: Modifier = Modifier,
@@ -183,76 +146,36 @@ fun DishCard(
     onLongClickLabel: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val colors = DishTheme.colors
+    val bandColor = bandTone?.foreground(colors)
     val borderColor =
         when {
-            selected -> DishTheme.colors.primary
-            bandTone != null -> bandTone.foreground()
-            else -> DishTheme.colors.outline
+            selected -> colors.primary
+            bandColor != null -> bandColor
+            else -> colors.outline
         }
     val borderWidth = if (selected) 2.dp else 1.dp
-    val border = remember(borderWidth, borderColor) { BorderStroke(borderWidth, borderColor) }
     val cardShape = dishCardShapeFor(groupPosition)
-    val haptics = LocalHapticFeedback.current
-    if (onLongClick != null) {
-        val triggerLongClick = { haptics.dishInvokeWithHaptic(HapticFeedbackType.LongPress, action = onLongClick) }
-        Surface(
-            shape = cardShape,
-            color = DishTheme.colors.surface,
-            border = border,
-            modifier =
-                modifier
-                    .fillMaxWidth()
-                    .clip(cardShape)
-                    .secondaryClickPointer(onSecondaryClick = triggerLongClick)
-                    .combinedClickable(
-                        onClick = onClick ?: {},
-                        onLongClick = triggerLongClick,
-                        onLongClickLabel = onLongClickLabel,
-                        hapticFeedbackEnabled = false,
-                    ),
-        ) {
-            DishCardBody(bandTone = bandTone, content = content)
-        }
-    } else if (onClick != null) {
-        Surface(
-            onClick = onClick,
-            shape = cardShape,
-            color = DishTheme.colors.surface,
-            border = border,
-            modifier = modifier.fillMaxWidth(),
-        ) {
-            DishCardBody(bandTone = bandTone, content = content)
-        }
-    } else {
-        Surface(
-            shape = cardShape,
-            color = DishTheme.colors.surface,
-            border = border,
-            modifier = modifier.fillMaxWidth(),
-        ) {
-            DishCardBody(bandTone = bandTone, content = content)
-        }
-    }
-}
-
-@Composable
-private fun DishCardBody(
-    bandTone: DishTone?,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    val bandColor = bandTone?.foreground()
-    val bandModifier =
-        if (bandColor != null) {
-            Modifier.drawBehind { drawRect(color = bandColor, size = Size(size.width, CARD_BAND_HEIGHT.toPx())) }
-        } else {
-            Modifier
-        }
+    val isInteractive = onClick != null || onLongClick != null
+    val clipModifier = if (isInteractive || bandColor != null) Modifier.clip(cardShape) else Modifier
     Column(
         modifier =
-            Modifier
+            modifier
                 .fillMaxWidth()
-                .then(bandModifier)
-                .padding(
+                .then(clipModifier)
+                .drawDishCardChrome(
+                    shape = cardShape,
+                    surfaceColor = colors.surface,
+                    bandColor = bandColor,
+                    borderColor = borderColor,
+                    borderWidth = borderWidth,
+                ).dishCardInteractionModifier(
+                    cardShape = cardShape,
+                    focusColor = colors.primary,
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                    onLongClickLabel = onLongClickLabel,
+                ).padding(
                     start = DishSpace.cardInset,
                     top = if (bandColor != null) DishSpace.cardInset + CARD_BAND_HEIGHT else DishSpace.cardInset,
                     end = DishSpace.cardInset,
@@ -262,56 +185,147 @@ private fun DishCardBody(
     )
 }
 
+@Composable
+private fun Modifier.dishCardInteractionModifier(
+    cardShape: Shape,
+    focusColor: Color,
+    onClick: (() -> Unit)?,
+    onLongClick: (() -> Unit)?,
+    onLongClickLabel: String?,
+): Modifier {
+    val indication = LocalIndication.current
+    return when {
+        onClick != null && onLongClick != null ->
+            this
+                .dishFocusRing(shape = cardShape, color = focusColor)
+                .combinedClickable(
+                    interactionSource = null,
+                    indication = indication,
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                    onLongClickLabel = onLongClickLabel,
+                    hapticFeedbackEnabled = true,
+                ).dishSecondaryClick(onSecondaryClick = onLongClick)
+        onClick != null ->
+            this
+                .dishFocusRing(shape = cardShape, color = focusColor)
+                .clickable(
+                    interactionSource = null,
+                    indication = indication,
+                    onClick = onClick,
+                )
+        onLongClick != null ->
+            this
+                .dishLongPressOnly(
+                    onLongClick = onLongClick,
+                    onLongClickLabel = onLongClickLabel,
+                ).dishSecondaryClick(onSecondaryClick = onLongClick)
+        else -> this
+    }
+}
+
+private fun Modifier.drawDishCardChrome(
+    shape: Shape,
+    surfaceColor: Color,
+    bandColor: Color?,
+    borderColor: Color,
+    borderWidth: Dp,
+): Modifier =
+    drawWithCache {
+        val bandPx = if (bandColor != null) CARD_BAND_HEIGHT.toPx() else 0f
+        val fillOutline = if (bandColor == null) shape.createOutline(size, layoutDirection, this) else null
+        val strokePx = borderWidth.toPx()
+        val halfStroke = strokePx / 2f
+        val insetSize =
+            Size(
+                width = (size.width - strokePx).coerceAtLeast(0f),
+                height = (size.height - strokePx).coerceAtLeast(0f),
+            )
+        val borderOutline = shape.createOutline(insetSize, layoutDirection, this)
+        val borderStroke = Stroke(width = strokePx)
+        onDrawWithContent {
+            if (bandColor != null) {
+                drawRect(color = bandColor, topLeft = Offset.Zero, size = Size(size.width, bandPx))
+                val bodyHeight = (size.height - bandPx).coerceAtLeast(0f)
+                if (bodyHeight > 0f) {
+                    drawRect(color = surfaceColor, topLeft = Offset(0f, bandPx), size = Size(size.width, bodyHeight))
+                }
+            } else if (fillOutline != null) {
+                drawOutline(outline = fillOutline, color = surfaceColor)
+            }
+            drawContent()
+            translate(left = halfStroke, top = halfStroke) {
+                drawOutline(outline = borderOutline, color = borderColor, style = borderStroke)
+            }
+        }
+    }
+
 /**
- * Full-width selectable radio row/card (D-82) with leading Material 3 radio button, highlighted
- * border and tint when selected, and unmistakable `>= 56 dp` touch target.
+ * Full-width selectable radio row/card (D-82) built on a single Foundation `Row` + Canvas-native
+ * [DishRadioIndicator]: zero Material 3 `Surface`, zero Material 3 `RadioButton` coroutines,
+ * highlighted border/tint when selected, and `>= 56 dp` touch target.
  */
 @Composable
 fun DishSelectableRadioRow(
     selected: Boolean,
     onSelect: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     trailing: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val borderColor = if (selected) DishTheme.colors.primary else DishTheme.colors.outline
-    val borderWidth = if (selected) SELECTED_BORDER_WIDTH else 1.dp
-    val border = remember(borderWidth, borderColor) { BorderStroke(borderWidth, borderColor) }
-    val backgroundColor = if (selected) DishTheme.colors.primaryFill else DishTheme.colors.surface
-    val haptics = LocalHapticFeedback.current
-    Surface(
-        shape = DishShape.card,
-        color = backgroundColor,
-        border = border,
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(DishSpace.s4),
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .selectable(
-                        selected = selected,
-                        role = Role.RadioButton,
-                        onClick = {
-                            haptics.dishInvokeWithHaptic(
-                                type = HapticFeedbackType.SegmentTick,
-                                shouldPerform = !selected,
-                                action = onSelect,
-                            )
-                        },
-                    ).defaultMinSize(minHeight = RADIO_ROW_MIN_HEIGHT)
-                    .padding(horizontal = DishSpace.cardInset, vertical = DishSpace.cardInsetDense),
-        ) {
-            RadioButton(selected = selected, onClick = null)
-            Column(
-                verticalArrangement = Arrangement.spacedBy(DishSpace.s1),
-                modifier = Modifier.weight(1f),
-                content = content,
-            )
-            trailing?.invoke()
+    val colors = DishTheme.colors
+    val borderColor = if (enabled && selected) colors.primary else colors.outline
+    val borderWidth = if (enabled && selected) SELECTED_BORDER_WIDTH else 1.dp
+    val backgroundColor =
+        when {
+            !enabled -> colors.surfaceDim
+            selected -> colors.primaryFill
+            else -> colors.surface
         }
+    val focusModifier = if (enabled) Modifier.dishFocusRing(shape = DishShape.card, color = colors.primary) else Modifier
+    val haptics = LocalHapticFeedback.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(DishSpace.s4),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(DishShape.card)
+                .drawDishCardChrome(
+                    shape = DishShape.card,
+                    surfaceColor = backgroundColor,
+                    bandColor = null,
+                    borderColor = borderColor,
+                    borderWidth = borderWidth,
+                ).then(focusModifier)
+                .selectable(
+                    selected = selected,
+                    enabled = enabled,
+                    interactionSource = null,
+                    indication = LocalIndication.current,
+                    role = Role.RadioButton,
+                    onClick = {
+                        haptics.dishInvokeWithHaptic(
+                            type = HapticFeedbackType.SegmentTick,
+                            shouldPerform = !selected,
+                            action = onSelect,
+                        )
+                    },
+                ).defaultMinSize(minHeight = RADIO_ROW_MIN_HEIGHT)
+                .padding(horizontal = DishSpace.cardInset, vertical = DishSpace.cardInsetDense),
+    ) {
+        DishRadioIndicator(
+            selected = selected,
+            activeColor = if (enabled) colors.primary else colors.disabled,
+            inactiveColor = if (enabled) colors.muted else colors.disabled,
+        )
+        Column(
+            verticalArrangement = Arrangement.spacedBy(DishSpace.s1),
+            modifier = Modifier.weight(1f),
+            content = content,
+        )
+        trailing?.invoke()
     }
 }
 

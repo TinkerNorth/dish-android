@@ -27,10 +27,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CountDownLatch
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -57,6 +55,8 @@ class PhysicalGamepadRegistry
             val name: String,
             // InputDevice.descriptor: the pad's identity across reconnects and restarts, which the id is not.
             val descriptor: String = "",
+            // Compat-only presence marker for disconnecting grace window (set once, never ticked at 1 Hz);
+            // prefer `isDisconnecting`.
             val disconnectingTimeLeftSec: Int? = null,
             val hasGyro: Boolean = false,
             val hasRumble: Boolean = false,
@@ -69,6 +69,8 @@ class PhysicalGamepadRegistry
             val needsReplug: Boolean = false,
             val restoreStuck: Boolean = false,
             val directFailure: DirectClaimFailure? = null,
+            // Static nominal descriptor poll rate only (set once at attach, never mutated by PollRateSampler);
+            // live measured poll rates live in PollRateStore.
             val pollRateHz: Int = 0,
             val vendorId: Int = 0,
             val productId: Int = 0,
@@ -157,18 +159,14 @@ class PhysicalGamepadRegistry
 
         private fun onListenerThread(block: () -> Unit) {
             val handler = listenerHandler ?: return block()
-            val done = CountDownLatch(1)
-            handler.post(LatchedWork(block, done))
-            done.await()
+            handler.post(ListenerWork(block))
         }
 
-        private class LatchedWork(
+        private class ListenerWork(
             private val block: () -> Unit,
-            private val done: CountDownLatch,
         ) : Runnable {
             override fun run() {
                 block()
-                done.countDown()
             }
         }
 
@@ -525,21 +523,29 @@ class PhysicalGamepadRegistry
 
         private fun scheduleDisconnect(device: Device) {
             disconnectJobs.remove(device.id)?.cancel()
+            val snapshot =
+                _devices.updateAndGet { map ->
+                    val cur = map[device.id] ?: return@updateAndGet map
+                    if (cur.isDisconnecting) {
+                        map
+                    } else {
+                        map + (device.id to cur.copy(disconnectingTimeLeftSec = DISCONNECT_GRACE_SEC))
+                    }
+                }
+            if (device.id !in snapshot) return
             disconnectJobs[device.id] =
                 scope.launch {
-                    var remaining = DISCONNECT_GRACE_SEC
-                    while (isActive && remaining > 0) {
-                        val snapshot =
-                            _devices.updateAndGet { map ->
-                                val cur = map[device.id] ?: return@updateAndGet map
-                                map + (device.id to cur.copy(disconnectingTimeLeftSec = remaining))
-                            }
-                        if (device.id !in snapshot) return@launch
-                        delay(DISCONNECT_TICK_MS)
-                        remaining -= 1
+                    val self = coroutineContext[Job]
+                    try {
+                        delay(DISCONNECT_GRACE_MS)
+                        _devices.update { map ->
+                            if (map[device.id]?.isDisconnecting == true) map - device.id else map
+                        }
+                    } finally {
+                        if (self != null) {
+                            disconnectJobs.remove(device.id, self)
+                        }
                     }
-                    _devices.update { it - device.id }
-                    disconnectJobs.remove(device.id)
                 }
         }
 
@@ -591,16 +597,6 @@ class PhysicalGamepadRegistry
             _devices.update { it - deviceId }
         }
 
-        fun updateMeasuredPollRate(
-            deviceId: Int,
-            rateHz: Int,
-        ) {
-            _devices.update { map ->
-                val cur = map[deviceId] ?: return@update map
-                if (cur.pollRateHz == rateHz) map else map + (deviceId to cur.copy(pollRateHz = rateHz))
-            }
-        }
-
         // Pushed at device-add time so the native input thread never crosses back into Java per event.
         private fun pushDeadzones(dev: InputDevice) {
             val src = InputDevice.SOURCE_JOYSTICK
@@ -623,7 +619,7 @@ class PhysicalGamepadRegistry
             // Covers a USB cable jiggle / re-enumeration without holding state long enough that a real removal feels stuck.
             private const val DISCONNECT_GRACE_SEC = 5
 
-            private const val DISCONNECT_TICK_MS = 1000L
+            private const val DISCONNECT_GRACE_MS = 5000L
         }
     }
 

@@ -2,6 +2,7 @@
 
 package com.tinkernorth.dish.ui.connections
 
+import androidx.compose.runtime.Immutable
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.core.model.DiscoveredServer
@@ -15,7 +16,27 @@ import com.tinkernorth.dish.source.connection.SatelliteLiveOccupancy
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightTrustState
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 
+/** Per-host live RTT projection observed by visible PC status leaves. */
+@Immutable
+data class PcStatusTelemetry(
+    val rttMs: Long? = null,
+    val latencyText: String? = null,
+)
+
+/** Per-host live slot occupancy & retry deadline projection observed by visible PC session leaves. */
+@Immutable
+data class PcSessionTelemetry(
+    val ownSlots: Int = 0,
+    val otherSlots: Int = 0,
+    val maxSlots: Int = 0,
+    val showSlotMeter: Boolean = false,
+    val retryAtMs: Long? = null,
+    val occupancySummary: String? = null,
+)
+
+@Immutable
 sealed interface SatelliteRow {
+    @Immutable
     data class Known(
         val summary: ConnectionSummary,
         val compat: DishProtocolCompat = DishProtocolCompat.UNKNOWN,
@@ -29,6 +50,7 @@ sealed interface SatelliteRow {
         val pointerPadNames: List<String> = emptyList(),
         val rttMs: Long? = null,
         val backendUnavailable: Boolean = false,
+        val retryAtMs: Long? = null,
         val retryRemainingSec: Int? = null,
         val closeReason: Int? = null,
         val busy503: Boolean = false,
@@ -39,15 +61,18 @@ sealed interface SatelliteRow {
             get() = mouseControlSupported && protocolVersion >= DISH_PROTOCOL_SESSION_POINTER
     }
 
+    @Immutable
     data class Discovered(
         val server: DiscoveredServer,
     ) : SatelliteRow
 
+    @Immutable
     data class Empty(
         val message: String,
     ) : SatelliteRow
 }
 
+@Immutable
 data class BtRowUi(
     val summary: ConnectionSummary,
     val connectingLabel: String?,
@@ -55,24 +80,30 @@ data class BtRowUi(
     val boundPadName: String? = null,
 )
 
+@Immutable
 sealed interface BluetoothRow {
+    @Immutable
     data class Item(
         val ui: BtRowUi,
     ) : BluetoothRow
 
+    @Immutable
     data class Empty(
         val message: String,
     ) : BluetoothRow
 }
 
 /** What the PIN dialog of a Moonlight pairing the hosts screen started shows. */
+@Immutable
 data class MoonlightPinPrompt(
     val hostName: String,
     val pin: String,
 )
 
 /** Rows for the Moonlight-hosts section, the sibling of [SatelliteRow]. */
+@Immutable
 sealed interface MoonlightRow {
+    @Immutable
     data class Known(
         val summary: ConnectionSummary,
         val trust: MoonlightTrustState,
@@ -83,10 +114,12 @@ sealed interface MoonlightRow {
         val takenOver: Boolean = false,
     ) : MoonlightRow
 
+    @Immutable
     data class Discovered(
         val host: MoonlightHost,
     ) : MoonlightRow
 
+    @Immutable
     data class Empty(
         val message: String,
     ) : MoonlightRow
@@ -95,6 +128,7 @@ sealed interface MoonlightRow {
 const val DEFAULT_SATELLITE_SLOTS = 16
 const val DEFAULT_MOONLIGHT_SLOTS = 4
 
+@Immutable
 data class ConnectionsUiState(
     val satelliteRows: List<SatelliteRow>,
     val bluetoothSummaries: List<ConnectionSummary>,
@@ -164,6 +198,7 @@ fun satelliteRows(
                         summary.id in context.openMouseSlots || summary.boundSlotIds.any { it in context.openMouseSlots },
                     pointerPadNames = context.pointerPadNamesById[summary.id].orEmpty(),
                     backendUnavailable = backendDown,
+                    retryAtMs = diag?.retryAtMs,
                     retryRemainingSec = retrySec,
                     closeReason = diag?.closeReason,
                     busy503 = diag?.busy503 == true,

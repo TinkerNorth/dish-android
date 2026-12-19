@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
 import androidx.activity.viewModels
+import androidx.appcompat.app.AlertDialog
 import androidx.core.view.WindowCompat
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.tinkernorth.dish.R
@@ -23,6 +24,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import java.text.NumberFormat
+import java.util.Locale
 
 // The on-screen pad's arranger (#225): the pad as it plays, where a finger moves a control and the
 // toolbar sizes, hides and shows the picked one.
@@ -31,6 +33,9 @@ class PadArrangeActivity : BaseGamepadHostActivity() {
     private val viewModel: PadArrangeViewModel by viewModels()
 
     private lateinit var binding: ActivityPadArrangeBinding
+    private var cachedPercentLocale: Locale? = null
+    private var cachedPercentFormat: NumberFormat? = null
+    private var activeDialog: AlertDialog? = null
 
     // Floating mic and streaming pills would sit over live controls being positioned in the arranger.
     override val showsMicChip: Boolean get() = false
@@ -85,7 +90,17 @@ class PadArrangeActivity : BaseGamepadHostActivity() {
 
     // 110 %, 110%: the locale's own way of writing a percentage.
     private fun percentText(percent: Int): String {
-        val format = NumberFormat.getPercentInstance(resources.configuration.locales[0])
+        val locale = resources.configuration.locales[0]
+        val existing = cachedPercentFormat
+        val format =
+            if (existing != null && cachedPercentLocale == locale) {
+                existing
+            } else {
+                NumberFormat.getPercentInstance(locale).also {
+                    cachedPercentLocale = locale
+                    cachedPercentFormat = it
+                }
+            }
         return format.format(percent / PERCENT)
     }
 
@@ -133,27 +148,39 @@ class PadArrangeActivity : BaseGamepadHostActivity() {
         return true
     }
 
+    override fun onDestroy() {
+        activeDialog?.dismiss()
+        activeDialog = null
+        super.onDestroy()
+    }
+
     private fun chooseStyle() {
         val styles = GamepadSkin.entries
         val names = styles.map { getString(padSkinNameRes(it)) }.toTypedArray()
         val current = styles.indexOf(viewModel.uiState.value.skin)
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.pad_arrange_action_style)
-            .setSingleChoiceItems(names, current) { dialog, which ->
-                viewModel.chooseSkin(styles[which])
-                dialog.dismiss()
-            }.setNegativeButton(R.string.action_cancel, null)
-            .show()
+        activeDialog?.dismiss()
+        activeDialog =
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.pad_arrange_action_style)
+                .setSingleChoiceItems(names, current) { dialog, which ->
+                    viewModel.chooseSkin(styles[which])
+                    dialog.dismiss()
+                }.setNegativeButton(R.string.action_cancel, null)
+                .setOnDismissListener { activeDialog = null }
+                .show()
     }
 
     private fun confirmReset() {
         val style = getString(padSkinNameRes(viewModel.uiState.value.skin))
-        MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.pad_arrange_reset_title, style))
-            .setMessage(R.string.pad_arrange_reset_body)
-            .setPositiveButton(R.string.pad_arrange_reset_confirm) { _, _ -> viewModel.reset() }
-            .setNegativeButton(R.string.action_cancel, null)
-            .show()
+        activeDialog?.dismiss()
+        activeDialog =
+            MaterialAlertDialogBuilder(this)
+                .setTitle(getString(R.string.pad_arrange_reset_title, style))
+                .setMessage(R.string.pad_arrange_reset_body)
+                .setPositiveButton(R.string.pad_arrange_reset_confirm) { _, _ -> viewModel.reset() }
+                .setNegativeButton(R.string.action_cancel, null)
+                .setOnDismissListener { activeDialog = null }
+                .show()
     }
 
     private companion object {

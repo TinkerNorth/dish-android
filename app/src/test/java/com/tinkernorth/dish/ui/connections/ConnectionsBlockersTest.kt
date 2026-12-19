@@ -3,15 +3,32 @@
 
 package com.tinkernorth.dish.ui.connections
 
+import android.content.Context
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.core.input.GamepadProfile
+import com.tinkernorth.dish.repository.ConnectionStore
 import com.tinkernorth.dish.repository.RememberedBt
+import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
 import com.tinkernorth.dish.source.bluetooth.BtStaleReason
+import com.tinkernorth.dish.source.store.BluetoothPermissionBannerStore
 import com.tinkernorth.dish.source.system.BluetoothAdapterState
+import com.tinkernorth.dish.source.system.BluetoothAdapterStateObserver
 import com.tinkernorth.dish.source.system.BluetoothPermissionState
+import com.tinkernorth.dish.source.system.BluetoothPermissionStateObserver
 import com.tinkernorth.dish.source.system.NetworkState
+import com.tinkernorth.dish.source.system.NetworkStateObserver
 import com.tinkernorth.dish.ui.kit.DishTone
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -89,4 +106,64 @@ class ConnectionsBlockersTest {
         staleBt = staleBt,
         rememberedBt = rememberedBt,
     )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `ConnectionsBlockerFeed observes rememberedBtFlow without calling rememberedBt and exposes lightweight isNetworkBlocked`() =
+        runTest(StandardTestDispatcher()) {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val context =
+                mockk<Context>(relaxed = true) {
+                    every { getString(any()) } returns "str"
+                    every { getString(any(), *anyVararg()) } returns "fmt"
+                }
+            val networkFlow = MutableStateFlow(NetworkState.WIFI)
+            val btAdapterFlow = MutableStateFlow(BluetoothAdapterState.ON)
+            val btPermFlow = MutableStateFlow(btOk)
+            val btDismissedFlow = MutableStateFlow(false)
+            val staleBtFlow = MutableStateFlow<Map<String, BtStaleReason>>(emptyMap())
+            val rememberedBtFlow = MutableStateFlow<List<RememberedBt>>(emptyList())
+
+            val store =
+                mockk<ConnectionStore>(relaxed = true) {
+                    every { this@mockk.rememberedBtFlow } returns rememberedBtFlow
+                }
+            val feed =
+                ConnectionsBlockerFeed(
+                    context = context,
+                    networkState = mockk<NetworkStateObserver> { every { state } returns networkFlow },
+                    btAdapterState = mockk<BluetoothAdapterStateObserver> { every { state } returns btAdapterFlow },
+                    btPermissionState = mockk<BluetoothPermissionStateObserver> { every { state } returns btPermFlow },
+                    btPermissionBannerStore = mockk<BluetoothPermissionBannerStore> { every { state } returns btDismissedFlow },
+                    btRegistry = mockk<BluetoothGamepadRegistry> { every { staleBtIds } returns staleBtFlow },
+                    store = store,
+                    scope = backgroundScope,
+                    computeDispatcher = dispatcher,
+                )
+
+            // Subscribing only to isNetworkBlocked never resolves localized blocker strings.
+            val netJob = backgroundScope.launch { feed.isNetworkBlocked.collect {} }
+            runCurrent()
+            assertFalse(feed.isNetworkBlocked.value)
+
+            networkFlow.value = NetworkState.NONE
+            runCurrent()
+            assertTrue(feed.isNetworkBlocked.value)
+            verify(exactly = 0) { context.getString(any()) }
+            verify(exactly = 0) { store.rememberedBt() }
+
+            // Subscribing to blockers reacts to rememberedBtFlow updates without polling rememberedBt().
+            val blockersJob = backgroundScope.launch { feed.blockers.collect {} }
+            runCurrent()
+            staleBtFlow.value = mapOf("bt:aa" to BtStaleReason.BOND_REMOVED)
+            rememberedBtFlow.value = listOf(remembered)
+            runCurrent()
+
+            assertTrue(feed.blockers.value.any { it.id == "bt-stale:bt:aa" })
+            assertEquals("AA:BB:CC:DD:EE:FF", feed.staleBtMacForBlocker("bt-stale:bt:aa"))
+            verify(exactly = 0) { store.rememberedBt() }
+
+            netJob.cancel()
+            blockersJob.cancel()
+        }
 }

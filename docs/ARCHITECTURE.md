@@ -269,16 +269,30 @@ of, and its reports enter its slot through the native key entry
 com.tinkernorth.dish/
   DishApplication           Hilt entry point
   architecture/             base classes + interface contracts
-  bench/                    the hot-path latency bench's one controller
-  composer/                 pure derivations from one or more sources
+  bench/                    hot-path latency bench controller (`HotPathBenchController`)
+                            and variant-scoped Compose benchmark/profile fixture seeder
+                            (`BenchFixtureSeeder`; 1-line `NoOpBenchFixtureSeeder` in `release`)
+  composer/                 pure derivations from one or more sources (including
+                            `HostTelemetryStore` and `diagnosticsBundle(...)` in
+                            `DiagnosticsBundle.kt`)
   core/                     input mapping, JNI bindings, models, net helpers,
                             the controller database (controllerdb/) and the
                             write verdict (diagnostics/)
   di/                       Hilt modules
   hotpath/                  per-event code that must not allocate or block
   repository/               SharedPreferences-backed CRUD
-  source/                   stateful wrappers (sensors, sockets, BT, stores)
-  ui/                       Activities, adapters, custom views
+  source/                   stateful wrappers (sensors, sockets, BT, stores, `PollRateStore`)
+  ui/                       UI layers:
+                              kit/          pure stateless Compose Foundation design kit
+                              screens/      retained-tab 4-place Compose shell, leaf-isolated
+                                            screens, sheets, and adaptive chrome
+                              theme/        generated Compose tokens (`DishTheme.kt`)
+                              common/       shared Activity plumbing (`BaseGamepadHostActivity`,
+                                            `DishNavigator`, `LowPowerDim`, `StreamTileController`)
+                              diagnostics/  controller/path inspector screens and shared-ticker
+                                            diagnostics sources
+                              main/, connections/, setup/, settings/, donate/, help/
+                                            Activity hosts, ViewModels, mappers, and play overlays
 ```
 
 `source/controllerdb/` fetches and stores the controller database;
@@ -855,6 +869,285 @@ as integer constants instead of including `<android/keycodes.h>`:
 the constants must compile on host, and the values match Android's
 stable input ABI.
 
+## Compose UI architecture and frame-pacing contract
+
+Dish's interactive UI shell (Home, Controllers, Connections, Settings,
+detail screens, and modal sheets) runs in Jetpack Compose, while native
+Canvas play surfaces (`GamepadTouchView`, `TouchpadSurfaceView`,
+`ScrollStripView`, `HoldButtonView`) and `MainActivity`'s `GameActivity`
+input plumbing remain Views. Smooth 60/120 Hz scrolling and instant tab
+switching are enforced by construction across seven invariants rather
+than left to manual profiling.
+
+### Upstream telemetry decoupling (`O(visible)` rule)
+
+Live ticking telemetry MUST NEVER enter structural `StateFlow` models
+(`MainViewModel.structuralUiState`, `ConnectionsUiState`) or
+`PhysicalGamepadRegistry.Device`. Every high-frequency or periodic signal
+lives in its own store or deadline field and is subscribed to only by
+visible leaf composables:
+
+- `source/usb/PollRateStore.kt`: holds live measured Direct-USB poll
+  rates per synthetic device id, quantised to 5 Hz (`RATE_STEP_HZ`) with
+  3 Hz hysteresis (`POLL_RATE_HYSTERESIS_HZ`) and `hasSubscribers` gating
+  so `PollRateSampler` performs zero sampling when unobserved.
+  `PhysicalGamepadRegistry.Device.pollRateHz` stores only the attach-time
+  nominal descriptor rate and is never mutated by `PollRateSampler`.
+- `source/inputrate/InputRateStore.kt`: exposes `uiRates`, which strips
+  `SlotInputRates.lastInputAtMs` and deduplicates emissions so steady
+  500 ms ticks never wake UI observers.
+- `composer/HostTelemetryStore.kt`: decouples per-host RTT, peer slot
+  occupancy, and retry deadlines from structural connection lists behind
+  `SharingStarted.WhileSubscribed(5_000L)` off `Main`
+  (`Dispatchers.Default`); periodic 1 Hz RTT polling runs only while at
+  least one Satellite or Moonlight session is live.
+- `source/store/BatteryStatusStore.kt`: streams physical pad battery
+  samples independently of `MainViewModel.structuralUiState`.
+- **Deadline timestamps over ViewModel tickers**: expiring flows carry a
+  monotonic or wall deadline (`expiresAtElapsedMs`,
+  `discoverableUntilElapsedMs`, `retryAtMs`) so countdowns tick locally
+  inside a tiny leaf composable rather than invalidating screen state at
+  1 Hz.
+
+All live streams are collected strictly inside `O(visible)` leaf
+composables in `ui/screens/ShellTelemetryLeaves.kt`
+(`ControllerBatteryLeaf`, `ControllerRateLeaf`, `PcStatusTelemetryLeaf`,
+`PcSessionTelemetryLeaf`, `DirectPollRateLeaf`, plus slot-scoped
+`collectSlotDetailStoreSnapshot`) via `collectAsStateWithLifecycle()`.
+Scrolling a populated list or receiving live telemetry ticks triggers
+zero outer-card or list-level recompositions.
+
+### Lean `compose.foundation` hot-list kit
+
+Hot repeating list cards and controls in `ui/kit/` are built directly on
+`androidx.compose.foundation` primitives matching Material 3 visual,
+shape, focus, and 48 dp touch-target specifications rather than wrapping
+heavy Material 3 components inside `LazyColumn` items:
+
+- **Single-node cards and zero-coroutine controls**: `DishCard`,
+  `DishControllerCard`, `DishPcCard`, `DishEmptyCard`,
+  `DishPrimaryButton` / `DishTonalButton` / `DishSecondaryButton` /
+  `DishTextButton` (via `DishButtonBase` in `DishButtons.kt`),
+  `DishWrapRow`, `DishSegmentedChoice`, `DishSelectableRadioRow` (with
+  Canvas-native `DishRadioIndicator`), `DishSlotMeter`, `DishText`,
+  `DishIcon`, `DishIconButton`, and `DishStatusMark` / `DishStatusDot` /
+  `DishRadioIndicator` (`DishStatusMarks.kt`) avoid Material 3's
+  `Surface`, `Button`/`FilledTonalButton`/`OutlinedButton`/`TextButton`,
+  `FlowRow`, `RadioButton`, and `SegmentedButton`/`FilterChip`. That
+  eliminates idle `ButtonElevation`/`RadioButton`/`SegmentedButton`
+  animation coroutines per card, `TextStyle.merge` and
+  `LocalTextStyle`/`LocalContentColor` allocations (`DishText` wraps
+  `BasicText` with a structural `ColorProducer`), `FlowRow` multi-pass
+  `FlowLayoutOverflowState`/`MutableIntSet` allocations (single-pass
+  `DishWrapRow` `Layout` and single-pass intrinsic-width
+  `DishSegmentedChoice`), and double `.clip()` layers (`DishCard` draws
+  fill, trouble band, and border in one `drawWithCache` pass and clips
+  at most once when interactive or banded). Material 3 remains on
+  low-frequency sheets, dialogs, text fields, switches, sliders,
+  pull-to-refresh indicators, and adaptive two-pane scaffolds
+  (`ListDetailPaneScaffold`).
+- **Layer-isolated indeterminate motion**: `DishSpinner` (rotating via
+  `Modifier.graphicsLayer { rotationZ = ... }`) and
+  `DishLinearIndeterminateBar` (wrapped in its own
+  `Modifier.graphicsLayer {}`) confine 60–120 Hz scan/busy invalidations
+  to a small `RenderNode` so parent cards and `LazyColumn`s never redraw
+  (honouring `LocalDishReduceMotion`).
+- **Zero-coroutine pointer input**: `Modifier.dishSecondaryClick`
+  (`DishSecondaryClickNode`, implementing `PointerInputModifierNode` on
+  `PointerEventPass.Main`) handles mouse right-click with zero idle
+  coroutines and updates callbacks in place; `dishLongPressOnly` likewise
+  launches a timeout job only while pressed. `PointerEventPass.Initial`
+  and un-remembered callback/lambda keys in `pointerInput(...)` are
+  forbidden in `ui/kit/`.
+- **Lazy on-demand card context menus**: `DishCardContextMenu` (wrapping
+  Material 3 `DropdownMenu`) is guarded behind `if (menuItems != null)`
+  at call sites and `if (!expanded || items.isEmpty()) return` internally,
+  and `onResolveMenuItems` runs only when the user long-presses or
+  right-clicks — composing 0 popup nodes at rest.
+- **24 dp intrinsic controller vectors**: `res/drawable/ic_ctrl_*.xml`
+  declare `android:width="24dp"` and `android:height="24dp"` over their
+  `64 × 64` viewport so hot controller cards do not allocate oversized
+  vector raster caches.
+
+### Zero-resize scrolling and retained tab host
+
+- **Zero-resize collapsing top bar**: `DishMediumTopAppBarContainer`
+  (`ui/kit/DishTopAppBar.kt`) renders a constant `64 dp`
+  `DishPinnedMediumTopBar` above `Box(Modifier.weight(1f))`, paired with
+  a `48 dp` `DishCollapsingExpandedTitle` as Item 0 of each screen's
+  `LazyColumn`. Surface tint, bottom hairline, and title cross-fade read
+  `LazyListState` strictly inside `drawBehind` and `graphicsLayer`, so
+  scroll frames trigger 0 recompositions, 0 `LazyColumn` viewport
+  constraint resizes, and 0 nested-scroll conflicts with `pullToRefresh`
+  on `Home` and `Connections`. `dishUsesMediumTopAppBar` gates the bar
+  off in `CompactHeight` (`< 480 dp`).
+- **Overlaid detail top bar**: `DishOverlayDetailTopAppBarContainer`
+  (`ControllerDetailScreen`, `PcDetailScreen`, `ButtonRemapScreen`)
+  supplies constant `64 dp` `topBarPadding` to a fixed-height scrollable
+  body while sliding the overlaid bar strictly inside
+  `Modifier.graphicsLayer { translationY = ... }` in `CompactHeight`
+  (`DishOverlayTopBarState`).
+- **Retained, lifecycle-paused tab host**: `DishRetainedTabHost`
+  (`ui/screens/DishRetainedTabHost.kt`) instantiates each of the 4
+  `DishPlace` tabs lazily on first visit, preserves its slot subtree and
+  `LazyColumn` reuse pool inside `rememberSaveableStateHolder()`, clamps
+  each inactive tab's synthetic `TabLifecycleOwner` (`LifecycleOwner`) to
+  `Lifecycle.State.CREATED` so all `collectAsStateWithLifecycle()`
+  collectors pause automatically while hidden, cross-fades active vs
+  outgoing tabs strictly in `graphicsLayer { alpha = ... }`, and skips
+  `measure()` and `place()` completely for settled inactive tabs
+  (`RetainedTabMeasurePolicy`).
+- **GPU-only single-pane transitions**: single-pane list/detail pushes
+  use `AnimatedContent` with expressive springs (`dishContentTransform`
+  in `ui/kit/DishTransitions.kt`) without wrapping scrolling `LazyColumn`s
+  in an always-on `SharedTransitionLayout` `LookaheadScope`.
+- **Single-pass chrome and layout-phase sheet bounds**:
+  `DishChromeMeasurePolicy` (`ui/screens/DishNavChrome.kt`) measures
+  `bottomNav`, `content`, `floatingDock`, `toastHost`, and
+  `WindowInsets.ime` in one `MeasureScope` pass (zero
+  `BoxWithConstraints`, zero `Scaffold`, zero `onSizeChanged` feedback
+  loop, and zero full-screen background repaint over `Theme.Dish`'s
+  `windowBackground`). `Modifier.dishBoundedSheetHeight()`
+  (`ui/kit/DishAdaptiveLayout.kt`) reads `WindowInsets` (`statusBars`,
+  `navigationBars`, `displayCutout`, `ime`) strictly inside
+  `LayoutModifierNode.measure`, keeping modal bottom sheet IME animations
+  at 0 recompositions.
+
+### Strong-skipping stability discipline
+
+- `ui/kit/DishStableTypes.kt` provides zero-overhead `@Immutable` inline
+  wrappers (`DishList`, `DishMap`, `DishSegmentOptions`,
+  `DishHingeBounds`) and `@Stable` `DishSuspendCallback` so collection
+  and suspend-callback parameters are proven stable by the Compose
+  compiler without runtime boxing.
+- `app/compose_compiler_config.conf` declares genuinely immutable
+  non-Compose domain types (`core.model.*`, Moonlight/protocol value
+  types, preference/input-rate/telemetry models) and collected Flow
+  handles (`StateFlow<_>`, `SharedFlow<_>`, `Flow<_>`) as stable; mutable
+  classes and Android mutable structs (such as `Posture`, which holds
+  mutable `android.graphics.Rect` bounds and is mapped to immutable
+  `DishHingeBounds` at collection time) are never listed there.
+- `DishTheme.colors` and `DishTone.foreground()` / `DishTone.fill()` are
+  `@ReadOnlyComposable` (with plain `DishTone.foreground(colors)` /
+  `DishTone.fill(colors)` overloads for hot call sites that already hold
+  `colors`), avoiding composable group overhead.
+
+### ART AOT and Baseline Profiles
+
+Because Jetpack Compose ships unbundled inside the app DEX rather than in
+Android's boot image, uncompiled Compose methods pay heavy JIT and
+interpreter stalls during cold start, first fling, tab switches, and
+sheet inflation. Release builds bundle compiled ART profiles
+(`assets/dexopt/baseline.prof` plus `startup-prof.txt` with
+`dexLayoutOptimization = true`) sourced from
+`app/src/main/generated/baselineProfiles/baseline-prof.txt`.
+
+To exercise populated controller/PC cards without shipping fixture code
+in production APKs, `bench/BenchFixtureSeeder.kt` binds
+`@ActiveBenchFixture` via Dagger `@BindsOptionalOf`:
+
+- `debug`, `benchmark`, `nonMinifiedRelease`, and `benchmarkRelease`
+  compile `app/src/benchFixtures/java` (`ActiveBenchFixtureSeeder`),
+  seeding deterministic `startup`, `realistic`, and `stress` (plus live
+  telemetry tick) dashboards driven by `:baselineprofile`'s
+  `BaselineProfileGenerator` and `ScrollPerformanceBenchmark`.
+- `release` omits `src/benchFixtures/java` completely and resolves to the
+  1-line `NoOpBenchFixtureSeeder`.
+
+On Google Play installs, Play delivers the compiled `.dm` profile
+alongside the APK so Launch #1 runs AOT-compiled (`speed-profile`). On
+sideloaded installs (GitHub APK, Amazon APK, or `adb install`), Launch #1
+runs at `status=verify` while `androidx.profileinstaller` stages
+`assets/dexopt/baseline.prof` for ART's background dexopt (`bg-dexopt`)
+to compile the hot paths to `status=speed-profile`.
+
+### Deterministic enforcement gates
+
+Four permanent automated gates prevent Compose performance regressions
+without relying on flaky wall-clock thresholds:
+
+1. **`ComposePerformanceRulesTest`** (`app/src/test/.../architecture/`,
+   included in `:app:checkArchitecture`): static token scanner over all
+   production Kotlin enforcing 8 rules — (1) no raw `collectAsState(`
+   (use `collectAsStateWithLifecycle`), (2) no `BoxWithConstraints` in
+   `ui/kit/`, `ui/screens/`, or any `Lazy*`/`item`/`items`/`itemsIndexed`/
+   `stickyHeader` block in `ui/`, (3) no unguarded `DropdownMenu(` in
+   `ui/kit/` or `ui/screens/`, or unguarded `DishCardContextMenu(`
+   anywhere in `ui/`, (4) no `PointerEventPass.Initial` (qualified or
+   static-imported) or un-remembered callback/lambda/function-reference
+   keys in `pointerInput(...)` in `ui/kit/` or `ui/screens/`, (5) no
+   `MediumTopAppBar` / `LargeTopAppBar` anywhere in `ui/kit/` or
+   `ui/screens/`, (6) no `FlowRow`, `DishResponsiveRow`, or Material 3
+   `Surface` / `*Card` / `*Button` / `RadioButton` / `*SegmentedButton*` /
+   `*ProgressIndicator` in `DishCards.kt` or `DishCard` (block or
+   expression body), (7) no `setSustainedPerformanceMode` /
+   `useSustainedPerformance = true` (expression or block getter) /
+   `setSustainedPerformance(true)` outside play overlays (and
+   `BaseGamepadHostActivity` defaults `useSustainedPerformance` to
+   `false`), and (8) no `removeAllViews()` in `ui/diagnostics/`.
+2. **`BaselineProfileFreshnessTest`** (`app/src/test/.../architecture/`,
+   included in `:app:checkArchitecture`): reflects over compiled bytecode
+   to verify BOTH `app/src/main/generated/baselineProfiles/baseline-prof.txt`
+   and `startup-prof.txt` — valid HRF `[HSP]+L` prefixes on every method
+   rule, exact JVM descriptors for all 37 required hot composables,
+   containers, and telemetry leaves in `baseline-prof.txt` and all 9 core
+   cold-startup symbols in `startup-prof.txt`, zero stale non-synthetic
+   `Lcom/tinkernorth/dish/ui/...` method or class-only rules, zero
+   bench-only `ActiveBenchFixtureSeeder` entries (also filtered out via
+   `baselineProfile { filter { exclude("com.tinkernorth.dish.bench.**") } }`
+   in `app/build.gradle.kts`), and zero `SetupInputActivity` cold-startup
+   leaks.
+3. **`:app:verifyComposeMetrics`** (`VerifyComposeMetricsTask` in
+   `app/build.gradle.kts`, run in CI and `scripts/ci-local.sh` with
+   `-Pdish.composeMetrics=true -Pkotlin.incremental=false`): parses
+   Compose compiler reports (`app-composables.csv`, `app-composables.txt`,
+   `app-classes.txt`, `app-composables.log`) to guarantee every
+   restartable composable across `ui.kit`, `ui.screens`, `ui.connections`,
+   `ui.main`, `ui.settings`, `ui.setup`, and `ui.theme` is skippable
+   (`>= 150` completeness floor on both CSV and parameter reports), zero
+   non-stable parameters or Compose UI classes (`ui.kit`/`ui.screens`/
+   `ui.theme`, `>= 80` class floor) outside the explicit DI/framework
+   allowlist, and zero unexpected applier-inference diagnostics.
+4. **`ComposePerformanceBudgetTest`** (`app/src/androidTest/.../ui/`, run
+   in CI's `instrumented` job): deterministic integer recomposition-count
+   and unmerged semantics-node assertions using `Composer.setTracer`
+   proving 10-controller + 10-PC telemetry-tick isolation (`0`
+   `DishControllerCard` / `DishPcCard` recompositions) and single-card
+   structural edit isolation (`1` mutated `DishControllerCard`, `0`
+   sibling controller or PC cards), Settings isolation (editing device
+   name triggers `0` recompositions on `SettingsAppearanceCard`,
+   `SettingsPowerLeaveCard`, or `DishSegmentedChoice`), closed-card
+   budgets (`0` `onResolveMenuItems` calls, `0` popup nodes, `<= 25`
+   unmerged semantics nodes per card), 100-card `HomeScreen`
+   virtualization (`< 250` total unmerged nodes), `DishRetainedTabHost`
+   hidden-tab `Lifecycle.State.CREATED` clamping with `0` hidden
+   recompositions, and `DishMediumTopAppBarContainer` `0`-recomposition
+   scroll ticks.
+
+### Diagnostics and secondary screen discipline
+
+- **Shared off-Main diagnostics pipeline**: `DiagnosticsSources`
+  (`ui/diagnostics/DiagnosticsSources.kt`) pulses every sub-source from
+  one shared 1 Hz `telemetryTicks` `SharedFlow`
+  (`SharingStarted.WhileSubscribed`) and builds `world` off `Main` via
+  `.flowOn(computeDispatcher)` (`Dispatchers.Default`), avoiding
+  `5 + N + M` independent timer coroutines and main-thread snapshot
+  churn.
+- **Zero view-inflation storms**: `ui/diagnostics/` updates rows in place
+  with zero `removeAllViews()` calls (enforced by
+  `ComposePerformanceRulesTest` rule 8).
+- **Boost-clock preservation**: `window.setSustainedPerformanceMode(true)`
+  is allowed only on full-screen play overlays (`BaseInputOverlayActivity`,
+  `GamepadOverlayActivity`, `TouchpadOverlayActivity`,
+  `MouseOverlayActivity`, dispatched via `GamepadActivityHost`);
+  `BaseGamepadHostActivity` defaults `useSustainedPerformance` to `false`
+  so scrollable UI screens keep full SoC CPU/GPU boost clocks.
+- **PiP shell hiding**: while the `239:100` Picture-in-Picture
+  `overlay_stream_tile` is active, `StreamTileController`
+  (`ui/common/StreamTileController.kt`) sets `composeMainShell` to
+  `View.INVISIBLE` so the main Compose shell does not paint behind the
+  shrunk tile.
+
 ## Activities and navigation
 
 Dish uses per-Activity navigation, wired through a single
@@ -868,7 +1161,7 @@ navigation site is a compile-time check rather than a runtime
 "extra missing" branch:
 
 ```kotlin
-nav.toGamepad(connectionId = cid, usePsLayout = true)
+nav.toGamepad(connectionId = cid, skin = GamepadSkin.DualSense)
 nav.toTouchpad(connectionId = cid, slotId = slotId)
 ```
 
@@ -879,6 +1172,6 @@ own their own immersive-mode setup through `BaseInputOverlayActivity`.
 
 Overlay input is event-driven; the shared resend loop exists only to
 heal a lost edge frame (button-up, finger-up, stick-to-neutral) over
-plain UDP. Pacing is `ui/common/ResendPacer`: a changed state is
+plain UDP. Pacing is `hotpath/overlay/ResendPacer.kt`: a changed state is
 re-sent 3 scheduler ticks in a row (50 ms apart), then the stream
 idles at a 1 Hz keepalive. There is no constant-rate re-send.

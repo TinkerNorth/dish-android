@@ -17,9 +17,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
 
@@ -59,6 +61,7 @@ class SupportReportViewModel
         }
 
         private val isQuestion: Boolean = savedState.get<Boolean>(EXTRA_QUESTION) == true
+        private val computeDispatcher = diagnosticsComputeDispatcher(viewModelScope)
 
         private val world: Flow<DiagnosticsWorld> =
             sources.world.shareIn(viewModelScope, SharingStarted.WhileSubscribed(), replay = 1)
@@ -66,7 +69,8 @@ class SupportReportViewModel
         private val preparing = MutableStateFlow(false)
 
         val uiState: StateFlow<UiState> =
-            combine(world, preparing) { w, busy -> uiStateOf(diagnosticsOverviewOf(w, sources::touchpadMode), busy) }
+            combine(world, preparing, ::buildUiState)
+                .flowOn(computeDispatcher)
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), UiState(startCategoryOf(isQuestion), emptyList(), null, false))
 
         private val _events = MutableSharedFlow<Event>(extraBufferCapacity = 1)
@@ -94,13 +98,18 @@ class SupportReportViewModel
             viewModelScope.launch {
                 try {
                     val snapshot = world.first()
-                    val overview = diagnosticsOverviewOf(snapshot, sources::touchpadMode)
+                    val overview = withContext(computeDispatcher) { diagnosticsOverviewOf(snapshot, sources::touchpadMode) }
                     _events.emit(then(support.prepare(snapshot, overview, draft)))
                 } finally {
                     preparing.value = false
                 }
             }
         }
+
+        private fun buildUiState(
+            w: DiagnosticsWorld,
+            busy: Boolean,
+        ): UiState = uiStateOf(diagnosticsOverviewOf(w, sources::touchpadMode), busy)
 
         private fun uiStateOf(
             overview: DiagnosticsViewModel.Overview,

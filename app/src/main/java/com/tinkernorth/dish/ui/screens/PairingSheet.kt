@@ -3,18 +3,21 @@
 
 package com.tinkernorth.dish.ui.screens
 
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -22,17 +25,16 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,20 +47,24 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishCallout
+import com.tinkernorth.dish.ui.kit.DishDivider
 import com.tinkernorth.dish.ui.kit.DishErrorBanner
 import com.tinkernorth.dish.ui.kit.DishEyebrow
 import com.tinkernorth.dish.ui.kit.DishPinCells
 import com.tinkernorth.dish.ui.kit.DishPrimaryButton
+import com.tinkernorth.dish.ui.kit.DishSlotText
+import com.tinkernorth.dish.ui.kit.DishText
+import com.tinkernorth.dish.ui.kit.DishTextButton
 import com.tinkernorth.dish.ui.kit.DishTone
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
+import com.tinkernorth.dish.ui.kit.dishBoundedSheetHeight
 import com.tinkernorth.dish.ui.kit.dishIsolateSheetScroll
 import com.tinkernorth.dish.ui.kit.dishReject
-import com.tinkernorth.dish.ui.kit.dishSheetMaxBodyHeight
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
-import com.tinkernorth.dish.ui.theme.dishTabular
+import kotlinx.coroutines.delay
 import java.util.Locale
 
 @Immutable
@@ -66,7 +72,7 @@ data class PairingSheetUi(
     val pcName: String,
     val clientPin: String,
     val deviceName: String,
-    val pathBRemainingSec: Int,
+    val pathBExpiresAtElapsedMs: Long?,
     val awaitingApproval: Boolean,
     val submittingPin: Boolean,
     val wrongPinCount: Int,
@@ -82,10 +88,11 @@ enum class AddHostTargetKind {
 /**
  * Dual-path Satellite pairing sheet (D-68, D-80 Law 4):
  * - Capped to `sheetMaxWidth` (`560 dp`) with scrollable body and single-applied
- *   `navigationBars | displayCutout | ime` insets.
+ *   `statusBars(Horizontal) | navigationBars | displayCutout | ime` insets.
  * - Switches to a side-by-side 2-column layout (`Path A | Path B`) in phone landscape
  *   (`CompactHeight && width >= 600 dp`) so both paths stay visible above the keyboard.
- * - Retains typed PIN and device-name draft across rotation and theme changes.
+ * - Retains typed PIN and device-name draft across rotation and theme changes, and drives the
+ *   1 Hz Path B approval countdown inside a dedicated leaf composable from `pathBExpiresAtElapsedMs`.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -121,8 +128,12 @@ private fun PairingModalBody(
     onSaveDeviceName: (String) -> Unit,
 ) {
     val sideBySide = currentDishWindowMetrics().supportsSideBySidePairing
-    val sheetInsets = WindowInsets.navigationBars.union(WindowInsets.displayCutout).union(WindowInsets.ime)
-    val maxBodyHeight = dishSheetMaxBodyHeight()
+    val sheetInsets =
+        WindowInsets.statusBars
+            .only(WindowInsetsSides.Horizontal)
+            .union(WindowInsets.navigationBars)
+            .union(WindowInsets.displayCutout)
+            .union(WindowInsets.ime)
     val scrollState = rememberScrollState()
     val haptics = LocalHapticFeedback.current
 
@@ -140,7 +151,7 @@ private fun PairingModalBody(
             Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(sheetInsets)
-                .heightIn(max = maxBodyHeight)
+                .dishBoundedSheetHeight()
                 .dishIsolateSheetScroll(
                     enabled = { scrollState.canScrollForward || scrollState.canScrollBackward },
                 ).verticalScroll(scrollState)
@@ -150,23 +161,14 @@ private fun PairingModalBody(
                 ),
     ) {
         PairingModalHeader(pcName = ui.pcName)
-        if (sideBySide) {
-            PairingSideBySidePaths(
-                ui = ui,
-                typedPin = typedPin,
-                onPinChange = { typedPin = it },
-                onSubmitPin = onSubmitPin,
-                onRetryApproval = onRetryApproval,
-            )
-        } else {
-            PairingStackedPaths(
-                ui = ui,
-                typedPin = typedPin,
-                onPinChange = { typedPin = it },
-                onSubmitPin = onSubmitPin,
-                onRetryApproval = onRetryApproval,
-            )
-        }
+        PairingPathsSection(
+            sideBySide = sideBySide,
+            ui = ui,
+            typedPin = typedPin,
+            onPinChange = { typedPin = it },
+            onSubmitPin = onSubmitPin,
+            onRetryApproval = onRetryApproval,
+        )
         PairingDeviceNameRow(
             deviceName = ui.deviceName,
             editing = editingName,
@@ -182,12 +184,12 @@ private fun PairingModalBody(
 @Composable
 private fun PairingModalHeader(pcName: String) {
     Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s1)) {
-        Text(
+        DishText(
             text = stringResource(id = R.string.pair_dialog_title),
             style = DishType.heading,
             color = DishTheme.colors.onSurface,
         )
-        Text(
+        DishText(
             text = stringResource(id = R.string.pair_sheet_subtitle, pcName),
             style = DishType.detail,
             color = DishTheme.colors.muted,
@@ -196,78 +198,72 @@ private fun PairingModalHeader(pcName: String) {
 }
 
 @Composable
-private fun PairingSideBySidePaths(
+private fun PairingPathsSection(
+    sideBySide: Boolean,
     ui: PairingSheetUi,
     typedPin: String,
     onPinChange: (String) -> Unit,
     onSubmitPin: (String) -> Unit,
     onRetryApproval: () -> Unit,
 ) {
-    val dividerColor = DishTheme.colors.outlineSubtle
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(DishSpace.s12),
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .drawBehind {
-                    drawLine(
-                        color = dividerColor,
-                        start = Offset(size.width / 2f, 0f),
-                        end = Offset(size.width / 2f, size.height),
-                        strokeWidth = 1.dp.toPx(),
-                    )
-                },
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            PairingPathASection(
-                typedPin = typedPin,
-                submitting = ui.submittingPin,
-                wrongPinCount = ui.wrongPinCount,
-                errorMessage = ui.errorMessage,
-                onPinChange = onPinChange,
-                onSubmitPin = onSubmitPin,
-            )
+    if (sideBySide) {
+        val dividerColor = DishTheme.colors.outlineSubtle
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(DishSpace.s12),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .drawBehind {
+                        drawLine(
+                            color = dividerColor,
+                            start = Offset(size.width / 2f, 0f),
+                            end = Offset(size.width / 2f, size.height),
+                            strokeWidth = 1.dp.toPx(),
+                        )
+                    },
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                PairingPathASection(
+                    typedPin = typedPin,
+                    submitting = ui.submittingPin,
+                    wrongPinCount = ui.wrongPinCount,
+                    errorMessage = ui.errorMessage,
+                    onPinChange = onPinChange,
+                    onSubmitPin = onSubmitPin,
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                PairingPathBCard(
+                    clientPin = ui.clientPin,
+                    expiresAtElapsedMs = ui.pathBExpiresAtElapsedMs,
+                    awaitingApproval = ui.awaitingApproval,
+                    onRetryApproval = onRetryApproval,
+                )
+            }
         }
-        Column(modifier = Modifier.weight(1f)) {
-            PairingPathBCard(
-                clientPin = ui.clientPin,
-                remainingSec = ui.pathBRemainingSec,
-                awaitingApproval = ui.awaitingApproval,
-                onRetryApproval = onRetryApproval,
-            )
-        }
+    } else {
+        PairingPathBCard(
+            clientPin = ui.clientPin,
+            expiresAtElapsedMs = ui.pathBExpiresAtElapsedMs,
+            awaitingApproval = ui.awaitingApproval,
+            onRetryApproval = onRetryApproval,
+        )
+        DishDivider()
+        PairingPathASection(
+            typedPin = typedPin,
+            submitting = ui.submittingPin,
+            wrongPinCount = ui.wrongPinCount,
+            errorMessage = ui.errorMessage,
+            onPinChange = onPinChange,
+            onSubmitPin = onSubmitPin,
+        )
     }
-}
-
-@Composable
-private fun PairingStackedPaths(
-    ui: PairingSheetUi,
-    typedPin: String,
-    onPinChange: (String) -> Unit,
-    onSubmitPin: (String) -> Unit,
-    onRetryApproval: () -> Unit,
-) {
-    PairingPathBCard(
-        clientPin = ui.clientPin,
-        remainingSec = ui.pathBRemainingSec,
-        awaitingApproval = ui.awaitingApproval,
-        onRetryApproval = onRetryApproval,
-    )
-    HorizontalDivider(color = DishTheme.colors.outlineSubtle)
-    PairingPathASection(
-        typedPin = typedPin,
-        submitting = ui.submittingPin,
-        wrongPinCount = ui.wrongPinCount,
-        errorMessage = ui.errorMessage,
-        onPinChange = onPinChange,
-        onSubmitPin = onSubmitPin,
-    )
 }
 
 @Composable
 private fun PairingPathBCard(
     clientPin: String,
-    remainingSec: Int,
+    expiresAtElapsedMs: Long?,
     awaitingApproval: Boolean,
     onRetryApproval: () -> Unit,
 ) {
@@ -278,27 +274,62 @@ private fun PairingPathBCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text(
+            DishText(
                 text = clientPin,
-                style = DishType.numeric.dishTabular(),
+                style = DishType.numeric,
                 color = DishTheme.colors.primary,
             )
-            if (awaitingApproval && remainingSec > 0) {
-                Text(
-                    text = formatPairingCountdown(remainingSec),
-                    style = DishType.monoDetail,
-                    color = DishTheme.colors.muted,
-                )
-            } else {
-                TextButton(onClick = onRetryApproval) {
-                    Text(text = stringResource(id = R.string.dish_try_again), color = DishTheme.colors.primary)
-                }
-            }
+            PairingApprovalCountdownLeaf(
+                expiresAtElapsedMs = expiresAtElapsedMs,
+                awaitingApproval = awaitingApproval,
+                onRetryApproval = onRetryApproval,
+            )
         }
-        Text(
+        DishText(
             text = stringResource(id = R.string.dish_confirm_code_on_the_pc),
             style = DishType.caption,
             color = DishTheme.colors.muted,
+        )
+    }
+}
+
+@Composable
+private fun PairingApprovalCountdownLeaf(
+    expiresAtElapsedMs: Long?,
+    awaitingApproval: Boolean,
+    onRetryApproval: () -> Unit,
+) {
+    var remainingSec by remember(expiresAtElapsedMs, awaitingApproval) {
+        mutableIntStateOf(
+            if (awaitingApproval) {
+                remainingPairingSeconds(expiresAtElapsedMs, SystemClock.elapsedRealtime())
+            } else {
+                0
+            },
+        )
+    }
+    LaunchedEffect(expiresAtElapsedMs, awaitingApproval) {
+        if (!awaitingApproval || expiresAtElapsedMs == null) {
+            remainingSec = 0
+            return@LaunchedEffect
+        }
+        while (true) {
+            val next = remainingPairingSeconds(expiresAtElapsedMs, SystemClock.elapsedRealtime())
+            remainingSec = next
+            if (next <= 0) break
+            delay(PAIRING_COUNTDOWN_TICK_MS)
+        }
+    }
+    if (awaitingApproval && remainingSec > 0) {
+        DishText(
+            text = formatPairingCountdown(remainingSec),
+            style = DishType.monoDetail,
+            color = DishTheme.colors.muted,
+        )
+    } else {
+        DishTextButton(
+            text = stringResource(id = R.string.dish_try_again),
+            onClick = onRetryApproval,
         )
     }
 }
@@ -354,7 +385,7 @@ private fun PairingDeviceNameRow(
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { onSave() }),
-                label = { Text(text = stringResource(id = R.string.settings_device_name_label)) },
+                label = { DishSlotText(text = stringResource(id = R.string.settings_device_name_label)) },
                 modifier = Modifier.weight(1f),
             )
             DishPrimaryButton(
@@ -368,15 +399,16 @@ private fun PairingDeviceNameRow(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text(
+            DishText(
                 text = stringResource(id = R.string.pair_sheet_device_name_shown, deviceName),
                 style = DishType.caption,
                 color = DishTheme.colors.muted,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = onStartEdit) {
-                Text(text = stringResource(id = R.string.action_rename), color = DishTheme.colors.primary)
-            }
+            DishTextButton(
+                text = stringResource(id = R.string.action_rename),
+                onClick = onStartEdit,
+            )
         }
     }
 }
@@ -397,5 +429,6 @@ internal fun formatPairingCountdown(remainingSec: Int): String {
     return String.format(Locale.ROOT, "%d:%02d", mins, secs)
 }
 
+private const val PAIRING_COUNTDOWN_TICK_MS = 1_000L
 private const val SECONDS_PER_MINUTE = 60
 private const val WRONG_PIN_ROTATION_THRESHOLD = 3

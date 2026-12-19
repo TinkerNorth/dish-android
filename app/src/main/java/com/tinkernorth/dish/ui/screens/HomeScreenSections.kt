@@ -8,15 +8,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishCard
@@ -25,12 +20,18 @@ import com.tinkernorth.dish.ui.kit.DishControllerCard
 import com.tinkernorth.dish.ui.kit.DishControllerCardUi
 import com.tinkernorth.dish.ui.kit.DishEmptyCard
 import com.tinkernorth.dish.ui.kit.DishEyebrow
+import com.tinkernorth.dish.ui.kit.DishIcon
+import com.tinkernorth.dish.ui.kit.DishLinearIndeterminateBar
+import com.tinkernorth.dish.ui.kit.DishList
 import com.tinkernorth.dish.ui.kit.DishPcCard
 import com.tinkernorth.dish.ui.kit.DishPcCardUi
 import com.tinkernorth.dish.ui.kit.DishPrimaryButton
 import com.tinkernorth.dish.ui.kit.DishResponsiveRow
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
+import com.tinkernorth.dish.ui.kit.DishText
+import com.tinkernorth.dish.ui.kit.DishTextButton
 import com.tinkernorth.dish.ui.kit.DishTonalButton
+import com.tinkernorth.dish.ui.kit.DishTone
 import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
@@ -106,18 +107,17 @@ internal fun HomeEmptyConnectionsCard(
             verticalArrangement = Arrangement.spacedBy(DishSpace.s5),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_satellite),
-                contentDescription = null,
+            DishIcon(
+                iconRes = R.drawable.ic_satellite,
                 tint = DishTheme.colors.muted,
-                modifier = Modifier.size(DishSize.glyphLg),
+                size = DishSize.glyphLg,
             )
-            Text(
+            DishText(
                 text = stringResource(id = R.string.dish_no_connections_yet),
                 style = DishType.heading,
                 color = DishTheme.colors.onSurface,
             )
-            Text(
+            DishText(
                 text = stringResource(id = R.string.dish_satellite_moonlight_or_bluetooth),
                 style = DishType.detail,
                 color = DishTheme.colors.muted,
@@ -146,12 +146,8 @@ private fun HomeConnectionsScanningProgress() {
         verticalArrangement = Arrangement.spacedBy(DishSpace.s3),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        LinearProgressIndicator(
-            color = DishTheme.colors.primary,
-            trackColor = DishTheme.colors.primaryFill,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Text(
+        DishLinearIndeterminateBar(modifier = Modifier.fillMaxWidth())
+        DishText(
             text = stringResource(id = R.string.connections_looking_for_network),
             style = DishType.detail,
             color = DishTheme.colors.mutedStrong,
@@ -168,23 +164,22 @@ private fun HomeLocalNetworkPrimerCard(
     val primaryLabelRes = if (localNetworkDenied) R.string.local_network_open_settings else R.string.action_continue
     val primaryIntent =
         if (localNetworkDenied) HomeIntent.OpenLocalNetworkSettings else HomeIntent.GrantLocalNetworkPermission
-    DishCard(bandTone = com.tinkernorth.dish.ui.kit.DishTone.WARNING) {
+    DishCard(bandTone = DishTone.WARNING) {
         Column(
             verticalArrangement = Arrangement.spacedBy(DishSpace.s5),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_satellite),
-                contentDescription = null,
+            DishIcon(
+                iconRes = R.drawable.ic_satellite,
                 tint = DishTheme.colors.warning,
-                modifier = Modifier.size(DishSize.glyphLg),
+                size = DishSize.glyphLg,
             )
-            Text(
+            DishText(
                 text = stringResource(id = R.string.local_network_primer_title),
                 style = DishType.heading,
                 color = DishTheme.colors.onSurface,
             )
-            Text(
+            DishText(
                 text = stringResource(id = bodyRes),
                 style = DishType.detail,
                 color = DishTheme.colors.muted,
@@ -209,17 +204,28 @@ internal fun HomeControllerCardItem(
     card: DishControllerCardUi,
     onIntent: (HomeIntent) -> Unit,
     modifier: Modifier = Modifier,
-    menuItems: List<DishCardMenuItem> = emptyList(),
+    onResolveMenuItems: ((String) -> DishList<DishCardMenuItem>)? = null,
+    batteryBadge: (@Composable (String) -> Unit)? = null,
+    telemetryFooter: (@Composable (String) -> Unit)? = null,
 ) {
+    val resolveMenu: (() -> DishList<DishCardMenuItem>)? =
+        if (onResolveMenuItems != null) {
+            remember(card.id, onResolveMenuItems) { { onResolveMenuItems(card.id) } }
+        } else {
+            null
+        }
     DishControllerCard(
         ui = card,
         onOpenDetail = { onIntent(HomeIntent.OpenController(card.id)) },
         onPrimaryAction = { onIntent(HomeIntent.ControllerPrimary(card.id)) },
         onSecondaryAction = { onIntent(HomeIntent.ControllerSecondary(card.id)) },
         onFixAction = { onIntent(HomeIntent.ControllerFix(card.id)) },
-        menuItems = menuItems,
+        hasContextMenu = resolveMenu != null,
+        onResolveMenuItems = resolveMenu,
         menuActionLabel = stringResource(id = R.string.card_menu_more_actions),
         onMenuItemClick = { onIntent(HomeIntent.ControllerContextMenu(card.id, it)) },
+        batteryBadge = batteryBadge?.let { leaf -> { leaf(card.id) } },
+        telemetryFooter = telemetryFooter?.let { leaf -> { leaf(card.id) } },
         modifier = modifier,
     )
 }
@@ -229,16 +235,27 @@ internal fun HomeConnectionCardItem(
     card: DishPcCardUi,
     onIntent: (HomeIntent) -> Unit,
     modifier: Modifier = Modifier,
-    menuItems: List<DishCardMenuItem> = emptyList(),
+    onResolveMenuItems: ((String) -> DishList<DishCardMenuItem>)? = null,
+    statusSuffix: (@Composable (String) -> Unit)? = null,
+    sessionTelemetry: (@Composable (DishPcCardUi) -> Unit)? = null,
 ) {
+    val resolveMenu: (() -> DishList<DishCardMenuItem>)? =
+        if (onResolveMenuItems != null) {
+            remember(card.id, onResolveMenuItems) { { onResolveMenuItems(card.id) } }
+        } else {
+            null
+        }
     DishPcCard(
         ui = card,
         onOpenDetail = { onIntent(HomeIntent.OpenConnection(card.id)) },
         onPrimaryAction = { onIntent(HomeIntent.ConnectionPrimary(card.id)) },
         onSecondaryAction = { onIntent(HomeIntent.ConnectionSecondary(card.id)) },
-        menuItems = menuItems,
+        hasContextMenu = resolveMenu != null,
+        onResolveMenuItems = resolveMenu,
         menuActionLabel = stringResource(id = R.string.card_menu_more_actions),
         onMenuItemClick = { onIntent(HomeIntent.ConnectionContextMenu(card.id, it)) },
+        statusSuffix = statusSuffix?.let { leaf -> { leaf(card.id) } },
+        sessionTelemetry = sessionTelemetry?.let { leaf -> { leaf(card) } },
         modifier = modifier,
     )
 }
@@ -255,9 +272,7 @@ private fun HomeSectionHeader(
     ) {
         DishEyebrow(text = title, modifier = Modifier.weight(1f))
         if (actionLabel != null) {
-            TextButton(onClick = onAction) {
-                Text(text = actionLabel, color = DishTheme.colors.primary)
-            }
+            DishTextButton(text = actionLabel, onClick = onAction)
         }
     }
 }

@@ -24,7 +24,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -46,7 +45,7 @@ import com.tinkernorth.dish.ui.theme.DishSpace
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 fun dishPaneScaffoldDirective(
     metrics: DishWindowMetrics,
-    bookHingeBounds: List<Rect> = emptyList(),
+    bookHingeBounds: DishHingeBounds = EmptyDishHingeBounds,
 ): PaneScaffoldDirective =
     PaneScaffoldDirective(
         maxHorizontalPartitions = if (metrics.supportsTwoPane) 2 else 1,
@@ -54,7 +53,7 @@ fun dishPaneScaffoldDirective(
         maxVerticalPartitions = 1,
         verticalPartitionSpacerSize = DishSpace.s0,
         defaultPanePreferredWidth = DISH_LIST_PANE_PREFERRED_WIDTH,
-        excludedBounds = if (metrics.supportsTwoPane) bookHingeBounds else emptyList(),
+        excludedBounds = if (metrics.supportsTwoPane) bookHingeBounds.rects else emptyList(),
     )
 
 /**

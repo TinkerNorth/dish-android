@@ -75,6 +75,8 @@
     <string name="session_bar_dim">Dim</string>
     <string name="session_bar_mic_live">Mic live</string>
     <string name="session_bar_mouse_ready_pc">Connected to %1$s</string>
+    <string name="session_bar_state_collapsed">Collapsed</string>
+    <string name="session_bar_state_expanded">Expanded</string>
     <string name="settings_device_name_body">Name shown on the PC when pairing or streaming.</string>
     <string name="settings_device_name_label">Device name</string>
     <string name="settings_dim_15s">15 s</string>

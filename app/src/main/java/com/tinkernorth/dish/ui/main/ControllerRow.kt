@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.ui.main
 
+import androidx.compose.runtime.Immutable
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.LinkState
@@ -14,6 +15,7 @@ import com.tinkernorth.dish.source.inputrate.SlotInputRates
 const val DEFAULT_SATELLITE_MAX_SLOTS = 16
 const val DEFAULT_MOONLIGHT_MAX_SLOTS = 4
 
+@Immutable
 data class SlotAssignment(
     val slotNumber: Int,
     val maxSlots: Int = DEFAULT_SATELLITE_MAX_SLOTS,
@@ -21,6 +23,7 @@ data class SlotAssignment(
     val applyError: String? = null,
 )
 
+@Immutable
 data class ControllerRow(
     val slot: ControllerSlot,
     val connections: List<ConnectionSummary>,
@@ -32,6 +35,53 @@ data class ControllerRow(
     val hostCompat: DishProtocolCompat = DishProtocolCompat.UNKNOWN,
     val slotAssignment: SlotAssignment? = null,
 )
+
+/** Per-slot live rate leaf observed only by visible controller cards. */
+@Immutable
+data class ControllerRateTelemetry(
+    val inputRates: SlotInputRates? = null,
+    val screenPeakHz: Int = 0,
+)
+
+/** Per-slot live battery leaf observed only by visible controller cards. */
+@Immutable
+data class ControllerBatteryTelemetry(
+    val battery: BatteryUi? = null,
+)
+
+internal fun controllerRowFor(
+    state: MainUiState,
+    slotId: String,
+): ControllerRow? {
+    val slot = state.slots.firstOrNull { it.id == slotId } ?: return null
+    return controllerRowFromSlot(state, slot)
+}
+
+internal fun controllerRowsById(state: MainUiState): Map<String, ControllerRow> {
+    val out = HashMap<String, ControllerRow>(state.slots.size)
+    for (slot in state.slots) {
+        out[slot.id] = controllerRowFromSlot(state, slot)
+    }
+    return out
+}
+
+private fun controllerRowFromSlot(
+    state: MainUiState,
+    slot: ControllerSlot,
+): ControllerRow {
+    val compat = slot.boundConnectionId?.let { state.hostCompat[it] } ?: DishProtocolCompat.UNKNOWN
+    return ControllerRow(
+        slot = slot,
+        connections = state.connections,
+        motionCap = state.motionCapabilities[slot.id] ?: SlotCapabilities.NONE,
+        pointer = state.pointerBySlot[slot.id],
+        pathCard = state.pathCards[slot.id],
+        inputRates = state.inputRates[slot.id],
+        screenPeakHz = state.screenPeakHz,
+        hostCompat = compat,
+        slotAssignment = state.slotAssignments[slot.id],
+    )
+}
 
 internal fun LinkState.isAvailableForPicker(): Boolean =
     when (this) {

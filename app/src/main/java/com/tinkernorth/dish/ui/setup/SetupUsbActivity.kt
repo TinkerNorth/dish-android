@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.view.View
 import androidx.activity.addCallback
 import androidx.activity.viewModels
+import androidx.appcompat.app.AlertDialog
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.databinding.ActivitySetupUsbBinding
 import com.tinkernorth.dish.databinding.SetupChoiceRowBinding
@@ -25,6 +26,7 @@ class SetupUsbActivity : BaseGamepadHostActivity() {
     private lateinit var binding: ActivitySetupUsbBinding
     private val viewModel: SetupUsbViewModel by viewModels()
     private val nav by lazy { DishNavigator(this) }
+    private var errorDialog: AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -112,11 +114,18 @@ class SetupUsbActivity : BaseGamepadHostActivity() {
         if (!viewModel.back()) finish()
     }
 
+    override fun onDestroy() {
+        errorDialog?.dismiss()
+        errorDialog = null
+        super.onDestroy()
+    }
+
     // Retry re-runs whichever mode the user is on (Direct from the grant step, Standard otherwise);
     // start over / exit are handled by the dialog.
     private fun showRecovery(reason: DirectClaimFailure?) {
         val message = reason?.let { getString(directFailureReasonRes(it)) }
-        showSetupError(this, nav, message) { retryAfterRecovery() }
+        errorDialog?.dismiss()
+        errorDialog = showSetupError(this, nav, message, ::retryAfterRecovery)
     }
 
     private fun retryAfterRecovery() {

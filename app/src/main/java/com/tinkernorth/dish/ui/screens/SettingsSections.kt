@@ -9,8 +9,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -22,6 +22,8 @@ import com.tinkernorth.dish.ui.kit.DishCardGroupPosition
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.kit.DishSegmentOption
 import com.tinkernorth.dish.ui.kit.DishSegmentedChoice
+import com.tinkernorth.dish.ui.kit.DishText
+import com.tinkernorth.dish.ui.kit.dishSegmentOptionsOf
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
@@ -32,21 +34,19 @@ internal fun SettingsPlatformSection(
     padTitleBarShown: Boolean,
     onIntent: (SettingsIntent) -> Unit,
 ) {
-    DishCard {
-        Text(text = stringResource(id = R.string.settings_usb_path_title), style = DishType.heading)
-        Text(text = stringResource(id = R.string.settings_usb_path_body), style = DishType.caption, color = DishTheme.colors.muted)
-        Spacer(modifier = Modifier.height(DishSpace.s3))
-        val usbPathOptions =
-            listOf(
-                DishSegmentOption(
-                    value = UsbDefaultPath.DIRECT,
-                    label = stringResource(id = R.string.binding_mode_direct),
-                ),
-                DishSegmentOption(
-                    value = UsbDefaultPath.STANDARD,
-                    label = stringResource(id = R.string.binding_mode_standard),
-                ),
+    val directLabel = stringResource(id = R.string.binding_mode_direct)
+    val standardLabel = stringResource(id = R.string.binding_mode_standard)
+    val usbPathOptions =
+        remember(directLabel, standardLabel) {
+            dishSegmentOptionsOf(
+                DishSegmentOption(UsbDefaultPath.DIRECT, directLabel),
+                DishSegmentOption(UsbDefaultPath.STANDARD, standardLabel),
             )
+        }
+    DishCard {
+        DishText(text = stringResource(id = R.string.settings_usb_path_title), style = DishType.heading)
+        DishText(text = stringResource(id = R.string.settings_usb_path_body), style = DishType.caption, color = DishTheme.colors.muted)
+        Spacer(modifier = Modifier.height(DishSpace.s3))
         DishSegmentedChoice(
             options = usbPathOptions,
             selected = usbPreferences.defaultPath,
@@ -95,7 +95,7 @@ internal fun SettingsAppUpdatesCard(
             onClick = { onIntent(SettingsIntent.CheckOrDownloadAppUpdate) },
             enabled = appUpdateActionable,
         )
-        Text(text = appUpdateBody, style = DishType.caption, color = DishTheme.colors.muted)
+        DishText(text = appUpdateBody, style = DishType.caption, color = DishTheme.colors.muted)
     }
 }
 
@@ -120,7 +120,7 @@ internal fun SettingsControllerDbCard(
             onClick = { onIntent(SettingsIntent.CheckControllerDbNow) },
             enabled = controllerDbCheckActionable,
         )
-        Text(text = controllerDbStatusText, style = DishType.caption, color = DishTheme.colors.muted)
+        DishText(text = controllerDbStatusText, style = DishType.caption, color = DishTheme.colors.muted)
     }
 }
 
@@ -160,7 +160,7 @@ internal fun settingsSetupAndHelpItems(
             )
         }
     }
-    scope.item(key = "s7_notifications_card", contentType = "settings_action_card") {
+    scope.item(key = "s7_notifications_card", contentType = "settings_notifications_card") {
         SettingsNotificationsCard(
             notificationsStateText = notificationsStateText,
             notificationsActionText = notificationsActionText,
@@ -178,8 +178,8 @@ private fun SettingsNotificationsCard(
     onIntent: (SettingsIntent) -> Unit,
 ) {
     DishCard(groupPosition = groupPosition) {
-        Text(text = stringResource(id = R.string.settings_notifications_title), style = DishType.heading)
-        Text(text = notificationsStateText, style = DishType.caption, color = DishTheme.colors.muted)
+        DishText(text = stringResource(id = R.string.settings_notifications_title), style = DishType.heading)
+        DishText(text = notificationsStateText, style = DishType.caption, color = DishTheme.colors.muted)
         Spacer(modifier = Modifier.height(DishSpace.s3))
         DishSecondaryButton(
             text = notificationsActionText,
@@ -202,7 +202,7 @@ internal fun settingsDiagnosticsItems(
             groupPosition = DishCardGroupPosition.TOP,
         )
     }
-    scope.item(key = "s8_crash_card", contentType = "settings_switch_card") {
+    scope.item(key = "s8_crash_card", contentType = "settings_single_switch_card") {
         SettingsCrashReportingCard(
             crashReportingEnabled = crashReportingEnabled,
             groupPosition = DishCardGroupPosition.BOTTOM,
@@ -261,8 +261,12 @@ internal fun settingsAboutAndSupportItems(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(text = stringResource(id = R.string.settings_version_label), style = DishType.caption, color = DishTheme.colors.muted)
-                Text(text = versionText, style = DishType.monoDetail, color = DishTheme.colors.onSurface)
+                DishText(
+                    text = stringResource(id = R.string.settings_version_label),
+                    style = DishType.caption,
+                    color = DishTheme.colors.muted,
+                )
+                DishText(text = versionText, style = DishType.monoDetail, color = DishTheme.colors.onSurface)
             }
         }
     }
@@ -278,5 +282,20 @@ internal fun settingsAboutAndSupportItems(
                 groupPosition = DishCardGroupPosition.BOTTOM,
             )
         }
+    }
+}
+
+@Composable
+internal fun SettingsActionCard(
+    title: String,
+    subtitle: String,
+    intent: SettingsIntent,
+    onIntent: (SettingsIntent) -> Unit,
+    groupPosition: DishCardGroupPosition = DishCardGroupPosition.SINGLE,
+) {
+    DishCard(onClick = { onIntent(intent) }, groupPosition = groupPosition) {
+        DishText(text = title, style = DishType.heading, color = DishTheme.colors.onSurface)
+        Spacer(modifier = Modifier.height(DishSpace.s1))
+        DishText(text = subtitle, style = DishType.caption, color = DishTheme.colors.muted)
     }
 }

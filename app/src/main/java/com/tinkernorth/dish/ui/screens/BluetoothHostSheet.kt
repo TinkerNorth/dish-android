@@ -3,55 +3,68 @@
 
 package com.tinkernorth.dish.ui.screens
 
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.core.input.GamepadProfile
 import com.tinkernorth.dish.ui.connections.BluetoothHostSheetActions
 import com.tinkernorth.dish.ui.connections.BluetoothHostSheetUi
 import com.tinkernorth.dish.ui.connections.BluetoothHostStep
-import com.tinkernorth.dish.ui.kit.DishPredictiveBackContainer
+import com.tinkernorth.dish.ui.connections.remainingDiscoverableSeconds
+import com.tinkernorth.dish.ui.kit.DishCard
+import com.tinkernorth.dish.ui.kit.DishDivider
+import com.tinkernorth.dish.ui.kit.DishIcon
 import com.tinkernorth.dish.ui.kit.DishPrimaryButton
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.kit.DishSelectableRadioRow
+import com.tinkernorth.dish.ui.kit.DishText
+import com.tinkernorth.dish.ui.kit.DishTone
+import com.tinkernorth.dish.ui.kit.DishTransitionDirection
+import com.tinkernorth.dish.ui.kit.DishWrapRow
+import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
+import com.tinkernorth.dish.ui.kit.dishBoundedSheetHeight
+import com.tinkernorth.dish.ui.kit.dishContentTransform
 import com.tinkernorth.dish.ui.kit.dishIsolateSheetScroll
-import com.tinkernorth.dish.ui.kit.dishSheetMaxBodyHeight
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
+import com.tinkernorth.dish.ui.theme.dishTabular
+import kotlinx.coroutines.delay
 
 /**
  * Pure Dish Compose two-step sheet for pairing or connecting as a Bluetooth HID controller (D-84.1):
@@ -78,27 +91,35 @@ internal fun BluetoothHostSheet(
                 .union(WindowInsets.navigationBars)
                 .union(WindowInsets.displayCutout)
                 .union(WindowInsets.ime)
-        val maxBodyHeight = dishSheetMaxBodyHeight()
+        val reduceMotion = LocalDishReduceMotion.current
         BackHandler(enabled = ui.step == BluetoothHostStep.PROFILE_PICKER, onBack = actions::onDismiss)
+        BackHandler(enabled = ui.step == BluetoothHostStep.HOST_PAIRING, onBack = actions::onBackStep)
         Box(modifier = Modifier.fillMaxWidth().windowInsetsPadding(insets)) {
-            Column(modifier = Modifier.fillMaxWidth().heightIn(max = maxBodyHeight)) {
-                when (ui.step) {
+            AnimatedContent(
+                targetState = ui.step,
+                transitionSpec = {
+                    val direction =
+                        if (targetState == BluetoothHostStep.HOST_PAIRING) {
+                            DishTransitionDirection.FORWARD
+                        } else {
+                            DishTransitionDirection.BACKWARD
+                        }
+                    dishContentTransform(direction = direction, reduceMotion = reduceMotion)
+                },
+                label = "bt_host_sheet_step",
+                modifier = Modifier.fillMaxWidth().dishBoundedSheetHeight(),
+            ) { step ->
+                when (step) {
                     BluetoothHostStep.PROFILE_PICKER ->
                         ProfilePickerContent(
                             selected = ui.selectedProfile,
                             actions = actions,
                         )
                     BluetoothHostStep.HOST_PAIRING ->
-                        DishPredictiveBackContainer(
-                            enabled = true,
-                            onBack = actions::onBackStep,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            HostPairingContent(
-                                ui = ui,
-                                actions = actions,
-                            )
-                        }
+                        HostPairingContent(
+                            ui = ui,
+                            actions = actions,
+                        )
                 }
             }
         }
@@ -122,25 +143,38 @@ private fun ProfilePickerContent(
                     ).verticalScroll(scrollState)
                     .padding(horizontal = DishSpace.s10),
         ) {
-            Text(text = stringResource(id = R.string.dish_pair_bluetooth), style = DishType.heading, color = DishTheme.colors.onSurface)
-            Text(text = stringResource(id = R.string.bt_sheet_profile_subtitle), style = DishType.detail, color = DishTheme.colors.muted)
+            DishText(
+                text = stringResource(id = R.string.dish_pair_bluetooth),
+                style = DishType.heading,
+                color = DishTheme.colors.onSurface,
+            )
+            DishText(
+                text = stringResource(id = R.string.bt_sheet_profile_subtitle),
+                style = DishType.detail,
+                color = DishTheme.colors.muted,
+            )
             Spacer(modifier = Modifier.height(DishSpace.s2))
-            ProfileChoiceRow(
-                profile = GamepadProfile.XBOX,
-                titleRes = R.string.setup_bth_type_xbox,
-                subtitleRes = R.string.bt_sheet_profile_xbox_subtitle,
-                iconRes = R.drawable.ic_ctrl_xbox,
-                selected = selected == GamepadProfile.XBOX,
-                onSelect = { actions.onSelectProfile(GamepadProfile.XBOX) },
-            )
-            ProfileChoiceRow(
-                profile = GamepadProfile.PLAYSTATION,
-                titleRes = R.string.setup_bth_type_playstation,
-                subtitleRes = R.string.bt_sheet_profile_ps_subtitle,
-                iconRes = R.drawable.ic_ctrl_ds4,
-                selected = selected == GamepadProfile.PLAYSTATION,
-                onSelect = { actions.onSelectProfile(GamepadProfile.PLAYSTATION) },
-            )
+            Column(
+                verticalArrangement = Arrangement.spacedBy(DishSpace.s4),
+                modifier = Modifier.fillMaxWidth().selectableGroup(),
+            ) {
+                ProfileChoiceRow(
+                    profile = GamepadProfile.XBOX,
+                    titleRes = R.string.setup_bth_type_xbox,
+                    subtitleRes = R.string.bt_sheet_profile_xbox_subtitle,
+                    iconRes = R.drawable.ic_ctrl_xbox,
+                    selected = selected == GamepadProfile.XBOX,
+                    onSelect = { actions.onSelectProfile(GamepadProfile.XBOX) },
+                )
+                ProfileChoiceRow(
+                    profile = GamepadProfile.PLAYSTATION,
+                    titleRes = R.string.setup_bth_type_playstation,
+                    subtitleRes = R.string.bt_sheet_profile_ps_subtitle,
+                    iconRes = R.drawable.ic_ctrl_ds4,
+                    selected = selected == GamepadProfile.PLAYSTATION,
+                    onSelect = { actions.onSelectProfile(GamepadProfile.PLAYSTATION) },
+                )
+            }
             Spacer(modifier = Modifier.height(DishSpace.s4))
         }
         PinnedBluetoothSheetFooter(
@@ -165,16 +199,16 @@ private fun ProfileChoiceRow(
         selected = selected,
         onSelect = onSelect,
         trailing = {
-            Icon(
-                painter = painterResource(id = iconRes),
-                contentDescription = profile.profileName,
+            DishIcon(
+                iconRes = iconRes,
                 tint = if (selected) DishTheme.colors.primary else DishTheme.colors.muted,
-                modifier = Modifier.size(DishSize.glyphLg),
+                size = DishSize.glyphLg,
+                contentDescription = profile.profileName,
             )
         },
     ) {
-        Text(text = stringResource(id = titleRes), style = DishType.body, color = DishTheme.colors.onSurface)
-        Text(text = stringResource(id = subtitleRes), style = DishType.caption, color = DishTheme.colors.muted)
+        DishText(text = stringResource(id = titleRes), style = DishType.body, color = DishTheme.colors.onSurface)
+        DishText(text = stringResource(id = subtitleRes), style = DishType.caption, color = DishTheme.colors.muted)
     }
 }
 
@@ -186,21 +220,73 @@ internal fun PinnedBluetoothSheetFooter(
     onRightClick: () -> Unit,
     useSecondaryRight: Boolean = false,
 ) {
-    HorizontalDivider(color = DishTheme.colors.outlineSubtle)
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(DishSpace.s4, Alignment.End),
-        verticalArrangement = Arrangement.spacedBy(DishSpace.s3),
-        itemVerticalAlignment = Alignment.CenterVertically,
+    DishDivider()
+    Box(
+        contentAlignment = Alignment.CenterEnd,
         modifier =
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = DishSpace.s10, vertical = DishSpace.s6),
     ) {
-        DishSecondaryButton(text = leftLabel, onClick = onLeftClick, maxLines = 2)
-        if (useSecondaryRight) {
-            DishSecondaryButton(text = rightLabel, onClick = onRightClick, maxLines = 2)
-        } else {
-            DishPrimaryButton(text = rightLabel, onClick = onRightClick, maxLines = 2)
+        DishWrapRow(
+            horizontalSpacing = DishSpace.s4,
+            verticalSpacing = DishSpace.s3,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DishSecondaryButton(text = leftLabel, onClick = onLeftClick, maxLines = 2)
+            if (useSecondaryRight) {
+                DishSecondaryButton(text = rightLabel, onClick = onRightClick, maxLines = 2)
+            } else {
+                DishPrimaryButton(text = rightLabel, onClick = onRightClick, maxLines = 2)
+            }
         }
     }
 }
+
+@Composable
+internal fun DiscoverableActiveCard(untilElapsedMs: Long) {
+    DishCard(bandTone = DishTone.PRIMARY) {
+        Row(
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(DishSpace.s4),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            DishIcon(
+                iconRes = R.drawable.ic_bluetooth_searching,
+                tint = DishTheme.colors.primary,
+                size = DishSize.glyphMd,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s1), modifier = Modifier.weight(1f)) {
+                DiscoverableCountdownText(untilElapsedMs = untilElapsedMs)
+                DishText(
+                    text = stringResource(id = R.string.bt_sheet_discoverable_hint),
+                    style = DishType.caption,
+                    color = DishTheme.colors.muted,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiscoverableCountdownText(untilElapsedMs: Long) {
+    var remainingSec by remember(untilElapsedMs) {
+        mutableIntStateOf(remainingDiscoverableSeconds(untilElapsedMs, SystemClock.elapsedRealtime()))
+    }
+    LaunchedEffect(untilElapsedMs) {
+        while (true) {
+            val next = remainingDiscoverableSeconds(untilElapsedMs, SystemClock.elapsedRealtime())
+            remainingSec = next
+            if (next <= 0) break
+            delay(DISCOVERABLE_TICK_MS)
+        }
+    }
+    DishText(
+        text = stringResource(id = R.string.bt_sheet_discoverable_active, remainingSec),
+        style = BodyTabularStyle,
+        color = DishTheme.colors.primary,
+    )
+}
+
+private val BodyTabularStyle = DishType.body.dishTabular()
+private const val DISCOVERABLE_TICK_MS = 1_000L

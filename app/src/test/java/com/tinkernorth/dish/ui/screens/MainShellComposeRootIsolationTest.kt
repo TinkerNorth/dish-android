@@ -353,33 +353,37 @@ class MainShellComposeRootIsolationTest {
         }
 
     @Test
-    fun `pairing countdown ticks emit only activePairing and zero chromeState updates`() =
+    fun `pairing deadline and overlay updates isolate activePairing and overlayState from chromeState`() =
         runTest(dispatcher) {
             val controller = buildController()
             val chromeStates = mutableListOf<ShellNavigationState>()
             val pairings = mutableListOf<ActivePairingState?>()
+            val overlays = mutableListOf<ShellOverlayState>()
             val cJob = backgroundScope.launch { controller.chromeState.collect(chromeStates::add) }
             val pJob = backgroundScope.launch { controller.activePairing.collect(pairings::add) }
+            val oJob = backgroundScope.launch { controller.overlayState.collect(overlays::add) }
             dispatcher.scheduler.runCurrent()
 
             val chromeAfterInitial = chromeStates.size
             val server = DiscoveredServer(name = "Desk", ip = "10.0.0.4", machineId = "sat-1")
             controller.openPairing(server)
             dispatcher.scheduler.runCurrent()
-            controller.tickPairingCountdown()
-            dispatcher.scheduler.runCurrent()
-            controller.tickPairingCountdown()
-            dispatcher.scheduler.runCurrent()
-
+            assertTrue((pairings.last()?.expiresAtElapsedMs ?: 0L) > 0L)
             assertEquals(chromeAfterInitial, chromeStates.size)
-            assertEquals(4, pairings.size)
-            assertEquals(118, pairings.last()?.remainingSec)
+
+            controller.onPairingError("Wrong PIN")
+            dispatcher.scheduler.runCurrent()
+            assertNull(pairings.last()?.expiresAtElapsedMs)
+            assertEquals(chromeAfterInitial, chromeStates.size)
+
+            controller.handle(ShellIntent.OpenAddAddressSheet)
+            dispatcher.scheduler.runCurrent()
+            assertTrue(overlays.last().showAddAddressSheet)
+            assertEquals(chromeAfterInitial, chromeStates.size)
 
             controller.handle(ShellIntent.SelectPlace(DishPlace.CONNECTIONS))
             dispatcher.scheduler.runCurrent()
-
             assertEquals(chromeAfterInitial + 1, chromeStates.size)
-            assertEquals(4, pairings.size)
 
             controller.dismissPairingOnConnect()
             dispatcher.scheduler.runCurrent()
@@ -387,6 +391,7 @@ class MainShellComposeRootIsolationTest {
             assertEquals(chromeAfterInitial + 1, chromeStates.size)
             cJob.cancel()
             pJob.cancel()
+            oJob.cancel()
         }
 
     @Test
@@ -443,17 +448,20 @@ class MainShellComposeRootIsolationTest {
         assertFalse(rootSource.contains("ActivePairingWatcher"))
         assertTrue(rootSource.contains("BluetoothSheetLeaf("))
         assertTrue(rootSource.contains("PairingSheetLeaf("))
+        assertTrue(rootSource.contains("ShellOverlaysLeaf("))
         assertTrue(rootSource.contains("ShellChromeAndContentLeaf("))
     }
 
     @Test
-    fun `DishMainShell and MainShellPlaces enforce leaf collection, split remember blocks, and rate exclusion`() {
+    fun `DishMainShell and MainShellPlaces enforce retained tabs, structural state, lazy menus, and leaf telemetry`() {
         val shellSource = File(sourceRoot, "ui/screens/DishMainShell.kt").readText()
         val listStatesSource = File(sourceRoot, "ui/screens/ShellListStates.kt").readText()
         assertTrue(listStatesSource.contains("@Stable\ninternal class ShellListStates"))
         assertTrue(shellSource.contains("remember(listStates) { listStates::forPlace }"))
 
         val placesSource = File(sourceRoot, "ui/screens/MainShellPlaces.kt").readText()
+        assertTrue(placesSource.contains("DishRetainedTabHost("))
+
         val sessionLeaf = placesSource.substringAfter("fun SessionBarLeaf(").substringBefore("fun ShellPlaceRouter(")
         assertTrue(sessionLeaf.contains(".connections.collectAsStateWithLifecycle()"))
         assertTrue(sessionLeaf.contains("sources.viewModels.settings.canFloatTile"))
@@ -461,11 +469,16 @@ class MainShellComposeRootIsolationTest {
         assertFalse(sessionLeaf.contains("settings.ui"))
 
         val homeHost = placesSource.substringAfter("fun HomePlaceHost(").substringBefore("fun ControllersPlaceHost(")
-        assertTrue(homeHost.contains("remember(context, mainUi)"))
+        assertTrue(homeHost.contains("mainVm.structuralUiState.collectAsStateWithLifecycle()"))
+        assertTrue(homeHost.contains("sources.blockerFeed.isNetworkBlocked.collectAsStateWithLifecycle()"))
+        assertTrue(homeHost.contains("remember(context, rows)"))
         assertTrue(homeHost.contains("remember(context, connUi)"))
+        assertFalse(homeHost.contains("buildControllerMenuMap"))
+        assertFalse(homeHost.contains("buildPcMenuMap"))
 
         val detailPane = placesSource.substringAfter("fun ControllersDetailPane(").substringBefore("fun ConnectionsPlaceHost(")
-        assertTrue(detailPane.contains("copy(inputRates = null, screenPeakHz = 0)"))
+        assertTrue(detailPane.contains("collectSlotDetailStoreSnapshot("))
+        assertTrue(detailPane.contains("DirectPollRateLeaf("))
         assertTrue(detailPane.contains("remember(context, detailRow, detailStores"))
         assertTrue(detailPane.contains("buildUnifiedControllerDetailUi("))
     }
@@ -481,8 +494,12 @@ class MainShellComposeRootIsolationTest {
         assertTrue(connBeforeTheme.contains("themePreferenceStore.state.collectAsStateWithLifecycle()"))
         assertTrue(connActivity.contains("ConnectionsPairingSheetLeaf("))
         assertTrue(connActivity.contains("ConnectionsBluetoothSheetLeaf("))
-        assertTrue(connActivity.contains("remember(context, state, selectedId) { partitionedPcCardsFrom(context, state, selectedId) }"))
-        assertTrue(connActivity.contains("remember(context, state, animatedConnectionId)"))
+        assertTrue(connActivity.contains("partitionedPcCardsFrom(context, state, selectedId, includeLiveTelemetry = false)"))
+        assertTrue(connActivity.contains("val canPinShortcut = remember(context)"))
+        assertTrue(connActivity.contains("remember(context, state, animatedConnectionId, canPinShortcut)"))
+        assertTrue(connActivity.contains("activePairingExpiresAtElapsedMs"))
+        assertFalse(connActivity.contains("buildPcMenuMap"))
+        assertFalse(connActivity.contains("btScanner"))
 
         val bindingsActivity = File(sourceRoot, "ui/main/ConfigureBindingsActivity.kt").readText()
         val bindingsBeforeTheme =
@@ -492,7 +509,10 @@ class MainShellComposeRootIsolationTest {
         assertEquals(1, Regex("""collectAsStateWithLifecycle""").findAll(bindingsBeforeTheme).count())
         assertTrue(bindingsBeforeTheme.contains("themePreferenceStore.state.collectAsStateWithLifecycle()"))
         assertTrue(bindingsActivity.contains("ConfigureBindingsPairingLeaf("))
-        assertTrue(bindingsActivity.contains("copy(inputRates = null, screenPeakHz = 0)"))
+        assertTrue(bindingsActivity.contains("mainViewModel.structuralUiState.collectAsStateWithLifecycle()"))
+        assertTrue(bindingsActivity.contains("collectSlotDetailStoreSnapshot("))
+        assertTrue(bindingsActivity.contains("DirectPollRateLeaf("))
+        assertTrue(bindingsActivity.contains("activePairingExpiresAtElapsedMs"))
         assertTrue(bindingsActivity.contains("remember(context, detailRow, stores"))
         assertTrue(bindingsActivity.contains("UnifiedDetailCallbacks("))
 
@@ -504,6 +524,7 @@ class MainShellComposeRootIsolationTest {
         assertEquals(1, Regex("""collectAsStateWithLifecycle""").findAll(settingsBeforeTheme).count())
         assertTrue(settingsBeforeTheme.contains("viewModel.themeMode.collectAsStateWithLifecycle()"))
         assertFalse(settingsBeforeTheme.contains("viewModel.ui"))
+        assertTrue(settingsActivity.contains("LocalDishReduceMotion provides reduceMotion"))
         assertTrue(settingsActivity.contains("SettingsActivityContentLeaf("))
     }
 

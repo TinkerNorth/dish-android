@@ -254,6 +254,7 @@
     <string name="notif_bt_adapter_off_body">Ative o Bluetooth para usar um host de controle.</string>
     <string name="notif_bt_unsupported_title">O Bluetooth HID requer Android 9+</string>
     <string name="notif_bt_unsupported_body">Este dispositivo não pode parear como controle Bluetooth.</string>
+    <string name="setup_bth_error_unsupported">O Bluetooth HID não é compatível com este dispositivo.</string>
     <string name="notif_bt_key_missing_title">Reparear %1$s</string>
     <string name="notif_bt_key_missing_body">O host esqueceu o lado dele do pareamento. Esqueça em ambos os lados e pareie de novo.</string>
     <string name="notif_bt_bond_removed_title">%1$s despareado</string>

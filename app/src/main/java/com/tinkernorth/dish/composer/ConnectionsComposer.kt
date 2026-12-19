@@ -151,31 +151,33 @@ class ConnectionsComposer
             moonlight: MoonlightWorld,
         ): List<ConnectionSummary> {
             val result = mutableListOf<ConnectionSummary>()
+            val boundSlotsByConnId = groupBoundSlotsByConnection(slots.bindings)
 
             val rememberedById = satellites.remembered.associateBy { it.id }
             val satIds = (rememberedById.keys + satellites.connections.keys).toSet()
             for (id in satIds) {
                 buildSatelliteSummary(
-                    id,
-                    satellites.connections[id],
-                    rememberedById[id],
-                    slots,
-                    satellites.discoveredIds,
+                    id = id,
+                    conn = satellites.connections[id],
+                    remembered = rememberedById[id],
+                    boundSlotIds = boundSlotsByConnId[id].orEmpty(),
+                    types = slots.types,
+                    discoveredIds = satellites.discoveredIds,
                     isStale = id in satellites.staleIds,
                     isClosedByThePerson = id in satellites.closedIds,
                 )?.let(result::add)
             }
 
-            result += buildMoonlightSummaries(moonlight, slots.bindings, slots.types)
+            result += buildMoonlightSummaries(moonlight, boundSlotsByConnId, slots.types)
 
             val rememberedBtIds = mutableSetOf<String>()
             for (entry in bluetooth.remembered) {
                 rememberedBtIds += entry.id
                 result +=
                     buildRememberedBtSummary(
-                        entry,
-                        bluetooth.states[entry.id],
-                        slots.bindings,
+                        entry = entry,
+                        slotState = bluetooth.states[entry.id],
+                        boundSlotIds = boundSlotsByConnId[entry.id].orEmpty(),
                         isStale = entry.id in bluetooth.staleIds,
                         isClosedByThePerson = entry.id in bluetooth.closedIds,
                     )
@@ -183,34 +185,40 @@ class ConnectionsComposer
 
             for ((id, slotState) in bluetooth.states) {
                 if (id in rememberedBtIds) continue
-                result += buildTransientBtSummary(id, slotState, slots.bindings)
+                result += buildTransientBtSummary(id, slotState, boundSlotsByConnId[id].orEmpty())
             }
             return result
+        }
+
+        private fun groupBoundSlotsByConnection(bindings: Map<String, String>): Map<String, List<String>> {
+            if (bindings.isEmpty()) return emptyMap()
+            val grouped = HashMap<String, MutableList<String>>(bindings.size)
+            for ((slotId, connId) in bindings) {
+                grouped.getOrPut(connId) { mutableListOf() }.add(slotId)
+            }
+            return grouped
         }
 
         private fun buildSatelliteSummary(
             id: String,
             conn: SatelliteConnection?,
             remembered: RememberedSatellite?,
-            slots: SlotWorld,
+            boundSlotIds: List<String>,
+            types: Map<Pair<String, String>, Int>,
             discoveredIds: Set<String>,
             isStale: Boolean,
             isClosedByThePerson: Boolean,
         ): ConnectionSummary? {
             val server = conn?.server?.value ?: remembered?.toDiscovered() ?: return null
             val live = satelliteLinkState(conn?.state?.value, isStale = isStale, isDiscovered = id in discoveredIds)
-            val bound =
-                slots.bindings.entries
-                    .filter { it.value == id }
-                    .map { it.key }
             return ConnectionSummary(
                 id = id,
                 kind = ConnectionKind.SATELLITE,
                 label = server.name.ifEmpty { server.ip },
                 detail = context.getString(R.string.discovered_row_detail, server.ip, server.udpPort),
                 live = live,
-                boundSlotIds = bound,
-                satelliteControllerTypes = buildSlotTypes(id, bound, slots.types),
+                boundSlotIds = boundSlotIds,
+                satelliteControllerTypes = buildSlotTypes(id, boundSlotIds, types),
                 closedByThePerson = isClosedByThePerson,
             )
         }
@@ -218,11 +226,10 @@ class ConnectionsComposer
         private fun buildRememberedBtSummary(
             entry: RememberedBt,
             slotState: BluetoothGamepadRegistry.SlotState?,
-            bindings: Map<String, String>,
+            boundSlotIds: List<String>,
             isStale: Boolean,
             isClosedByThePerson: Boolean,
         ): ConnectionSummary {
-            val bound = bindings.entries.filter { it.value == entry.id }.map { it.key }
             val live =
                 if (isStale && slotState?.connected != true) {
                     LinkState.Stale
@@ -235,7 +242,7 @@ class ConnectionsComposer
                 label = entry.name.ifEmpty { entry.mac },
                 detail = context.getString(R.string.bt_row_detail, entry.profileName, entry.mac),
                 live = live,
-                boundSlotIds = bound,
+                boundSlotIds = boundSlotIds,
                 btProfile = entry.profileName,
                 closedByThePerson = isClosedByThePerson,
             )
@@ -244,7 +251,7 @@ class ConnectionsComposer
         private fun buildTransientBtSummary(
             id: String,
             slotState: BluetoothGamepadRegistry.SlotState,
-            bindings: Map<String, String>,
+            boundSlotIds: List<String>,
         ): ConnectionSummary {
             val detail =
                 when {
@@ -259,7 +266,7 @@ class ConnectionsComposer
                 label = slotState.profileName ?: context.getString(R.string.default_bluetooth_gamepad_label),
                 detail = detail,
                 live = liveStateOf(slotState),
-                boundSlotIds = bindings.entries.filter { it.value == id }.map { it.key },
+                boundSlotIds = boundSlotIds,
                 btProfile = slotState.profileName,
             )
         }
@@ -289,7 +296,7 @@ class ConnectionsComposer
         // Remembered hosts first, then discovered hosts not already remembered under their id.
         private fun buildMoonlightSummaries(
             world: MoonlightWorld,
-            bindings: Map<String, String>,
+            boundSlotsByConnId: Map<String, List<String>>,
             types: Map<Pair<String, String>, Int>,
         ): List<ConnectionSummary> {
             val rememberedById = world.remembered.associateBy { it.id }
@@ -299,7 +306,7 @@ class ConnectionsComposer
                 val conn = world.connections[id]
                 val host = conn?.host?.value ?: rememberedById[id]?.toHost() ?: discoveredById.getValue(id)
                 val live = moonlightLinkState(conn?.state?.value, discovered = id in discoveredById)
-                val bound = bindings.entries.filter { it.value == id }.map { it.key }
+                val bound = boundSlotsByConnId[id].orEmpty()
                 ConnectionSummary(
                     id = id,
                     kind = ConnectionKind.MOONLIGHT,
