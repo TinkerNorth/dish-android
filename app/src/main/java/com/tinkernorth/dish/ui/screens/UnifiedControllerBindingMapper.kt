@@ -92,12 +92,13 @@ private fun applyDraftOverlay(
     val hostId = draft?.hostId
     val selectedHost = configState.selectedHost
     val lastUsed = hostId?.let(bindingViewModel::lastUsedTypeFor)
-    val directActive = if (snap.directCapable && draft != null) draft.directOn else base.usbDirectEnabled
+    val directCapable = base.usbDirectCapable || (snap.link == BindingLink.USB && snap.directCapable)
+    val directActive = if (directCapable && draft != null) draft.directOn else base.usbDirectEnabled
     val features = previewFeatureChips(context, configState, rowCaps)
     return base.copy(
         controllerPresent = configState.controllerPresent,
         isBound = snap.bound,
-        usbDirectCapable = base.usbDirectCapable || (snap.link == BindingLink.USB && snap.directCapable),
+        usbDirectCapable = directCapable,
         usbDirectEnabled = directActive,
         directVerified = snap.directVerified,
         directPollHz = snap.directPollHz,

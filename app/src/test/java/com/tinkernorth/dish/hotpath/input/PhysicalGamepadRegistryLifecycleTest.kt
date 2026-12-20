@@ -983,6 +983,124 @@ class PhysicalGamepadRegistryLifecycleTest {
         verify(exactly = 0) { InputDevice.getDevice(SYNTHETIC) }
     }
 
+    @Test
+    fun `refreshTransports flips a misclassified Bluetooth framework pad to Usb once listed by UsbManager`() {
+        val registry = buildRegistry()
+        addPad(registry, frameworkPad(PAD))
+        assertEquals(
+            Transport.Bluetooth,
+            registry.devices.value
+                .getValue(PAD)
+                .transport,
+        )
+
+        listUsbModel(VID, PID)
+        registry.refreshTransports()
+
+        assertEquals(
+            Transport.Usb,
+            registry.devices.value
+                .getValue(PAD)
+                .transport,
+        )
+    }
+
+    @Test
+    fun `onInputDeviceChanged republishes when transport flips from Bluetooth to Usb`() {
+        val registry = buildRegistry()
+        addPad(registry, frameworkPad(PAD))
+        assertEquals(
+            Transport.Bluetooth,
+            registry.devices.value
+                .getValue(PAD)
+                .transport,
+        )
+
+        listUsbModel(VID, PID)
+        registry.onInputDeviceChanged(PAD)
+
+        assertEquals(
+            Transport.Usb,
+            registry.devices.value
+                .getValue(PAD)
+                .transport,
+        )
+    }
+
+    @Test
+    fun `cold-start syncAll preserves pre-existing USB synthetics and does not resurrect their superseded framework pad`() {
+        val posted = mutableListOf<Runnable>()
+        val handler =
+            mockk<Handler> {
+                every { post(any()) } answers {
+                    posted += firstArg<Runnable>()
+                    true
+                }
+            }
+        listUsbModel(VID, PID)
+        every { InputDevice.getDeviceIds() } returns intArrayOf(PAD)
+        every { InputDevice.getDevice(PAD) } returns frameworkPad(PAD)
+        val registry = buildRegistry(listenerHandler = handler)
+
+        registry.install()
+        // Simulate UsbGamepadManager claiming Direct before syncAll() runs on the listener thread.
+        registry.addUsbSynthetic(SYNTHETIC, NAME, hasGyro = true, pollRateHz = 250, vendorId = VID, productId = PID)
+        assertEquals(setOf(SYNTHETIC), registry.devices.value.keys)
+
+        posted.forEach(Runnable::run)
+
+        assertEquals(setOf(SYNTHETIC), registry.devices.value.keys)
+        assertTrue(
+            registry.devices.value
+                .getValue(SYNTHETIC)
+                .isUsbSynthetic,
+        )
+    }
+
+    @Test
+    fun `refreshTransports runs on the listenerHandler and snapshots UsbManager deviceList once per pass`() {
+        val posted = mutableListOf<Runnable>()
+        val handler =
+            mockk<Handler> {
+                every { post(any()) } answers {
+                    posted += firstArg<Runnable>()
+                    true
+                }
+            }
+        val registry = buildRegistry(listenerHandler = handler)
+        addPad(registry, frameworkPad(PAD))
+        addPad(registry, frameworkPad(OTHER_PAD, pid = OTHER_PID))
+        listUsbModel(VID, PID)
+        listUsbModel(VID, OTHER_PID)
+
+        registry.refreshTransports()
+        assertEquals(1, posted.size)
+        // Not updated yet until the listener thread runs the posted work.
+        assertEquals(
+            Transport.Bluetooth,
+            registry.devices.value
+                .getValue(PAD)
+                .transport,
+        )
+
+        posted.removeAt(0).run()
+
+        assertEquals(
+            Transport.Usb,
+            registry.devices.value
+                .getValue(PAD)
+                .transport,
+        )
+        assertEquals(
+            Transport.Usb,
+            registry.devices.value
+                .getValue(OTHER_PAD)
+                .transport,
+        )
+        // 2 initial addPad calls + 1 single snapshot for refreshTransports (not once per device).
+        verify(exactly = 3) { usb.deviceList }
+    }
+
     private companion object {
         const val PAD = 7
         const val OTHER_PAD = 9

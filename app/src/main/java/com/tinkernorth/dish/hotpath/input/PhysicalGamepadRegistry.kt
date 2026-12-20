@@ -173,8 +173,10 @@ class PhysicalGamepadRegistry
         private fun syncAll() {
             val enumerated = InputDevice.getDeviceIds().asList().mapNotNull { id -> InputDevice.getDevice(id)?.let { id to it } }
             val (pads, others) = enumerated.partition { (_, dev) -> isGamepad(dev) }
+            val usbCounts = usbModelCountsSnapshot()
             pads.forEach { (_, dev) -> pushDeadzones(dev) }
-            _devices.value = pads.associate { (id, dev) -> id to makeRoutedDevice(id, dev) }
+            val routed = pads.associate { (id, dev) -> id to makeRoutedDevice(id, dev, usbCounts) }
+            _devices.update { existing -> mergeSyncedDevices(existing, routed, usbCounts) }
             _ignoredInputDevices.value = others.mapNotNull { (id, dev) -> ignoredOf(id, dev) }.associateBy { it.id }
         }
 
@@ -259,6 +261,7 @@ class PhysicalGamepadRegistry
         private fun makeRoutedDevice(
             deviceId: Int,
             dev: InputDevice,
+            usbCounts: Map<Pair<Int, Int>, Int> = usbModelCountsSnapshot(),
         ): Device {
             val vid = inputProber.vendorIdOrZero(dev)
             val pid = inputProber.productIdOrZero(dev)
@@ -282,7 +285,7 @@ class PhysicalGamepadRegistry
                 vendorId = vid,
                 productId = pid,
                 quirk = inputProber.quirkFor(dev),
-                transport = resolveTransport(dev.name, vid, pid),
+                transport = resolveTransport(dev.name, vid, pid, usbCounts),
             )
         }
 
@@ -318,23 +321,50 @@ class PhysicalGamepadRegistry
         @ChecksSdkIntAtLeast(parameter = 0)
         private fun atLeast(api: Int): Boolean = sdkInt >= api
 
+        private fun usbModelCountsSnapshot(): Map<Pair<Int, Int>, Int> =
+            usbManager
+                ?.deviceList
+                ?.values
+                .orEmpty()
+                .groupingBy { it.vendorId to it.productId }
+                .eachCount()
+
         private fun resolveTransport(
             name: String,
             vendorId: Int,
             productId: Int,
+            usbCounts: Map<Pair<Int, Int>, Int>,
         ): Transport =
             when {
                 btConnections.isConnected(name) -> Transport.Bluetooth
-                usbManager?.deviceList?.values?.any { it.vendorId == vendorId && it.productId == productId } == true ->
+                (vendorId != 0 || productId != 0) && (usbCounts[vendorId to productId] ?: 0) > 0 ->
                     Transport.Usb
                 else -> Transport.Bluetooth
             }
 
-        private fun refreshTransports() {
+        fun refreshTransports() {
+            onListenerThread(::refreshTransportsOnListenerThread)
+        }
+
+        private fun refreshTransportsOnListenerThread() {
+            val usbCounts = usbModelCountsSnapshot()
             _devices.update { map ->
-                map.mapValues { (_, d) ->
-                    if (d.isUsbSynthetic) d else d.copy(transport = resolveTransport(d.name, d.vendorId, d.productId))
-                }
+                var changed = false
+                val next =
+                    map.mapValues { (_, d) ->
+                        if (d.isUsbSynthetic) {
+                            d
+                        } else {
+                            val resolved = resolveTransport(d.name, d.vendorId, d.productId, usbCounts)
+                            if (resolved == d.transport) {
+                                d
+                            } else {
+                                changed = true
+                                d.copy(transport = resolved)
+                            }
+                        }
+                    }
+                if (changed) next else map
             }
         }
 
@@ -490,25 +520,30 @@ class PhysicalGamepadRegistry
             forgetIgnored(deviceId)
             cancelDisconnect(deviceId)
             val current = _devices.value[deviceId]
-            val probed = probeCapabilities(deviceId, dev, current)
+            val usbCounts = usbModelCountsSnapshot()
+            val probed = probeCapabilities(deviceId, dev, usbCounts)
             if (!frameworkPadChanged(current, dev.name, probed)) return
 
             logReprobe(deviceId, dev, "hasGyro", current?.hasGyro, probed.hasGyro)
             logReprobe(deviceId, dev, "hasRumble", current?.hasRumble, probed.hasRumble)
-            _devices.update { it + (deviceId to makeRoutedDevice(deviceId, dev)) }
+            _devices.update { it + (deviceId to makeRoutedDevice(deviceId, dev, usbCounts)) }
         }
 
         private fun probeCapabilities(
             deviceId: Int,
             dev: InputDevice,
-            current: Device?,
-        ) = ProbedCapabilities(
-            hasGyro = hasGyro(deviceId, sdkInt),
-            hasRumble = probeRumble(dev),
-            hasLightbar = hasLightbar(dev, sdkInt),
-            touchpadDeviceId =
-                touchpadSurfaceFor(deviceId, dev, current?.vendorId ?: 0, current?.productId ?: 0),
-        )
+            usbCounts: Map<Pair<Int, Int>, Int>,
+        ): ProbedCapabilities {
+            val vid = inputProber.vendorIdOrZero(dev)
+            val pid = inputProber.productIdOrZero(dev)
+            return ProbedCapabilities(
+                hasGyro = hasGyro(deviceId, sdkInt),
+                hasRumble = probeRumble(dev),
+                hasLightbar = hasLightbar(dev, sdkInt),
+                touchpadDeviceId = touchpadSurfaceFor(deviceId, dev, vid, pid),
+                transport = resolveTransport(dev.name, vid, pid, usbCounts),
+            )
+        }
 
         private fun logReprobe(
             deviceId: Int,
@@ -626,3 +661,68 @@ class PhysicalGamepadRegistry
 private const val LISTENER_THREAD = "dish-gamepad-registry"
 
 private fun listenerThreadHandler(): Handler = Handler(HandlerThread(LISTENER_THREAD).apply { start() }.looper)
+
+// Merges cold-start InputManager enumeration with any USB synthetics or transition placeholders
+// already registered before syncAll() ran, without resurrecting a framework entry superseded by a
+// live USB synthetic and without dropping a second identical USB pad.
+internal fun mergeSyncedDevices(
+    existing: Map<Int, PhysicalGamepadRegistry.Device>,
+    enumerated: Map<Int, PhysicalGamepadRegistry.Device>,
+    usbModelCounts: Map<Pair<Int, Int>, Int> = emptyMap(),
+): Map<Int, PhysicalGamepadRegistry.Device> {
+    val synthetics = existing.filterValues { it.isUsbSynthetic }
+    val liveSynthetics = synthetics.values.filter { !it.transitioning && !it.restoreStuck && !it.isReceiverSlot }
+    val liveSyntheticsByModel = liveSynthetics.groupBy { it.vendorId to it.productId }
+    val nonPlaceholderEnumerated =
+        enumerated.filter { (id, routed) ->
+            val held = existing[id]
+            val heldAsPlaceholder = held != null && !held.isUsbSynthetic && (held.transitioning || held.needsReplug)
+            !heldAsPlaceholder && !matchesLiveSyntheticDescriptor(routed, liveSyntheticsByModel)
+        }
+    val keptEnumerated = dropExcessLingeringUsbFramework(nonPlaceholderEnumerated, liveSyntheticsByModel, usbModelCounts)
+    val preservedPlaceholders =
+        existing.filterValues { held ->
+            !held.isUsbSynthetic &&
+                (held.transitioning || held.needsReplug) &&
+                keptEnumerated.values.none { routed ->
+                    routed.id != held.id &&
+                        routed.transport == held.transport &&
+                        routed.vendorId == held.vendorId &&
+                        routed.productId == held.productId
+                }
+        }
+    return preservedPlaceholders + keptEnumerated + synthetics
+}
+
+private fun matchesLiveSyntheticDescriptor(
+    routed: PhysicalGamepadRegistry.Device,
+    liveSyntheticsByModel: Map<Pair<Int, Int>, List<PhysicalGamepadRegistry.Device>>,
+): Boolean {
+    if ((routed.vendorId == 0 && routed.productId == 0) || routed.transport == Transport.Bluetooth) return false
+    if (routed.descriptor.isBlank()) return false
+    val synthetics = liveSyntheticsByModel[routed.vendorId to routed.productId].orEmpty()
+    return synthetics.any { it.descriptor.isNotBlank() && it.descriptor == routed.descriptor }
+}
+
+private fun dropExcessLingeringUsbFramework(
+    enumerated: Map<Int, PhysicalGamepadRegistry.Device>,
+    liveSyntheticsByModel: Map<Pair<Int, Int>, List<PhysicalGamepadRegistry.Device>>,
+    usbModelCounts: Map<Pair<Int, Int>, Int>,
+): Map<Int, PhysicalGamepadRegistry.Device> {
+    if (liveSyntheticsByModel.isEmpty()) return enumerated
+    val suppressedIds = hashSetOf<Int>()
+    for ((model, synthetics) in liveSyntheticsByModel) {
+        if (model.first == 0 && model.second == 0) continue
+        val usbCount = usbModelCounts[model] ?: continue
+        val usbRouted =
+            enumerated.values
+                .filter { it.transport != Transport.Bluetooth && it.vendorId == model.first && it.productId == model.second }
+                .sortedBy { it.id }
+        val maxUnclaimed = (usbCount - synthetics.size).coerceAtLeast(0)
+        val excess = usbRouted.size - maxUnclaimed
+        if (excess > 0) {
+            usbRouted.take(excess).forEach { suppressedIds.add(it.id) }
+        }
+    }
+    return if (suppressedIds.isEmpty()) enumerated else enumerated.filterKeys { it !in suppressedIds }
+}

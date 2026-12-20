@@ -7,14 +7,22 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.util.Log
+import com.tinkernorth.dish.source.store.UsbDefaultPath
+import com.tinkernorth.dish.source.store.UsbInputPreferences
 
-// An explicit stored pick always wins; absent one, auto-Direct only a verified fast-lane model
-// that has not just failed to claim.
+// An explicit stored pick always wins; absent one, auto-Direct only when Settings allow Direct +
+// auto-claim and the model is a verified fast-lane pad that has not just failed to claim.
 internal fun resolvePathChoice(
     stored: PathChoice?,
     isFastLaneModel: Boolean,
     priorFailure: DirectClaimFailure?,
-): PathChoice = stored ?: if (isFastLaneModel && priorFailure == null) PathChoice.Direct else PathChoice.Standard
+    prefs: UsbInputPreferences = UsbInputPreferences(),
+): PathChoice {
+    if (stored != null) return stored
+    val autoDirectAllowed = prefs.defaultPath == UsbDefaultPath.DIRECT && prefs.autoClaim
+    val eligibleModel = isFastLaneModel && priorFailure == null
+    return if (autoDirectAllowed && eligibleModel) PathChoice.Direct else PathChoice.Standard
+}
 
 internal const val FULL_SPEED_MAX_PACKET = 64
 

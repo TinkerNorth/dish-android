@@ -22,6 +22,7 @@ import com.tinkernorth.dish.core.jni.PhysicalInputNative
 import com.tinkernorth.dish.core.jni.UsbInterfaceClaim
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.source.notification.DishNotifications
+import com.tinkernorth.dish.source.store.UsbDefaultPathStore
 import com.tinkernorth.dish.source.store.UsbPathPreferenceStore
 import io.mockk.every
 import io.mockk.mockk
@@ -202,9 +203,7 @@ class UsbSameModelDevicesTest {
                 notifications,
                 scope,
                 native,
-                pathPrefs,
-                UsbDescriptorStore(),
-                UsbHardwareStore(),
+                UsbGamepadStores(pathPrefs, UsbDefaultPathStore(null), UsbDescriptorStore(), UsbHardwareStore()),
             )
         manager.install()
         usbBroadcasts = broadcasts.captured

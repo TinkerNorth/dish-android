@@ -36,7 +36,9 @@ import com.tinkernorth.dish.ui.main.ControllerRow
 import com.tinkernorth.dish.ui.main.InputPathMode
 import com.tinkernorth.dish.ui.main.LogicalControllerIdentity
 import com.tinkernorth.dish.ui.main.SlotInputType
+import com.tinkernorth.dish.ui.main.hasLiveUsbModel
 import com.tinkernorth.dish.ui.main.identityForDevice
+import com.tinkernorth.dish.ui.main.inlineDirectUsbTwinFor
 import com.tinkernorth.dish.ui.main.isSlotStreaming
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -118,8 +120,25 @@ class ControllerDetailViewModel
                 .distinctUntilChanged()
 
         /** Captures the hardware identity behind [slotId] so selections follow USB twin swaps. */
-        fun identityFor(slotId: String): LogicalControllerIdentity =
-            identityForDevice(slotId, slotId.toIntOrNull()?.let { pads.registry.devices.value[it] })
+        fun identityFor(slotId: String): LogicalControllerIdentity {
+            val devices = pads.registry.devices.value
+            val dev = slotId.toIntOrNull()?.let(devices::get)
+            return identityForDevice(slotId, dev, hasInlineUsbTwin = hasInlineUsbTwinFor(slotId))
+        }
+
+        /** True when a Bluetooth-classified pad has an unambiguous same-model wired USB twin. */
+        fun hasInlineUsbTwinFor(slotId: String): Boolean {
+            val devices = pads.registry.devices.value
+            val dev = slotId.toIntOrNull()?.let(devices::get) ?: return false
+            return inlineDirectUsbTwinFor(dev, devices.values, pads.usb.controllers.value.values) != null
+        }
+
+        /** True when a wired USB controller owned by this same `(vid, pid)` framework slot is present. */
+        fun hasLiveUsbModelFor(slotId: String): Boolean {
+            val devices = pads.registry.devices.value
+            val dev = slotId.toIntOrNull()?.let(devices::get) ?: return false
+            return hasLiveUsbModel(dev, devices.values, pads.usb.controllers.value.values)
+        }
 
         fun detailFor(row: ControllerRow): ControllerDetailUi {
             val card = controllerCardUiFrom(context, row)
@@ -137,7 +156,7 @@ class ControllerDetailViewModel
                     hostMouse = caps.destinationOk(Feature.MOUSE),
                 )
             val isPhysical = slot.inputType == SlotInputType.PHYSICAL
-            val isUsb = row.pathCard?.transport == Transport.Usb
+            val isUsb = row.pathCard?.transport == Transport.Usb || hasInlineUsbTwinFor(slot.id)
             val isBound = slot.boundConnectionId != null
             val streaming = !slot.isDisconnecting && isSlotStreaming(slot.boundStatus, row.slotAssignment)
             return ControllerDetailUi(
@@ -207,6 +226,7 @@ class ControllerDetailViewModel
         ) {
             val deviceId = slotId.toIntOrNull() ?: return
             val device = pads.registry.devices.value[deviceId] ?: return
+            if (device.transport == Transport.Bluetooth && !hasInlineUsbTwinFor(slotId)) return
             pads.usb.setPathChoice(device.vendorId, device.productId, if (direct) PathChoice.Direct else PathChoice.Standard)
         }
 

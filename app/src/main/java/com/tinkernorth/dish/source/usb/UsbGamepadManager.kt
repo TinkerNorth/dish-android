@@ -25,6 +25,7 @@ import com.tinkernorth.dish.core.jni.PhysicalInputNative
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.input.Transport
 import com.tinkernorth.dish.source.notification.DishNotifications
+import com.tinkernorth.dish.source.store.UsbDefaultPathStore
 import com.tinkernorth.dish.source.store.UsbPathPreferenceStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -35,6 +36,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -44,6 +46,16 @@ import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Provider
 import javax.inject.Singleton
+
+@Singleton
+class UsbGamepadStores
+    @Inject
+    constructor(
+        val pathPrefs: UsbPathPreferenceStore,
+        val defaultPath: UsbDefaultPathStore,
+        val descriptors: UsbDescriptorStore,
+        val hardware: UsbHardwareStore,
+    )
 
 // Drives one UsbPathMachine (the pure, exhaustively-tested FSM in UsbPathMachine.kt) per physical device.
 // World signals (USB attach/detach, framework presence, permission, claim results, timeouts) become
@@ -60,10 +72,12 @@ class UsbGamepadManager
         private val notifications: DishNotifications,
         private val scope: CoroutineScope,
         private val native: PhysicalInputNative,
-        private val pathPrefs: UsbPathPreferenceStore,
-        private val descriptors: UsbDescriptorStore,
-        private val hardware: UsbHardwareStore,
+        private val stores: UsbGamepadStores,
     ) {
+        private val pathPrefs: UsbPathPreferenceStore get() = stores.pathPrefs
+        private val defaultPath: UsbDefaultPathStore get() = stores.defaultPath
+        private val descriptors: UsbDescriptorStore get() = stores.descriptors
+        private val hardware: UsbHardwareStore get() = stores.hardware
         private val usbManager = context.getSystemService(Context.USB_SERVICE) as? UsbManager
         private val claimer = UsbDeviceClaimer(native)
 
@@ -111,25 +125,33 @@ class UsbGamepadManager
                 .distinctUntilChanged()
                 .onEach(::dispatchSyncFromRegistry)
                 .launchIn(scope)
+            defaultPath.state
+                .drop(1)
+                .distinctUntilChanged()
+                .onEach { reconsiderOnMain() }
+                .launchIn(scope)
             reconcileForeground()
         }
 
         private suspend fun dispatchSyncFromRegistry(devices: Map<Int, PhysicalGamepadRegistry.Device>) =
             withContext(Dispatchers.Main) { syncFromRegistry(devices) }
 
-        // The served rows reached native: a pad classified before them, left on Standard by default,
-        // takes the path they give its model. Main thread only.
+        private suspend fun reconsiderOnMain() = withContext(Dispatchers.Main) { reconsiderUnclaimed() }
+
+        // The served rows or default-USB preferences changed: re-evaluate every unclaimed pad
+        // without a per-model override. Main thread only.
         fun reconsiderUnclaimed() {
             for ((key, c) in _controllersByUnit.value) {
-                val isLeftOnStandard = c.phase == UsbPhase.Routed && c.desired == PathChoice.Standard
-                val nowDirect = resolvePath(c.vendorId, c.productId) == PathChoice.Direct
-                if (isLeftOnStandard && nowDirect) applyEvent(key, UsbEvent.Choose(PathChoice.Direct, userInitiated = false))
+                if (c.phase != UsbPhase.Routed) continue
+                val resolved = resolvePath(c.vendorId, c.productId)
+                if (resolved != c.desired) applyEvent(key, UsbEvent.Choose(resolved, userInitiated = false))
             }
         }
 
         // Scan at install and again on foreground; idempotent (onUsbPresent only creates absent entries).
         fun reconcileForeground() {
-            for (device in usbManager?.deviceList?.values.orEmpty()) onUsbPresent(device)
+            for (device in usbManager?.deviceList?.values.orEmpty()) onUsbPresent(device, refreshTransports = false)
+            registry.refreshTransports()
         }
 
         fun tryDirectMode(
@@ -149,7 +171,8 @@ class UsbGamepadManager
                     ?.values
                     .orEmpty()
                     .filter { it.vendorId == vendorId && it.productId == productId }
-            attached.forEach(::onUsbPresent)
+            attached.forEach { onUsbPresent(it, refreshTransports = false) }
+            if (attached.isNotEmpty()) registry.refreshTransports()
             val model = vidPidKey(vendorId, productId)
             val devices = _controllersByUnit.value.keys.filter { it.model == model }
             devices.forEach { applyEvent(it, UsbEvent.Choose(choice, userInitiated = true)) }
@@ -192,8 +215,12 @@ class UsbGamepadManager
 
         private val receiver = UsbPermissionReceiver()
 
-        private fun onUsbPresent(device: UsbDevice) {
+        private fun onUsbPresent(
+            device: UsbDevice,
+            refreshTransports: Boolean = true,
+        ) {
             if (!isGamepadShaped(device)) return
+            if (refreshTransports) registry.refreshTransports()
             val key = unitKeyOf(device, usbDevices)
             usbDevices[key] = device
             noteEndpointFacts(device)
@@ -258,18 +285,21 @@ class UsbGamepadManager
         }
 
         private fun onUsbGone(device: UsbDevice) {
-            val key = trackedKeyOf(device, usbDevices) ?: return
-            applyEvent(key, UsbEvent.UsbUnplugged)
-            usbDevices.remove(key)
-            timeouts.remove(key)?.cancel()
-            lastFrameworkId.remove(key)
-            claimedConns.remove(key)?.let { runCatching { it.connection.close() } }
-            forgetFailure(key, device.vendorId, device.productId)
+            val key = trackedKeyOf(device, usbDevices)
+            if (key != null) {
+                applyEvent(key, UsbEvent.UsbUnplugged)
+                usbDevices.remove(key)
+                timeouts.remove(key)?.cancel()
+                lastFrameworkId.remove(key)
+                claimedConns.remove(key)?.let { runCatching { it.connection.close() } }
+                forgetFailure(key, device.vendorId, device.productId)
+            }
+            registry.refreshTransports()
         }
 
         private fun syncFromRegistry(devices: Map<Int, PhysicalGamepadRegistry.Device>) {
             for ((key, c) in _controllersByUnit.value) {
-                val fwId = liveFrameworkFor(devices, c.vendorId, c.productId)
+                val fwId = liveFrameworkFor(devices, c.vendorId, c.productId, trackedFrameworkId = c.frameworkId)
                 if (fwId != lastFrameworkId[key]) {
                     lastFrameworkId[key] = fwId
                     applyEvent(key, if (fwId != null) UsbEvent.FrameworkUp(fwId) else UsbEvent.FrameworkDown)
@@ -416,14 +446,20 @@ class UsbGamepadManager
             val usb = usbManager ?: return ClaimOutcome.Fail(DirectClaimFailure.InitFailed, frameworkStolen = false)
             val targets = claimTargetsOf(device)
             if (targets.isEmpty()) return ClaimOutcome.Fail(DirectClaimFailure.InitFailed, frameworkStolen = false)
+            val trackedFrameworkId = _controllersByUnit.value[key]?.frameworkId
+            val devices = registry.devices.value
             val routedFrameworkId =
-                registry.devices.value.values
-                    .firstOrNull {
-                        !it.isUsbSynthetic &&
-                            it.transport == Transport.Usb &&
-                            it.vendorId == device.vendorId &&
-                            it.productId == device.productId
-                    }?.id
+                trackedFrameworkId
+                    ?.let(devices::get)
+                    ?.takeIf { !it.isUsbSynthetic && it.vendorId == device.vendorId && it.productId == device.productId }
+                    ?.id
+                    ?: devices.values
+                        .firstOrNull {
+                            !it.isUsbSynthetic &&
+                                it.transport == Transport.Usb &&
+                                it.vendorId == device.vendorId &&
+                                it.productId == device.productId
+                        }?.id
             return when (val opened = claimer.openAndClaim(usb, device, targets.map { it.intf })) {
                 is OpenedUsb.Refused -> opened.outcome
                 is OpenedUsb.Ready -> attachClaimed(key, device, opened.connection, targets, routedFrameworkId)
@@ -548,6 +584,7 @@ class UsbGamepadManager
                 stored = pathPrefs.choiceFor(vendorId, productId),
                 isFastLaneModel = native.isKnownFastLaneModel(vendorId, productId),
                 priorFailure = registry.directFailureFor(vendorId, productId),
+                prefs = defaultPath.state.value,
             )
 
         private fun requestPermission(device: UsbDevice) {

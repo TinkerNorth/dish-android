@@ -110,8 +110,6 @@ internal fun reduceFollowTwinState(
         } else {
             state.draft
         }
-    val nextCommittedDirect =
-        if (nextSnapshot.directCapable && !state.hasUserEditedBinding) nextDirectOn else state.committedDirectOn
     return resolveStateCapabilities(
         state =
             state.copy(
@@ -120,10 +118,76 @@ internal fun reduceFollowTwinState(
                 controllerPresent = controllerPresent,
                 committedHostId = boundHostId,
                 committedType = boundType,
-                committedDirectOn = nextCommittedDirect,
+                committedDirectOn = liveDirectOn(nextSnapshot),
                 draft = syncDraft,
             ),
         slotId = newSlotId,
+        capabilityComposer = capabilityComposer,
+    )
+}
+
+internal fun liveDirectOn(snapshot: BindingSnapshot): Boolean = snapshot.isUsbSynthetic && !snapshot.directNeedsReplug
+
+internal fun reduceApplyFinishedState(
+    state: ConfigUiState,
+    snap: BindingSnapshot,
+    slotId: String,
+    hasWarning: Boolean,
+    capabilityComposer: CapabilityComposer,
+): ConfigUiState {
+    val liveDirect = liveDirectOn(snap)
+    val d = state.draft
+    val nextDraft = if (hasWarning && d != null) d.copy(directOn = liveDirect) else d
+    return resolveStateCapabilities(
+        state =
+            state.copy(
+                snapshot = snap,
+                draft = nextDraft,
+                committedHostId = nextDraft?.hostId,
+                committedType = nextDraft?.type,
+                committedDirectOn = liveDirect,
+                hasUserEditedBinding = false,
+            ),
+        slotId = slotId,
+        capabilityComposer = capabilityComposer,
+    )
+}
+
+internal fun reduceApplyErrorState(
+    state: ConfigUiState,
+    snap: BindingSnapshot,
+    slotId: String,
+    capabilityComposer: CapabilityComposer,
+): ConfigUiState =
+    resolveStateCapabilities(
+        state =
+            state.copy(
+                snapshot = snap,
+                committedDirectOn = liveDirectOn(snap),
+            ),
+        slotId = slotId,
+        capabilityComposer = capabilityComposer,
+    )
+
+internal fun reduceDevicesChangedState(
+    state: ConfigUiState,
+    refreshed: BindingSnapshot,
+    controllerPresent: Boolean,
+    slotId: String,
+    capabilityComposer: CapabilityComposer,
+): ConfigUiState {
+    val nextCommittedDirect = if (controllerPresent) liveDirectOn(refreshed) else state.committedDirectOn
+    val canSyncDraft = controllerPresent && refreshed.bound && !state.hasUserEditedBinding
+    val nextDraft = if (canSyncDraft) state.draft?.copy(directOn = nextCommittedDirect) else state.draft
+    return resolveStateCapabilities(
+        state =
+            state.copy(
+                snapshot = refreshed,
+                controllerPresent = controllerPresent,
+                committedDirectOn = nextCommittedDirect,
+                draft = nextDraft,
+            ),
+        slotId = slotId,
         capabilityComposer = capabilityComposer,
     )
 }

@@ -48,6 +48,7 @@ internal data class ProbedCapabilities(
     val hasRumble: Boolean,
     val hasLightbar: Boolean,
     val touchpadDeviceId: Int?,
+    val transport: Transport = Transport.Usb,
 )
 
 // Attach-time InputDevice probe helpers used only on device add / change, never per input event.
@@ -165,7 +166,8 @@ private fun isSiblingSurfaceOf(
 }
 
 // Whether a re-probe warrants republishing the pad's card: a pad the registry does not hold yet, a
-// renamed one, one mid-way through a disconnect countdown, or a capability that enumerated late.
+// renamed one, one mid-way through a disconnect countdown, a transport flip, or a capability that
+// enumerated late.
 internal fun frameworkPadChanged(
     current: PhysicalGamepadRegistry.Device?,
     name: String,
@@ -177,7 +179,8 @@ internal fun frameworkPadChanged(
     val rumbleChanged = current.hasRumble != probed.hasRumble
     val lightbarChanged = current.hasLightbar != probed.hasLightbar
     val surfaceChanged = current.touchpadDeviceId != probed.touchpadDeviceId
-    val probeChanged = gyroChanged || rumbleChanged || lightbarChanged || surfaceChanged
+    val transportChanged = current.transport != probed.transport
+    val probeChanged = gyroChanged || rumbleChanged || lightbarChanged || surfaceChanged || transportChanged
     return renamed || current.isDisconnecting || probeChanged
 }
 

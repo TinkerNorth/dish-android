@@ -2,6 +2,8 @@
 
 package com.tinkernorth.dish.source.usb
 
+import com.tinkernorth.dish.source.store.UsbDefaultPath
+import com.tinkernorth.dish.source.store.UsbInputPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -17,6 +19,15 @@ class UsbPathResolutionTest {
             PathChoice.Standard,
             resolvePathChoice(stored = PathChoice.Standard, isFastLaneModel = true, priorFailure = null),
         )
+        assertEquals(
+            PathChoice.Direct,
+            resolvePathChoice(
+                stored = PathChoice.Direct,
+                isFastLaneModel = true,
+                priorFailure = null,
+                prefs = UsbInputPreferences(defaultPath = UsbDefaultPath.STANDARD, autoClaim = false),
+            ),
+        )
     }
 
     @Test
@@ -24,6 +35,32 @@ class UsbPathResolutionTest {
         assertEquals(
             PathChoice.Direct,
             resolvePathChoice(stored = null, isFastLaneModel = true, priorFailure = null),
+        )
+    }
+
+    @Test
+    fun `defaultPath STANDARD keeps verified fast-lane model on Standard when no override exists`() {
+        assertEquals(
+            PathChoice.Standard,
+            resolvePathChoice(
+                stored = null,
+                isFastLaneModel = true,
+                priorFailure = null,
+                prefs = UsbInputPreferences(defaultPath = UsbDefaultPath.STANDARD, autoClaim = true),
+            ),
+        )
+    }
+
+    @Test
+    fun `autoClaim false keeps verified fast-lane model on Standard even when defaultPath is DIRECT`() {
+        assertEquals(
+            PathChoice.Standard,
+            resolvePathChoice(
+                stored = null,
+                isFastLaneModel = true,
+                priorFailure = null,
+                prefs = UsbInputPreferences(defaultPath = UsbDefaultPath.DIRECT, autoClaim = false),
+            ),
         )
     }
 

@@ -35,6 +35,7 @@ import com.tinkernorth.dish.ui.main.DishDeepLink
 import com.tinkernorth.dish.ui.main.LogicalControllerIdentity
 import com.tinkernorth.dish.ui.main.MainUiState
 import com.tinkernorth.dish.ui.main.MainViewModel
+import com.tinkernorth.dish.ui.main.isAlreadyPromotedSameSlot
 import com.tinkernorth.dish.ui.main.isTwinOfIdentity
 import com.tinkernorth.dish.ui.main.mapControllerCard
 import com.tinkernorth.dish.ui.main.refreshedWith
@@ -195,11 +196,25 @@ internal class MainShellController(
 
     /** Re-points shell selection to [newSlotId] when a USB twin swap replaces the active ID (D-82). */
     fun reconcileTwinSlot(newSlotId: String) {
-        val current = state.value
-        if (current.selectedSlotId == newSlotId) return
-        val dev = newSlotId.toIntOrNull()?.let { deps.detailViewModel.devices.value[it] }
-        val nextIdentity = current.selectedControllerIdentity?.refreshedWith(newSlotId, dev) ?: deps.detailViewModel.identityFor(newSlotId)
         deps.bindingViewModel.loadOrFollow(newSlotId)
+        val current = state.value
+        val dev = newSlotId.toIntOrNull()?.let { deps.detailViewModel.devices.value[it] }
+        val keepPromotedUsb =
+            dev != null &&
+                isAlreadyPromotedSameSlot(current.selectedControllerIdentity, newSlotId, dev) &&
+                deps.detailViewModel.hasLiveUsbModelFor(newSlotId)
+        val hasInlineTwin = keepPromotedUsb || (dev != null && deps.detailViewModel.hasInlineUsbTwinFor(newSlotId))
+        val nextIdentity =
+            current.selectedControllerIdentity?.refreshedWith(newSlotId, dev, hasInlineTwin)
+                ?: deps.detailViewModel.identityFor(newSlotId)
+        if (current.selectedSlotId == newSlotId) {
+            if (dev != null && current.selectedControllerIdentity != nextIdentity) {
+                navViewModel.update {
+                    if (it.selectedSlotId == newSlotId) it.copy(selectedControllerIdentity = nextIdentity) else it
+                }
+            }
+            return
+        }
         navViewModel.update {
             it.copy(
                 selectedSlotId = newSlotId,

@@ -31,6 +31,7 @@ import com.tinkernorth.dish.ui.connections.ConnectionsActivity
 import com.tinkernorth.dish.ui.main.BatteryUi
 import com.tinkernorth.dish.ui.main.GamepadOverlayActivity
 import com.tinkernorth.dish.ui.main.MainActivity
+import com.tinkernorth.dish.ui.main.MainTelemetrySources
 import com.tinkernorth.dish.ui.main.MainViewModel
 import com.tinkernorth.dish.ui.main.TouchpadOverlayActivity
 import com.tinkernorth.dish.ui.settings.SettingsActivity
@@ -192,7 +193,7 @@ class DishScreenshots {
         hub = activity.hub
         registry = activity.gamepadRegistry
         val vm = androidx.lifecycle.ViewModelProvider(activity)[MainViewModel::class.java]
-        batteryStore = vm.fieldValue("batteryStatusStore") as BatteryStatusStore
+        batteryStore = (vm.fieldValue("telemetry") as MainTelemetrySources).batteryStatusStore
     }
 
     private fun freezeHeroUi(scenario: ActivityScenario<MainActivity>) {

@@ -28,6 +28,7 @@ import com.tinkernorth.dish.core.net.moonlight.fromStored
 import com.tinkernorth.dish.core.net.moonlight.resolveMoonlightEmulatedType
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.input.Transport
+import com.tinkernorth.dish.source.usb.UsbController
 import com.tinkernorth.dish.ui.common.bundledControllerTypeLabelRes
 import com.tinkernorth.dish.ui.common.moonlightTypeLabelRes
 
@@ -76,6 +77,23 @@ internal fun buildSlotBindingSnapshot(
     bound: Boolean,
     devices: Map<Int, PhysicalGamepadRegistry.Device>,
     isKnownFastLane: (Int, Int) -> Boolean,
+): BindingSnapshot =
+    buildSlotBindingSnapshot(
+        context = context,
+        slotId = slotId,
+        bound = bound,
+        devices = devices,
+        isKnownFastLane = isKnownFastLane,
+        usbControllers = emptyList(),
+    )
+
+internal fun buildSlotBindingSnapshot(
+    context: Context,
+    slotId: String,
+    bound: Boolean,
+    devices: Map<Int, PhysicalGamepadRegistry.Device>,
+    isKnownFastLane: (Int, Int) -> Boolean,
+    usbControllers: Collection<UsbController>,
 ): BindingSnapshot {
     if (slotId == VIRTUAL_SLOT_ID) {
         return BindingSnapshot(
@@ -89,7 +107,8 @@ internal fun buildSlotBindingSnapshot(
         )
     }
     val device = slotId.toIntOrNull()?.let { devices[it] }
-    val isUsb = device?.transport != Transport.Bluetooth
+    val hasWiredUsbTwin = device != null && inlineDirectUsbTwinFor(device, devices.values, usbControllers) != null
+    val isUsb = device?.transport != Transport.Bluetooth || hasWiredUsbTwin
     val vid = device?.vendorId ?: 0
     val pid = device?.productId ?: 0
     return BindingSnapshot(

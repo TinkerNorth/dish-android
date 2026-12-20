@@ -6,6 +6,9 @@ package com.tinkernorth.dish.ui.screens
 import android.content.Context
 import com.tinkernorth.dish.composer.CapabilityComposer
 import com.tinkernorth.dish.composer.ConnectionCoordinator
+import com.tinkernorth.dish.core.model.SlotCapabilities
+import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
+import com.tinkernorth.dish.hotpath.input.Transport
 import com.tinkernorth.dish.repository.TrackpadPick
 import com.tinkernorth.dish.source.store.ButtonRemapStore
 import com.tinkernorth.dish.source.store.ControllerDeadzoneStore
@@ -19,15 +22,30 @@ import com.tinkernorth.dish.source.store.SpeakerEnabledStore
 import com.tinkernorth.dish.source.store.StickDeadzones
 import com.tinkernorth.dish.source.store.TrackpadPickStore
 import com.tinkernorth.dish.source.system.MicPermissionGate
+import com.tinkernorth.dish.source.usb.PathChoice
 import com.tinkernorth.dish.source.usb.PhysicalPadSources
+import com.tinkernorth.dish.source.usb.UsbController
+import com.tinkernorth.dish.source.usb.UsbGamepadManager
+import com.tinkernorth.dish.source.usb.UsbPhase
+import com.tinkernorth.dish.ui.main.ControllerRow
+import com.tinkernorth.dish.ui.main.ControllerSlot
+import com.tinkernorth.dish.ui.main.InputPathMode
+import com.tinkernorth.dish.ui.main.PathCapabilities
+import com.tinkernorth.dish.ui.main.PathCard
+import com.tinkernorth.dish.ui.main.PathRisk
+import com.tinkernorth.dish.ui.main.SlotInputType
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -40,6 +58,8 @@ class ControllerDetailViewModelTest {
     private lateinit var mic: MicEnabledStore
     private lateinit var speaker: SpeakerEnabledStore
     private lateinit var trackpad: TrackpadPickStore
+    private lateinit var registry: PhysicalGamepadRegistry
+    private lateinit var usb: UsbGamepadManager
     private lateinit var vm: ControllerDetailViewModel
 
     @Before
@@ -61,15 +81,17 @@ class ControllerDetailViewModelTest {
                 trackpadPick = trackpad,
                 global = GlobalFeatureSettingsStore(null),
             )
+        registry = mockk(relaxed = true)
+        usb = mockk(relaxed = true)
         vm =
             ControllerDetailViewModel(
                 context = mockk<Context>(relaxed = true),
                 hub = mockk<ConnectionCoordinator>(relaxed = true),
                 pads =
                     PhysicalPadSources(
-                        registry = mockk(relaxed = true),
+                        registry = registry,
                         native = mockk(relaxed = true),
-                        usb = mockk(relaxed = true),
+                        usb = usb,
                         pathPrefs = mockk(relaxed = true),
                         steamBle = mockk(relaxed = true),
                     ),
@@ -145,4 +167,109 @@ class ControllerDetailViewModelTest {
 
             jobs.forEach { it.cancel() }
         }
+
+    @Test
+    fun `detailFor exposes usbDirectCapable for an unambiguous same-model stale Bluetooth pad and setUsbDirect targets it`() {
+        val btDualSense =
+            PhysicalGamepadRegistry.Device(
+                id = 7,
+                name = "DualSense Wireless Controller",
+                vendorId = 0x054C,
+                productId = 0x0CE6,
+                transport = Transport.Bluetooth,
+            )
+        every { registry.devices } returns MutableStateFlow(mapOf(7 to btDualSense))
+        every { usb.controllers } returns
+            MutableStateFlow(
+                mapOf(
+                    1 to
+                        UsbController(
+                            vendorId = 0x054C,
+                            productId = 0x0CE6,
+                            name = "DualSense Wireless Controller",
+                            phase = UsbPhase.Routed,
+                            usbPresent = true,
+                        ),
+                ),
+            )
+        val row = btRow(slotId = "7", physicalId = 7, name = "DualSense Wireless Controller", wiredSwitch = true)
+
+        assertTrue(vm.detailFor(row).usbDirectCapable)
+        assertEquals(Transport.Usb, vm.identityFor("7").transport)
+
+        vm.setUsbDirect("7", direct = true)
+        verify(exactly = 1) { usb.setPathChoice(0x054C, 0x0CE6, PathChoice.Direct) }
+    }
+
+    @Test
+    fun `detailFor and setUsbDirect reject cross-PID same-vendor and multi-pad same-model USB theft`() {
+        val btDs4 =
+            PhysicalGamepadRegistry.Device(
+                id = 7,
+                name = "Wireless Controller",
+                vendorId = 0x054C,
+                productId = 0x09CC,
+                transport = Transport.Bluetooth,
+            )
+        every { registry.devices } returns MutableStateFlow(mapOf(7 to btDs4))
+        every { usb.controllers } returns
+            MutableStateFlow(
+                mapOf(
+                    1 to
+                        UsbController(
+                            vendorId = 0x054C,
+                            productId = 0x0CE6,
+                            name = "DualSense Wireless Controller",
+                            phase = UsbPhase.Routed,
+                            usbPresent = true,
+                        ),
+                ),
+            )
+        val ds4Row = btRow(slotId = "7", physicalId = 7, name = "Wireless Controller", wiredSwitch = true)
+
+        // Cross-PID: BT DS4 (054C:09CC) must NOT steal a separate USB DualSense (054C:0CE6).
+        assertFalse(vm.detailFor(ds4Row).usbDirectCapable)
+        assertEquals(Transport.Bluetooth, vm.identityFor("7").transport)
+        vm.setUsbDirect("7", direct = true)
+        verify(exactly = 0) { usb.setPathChoice(any(), any(), any()) }
+
+        // Multi-pad same-model: BT DualSense Pad A (7) + USB DualSense Pad B (8) must NOT expose Direct on Pad A.
+        val btPadA = btDs4.copy(id = 7, name = "DualSense", productId = 0x0CE6, transport = Transport.Bluetooth)
+        val usbPadB = btPadA.copy(id = 8, transport = Transport.Usb)
+        every { registry.devices } returns MutableStateFlow(mapOf(7 to btPadA, 8 to usbPadB))
+        val padARow = btRow(slotId = "7", physicalId = 7, name = "DualSense", wiredSwitch = true)
+
+        assertFalse(vm.detailFor(padARow).usbDirectCapable)
+        assertEquals(Transport.Bluetooth, vm.identityFor("7").transport)
+        vm.setUsbDirect("7", direct = true)
+        verify(exactly = 0) { usb.setPathChoice(any(), any(), any()) }
+    }
+
+    private fun btRow(
+        slotId: String,
+        physicalId: Int,
+        name: String,
+        wiredSwitch: Boolean,
+    ): ControllerRow {
+        val caps = PathCapabilities(rumble = true, motion = true)
+        return ControllerRow(
+            slot = ControllerSlot(id = slotId, inputType = SlotInputType.PHYSICAL, name = name, physicalDeviceId = physicalId),
+            connections = emptyList(),
+            motionCap = SlotCapabilities.NONE,
+            pathCard =
+                PathCard(
+                    currentMode = InputPathMode.Standard,
+                    selected = PathChoice.Standard,
+                    transport = Transport.Bluetooth,
+                    directAvailable = false,
+                    recognized = true,
+                    restoring = false,
+                    standard = caps,
+                    direct = caps,
+                    directPollHz = 0,
+                    risk = PathRisk.None,
+                    wiredSwitchAvailable = wiredSwitch,
+                ),
+        )
+    }
 }
