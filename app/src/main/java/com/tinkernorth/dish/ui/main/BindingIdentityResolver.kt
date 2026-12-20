@@ -46,9 +46,16 @@ fun resolveCurrentSlotId(
 ): String {
     if (identity.slotId == VIRTUAL_SLOT_ID) return VIRTUAL_SLOT_ID
     val numericId = identity.slotId.toIntOrNull()
-    if (numericId != null && devices.containsKey(numericId)) return identity.slotId
+    val slotIsActive = activeSlotIds.isEmpty() || identity.slotId in activeSlotIds
+    if (numericId != null && devices.containsKey(numericId) && slotIsActive) return identity.slotId
     if (numericId == null && identity.slotId in activeSlotIds) return identity.slotId
-    val matchingTwin = findCompatibleTwinDevice(identity, devices)
+    val candidateDevices =
+        if (activeSlotIds.isNotEmpty()) {
+            devices.filterKeys { it.toString() in activeSlotIds }
+        } else {
+            devices
+        }
+    val matchingTwin = findCompatibleTwinDevice(identity, candidateDevices)
     return matchingTwin?.id?.toString() ?: identity.slotId
 }
 
@@ -100,6 +107,12 @@ private fun isTwinDeviceCompatible(
 internal fun identityForDevice(
     slotId: String,
     device: PhysicalGamepadRegistry.Device?,
+): LogicalControllerIdentity = identityForDevice(slotId, device, hasInlineUsbTwin = false)
+
+internal fun identityForDevice(
+    slotId: String,
+    device: PhysicalGamepadRegistry.Device?,
+    hasInlineUsbTwin: Boolean,
 ): LogicalControllerIdentity =
     LogicalControllerIdentity(
         slotId = slotId,
@@ -107,7 +120,7 @@ internal fun identityForDevice(
         productId = device?.productId ?: 0,
         descriptor = device?.descriptor.orEmpty(),
         name = device?.name.orEmpty(),
-        transport = device?.transport,
+        transport = if (hasInlineUsbTwin) Transport.Usb else device?.transport,
         isUsbSynthetic = device?.isUsbSynthetic == true,
         isReceiverSlot = device?.isReceiverSlot == true,
     )
@@ -115,6 +128,12 @@ internal fun identityForDevice(
 internal fun LogicalControllerIdentity.refreshedWith(
     resolvedSlotId: String,
     device: PhysicalGamepadRegistry.Device?,
+): LogicalControllerIdentity = refreshedWith(resolvedSlotId, device, hasInlineUsbTwin = false)
+
+internal fun LogicalControllerIdentity.refreshedWith(
+    resolvedSlotId: String,
+    device: PhysicalGamepadRegistry.Device?,
+    hasInlineUsbTwin: Boolean,
 ): LogicalControllerIdentity =
     copy(
         slotId = resolvedSlotId,
@@ -122,7 +141,7 @@ internal fun LogicalControllerIdentity.refreshedWith(
         productId = device?.productId?.takeIf { it != 0 } ?: productId,
         descriptor = device?.descriptor?.takeIf { it.isNotBlank() } ?: descriptor,
         name = device?.name?.takeIf { it.isNotBlank() } ?: name,
-        transport = device?.transport ?: transport,
+        transport = if (hasInlineUsbTwin) Transport.Usb else device?.transport ?: transport,
         isUsbSynthetic = device?.isUsbSynthetic ?: isUsbSynthetic,
         isReceiverSlot = device?.isReceiverSlot ?: isReceiverSlot,
         priorSlotIds = if (resolvedSlotId != slotId) priorSlotIds + slotId else priorSlotIds,

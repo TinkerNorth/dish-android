@@ -2,10 +2,12 @@
 
 package com.tinkernorth.dish.source.bluetooth
 
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import io.mockk.every
@@ -112,5 +114,46 @@ class BluetoothConnectionsTest {
         deliver(BluetoothDevice.ACTION_ACL_CONNECTED, "Xbox Wireless Controller")
 
         assertFalse(connections.isConnected("   "))
+    }
+
+    private fun adapterStateIntent(state: Int): Intent =
+        mockk {
+            every { action } returns BluetoothAdapter.ACTION_STATE_CHANGED
+            every { getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR) } returns state
+        }
+
+    @Test
+    fun `Bluetooth adapter turning off clears connected names and notifies listener without requiring BLUETOOTH_CONNECT`() {
+        deliver(BluetoothDevice.ACTION_ACL_CONNECTED, "DualSense Wireless Controller")
+        assertTrue(connections.isConnected("DualSense Wireless Controller"))
+        val changesBefore = changes
+
+        every { context.checkSelfPermission(any()) } returns PackageManager.PERMISSION_DENIED
+        receiverSlot.captured.onReceive(context, adapterStateIntent(BluetoothAdapter.STATE_TURNING_OFF))
+
+        assertFalse(connections.isConnected("DualSense Wireless Controller"))
+        assertEquals(changesBefore + 1, changes)
+    }
+
+    @Test
+    fun `Bluetooth adapter off clears connected names and notifies listener`() {
+        deliver(BluetoothDevice.ACTION_ACL_CONNECTED, "Xbox Wireless Controller")
+        val changesBefore = changes
+
+        receiverSlot.captured.onReceive(context, adapterStateIntent(BluetoothAdapter.STATE_OFF))
+
+        assertFalse(connections.isConnected("Xbox Wireless Controller"))
+        assertEquals(changesBefore + 1, changes)
+    }
+
+    @Test
+    fun `Bluetooth adapter on leaves connected names intact and does not notify`() {
+        deliver(BluetoothDevice.ACTION_ACL_CONNECTED, "Xbox Wireless Controller")
+        val changesBefore = changes
+
+        receiverSlot.captured.onReceive(context, adapterStateIntent(BluetoothAdapter.STATE_ON))
+
+        assertTrue(connections.isConnected("Xbox Wireless Controller"))
+        assertEquals(changesBefore, changes)
     }
 }

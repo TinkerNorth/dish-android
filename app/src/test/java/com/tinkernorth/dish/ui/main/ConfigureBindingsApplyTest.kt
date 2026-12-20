@@ -35,6 +35,7 @@ import com.tinkernorth.dish.source.usb.PollRateStore
 import com.tinkernorth.dish.source.usb.UsbController
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
 import com.tinkernorth.dish.source.usb.UsbPhase
+import com.tinkernorth.dish.source.usb.UsbUnitKey
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -48,6 +49,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -67,6 +69,7 @@ class ConfigureBindingsApplyTest {
     private val satTypesFlow = MutableStateFlow<Map<Pair<String, String>, Int>>(emptyMap())
     private val devicesFlow = MutableStateFlow<Map<Int, PhysicalGamepadRegistry.Device>>(emptyMap())
     private val usbControllersFlow = MutableStateFlow<Map<Int, UsbController>>(emptyMap())
+    private val usbControllersByUnitFlow = MutableStateFlow<Map<UsbUnitKey, UsbController>>(emptyMap())
     private val satelliteSlotsFlow = MutableStateFlow<Map<String, SatelliteConnection.SlotBinding>>(emptyMap())
 
     private lateinit var hub: ConnectionCoordinator
@@ -102,6 +105,7 @@ class ConfigureBindingsApplyTest {
         every { registry.devices } returns devicesFlow
         usb = mockk(relaxed = true)
         every { usb.controllers } returns usbControllersFlow
+        every { usb.controllersByUnit } returns usbControllersByUnitFlow
         val native: PhysicalInputNative = mockk(relaxed = true)
         every { native.isKnownFastLaneModel(any(), any()) } returns true
 
@@ -619,6 +623,286 @@ class ConfigureBindingsApplyTest {
 
             assertEquals(ApplyState.Idle, vm.applyState.value)
             verify(exactly = 1) { hub.unbind(slotId()) }
+        }
+
+    @Test
+    fun `failed Direct claim resets draft directOn and committedDirectOn to Standard so retrying Direct dirties state`() =
+        runTest(dispatcher) {
+            usbControllersFlow.value = controller(UsbPhase.Routed, desired = PathChoice.Standard)
+            satelliteSlotsFlow.value = registered(slotId())
+            open()
+            vm.setDirect(true)
+            assertTrue(vm.ui.value.isDirty)
+
+            vm.apply()
+            dispatcher.scheduler.advanceUntilIdle()
+
+            assertEquals(res(R.string.binding_apply_warn_detail), finished().warningMessage)
+            assertEquals(
+                false,
+                vm.ui.value.draft
+                    ?.directOn,
+            )
+            assertFalse(vm.ui.value.committedDirectOn)
+            assertFalse(vm.ui.value.isDirty)
+
+            vm.setDirect(true)
+            assertTrue(vm.ui.value.isDirty)
+        }
+
+    @Test
+    fun `apply Direct to Standard waits for AwaitingFramework to settle and binds the re-enumerated framework slot`() =
+        runTest(dispatcher) {
+            val host = summary(SATELLITE_ID, ConnectionKind.SATELLITE, LinkState.Connected)
+            devicesFlow.value = mapOf(SYNTHETIC_ID to synthetic)
+            connectionsFlow.value = listOf(host)
+            bindingsFlow.value = mapOf(SYNTHETIC_ID.toString() to SATELLITE_ID)
+            satTypesFlow.value = mapOf((SATELLITE_ID to SYNTHETIC_ID.toString()) to TYPE)
+            usbControllersFlow.value =
+                mapOf(KEY to UsbController(VID, PID, "DualSense", UsbPhase.Direct, syntheticId = SYNTHETIC_ID, desired = PathChoice.Direct))
+            every { usb.setPathChoice(VID, PID, PathChoice.Standard) } answers {
+                usbControllersFlow.value =
+                    mapOf(
+                        KEY to
+                            UsbController(
+                                VID,
+                                PID,
+                                "DualSense",
+                                UsbPhase.AwaitingFramework,
+                                syntheticId = SYNTHETIC_ID,
+                                desired = PathChoice.Standard,
+                            ),
+                    )
+            }
+            vm.load(SYNTHETIC_ID.toString())
+            dispatcher.scheduler.runCurrent()
+
+            vm.setDirect(false)
+            assertTrue(vm.ui.value.isDirty)
+            vm.apply()
+            dispatcher.scheduler.runCurrent()
+
+            // Still waiting on Direct -> Standard transition; dying synthetic must not be bound yet.
+            assertEquals(0, running().doneCount)
+            verify(exactly = 0) { hub.bind(any(), any(), any()) }
+
+            // Framework re-enumerates and synthetic is removed.
+            devicesFlow.value = mapOf(FRAMEWORK_ID to framework)
+            usbControllersFlow.value =
+                mapOf(
+                    KEY to
+                        UsbController(
+                            VID,
+                            PID,
+                            "DualSense",
+                            UsbPhase.Routed,
+                            frameworkId = FRAMEWORK_ID,
+                            desired = PathChoice.Standard,
+                        ),
+                )
+            satelliteSlotsFlow.value = registered(FRAMEWORK_ID.toString())
+            dispatcher.scheduler.advanceUntilIdle()
+
+            verify(exactly = 1) { hub.bind(FRAMEWORK_ID.toString(), SATELLITE_ID, TYPE) }
+            verify(exactly = 0) { hub.bind(SYNTHETIC_ID.toString(), any(), any()) }
+            assertNull(finished().errorMessage)
+            assertNull(finished().warningMessage)
+        }
+
+    @Test
+    fun `cancelApply during Direct to Standard wait cancels cleanly without binding`() =
+        runTest(dispatcher) {
+            val host = summary(SATELLITE_ID, ConnectionKind.SATELLITE, LinkState.Connected)
+            devicesFlow.value = mapOf(SYNTHETIC_ID to synthetic)
+            connectionsFlow.value = listOf(host)
+            bindingsFlow.value = mapOf(SYNTHETIC_ID.toString() to SATELLITE_ID)
+            satTypesFlow.value = mapOf((SATELLITE_ID to SYNTHETIC_ID.toString()) to TYPE)
+            usbControllersFlow.value =
+                mapOf(KEY to UsbController(VID, PID, "DualSense", UsbPhase.Direct, syntheticId = SYNTHETIC_ID, desired = PathChoice.Direct))
+            every { usb.setPathChoice(VID, PID, PathChoice.Standard) } answers {
+                usbControllersFlow.value =
+                    mapOf(KEY to UsbController(VID, PID, "DualSense", UsbPhase.AwaitingFramework, syntheticId = SYNTHETIC_ID))
+            }
+            vm.load(SYNTHETIC_ID.toString())
+            dispatcher.scheduler.runCurrent()
+
+            vm.setDirect(false)
+            vm.apply()
+            dispatcher.scheduler.runCurrent()
+            assertTrue(vm.applyState.value is ApplyState.Running)
+
+            vm.cancelApply()
+            dispatcher.scheduler.advanceUntilIdle()
+
+            assertEquals(ApplyState.Idle, vm.applyState.value)
+            verify(exactly = 0) { hub.bind(any(), any(), any()) }
+        }
+
+    @Test
+    fun `apply Direct to Standard landing on RestoreStuck reports error without binding detached synthetic`() =
+        runTest(dispatcher) {
+            val host = summary(SATELLITE_ID, ConnectionKind.SATELLITE, LinkState.Connected)
+            devicesFlow.value = mapOf(SYNTHETIC_ID to synthetic)
+            connectionsFlow.value = listOf(host)
+            bindingsFlow.value = mapOf(SYNTHETIC_ID.toString() to SATELLITE_ID)
+            satTypesFlow.value = mapOf((SATELLITE_ID to SYNTHETIC_ID.toString()) to TYPE)
+            usbControllersFlow.value =
+                mapOf(KEY to UsbController(VID, PID, "DualSense", UsbPhase.Direct, syntheticId = SYNTHETIC_ID, desired = PathChoice.Direct))
+            every { usb.setPathChoice(VID, PID, PathChoice.Standard) } answers {
+                usbControllersFlow.value =
+                    mapOf(KEY to UsbController(VID, PID, "DualSense", UsbPhase.AwaitingFramework, syntheticId = SYNTHETIC_ID))
+            }
+            vm.load(SYNTHETIC_ID.toString())
+            dispatcher.scheduler.runCurrent()
+
+            vm.setDirect(false)
+            vm.apply()
+            dispatcher.scheduler.runCurrent()
+
+            // Restore fails to RestoreStuck and registry marks synthetic restoreStuck = true.
+            devicesFlow.value = mapOf(SYNTHETIC_ID to synthetic.copy(restoreStuck = true))
+            usbControllersFlow.value =
+                mapOf(KEY to UsbController(VID, PID, "DualSense", UsbPhase.RestoreStuck, syntheticId = SYNTHETIC_ID))
+            dispatcher.scheduler.advanceUntilIdle()
+
+            verify(exactly = 0) { hub.bind(any(), any(), any()) }
+            assertEquals(res(R.string.direct_restore_failed), finished().errorMessage)
+            assertFalse(vm.ui.value.committedDirectOn)
+            assertFalse(vm.ui.value.isDirty)
+
+            // User can immediately pick Direct again to reclaim out of RestoreStuck.
+            vm.setDirect(true)
+            assertTrue(vm.ui.value.isDirty)
+        }
+
+    @Test
+    fun `apply Direct to Standard timing out reports direct_restore_failed without binding detached synthetic`() =
+        runTest(dispatcher) {
+            val host = summary(SATELLITE_ID, ConnectionKind.SATELLITE, LinkState.Connected)
+            devicesFlow.value = mapOf(SYNTHETIC_ID to synthetic)
+            connectionsFlow.value = listOf(host)
+            bindingsFlow.value = mapOf(SYNTHETIC_ID.toString() to SATELLITE_ID)
+            satTypesFlow.value = mapOf((SATELLITE_ID to SYNTHETIC_ID.toString()) to TYPE)
+            usbControllersFlow.value =
+                mapOf(KEY to UsbController(VID, PID, "DualSense", UsbPhase.Direct, syntheticId = SYNTHETIC_ID, desired = PathChoice.Direct))
+            every { usb.setPathChoice(VID, PID, PathChoice.Standard) } answers {
+                usbControllersFlow.value =
+                    mapOf(KEY to UsbController(VID, PID, "DualSense", UsbPhase.AwaitingFramework, syntheticId = SYNTHETIC_ID))
+            }
+            vm.load(SYNTHETIC_ID.toString())
+            dispatcher.scheduler.runCurrent()
+
+            vm.setDirect(false)
+            vm.apply()
+            dispatcher.scheduler.advanceUntilIdle()
+
+            verify(exactly = 0) { hub.bind(any(), any(), any()) }
+            assertEquals(res(R.string.direct_restore_failed), finished().errorMessage)
+        }
+
+    @Test
+    fun `apply Direct to Standard targets only the active pad unit in controllersByUnit across two identical USB pads`() =
+        runTest(dispatcher) {
+            val unitA = UsbUnitKey(KEY, 0)
+            val unitB = UsbUnitKey(KEY, 1)
+            val synthA = synthetic.copy(id = -1000, descriptor = "usb-a")
+            val synthB = synthetic.copy(id = -1001, descriptor = "usb-b")
+            val fwB = framework.copy(id = 61, descriptor = "usb-b")
+            val host = summary(SATELLITE_ID, ConnectionKind.SATELLITE, LinkState.Connected)
+            devicesFlow.value = mapOf(-1000 to synthA, -1001 to synthB)
+            connectionsFlow.value = listOf(host)
+            bindingsFlow.value = mapOf("-1001" to SATELLITE_ID)
+            satTypesFlow.value = mapOf((SATELLITE_ID to "-1001") to TYPE)
+            val ctrlA = UsbController(VID, PID, "DualSense", UsbPhase.Direct, syntheticId = -1000, desired = PathChoice.Direct)
+            val ctrlB = UsbController(VID, PID, "DualSense", UsbPhase.Direct, syntheticId = -1001, desired = PathChoice.Direct)
+            usbControllersByUnitFlow.value = mapOf(unitA to ctrlA, unitB to ctrlB)
+            usbControllersFlow.value = mapOf(KEY to ctrlA)
+            every { usb.setPathChoice(VID, PID, PathChoice.Standard) } answers {
+                usbControllersByUnitFlow.value =
+                    mapOf(
+                        unitA to ctrlA.copy(phase = UsbPhase.AwaitingFramework, desired = PathChoice.Standard),
+                        unitB to ctrlB.copy(phase = UsbPhase.AwaitingFramework, desired = PathChoice.Standard),
+                    )
+            }
+
+            vm.load("-1001")
+            dispatcher.scheduler.runCurrent()
+            vm.setDirect(false)
+            vm.apply()
+            dispatcher.scheduler.runCurrent()
+
+            // Sibling unitA unplugs / settles early: unitB must keep waiting for its own framework device!
+            usbControllersByUnitFlow.value = mapOf(unitB to ctrlB.copy(phase = UsbPhase.AwaitingFramework, desired = PathChoice.Standard))
+            dispatcher.scheduler.runCurrent()
+            assertEquals(0, running().doneCount)
+            verify(exactly = 0) { hub.bind(any(), any(), any()) }
+
+            // Now unitB settles and its framework pad 61 appears.
+            devicesFlow.value = mapOf(61 to fwB)
+            usbControllersByUnitFlow.value =
+                mapOf(unitB to ctrlB.copy(phase = UsbPhase.Routed, frameworkId = 61, syntheticId = null, desired = PathChoice.Standard))
+            satelliteSlotsFlow.value = registered("61")
+            dispatcher.scheduler.advanceUntilIdle()
+
+            verify(exactly = 1) { hub.bind("61", SATELLITE_ID, TYPE) }
+            assertNull(finished().errorMessage)
+        }
+
+    @Test
+    fun `stale Bluetooth-classified pad with same-model USB twin claims Direct, binds synthetic, and settles clean`() =
+        runTest(dispatcher) {
+            val staleBtPad = framework.copy(transport = Transport.Bluetooth)
+            val host = summary(SATELLITE_ID, ConnectionKind.SATELLITE, LinkState.Connected)
+            devicesFlow.value = mapOf(FRAMEWORK_ID to staleBtPad)
+            usbControllersFlow.value =
+                mapOf(KEY to UsbController(VID, PID, "DualSense", UsbPhase.Routed, usbPresent = true, desired = PathChoice.Standard))
+            connectionsFlow.value = listOf(host)
+            bindingsFlow.value = mapOf(FRAMEWORK_ID.toString() to SATELLITE_ID)
+            satTypesFlow.value = mapOf((SATELLITE_ID to FRAMEWORK_ID.toString()) to TYPE)
+            every { usb.setPathChoice(VID, PID, PathChoice.Direct) } answers {
+                devicesFlow.value = mapOf(SYNTHETIC_ID to synthetic)
+                usbControllersFlow.value =
+                    mapOf(
+                        KEY to
+                            UsbController(
+                                VID,
+                                PID,
+                                "DualSense",
+                                UsbPhase.Direct,
+                                syntheticId = SYNTHETIC_ID,
+                                desired = PathChoice.Direct,
+                            ),
+                    )
+            }
+            satelliteSlotsFlow.value = registered(SYNTHETIC_ID.toString())
+
+            vm.load(FRAMEWORK_ID.toString())
+            dispatcher.scheduler.runCurrent()
+            assertEquals(
+                BindingLink.USB,
+                vm.ui.value.snapshot
+                    ?.link,
+            )
+            assertTrue(
+                vm.ui.value.snapshot
+                    ?.directCapable == true,
+            )
+
+            vm.setDirect(true)
+            assertTrue(vm.ui.value.isDirty)
+            vm.apply()
+            dispatcher.scheduler.advanceUntilIdle()
+
+            verify(exactly = 1) { hub.bind(SYNTHETIC_ID.toString(), SATELLITE_ID, TYPE) }
+            assertNull(finished().errorMessage)
+            assertNull(finished().warningMessage)
+            assertEquals(
+                SYNTHETIC_ID.toString(),
+                vm.ui.value.snapshot
+                    ?.slotId,
+            )
+            assertTrue(vm.ui.value.committedDirectOn)
+            assertFalse(vm.ui.value.isDirty)
         }
 
     private fun twoSteps(): List<ApplyStep> =

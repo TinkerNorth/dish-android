@@ -8,6 +8,7 @@ import android.hardware.usb.UsbConstants
 import android.os.Build
 import androidx.annotation.ChecksSdkIntAtLeast
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
+import com.tinkernorth.dish.hotpath.input.Transport
 
 private const val XINPUT_SUBCLASS = 0x5D
 private const val XINPUT_PROTOCOL = 0x01
@@ -108,11 +109,18 @@ private fun atLeast(
 
 // The framework InputDevice of this model that is really there right now, if any: a held
 // placeholder, a needs-replug card or a device on its disconnect countdown does not count.
+// Prefers USB-transport entries so a separate Bluetooth pad of the same model is never adopted,
+// while preserving an already-tracked frameworkId if its transport transiently flips to Bluetooth.
 internal fun liveFrameworkFor(
     devices: Map<Int, PhysicalGamepadRegistry.Device>,
     vendorId: Int,
     productId: Int,
-): Int? = devices.values.firstOrNull { isLiveFrameworkOf(it, vendorId, productId) }?.id
+    trackedFrameworkId: Int? = null,
+): Int? =
+    devices.values.firstOrNull { isLiveFrameworkOf(it, vendorId, productId) && it.transport == Transport.Usb }?.id
+        ?: trackedFrameworkId?.let { id ->
+            devices[id]?.takeIf { isLiveFrameworkOf(it, vendorId, productId) }?.id
+        }
 
 private fun isLiveFrameworkOf(
     device: PhysicalGamepadRegistry.Device,
