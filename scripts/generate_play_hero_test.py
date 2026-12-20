@@ -11,9 +11,11 @@ rsvg-convert is on PATH).
 from __future__ import annotations
 
 import shutil
+import struct
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
+import zlib
 from pathlib import Path
 
 import generate_play_hero as gph
@@ -164,6 +166,45 @@ class GeneratePlayHeroTest(unittest.TestCase):
             remaining = sorted(p.name for p in d.glob("*.png"))
             self.assertEqual(len(remaining), 8)
             self.assertEqual(remaining[:2], [gph.PANEL1_NAME, gph.PANEL2_NAME])
+
+    def test_status_bar_detection_and_crop_clip_path(self) -> None:
+        # Committed cropped captures must not trigger system-bar cropping.
+        src = ANDROID_METADATA / "en-US" / "images" / "phoneScreenshots" / "05_slot_detail.png"
+        self.assertFalse(gph.has_android_status_bar(src))
+
+        # Synthetic 300x600 dark PNG with bright top-left clock and top-right icons must trigger it.
+        w, h = 300, 600
+        raw = bytearray()
+        for y in range(h):
+            raw.append(0)
+            row = bytearray(w * 3)
+            if 6 <= y <= 16:
+                for x in range(10, 50):
+                    row[x * 3 : x * 3 + 3] = b"\xe0\xe6\xff"
+                for x in range(245, 290):
+                    row[x * 3 : x * 3 + 3] = b"\xe0\xe6\xff"
+            raw.extend(row)
+
+        def chunk(tag: bytes, payload: bytes) -> bytes:
+            return struct.pack(">I", len(payload)) + tag + payload + struct.pack(">I", zlib.crc32(tag + payload) & 0xFFFFFFFF)
+
+        png_bytes = (
+            b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(bytes(raw)))
+            + chunk(b"IEND", b"")
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            synth = Path(tmp) / "api35_capture.png"
+            synth.write_bytes(png_bytes)
+            self.assertTrue(gph.has_android_status_bar(synth))
+
+        copy = gph.load_strings()["en-US"]
+        svg_cropped = gph.build_svg("en-US", copy, view_x=0, view_w=1080, crop_system_bars=True)
+        svg_plain = gph.build_svg("en-US", copy, view_x=0, view_w=1080, crop_system_bars=False)
+        ET.fromstring(svg_cropped)
+        self.assertIn('id="pixelAppClip"', svg_cropped)
+        self.assertNotIn('id="pixelAppClip"', svg_plain)
 
     @unittest.skipUnless(shutil.which("rsvg-convert"), "rsvg-convert not installed")
     def test_render_locale_end_to_end(self) -> None:

@@ -31,6 +31,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import zlib
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -197,6 +198,93 @@ def png_size(path: Path) -> tuple[int, int] | None:
     return struct.unpack(">II", header[16:24])
 
 
+def has_android_status_bar(path: Path) -> bool:
+    """Detect whether a portrait PNG capture includes an Android system status bar.
+
+    API 35 emulator captures (Store Screenshots workflow) include the real
+    Android status bar (clock on top-left, Wi-Fi/signal/battery on top-right,
+    dark center punch-hole band) and bottom gesture bar, whereas older cropped
+    captures start directly at Dish's top app content. Inspecting only the top
+    ~3.2% scanlines lets the Pixel 10 Pro bezel strip the emulator's duplicate
+    system bars cleanly without requiring Pillow.
+    """
+    data = path.read_bytes()
+    if len(data) < 24 or data[:8] != b"\x89PNG\r\n\x1a\n":
+        return False
+    pos = 8
+    w = h = bd = ct = 0
+    idat = bytearray()
+    while pos + 12 <= len(data):
+        ln = struct.unpack(">I", data[pos : pos + 4])[0]
+        typ = data[pos + 4 : pos + 8]
+        chunk = data[pos + 8 : pos + 8 + ln]
+        pos += 12 + ln
+        if typ == b"IHDR" and len(chunk) >= 10:
+            w, h, bd, ct = struct.unpack(">IIBB", chunk[:10])
+        elif typ == b"IDAT":
+            idat.extend(chunk)
+    if bd != 8 or ct not in (2, 6) or h < 200 or w < 200:
+        return False
+
+    bpp = 4 if ct == 6 else 3
+    stride = w * bpp
+    y_min = max(4, int(h * 0.004))
+    y_max = min(h, max(56, int(h * 0.032)))
+    try:
+        raw = zlib.decompressobj().decompress(bytes(idat), y_max * (stride + 1))
+    except zlib.error:
+        return False
+    if len(raw) < y_max * (stride + 1):
+        return False
+
+    prev = bytearray(stride)
+    idx = 0
+    left_bright = right_bright = mid_bright = 0
+    x_left_end = int(w * 0.25)
+    x_right_start = int(w * 0.75)
+    x_mid_start = int(w * 0.38)
+    x_mid_end = int(w * 0.62)
+
+    for y in range(y_max):
+        flt = raw[idx]
+        idx += 1
+        row = bytearray(raw[idx : idx + stride])
+        idx += stride
+        if flt == 1:
+            for j in range(bpp, stride):
+                row[j] = (row[j] + row[j - bpp]) & 0xFF
+        elif flt == 2:
+            for j in range(stride):
+                row[j] = (row[j] + prev[j]) & 0xFF
+        elif flt == 3:
+            for j in range(stride):
+                a = row[j - bpp] if j >= bpp else 0
+                row[j] = (row[j] + ((a + prev[j]) >> 1)) & 0xFF
+        elif flt == 4:
+            for j in range(stride):
+                a = row[j - bpp] if j >= bpp else 0
+                b = prev[j]
+                c = prev[j - bpp] if j >= bpp else 0
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                pr = a if pa <= pb and pa <= pc else (b if pb <= pc else c)
+                row[j] = (row[j] + pr) & 0xFF
+        prev = row
+        if y < y_min:
+            continue
+        for x in range(0, w, 2):
+            off = x * bpp
+            if max(row[off], row[off + 1], row[off + 2]) > 140:
+                if x < x_left_end:
+                    left_bright += 1
+                elif x >= x_right_start:
+                    right_bright += 1
+                elif x_mid_start <= x < x_mid_end:
+                    mid_bright += 1
+
+    return left_bright >= 40 and right_bright >= 60 and mid_bright < 40
+
+
 def _plug_straight(x: float, y: float, angle: float, uid: str) -> str:
     return f"""
     <g transform="translate({x:.1f},{y:.1f}) rotate({angle:.1f})">
@@ -291,6 +379,8 @@ def _build_phone_composite(
     ph_rot: float,
     status_pill_text: str,
     screen_href: str,
+    *,
+    crop_system_bars: bool = False,
 ) -> str:
     """Composite a locale's live 05_slot_detail.png inside the real AOSP Pixel 10 Pro bezel."""
     # Exact AOSP skins/pixel_10_pro layout ratios:
@@ -304,23 +394,55 @@ def _build_phone_composite(
 
     # Top status bar (9:41 + Wi-Fi + battery) and bottom Dish streaming pill + gesture bar
     status_h = sh * 0.056
-    footer_h = sh * 0.088
-    app_y = sy + status_h
-    app_h = sh - status_h - footer_h
     pill_fs = fit_font_size(status_pill_text, 10.6, 23, 8.8)
+
+    if crop_system_bars:
+        # Live API 35 captures include the emulator's own top Android status bar
+        # (~3.6% of height) and bottom gesture pill (~2.5% of height). Clip both
+        # out so only the Pixel 10 Pro's clean 9:41 status bar and Dish's bottom
+        # streaming pill appear, with minimal horizontal zoom (1.03x).
+        img_w = sw * 1.03
+        img_h = img_w * (1920.0 / 1080.0)
+        img_x = sx - (img_w - sw) / 2.0
+        top_trim = img_h * 0.036
+        bot_trim = img_h * 0.025
+        top_pad = 16.0
+        app_clip_y = sy + status_h + top_pad
+        app_clip_h = img_h - top_trim - bot_trim
+        img_y = app_clip_y - top_trim
+        footer_y = app_clip_y + app_clip_h
+        footer_h = (sy + sh) - footer_y
+        pill_y = footer_y + (footer_h - 34.0 - 20.0) / 2.0
+        app_markup = f"""
+            <g clip-path="url(#pixelAppClip)">
+              <image x="{img_x:.2f}" y="{img_y:.2f}" width="{img_w:.2f}" height="{img_h:.2f}" href="{screen_href}" preserveAspectRatio="xMidYMin slice"/>
+            </g>"""
+        app_clip_def = f"""
+          <clipPath id="pixelAppClip">
+            <rect x="{sx:.2f}" y="{app_clip_y:.2f}" width="{sw:.2f}" height="{app_clip_h:.2f}"/>
+          </clipPath>"""
+    else:
+        footer_h = sh * 0.088
+        footer_y = sy + sh - footer_h
+        app_y = sy + status_h
+        app_h = sh - status_h - footer_h
+        pill_y = footer_y + 14.0
+        app_markup = f"""
+            <image x="{sx:.2f}" y="{app_y:.2f}" width="{sw:.2f}" height="{app_h:.2f}" href="{screen_href}" preserveAspectRatio="xMidYMin slice"/>"""
+        app_clip_def = ""
 
     return f"""
       <g transform="translate({ph_cx:.1f},{ph_cy:.1f}) rotate({ph_rot:.1f})">
         <defs>
           <clipPath id="pixelScreenClip">
             <rect x="{sx:.2f}" y="{sy:.2f}" width="{sw:.2f}" height="{sh:.2f}" rx="{sr:.2f}"/>
-          </clipPath>
+          </clipPath>{app_clip_def}
         </defs>
         <rect x="{-ph_w/2 - 8:.1f}" y="{-ph_h/2 - 8:.1f}" width="{ph_w + 16:.1f}" height="{ph_h + 16:.1f}" rx="60" fill="#4FE3FF" opacity="0.20" filter="url(#blur48)"/>
         <g filter="url(#phSh)">
           <g clip-path="url(#pixelScreenClip)">
             <!-- Deep Dish app surface backing -->
-            <rect x="{sx:.2f}" y="{sy:.2f}" width="{sw:.2f}" height="{sh:.2f}" fill="#060A18"/>
+            <rect x="{sx:.2f}" y="{sy:.2f}" width="{sw:.2f}" height="{sh:.2f}" fill="#060818"/>
             <!-- Clean demo Android status bar (9:41 + signal/battery) -->
             <text x="{sx + 28:.2f}" y="{sy + 31:.2f}" font-family="{SANS_FONT}" font-weight="600" font-size="13.5" fill="#DCE6FF">9:41</text>
             <g transform="translate({sx + sw - 54:.2f}, {sy + 21:.2f})" fill="none" stroke="#DCE6FF" stroke-width="1.4" stroke-linecap="round">
@@ -331,11 +453,10 @@ def _build_phone_composite(
               <rect x="19" y="4.5" width="12.5" height="5" rx="1.2" fill="#4FE3FF" stroke="none"/>
               <rect x="35" y="5" width="1.8" height="4" rx="0.8" fill="#DCE6FF" stroke="none"/>
             </g>
-            <!-- Locale's real Dish 05_slot_detail.png capture -->
-            <image x="{sx:.2f}" y="{app_y:.2f}" width="{sw:.2f}" height="{app_h:.2f}" href="{screen_href}" preserveAspectRatio="xMidYMin slice"/>
+            <!-- Locale's real Dish 05_slot_detail.png capture -->{app_markup}
             <!-- Bottom dark fade + Dish streaming pill + Android gesture bar -->
-            <rect x="{sx:.2f}" y="{sy + sh - footer_h:.2f}" width="{sw:.2f}" height="{footer_h:.2f}" fill="#060A18"/>
-            <g transform="translate({sx + sw * 0.13:.2f}, {sy + sh - footer_h + 14:.2f})">
+            <rect x="{sx:.2f}" y="{footer_y:.2f}" width="{sw:.2f}" height="{footer_h:.2f}" fill="#060818"/>
+            <g transform="translate({sx + sw * 0.13:.2f}, {pill_y:.2f})">
               <rect x="0" y="0" width="{sw * 0.74:.2f}" height="34" rx="17" fill="#0B152E" stroke="#4FE3FF" stroke-opacity="0.44" stroke-width="1.2"/>
               <circle cx="22" cy="17" r="3.6" fill="#22C55E"/>
               <text x="{sw * 0.37 + 8:.2f}" y="20.8" text-anchor="middle" font-family="{MONO_FONT}" font-weight="700" font-size="{pill_fs:.1f}" letter-spacing="1.2" fill="#9BC3E6">{esc(status_pill_text)}</text>
@@ -423,6 +544,7 @@ def build_svg(
     view_x: int = 0,
     view_w: int = 2160,
     screen_href: str = "phone_screen.png",
+    crop_system_bars: bool = False,
 ) -> str:
     """Build the complete C1-A SVG document for a full panorama or a single 1080x1920 slice."""
     ds_cx, ds_cy, ds_w, ds_rot = 264.0, 1058.0, 454.0, -10.0
@@ -552,7 +674,7 @@ def build_svg(
       {waves}
       {_build_cable_90(uid, ctrl_port, ctrl_angle, phone_port, ph_rot, ds_cx, ds_w, ph_cx, ph_w)}
 
-      {_build_phone_composite(ph_cx, ph_cy, ph_w, ph_rot, copy['phone_status_pill'], screen_href)}
+      {_build_phone_composite(ph_cx, ph_cy, ph_w, ph_rot, copy['phone_status_pill'], screen_href, crop_system_bars=crop_system_bars)}
 
       <!-- Real Cobalt Blue PS5 DualSense (CC0) -->
       <g transform="translate({ds_cx:.1f},{ds_cy:.1f}) rotate({ds_rot:.1f})">
@@ -651,6 +773,8 @@ def render_locale(
     p1_out = out_dir / PANEL1_NAME
     p2_out = out_dir / PANEL2_NAME
 
+    crop_system_bars = has_android_status_bar(screenshot_path)
+
     with tempfile.TemporaryDirectory(prefix=f"dish_hero_{locale_id}_") as tmp:
         work = Path(tmp)
         _stage_assets(work, screenshot_path)
@@ -668,7 +792,14 @@ def render_locale(
         for vx, vw, out_png, svg_name in renders:
             svg_path = work / svg_name
             svg_path.write_text(
-                build_svg(locale_id, copy, view_x=vx, view_w=vw, screen_href="phone_screen.png"),
+                build_svg(
+                    locale_id,
+                    copy,
+                    view_x=vx,
+                    view_w=vw,
+                    screen_href="phone_screen.png",
+                    crop_system_bars=crop_system_bars,
+                ),
                 encoding="utf-8",
             )
             subprocess.run(
