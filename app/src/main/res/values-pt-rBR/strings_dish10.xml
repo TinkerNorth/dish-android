@@ -76,6 +76,8 @@
     <string name="session_bar_dim">Escurecer</string>
     <string name="session_bar_mic_live">Mic ativo</string>
     <string name="session_bar_mouse_ready_pc">Conectado a %1$s</string>
+    <string name="session_bar_state_collapsed">Recolhido</string>
+    <string name="session_bar_state_expanded">Expandido</string>
     <string name="settings_device_name_body">Nome exibido no PC ao emparelhar ou transmitir.</string>
     <string name="settings_device_name_label">Nome do dispositivo</string>
     <string name="settings_dim_15s">15 s</string>
@@ -139,5 +141,34 @@
         <item quantity="one">Transmitindo para %1$d PC (%2$d controles)</item>
         <item quantity="many">Transmitindo para %1$d PCs (%2$d controles)</item>
         <item quantity="other">Transmitindo para %1$d PCs (%2$d controles)</item>
+    </plurals>
+    <string name="card_menu_more_actions">Mais ações</string>
+    <string name="deep_link_controller_missing">Esse controle não está conectado.</string>
+    <string name="deep_link_pc_missing">Essa conexão não está mais disponível.</string>
+    <string name="pc_detail_pin_shortcut">Fixar na tela inicial</string>
+    <string name="qs_tile_idle_subtitle">Toque para abrir</string>
+    <string name="qs_tile_mic_label">Microfone Dish</string>
+    <string name="qs_tile_mic_muted">Silenciado</string>
+    <string name="qs_tile_mic_unavailable">Nenhum microfone ativo</string>
+    <string name="qs_tile_stream_label">Dish</string>
+    <string name="settings_qs_tile_body">Controle a transmissão diretamente pelo painel de Configurações rápidas.</string>
+    <string name="settings_qs_tile_title">Adicionar bloco às Configurações rápidas</string>
+    <string name="shortcut_add_controller_long">Adicionar um controle</string>
+    <string name="shortcut_add_controller_short">Novo controle</string>
+    <string name="shortcut_connections_long">Abrir conexões</string>
+    <string name="shortcut_connections_short">Conexões</string>
+    <string name="shortcut_disabled_forgotten">Esta conexão foi esquecida.</string>
+    <string name="shortcut_settings_long">Abrir configurações</string>
+    <string name="shortcut_settings_short">Configurações</string>
+    <string name="shortcuts_group_actions">Ações</string>
+    <string name="shortcuts_group_navigation">Navegação</string>
+    <string name="tooltip_resize_panes">Redimensionar painéis</string>
+    <string name="widget_dish_description">Veja o status da transmissão e abra os controles do Dish na tela inicial.</string>
+    <string name="widget_dish_idle_subtitle">Pronto para jogar</string>
+    <string name="widget_dish_label">Status do Dish</string>
+    <plurals name="qs_tile_streaming_subtitle">
+        <item quantity="one">%1$s · %2$d controle</item>
+        <item quantity="many">%1$s · %2$d controles</item>
+        <item quantity="other">%1$s · %2$d controles</item>
     </plurals>
 </resources>

@@ -84,11 +84,15 @@ class StreamingService : Service() {
     // What the notification said when a person swiped it away; null while it has not been.
     private var swipedAwaySaying: StreamingBodyKind? = null
 
+    private var cachedTileSupport: TileSupport? = null
+
     // Into the foreground before anything else on the main thread can reach this service: Stop
     // must never find it still owing Android the foreground start the controller asked for, since
     // Android crashes an app whose service ends before it answers one.
     override fun onCreate() {
         super.onCreate()
+        cachedTileSupport =
+            tileSupportFor(Build.VERSION.SDK_INT, packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE))
         handle.attach(this)
         enterTheForeground()
     }
@@ -233,7 +237,9 @@ class StreamingService : Service() {
     }
 
     private fun tileSupport(): TileSupport =
-        tileSupportFor(Build.VERSION.SDK_INT, packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE))
+        cachedTileSupport
+            ?: tileSupportFor(Build.VERSION.SDK_INT, packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE))
+                .also { cachedTileSupport = it }
 
     /**
      * Declare (or re-declare) the foreground state with the types this service is entitled to hold

@@ -9,8 +9,13 @@ import com.tinkernorth.dish.source.lowpower.LowPowerSignal
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
@@ -187,4 +192,38 @@ class InputRateStoreTest {
         store.sampleAll(nowMs = 5000L)
         assertEquals(120, store.state.value.screenPeakHz)
     }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `uiRates strips lastInputAtMs and emits zero times across steady-rate ticks`() =
+        runTest(StandardTestDispatcher()) {
+            seedFramework()
+            val emissions = mutableListOf<InputRates>()
+            val job = backgroundScope.launch { store.uiRates.collect(emissions::add) }
+            runCurrent()
+
+            every { native.getDeviceInputEventCount(7) } returns 0L
+            store.sampleAll(nowMs = 1000L)
+            every { native.getDeviceInputEventCount(7) } returns 60L
+            store.sampleAll(nowMs = 1500L)
+            runCurrent()
+
+            val settled = emissions.size
+            val uiSlot = store.uiRates.value.slots[slotId]
+            val rawSlot = store.state.value.slots[slotId]
+            assertEquals(120, uiSlot?.controllerHz)
+            assertEquals(0L, uiSlot?.lastInputAtMs)
+            assertEquals(1500L, rawSlot?.lastInputAtMs)
+
+            every { native.getDeviceInputEventCount(7) } returns 120L
+            store.sampleAll(nowMs = 2000L)
+            every { native.getDeviceInputEventCount(7) } returns 180L
+            store.sampleAll(nowMs = 2500L)
+            runCurrent()
+
+            val updatedRawSlot = store.state.value.slots[slotId]
+            assertEquals(2500L, updatedRawSlot?.lastInputAtMs)
+            assertEquals(settled, emissions.size)
+            job.cancel()
+        }
 }

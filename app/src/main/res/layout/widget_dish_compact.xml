@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: LGPL-3.0-or-later -->
+<!-- Copyright (C) 2026 Dish contributors. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widgetRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_widget_dish"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="@dimen/dish_s6"
+    android:paddingTop="@dimen/dish_s4"
+    android:paddingEnd="@dimen/dish_s6"
+    android:paddingBottom="@dimen/dish_s4">
+
+    <ImageView
+        android:id="@+id/widgetStatusDot"
+        android:layout_width="@dimen/dish_status_dot"
+        android:layout_height="@dimen/dish_status_dot"
+        android:layout_marginEnd="@dimen/dish_s4"
+        android:contentDescription="@null"
+        android:importantForAccessibility="no"
+        android:src="@drawable/dot_circle" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/widgetTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/app_name"
+            android:textColor="@color/dish_on_surface"
+            android:textSize="@dimen/dish_text_detail"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widgetSubtitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/widget_dish_idle_subtitle"
+            android:textColor="@color/dish_muted"
+            android:textSize="@dimen/dish_text_caption" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/widgetPrimaryAction"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/dish_s4"
+        android:background="@drawable/bg_widget_action_primary"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:maxLines="1"
+        android:minWidth="@dimen/dish_target"
+        android:minHeight="@dimen/dish_target"
+        android:paddingStart="@dimen/dish_s6"
+        android:paddingEnd="@dimen/dish_s6"
+        android:text="@string/dish_open"
+        android:textColor="@color/dish_on_primary"
+        android:textSize="@dimen/dish_text_caption"
+        android:textStyle="bold" />
+</LinearLayout>

@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
@@ -25,15 +26,19 @@ class HostInspectorViewModel
         private val sources: DiagnosticsSources,
     ) : ViewModel() {
         val connectionId: String = savedState.get<String>(EXTRA_CONNECTION_ID).orEmpty()
+        private val computeDispatcher = diagnosticsComputeDispatcher(viewModelScope)
 
         val ui: StateFlow<HostInspectorUiState> =
             sources.world
-                .map { world ->
-                    HostInspectorUiState(
-                        host = hostDiags(world, sources::touchpadMode).firstOrNull { it.id == connectionId },
-                        nowMs = world.nowMs,
-                    )
-                }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), HostInspectorUiState(host = null, nowMs = 0L))
+                .map(::buildUiState)
+                .flowOn(computeDispatcher)
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), HostInspectorUiState(host = null, nowMs = 0L))
+
+        private fun buildUiState(world: DiagnosticsWorld): HostInspectorUiState =
+            HostInspectorUiState(
+                host = hostDiags(world, sources::touchpadMode).firstOrNull { it.id == connectionId },
+                nowMs = world.nowMs,
+            )
 
         companion object {
             const val EXTRA_CONNECTION_ID = "extra_connection_id"

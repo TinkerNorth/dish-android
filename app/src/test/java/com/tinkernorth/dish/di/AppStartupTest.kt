@@ -23,6 +23,7 @@ import io.mockk.verifyOrder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -190,6 +191,7 @@ class AppStartupTest {
         val bridges = NativeBridgesInitializer(mockk(), mockk(), mockk(), mockk(), mockk())
         val background = BackgroundLifecycleInitializer(mockk(), mockk(), mockk(), mockk(), mockk())
         val diagnostics = DiagnosticsAndDatabaseInitializer(mockk(), mockk(), mockk(), mockk(), mockk(), mockk())
+        val ecosystem = SystemEcosystemInitializer(mockk(), mockk(), mockk())
 
         val orders =
             listOf(
@@ -202,7 +204,61 @@ class AppStartupTest {
                 bridges.order,
                 background.order,
                 diagnostics.order,
+                ecosystem.order,
             )
         assertTrue("native startup phases must be strictly ordered: $orders", orders.zipWithNext().all { (a, b) -> a < b })
+    }
+
+    @Test
+    fun `deferred startup gate suppresses headless timeout once an activity starts and runs after first frame`() {
+        val events = mutableListOf<String>()
+        val gate =
+            DeferredStartupGate(
+                runDeferred = { events += "run" },
+                cancelPendingTriggers = { events += "cancel" },
+            )
+        assertFalse(gate.hasRun)
+        assertFalse(gate.hasActivityStarted)
+
+        gate.onActivityCreated()
+        assertTrue(gate.hasActivityStarted)
+        gate.onHeadlessTimeout()
+        assertFalse("headless timeout must not preempt an activity's first drawn frame", gate.hasRun)
+        assertEquals(emptyList<String>(), events)
+
+        gate.onFirstFrameDrawn()
+        gate.onActivityFallbackTimeout()
+        gate.onFirstFrameDrawn()
+
+        assertTrue(gate.hasRun)
+        assertEquals(listOf("cancel", "run"), events)
+    }
+
+    @Test
+    fun `deferred startup gate runs deterministically for headless processes and redirected activities`() {
+        val headlessEvents = mutableListOf<String>()
+        val headlessGate =
+            DeferredStartupGate(
+                runDeferred = { headlessEvents += "run" },
+                cancelPendingTriggers = { headlessEvents += "cancel" },
+            )
+        headlessGate.onHeadlessTimeout()
+        headlessGate.onFirstFrameDrawn()
+        assertTrue(headlessGate.hasRun)
+        assertEquals(listOf("cancel", "run"), headlessEvents)
+
+        val redirectedEvents = mutableListOf<String>()
+        val redirectedGate =
+            DeferredStartupGate(
+                runDeferred = { redirectedEvents += "run" },
+                cancelPendingTriggers = { redirectedEvents += "cancel" },
+            )
+        redirectedGate.onActivityCreated()
+        redirectedGate.onHeadlessTimeout()
+        assertFalse(redirectedGate.hasRun)
+        redirectedGate.onActivityFallbackTimeout()
+        redirectedGate.onFirstFrameDrawn()
+        assertTrue(redirectedGate.hasRun)
+        assertEquals(listOf("cancel", "run"), redirectedEvents)
     }
 }

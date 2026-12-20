@@ -130,6 +130,7 @@ class DishSettingsViewModelTest {
     @Test
     fun `tileSupport queries PackageManager once at init across multiple emissions`() =
         runTest(dispatcher) {
+            val job = backgroundScope.launch { vm.ui.collect {} }
             dispatcher.scheduler.runCurrent()
 
             vm.setDeviceName("Handset")
@@ -141,6 +142,19 @@ class DishSettingsViewModelTest {
             assertEquals(tileSupportFor(Build.VERSION.SDK_INT, true).canFloat, vm.canFloatTile)
             assertEquals("Handset", vm.ui.value.deviceName)
             verify(exactly = 1) { packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) }
+            job.cancel()
+        }
+
+    @Test
+    fun `constructing DishSettingsViewModel performs zero synchronous string resolution until ui is subscribed`() =
+        runTest(dispatcher) {
+            verify(exactly = 0) { context.getString(any()) }
+            verify(exactly = 0) { context.getString(any(), *anyVararg()) }
+
+            val job = backgroundScope.launch { vm.ui.collect {} }
+            dispatcher.scheduler.runCurrent()
+            assertEquals("tinkernorth.com/privacy", vm.ui.value.privacyPolicyHost)
+            job.cancel()
         }
 
     @Test

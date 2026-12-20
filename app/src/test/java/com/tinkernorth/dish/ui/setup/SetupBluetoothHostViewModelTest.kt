@@ -2,6 +2,7 @@
 
 package com.tinkernorth.dish.ui.setup
 
+import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.CONTROLLER_TYPE_PLAYSTATION
 import com.tinkernorth.dish.composer.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.composer.CapabilityComposer
@@ -225,7 +226,7 @@ class SetupBluetoothHostViewModelTest {
             dispatcher.scheduler.runCurrent()
 
             assertEquals(SetupBluetoothHostViewModel.Stage.PICK_PC, vm.state.value.stage)
-            assertTrue(events.any { it is SetupBluetoothHostViewModel.Event.Error })
+            assertTrue(events.contains(SetupBluetoothHostViewModel.Event.Error(messageRes = R.string.setup_bth_error_unsupported)))
             verify(exactly = 0) { registry.start(any(), any(), any()) }
         }
 

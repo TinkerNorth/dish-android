@@ -2,8 +2,10 @@
 
 package com.tinkernorth.dish.ui.setup
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.CONTROLLER_TYPE_PLAYSTATION
 import com.tinkernorth.dish.composer.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.composer.CapabilityComposer
@@ -97,7 +99,8 @@ class SetupBluetoothHostViewModel
             ) : Event
 
             data class Error(
-                val message: String,
+                val message: String? = null,
+                @param:StringRes val messageRes: Int? = null,
             ) : Event
         }
 
@@ -248,7 +251,7 @@ class SetupBluetoothHostViewModel
             if (adapter == BluetoothAdapterState.OFF) {
                 viewModelScope.launch { _events.emit(Event.RequestEnableBluetooth) }
             } else {
-                viewModelScope.launch { _events.emit(Event.Error(BT_UNSUPPORTED_ERROR)) }
+                viewModelScope.launch { _events.emit(Event.Error(messageRes = R.string.setup_bth_error_unsupported)) }
             }
         }
 
@@ -414,8 +417,4 @@ class SetupBluetoothHostViewModel
             GamepadProfile.entries
                 .firstOrNull { it.profileName == profileName || it.name == profileName }
                 ?: GamepadProfile.XBOX
-
-        private companion object {
-            const val BT_UNSUPPORTED_ERROR = "Bluetooth HID unsupported on this device"
-        }
     }

@@ -32,8 +32,10 @@ import com.tinkernorth.dish.ui.common.connectionErrorWords
 import com.tinkernorth.dish.ui.common.installFoldAwareContent
 import com.tinkernorth.dish.ui.common.installImmersiveFrame
 import com.tinkernorth.dish.ui.theme.applyDishRoleOverlay
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.android.asCoroutineDispatcher
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
@@ -62,8 +64,9 @@ abstract class BaseInputOverlayActivity : BaseGamepadHostActivity() {
     protected var connectionId: String = ""
 
     // Dedicated URGENT_AUDIO thread so edge-burst resends aren't jittered by the shared Default pool.
-    private val resendThread = HandlerThread("dish-resend", Process.THREAD_PRIORITY_URGENT_AUDIO).also { it.start() }
-    private val resendDispatcher = Handler(resendThread.looper).asCoroutineDispatcher()
+    // Started lazily in onCreate() and quit in onDestroy() so instantiation never leaks a live thread.
+    private var resendThread: HandlerThread? = null
+    private var resendDispatcher: CoroutineDispatcher? = null
 
     // Resend-thread-only (single-threaded Handler dispatcher).
     private val resendPacer = ResendPacer()
@@ -94,6 +97,9 @@ abstract class BaseInputOverlayActivity : BaseGamepadHostActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val thread = HandlerThread("dish-resend", Process.THREAD_PRIORITY_URGENT_AUDIO).also { it.start() }
+        resendThread = thread
+        resendDispatcher = Handler(thread.looper).asCoroutineDispatcher()
         applyDishRoleOverlay(this)
         // D-73: play surfaces adapt across compact landscape, regular landscape, and upright
         // portrait metrics rather than hard-locking orientation.
@@ -134,7 +140,8 @@ abstract class BaseInputOverlayActivity : BaseGamepadHostActivity() {
     }
 
     private fun startResendLoop() {
-        lifecycleScope.launch(resendDispatcher) {
+        val dispatcher = resendDispatcher ?: return
+        lifecycleScope.launch(dispatcher) {
             repeatOnLifecycle(Lifecycle.State.STARTED) { runResendLoop() }
         }
     }
@@ -245,7 +252,7 @@ abstract class BaseInputOverlayActivity : BaseGamepadHostActivity() {
 
     private suspend fun runResendLoop() {
         var nextTickNs = System.nanoTime() + resendIntervalNs
-        while (currentCoroutineActive()) {
+        while (currentCoroutineContext().isActive) {
             val now = System.nanoTime()
             nextTickNs = resendDeadlineFor(nextTickNs, now, resendIntervalNs)
             val waitNs = nextTickNs - now
@@ -257,8 +264,6 @@ abstract class BaseInputOverlayActivity : BaseGamepadHostActivity() {
             resendOneIfReady()
         }
     }
-
-    private fun currentCoroutineActive(): Boolean = lifecycleScope.coroutineContext[kotlinx.coroutines.Job]?.isActive ?: true
 
     protected fun handleConnectionEvent(event: ConnectionEvent) {
         onConnectionEvent(event)
@@ -342,7 +347,9 @@ abstract class BaseInputOverlayActivity : BaseGamepadHostActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        resendThread.quitSafely()
+        resendThread?.quitSafely()
+        resendThread = null
+        resendDispatcher = null
     }
 
     companion object {

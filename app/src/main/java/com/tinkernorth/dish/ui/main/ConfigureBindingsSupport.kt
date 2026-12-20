@@ -99,7 +99,7 @@ internal fun buildSlotBindingSnapshot(
         directCapable = isUsb,
         directVerified = isKnownFastLane(vid, pid),
         bound = bound,
-        directPollHz = device?.pollRateHz ?: 0,
+        directPollHz = 0,
         vendorId = vid,
         productId = pid,
         descriptor = device?.descriptor.orEmpty(),

@@ -3,6 +3,7 @@
 package com.tinkernorth.dish.ui.main
 
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Immutable
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightTrustState
 
@@ -37,6 +38,7 @@ enum class MoonlightAction {
     SEE_BINDINGS,
 }
 
+@Immutable
 data class MoonlightAppUi(
     val id: String,
     val title: String,
@@ -46,7 +48,9 @@ data class MoonlightAppUi(
 // the manager's event stream, apps from a probe, the phase from the live session, failure
 // from whatever the host last refused. They stay apart rather than fold into one enum for
 // that reason, and moonlightSessionUi is the single place their precedence is decided.
+@Immutable
 sealed interface MoonlightPairingUi {
+    @Immutable
     data class Pin(
         val pin: String,
     ) : MoonlightPairingUi
@@ -54,9 +58,11 @@ sealed interface MoonlightPairingUi {
     data object Failed : MoonlightPairingUi
 }
 
+@Immutable
 sealed interface MoonlightApps {
     data object Loading : MoonlightApps
 
+    @Immutable
     data class Ready(
         val apps: List<MoonlightAppUi>,
     ) : MoonlightApps
@@ -68,14 +74,17 @@ sealed interface MoonlightApps {
 
 // `controllerNumber` is 1-based for the reader: the wire index is 0..3 and the caller adds
 // one, so "controller 1" on screen is pad 0 in the host's CONTROLLER_ARRIVAL.
+@Immutable
 sealed interface MoonlightPhase {
     data object Idle : MoonlightPhase
 
+    @Immutable
     data class Joining(
         val controllerNumber: Int,
         val appName: String?,
     ) : MoonlightPhase
 
+    @Immutable
     data class Live(
         val controllerNumber: Int,
         val appName: String?,
@@ -89,6 +98,7 @@ sealed interface MoonlightPhase {
 // Sticky: a failure is the last thing the host said, and it has to survive the re-probe
 // that follows so the user can still read why the attempt stopped. HostFull is the one
 // exception, re-derived from the live pad count every time.
+@Immutable
 sealed interface MoonlightFailure {
     data object HostFull : MoonlightFailure
 
@@ -96,6 +106,7 @@ sealed interface MoonlightFailure {
 
     data object ResumeFailed : MoonlightFailure
 
+    @Immutable
     data class Refused(
         val hostMessage: String,
     ) : MoonlightFailure
@@ -106,6 +117,7 @@ sealed interface MoonlightFailure {
 // Everything known about the chosen host at one moment. Defaulted throughout because a
 // screen opens before any of it has been answered, and CHECKING is the honest starting
 // point: trust here is remembered locally and only ever confirmed by asking.
+@Immutable
 data class MoonlightSessionInput(
     val trust: MoonlightTrustState = MoonlightTrustState.CHECKING,
     val pairing: MoonlightPairingUi? = null,
@@ -119,6 +131,7 @@ data class MoonlightSessionInput(
 // The render contract: one state at a time, flat rather than nested, so each projection
 // below is a single exhaustive `when` and no combination can be reached that nobody wrote
 // a string for.
+@Immutable
 sealed interface MoonlightSessionUi {
     // The title and body every state renders with. Carried by the state itself so a new
     // one cannot exist without both: the compiler, not a `when`, keeps the contract total.

@@ -6,6 +6,7 @@ package com.tinkernorth.dish.source.notification
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import androidx.core.net.toUri
 import com.tinkernorth.dish.ui.main.MainActivity
 
 // What a tap on one of Dish's notifications does: bring Dish back as it was left. Android resumes
@@ -32,3 +33,14 @@ internal fun openDishAsItWasLeft(
         dishAsItWasLeft(context),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
+
+// Explicit internal deep-link intent targeting MainActivity (used by launcher shortcuts, Quick
+// Settings tiles, and home-screen widgets without constructing an external browser view intent).
+// External apps and XML shortcuts still enter via MainActivity's dish:// intent-filter.
+internal fun dishDeepLinkIntent(
+    context: Context,
+    uriString: String,
+): Intent =
+    theLaunchersIntent(context)
+        .setData(uriString.toUri())
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)

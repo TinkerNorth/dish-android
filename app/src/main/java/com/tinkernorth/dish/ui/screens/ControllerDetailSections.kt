@@ -5,8 +5,6 @@ package com.tinkernorth.dish.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -14,32 +12,41 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.repository.TrackpadPick
 import com.tinkernorth.dish.source.store.StickDeadzones
 import com.tinkernorth.dish.ui.common.trackpadPickLabelRes
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishEyebrow
+import com.tinkernorth.dish.ui.kit.DishList
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
+import com.tinkernorth.dish.ui.kit.DishSegmentOption
+import com.tinkernorth.dish.ui.kit.DishSegmentedChoice
+import com.tinkernorth.dish.ui.kit.DishText
+import com.tinkernorth.dish.ui.kit.DishTextButton
+import com.tinkernorth.dish.ui.kit.dishSliderStepHaptic
+import com.tinkernorth.dish.ui.kit.dishToggle
+import com.tinkernorth.dish.ui.kit.toDishList
+import com.tinkernorth.dish.ui.kit.toDishSegmentOptions
 import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
@@ -84,8 +91,9 @@ private fun ControllerCoreToggles(
         )
     }
     if (ui.trackpadChoices.isNotEmpty()) {
+        val choices = remember(ui.trackpadChoices) { ui.trackpadChoices.toDishList() }
         TrackpadPickRow(
-            choices = ui.trackpadChoices,
+            choices = choices,
             selected = ui.trackpadPick,
             offInSettings = ui.touchpadOffInSettings,
             onPick = { onIntent(ControllerDetailIntent.SetTrackpadPick(it)) },
@@ -138,6 +146,7 @@ private fun DetailSwitchRow(
     onOpenSettings: (() -> Unit)?,
     onCheckedChange: (Boolean) -> Unit,
 ) {
+    val haptics = LocalHapticFeedback.current
     Column(
         modifier =
             Modifier
@@ -150,56 +159,68 @@ private fun DetailSwitchRow(
                 Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = DishSize.target)
-                    .toggleable(value = checked, onValueChange = onCheckedChange, role = Role.Switch),
+                    .toggleable(
+                        value = checked,
+                        onValueChange = { toggleDetailSwitchWithHaptic(it, haptics, onCheckedChange) },
+                        role = Role.Switch,
+                    ),
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(text = title, style = DishType.detail, color = DishTheme.colors.onSurface)
+                DishText(text = title, style = DishType.detail, color = DishTheme.colors.onSurface)
                 if (overriddenLabel != null && onOpenSettings == null) {
-                    Text(text = overriddenLabel, style = DishType.caption, color = DishTheme.colors.muted)
+                    DishText(text = overriddenLabel, style = DishType.caption, color = DishTheme.colors.muted)
                 }
             }
             Switch(checked = checked, onCheckedChange = null)
         }
         if (overriddenLabel != null && onOpenSettings != null) {
-            TextButton(onClick = onOpenSettings, contentPadding = ZeroButtonPadding) {
-                Text(text = overriddenLabel, style = DishType.caption, color = DishTheme.colors.warning)
-            }
+            DishTextButton(
+                text = overriddenLabel,
+                contentColor = DishTheme.colors.warning,
+                onClick = onOpenSettings,
+            )
         }
     }
 }
 
 @Composable
 private fun TrackpadPickRow(
-    choices: List<TrackpadPick>,
+    choices: DishList<TrackpadPick>,
     selected: TrackpadPick,
     offInSettings: Boolean,
     onPick: (TrackpadPick) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
+    val resources = LocalResources.current
+    val options =
+        remember(resources, choices) {
+            choices
+                .map { choice ->
+                    DishSegmentOption(
+                        value = choice,
+                        label = resources.getString(trackpadPickLabelRes(choice)),
+                    )
+                }.toDishSegmentOptions()
+        }
     Column(modifier = Modifier.padding(vertical = DishSpace.s3)) {
-        Text(
+        DishText(
             text = stringResource(id = R.string.binding_func_trackpads),
             style = DishType.detail,
             color = DishTheme.colors.onSurface,
         )
         if (offInSettings) {
-            TextButton(onClick = onOpenSettings, contentPadding = ZeroButtonPadding) {
-                Text(
-                    text = stringResource(id = R.string.controller_off_in_settings),
-                    style = DishType.caption,
-                    color = DishTheme.colors.warning,
-                )
-            }
+            DishTextButton(
+                text = stringResource(id = R.string.controller_off_in_settings),
+                contentColor = DishTheme.colors.warning,
+                onClick = onOpenSettings,
+            )
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
-            for (choice in choices) {
-                FilterChip(
-                    selected = choice == selected,
-                    onClick = { onPick(choice) },
-                    label = { Text(text = stringResource(id = trackpadPickLabelRes(choice))) },
-                )
-            }
-        }
+        Spacer(modifier = Modifier.height(DishSpace.s2))
+        DishSegmentedChoice(
+            options = options,
+            selected = selected,
+            onSelect = onPick,
+        )
     }
 }
 
@@ -214,9 +235,10 @@ internal fun ControllerTuningCard(
             modifier = Modifier.fillMaxWidth(),
         ) {
             DishEyebrow(text = stringResource(id = R.string.controller_tuning_eyebrow), modifier = Modifier.weight(1f))
-            TextButton(onClick = { onIntent(ControllerDetailIntent.ResetDeadzones) }) {
-                Text(text = stringResource(id = R.string.action_reset_all), color = DishTheme.colors.primary)
-            }
+            DishTextButton(
+                text = stringResource(id = R.string.action_reset_all),
+                onClick = { onIntent(ControllerDetailIntent.ResetDeadzones) },
+            )
         }
         DeadzoneSliderRow(
             slotId = ui.slotId,
@@ -256,9 +278,14 @@ private fun DeadzoneSliderRow(
     value: Float,
     onChange: (Float) -> Unit,
 ) {
+    val haptics = LocalHapticFeedback.current
     val clampedValue = value.coerceIn(StickDeadzones.MIN_DEADZONE, StickDeadzones.MAX_DEADZONE)
     var dragValue by remember(slotId) { mutableFloatStateOf(Float.NaN) }
-    LaunchedEffect(slotId, clampedValue) { dragValue = Float.NaN }
+    var lastHapticPercent by remember(slotId) { mutableIntStateOf((clampedValue * PERCENT_SCALE).roundToInt()) }
+    LaunchedEffect(slotId, clampedValue) {
+        dragValue = Float.NaN
+        lastHapticPercent = (clampedValue * PERCENT_SCALE).roundToInt()
+    }
     val displayValue = if (dragValue.isNaN()) clampedValue else dragValue
     val pct = (displayValue * PERCENT_SCALE).roundToInt()
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -266,8 +293,8 @@ private fun DeadzoneSliderRow(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text(text = label, style = DishType.detail, color = DishTheme.colors.onSurface)
-            Text(
+            DishText(text = label, style = DishType.detail, color = DishTheme.colors.onSurface)
+            DishText(
                 text = String.format(Locale.ROOT, "%d%%", pct),
                 style = DishType.monoDetail,
                 color = DishTheme.colors.muted,
@@ -275,12 +302,42 @@ private fun DeadzoneSliderRow(
         }
         Slider(
             value = displayValue,
-            onValueChange = { dragValue = it },
+            onValueChange = { next ->
+                updateDeadzoneDrag(
+                    nextValue = next,
+                    previousPercent = lastHapticPercent,
+                    haptics = haptics,
+                    onSetDrag = { dragValue = it },
+                    onSetPercent = { lastHapticPercent = it },
+                )
+            },
             onValueChangeFinished = { commitDeadzoneDrag(dragValue, clampedValue, onChange) { dragValue = Float.NaN } },
             valueRange = StickDeadzones.MIN_DEADZONE..StickDeadzones.MAX_DEADZONE,
             modifier = Modifier.semantics { contentDescription = label },
         )
     }
+}
+
+private fun toggleDetailSwitchWithHaptic(
+    next: Boolean,
+    haptics: HapticFeedback,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    haptics.dishToggle(next)
+    onCheckedChange(next)
+}
+
+private fun updateDeadzoneDrag(
+    nextValue: Float,
+    previousPercent: Int,
+    haptics: HapticFeedback,
+    onSetDrag: (Float) -> Unit,
+    onSetPercent: (Int) -> Unit,
+) {
+    val nextPercent = (nextValue * PERCENT_SCALE).roundToInt()
+    dishSliderStepHaptic(previousPercent = previousPercent, nextPercent = nextPercent, haptics = haptics)
+    onSetPercent(nextPercent)
+    onSetDrag(nextValue)
 }
 
 private fun commitDeadzoneDrag(
@@ -297,5 +354,4 @@ private fun commitDeadzoneDrag(
     }
 }
 
-private val ZeroButtonPadding = PaddingValues(0.dp)
 private const val PERCENT_SCALE = 100f

@@ -8,12 +8,20 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.ui.theme.DishLayout
@@ -86,7 +94,31 @@ val LocalDishWindowMetrics = compositionLocalOf<DishWindowMetrics?> { null }
  * Measured vertical space occluded by the overlaid floating bottom session dock (D-82) so
  * scrollable lists clear it completely at rest while scrolling right behind it mid-scroll.
  */
-val LocalDishBottomChromeClearance = compositionLocalOf { 0.dp }
+val LocalDishBottomChromeClearance = compositionLocalOf { ZeroDishBottomChromeClearance }
+
+/**
+ * Window-space vertical hinge rectangles for book-posture foldables (provided from
+ * `FoldAwareSession` when `Posture.Book` is active) wrapped in immutable [DishHingeBounds] so
+ * `DishTwoPaneListDetailScaffold` avoids placing content across the physical fold.
+ */
+val LocalDishHingeBounds = compositionLocalOf { EmptyDishHingeBounds }
+
+/**
+ * Pure conversion from vertical book-posture hinge pixel bounds to [DishHingeBounds] passed to
+ * `DishPaneScaffoldDirective.excludedBounds`.
+ */
+fun dishBookHingeBounds(
+    isBookPosture: Boolean,
+    leftPx: Float,
+    topPx: Float,
+    rightPx: Float,
+    bottomPx: Float,
+): DishHingeBounds =
+    if (isBookPosture && rightPx > leftPx && bottomPx > topPx) {
+        DishHingeBounds(listOf(Rect(left = leftPx, top = topPx, right = rightPx, bottom = bottomPx)))
+    } else {
+        EmptyDishHingeBounds
+    }
 
 /**
  * Resolves [DishWindowMetrics] from actual window width and height in dp (D-080).
@@ -208,23 +240,95 @@ fun dishBoundedSheetMaxHeight(
     return available.coerceAtLeast(MIN_BOUNDED_SHEET_HEIGHT)
 }
 
+/**
+ * Layout-phase maximum height cap for modal bottom sheets (D-84.1).
+ * Reads `WindowInsets` (`statusBars`, `navigationBars`, `displayCutout`, `ime`) strictly inside
+ * [MeasureScope.measure] so IME open/close animations trigger **0 recompositions**.
+ */
 @Composable
-fun dishSheetMaxBodyHeight(hasDragHandle: Boolean = true): Dp {
+fun Modifier.dishBoundedSheetHeight(hasDragHandle: Boolean = true): Modifier {
     val metrics = currentDishWindowMetrics()
-    val density = LocalDensity.current
-    val topInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout)
-    val bottomInsets = WindowInsets.navigationBars.union(WindowInsets.displayCutout)
-    val imeInsets = WindowInsets.ime
-    val topSafe = with(density) { topInsets.getTop(this).toDp() }
-    val bottomSafe = with(density) { bottomInsets.getBottom(this).toDp() }
-    val imeBottom = with(density) { imeInsets.getBottom(this).toDp() }
-    return dishBoundedSheetMaxHeight(
-        viewportHeight = metrics.height,
-        topSafeInset = topSafe,
-        bottomSafeInset = bottomSafe,
-        imeBottomInset = imeBottom,
-        dragHandleHeight = if (hasDragHandle) SHEET_DRAG_HANDLE_HEIGHT else 0.dp,
+    val statusBars = WindowInsets.statusBars
+    val navigationBars = WindowInsets.navigationBars
+    val displayCutout = WindowInsets.displayCutout
+    val ime = WindowInsets.ime
+    val dragHandleHeight = if (hasDragHandle) SHEET_DRAG_HANDLE_HEIGHT else 0.dp
+    return this.then(
+        DishBoundedSheetHeightElement(
+            viewportHeight = metrics.height,
+            statusBars = statusBars,
+            navigationBars = navigationBars,
+            displayCutout = displayCutout,
+            ime = ime,
+            dragHandleHeight = dragHandleHeight,
+        ),
     )
+}
+
+private data class DishBoundedSheetHeightElement(
+    val viewportHeight: Dp,
+    val statusBars: WindowInsets,
+    val navigationBars: WindowInsets,
+    val displayCutout: WindowInsets,
+    val ime: WindowInsets,
+    val dragHandleHeight: Dp,
+) : ModifierNodeElement<DishBoundedSheetHeightNode>() {
+    override fun create(): DishBoundedSheetHeightNode =
+        DishBoundedSheetHeightNode(
+            viewportHeight = viewportHeight,
+            statusBars = statusBars,
+            navigationBars = navigationBars,
+            displayCutout = displayCutout,
+            ime = ime,
+            dragHandleHeight = dragHandleHeight,
+        )
+
+    override fun update(node: DishBoundedSheetHeightNode) {
+        node.viewportHeight = viewportHeight
+        node.statusBars = statusBars
+        node.navigationBars = navigationBars
+        node.displayCutout = displayCutout
+        node.ime = ime
+        node.dragHandleHeight = dragHandleHeight
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "dishBoundedSheetHeight"
+        properties["viewportHeight"] = viewportHeight
+        properties["dragHandleHeight"] = dragHandleHeight
+    }
+}
+
+private class DishBoundedSheetHeightNode(
+    var viewportHeight: Dp,
+    var statusBars: WindowInsets,
+    var navigationBars: WindowInsets,
+    var displayCutout: WindowInsets,
+    var ime: WindowInsets,
+    var dragHandleHeight: Dp,
+) : Modifier.Node(),
+    LayoutModifierNode {
+    override fun MeasureScope.measure(
+        measurable: Measurable,
+        constraints: Constraints,
+    ): MeasureResult {
+        val topSafePx = maxOf(statusBars.getTop(this), displayCutout.getTop(this))
+        val bottomSafePx = maxOf(navigationBars.getBottom(this), displayCutout.getBottom(this))
+        val imeBottomPx = ime.getBottom(this)
+        val maxHeightPx =
+            dishBoundedSheetMaxHeight(
+                viewportHeight = viewportHeight,
+                topSafeInset = topSafePx.toDp(),
+                bottomSafeInset = bottomSafePx.toDp(),
+                imeBottomInset = imeBottomPx.toDp(),
+                dragHandleHeight = dragHandleHeight,
+            ).roundToPx()
+        val cappedMaxHeight = minOf(constraints.maxHeight, maxHeightPx).coerceAtLeast(constraints.minHeight)
+        val placeable = measurable.measure(constraints.copy(maxHeight = cappedMaxHeight))
+        return layout(placeable.width, placeable.height) {
+            placeable.placeRelative(0, 0)
+        }
+    }
 }
 
 private val MIN_BOUNDED_SHEET_HEIGHT: Dp = 120.dp

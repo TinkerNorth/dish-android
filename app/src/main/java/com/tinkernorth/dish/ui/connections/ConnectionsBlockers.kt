@@ -20,8 +20,17 @@ import com.tinkernorth.dish.source.system.evaluate
 import com.tinkernorth.dish.ui.kit.DishTone
 import com.tinkernorth.dish.ui.screens.ConnectionBlockerUi
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -139,44 +148,120 @@ internal fun ConnectionBlockerDescriptor.toUi(context: Context): ConnectionBlock
         tone = tone,
     )
 
+private data class BtBlockerInputs(
+    val btAdapter: BluetoothAdapterState,
+    val btPermission: BluetoothPermissionState,
+    val btBannerDismissed: Boolean,
+    val staleBt: Map<String, BtStaleReason>,
+    val rememberedBt: List<RememberedBt>,
+)
+
+private fun isNetworkBlockedState(network: NetworkState): Boolean = networkBannerFor(network) != null
+
 /**
  * Exposes live connection prerequisites (Wi-Fi availability, Bluetooth adapter, nearby permissions,
  * and stale Bluetooth bonds) for both the in-shell Connections tab and standalone ConnectionsActivity.
  */
 @Singleton
 class ConnectionsBlockerFeed
-    @Inject
-    constructor(
+    internal constructor(
         @ApplicationContext private val context: Context,
-        networkState: NetworkStateObserver,
-        btAdapterState: com.tinkernorth.dish.source.system.BluetoothAdapterStateObserver,
-        btPermissionState: BluetoothPermissionStateObserver,
-        btPermissionBannerStore: BluetoothPermissionBannerStore,
-        btRegistry: BluetoothGamepadRegistry,
+        private val networkState: NetworkStateObserver,
+        private val btAdapterState: com.tinkernorth.dish.source.system.BluetoothAdapterStateObserver,
+        private val btPermissionState: BluetoothPermissionStateObserver,
+        private val btPermissionBannerStore: BluetoothPermissionBannerStore,
+        private val btRegistry: BluetoothGamepadRegistry,
         private val store: ConnectionStore,
+        scope: CoroutineScope,
+        private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
     ) {
-        val blockers: Flow<List<ConnectionBlockerUi>> =
+        @Inject
+        constructor(
+            @ApplicationContext context: Context,
+            networkState: NetworkStateObserver,
+            btAdapterState: com.tinkernorth.dish.source.system.BluetoothAdapterStateObserver,
+            btPermissionState: BluetoothPermissionStateObserver,
+            btPermissionBannerStore: BluetoothPermissionBannerStore,
+            btRegistry: BluetoothGamepadRegistry,
+            store: ConnectionStore,
+            scope: CoroutineScope,
+        ) : this(
+            context = context,
+            networkState = networkState,
+            btAdapterState = btAdapterState,
+            btPermissionState = btPermissionState,
+            btPermissionBannerStore = btPermissionBannerStore,
+            btRegistry = btRegistry,
+            store = store,
+            scope = scope,
+            computeDispatcher = Dispatchers.Default,
+        )
+
+        private val btInputs: Flow<BtBlockerInputs> =
             combine(
-                networkState.state,
                 btAdapterState.state,
                 btPermissionState.state,
                 btPermissionBannerStore.state,
                 btRegistry.staleBtIds,
-            ) { network, btAdapter, btPerm, btDismissed, staleBt ->
-                buildConnectionBlockerDescriptors(
-                    network = network,
-                    btAdapter = btAdapter,
-                    btPermission = btPerm,
-                    btBannerDismissed = btDismissed,
-                    staleBt = staleBt,
-                    rememberedBt = store.rememberedBt(),
-                ).map { descriptor -> descriptor.toUi(context) }
-            }
+                store.rememberedBtFlow,
+                ::BtBlockerInputs,
+            ).distinctUntilChanged()
+
+        internal fun buildBlockersFlow(dispatcher: CoroutineDispatcher = computeDispatcher): Flow<List<ConnectionBlockerUi>> =
+            combine(networkState.state, btInputs, ::descriptorsFor)
+                .distinctUntilChanged()
+                .map(::descriptorsToUi)
+                .distinctUntilChanged()
+                .flowOn(dispatcher)
+
+        val blockers: StateFlow<List<ConnectionBlockerUi>> =
+            buildBlockersFlow(computeDispatcher)
+                .stateIn(
+                    scope = scope,
+                    started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+                    initialValue = emptyList(),
+                )
+
+        /**
+         * Lightweight network-only gate for surfaces (such as Home) that only need to know whether
+         * discovery is blocked by connectivity without formatting full localized blocker copy.
+         */
+        val isNetworkBlocked: StateFlow<Boolean> =
+            networkState.state
+                .map(::isNetworkBlockedState)
+                .distinctUntilChanged()
+                .stateIn(
+                    scope = scope,
+                    started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+                    initialValue = isNetworkBlockedState(networkState.state.value),
+                )
+
+        private fun descriptorsFor(
+            network: NetworkState,
+            bt: BtBlockerInputs,
+        ): List<ConnectionBlockerDescriptor> =
+            buildConnectionBlockerDescriptors(
+                network = network,
+                btAdapter = bt.btAdapter,
+                btPermission = bt.btPermission,
+                btBannerDismissed = bt.btBannerDismissed,
+                staleBt = bt.staleBt,
+                rememberedBt = bt.rememberedBt,
+            )
+
+        private fun descriptorsToUi(descriptors: List<ConnectionBlockerDescriptor>): List<ConnectionBlockerUi> =
+            descriptors.map { descriptor -> descriptor.toUi(context) }
 
         /** Looks up the MAC address for a stale-Bluetooth blocker so Settings can open the device sheet. */
         fun staleBtMacForBlocker(blockerId: String): String? {
             if (!blockerId.startsWith(BLOCKER_BT_STALE_PREFIX)) return null
             val connectionId = blockerId.removePrefix(BLOCKER_BT_STALE_PREFIX)
-            return store.rememberedBt().firstOrNull { it.id == connectionId }?.mac
+            return store.rememberedBtFlow.value
+                .firstOrNull { it.id == connectionId }
+                ?.mac
+        }
+
+        private companion object {
+            const val STOP_TIMEOUT_MS = 5_000L
         }
     }

@@ -7,48 +7,56 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.pullToRefresh
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.ui.connections.BLOCKER_NETWORK_CELLULAR
-import com.tinkernorth.dish.ui.connections.BLOCKER_NETWORK_NONE
 import com.tinkernorth.dish.ui.kit.DishBlockerCard
 import com.tinkernorth.dish.ui.kit.DishCard
+import com.tinkernorth.dish.ui.kit.DishCardMenuItem
+import com.tinkernorth.dish.ui.kit.DishCollapsingExpandedTitle
 import com.tinkernorth.dish.ui.kit.DishEyebrow
+import com.tinkernorth.dish.ui.kit.DishIcon
+import com.tinkernorth.dish.ui.kit.DishLinearIndeterminateBar
+import com.tinkernorth.dish.ui.kit.DishList
+import com.tinkernorth.dish.ui.kit.DishMediumTopAppBarContainer
 import com.tinkernorth.dish.ui.kit.DishPcCard
 import com.tinkernorth.dish.ui.kit.DishPcCardUi
 import com.tinkernorth.dish.ui.kit.DishPrimaryButton
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
+import com.tinkernorth.dish.ui.kit.DishText
+import com.tinkernorth.dish.ui.kit.DishTextButton
 import com.tinkernorth.dish.ui.kit.DishTonalButton
 import com.tinkernorth.dish.ui.kit.DishTone
-import com.tinkernorth.dish.ui.kit.LocalDishBottomChromeClearance
+import com.tinkernorth.dish.ui.kit.DishTwoPaneListDetailScaffold
+import com.tinkernorth.dish.ui.kit.DishWrapRow
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
 import com.tinkernorth.dish.ui.kit.classifyListDetailTransition
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
+import com.tinkernorth.dish.ui.kit.dishAnimateItem
 import com.tinkernorth.dish.ui.kit.dishContentTransform
+import com.tinkernorth.dish.ui.kit.dishUsesMediumTopAppBar
+import com.tinkernorth.dish.ui.kit.rememberDishClearedContentPadding
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
@@ -80,77 +88,14 @@ fun ConnectionsScreen(
     onGetSatellite: () -> Unit = {},
     onGrantLocalNetwork: () -> Unit = {},
     onOpenLocalNetworkSettings: () -> Unit = {},
+    onResolveMenuItems: ((String) -> DishList<DishCardMenuItem>)? = null,
+    onCardMenuAction: (String, String) -> Unit = { _, _ -> },
+    statusSuffix: (@Composable (String) -> Unit)? = null,
+    sessionTelemetry: (@Composable (DishPcCardUi) -> Unit)? = null,
 ) {
     val twoPane = currentDishWindowMetrics().supportsTwoPane
-    Box(contentAlignment = Alignment.TopCenter, modifier = modifier.fillMaxSize()) {
-        if (twoPane) {
-            ConnectionsTwoPaneBody(
-                ui = ui,
-                listState = listState,
-                showTitle = showTitle,
-                extraBottomPadding = extraBottomPadding,
-                headerAccessory = headerAccessory,
-                onScan = onScan,
-                onAddByAddress = onAddByAddress,
-                onAddBluetooth = onAddBluetooth,
-                onGetSatellite = onGetSatellite,
-                onGrantLocalNetwork = onGrantLocalNetwork,
-                onOpenLocalNetworkSettings = onOpenLocalNetworkSettings,
-                onBlockerAction = onBlockerAction,
-                onSelectConnection = onSelectConnection,
-                onPrimaryAction = onPrimaryAction,
-                onSecondaryAction = onSecondaryAction,
-                detailPane = detailPane,
-            )
-        } else {
-            ConnectionsSinglePaneBody(
-                ui = ui,
-                listState = listState,
-                showTitle = showTitle,
-                extraBottomPadding = extraBottomPadding,
-                headerAccessory = headerAccessory,
-                onScan = onScan,
-                onAddByAddress = onAddByAddress,
-                onAddBluetooth = onAddBluetooth,
-                onGetSatellite = onGetSatellite,
-                onGrantLocalNetwork = onGrantLocalNetwork,
-                onOpenLocalNetworkSettings = onOpenLocalNetworkSettings,
-                onBlockerAction = onBlockerAction,
-                onSelectConnection = onSelectConnection,
-                onPrimaryAction = onPrimaryAction,
-                onSecondaryAction = onSecondaryAction,
-                detailPane = detailPane,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ConnectionsTwoPaneBody(
-    ui: ConnectionsScreenUi,
-    listState: LazyListState,
-    showTitle: Boolean,
-    extraBottomPadding: Dp,
-    headerAccessory: (@Composable () -> Unit)?,
-    onScan: () -> Unit,
-    onAddByAddress: () -> Unit,
-    onAddBluetooth: () -> Unit,
-    onGetSatellite: () -> Unit,
-    onGrantLocalNetwork: () -> Unit,
-    onOpenLocalNetworkSettings: () -> Unit,
-    onBlockerAction: (String) -> Unit,
-    onSelectConnection: (String) -> Unit,
-    onPrimaryAction: (String) -> Unit,
-    onSecondaryAction: (String) -> Unit,
-    detailPane: @Composable (showBackButton: Boolean, connectionId: String?) -> Unit,
-) {
-    Row(modifier = Modifier.widthIn(max = DishLayout.contentMaxGrid).fillMaxSize()) {
-        ConnectionsListPane(
-            ui = ui,
-            listState = listState,
-            showTitle = showTitle,
-            extraBottomPadding = extraBottomPadding,
-            headerAccessory = headerAccessory,
+    val callbacks =
+        ConnectionsListCallbacks(
             onScan = onScan,
             onAddByAddress = onAddByAddress,
             onAddBluetooth = onAddBluetooth,
@@ -161,11 +106,38 @@ private fun ConnectionsTwoPaneBody(
             onSelectConnection = onSelectConnection,
             onPrimaryAction = onPrimaryAction,
             onSecondaryAction = onSecondaryAction,
-            modifier = Modifier.weight(CONNECTIONS_LIST_WEIGHT),
+            onResolveMenuItems = onResolveMenuItems,
+            onCardMenuAction = onCardMenuAction,
+            statusSuffix = statusSuffix,
+            sessionTelemetry = sessionTelemetry,
         )
-        VerticalDivider(color = DishTheme.colors.outlineSubtle)
-        Column(modifier = Modifier.weight(CONNECTIONS_DETAIL_WEIGHT).fillMaxHeight()) {
-            detailPane(false, ui.selectedConnectionId)
+    Box(contentAlignment = Alignment.TopCenter, modifier = modifier.fillMaxSize()) {
+        if (twoPane) {
+            DishTwoPaneListDetailScaffold(
+                hasSelection = ui.selectedConnectionId != null,
+                listPane = {
+                    ConnectionsListPane(
+                        ui = ui,
+                        listState = listState,
+                        showTitle = showTitle,
+                        extraBottomPadding = extraBottomPadding,
+                        headerAccessory = headerAccessory,
+                        callbacks = callbacks,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                },
+                detailPane = { detailPane(false, ui.selectedConnectionId) },
+            )
+        } else {
+            ConnectionsSinglePaneBody(
+                ui = ui,
+                listState = listState,
+                showTitle = showTitle,
+                extraBottomPadding = extraBottomPadding,
+                headerAccessory = headerAccessory,
+                callbacks = callbacks,
+                detailPane = detailPane,
+            )
         }
     }
 }
@@ -177,16 +149,7 @@ private fun ConnectionsSinglePaneBody(
     showTitle: Boolean,
     extraBottomPadding: Dp,
     headerAccessory: (@Composable () -> Unit)?,
-    onScan: () -> Unit,
-    onAddByAddress: () -> Unit,
-    onAddBluetooth: () -> Unit,
-    onGetSatellite: () -> Unit,
-    onGrantLocalNetwork: () -> Unit,
-    onOpenLocalNetworkSettings: () -> Unit,
-    onBlockerAction: (String) -> Unit,
-    onSelectConnection: (String) -> Unit,
-    onPrimaryAction: (String) -> Unit,
-    onSecondaryAction: (String) -> Unit,
+    callbacks: ConnectionsListCallbacks,
     detailPane: @Composable (showBackButton: Boolean, connectionId: String?) -> Unit,
 ) {
     val reduceMotion = LocalDishReduceMotion.current
@@ -211,16 +174,7 @@ private fun ConnectionsSinglePaneBody(
                     showTitle = showTitle,
                     extraBottomPadding = extraBottomPadding,
                     headerAccessory = headerAccessory,
-                    onScan = onScan,
-                    onAddByAddress = onAddByAddress,
-                    onAddBluetooth = onAddBluetooth,
-                    onGetSatellite = onGetSatellite,
-                    onGrantLocalNetwork = onGrantLocalNetwork,
-                    onOpenLocalNetworkSettings = onOpenLocalNetworkSettings,
-                    onBlockerAction = onBlockerAction,
-                    onSelectConnection = onSelectConnection,
-                    onPrimaryAction = onPrimaryAction,
-                    onSecondaryAction = onSecondaryAction,
+                    callbacks = callbacks,
                     modifier = Modifier.widthIn(max = DishLayout.contentMaxReading).fillMaxSize(),
                 )
             }
@@ -235,68 +189,135 @@ private fun ConnectionsListPane(
     showTitle: Boolean,
     extraBottomPadding: Dp,
     headerAccessory: (@Composable () -> Unit)?,
-    onScan: () -> Unit,
-    onAddByAddress: () -> Unit,
-    onAddBluetooth: () -> Unit,
-    onGetSatellite: () -> Unit,
-    onGrantLocalNetwork: () -> Unit,
-    onOpenLocalNetworkSettings: () -> Unit,
-    onBlockerAction: (String) -> Unit,
-    onSelectConnection: (String) -> Unit,
-    onPrimaryAction: (String) -> Unit,
-    onSecondaryAction: (String) -> Unit,
+    callbacks: ConnectionsListCallbacks,
     modifier: Modifier = Modifier,
 ) {
     val metrics = currentDishWindowMetrics()
-    val inset = metrics.listPanePageInset
-    val verticalPad = if (metrics.isCompactHeight) DishSpace.s4 else DishSpace.s8
-    val bottomPad = verticalPad + extraBottomPadding + LocalDishBottomChromeClearance.current
-    val discoveryBlocked =
-        ui.localNetworkNeedsPermission ||
-            ui.blockers.any { it.id == BLOCKER_NETWORK_NONE || it.id == BLOCKER_NETWORK_CELLULAR }
-    val activeScan = (ui.scanning || ui.manualScanning) && !discoveryBlocked
-    LazyColumn(
-        state = listState,
-        contentPadding = PaddingValues(start = inset, top = verticalPad, end = inset, bottom = bottomPad),
-        verticalArrangement = Arrangement.spacedBy(DishSpace.cardGap),
-        modifier = modifier.fillMaxSize(),
-    ) {
-        item(key = "hdr", contentType = "connections_header") {
-            ConnectionsHeaderBar(
-                showTitle = showTitle,
-                compactHeight = metrics.isCompactHeight,
-                headerActions = connectionsHeaderActionsFor(ui),
-                headerAccessory = headerAccessory,
-                onScan = onScan,
-                onAddByAddress = onAddByAddress,
-                onAddBluetooth = onAddBluetooth,
+    val useMediumTopBar = dishUsesMediumTopAppBar(metrics = metrics, showTitle = showTitle)
+    val title = stringResource(id = R.string.nav_connections)
+    if (useMediumTopBar) {
+        DishMediumTopAppBarContainer(
+            title = title,
+            listState = listState,
+            actions = { headerAccessory?.invoke() },
+            modifier = modifier,
+        ) {
+            ConnectionsListContent(
+                ui = ui,
+                title = title,
+                listState = listState,
+                useMediumTopBar = true,
+                showInlineTitle = false,
+                inlineHeaderAccessory = null,
+                extraBottomPadding = extraBottomPadding,
+                callbacks = callbacks,
             )
         }
-        items(items = ui.blockers, key = { "blk:${it.id}" }, contentType = { "blocker_card" }) { blocker ->
-            DishBlockerCard(
-                title = blocker.title,
-                body = blocker.body,
-                actionLabel = blocker.actionLabel,
-                tone = blocker.tone,
-                onAction = { onBlockerAction(blocker.id) },
+    } else {
+        Box(modifier = modifier.fillMaxSize()) {
+            ConnectionsListContent(
+                ui = ui,
+                title = title,
+                listState = listState,
+                useMediumTopBar = false,
+                showInlineTitle = showTitle,
+                inlineHeaderAccessory = headerAccessory,
+                extraBottomPadding = extraBottomPadding,
+                callbacks = callbacks,
             )
         }
-        if (ui.localNetworkNeedsPermission) {
-            item(key = "local_network_primer", contentType = "primer_card") {
-                ConnectionsLocalNetworkPrimerCard(ui.localNetworkDenied, onGrantLocalNetwork, onOpenLocalNetworkSettings, onAddByAddress)
-            }
-        }
-        connectionsListBodyItems(ui, activeScan, onGetSatellite, onSelectConnection, onPrimaryAction, onSecondaryAction)
     }
 }
+
+@Composable
+private fun ConnectionsListContent(
+    ui: ConnectionsScreenUi,
+    title: String,
+    listState: LazyListState,
+    useMediumTopBar: Boolean,
+    showInlineTitle: Boolean,
+    inlineHeaderAccessory: (@Composable () -> Unit)?,
+    extraBottomPadding: Dp,
+    callbacks: ConnectionsListCallbacks,
+) {
+    val metrics = currentDishWindowMetrics()
+    val reduceMotion = LocalDishReduceMotion.current
+    val inset = metrics.listPanePageInset
+    val verticalPad = if (metrics.isCompactHeight) DishSpace.s4 else DishSpace.s6
+    val topPad = if (useMediumTopBar) 0.dp else verticalPad
+    val contentPadding = rememberDishClearedContentPadding(inset, topPad, inset, verticalPad + extraBottomPadding)
+    val canRefresh = connectionsCanPullToRefresh(ui)
+    val refreshing = connectionsPullRefreshIndicatorActive(ui)
+    val activeScan = (ui.scanning || ui.manualScanning) && canRefresh
+    val pullState = rememberPullToRefreshState()
+    Box(
+        modifier = Modifier.fillMaxSize().pullToRefresh(refreshing, pullState, enabled = canRefresh, onRefresh = callbacks.onScan),
+    ) {
+        LazyColumn(
+            state = listState,
+            contentPadding = contentPadding,
+            verticalArrangement = Arrangement.spacedBy(DishSpace.cardGap),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            if (useMediumTopBar) {
+                item(key = "expanded_title", contentType = "expanded_title") {
+                    DishCollapsingExpandedTitle(title = title, listState = listState)
+                }
+            }
+            item(key = "hdr", contentType = "connections_header") {
+                ConnectionsHeaderBar(
+                    showTitle = showInlineTitle,
+                    compactHeight = metrics.isCompactHeight,
+                    headerActions = connectionsHeaderActionsFor(ui),
+                    headerAccessory = inlineHeaderAccessory,
+                    callbacks = callbacks,
+                )
+            }
+            items(items = ui.blockers, key = { "blk:${it.id}" }, contentType = { "blocker_card" }) { blocker ->
+                DishBlockerCard(
+                    title = blocker.title,
+                    body = blocker.body,
+                    actionLabel = blocker.actionLabel,
+                    onAction = { callbacks.onBlockerAction(blocker.id) },
+                    tone = blocker.tone,
+                )
+            }
+            if (ui.localNetworkNeedsPermission) {
+                item(key = "local_network_primer", contentType = "primer_card") {
+                    ConnectionsLocalNetworkPrimerCard(localNetworkDenied = ui.localNetworkDenied, callbacks = callbacks)
+                }
+            }
+            connectionsListBodyItems(ui = ui, activeScan = activeScan, reduceMotion = reduceMotion, callbacks = callbacks)
+        }
+        if (canRefresh) {
+            PullToRefreshDefaults.Indicator(state = pullState, isRefreshing = refreshing, modifier = Modifier.align(Alignment.TopCenter))
+        }
+    }
+}
+
+@Stable
+private data class ConnectionsListCallbacks(
+    val onScan: () -> Unit,
+    val onAddByAddress: () -> Unit,
+    val onAddBluetooth: () -> Unit,
+    val onGetSatellite: () -> Unit,
+    val onGrantLocalNetwork: () -> Unit,
+    val onOpenLocalNetworkSettings: () -> Unit,
+    val onBlockerAction: (String) -> Unit,
+    val onSelectConnection: (String) -> Unit,
+    val onPrimaryAction: (String) -> Unit,
+    val onSecondaryAction: (String) -> Unit,
+    val onResolveMenuItems: ((String) -> DishList<DishCardMenuItem>)?,
+    val onCardMenuAction: (String, String) -> Unit,
+    val statusSuffix: (@Composable (String) -> Unit)?,
+    val sessionTelemetry: (@Composable (DishPcCardUi) -> Unit)?,
+)
 
 private fun LazyListScope.connectionsListBodyItems(
     ui: ConnectionsScreenUi,
     activeScan: Boolean,
-    onGetSatellite: () -> Unit,
-    onSelectConnection: (String) -> Unit,
-    onPrimaryAction: (String) -> Unit,
-    onSecondaryAction: (String) -> Unit,
+    reduceMotion: Boolean,
+    callbacks: ConnectionsListCallbacks,
 ) {
     connectionsBodySectionOrder(ui).forEach { section ->
         when (section) {
@@ -305,7 +326,7 @@ private fun LazyListScope.connectionsListBodyItems(
                     ConnectionsEmptyDiscoveryCanvas(
                         scanning = activeScan,
                         supportsBluetoothHost = ui.supportsBluetoothHost,
-                        onGetSatellite = onGetSatellite,
+                        onGetSatellite = callbacks.onGetSatellite,
                     )
                 }
             ConnectionsBodySectionKind.PAIRED_HEADER ->
@@ -320,9 +341,8 @@ private fun LazyListScope.connectionsListBodyItems(
                     ConnectionsCardRow(
                         card = card,
                         selected = card.id == ui.selectedConnectionId,
-                        onSelectConnection = onSelectConnection,
-                        onPrimaryAction = onPrimaryAction,
-                        onSecondaryAction = onSecondaryAction,
+                        callbacks = callbacks,
+                        modifier = Modifier.dishAnimateItem(this, reduceMotion),
                     )
                 }
             ConnectionsBodySectionKind.FOUND_HEADER ->
@@ -330,7 +350,7 @@ private fun LazyListScope.connectionsListBodyItems(
                     ConnectionsSearchingSectionHeader(
                         activeScan = activeScan,
                         showIdleEmpty = !activeScan && ui.foundCards.isEmpty(),
-                        onGetSatellite = onGetSatellite,
+                        onGetSatellite = callbacks.onGetSatellite,
                     )
                 }
             ConnectionsBodySectionKind.FOUND_CARDS ->
@@ -338,9 +358,8 @@ private fun LazyListScope.connectionsListBodyItems(
                     ConnectionsCardRow(
                         card = card,
                         selected = card.id == ui.selectedConnectionId,
-                        onSelectConnection = onSelectConnection,
-                        onPrimaryAction = onPrimaryAction,
-                        onSecondaryAction = onSecondaryAction,
+                        callbacks = callbacks,
+                        modifier = Modifier.dishAnimateItem(this, reduceMotion),
                     )
                 }
         }
@@ -351,53 +370,63 @@ private fun LazyListScope.connectionsListBodyItems(
 private fun ConnectionsCardRow(
     card: DishPcCardUi,
     selected: Boolean,
-    onSelectConnection: (String) -> Unit,
-    onPrimaryAction: (String) -> Unit,
-    onSecondaryAction: (String) -> Unit,
+    callbacks: ConnectionsListCallbacks,
+    modifier: Modifier = Modifier,
 ) {
     val displayCard = if (card.selected == selected) card else card.copy(selected = selected)
+    val resolver = callbacks.onResolveMenuItems
+    val resolveMenu: (() -> DishList<DishCardMenuItem>)? =
+        if (resolver != null) {
+            remember(card.id, resolver) { { resolver(card.id) } }
+        } else {
+            null
+        }
     DishPcCard(
         ui = displayCard,
-        onOpenDetail = { onSelectConnection(card.id) },
-        onPrimaryAction = { onPrimaryAction(card.id) },
-        onSecondaryAction = { onSecondaryAction(card.id) },
+        onOpenDetail = { callbacks.onSelectConnection(card.id) },
+        onPrimaryAction = { callbacks.onPrimaryAction(card.id) },
+        onSecondaryAction = { callbacks.onSecondaryAction(card.id) },
+        hasContextMenu = resolveMenu != null,
+        onResolveMenuItems = resolveMenu,
+        menuActionLabel = stringResource(id = R.string.card_menu_more_actions),
+        onMenuItemClick = { callbacks.onCardMenuAction(card.id, it) },
+        statusSuffix = callbacks.statusSuffix?.let { leaf -> { leaf(card.id) } },
+        sessionTelemetry = callbacks.sessionTelemetry?.let { leaf -> { leaf(displayCard) } },
+        modifier = modifier,
     )
 }
 
 @Composable
 private fun ConnectionsLocalNetworkPrimerCard(
     localNetworkDenied: Boolean,
-    onGrantLocalNetwork: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onCustomConnection: () -> Unit,
+    callbacks: ConnectionsListCallbacks,
 ) {
     val bodyRes = if (localNetworkDenied) R.string.local_network_denied_body else R.string.local_network_primer_body
     val primaryLabelRes = if (localNetworkDenied) R.string.local_network_open_settings else R.string.action_continue
-    val primaryClick = if (localNetworkDenied) onOpenSettings else onGrantLocalNetwork
+    val primaryClick = if (localNetworkDenied) callbacks.onOpenLocalNetworkSettings else callbacks.onGrantLocalNetwork
     DishCard(bandTone = DishTone.WARNING) {
         Column(
             verticalArrangement = Arrangement.spacedBy(DishSpace.s5),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_satellite),
-                contentDescription = null,
+            DishIcon(
+                iconRes = R.drawable.ic_satellite,
                 tint = DishTheme.colors.warning,
-                modifier = Modifier.size(DishSize.glyphLg),
+                size = DishSize.glyphLg,
             )
-            Text(
+            DishText(
                 text = stringResource(id = R.string.local_network_primer_title),
                 style = DishType.heading,
                 color = DishTheme.colors.onSurface,
             )
-            Text(
+            DishText(
                 text = stringResource(id = bodyRes),
                 style = DishType.detail,
                 color = DishTheme.colors.muted,
             )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
-                verticalArrangement = Arrangement.spacedBy(DishSpace.s3),
+            DishWrapRow(
+                horizontalSpacing = DishSpace.s3,
+                verticalSpacing = DishSpace.s3,
             ) {
                 DishPrimaryButton(
                     text = stringResource(id = primaryLabelRes),
@@ -405,7 +434,7 @@ private fun ConnectionsLocalNetworkPrimerCard(
                 )
                 DishSecondaryButton(
                     text = stringResource(id = R.string.dish_custom_connection),
-                    onClick = onCustomConnection,
+                    onClick = callbacks.onAddByAddress,
                     iconRes = R.drawable.ic_add,
                 )
             }
@@ -423,20 +452,15 @@ private fun ConnectionsEmptyDiscoveryCanvas(
         verticalArrangement = Arrangement.spacedBy(DishSpace.s5),
         modifier = Modifier.fillMaxWidth().padding(vertical = DishSpace.s6),
     ) {
-        Icon(
-            painter = painterResource(id = R.drawable.ic_satellite),
-            contentDescription = null,
+        DishIcon(
+            iconRes = R.drawable.ic_satellite,
             tint = DishTheme.colors.muted,
-            modifier = Modifier.size(DishSize.glyphLg),
+            size = DishSize.glyphLg,
         )
         if (scanning) {
-            LinearProgressIndicator(
-                color = DishTheme.colors.primary,
-                trackColor = DishTheme.colors.primaryFill,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            DishLinearIndeterminateBar(modifier = Modifier.fillMaxWidth())
         }
-        Text(
+        DishText(
             text =
                 stringResource(
                     id =
@@ -449,7 +473,7 @@ private fun ConnectionsEmptyDiscoveryCanvas(
             style = DishType.heading,
             color = DishTheme.colors.onSurface,
         )
-        Text(
+        DishText(
             text =
                 stringResource(
                     id =
@@ -462,9 +486,10 @@ private fun ConnectionsEmptyDiscoveryCanvas(
             style = DishType.detail,
             color = DishTheme.colors.muted,
         )
-        TextButton(onClick = onGetSatellite) {
-            Text(text = stringResource(id = R.string.connections_get_satellite), color = DishTheme.colors.primary)
-        }
+        DishTextButton(
+            text = stringResource(id = R.string.connections_get_satellite),
+            onClick = onGetSatellite,
+        )
     }
 }
 
@@ -488,7 +513,7 @@ private fun ConnectionsSearchingSectionHeader(
                 modifier = Modifier.weight(1f),
             )
             if (activeScan) {
-                Text(
+                DishText(
                     text = stringResource(id = R.string.connections_searching),
                     style = DishType.caption,
                     color = DishTheme.colors.muted,
@@ -496,20 +521,17 @@ private fun ConnectionsSearchingSectionHeader(
             }
         }
         if (activeScan) {
-            LinearProgressIndicator(
-                color = DishTheme.colors.primary,
-                trackColor = DishTheme.colors.primaryFill,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            DishLinearIndeterminateBar(modifier = Modifier.fillMaxWidth())
         } else if (showIdleEmpty) {
-            Text(
+            DishText(
                 text = stringResource(id = R.string.connections_no_new_connections_found),
                 style = DishType.detail,
                 color = DishTheme.colors.muted,
             )
-            TextButton(onClick = onGetSatellite) {
-                Text(text = stringResource(id = R.string.connections_get_satellite), color = DishTheme.colors.primary)
-            }
+            DishTextButton(
+                text = stringResource(id = R.string.connections_get_satellite),
+                onClick = onGetSatellite,
+            )
         }
     }
 }
@@ -520,9 +542,7 @@ private fun ConnectionsHeaderBar(
     compactHeight: Boolean,
     headerActions: ConnectionsHeaderActionsUi,
     headerAccessory: (@Composable () -> Unit)?,
-    onScan: () -> Unit,
-    onAddByAddress: () -> Unit,
-    onAddBluetooth: () -> Unit,
+    callbacks: ConnectionsListCallbacks,
 ) {
     Column(
         verticalArrangement = Arrangement.spacedBy(DishSpace.s4),
@@ -534,33 +554,33 @@ private fun ConnectionsHeaderBar(
                 horizontalArrangement = Arrangement.spacedBy(DishSpace.s4),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(
+                DishText(
                     text = stringResource(id = R.string.nav_connections),
                     style = if (compactHeight) DishType.title else DishType.display,
                     color = DishTheme.colors.onSurface,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).semantics { heading() },
                 )
                 headerAccessory?.invoke()
             }
         } else if (headerAccessory != null) {
             headerAccessory()
         }
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
-            verticalArrangement = Arrangement.spacedBy(DishSpace.s3),
-            itemVerticalAlignment = Alignment.CenterVertically,
+        DishWrapRow(
+            horizontalSpacing = DishSpace.s3,
+            verticalSpacing = DishSpace.s3,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             if (headerActions.showCustomConnection) {
                 DishTonalButton(
                     text = stringResource(id = R.string.dish_custom_connection),
-                    onClick = onAddByAddress,
+                    onClick = callbacks.onAddByAddress,
                     iconRes = R.drawable.ic_add,
                 )
             }
             if (headerActions.showPairBluetooth) {
                 DishTonalButton(
                     text = stringResource(id = R.string.dish_pair_bluetooth),
-                    onClick = onAddBluetooth,
+                    onClick = callbacks.onAddBluetooth,
                     iconRes = R.drawable.ic_bluetooth,
                 )
             }
@@ -568,7 +588,7 @@ private fun ConnectionsHeaderBar(
                 val scanLabelRes = if (headerActions.scanningInProgress) R.string.action_scanning else R.string.dish_scan_again
                 DishTonalButton(
                     text = stringResource(id = scanLabelRes),
-                    onClick = onScan,
+                    onClick = callbacks.onScan,
                     enabled = headerActions.scanEnabled,
                     iconRes = R.drawable.ic_refresh,
                 )
@@ -576,6 +596,3 @@ private fun ConnectionsHeaderBar(
         }
     }
 }
-
-private const val CONNECTIONS_LIST_WEIGHT = 0.44f
-private const val CONNECTIONS_DETAIL_WEIGHT = 0.56f

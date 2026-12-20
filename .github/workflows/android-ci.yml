@@ -85,6 +85,9 @@ jobs:
       - name: Run unit tests
         run: ./gradlew testGithubDebugUnitTest testPlayDebugUnitTest testAmazonDebugUnitTest
 
+      - name: Verify Compose compiler stability & skippability metrics
+        run: ./gradlew :app:verifyComposeMetrics -Pdish.composeMetrics=true -Pkotlin.incremental=false
+
       - name: Run native unit tests
         run: ./gradlew :app:nativeTest
 

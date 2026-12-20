@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.view.View
 import androidx.activity.addCallback
 import androidx.activity.viewModels
+import androidx.appcompat.app.AlertDialog
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.CONTROLLER_TYPE_DUALSENSE
 import com.tinkernorth.dish.composer.CONTROLLER_TYPE_DUALSENSE_EDGE
@@ -64,6 +65,7 @@ class SetupConfigureActivity : BaseGamepadHostActivity() {
     // ApplyState.Finished is a retained StateFlow value, so a STOP/START cycle re-collects it;
     // guard the dashboard handoff so it fires once.
     private var finished = false
+    private var errorDialog: AlertDialog? = null
 
     // The slot the screen actually loaded (a USB Direct claim can retire the id from the prior
     // step); the type cards resolve their candidate capabilities against this same id.
@@ -75,6 +77,10 @@ class SetupConfigureActivity : BaseGamepadHostActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState != null) {
+            step = savedInstanceState.getString(KEY_STEP)?.let(::stepFromName) ?: Step.TYPE
+            finished = savedInstanceState.getBoolean(KEY_FINISHED, false)
+        }
         binding = setScaffoldContent(ActivitySetupConfigureBinding::inflate)
         setupDishToolbar(binding.toolbar)
         wireSetupSkip(binding.toolbar, onboarding, nav)
@@ -93,6 +99,20 @@ class SetupConfigureActivity : BaseGamepadHostActivity() {
         wire()
         observe()
     }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(KEY_STEP, step.name)
+        outState.putBoolean(KEY_FINISHED, finished)
+    }
+
+    override fun onDestroy() {
+        errorDialog?.dismiss()
+        errorDialog = null
+        super.onDestroy()
+    }
+
+    private fun stepFromName(name: String): Step? = Step.entries.firstOrNull { it.name == name }
 
     private fun wire() {
         binding.toolbar.setNavigationOnClickListener { handleBack() }
@@ -389,7 +409,8 @@ class SetupConfigureActivity : BaseGamepadHostActivity() {
             is ApplyState.Finished -> {
                 setBindBusy(false)
                 if (state.errorMessage != null) {
-                    showSetupError(this, nav, state.errorMessage) { viewModel.apply() }
+                    errorDialog?.dismiss()
+                    errorDialog = showSetupError(this, nav, state.errorMessage) { viewModel.apply() }
                 } else {
                     finishToDashboard(state)
                 }
@@ -489,4 +510,9 @@ class SetupConfigureActivity : BaseGamepadHostActivity() {
     }
 
     private fun visibleIf(condition: Boolean): Int = if (condition) View.VISIBLE else View.GONE
+
+    private companion object {
+        const val KEY_STEP = "setup_configure_step"
+        const val KEY_FINISHED = "setup_configure_finished"
+    }
 }

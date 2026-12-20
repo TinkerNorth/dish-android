@@ -18,6 +18,7 @@ abstract class StartupModule {
 
     @Binds
     @IntoSet
+    @DeferredStartup
     abstract fun bindSatelliteMetadata(impl: SatelliteMetadataInitializer): ProcessInitializer
 
     @Binds
@@ -42,6 +43,7 @@ abstract class StartupModule {
 
     @Binds
     @IntoSet
+    @DeferredStartup
     abstract fun bindAudioEngines(impl: AudioEnginesInitializer): NativeStartupInitializer
 
     @Binds
@@ -54,5 +56,11 @@ abstract class StartupModule {
 
     @Binds
     @IntoSet
+    @DeferredStartup
     abstract fun bindDiagnosticsAndDatabase(impl: DiagnosticsAndDatabaseInitializer): NativeStartupInitializer
+
+    @Binds
+    @IntoSet
+    @DeferredStartup
+    abstract fun bindSystemEcosystem(impl: SystemEcosystemInitializer): NativeStartupInitializer
 }

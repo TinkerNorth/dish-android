@@ -10,6 +10,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
@@ -21,21 +22,26 @@ import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.store.ThemeMode
 import com.tinkernorth.dish.source.update.UpdateNotices
+import com.tinkernorth.dish.ui.common.Posture
 import com.tinkernorth.dish.ui.connections.BluetoothHostPairingViewModel
 import com.tinkernorth.dish.ui.connections.ConnectionsBlockerFeed
 import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
 import com.tinkernorth.dish.ui.connections.bluetoothHostSheetActions
+import com.tinkernorth.dish.ui.kit.DishSuspendCallback
 import com.tinkernorth.dish.ui.kit.DishUpdateChipUi
+import com.tinkernorth.dish.ui.kit.LocalDishHingeBounds
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
+import com.tinkernorth.dish.ui.kit.toDishList
 import com.tinkernorth.dish.ui.main.ConfigureBindingsViewModel
 import com.tinkernorth.dish.ui.main.MainViewModel
 import com.tinkernorth.dish.ui.theme.DishTheme
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 
+@Stable
 internal class MainShellViewModels(
     val main: MainViewModel,
     val connections: ConnectionsViewModel,
@@ -45,6 +51,7 @@ internal class MainShellViewModels(
     val btPairing: BluetoothHostPairingViewModel,
 )
 
+@Stable
 internal class MainShellComposeSources(
     val viewModels: MainShellViewModels,
     val controller: MainShellController,
@@ -61,6 +68,7 @@ internal class MainShellComposeSources(
 internal fun MainShellComposeRoot(
     sources: MainShellComposeSources,
     onFirstStateRendered: () -> Unit,
+    posture: StateFlow<Posture> = remember { MutableStateFlow(Posture.Flat) },
 ) {
     val context = LocalContext.current
     val vms = sources.viewModels
@@ -71,7 +79,9 @@ internal fun MainShellComposeRoot(
 
     DishTheme(darkTheme = resolveDarkTheme(themeMode)) {
         CompositionLocalProvider(LocalDishReduceMotion provides reduceMotion) {
-            ShellChromeAndContentLeaf(sources = sources)
+            ShellChromeAndContentLeaf(sources = sources, postureFlow = posture)
+            ShellOverlaysLeaf(sources = sources)
+            DeepLinkHydrationLeaf(sources = sources)
             PairingSheetLeaf(
                 controller = sources.controller,
                 connections = vms.connections,
@@ -83,46 +93,126 @@ internal fun MainShellComposeRoot(
 }
 
 @Composable
-private fun ShellChromeAndContentLeaf(sources: MainShellComposeSources) {
-    val context = LocalContext.current
+private fun DeepLinkHydrationLeaf(sources: MainShellComposeSources) {
     val controller = sources.controller
-    val initialChrome = remember(controller) { controller.state.value.copy(activePairing = null) }
+    val initialPending = remember(controller) { controller.state.value.pendingDeepLink }
+    val pending by remember(controller) { controller.pendingDeepLink }
+        .collectAsStateWithLifecycle(initialValue = initialPending)
+    LaunchedEffect(pending, controller) {
+        val next = pending ?: return@LaunchedEffect
+        awaitAndReplayPendingDeepLink(
+            pending = next,
+            mainUiFlow = sources.viewModels.main.uiState,
+            connectionsUiFlow = sources.viewModels.connections.ui,
+            controller = controller,
+        )
+    }
+}
+
+@Composable
+private fun ShellChromeAndContentLeaf(
+    sources: MainShellComposeSources,
+    postureFlow: StateFlow<Posture>,
+) {
+    val controller = sources.controller
+    val initialChrome = remember(controller) { stripPairingForChrome(controller.state.value) }
     val chromeState by remember(controller) { controller.chromeState }
         .collectAsStateWithLifecycle(initialValue = initialChrome)
-    val updateChip = rememberUpdateChipUi(context = context, sources = sources, dismissed = chromeState.updateChipDismissed)
+    val posture by postureFlow.collectAsStateWithLifecycle()
+    val bookHingeBounds = remember(posture) { bookHingeBoundsFor(posture) }
+    val updateChip = rememberUpdateChipUi(sources = sources, dismissed = chromeState.updateChipDismissed)
     val onIntent = sources.controller::handle
+    val hasOpenModal =
+        remember(controller, sources.viewModels.btPairing) {
+            {
+                val nav = controller.state.value
+                nav.showAddAddressSheet ||
+                    nav.pendingNavigation != null ||
+                    nav.activePairing != null ||
+                    nav.pendingContextUnbind != null ||
+                    nav.pendingContextForget != null ||
+                    sources.viewModels.btPairing.ui.value.open
+            }
+        }
 
-    DishMainShell(
-        place = chromeState.place,
-        updateChip = updateChip,
-        showAddAddressSheet = chromeState.showAddAddressSheet,
-        showDiscardNavDialog = chromeState.pendingNavigation != null,
-        snackbarHostState = sources.snackbarHostState,
-        onIntent = onIntent,
-        onSubmitManualSatellite = sources.controller::submitManualSatellite,
-        onSubmitManualMoonlight = sources.controller::submitManualMoonlight,
-        sessionBarContent = { compact ->
-            SessionBarLeaf(sources = sources, compact = compact, onIntent = onIntent)
-        },
-    ) { place, listStateFor, compactUpdateSlot ->
-        ShellPlaceRouter(
-            place = place,
-            listStateFor = listStateFor,
-            compactUpdateSlot = compactUpdateSlot,
-            navState = chromeState,
-            sources = sources,
+    CompositionLocalProvider(LocalDishHingeBounds provides bookHingeBounds) {
+        DishMainShell(
+            place = chromeState.place,
+            updateChip = updateChip,
+            hasOpenModal = hasOpenModal,
+            scrollToTopEvents = controller.scrollToTopEvents,
+            snackbarHostState = sources.snackbarHostState,
             onIntent = onIntent,
+            sessionBarContent = { compact ->
+                SessionBarLeaf(sources = sources, compact = compact, onIntent = onIntent)
+            },
+        ) { place, listStateFor, compactUpdateSlot ->
+            ShellPlaceRouter(
+                place = place,
+                listStateFor = listStateFor,
+                compactUpdateSlot = compactUpdateSlot,
+                navState = chromeState,
+                sources = sources,
+                onIntent = onIntent,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ShellOverlaysLeaf(sources: MainShellComposeSources) {
+    val controller = sources.controller
+    val initialOverlay = remember(controller) { overlayStateOf(controller.state.value) }
+    val overlay by remember(controller) { controller.overlayState }
+        .collectAsStateWithLifecycle(initialValue = initialOverlay)
+    val onIntent = controller::handle
+    val onSubmitSatellite = remember(controller) { DishSuspendCallback(controller::submitManualSatellite) }
+    val onSubmitMoonlight = remember(controller) { DishSuspendCallback(controller::submitManualMoonlight) }
+
+    if (overlay.showAddAddressSheet) {
+        AddByAddressModalSheet(
+            initialKind = overlay.addAddressPrefill?.kind ?: AddHostTargetKind.SATELLITE,
+            initialHostPort = overlay.addAddressPrefill?.host.orEmpty(),
+            initialUdpPort = overlay.addAddressPrefill?.udpPort.orEmpty(),
+            onSubmitSatellite = onSubmitSatellite,
+            onSubmitMoonlight = onSubmitMoonlight,
+            onDismiss = { onIntent(ShellIntent.DismissAddAddressSheet) },
+        )
+    }
+    if (overlay.showDiscardNavDialog) {
+        UnifiedDiscardDraftDialog(
+            onStay = { onIntent(ShellIntent.DismissDiscardNavigation) },
+            onDiscard = { onIntent(ShellIntent.ConfirmDiscardNavigation) },
+        )
+    }
+    val unbindPrompt = overlay.pendingContextUnbind
+    if (unbindPrompt != null) {
+        ConfirmStreamingUnbindDialog(
+            controllerName = unbindPrompt.controllerName,
+            hostName = unbindPrompt.hostName,
+            onDismiss = { onIntent(ShellIntent.DismissContextUnbind) },
+            onConfirm = { onIntent(ShellIntent.ConfirmContextUnbind(unbindPrompt.slotId)) },
+        )
+    }
+    val forgetPrompt = overlay.pendingContextForget
+    if (forgetPrompt != null) {
+        val boundNames = remember(forgetPrompt.boundControllerNames) { forgetPrompt.boundControllerNames.toDishList() }
+        ConfirmForgetPcDialog(
+            pcName = forgetPrompt.pcName,
+            boundControllerNames = boundNames,
+            onDismiss = { onIntent(ShellIntent.DismissContextForget) },
+            onConfirm = { onIntent(ShellIntent.ConfirmContextForget(forgetPrompt.connectionId)) },
         )
     }
 }
 
 @Composable
 private fun rememberUpdateChipUi(
-    context: Context,
     sources: MainShellComposeSources,
     dismissed: Boolean,
 ): DishUpdateChipUi? {
     if (dismissed || !sources.updateNotices.supported) return null
+    val context = LocalContext.current
     val updateStatus by sources.updateNotices.status.collectAsStateWithLifecycle()
     return remember(context, updateStatus) {
         mapUpdateChipUi(context, supported = true, status = updateStatus)
@@ -151,7 +241,6 @@ internal fun PairingSheetLeaf(
     val activePairing by remember(controller) { controller.activePairing }
         .collectAsStateWithLifecycle(initialValue = initialPairing)
     val activeServerId = activePairing?.server?.let(::satelliteConnectionIdFor)
-    val awaitingApproval = activePairing?.awaitingApproval == true
     LaunchedEffect(activeServerId, connections) {
         val targetId = activeServerId ?: return@LaunchedEffect
         connections.ui
@@ -159,12 +248,6 @@ internal fun PairingSheetLeaf(
             .distinctUntilChanged()
             .filter { it }
             .collect { controller.dismissPairingOnConnect() }
-    }
-    LaunchedEffect(awaitingApproval, controller) {
-        while (awaitingApproval) {
-            delay(PAIRING_TICK_MS)
-            controller.tickPairingCountdown()
-        }
     }
     if (activePairing == null) return
     val deviceName by deviceNameFlow.collectAsStateWithLifecycle()
@@ -202,12 +285,10 @@ internal fun pairingUiFor(
             pcName = it.server.name,
             clientPin = it.clientPin,
             deviceName = deviceName,
-            pathBRemainingSec = it.remainingSec,
+            pathBExpiresAtElapsedMs = it.expiresAtElapsedMs,
             awaitingApproval = it.awaitingApproval,
             submittingPin = it.submittingPin,
             wrongPinCount = it.wrongPinCount,
             errorMessage = it.errorMessage,
         )
     }
-
-private const val PAIRING_TICK_MS = 1_000L

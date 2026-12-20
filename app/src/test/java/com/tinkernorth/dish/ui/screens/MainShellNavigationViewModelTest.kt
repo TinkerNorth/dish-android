@@ -4,6 +4,10 @@
 package com.tinkernorth.dish.ui.screens
 
 import androidx.lifecycle.SavedStateHandle
+import com.tinkernorth.dish.core.model.DiscoveredServer
+import com.tinkernorth.dish.ui.main.DishDeepLink
+import io.mockk.spyk
+import io.mockk.verify
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -40,5 +44,38 @@ class MainShellNavigationViewModelTest {
         val savedState = SavedStateHandle(mapOf("shell_place" to "NON_EXISTENT"))
         val restored = MainShellNavigationViewModel(savedState).state.value
         assertEquals(DishPlace.HOME, restored.place)
+    }
+
+    @Test
+    fun `transient overlay updates perform zero SavedStateHandle writes`() {
+        val savedState = spyk(SavedStateHandle())
+        val vm = MainShellNavigationViewModel(savedState)
+        val server = DiscoveredServer(name = "Desk", ip = "10.0.0.4", machineId = "sat-1")
+
+        vm.update { it.copy(activePairing = ActivePairingState(server = server, clientPin = "123456")) }
+        vm.update { it.copy(activePairing = it.activePairing?.copy(expiresAtElapsedMs = 120_000L)) }
+        vm.update { it.copy(pendingDeepLink = PendingDeepLink(token = 1L, link = DishDeepLink.Home)) }
+        vm.update { it.copy(pendingContextUnbind = PendingUnbindPrompt(slotId = "1", controllerName = "Pad", hostName = "PC")) }
+        vm.update {
+            it.copy(
+                pendingContextForget =
+                    PendingForgetPrompt(
+                        connectionId = "sat:1",
+                        pcName = "PC",
+                        boundControllerNames = emptyList(),
+                    ),
+            )
+        }
+        vm.update { it.copy(activePairing = null, pendingDeepLink = null, pendingContextUnbind = null, pendingContextForget = null) }
+
+        verify(exactly = 0) { savedState.set<Any?>(any(), any()) }
+    }
+
+    @Test
+    fun `remainingPairingSeconds rounds up to whole seconds and clamps at zero`() {
+        assertEquals(120, remainingPairingSeconds(expiresAtElapsedMs = 130_000L, nowElapsedMs = 10_000L))
+        assertEquals(1, remainingPairingSeconds(expiresAtElapsedMs = 10_001L, nowElapsedMs = 10_000L))
+        assertEquals(0, remainingPairingSeconds(expiresAtElapsedMs = 10_000L, nowElapsedMs = 10_000L))
+        assertEquals(0, remainingPairingSeconds(expiresAtElapsedMs = null, nowElapsedMs = 10_000L))
     }
 }

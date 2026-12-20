@@ -56,9 +56,17 @@ ktlint {
     verbose.set(true)
 }
 
+val useConnectedDevicesForBench =
+    providers.gradleProperty("dish.useConnectedDevices").orNull?.toBoolean() == true
+
 baselineProfile {
-    managedDevices += "pixel6Api34"
-    useConnectedDevices = false
+    if (useConnectedDevicesForBench) {
+        managedDevices.clear()
+        useConnectedDevices = true
+    } else {
+        managedDevices += "pixel6Api34"
+        useConnectedDevices = false
+    }
 }
 
 dependencies {

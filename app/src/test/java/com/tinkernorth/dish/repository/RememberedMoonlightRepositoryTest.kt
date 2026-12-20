@@ -121,4 +121,15 @@ class RememberedMoonlightRepositoryTest {
             )
         }
     }
+
+    @Test
+    fun `all and get serve in-memory cache without re-reading SharedPreferences`() {
+        val (ctx, store) = mapBackedPrefs()
+        val repo = RememberedMoonlightRepository(ctx, json)
+        repo.put(host(id = "moonlight:uid:abc", name = "Den"))
+
+        store.clear()
+        assertEquals(listOf("moonlight:uid:abc"), repo.all().map { it.id })
+        assertEquals("Den", repo.get("moonlight:uid:abc")?.name)
+    }
 }

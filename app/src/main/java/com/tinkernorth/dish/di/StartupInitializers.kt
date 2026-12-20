@@ -53,12 +53,15 @@ import com.tinkernorth.dish.source.system.BluetoothAdapterStateObserver
 import com.tinkernorth.dish.source.system.BluetoothBondMonitor
 import com.tinkernorth.dish.source.system.BluetoothPermissionStateObserver
 import com.tinkernorth.dish.source.system.ConnectionForegroundObserver
+import com.tinkernorth.dish.source.system.DishShortcutsController
 import com.tinkernorth.dish.source.system.MicPermissionGate
 import com.tinkernorth.dish.source.system.NetworkStateObserver
 import com.tinkernorth.dish.source.system.PresenceSource
 import com.tinkernorth.dish.source.update.UpdateNotices
 import com.tinkernorth.dish.source.usb.PollRateSampler
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
+import com.tinkernorth.dish.ui.system.DishTileStateObserver
+import com.tinkernorth.dish.ui.widget.DishWidgetUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
@@ -77,6 +80,7 @@ private const val ORDER_AUDIO_ENGINES = 40
 private const val ORDER_NATIVE_BRIDGES = 50
 private const val ORDER_BACKGROUND_LIFECYCLE = 60
 private const val ORDER_DIAGNOSTICS_AND_DB = 70
+private const val ORDER_SYSTEM_ECOSYSTEM = 80
 
 /** Theme, notification channels, crash reporting opt-in, and release notices (independent of native). */
 @Singleton
@@ -332,5 +336,23 @@ class DiagnosticsAndDatabaseInitializer
             // warning then). Default is false, so a fresh install keeps the hot path
             // measurement-free.
             physicalInputNative.setHotPathBench(latencyProfilingStore.state.value)
+        }
+    }
+
+/** Starts dynamic launcher shortcuts, Quick Settings tile state observers, and widget updates. */
+@Singleton
+class SystemEcosystemInitializer
+    @Inject
+    constructor(
+        private val shortcutsController: DishShortcutsController,
+        private val tileStateObserver: DishTileStateObserver,
+        private val widgetUpdater: DishWidgetUpdater,
+    ) : NativeStartupInitializer {
+        override val order: Int = ORDER_SYSTEM_ECOSYSTEM
+
+        override fun install(context: NativeStartupContext) {
+            shortcutsController.start()
+            tileStateObserver.start()
+            widgetUpdater.start()
         }
     }

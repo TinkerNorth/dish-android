@@ -3,7 +3,11 @@
 package com.tinkernorth.dish.ui.setup
 
 import android.content.DialogInterface
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.common.DishNavigator
@@ -16,14 +20,30 @@ internal fun showSetupError(
     nav: DishNavigator,
     message: String? = null,
     onRetry: () -> Unit,
-) {
-    MaterialAlertDialogBuilder(activity)
-        .setMessage(message ?: activity.getString(R.string.setup_error_body))
-        .setCancelable(false)
-        .setPositiveButton(R.string.setup_error_retry) { dialog, _ -> dismissAndRetry(dialog, onRetry) }
-        .setNeutralButton(R.string.setup_error_start_over) { _, _ -> nav.rewindSetupToStart() }
-        .setNegativeButton(R.string.setup_error_exit) { _, _ -> nav.finishSetupToDashboard() }
-        .show()
+): AlertDialog {
+    val dialog =
+        MaterialAlertDialogBuilder(activity)
+            .setMessage(message ?: activity.getString(R.string.setup_error_body))
+            .setCancelable(false)
+            .setPositiveButton(R.string.setup_error_retry) { d, _ -> dismissAndRetry(d, onRetry) }
+            .setNeutralButton(R.string.setup_error_start_over) { _, _ -> nav.rewindSetupToStart() }
+            .setNegativeButton(R.string.setup_error_exit) { _, _ -> nav.finishSetupToDashboard() }
+            .create()
+    val observer = SetupErrorDialogObserver(dialog, activity.lifecycle)
+    activity.lifecycle.addObserver(observer)
+    dialog.setOnDismissListener { activity.lifecycle.removeObserver(observer) }
+    dialog.show()
+    return dialog
+}
+
+private class SetupErrorDialogObserver(
+    private val dialog: AlertDialog,
+    private val lifecycle: Lifecycle,
+) : DefaultLifecycleObserver {
+    override fun onDestroy(owner: LifecycleOwner) {
+        if (dialog.isShowing) dialog.dismiss()
+        lifecycle.removeObserver(this)
+    }
 }
 
 private fun dismissAndRetry(

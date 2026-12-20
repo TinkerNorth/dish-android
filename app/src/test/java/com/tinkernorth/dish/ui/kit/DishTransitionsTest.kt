@@ -50,10 +50,12 @@ class DishTransitionsTest {
     }
 
     @Test
-    fun `DishTheme wires LocalRippleConfiguration to Dish press-wash and opacity tokens`() {
+    fun `DishTheme wires LocalIndication and LocalRippleConfiguration to Dish press-wash and opacity tokens`() {
         val theme = File(sourceRoot, "ui/theme/DishTheme.kt").readText()
-        assertTrue(theme.contains("LocalRippleConfiguration provides rippleConfig"))
-        assertTrue(theme.contains("RippleConfiguration(color = colors.onSurface, rippleAlpha = DishRippleAlpha)"))
+        assertTrue(theme.contains("LocalIndication provides DishSurfaceRipple"))
+        assertTrue(theme.contains("LocalRippleConfiguration provides DishRippleConfig"))
+        assertTrue(theme.contains("RippleConfiguration(color = Color.Unspecified, rippleAlpha = DishRippleAlpha)"))
+        assertTrue(theme.contains("class DishRippleNodeFactory"))
         assertTrue(theme.contains("pressedAlpha = DishOpacity.PRESSED"))
         assertTrue(theme.contains("hoveredAlpha = DishOpacity.HOVER"))
         assertTrue(theme.contains("draggedAlpha = DishOpacity.DRAGGED"))
@@ -62,10 +64,12 @@ class DishTransitionsTest {
     @Test
     fun `shell and list-detail screens animate transitions so card press ripples render visibly`() {
         val places = File(sourceRoot, "ui/screens/MainShellPlaces.kt").readText()
+        val tabHost = File(sourceRoot, "ui/screens/DishRetainedTabHost.kt").readText()
         val controllers = File(sourceRoot, "ui/screens/ControllersScreen.kt").readText()
         val connections = File(sourceRoot, "ui/screens/ConnectionsScreen.kt").readText()
-        assertTrue(places.contains("AnimatedContent("))
-        assertTrue(places.contains("dishContentTransform("))
+        assertTrue(places.contains("DishRetainedTabHost("))
+        assertTrue(tabHost.contains("graphicsLayer"))
+        assertTrue(tabHost.contains("DishMotion.FAST_MILLIS"))
         assertTrue(controllers.contains("AnimatedContent("))
         assertTrue(controllers.contains("dishContentTransform("))
         assertTrue(connections.contains("AnimatedContent("))

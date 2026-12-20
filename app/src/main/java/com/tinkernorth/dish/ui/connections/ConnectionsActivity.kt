@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
+import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -29,7 +30,6 @@ import com.tinkernorth.dish.composer.ForegroundDiscoveryCoordinator
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.databinding.ActivityConnectionsBinding
-import com.tinkernorth.dish.source.bluetooth.BluetoothDeviceScanner
 import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
 import com.tinkernorth.dish.source.bluetooth.isBluetoothSessionId
 import com.tinkernorth.dish.source.connection.ConnectionEvent
@@ -41,6 +41,7 @@ import com.tinkernorth.dish.source.store.DeviceNameStore
 import com.tinkernorth.dish.source.store.ThemePreferenceStore
 import com.tinkernorth.dish.source.system.BluetoothPermissionStateObserver
 import com.tinkernorth.dish.source.system.PERMISSION
+import com.tinkernorth.dish.source.system.requestPinPcShortcut
 import com.tinkernorth.dish.ui.common.BaseGamepadHostActivity
 import com.tinkernorth.dish.ui.common.DishNavigator
 import com.tinkernorth.dish.ui.common.applyDishActivityTransitions
@@ -49,27 +50,41 @@ import com.tinkernorth.dish.ui.common.connectionErrorWords
 import com.tinkernorth.dish.ui.common.observeWhileStarted
 import com.tinkernorth.dish.ui.common.openExternalLink
 import com.tinkernorth.dish.ui.common.setupDishToolbar
+import com.tinkernorth.dish.ui.kit.DishList
+import com.tinkernorth.dish.ui.kit.DishSuspendCallback
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
+import com.tinkernorth.dish.ui.kit.toDishList
 import com.tinkernorth.dish.ui.main.ContextStringLookup
 import com.tinkernorth.dish.ui.main.MouseOverlayActivity
 import com.tinkernorth.dish.ui.screens.AddByAddressModalSheet
 import com.tinkernorth.dish.ui.screens.BluetoothHostSheet
+import com.tinkernorth.dish.ui.screens.ConfirmForgetPcDialog
 import com.tinkernorth.dish.ui.screens.ConnectionBlockerUi
 import com.tinkernorth.dish.ui.screens.ConnectionsScreen
 import com.tinkernorth.dish.ui.screens.ConnectionsScreenUi
 import com.tinkernorth.dish.ui.screens.CustomConnectionSubmitResult
+import com.tinkernorth.dish.ui.screens.MENU_PC_DISCONNECT
+import com.tinkernorth.dish.ui.screens.MENU_PC_FORGET
+import com.tinkernorth.dish.ui.screens.MENU_PC_OPEN
+import com.tinkernorth.dish.ui.screens.MENU_PC_OPEN_MOUSE
+import com.tinkernorth.dish.ui.screens.MENU_PC_PRIMARY
 import com.tinkernorth.dish.ui.screens.PairingModalSheet
 import com.tinkernorth.dish.ui.screens.PcDetailIntent
 import com.tinkernorth.dish.ui.screens.PcDetailScreen
+import com.tinkernorth.dish.ui.screens.PcSessionTelemetryLeaf
+import com.tinkernorth.dish.ui.screens.PcStatusTelemetryLeaf
+import com.tinkernorth.dish.ui.screens.PendingForgetPrompt
 import com.tinkernorth.dish.ui.screens.isReduceMotionEnabled
 import com.tinkernorth.dish.ui.screens.isSatelliteConnectedInUi
 import com.tinkernorth.dish.ui.screens.pairingUiFor
 import com.tinkernorth.dish.ui.screens.partitionedPcCardsFrom
 import com.tinkernorth.dish.ui.screens.pcDetailUiFor
+import com.tinkernorth.dish.ui.screens.resolveBoundNamesForConnection
+import com.tinkernorth.dish.ui.screens.resolveConnectionKindForShortcut
 import com.tinkernorth.dish.ui.screens.resolveDarkTheme
+import com.tinkernorth.dish.ui.screens.resolvePcCardMenuItems
 import com.tinkernorth.dish.ui.theme.DishTheme
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
@@ -81,8 +96,6 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
     @Inject lateinit var satellite: SatelliteConnectionManager
 
     @Inject lateinit var btRegistry: BluetoothGamepadRegistry
-
-    @Inject lateinit var btScanner: BluetoothDeviceScanner
 
     @Inject lateinit var hub: ConnectionCoordinator
 
@@ -134,14 +147,13 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handlePairPromptIntent(intent)
     }
 
     override fun onStart() {
         super.onStart()
         foregroundDiscovery.setConnectionsActivityStarted(true)
-        val shouldShowRationale = ActivityCompat.shouldShowRequestPermissionRationale(this, PERMISSION)
-        foregroundDiscovery.refreshPermission(shouldShowRationale)
     }
 
     override fun onStop() {
@@ -282,8 +294,17 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
             PcDetailIntent.PairAgain -> pairAgainConnection(connectionId)
             PcDetailIntent.ForgetConfirmed -> hub.forgetConnection(connectionId)
             PcDetailIntent.InspectHost -> nav.toHostInspector(connectionId, hub.summary(connectionId)?.label ?: connectionId)
+            PcDetailIntent.PinToHomeScreen -> pinPcShortcut(connectionId, state)
             is PcDetailIntent.OpenController -> nav.toConfigureBindings(intent.slotId)
         }
+    }
+
+    private fun pinPcShortcut(
+        connectionId: String,
+        state: ConnectionsUiState,
+    ) {
+        val (label, kind) = resolveConnectionKindForShortcut(connectionId, state) ?: return
+        requestPinPcShortcut(this, connectionId, label, kind)
     }
 
     internal fun submitPairingPin(pin: String) = viewModel.submitSatellitePairingPin(pin)
@@ -293,8 +314,6 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
     internal fun saveDeviceName(name: String) = deviceNameStore.setName(name)
 
     internal fun dismissPairing() = viewModel.dismissSatellitePairing()
-
-    internal fun tickPairing() = viewModel.tickSatellitePairing()
 
     private fun handleSatelliteRowAction(row: SatelliteRow.Known) {
         val action = mapSatelliteKnownCard(row).action ?: return
@@ -340,6 +359,19 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
     private fun onConnectionError(message: String) {
         if (viewModel.onSatellitePairingError(message)) return
         notifications.error(glyph = R.drawable.ic_satellite_off, title = getString(R.string.satellite_fallback_name), body = message)
+    }
+
+    internal fun disconnectOrCancelConnection(
+        connectionId: String,
+        state: ConnectionsUiState,
+    ) {
+        val connectingBt =
+            state.bluetoothSummaries.any { it.id == connectionId && it.live == LinkState.Connecting }
+        if (connectingBt) {
+            btRegistry.stop(connectionId)
+        } else {
+            disconnectConnection(connectionId)
+        }
     }
 
     private fun disconnectConnection(connectionId: String) {
@@ -412,6 +444,11 @@ private class ConnectionsComposeActions(
         state: ConnectionsUiState,
     ) = activity.handlePcDetailIntent(id, intent, state)
 
+    fun disconnectOrCancel(
+        id: String,
+        state: ConnectionsUiState,
+    ) = activity.disconnectOrCancelConnection(id, state)
+
     fun submitPin(pin: String) = activity.submitPairingPin(pin)
 
     fun retryApproval() = activity.retryPairingApproval()
@@ -419,8 +456,6 @@ private class ConnectionsComposeActions(
     fun saveDeviceName(name: String) = activity.saveDeviceName(name)
 
     fun dismissPairing() = activity.dismissPairing()
-
-    fun tickPairing() = activity.tickPairing()
 }
 
 @Composable
@@ -469,10 +504,15 @@ private fun ConnectionsActivityScreenLeaf(
     val blockers by blockerFeed.blockers.collectAsStateWithLifecycle(initialValue = emptyList())
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var showAddSheet by rememberSaveable { mutableStateOf(false) }
+    var pendingForget by remember { mutableStateOf<PendingForgetPrompt?>(null) }
+    val blockersList = remember(blockers) { blockers.toDishList() }
+    val submitSatellite = remember(actions) { DishSuspendCallback(actions::submitSatellite) }
+    val submitMoonlight = remember(actions) { DishSuspendCallback(actions::submitMoonlight) }
 
     ConnectionsActivityScreenContent(
+        viewModel = viewModel,
         state = state,
-        blockers = blockers,
+        blockers = blockersList,
         foregroundDiscoveryActive = fgDiscovery,
         localNetworkNeedsPermission = needsLocalNetwork,
         localNetworkDenied = deniedLocalNetwork,
@@ -480,20 +520,41 @@ private fun ConnectionsActivityScreenLeaf(
         actions = actions,
         onSelectId = { selectedId = it },
         onShowAddSheet = { showAddSheet = true },
+        onRequestForget = { pendingForget = it },
     )
     if (showAddSheet) {
         AddByAddressModalSheet(
-            onSubmitSatellite = actions::submitSatellite,
-            onSubmitMoonlight = actions::submitMoonlight,
+            onSubmitSatellite = submitSatellite,
+            onSubmitMoonlight = submitMoonlight,
             onDismiss = { showAddSheet = false },
+        )
+    }
+    val forgetPrompt = pendingForget
+    if (forgetPrompt != null) {
+        val boundNames = remember(forgetPrompt.boundControllerNames) { forgetPrompt.boundControllerNames.toDishList() }
+        ConfirmForgetPcDialog(
+            pcName = forgetPrompt.pcName,
+            boundControllerNames = boundNames,
+            onDismiss = { pendingForget = null },
+            onConfirm = {
+                confirmStandalonePcForget(
+                    connectionId = forgetPrompt.connectionId,
+                    state = state,
+                    selectedId = selectedId,
+                    actions = actions,
+                    onClearSelection = { selectedId = null },
+                    onDismissPrompt = { pendingForget = null },
+                )
+            },
         )
     }
 }
 
 @Composable
 private fun ConnectionsActivityScreenContent(
+    viewModel: ConnectionsViewModel,
     state: ConnectionsUiState,
-    blockers: List<ConnectionBlockerUi>,
+    blockers: DishList<ConnectionBlockerUi>,
     foregroundDiscoveryActive: Boolean,
     localNetworkNeedsPermission: Boolean,
     localNetworkDenied: Boolean,
@@ -501,22 +562,30 @@ private fun ConnectionsActivityScreenContent(
     actions: ConnectionsComposeActions,
     onSelectId: (String?) -> Unit,
     onShowAddSheet: () -> Unit,
+    onRequestForget: (PendingForgetPrompt) -> Unit,
 ) {
     val context = LocalContext.current
     val manualScanning = state.scanning || state.moonlightScanning
-    val partitioned = remember(context, state, selectedId) { partitionedPcCardsFrom(context, state, selectedId) }
+    val canPinShortcut = remember(context) { ShortcutManagerCompat.isRequestPinShortcutSupported(context) }
+    val partitioned =
+        remember(context, state, selectedId) {
+            partitionedPcCardsFrom(context, state, selectedId, includeLiveTelemetry = false)
+        }
+    val resolveMenu =
+        remember(context, viewModel) { { connectionId: String -> resolvePcCardMenuItems(context, connectionId, viewModel.ui.value) } }
+    val screenUi =
+        ConnectionsScreenUi(
+            pairedCards = partitioned.paired,
+            foundCards = partitioned.found,
+            blockers = blockers,
+            scanning = foregroundDiscoveryActive || manualScanning,
+            manualScanning = manualScanning,
+            localNetworkNeedsPermission = localNetworkNeedsPermission,
+            localNetworkDenied = localNetworkDenied,
+            selectedConnectionId = selectedId,
+        )
     ConnectionsScreen(
-        ui =
-            ConnectionsScreenUi(
-                pairedCards = partitioned.paired,
-                foundCards = partitioned.found,
-                blockers = blockers,
-                scanning = foregroundDiscoveryActive || manualScanning,
-                manualScanning = manualScanning,
-                localNetworkNeedsPermission = localNetworkNeedsPermission,
-                localNetworkDenied = localNetworkDenied,
-                selectedConnectionId = selectedId,
-            ),
+        ui = screenUi,
         onScan = actions::scan,
         onAddByAddress = onShowAddSheet,
         onAddBluetooth = actions::addBluetooth,
@@ -527,20 +596,75 @@ private fun ConnectionsActivityScreenContent(
         onSelectConnection = onSelectId,
         onPrimaryAction = { id -> actions.primaryAction(id, state) },
         onSecondaryAction = onSelectId,
+        onResolveMenuItems = resolveMenu,
+        onCardMenuAction = { id, actionId ->
+            dispatchStandalonePcContextMenu(id, actionId, state, actions, onSelectId, onRequestForget)
+        },
+        statusSuffix = { connectionId -> PcStatusTelemetryLeaf(connectionId = connectionId, connections = viewModel) },
+        sessionTelemetry = { card -> PcSessionTelemetryLeaf(card = card, connections = viewModel) },
         showTitle = false,
         extraBottomPadding = STANDALONE_CONNECTIONS_PILL_CLEARANCE,
         detailPane = { showBack, animatedConnectionId ->
-            val detail = remember(context, state, animatedConnectionId) { animatedConnectionId?.let { pcDetailUiFor(context, state, it) } }
-            if (detail != null) {
-                PcDetailScreen(
-                    ui = detail,
-                    showBackButton = showBack,
-                    onBack = { onSelectId(null) },
-                    onIntent = { intent -> actions.pcDetail(detail.id, intent, state) },
-                )
-            }
+            ConnectionsActivityDetailPane(state, animatedConnectionId, canPinShortcut, showBack, actions, onSelectId)
         },
     )
+}
+
+@Composable
+private fun ConnectionsActivityDetailPane(
+    state: ConnectionsUiState,
+    animatedConnectionId: String?,
+    canPinShortcut: Boolean,
+    showBack: Boolean,
+    actions: ConnectionsComposeActions,
+    onSelectId: (String?) -> Unit,
+) {
+    val context = LocalContext.current
+    val detail =
+        remember(context, state, animatedConnectionId, canPinShortcut) {
+            animatedConnectionId?.let { pcDetailUiFor(context, state, it, canPinShortcut = canPinShortcut) }
+        }
+    if (detail != null) {
+        PcDetailScreen(
+            ui = detail,
+            showBackButton = showBack,
+            onBack = { onSelectId(null) },
+            onIntent = { intent -> actions.pcDetail(detail.id, intent, state) },
+        )
+    }
+}
+
+private fun dispatchStandalonePcContextMenu(
+    connectionId: String,
+    actionId: String,
+    state: ConnectionsUiState,
+    actions: ConnectionsComposeActions,
+    onSelectId: (String?) -> Unit,
+    onRequestForget: (PendingForgetPrompt) -> Unit,
+) {
+    when (actionId) {
+        MENU_PC_OPEN -> onSelectId(connectionId)
+        MENU_PC_PRIMARY -> actions.primaryAction(connectionId, state)
+        MENU_PC_OPEN_MOUSE -> actions.pcDetail(connectionId, PcDetailIntent.OpenMouse, state)
+        MENU_PC_DISCONNECT -> actions.disconnectOrCancel(connectionId, state)
+        MENU_PC_FORGET -> {
+            val (name, boundNames) = resolveBoundNamesForConnection(connectionId, state) ?: return
+            onRequestForget(PendingForgetPrompt(connectionId, name, boundNames))
+        }
+    }
+}
+
+private fun confirmStandalonePcForget(
+    connectionId: String,
+    state: ConnectionsUiState,
+    selectedId: String?,
+    actions: ConnectionsComposeActions,
+    onClearSelection: () -> Unit,
+    onDismissPrompt: () -> Unit,
+) {
+    actions.pcDetail(connectionId, PcDetailIntent.ForgetConfirmed, state)
+    if (selectedId == connectionId) onClearSelection()
+    onDismissPrompt()
 }
 
 @Composable
@@ -550,14 +674,8 @@ private fun ConnectionsPairingSheetLeaf(
     actions: ConnectionsComposeActions,
 ) {
     val pairing by viewModel.activePairing.collectAsStateWithLifecycle()
+    val expiresAtElapsedMs by viewModel.activePairingExpiresAtElapsedMs.collectAsStateWithLifecycle()
     val pairingId = pairing?.server?.let(::satelliteConnectionIdFor)
-    val awaitingApproval = pairing?.awaitingApproval == true
-    LaunchedEffect(awaitingApproval) {
-        while (awaitingApproval) {
-            delay(PAIRING_TICK_MS)
-            actions.tickPairing()
-        }
-    }
     LaunchedEffect(pairingId, viewModel) {
         val targetId = pairingId ?: return@LaunchedEffect
         viewModel.ui
@@ -568,7 +686,10 @@ private fun ConnectionsPairingSheetLeaf(
     }
     val active = pairing ?: return
     val deviceName by deviceNameStore.state.collectAsStateWithLifecycle()
-    val sheetUi = remember(active, deviceName) { pairingUiFor(active, deviceName) } ?: return
+    val sheetUi =
+        remember(active, expiresAtElapsedMs, deviceName) {
+            pairingUiFor(active.copy(expiresAtElapsedMs = expiresAtElapsedMs ?: active.expiresAtElapsedMs), deviceName)
+        } ?: return
     PairingModalSheet(
         ui = sheetUi,
         onSubmitPin = actions::submitPin,
@@ -590,5 +711,4 @@ private fun ConnectionsBluetoothSheetLeaf(btPairingViewModel: BluetoothHostPairi
     }
 }
 
-private const val PAIRING_TICK_MS = 1_000L
 private val STANDALONE_CONNECTIONS_PILL_CLEARANCE = 96.dp

@@ -3,6 +3,7 @@
 package com.tinkernorth.dish.ui.connections
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tinkernorth.dish.R
@@ -10,6 +11,9 @@ import com.tinkernorth.dish.composer.CapabilityComposer
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
+import com.tinkernorth.dish.composer.HostLiveTelemetry
+import com.tinkernorth.dish.composer.HostTelemetryStore
+import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.DiscoverySource
 import com.tinkernorth.dish.core.model.HostFeatureSet
@@ -34,6 +38,7 @@ import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.ui.common.connectionErrorWords
 import com.tinkernorth.dish.ui.common.moonlightErrorText
 import com.tinkernorth.dish.ui.main.ContextStringLookup
+import com.tinkernorth.dish.ui.main.resolveCardText
 import com.tinkernorth.dish.ui.main.resolveComputeDispatcher
 import com.tinkernorth.dish.ui.screens.ActivePairingState
 import com.tinkernorth.dish.ui.screens.CustomConnectionSubmitResult
@@ -45,7 +50,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -54,15 +58,26 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import java.util.Locale
 import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class ConnectionsHostSources
+    @Inject
+    constructor(
+        val satellite: SatelliteConnectionManager,
+        val moonlight: MoonlightConnectionManager,
+        val store: ConnectionStore,
+        val hostFeatures: SatelliteHostFeaturesStore,
+        val hostTelemetry: HostTelemetryStore,
+    )
 
 @HiltViewModel
 class ConnectionsViewModel
@@ -70,38 +85,38 @@ class ConnectionsViewModel
     constructor(
         @ApplicationContext private val context: Context,
         private val hub: ConnectionCoordinator,
-        private val satellite: SatelliteConnectionManager,
-        private val moonlight: MoonlightConnectionManager,
-        store: ConnectionStore,
-        private val hostFeatures: SatelliteHostFeaturesStore,
+        private val hosts: ConnectionsHostSources,
         gamepadRegistry: PhysicalGamepadRegistry,
         mouseSurfaceStore: MouseSurfaceStore,
         private val capabilityComposer: CapabilityComposer,
     ) : ViewModel() {
+        private val satellite: SatelliteConnectionManager get() = hosts.satellite
+        private val moonlight: MoonlightConnectionManager get() = hosts.moonlight
+        private val store: ConnectionStore get() = hosts.store
+        private val hostFeatures: SatelliteHostFeaturesStore get() = hosts.hostFeatures
+        private val hostTelemetry: HostTelemetryStore get() = hosts.hostTelemetry
+
         private val defaultVirtualName: String = context.getString(R.string.default_virtual_controller_name)
         private val effectiveComputeDispatcher: CoroutineDispatcher = resolveComputeDispatcher(viewModelScope)
 
         private data class SatBtSlice(
             val discovered: List<DiscoveredServer>,
-            val bluetoothSummaries: List<ConnectionSummary>,
             val rememberedBtIds: Set<String>,
             val scanning: Boolean,
         )
 
-        private val satBt =
+        private val satBt: Flow<SatBtSlice> =
             combine(
-                hub.connections,
                 satellite.discoveredServers,
                 satellite.isScanning,
                 store.rememberedBtFlow,
-            ) { conns, discovered, scanning, rememberedBt ->
+            ) { discovered, scanning, rememberedBt ->
                 SatBtSlice(
                     discovered = discovered,
-                    bluetoothSummaries = bluetoothSummaries(conns),
                     rememberedBtIds = rememberedBt.mapTo(mutableSetOf()) { it.id },
                     scanning = scanning,
                 )
-            }
+            }.distinctUntilChanged()
 
         private data class MoonlightSlice(
             val discovered: List<MoonlightHost>,
@@ -111,7 +126,7 @@ class ConnectionsViewModel
             val takenOverIds: Set<String>,
         )
 
-        private val moonlightSlice =
+        private val moonlightSlice: Flow<MoonlightSlice> =
             combine(
                 moonlight.discovered,
                 moonlight.isScanning,
@@ -126,33 +141,25 @@ class ConnectionsViewModel
                     verifiedIds = verified,
                     takenOverIds = takenOver,
                 )
-            }
+            }.distinctUntilChanged()
 
         private data class SatelliteLiveSlice(
             val occupancyById: Map<String, SatelliteLiveOccupancy>,
             val diagnosticsById: Map<String, SatelliteLinkDiagnostics>,
-            val nowMs: Long,
         )
 
         @OptIn(ExperimentalCoroutinesApi::class)
         private val satelliteOccupancyFlow: Flow<Map<String, SatelliteLiveOccupancy>> =
-            satellite.connections.flatMapLatest(::occupancyMapFlow)
-
-        @OptIn(ExperimentalCoroutinesApi::class)
-        private val retryClockFlow: Flow<Long> =
-            satellite.linkDiagnostics
-                .map(::hasAnyActiveRetry)
-                .distinctUntilChanged()
-                .flatMapLatest(::retryTickerFor)
+            satellite.connections
+                .flatMapLatest(::occupancyMapFlow)
                 .distinctUntilChanged()
 
         private val satelliteLiveSlice: Flow<SatelliteLiveSlice> =
             combine(
                 satelliteOccupancyFlow,
                 satellite.linkDiagnostics,
-                retryClockFlow,
                 ::SatelliteLiveSlice,
-            )
+            ).distinctUntilChanged()
 
         private data class CardContextSlice(
             val padNames: Map<String, String>,
@@ -161,34 +168,40 @@ class ConnectionsViewModel
             val liveSlice: SatelliteLiveSlice,
         )
 
+        private val padNamesFlow: Flow<Map<String, String>> =
+            gamepadRegistry.devices
+                .map(::padNamesForDevices)
+                .distinctUntilChanged()
+
         private val touchpadModesFlow: Flow<Map<String, String>> =
             capabilityComposer.state
                 .map(::touchpadModesForCaps)
                 .distinctUntilChanged()
 
+        private fun padNamesForDevices(devices: Map<Int, PhysicalGamepadRegistry.Device>): Map<String, String> =
+            buildMap(devices.size + 1) {
+                put(VIRTUAL_SLOT_ID, defaultVirtualName)
+                devices.values.forEach { dev -> put(dev.id.toString(), dev.name) }
+            }
+
         private fun touchpadModesForCaps(caps: Map<String, SlotCapabilities>): Map<String, String> =
             caps.keys.associateWith(capabilityComposer::touchpadWireMode)
 
-        private val cardContext =
+        private val cardContext: Flow<CardContextSlice> =
             combine(
-                gamepadRegistry.devices,
+                padNamesFlow,
                 mouseSurfaceStore.state,
                 touchpadModesFlow,
                 satelliteLiveSlice,
                 ::cardContextOf,
-            )
+            ).distinctUntilChanged()
 
         private fun cardContextOf(
-            devices: Map<Int, PhysicalGamepadRegistry.Device>,
+            names: Map<String, String>,
             openMouse: Set<String>,
             touchpadModes: Map<String, String>,
             liveSlice: SatelliteLiveSlice,
         ): CardContextSlice {
-            val names =
-                buildMap {
-                    put(VIRTUAL_SLOT_ID, defaultVirtualName)
-                    devices.values.forEach { dev -> put(dev.id.toString(), dev.name) }
-                }
             val mouseWireSlots =
                 names.keys.filterTo(hashSetOf()) { slotId ->
                     (touchpadModes[slotId] ?: capabilityComposer.touchpadWireMode(slotId)) == TOUCHPAD_MODE_MOUSE
@@ -214,7 +227,102 @@ class ConnectionsViewModel
 
         val ui: StateFlow<ConnectionsUiState> =
             buildUiFlow(effectiveComputeDispatcher)
-                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), ConnectionsUiState.Empty)
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), ConnectionsUiState.Empty)
+
+        /**
+         * O(visible) per-host live RTT leaf backed by [HostTelemetryStore]. Only wakes the
+         * subscribed host card's status row when RTT changes, and stops polling 5 s after
+         * the last host card leaves composition.
+         */
+        fun pcStatusTelemetryFor(connectionId: String): Flow<PcStatusTelemetry> =
+            hostTelemetry
+                .telemetryFor(connectionId)
+                .map(::statusTelemetryOf)
+                .distinctUntilChanged()
+
+        /**
+         * O(visible) per-host live session & occupancy leaf backed by [HostTelemetryStore].
+         * Exposes live `ownSlots`, `otherSlots`, `maxSlots`, `showSlotMeter`, raw `retryAtMs`
+         * deadline, and localized `occupancySummary` without rebuilding [ConnectionsUiState].
+         */
+        fun pcSessionTelemetryFor(connectionId: String): Flow<PcSessionTelemetry> =
+            combine(
+                hostTelemetry.telemetryFor(connectionId),
+                summaryFlowFor(connectionId),
+                padNamesFlow,
+                ::sessionTelemetryOf,
+            ).distinctUntilChanged()
+
+        private fun summaryFlowFor(connectionId: String): Flow<ConnectionSummary?> =
+            hub.connections
+                .map { conns -> conns.firstOrNull { it.id == connectionId } }
+                .distinctUntilChanged()
+
+        private fun statusTelemetryOf(live: HostLiveTelemetry?): PcStatusTelemetry {
+            val rtt = live?.rttMs
+            return PcStatusTelemetry(
+                rttMs = rtt,
+                latencyText = rtt?.let { String.format(Locale.ROOT, "%d ms", it) },
+            )
+        }
+
+        private fun sessionTelemetryOf(
+            live: HostLiveTelemetry?,
+            summary: ConnectionSummary?,
+            padNames: Map<String, String>,
+        ): PcSessionTelemetry {
+            val kind = summary?.kind
+            val online = summary?.live == LinkState.Connected
+            val ownSlots = ownSlotsFor(kind, live, summary)
+            val otherSlots = if (online && kind == ConnectionKind.SATELLITE) live?.otherSlots ?: 0 else 0
+            val maxSlots = maxSlotsFor(kind, live)
+            val showSlotMeter = online && maxSlots > 0 && kind != ConnectionKind.BLUETOOTH
+            return PcSessionTelemetry(
+                ownSlots = ownSlots,
+                otherSlots = otherSlots,
+                maxSlots = maxSlots,
+                showSlotMeter = showSlotMeter,
+                retryAtMs = live?.retryAtMs,
+                occupancySummary = occupancySummaryFor(online, summary, padNames, ownSlots, maxSlots, otherSlots),
+            )
+        }
+
+        private fun ownSlotsFor(
+            kind: ConnectionKind?,
+            live: HostLiveTelemetry?,
+            summary: ConnectionSummary?,
+        ): Int =
+            when (kind) {
+                ConnectionKind.MOONLIGHT -> maxOf(live?.ownSlots ?: 0, summary?.boundSlotIds?.size ?: 0)
+                ConnectionKind.SATELLITE, ConnectionKind.BLUETOOTH -> summary?.boundSlotIds?.size ?: 0
+                null -> live?.ownSlots ?: 0
+            }
+
+        private fun maxSlotsFor(
+            kind: ConnectionKind?,
+            live: HostLiveTelemetry?,
+        ): Int =
+            when (kind) {
+                ConnectionKind.SATELLITE -> live?.maxSlots?.takeIf { it > 0 } ?: DEFAULT_SATELLITE_SLOTS
+                ConnectionKind.MOONLIGHT -> live?.maxSlots?.takeIf { it > 0 } ?: DEFAULT_MOONLIGHT_SLOTS
+                ConnectionKind.BLUETOOTH -> 0
+                null -> live?.maxSlots ?: 0
+            }
+
+        private fun occupancySummaryFor(
+            online: Boolean,
+            summary: ConnectionSummary?,
+            padNames: Map<String, String>,
+            ownSlots: Int,
+            maxSlots: Int,
+            otherSlots: Int,
+        ): String? {
+            if (!online || summary == null || summary.kind == ConnectionKind.BLUETOOTH) return null
+            val boundPadNames = summary.boundSlotIds.mapNotNull { padNames[it] }
+            return onlineSessionValue(boundPadNames, ownSlots, maxSlots, otherSlots)
+                .text
+                ?.let { spec -> resolveCardText(context, spec) }
+        }
 
         private fun buildConnectionsUi(
             slice: SatBtSlice,
@@ -237,10 +345,9 @@ class ConnectionsViewModel
                                 pointerPadNamesById = satellitePointerPads(conns, ctxSlice),
                                 occupancyById = ctxSlice.liveSlice.occupancyById,
                                 diagnosticsById = ctxSlice.liveSlice.diagnosticsById,
-                                nowMs = ctxSlice.liveSlice.nowMs,
                             ),
                     ),
-                bluetoothSummaries = slice.bluetoothSummaries,
+                bluetoothSummaries = bluetoothSummaries(conns),
                 moonlightRows =
                     moonlightRows(
                         conns = conns,
@@ -339,9 +446,19 @@ class ConnectionsViewModel
         private val activePairingState = MutableStateFlow<ActivePairingState?>(null)
         internal val activePairing: StateFlow<ActivePairingState?> = activePairingState.asStateFlow()
 
+        private val activePairingDeadline = MutableStateFlow<Long?>(null)
+        internal val activePairingExpiresAtElapsedMs: StateFlow<Long?> = activePairingDeadline.asStateFlow()
+
         internal fun openSatellitePairing(server: DiscoveredServer) {
             val pin = generatePin()
-            activePairingState.value = ActivePairingState(server = server, clientPin = pin)
+            val deadline = SystemClock.elapsedRealtime() + PAIRING_COUNTDOWN_MS
+            activePairingDeadline.value = deadline
+            activePairingState.value =
+                ActivePairingState(
+                    server = server,
+                    clientPin = pin,
+                    expiresAtElapsedMs = deadline,
+                )
             satellite.requestApproval(server, pin)
         }
 
@@ -353,10 +470,12 @@ class ConnectionsViewModel
 
         internal fun retrySatellitePairingApproval() {
             val current = activePairingState.value ?: return
+            val deadline = SystemClock.elapsedRealtime() + PAIRING_COUNTDOWN_MS
+            activePairingDeadline.value = deadline
             activePairingState.value =
                 current.copy(
                     awaitingApproval = true,
-                    remainingSec = PAIRING_COUNTDOWN_SECONDS,
+                    expiresAtElapsedMs = deadline,
                     errorMessage = null,
                 )
             satellite.requestApproval(current.server, current.clientPin)
@@ -364,8 +483,10 @@ class ConnectionsViewModel
 
         internal fun onSatellitePairingError(message: String): Boolean {
             val current = activePairingState.value ?: return false
+            activePairingDeadline.value = null
             activePairingState.value =
                 current.copy(
+                    expiresAtElapsedMs = null,
                     submittingPin = false,
                     awaitingApproval = false,
                     wrongPinCount = current.wrongPinCount + 1,
@@ -376,16 +497,9 @@ class ConnectionsViewModel
 
         internal fun dismissSatellitePairing() {
             val active = activePairingState.value
+            activePairingDeadline.value = null
             activePairingState.value = null
             active?.server?.let { satellite.cancelPairing(satelliteConnectionIdFor(it)) }
-        }
-
-        internal fun tickSatellitePairing() {
-            activePairingState.update { current ->
-                if (current == null || !current.awaitingApproval || current.remainingSec <= 0) return@update current
-                val next = current.remainingSec - 1
-                current.copy(remainingSec = next, awaitingApproval = next > 0)
-            }
         }
 
         private val _moonlightPin = MutableStateFlow<MoonlightPinPrompt?>(null)
@@ -436,17 +550,6 @@ private fun occupancyMapFlow(conns: Map<String, SatelliteConnection>): Flow<Map<
     return combine(flows) { pairs -> pairs.filterNotNull().toMap() }
 }
 
-private fun hasAnyActiveRetry(diagnostics: Map<String, SatelliteLinkDiagnostics>): Boolean = diagnostics.values.any { it.retryAtMs != null }
-
-private fun retryTickerFor(hasActiveRetry: Boolean): Flow<Long> {
-    if (!hasActiveRetry) return flowOf(0L)
-    return flow {
-        while (true) {
-            emit((System.currentTimeMillis() / RETRY_TICK_MS) * RETRY_TICK_MS)
-            delay(RETRY_TICK_MS)
-        }
-    }
-}
-
-private const val RETRY_TICK_MS = 1000L
+private const val STOP_TIMEOUT_MS = 5_000L
 private const val PAIRING_COUNTDOWN_SECONDS = 120
+private const val PAIRING_COUNTDOWN_MS = PAIRING_COUNTDOWN_SECONDS * 1_000L

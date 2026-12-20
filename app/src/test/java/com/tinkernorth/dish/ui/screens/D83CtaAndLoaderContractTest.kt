@@ -412,9 +412,9 @@ class D83CtaAndLoaderContractTest {
     }
 
     @Test
-    fun `D-83 UI sources use Manage connections, Custom connection, Add a connection, and M3 LinearProgressIndicator`() {
+    fun `D-83 UI sources use Manage connections, Custom connection, Add a connection, and DishLinearIndeterminateBar`() {
         val homeSections = File(mainDir, "java/com/tinkernorth/dish/ui/screens/HomeScreenSections.kt").readText()
-        assertTrue(homeSections.contains("LinearProgressIndicator"))
+        assertTrue(homeSections.contains("DishLinearIndeterminateBar"))
         assertTrue(homeSections.contains("R.string.connections_looking_for_network"))
         assertTrue(homeSections.contains("R.string.dish_add_a_connection"))
         assertTrue(homeSections.contains("R.string.dish_manage_connections"))
@@ -423,7 +423,7 @@ class D83CtaAndLoaderContractTest {
         assertTrue(homeSections.contains("R.string.local_network_open_settings"))
 
         val connectionsScreen = File(mainDir, "java/com/tinkernorth/dish/ui/screens/ConnectionsScreen.kt").readText()
-        assertTrue(connectionsScreen.contains("LinearProgressIndicator"))
+        assertTrue(connectionsScreen.contains("DishLinearIndeterminateBar"))
         assertTrue(connectionsScreen.contains("R.string.connections_looking_for_network"))
         assertTrue(connectionsScreen.contains("R.string.connections_searching"))
         assertTrue(connectionsScreen.contains("R.string.dish_scan_again"))

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: LGPL-3.0-or-later -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="connections"
+        android:enabled="true"
+        android:icon="@drawable/ic_satellite"
+        android:shortcutShortLabel="@string/shortcut_connections_short"
+        android:shortcutLongLabel="@string/shortcut_connections_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.tinkernorth.dish"
+            android:targetClass="com.tinkernorth.dish.ui.main.MainActivity"
+            android:data="dish://connections" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="add_controller"
+        android:enabled="true"
+        android:icon="@drawable/ic_gamepad"
+        android:shortcutShortLabel="@string/shortcut_add_controller_short"
+        android:shortcutLongLabel="@string/shortcut_add_controller_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.tinkernorth.dish"
+            android:targetClass="com.tinkernorth.dish.ui.main.MainActivity"
+            android:data="dish://setup" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="settings"
+        android:enabled="true"
+        android:icon="@drawable/ic_tune"
+        android:shortcutShortLabel="@string/shortcut_settings_short"
+        android:shortcutLongLabel="@string/shortcut_settings_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.tinkernorth.dish"
+            android:targetClass="com.tinkernorth.dish.ui.main.MainActivity"
+            android:data="dish://settings" />
+    </shortcut>
+</shortcuts>

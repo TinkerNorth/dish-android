@@ -36,14 +36,16 @@ class RememberedMoonlightRepository
 
         private val writeLock = Any()
 
-        private val _entries = MutableStateFlow(all())
+        private val _entries = MutableStateFlow(readAllFromPrefs())
         val entries: StateFlow<List<RememberedMoonlight>> = _entries.asStateFlow()
 
         override fun keyOf(value: RememberedMoonlight): String = value.id
 
-        override fun get(key: String): RememberedMoonlight? = all().firstOrNull { it.id == key }
+        override fun get(key: String): RememberedMoonlight? = _entries.value.firstOrNull { it.id == key }
 
-        override fun all(): List<RememberedMoonlight> {
+        override fun all(): List<RememberedMoonlight> = _entries.value
+
+        private fun readAllFromPrefs(): List<RememberedMoonlight> {
             val raw = prefs.getString(KEY_HOSTS, null) ?: return emptyList()
             return runCatching {
                 json.decodeFromString(ListSerializer(RememberedMoonlight.serializer()), raw)
@@ -58,17 +60,18 @@ class RememberedMoonlightRepository
             value: RememberedMoonlight,
         ) {
             synchronized(writeLock) {
-                val list = all().toMutableList()
+                val list = _entries.value.toMutableList()
                 list.removeAll { it.id == key }
                 list += value
-                persist(list)
-                _entries.value = list.toList()
+                val updated = list.toList()
+                persist(updated)
+                _entries.value = updated
             }
         }
 
         override fun remove(key: String) {
             synchronized(writeLock) {
-                val list = all().filterNot { it.id == key }
+                val list = _entries.value.filterNot { it.id == key }
                 persist(list)
                 _entries.value = list
             }

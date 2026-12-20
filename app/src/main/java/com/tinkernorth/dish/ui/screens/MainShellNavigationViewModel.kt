@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.ui.screens
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import com.tinkernorth.dish.hotpath.input.Transport
@@ -11,8 +12,24 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import javax.inject.Inject
+
+/**
+ * Persisted subset of [ShellNavigationState]. Transient overlays (`activePairing`,
+ * `pendingDeepLink`, `pendingContextUnbind`, `pendingContextForget`, `pendingNavigation`,
+ * `addAddressPrefill`) live only in memory and never trigger [SavedStateHandle] writes.
+ */
+@Immutable
+internal data class PersistedShellNavigationState(
+    val place: DishPlace = DishPlace.HOME,
+    val selectedSlotId: String? = null,
+    val selectedControllerIdentity: LogicalControllerIdentity? = null,
+    val showingRemapForSlotId: String? = null,
+    val selectedConnectionId: String? = null,
+    val showAddAddressSheet: Boolean = false,
+    val updateChipDismissed: Boolean = false,
+)
 
 /**
  * Configuration-change and process-death resilient owner of [ShellNavigationState].
@@ -25,14 +42,23 @@ class MainShellNavigationViewModel
     constructor(
         private val savedState: SavedStateHandle,
     ) : ViewModel() {
-        private val stateFlow = MutableStateFlow(restoreState(savedState))
+        private val persistLock = Any()
+        private val initialState = restoreState(savedState)
+        private var lastPersisted: PersistedShellNavigationState = persistedSnapshotOf(initialState)
+        private val stateFlow = MutableStateFlow(initialState)
         internal val state: StateFlow<ShellNavigationState> = stateFlow.asStateFlow()
 
         internal fun update(transform: (ShellNavigationState) -> ShellNavigationState) {
-            stateFlow.update { current ->
-                val next = transform(current)
-                persistState(savedState, next)
-                next
+            val next = stateFlow.updateAndGet(transform)
+            persistIfChanged(next)
+        }
+
+        private fun persistIfChanged(state: ShellNavigationState) {
+            val candidate = persistedSnapshotOf(state)
+            synchronized(persistLock) {
+                if (candidate == lastPersisted) return
+                lastPersisted = candidate
+                persistState(savedState, candidate)
             }
         }
 
@@ -84,7 +110,7 @@ class MainShellNavigationViewModel
 
         private fun persistState(
             handle: SavedStateHandle,
-            state: ShellNavigationState,
+            state: PersistedShellNavigationState,
         ) {
             handle[KEY_PLACE] = state.place.name
             handle[KEY_SELECTED_SLOT] = state.selectedSlotId
@@ -103,3 +129,31 @@ class MainShellNavigationViewModel
             handle[KEY_UPDATE_DISMISSED] = state.updateChipDismissed
         }
     }
+
+internal fun persistedSnapshotOf(state: ShellNavigationState): PersistedShellNavigationState =
+    PersistedShellNavigationState(
+        place = state.place,
+        selectedSlotId = state.selectedSlotId,
+        selectedControllerIdentity = state.selectedControllerIdentity,
+        showingRemapForSlotId = state.showingRemapForSlotId,
+        selectedConnectionId = state.selectedConnectionId,
+        showAddAddressSheet = state.showAddAddressSheet,
+        updateChipDismissed = state.updateChipDismissed,
+    )
+
+/**
+ * Pure deadline helper for Wave 2 pairing-sheet countdown leaves backed by an
+ * `expiresAtElapsedMs` monotonic deadline rather than a 1 Hz ViewModel tick.
+ */
+internal fun remainingPairingSeconds(
+    expiresAtElapsedMs: Long?,
+    nowElapsedMs: Long,
+): Int {
+    val target = expiresAtElapsedMs ?: return 0
+    val remainingMs = target - nowElapsedMs
+    if (remainingMs <= 0L) return 0
+    return ((remainingMs + PAIRING_ROUND_MS) / PAIRING_MS_PER_SEC).toInt().coerceAtLeast(1)
+}
+
+private const val PAIRING_MS_PER_SEC = 1_000L
+private const val PAIRING_ROUND_MS = 999L

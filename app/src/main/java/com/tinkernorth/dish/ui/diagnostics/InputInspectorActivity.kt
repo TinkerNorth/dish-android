@@ -12,6 +12,7 @@ import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.annotation.StringRes
+import androidx.appcompat.app.AlertDialog
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -33,9 +34,11 @@ import com.tinkernorth.dish.ui.common.observeWhileStarted
 import com.tinkernorth.dish.ui.common.setupDishToolbar
 import com.tinkernorth.dish.ui.diagnostics.InputInspectorViewModel.Companion.TEST_MAGNITUDE
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import kotlin.math.roundToInt
@@ -60,6 +63,18 @@ class InputInspectorActivity : BaseGamepadHostActivity() {
     private val rightSamples = mutableListOf<StickSample>()
     private var lastRawJson: String? = null
     private var lastSnapshot: InputSnapshot? = null
+    private var activeDialog: AlertDialog? = null
+
+    private sealed interface PollOutcome {
+        data object Unchanged : PollOutcome
+
+        data object Invalid : PollOutcome
+
+        data class Updated(
+            val rawJson: String,
+            val snapshot: InputSnapshot,
+        ) : PollOutcome
+    }
 
     private val micPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission(), ::onMicPermissionResult)
@@ -173,6 +188,12 @@ class InputInspectorActivity : BaseGamepadHostActivity() {
         lastSnapshot = null
         if (deviceId != null) physicalInputNative.setInputInspection(false)
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        activeDialog?.dismiss()
+        activeDialog = null
+        super.onDestroy()
     }
 
     // ── Host + bench ────────────────────────────────────────────────────────
@@ -395,23 +416,29 @@ class InputInspectorActivity : BaseGamepadHostActivity() {
             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
             return
         }
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.binding_mic_permission_title)
-            .setMessage(R.string.binding_mic_permission_rationale)
-            .setPositiveButton(R.string.action_grant) { _, _ ->
-                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-            }.setNegativeButton(R.string.action_cancel, null)
-            .show()
+        activeDialog?.dismiss()
+        activeDialog =
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.binding_mic_permission_title)
+                .setMessage(R.string.binding_mic_permission_rationale)
+                .setPositiveButton(R.string.action_grant) { _, _ ->
+                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }.setNegativeButton(R.string.action_cancel, null)
+                .setOnDismissListener { activeDialog = null }
+                .show()
     }
 
     private fun showMicPermissionBlocked() {
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.binding_mic_permission_title)
-            .setMessage(R.string.binding_mic_permission_blocked)
-            .setPositiveButton(R.string.action_open_settings) { _, _ ->
-                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
-            }.setNegativeButton(R.string.action_close, null)
-            .show()
+        activeDialog?.dismiss()
+        activeDialog =
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.binding_mic_permission_title)
+                .setMessage(R.string.binding_mic_permission_blocked)
+                .setPositiveButton(R.string.action_open_settings) { _, _ ->
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
+                }.setNegativeButton(R.string.action_close, null)
+                .setOnDismissListener { activeDialog = null }
+                .show()
     }
 
     // ── Live input ──────────────────────────────────────────────────────────
@@ -427,23 +454,39 @@ class InputInspectorActivity : BaseGamepadHostActivity() {
         }
     }
 
-    private fun tick() {
+    private suspend fun tick() {
         val id = deviceId ?: return
-        val rawJson = physicalInputNative.deviceStateJson(id)
-        if (rawJson == lastRawJson) {
-            val activeCapture = capture
-            val cached = lastSnapshot
-            if (activeCapture != null && cached != null) {
-                tickCapture(activeCapture, cached)
+        when (val outcome = pollSnapshot(id, lastRawJson)) {
+            PollOutcome.Unchanged -> {
+                val activeCapture = capture
+                val cached = lastSnapshot
+                if (activeCapture != null && cached != null) {
+                    tickCapture(activeCapture, cached)
+                }
             }
-            return
+            PollOutcome.Invalid -> Unit
+            is PollOutcome.Updated -> {
+                lastRawJson = outcome.rawJson
+                lastSnapshot = outcome.snapshot
+                renderLive(outcome.snapshot)
+                capture?.let { tickCapture(it, outcome.snapshot) }
+            }
         }
-        val snapshot = parseInputSnapshot(json, rawJson) ?: return
-        lastRawJson = rawJson
-        lastSnapshot = snapshot
-        renderLive(snapshot)
-        capture?.let { tickCapture(it, snapshot) }
     }
+
+    private suspend fun pollSnapshot(
+        id: Int,
+        previousRaw: String?,
+    ): PollOutcome =
+        withContext(Dispatchers.Default) {
+            val rawJson = physicalInputNative.deviceStateJson(id)
+            if (rawJson == previousRaw) {
+                PollOutcome.Unchanged
+            } else {
+                val snapshot = parseInputSnapshot(json, rawJson)
+                if (snapshot == null) PollOutcome.Invalid else PollOutcome.Updated(rawJson, snapshot)
+            }
+        }
 
     private fun renderLive(s: InputSnapshot) {
         renderSticksAndTriggers(s)
@@ -494,7 +537,7 @@ class InputInspectorActivity : BaseGamepadHostActivity() {
         captureEndsAtMs = SystemClock.elapsedRealtime() + durationMs
         leftSamples.clear()
         rightSamples.clear()
-        binding.tvTestResult.text = ""
+        binding.tvTestResult.setTextIfChanged("")
         if (kind == CaptureKind.RANGE) {
             binding.plotLeftStick.startTrail()
             binding.plotRightStick.startTrail()
@@ -508,7 +551,7 @@ class InputInspectorActivity : BaseGamepadHostActivity() {
         leftSamples += s.leftSample()
         rightSamples += s.rightSample()
         when (val tick = captureTick(kind, captureEndsAtMs - SystemClock.elapsedRealtime())) {
-            is CaptureTick.Counting -> binding.tvTestResult.text = getString(R.string.inspector_capturing, tick.secondsLeft)
+            is CaptureTick.Counting -> binding.tvTestResult.setTextIfChanged(getString(R.string.inspector_capturing, tick.secondsLeft))
             is CaptureTick.Finished -> finishCapture(tick.kind)
         }
     }
@@ -517,11 +560,12 @@ class InputInspectorActivity : BaseGamepadHostActivity() {
         capture = null
         binding.plotLeftStick.stopTrail()
         binding.plotRightStick.stopTrail()
-        binding.tvTestResult.text =
+        binding.tvTestResult.setTextIfChanged(
             when (kind) {
                 CaptureKind.DRIFT -> driftResult()
                 CaptureKind.RANGE -> rangeResult()
-            }
+            },
+        )
     }
 
     private fun driftResult(): String {

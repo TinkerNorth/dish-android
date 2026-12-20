@@ -3,13 +3,10 @@
 
 package com.tinkernorth.dish.ui.screens
 
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -17,15 +14,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -36,20 +28,33 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishActionUi
 import com.tinkernorth.dish.ui.kit.DishCard
+import com.tinkernorth.dish.ui.kit.DishChevronRight
 import com.tinkernorth.dish.ui.kit.DishErrorBanner
 import com.tinkernorth.dish.ui.kit.DishEyebrow
+import com.tinkernorth.dish.ui.kit.DishList
+import com.tinkernorth.dish.ui.kit.DishOverlayDetailTopAppBarContainer
+import com.tinkernorth.dish.ui.kit.DishPredictiveBackContainer
 import com.tinkernorth.dish.ui.kit.DishPrimaryButton
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.kit.DishSlotMeter
 import com.tinkernorth.dish.ui.kit.DishStatusMark
 import com.tinkernorth.dish.ui.kit.DishStatusUi
-import com.tinkernorth.dish.ui.kit.LocalDishBottomChromeClearance
+import com.tinkernorth.dish.ui.kit.DishText
+import com.tinkernorth.dish.ui.kit.DishTextButton
+import com.tinkernorth.dish.ui.kit.DishWrapRow
+import com.tinkernorth.dish.ui.kit.dishFocusRing
+import com.tinkernorth.dish.ui.kit.drawDishSurface
+import com.tinkernorth.dish.ui.kit.rememberDishClearedContentPadding
+import com.tinkernorth.dish.ui.kit.toDishList
+import com.tinkernorth.dish.ui.theme.DishColorRipple
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishShape
 import com.tinkernorth.dish.ui.theme.DishSize
@@ -91,6 +96,7 @@ data class PcDetailUi(
     val canDisconnect: Boolean = false,
     val disconnectLabelRes: Int = R.string.dish_disconnect,
     val canForget: Boolean = false,
+    val canPinShortcut: Boolean = false,
 )
 
 @Immutable
@@ -106,6 +112,8 @@ sealed interface PcDetailIntent {
     data object ForgetConfirmed : PcDetailIntent
 
     data object InspectHost : PcDetailIntent
+
+    data object PinToHomeScreen : PcDetailIntent
 
     data class OpenController(
         val slotId: String,
@@ -126,24 +134,41 @@ fun PcDetailScreen(
     modifier: Modifier = Modifier,
 ) {
     var confirmForget by rememberSaveable { mutableStateOf(false) }
-    BackHandler(enabled = showBackButton, onBack = onBack)
+    val listState = remember(ui.id) { LazyListState() }
+    val subtitle = if (ui.address.isNullOrBlank()) ui.kindLabel else "${ui.kindLabel} · ${ui.address}"
 
-    Box(contentAlignment = Alignment.TopCenter, modifier = modifier.fillMaxSize()) {
-        Column(modifier = Modifier.widthIn(max = DishLayout.contentMaxReading).fillMaxSize()) {
-            PcDetailTopBar(
-                name = ui.name,
-                subtitle = if (ui.address.isNullOrBlank()) ui.kindLabel else "${ui.kindLabel} · ${ui.address}",
+    DishPredictiveBackContainer(
+        enabled = showBackButton,
+        onBack = onBack,
+        modifier = modifier.fillMaxSize(),
+    ) {
+        Box(contentAlignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize()) {
+            DishOverlayDetailTopAppBarContainer(
+                title = ui.name,
+                subtitle = subtitle,
                 showBackButton = showBackButton,
+                backDescription = stringResource(id = R.string.action_back),
                 onBack = onBack,
-            )
-            PcDetailBody(ui = ui, onIntent = onIntent, onRequestForget = { confirmForget = true })
+                resetKey = ui.id,
+                subtitleOverflow = TextOverflow.MiddleEllipsis,
+                modifier = Modifier.widthIn(max = DishLayout.contentMaxReading).fillMaxSize(),
+            ) { topBarPadding ->
+                PcDetailBody(
+                    ui = ui,
+                    listState = listState,
+                    topBarPadding = topBarPadding,
+                    onIntent = onIntent,
+                    onRequestForget = { confirmForget = true },
+                )
+            }
         }
     }
 
     if (confirmForget) {
+        val boundNames = remember(ui.boundControllerNames) { ui.boundControllerNames.toDishList() }
         ConfirmForgetPcDialog(
             pcName = ui.name,
-            boundControllerNames = ui.boundControllerNames,
+            boundControllerNames = boundNames,
             onDismiss = { confirmForget = false },
             onConfirm = {
                 confirmForgetAndClose(
@@ -158,18 +183,21 @@ fun PcDetailScreen(
 @Composable
 private fun PcDetailBody(
     ui: PcDetailUi,
+    listState: LazyListState,
+    topBarPadding: Dp,
     onIntent: (PcDetailIntent) -> Unit,
     onRequestForget: () -> Unit,
 ) {
-    val bottomClearance = LocalDishBottomChromeClearance.current
+    val contentPadding =
+        rememberDishClearedContentPadding(
+            start = DishSpace.s8,
+            top = topBarPadding + DishSpace.s6,
+            end = DishSpace.s8,
+            baseBottom = DishSpace.s6,
+        )
     LazyColumn(
-        contentPadding =
-            PaddingValues(
-                start = DishSpace.s8,
-                top = DishSpace.s6,
-                end = DishSpace.s8,
-                bottom = DishSpace.s6 + bottomClearance,
-            ),
+        state = listState,
+        contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(DishSpace.s6),
         modifier = Modifier.fillMaxSize(),
     ) {
@@ -198,40 +226,12 @@ private fun PcDetailBody(
                 canDisconnect = ui.canDisconnect,
                 disconnectLabelRes = ui.disconnectLabelRes,
                 canForget = ui.canForget,
+                canPinShortcut = ui.canPinShortcut,
                 onDisconnect = { onIntent(PcDetailIntent.Disconnect) },
                 onInspect = { onIntent(PcDetailIntent.InspectHost) },
+                onPinShortcut = { onIntent(PcDetailIntent.PinToHomeScreen) },
                 onRequestForget = onRequestForget,
             )
-        }
-    }
-}
-
-@Composable
-private fun PcDetailTopBar(
-    name: String,
-    subtitle: String,
-    showBackButton: Boolean,
-    onBack: () -> Unit,
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = DishSpace.s6, vertical = DishSpace.s4),
-    ) {
-        if (showBackButton) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_chevron_left),
-                    contentDescription = stringResource(id = R.string.action_back),
-                    tint = DishTheme.colors.onSurface,
-                )
-            }
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = name, style = DishType.heading, color = DishTheme.colors.onSurface)
-            Text(text = subtitle, style = DishType.caption, color = DishTheme.colors.muted)
         }
     }
 }
@@ -247,12 +247,12 @@ private fun PcStatusAndSlotsCard(
             horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
         ) {
             DishStatusMark(mark = ui.status.mark, tone = ui.status.tone)
-            Text(text = ui.status.label, style = DishType.detail, color = DishTheme.colors.onSurface)
+            DishText(text = ui.status.label, style = DishType.detail, color = DishTheme.colors.onSurface)
         }
         Spacer(modifier = Modifier.height(DishSpace.s4))
         DishEyebrow(text = stringResource(id = R.string.dish_session))
         Spacer(modifier = Modifier.height(DishSpace.s2))
-        Text(text = ui.sessionSummary, style = DishType.detail, color = DishTheme.colors.onSurface)
+        DishText(text = ui.sessionSummary, style = DishType.detail, color = DishTheme.colors.onSurface)
         if (ui.showSlotMeter && ui.maxSlots > 0) {
             Spacer(modifier = Modifier.height(DishSpace.s4))
             DishSlotMeter(ownSlots = ui.ownSlots, otherSlots = ui.otherSlots, maxSlots = ui.maxSlots)
@@ -287,33 +287,35 @@ private fun PcBoundControllerRow(
     controller: PcBoundControllerUi,
     onOpen: () -> Unit,
 ) {
-    val borderColor = DishTheme.colors.outlineSubtle
-    val border = remember(borderColor) { BorderStroke(1.dp, borderColor) }
-    Surface(
-        onClick = onOpen,
-        shape = DishShape.control,
-        color = DishTheme.colors.controlFill,
-        border = border,
-        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = DishSize.target),
+    val colors = DishTheme.colors
+    val ripple = remember(colors.onSurface) { DishColorRipple(color = colors.onSurface) }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = DishSize.target)
+                .dishFocusRing(shape = DishShape.control, color = colors.primary)
+                .clip(DishShape.control)
+                .drawDishSurface(
+                    shape = DishShape.control,
+                    fillColor = colors.controlFill,
+                    borderColor = colors.outlineSubtle,
+                ).clickable(
+                    interactionSource = null,
+                    indication = ripple,
+                    role = Role.Button,
+                    onClick = onOpen,
+                ).padding(horizontal = DishSpace.s6, vertical = DishSpace.s3),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = DishSpace.s6, vertical = DishSpace.s3),
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = controller.name, style = DishType.detail, color = DishTheme.colors.onSurface)
-                if (controller.detail.isNotBlank()) {
-                    Text(text = controller.detail, style = DishType.caption, color = DishTheme.colors.muted)
-                }
+        Column(modifier = Modifier.weight(1f)) {
+            DishText(text = controller.name, style = DishType.detail, color = colors.onSurface)
+            if (controller.detail.isNotBlank()) {
+                DishText(text = controller.detail, style = DishType.caption, color = colors.muted)
             }
-            Icon(
-                painter = painterResource(id = R.drawable.ic_chevron_right),
-                contentDescription = null,
-                tint = DishTheme.colors.muted,
-                modifier = Modifier.size(DishSize.glyphSm),
-            )
         }
+        DishChevronRight(color = colors.muted)
     }
 }
 
@@ -325,7 +327,7 @@ private fun PcPointerCard(
     DishCard {
         DishEyebrow(text = stringResource(id = R.string.dish_pointer))
         Spacer(modifier = Modifier.height(DishSpace.s2))
-        Text(text = ui.pointerSummary, style = DishType.detail, color = DishTheme.colors.onSurface)
+        DishText(text = ui.pointerSummary, style = DishType.detail, color = DishTheme.colors.onSurface)
         if (ui.canOpenMouse || ui.openMouseDisabledReason != null) {
             Spacer(modifier = Modifier.height(DishSpace.s4))
             DishPrimaryButton(
@@ -335,7 +337,7 @@ private fun PcPointerCard(
             )
             if (!ui.canOpenMouse && ui.openMouseDisabledReason != null) {
                 Spacer(modifier = Modifier.height(DishSpace.s2))
-                Text(text = ui.openMouseDisabledReason, style = DishType.caption, color = DishTheme.colors.muted)
+                DishText(text = ui.openMouseDisabledReason, style = DishType.caption, color = DishTheme.colors.muted)
             }
         }
     }
@@ -346,7 +348,7 @@ private fun PcSecurityCard(fingerprint: String) {
     DishCard {
         DishEyebrow(text = stringResource(id = R.string.pc_detail_security_eyebrow))
         Spacer(modifier = Modifier.height(DishSpace.s2))
-        Text(text = fingerprint, style = DishType.monoDetail, color = DishTheme.colors.muted)
+        DishText(text = fingerprint, style = DishType.monoDetail, color = DishTheme.colors.muted)
     }
 }
 
@@ -355,12 +357,17 @@ private fun PcManagementCard(
     canDisconnect: Boolean,
     disconnectLabelRes: Int,
     canForget: Boolean,
+    canPinShortcut: Boolean,
     onDisconnect: () -> Unit,
     onInspect: () -> Unit,
+    onPinShortcut: () -> Unit,
     onRequestForget: () -> Unit,
 ) {
     DishCard {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(DishSpace.s4)) {
+        DishWrapRow(
+            horizontalSpacing = DishSpace.s4,
+            verticalSpacing = DishSpace.s3,
+        ) {
             if (canDisconnect) {
                 DishSecondaryButton(
                     text = stringResource(id = disconnectLabelRes),
@@ -371,19 +378,27 @@ private fun PcManagementCard(
                 text = stringResource(id = R.string.pc_detail_inspect),
                 onClick = onInspect,
             )
+            if (canPinShortcut) {
+                DishSecondaryButton(
+                    text = stringResource(id = R.string.pc_detail_pin_shortcut),
+                    onClick = onPinShortcut,
+                )
+            }
             if (canForget) {
-                TextButton(onClick = onRequestForget) {
-                    Text(text = stringResource(id = R.string.dish_forget), color = DishTheme.colors.error)
-                }
+                DishTextButton(
+                    text = stringResource(id = R.string.dish_forget),
+                    contentColor = DishTheme.colors.error,
+                    onClick = onRequestForget,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun ConfirmForgetPcDialog(
+internal fun ConfirmForgetPcDialog(
     pcName: String,
-    boundControllerNames: List<String>,
+    boundControllerNames: DishList<String>,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
@@ -399,17 +414,20 @@ private fun ConfirmForgetPcDialog(
         }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(text = stringResource(id = R.string.pc_forget_confirm_title, pcName)) },
-        text = { Text(text = body) },
+        title = { DishText(text = stringResource(id = R.string.pc_forget_confirm_title, pcName), style = DishType.heading) },
+        text = { DishText(text = body, style = DishType.detail) },
         confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text(text = stringResource(id = R.string.dish_forget), color = DishTheme.colors.error)
-            }
+            DishTextButton(
+                text = stringResource(id = R.string.dish_forget),
+                contentColor = DishTheme.colors.error,
+                onClick = onConfirm,
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(text = stringResource(id = R.string.dish_cancel))
-            }
+            DishTextButton(
+                text = stringResource(id = R.string.dish_cancel),
+                onClick = onDismiss,
+            )
         },
     )
 }

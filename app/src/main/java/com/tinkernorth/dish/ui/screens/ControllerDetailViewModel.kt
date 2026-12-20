@@ -22,8 +22,12 @@ import com.tinkernorth.dish.repository.TrackpadPick
 import com.tinkernorth.dish.source.store.ButtonRemapStore
 import com.tinkernorth.dish.source.store.ControllerDeadzoneStore
 import com.tinkernorth.dish.source.store.GlobalFeatureSettings
+import com.tinkernorth.dish.source.store.MicEnabledStore
+import com.tinkernorth.dish.source.store.MotionEnabledStore
 import com.tinkernorth.dish.source.store.RemapButton
+import com.tinkernorth.dish.source.store.RumbleEnabledStore
 import com.tinkernorth.dish.source.store.SlotToggleStores
+import com.tinkernorth.dish.source.store.SpeakerEnabledStore
 import com.tinkernorth.dish.source.store.StickDeadzones
 import com.tinkernorth.dish.source.system.MicPermissionGate
 import com.tinkernorth.dish.source.usb.PathChoice
@@ -36,7 +40,10 @@ import com.tinkernorth.dish.ui.main.identityForDevice
 import com.tinkernorth.dish.ui.main.isSlotStreaming
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 
 data class UnboundUndoToken(
@@ -67,6 +74,48 @@ class ControllerDetailViewModel
         val speakerState: StateFlow<Map<String, Boolean>> get() = toggles.speaker.state
         val trackpadState: StateFlow<Map<String, TrackpadPick>> get() = toggles.trackpadPick.state
         val devices: StateFlow<Map<Int, PhysicalGamepadRegistry.Device>> get() = pads.registry.devices
+
+        /** Slot-scoped deadzone projection so detail leaves ignore edits to other slots. */
+        fun deadzoneFor(slotId: String): Flow<StickDeadzones> =
+            deadzones.state
+                .map { it[slotId] ?: StickDeadzones() }
+                .distinctUntilChanged()
+
+        /** Slot-scoped motion toggle projection. */
+        fun motionFor(slotId: String): Flow<Boolean> =
+            toggles.motion.state
+                .map { it[slotId] ?: MotionEnabledStore.DEFAULT_ENABLED }
+                .distinctUntilChanged()
+
+        /** Slot-scoped rumble toggle projection. */
+        fun rumbleFor(slotId: String): Flow<Boolean> =
+            toggles.rumble.state
+                .map { it[slotId] ?: RumbleEnabledStore.DEFAULT_ENABLED }
+                .distinctUntilChanged()
+
+        /** Slot-scoped microphone toggle projection. */
+        fun micFor(slotId: String): Flow<Boolean> =
+            toggles.mic.state
+                .map { it[slotId] ?: MicEnabledStore.DEFAULT_ENABLED }
+                .distinctUntilChanged()
+
+        /** Slot-scoped speaker toggle projection. */
+        fun speakerFor(slotId: String): Flow<Boolean> =
+            toggles.speaker.state
+                .map { it[slotId] ?: SpeakerEnabledStore.DEFAULT_ENABLED }
+                .distinctUntilChanged()
+
+        /** Slot-scoped Steam Controller trackpad pick projection. */
+        fun trackpadFor(slotId: String): Flow<TrackpadPick?> =
+            toggles.trackpadPick.state
+                .map { it[slotId] }
+                .distinctUntilChanged()
+
+        /** Slot-scoped button remap overrides projection. */
+        fun remapsFor(slotId: String): Flow<Map<RemapButton, RemapButton>> =
+            remaps.state
+                .map { it[slotId].orEmpty() }
+                .distinctUntilChanged()
 
         /** Captures the hardware identity behind [slotId] so selections follow USB twin swaps. */
         fun identityFor(slotId: String): LogicalControllerIdentity =

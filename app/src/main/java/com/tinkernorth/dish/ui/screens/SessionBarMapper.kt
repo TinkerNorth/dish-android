@@ -16,6 +16,7 @@ import com.tinkernorth.dish.source.update.UpdateNoticeStatus
 import com.tinkernorth.dish.ui.kit.DishSessionBarUi
 import com.tinkernorth.dish.ui.kit.DishSessionEntryUi
 import com.tinkernorth.dish.ui.kit.DishUpdateChipUi
+import com.tinkernorth.dish.ui.kit.toDishList
 import com.tinkernorth.dish.ui.update.PillLine
 import com.tinkernorth.dish.ui.update.updatePillCopy
 
@@ -56,7 +57,7 @@ fun mapSessionBar(
         canDim = playState.playing.isNotEmpty() || totalPads > 0,
         canFloatTile = canFloatTile && hasDirectPad,
         canKeepInBackground = hasDirectPad,
-        entries = entries,
+        entries = entries.toDishList(),
     )
 }
 

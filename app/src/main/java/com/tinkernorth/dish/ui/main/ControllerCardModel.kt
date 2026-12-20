@@ -12,6 +12,7 @@ import com.tinkernorth.dish.composer.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.core.net.moonlight.AUTO
 import com.tinkernorth.dish.hotpath.input.Transport
+import com.tinkernorth.dish.source.inputrate.SlotInputRates
 import com.tinkernorth.dish.ui.common.StatusMarkKind
 import com.tinkernorth.dish.ui.common.StatusTone
 import com.tinkernorth.dish.ui.common.bundledControllerTypeLabelRes
@@ -207,7 +208,7 @@ internal fun mapControllerCard(row: ControllerRow): ControllerCardDisplay {
         status = controllerStatusDisplay(row),
         sendsTo = controllerSendsToDisplay(row),
         emulateAs = controllerEmulateAsDisplay(slot),
-        rates = controllerRatesDisplay(row),
+        rates = controllerRatesDisplayFor(row, row.inputRates, row.screenPeakHz, row.pathCard?.directPollHz),
         actionBar = controllerActionBarDisplay(row),
     )
 }
@@ -258,7 +259,12 @@ private fun controllerEmulateAsDisplay(slot: ControllerSlot): EmulateAsDisplay {
     }
 }
 
-private fun controllerRatesDisplay(row: ControllerRow): RatesDisplay {
+internal fun controllerRatesDisplayFor(
+    row: ControllerRow,
+    inputRates: SlotInputRates?,
+    screenPeakHz: Int,
+    directPollHz: Int?,
+): RatesDisplay {
     val slot = row.slot
     val bound = slot.boundStatus
     if (bound?.kind == ConnectionKind.BLUETOOTH) {
@@ -267,10 +273,10 @@ private fun controllerRatesDisplay(row: ControllerRow): RatesDisplay {
     if (slot.isDisconnecting || !isSlotStreaming(bound, row.slotAssignment)) {
         return RatesDisplay.Empty(R.string.card_value_not_streaming)
     }
-    val inputRate = primaryRateDisplay(row)
+    val inputRate = primaryRateDisplayFor(row, inputRates, screenPeakHz, directPollHz)
     val motionRate =
         if (motionRateUserFacingOn(row.motionCap, bound)) {
-            val hz = row.inputRates?.gyroHz ?: 0
+            val hz = inputRates?.gyroHz ?: 0
             if (hz > 0) RateValueDisplay.Measured(hz) else RateValueDisplay.Pending
         } else {
             null
@@ -278,17 +284,22 @@ private fun controllerRatesDisplay(row: ControllerRow): RatesDisplay {
     return RatesDisplay.Active(input = inputRate, motion = motionRate)
 }
 
-private fun primaryRateDisplay(row: ControllerRow): RateValueDisplay {
+private fun primaryRateDisplayFor(
+    row: ControllerRow,
+    inputRates: SlotInputRates?,
+    screenPeakHz: Int,
+    directPollHz: Int?,
+): RateValueDisplay {
     if (row.slot.inputType == SlotInputType.VIRTUAL) {
-        return if (row.screenPeakHz > 0) RateValueDisplay.Peak(row.screenPeakHz) else RateValueDisplay.Pending
+        return if (screenPeakHz > 0) RateValueDisplay.Peak(screenPeakHz) else RateValueDisplay.Pending
     }
-    val directHz = row.pathCard?.directPollHz ?: 0
+    val directHz = directPollHz ?: 0
     if (row.pathCard?.currentMode == InputPathMode.Direct && directHz > 0) {
         return RateValueDisplay.Measured(directHz)
     }
-    val measuredHz = row.inputRates?.controllerHz ?: 0
+    val measuredHz = inputRates?.controllerHz ?: 0
     if (measuredHz > 0) return RateValueDisplay.Measured(measuredHz)
-    val peakHz = row.inputRates?.controllerPeakHz ?: 0
+    val peakHz = inputRates?.controllerPeakHz ?: 0
     return if (peakHz > 0) RateValueDisplay.Peak(peakHz) else RateValueDisplay.Pending
 }
 

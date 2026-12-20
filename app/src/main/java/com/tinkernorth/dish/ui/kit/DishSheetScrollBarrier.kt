@@ -16,29 +16,61 @@ import androidx.compose.ui.unit.Velocity
 
 /**
  * Nested-scroll barrier placed around scrollable bodies inside Material 3 `ModalBottomSheet`s
- * (D-84.1): absorbs unconsumed vertical post-scroll deltas and post-fling velocity so scrolling or
- * flinging back to the top of a sheet list never leaks into the outer sheet's swipe-to-dismiss
- * `AnchoredDraggable` (preventing top-edge bounce/oscillation loops). Dragging the sheet's drag
- * handle, pinned header, or pinned footer outside this barrier continues to dismiss the sheet.
+ * (D-84.1): tracks [absorbedInnerScrollInCurrentDrag] so a fresh downward drag starting at scroll
+ * offset 0 passes cleanly through to `ModalBottomSheet` for swipe-to-dismiss, while any drag or
+ * fling that already scrolled inner content absorbs vertical overflow and post-fling bounce
+ * velocity (preventing top-edge bounce/oscillation loops).
  */
 internal class DishSheetScrollBarrier(
     private val enabled: () -> Boolean = { true },
 ) : NestedScrollConnection {
+    private var absorbedInnerScrollInCurrentDrag = false
+    private var lastSource: NestedScrollSource? = null
+
     override fun onPostScroll(
         consumed: Offset,
         available: Offset,
         source: NestedScrollSource,
-    ): Offset = if (enabled()) Offset(x = 0f, y = available.y) else Offset.Zero
+    ): Offset {
+        val previousSource = lastSource
+        lastSource = source
+        if (!enabled()) {
+            absorbedInnerScrollInCurrentDrag = false
+            return Offset.Zero
+        }
+        if (previousSource == NestedScrollSource.SideEffect && source == NestedScrollSource.UserInput) {
+            absorbedInnerScrollInCurrentDrag = false
+        }
+        if (consumed.y != 0f) {
+            absorbedInnerScrollInCurrentDrag = true
+            return Offset(x = 0f, y = available.y)
+        }
+        val isFreshDownwardDrag =
+            source == NestedScrollSource.UserInput &&
+                available.y > 0f &&
+                !absorbedInnerScrollInCurrentDrag
+        return if (isFreshDownwardDrag) {
+            Offset.Zero
+        } else {
+            Offset(x = 0f, y = available.y)
+        }
+    }
 
     override suspend fun onPostFling(
         consumed: Velocity,
         available: Velocity,
-    ): Velocity = if (enabled()) Velocity(x = 0f, y = available.y) else Velocity.Zero
+    ): Velocity {
+        val shouldAbsorb =
+            enabled() && (absorbedInnerScrollInCurrentDrag || consumed.y != 0f || available.y < 0f)
+        absorbedInnerScrollInCurrentDrag = false
+        lastSource = null
+        return if (shouldAbsorb) Velocity(x = 0f, y = available.y) else Velocity.Zero
+    }
 }
 
 /**
- * Isolates vertical scroll and fling overflow from an enclosing `ModalBottomSheet` while
- * preserving horizontal nested scroll and allowing the drag handle and pinned chrome to dismiss.
+ * Isolates mid-scroll vertical overflow and fling bounce from an enclosing `ModalBottomSheet`
+ * while preserving fresh swipe-to-dismiss from scroll offset 0 and horizontal nested scroll.
  */
 @Composable
 fun Modifier.dishIsolateSheetScroll(enabled: () -> Boolean = { true }): Modifier {

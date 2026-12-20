@@ -99,4 +99,15 @@ class RememberedSatelliteRepositoryTest {
         repo.clear()
         assertEquals(emptyList<RememberedSatellite>(), repo.entries.value)
     }
+
+    @Test
+    fun `all and get serve in-memory cache without re-reading SharedPreferences`() {
+        val (ctx, store) = mapBackedPrefs()
+        val repo = RememberedSatelliteRepository(ctx, json)
+        repo.put(sat(id = "satellite:mid:abc", name = "Den"))
+
+        store.clear()
+        assertEquals(listOf("satellite:mid:abc"), repo.all().map { it.id })
+        assertEquals("Den", repo.get("satellite:mid:abc")?.name)
+    }
 }

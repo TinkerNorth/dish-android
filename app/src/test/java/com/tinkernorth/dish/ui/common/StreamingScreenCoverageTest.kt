@@ -155,10 +155,19 @@ class StreamingScreenCoverageTest {
 
     private fun declaresPictureInPicture(activityTag: String): Boolean = activityTag.contains("android:supportsPictureInPicture=\"true\"")
 
+    // MainActivity renders the live microphone indicator in Compose chrome (DishSessionBar inside
+    // composeMainShell) and suppresses the legacy floating XML mic chip, so activity_main.xml omits
+    // the dead overlay_mic_chip include while still carrying the low-power chip and stream tile.
     private fun hasOverlayIncludes(file: File): Boolean {
         val xml = file.readText()
+        val hasMicIndicator =
+            if (file.name == "activity_main.xml") {
+                xml.contains("composeMainShell")
+            } else {
+                xml.contains("@layout/overlay_mic_chip")
+            }
         return xml.contains("@layout/overlay_low_power_chip") &&
-            xml.contains("@layout/overlay_mic_chip") &&
+            hasMicIndicator &&
             xml.contains("@layout/overlay_stream_tile")
     }
 

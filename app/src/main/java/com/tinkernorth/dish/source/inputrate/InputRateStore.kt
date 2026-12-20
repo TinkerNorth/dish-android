@@ -11,6 +11,9 @@ import com.tinkernorth.dish.source.lowpower.LowPowerSignal
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -65,6 +68,14 @@ class InputRateStore
         private val motionCounts = ConcurrentHashMap<String, AtomicLong>()
         private val screenCount = AtomicLong()
 
+        private val _uiRates = MutableStateFlow(InputRates())
+
+        /**
+         * UI-facing input rates stripped of [SlotInputRates.lastInputAtMs] and deduplicated, so
+         * UI observers never wake on steady-rate 500 ms timestamp ticks.
+         */
+        val uiRates: StateFlow<InputRates> = _uiRates.asStateFlow()
+
         private var rebaselineNeeded = false
         private var job: Job? = null
 
@@ -104,7 +115,12 @@ class InputRateStore
             screenTracker.update(screenCount.get(), nowMs)
             trackers.keys.retainAll(sampled.liveSlotIds)
             motionCounts.keys.retainAll(sampled.liveSlotIds)
-            setState(InputRates(screenPeakHz = screenTracker.peakHz, slots = sampled.slots))
+            val full = InputRates(screenPeakHz = screenTracker.peakHz, slots = sampled.slots)
+            setState(full)
+            val stripped = stripInputRateTimestamps(full)
+            if (_uiRates.value != stripped) {
+                _uiRates.value = stripped
+            }
         }
 
         // liveSlotIds is every slot that exists, which is not the same as every slot that
@@ -174,3 +190,9 @@ class InputRateStore
             const val SAMPLE_INTERVAL_MS = 500L
         }
     }
+
+internal fun stripInputRateTimestamps(rates: InputRates): InputRates =
+    InputRates(
+        screenPeakHz = rates.screenPeakHz,
+        slots = rates.slots.mapValues { (_, slotRates) -> slotRates.copy(lastInputAtMs = 0L) },
+    )

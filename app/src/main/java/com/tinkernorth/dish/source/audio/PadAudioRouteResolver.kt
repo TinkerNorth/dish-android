@@ -11,7 +11,8 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
-import android.os.Looper
+import android.os.HandlerThread
+import android.os.Process
 import android.util.Log
 import androidx.annotation.ChecksSdkIntAtLeast
 import com.tinkernorth.dish.core.jni.PhysicalInputNative
@@ -47,7 +48,9 @@ class PadAudioRouteResolver
         private val usbManager: UsbManager? =
             context.getSystemService(Context.USB_SERVICE) as? UsbManager
 
-        @Volatile private var installed = false
+        private val installLock = Any()
+        private var installed = false
+        private var callbackThread: HandlerThread? = null
 
         private inner class AudioDeviceWatcher : AudioDeviceCallback() {
             override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) = resolve()
@@ -63,14 +66,31 @@ class PadAudioRouteResolver
          * would advertise a cap for an endpoint that is no longer there.
          */
         fun install() {
-            if (installed) return
-            installed = true
-            val manager = audioManager
-            if (manager == null) {
-                Log.w(TAG, "no AudioManager, physical pads advertise no audio endpoints")
-                return
+            synchronized(installLock) {
+                if (installed) return
+                installed = true
+                val manager = audioManager
+                if (manager == null) {
+                    Log.w(TAG, "no AudioManager, physical pads advertise no audio endpoints")
+                    return
+                }
+                val thread =
+                    HandlerThread("dish-pad-audio", Process.THREAD_PRIORITY_BACKGROUND).also {
+                        it.start()
+                    }
+                callbackThread = thread
+                manager.registerAudioDeviceCallback(callback, Handler(thread.looper))
             }
-            manager.registerAudioDeviceCallback(callback, Handler(Looper.getMainLooper()))
+        }
+
+        fun uninstall() {
+            synchronized(installLock) {
+                if (!installed) return
+                installed = false
+                audioManager?.unregisterAudioDeviceCallback(callback)
+                callbackThread?.quitSafely()
+                callbackThread = null
+            }
         }
 
         /** Re-read both lists and republish. Cheap, and the only writer of the table. */

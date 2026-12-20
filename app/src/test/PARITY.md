@@ -9,7 +9,7 @@
 > vocabulary.
 >
 > Legend: works · shipped but not verified on real hardware · not available · deferred. Verified
-> against the code on 2026-11-23.
+> against the code on 2026-12-19.
 
 ## 1. What this client does
 
@@ -28,7 +28,7 @@
 
 | Item | Why it waits |
 |---|---|
-| Baseline-profile generation on pull requests | `:baselineprofile:assembleBenchmarkRelease` now compiles and assembles on every pull request in `android-ci.yml` so the generator module cannot bitrot; full emulator profile generation remains tag-time in `release.yml` because it needs a dedicated ~15-minute emulator lane |
+| Baseline-profile generation on pull requests | `:baselineprofile:assembleBenchmarkRelease` compiles and assembles on every pull request in `android-ci.yml` so the generator module cannot bitrot, and `BaselineProfileFreshnessTest` (in `:app:checkArchitecture` / JVM unit tests) verifies BOTH `baseline-prof.txt` and `startup-prof.txt` on every PR (HRF `[HSP]+L` prefixes, exact JVM descriptors for required hot composables and core cold-startup symbols, zero stale non-synthetic `com/tinkernorth/dish/ui/` method or class rules, zero `ActiveBenchFixtureSeeder` rules, and zero `SetupInputActivity` startup leaks); Compose regressions are further gated on every PR by `:app:verifyComposeMetrics`, `ComposePerformanceRulesTest`, and `ComposePerformanceBudgetTest` (in `instrumented`). Full emulator profile generation runs on demand (`./gradlew :app:generateBaselineProfile`) and at tag-time in `release.yml` because it needs a dedicated ~15-minute KVM emulator lane |
 | The 32-bit ARM qemu lane on a laptop | the pacing-sensitive tests (`LockLaws.TheRunReachedEveryRoleAndEveryPath`, `send_path_bench_smoke`) miss their deadlines under qemu on a Mac; `ci-local.sh --with-armv7` runs it in a container on a machine you can leave alone, CI runs it on a runner |
 | Vulnerability scanning of the fetched C sources | libsodium and Opus are fetched by CMake at configure time and pinned by version and SHA-256. OSV-Scanner reads no manifest for them, and CodeQL skips them (`.github/codeql/codeql-config.yml`). `.github/workflows/native-advisories.yml` now builds the components SBOM (`scripts/sbom.py`) and scans them by CPE with SHA-256-pinned Grype both weekly (between releases) and on every PR/push touching `CMakeLists.txt`, `app/gradle.lockfile`, or `scripts/sbom.py`, alongside the release hardening dry run |
 | The upload to Google Play on pull requests | it needs `PLAY_SERVICE_ACCOUNT_JSON`, which a pull request does not get. A pull request installs the tools the same way ("Release tooling") and holds the workflows' `fastlane supply` options to the installed fastlane (`scripts/check_fastlane_options.py`); the upload itself is rehearsed by hand before a tag, with "Play Listing Sync" left on `validate_only` (CONTRIBUTING, "The dry run before the tag") |

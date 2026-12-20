@@ -34,6 +34,7 @@ internal fun satelliteKnownCardUi(
     context: Context,
     row: SatelliteRow.Known,
     selected: Boolean = false,
+    includeLiveTelemetry: Boolean = true,
 ): DishPcCardUi {
     val display = mapSatelliteKnownCard(row)
     val online = row.summary.live == LinkState.Connected
@@ -46,6 +47,7 @@ internal fun satelliteKnownCardUi(
         maxSlots = row.maxSlots,
         showSlotMeter = online && row.maxSlots > 0,
         selected = selected,
+        includeLiveTelemetry = includeLiveTelemetry,
     )
 }
 
@@ -65,6 +67,7 @@ internal fun moonlightKnownCardUi(
     context: Context,
     row: MoonlightRow.Known,
     selected: Boolean = false,
+    includeLiveTelemetry: Boolean = true,
 ): DishPcCardUi {
     val display = mapMoonlightKnownCard(row)
     val online = row.summary.live == LinkState.Connected
@@ -78,6 +81,7 @@ internal fun moonlightKnownCardUi(
         maxSlots = row.maxSlots,
         showSlotMeter = online && row.maxSlots > 0,
         selected = selected,
+        includeLiveTelemetry = includeLiveTelemetry,
     )
 }
 
@@ -114,6 +118,7 @@ private fun pcCardUiFromDisplay(
     maxSlots: Int = 0,
     showSlotMeter: Boolean = false,
     selected: Boolean = false,
+    includeLiveTelemetry: Boolean = true,
 ): DishPcCardUi =
     DishPcCardUi(
         id = id,
@@ -121,7 +126,7 @@ private fun pcCardUiFromDisplay(
         kindLabel = context.getString(display.kindRes),
         glyphRes = display.glyphRes,
         address = display.address,
-        status = pcStatusUiFrom(context, display.status),
+        status = pcStatusUiFrom(context, display.status, includeLiveTelemetry),
         sessionFact = pcFactRowFrom(context, context.getString(R.string.dish_session), display.session),
         pointerFact = pcFactRowFrom(context, context.getString(R.string.dish_pointer), display.pointer),
         ownSlots = ownSlots,
@@ -135,12 +140,18 @@ private fun pcCardUiFromDisplay(
 private fun pcStatusUiFrom(
     context: Context,
     status: PcStatusDisplay,
+    includeLiveTelemetry: Boolean = true,
 ): DishStatusUi =
     DishStatusUi(
         mark = status.mark.toDishMark(),
         tone = status.tone.toDishTone(),
         label = context.getString(status.stateRes),
-        latencyText = status.latencyMs?.let { String.format(Locale.ROOT, "%d ms", it) },
+        latencyText =
+            if (includeLiveTelemetry) {
+                status.latencyMs?.let { String.format(Locale.ROOT, "%d ms", it) }
+            } else {
+                null
+            },
         showUpdateReady = status.showUpdateReady,
         updateReadyLabel = if (status.showUpdateReady) context.getString(R.string.dish_update_ready) else null,
         banded = status.banded,

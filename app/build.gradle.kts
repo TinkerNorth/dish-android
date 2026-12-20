@@ -1,7 +1,22 @@
+import org.gradle.api.DefaultTask
+import org.gradle.api.GradleException
+import org.gradle.api.file.ConfigurableFileCollection
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.Property
 import org.gradle.api.provider.ValueSource
 import org.gradle.api.provider.ValueSourceParameters
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.OutputFile
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
 import org.gradle.process.ExecOperations
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 import java.io.ByteArrayOutputStream
+import java.io.File
 import javax.inject.Inject
 
 plugins {
@@ -21,6 +36,10 @@ if (firebaseEnabled) {
     apply(plugin = "com.google.gms.google-services")
     apply(plugin = "com.google.firebase.crashlytics")
 }
+
+// Opt-in per-ABI sideload APKs (`-Pdish.abiSplit=true`) alongside the universal APK.
+// Default stays false so CI tasks, release.yml, and check-builds.sh keep exact single-APK paths.
+val abiSplitEnabled = providers.gradleProperty("dish.abiSplit").orNull == "true"
 
 // Config-cache safe: git runs inside a ValueSource and env vars come from providers, so the version is
 // not read via process/exec state at configuration time the way System.getenv/ProcessBuilder would be.
@@ -80,15 +99,35 @@ android {
         // Orchestrator wipes app data (prefs, connection store) between tests.
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
 
-        // armeabi-v7a is the whole userland of the 32-bit Fire tablets and of older phones; x86_64
-        // serves emulators and Chromebooks, which lint's ChromeOsAbiSupport asks every build to keep.
-        ndk {
-            abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64")
+        if (!abiSplitEnabled) {
+            // armeabi-v7a is the whole userland of the 32-bit Fire tablets and of older phones; x86_64
+            // serves emulators and Chromebooks, which lint's ChromeOsAbiSupport asks every build to keep.
+            ndk {
+                abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64")
+            }
         }
 
         // Gates the opt-in hot-path latency instrumentation (HotPathBenchController).
         // Off for release; turned on for debug and the benchmark build type below.
         buildConfigField("boolean", "HOTPATH_BENCH", "false")
+    }
+
+    if (abiSplitEnabled) {
+        splits {
+            abi {
+                isEnable = true
+                reset()
+                include("armeabi-v7a", "arm64-v8a", "x86_64")
+                isUniversalApk = true
+            }
+        }
+        // Keep 32-bit x86 transitive AAR libs (e.g. Crashlytics NDK) out of the universal split
+        // APK since Dish only builds libsatellite.so for armeabi-v7a, arm64-v8a, and x86_64.
+        packaging {
+            jniLibs {
+                excludes += "lib/x86/**"
+            }
+        }
     }
 
     // Distribution channel decides how the app takes tips and who updates it. Every flavor ships the
@@ -137,16 +176,21 @@ android {
         // Custom `benchmark` buildType is outside the androidx.baselineprofile plugin's default
         // `release` hook, so wire the generated profile directory explicitly into `benchmark`.
         maybeCreate("benchmark").baselineProfiles.directories += "src/main/generated/baselineProfiles"
+        // Deterministic Compose benchmark & baseline-profile fixtures live outside `release` so
+        // shipped APKs compile only `src/release/java`'s no-op seeder.
+        listOf("debug", "benchmark", "nonMinifiedRelease", "benchmarkRelease").forEach { buildTypeName ->
+            maybeCreate(buildTypeName).kotlin.directories += "src/benchFixtures/java"
+        }
     }
 
     signingConfigs {
-        val keystoreFile = System.getenv("DISH_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
+        val keystoreFile = providers.environmentVariable("DISH_KEYSTORE_FILE").orNull?.takeIf { it.isNotBlank() }
         if (keystoreFile != null) {
             create("release") {
                 storeFile = file(keystoreFile)
-                storePassword = System.getenv("DISH_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("DISH_KEY_ALIAS")
-                keyPassword = System.getenv("DISH_KEY_PASSWORD")
+                storePassword = providers.environmentVariable("DISH_KEYSTORE_PASSWORD").orNull
+                keyAlias = providers.environmentVariable("DISH_KEY_ALIAS").orNull
+                keyPassword = providers.environmentVariable("DISH_KEY_PASSWORD").orNull
             }
         }
     }
@@ -187,6 +231,9 @@ android {
             matchingFallbacks += "release"
             buildConfigField("boolean", "HOTPATH_BENCH", "true")
         }
+        matching { it.name == "benchmarkRelease" }.configureEach {
+            proguardFile("proguard-benchmark-rules.pro")
+        }
     }
 
     compileOptions {
@@ -211,10 +258,22 @@ android {
         // SettingsActivity reads BuildConfig.VERSION_* directly; AGP 8 makes this opt-in.
         buildConfig = true
     }
+    androidResources {
+        localeFilters += listOf("en", "bs", "de", "es", "fr", "pt-rBR")
+    }
     packaging {
         jniLibs {
             // Map the 16KB-aligned .so straight from the APK instead of extracting to disk on install.
             useLegacyPackaging = false
+        }
+        resources {
+            excludes +=
+                setOf(
+                    "/META-INF/{AL2.0,LGPL2.1}",
+                    "DebugProbesKt.bin",
+                    "kotlin-tooling-metadata.json",
+                    "META-INF/androidx.*.version",
+                )
         }
     }
     externalNativeBuild {
@@ -273,16 +332,55 @@ android {
 }
 
 composeCompiler {
-    if (providers.gradleProperty("dish.composeMetrics").orNull == "true") {
-        val out = layout.buildDirectory.dir("compose_compiler")
-        metricsDestination.set(out)
-        reportsDestination.set(out)
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose_compiler_config.conf"))
+}
+
+if (providers.gradleProperty("dish.composeMetrics").orNull == "true") {
+    val metricsOutDir = layout.buildDirectory.dir("compose_compiler/githubDebug")
+    tasks.withType<KotlinCompile>().configureEach {
+        if (name == "compileGithubDebugKotlin") {
+            outputs.dir(metricsOutDir)
+            compilerOptions.freeCompilerArgs.addAll(
+                metricsOutDir.map { dir ->
+                    val path = dir.asFile.absolutePath
+                    listOf(
+                        "-P",
+                        "plugin:androidx.compose.compiler.plugins.kotlin:metricsDestination=$path",
+                        "-P",
+                        "plugin:androidx.compose.compiler.plugins.kotlin:reportsDestination=$path",
+                    )
+                },
+            )
+        }
     }
 }
 
 baselineProfile {
     mergeIntoMain = true
     dexLayoutOptimization = true
+    filter {
+        // Bench-only fixture seeders live outside `release` and must never enter shipped ART profiles.
+        exclude("com.tinkernorth.dish.bench.**")
+    }
+}
+
+val generatedBaselineProfilesDir = layout.projectDirectory.dir("src/main/generated/baselineProfiles")
+tasks.matching { it.name == "copyBaselineProfileIntoSrc" }.configureEach {
+    val dirProvider = generatedBaselineProfilesDir
+    doLast {
+        // androidx.baselineprofile:1.5.0 applies `filter { exclude(...) }` to baseline-profile
+        // entries but does not filter startup-profile entries before merging them into
+        // startup-prof.txt and baseline-prof.txt. Mirror the `dish.bench.**` exclude here so
+        // generated profiles never reference benchFixtures-only classes absent from release APKs.
+        val dir = dirProvider.asFile
+        listOf("baseline-prof.txt", "startup-prof.txt").forEach { fileName ->
+            val file = dir.resolve(fileName)
+            if (file.isFile) {
+                val filtered = file.readLines().filterNot { it.contains("Lcom/tinkernorth/dish/bench/") }
+                file.writeText(filtered.joinToString(separator = "\n", postfix = "\n"))
+            }
+        }
+    }
 }
 
 // Every lint analysis runs after every Hilt compilation in the same build. One analysis of the GitHub
@@ -298,7 +396,6 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.core.splashscreen)
     implementation(libs.androidx.profileinstaller)
-    implementation(libs.androidx.viewpager2)
     implementation(libs.androidx.window)
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.constraintlayout)
@@ -313,14 +410,11 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.compose.material3.adaptive)
-    implementation(libs.androidx.compose.material3.adaptive.layout)
-    implementation(libs.androidx.compose.material3.adaptive.navigation)
-    implementation(libs.androidx.compose.material3.adaptive.navigation.suite)
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
     implementation(libs.androidx.navigation.runtime.ktx)
     implementation(libs.androidx.games.activity)
     implementation(libs.kotlinx.serialization.json)
@@ -348,6 +442,8 @@ dependencies {
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.rules)
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.okhttp.tls)
     androidTestUtil(libs.androidx.test.orchestrator)
     "baselineProfile"(project(":baselineprofile"))
@@ -457,8 +553,15 @@ tasks.withType<Test>().configureEach {
                 "CHANGELOG.md",
             ),
             rootProject.fileTree("scripts") { include("*.sh", "*.py") },
+            rootProject.fileTree("baselineprofile/src/main") { include("**/*.kt") },
+            fileTree(layout.projectDirectory.dir("src/main/res/drawable")) { include("*.xml") },
+            fileTree(layout.projectDirectory.dir("src/main/res/layout")) { include("*.xml") },
             layout.projectDirectory.files(
+                "proguard-rules.pro",
+                "src/main/AndroidManifest.xml",
                 "src/test/PARITY.md",
+                "src/main/generated/baselineProfiles/baseline-prof.txt",
+                "src/main/generated/baselineProfiles/startup-prof.txt",
                 "src/main/cpp/CMakeLists.txt",
                 "src/test/cpp/CMakeLists.txt",
                 "src/main/res/navigation/nav_graph.xml",
@@ -467,6 +570,8 @@ tasks.withType<Test>().configureEach {
                 "src/main/res/values/dimens_primitives.xml",
                 "src/main/res/values/colors.xml",
                 "src/main/res/values-night/colors.xml",
+                "src/donate/res/values/colors.xml",
+                "src/donate/res/values-night/colors.xml",
                 "src/donate/res/values/dimens_primitives.xml",
             ),
         ).withPropertyName("documentedFacts")
@@ -486,22 +591,280 @@ tasks.withType<Test>().configureEach {
     jvmArgs("-XX:-DoEscapeAnalysis")
 }
 
-afterEvaluate {
+tasks.register<Test>("checkArchitecture") {
+    group = "verification"
+    description = "Run architecture, code-shape, suppression, singleton, boundary, UI, SPDX, and doc invariant tests."
+    // tasks.register defers realization until checkArchitecture is requested; copying FileCollections
+    // via TaskProvider.map would attach testGithubDebugUnitTest as a task dependency and run the full suite.
     val unitTest = tasks.named<Test>("testGithubDebugUnitTest").get()
-    tasks.register<Test>("checkArchitecture") {
-        group = "verification"
-        description = "Run architecture, code-shape, suppression, singleton, boundary, UI, SPDX, and doc invariant tests."
-        testClassesDirs = unitTest.testClassesDirs
-        classpath = unitTest.classpath
-        filter {
-            includeTestsMatching("com.tinkernorth.dish.architecture.*")
-            includeTestsMatching("com.tinkernorth.dish.res.LayoutResourceRulesTest")
-            includeTestsMatching("com.tinkernorth.dish.ui.common.StreamingScreenCoverageTest")
-            includeTestsMatching("com.tinkernorth.dish.core.jni.NativeLookupKeepRulesTest")
-            includeTestsMatching("com.tinkernorth.dish.docs.DocumentationAgreesWithCodeTest")
-            includeTestsMatching("com.tinkernorth.dish.source.store.BackupRulesTest")
+    testClassesDirs = unitTest.testClassesDirs
+    classpath = unitTest.classpath
+    filter {
+        includeTestsMatching("com.tinkernorth.dish.architecture.*")
+        includeTestsMatching("com.tinkernorth.dish.res.LayoutResourceRulesTest")
+        includeTestsMatching("com.tinkernorth.dish.ui.common.StreamingScreenCoverageTest")
+        includeTestsMatching("com.tinkernorth.dish.core.jni.NativeLookupKeepRulesTest")
+        includeTestsMatching("com.tinkernorth.dish.docs.DocumentationAgreesWithCodeTest")
+        includeTestsMatching("com.tinkernorth.dish.source.store.BackupRulesTest")
+        includeTestsMatching("com.tinkernorth.dish.ui.screens.D82ScrollAndChromeContractTest")
+        includeTestsMatching("com.tinkernorth.dish.ui.screens.D83CtaAndLoaderContractTest")
+        includeTestsMatching("com.tinkernorth.dish.ui.screens.D84BluetoothAndChromeContractTest")
+        includeTestsMatching("com.tinkernorth.dish.ui.screens.MainShellComposeRootIsolationTest")
+        includeTestsMatching("com.tinkernorth.dish.ui.screens.CardContextMenuAndRefreshPolicyTest")
+        includeTestsMatching("com.tinkernorth.dish.ui.kit.DishFoundationKitContractTest")
+    }
+}
+
+abstract class VerifyComposeMetricsTask : DefaultTask() {
+    @get:Input
+    abstract val metricsEnabled: Property<Boolean>
+
+    @get:Input
+    abstract val incrementalDisabled: Property<Boolean>
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val reportFiles: ConfigurableFileCollection
+
+    @get:Internal
+    abstract val metricsDir: DirectoryProperty
+
+    @get:OutputFile
+    abstract val markerFile: RegularFileProperty
+
+    @TaskAction
+    fun verify() {
+        if (!metricsEnabled.get() || !incrementalDisabled.get()) {
+            throw GradleException(
+                "verifyComposeMetrics requires -Pdish.composeMetrics=true -Pkotlin.incremental=false " +
+                    "(run: ./gradlew :app:verifyComposeMetrics -Pdish.composeMetrics=true -Pkotlin.incremental=false).",
+            )
+        }
+        val dir = metricsDir.get().asFile
+        val csvFile = dir.resolve("app-composables.csv")
+        val composablesFile = dir.resolve("app-composables.txt")
+        val classesFile = dir.resolve("app-classes.txt")
+        val logFile = dir.resolve("app-composables.log")
+        listOf(csvFile, composablesFile, classesFile).forEach { file ->
+            if (!file.isFile) {
+                throw GradleException("Expected Compose compiler report missing: ${file.absolutePath}")
+            }
+        }
+
+        val failures = mutableListOf<String>()
+        val uiComposableCount = checkCsv(csvFile, failures)
+        val matchedParamFunctions = checkParams(composablesFile, failures)
+        val uiClassCount = checkClasses(classesFile, failures)
+        checkApplierLog(logFile, failures)
+
+        if (failures.isNotEmpty()) {
+            val detail = failures.joinToString(separator = "\n  - ", prefix = "  - ")
+            throw GradleException("Compose compiler metrics gate failed (${failures.size} finding(s)):\n$detail")
+        }
+
+        val marker = markerFile.get().asFile
+        marker.parentFile.mkdirs()
+        marker.writeText(
+            "verified_composables=$uiComposableCount\n" +
+                "verified_param_functions=$matchedParamFunctions\n" +
+                "verified_classes=$uiClassCount\n",
+        )
+        logger.lifecycle(
+            "verifyComposeMetrics PASSED: $uiComposableCount UI composables ($matchedParamFunctions restartable checked), " +
+                "$uiClassCount Compose UI classes, 0 stability/skippability regressions.",
+        )
+    }
+
+    private fun isTargetComposablePackage(fqn: String): Boolean = COMPOSABLE_TARGET_PREFIXES.any(fqn::startsWith)
+
+    private fun isTargetClassPackage(fqn: String): Boolean = CLASS_TARGET_PREFIXES.any(fqn::startsWith)
+
+    private fun checkCsv(
+        csvFile: File,
+        failures: MutableList<String>,
+    ): Int {
+        val lines = csvFile.readLines().filter { it.isNotBlank() }
+        if (lines.isEmpty() || !lines.first().startsWith("package,name,composable,skippable,restartable")) {
+            failures.add("Unexpected header in ${csvFile.name}: ${lines.firstOrNull().orEmpty()}")
+            return 0
+        }
+        var uiCount = 0
+        for (line in lines.drop(1)) {
+            val cols = line.split(',')
+            if (cols.size < 5) continue
+            val fqn = cols[0]
+            if (!isTargetComposablePackage(fqn)) continue
+            uiCount++
+            val name = cols[1]
+            val skippable = cols[3] == "1"
+            val restartable = cols[4] == "1"
+            if (restartable && !skippable) {
+                failures.add("Non-skippable restartable composable: $fqn ($name)")
+            }
+        }
+        if (uiCount < MIN_UI_COMPOSABLES) {
+            failures.add("Completeness floor failed: expected >= $MIN_UI_COMPOSABLES UI composables, found $uiCount")
+        }
+        return uiCount
+    }
+
+    private fun checkParams(
+        composablesFile: File,
+        failures: MutableList<String>,
+    ): Int {
+        val headerRegex =
+            Regex("""\bfun (com\.tinkernorth\.dish\.ui\.(?:kit|screens|connections|main|settings|setup|theme)\.\S+)\(""")
+        var currentFqn: String? = null
+        var checkCurrent = false
+        var matchedUiFunctions = 0
+        for (line in composablesFile.readLines()) {
+            if (!line.startsWith(" ") && !line.startsWith(")")) {
+                val match = headerRegex.find(line)
+                currentFqn = match?.groupValues?.get(1)
+                checkCurrent = currentFqn != null && line.contains("restartable ")
+                if (checkCurrent) matchedUiFunctions++
+                continue
+            }
+            if (!checkCurrent || currentFqn == null) continue
+            val trimmed = line.trim()
+            if (trimmed.isEmpty() || trimmed.startsWith(")")) {
+                checkCurrent = false
+                continue
+            }
+            if (trimmed.startsWith("stable ") || trimmed.startsWith("unused ")) continue
+            val normalized =
+                trimmed
+                    .removePrefix("unstable ")
+                    .removePrefix("runtime ")
+                    .substringBefore(" = ")
+                    .trim()
+            val paramType = normalized.substringAfter(":", "").trim()
+            if (!isAllowedNonStableParam(currentFqn, paramType)) {
+                failures.add("Non-stable parameter on restartable composable $currentFqn: $trimmed")
+            }
+        }
+        if (matchedUiFunctions < MIN_UI_COMPOSABLES) {
+            failures.add(
+                "Completeness floor failed in ${composablesFile.name}: " +
+                    "expected >= $MIN_UI_COMPOSABLES restartable UI composables, matched $matchedUiFunctions",
+            )
+        }
+        return matchedUiFunctions
+    }
+
+    private fun isAllowedNonStableParam(
+        funcFqn: String,
+        paramType: String,
+    ): Boolean =
+        when {
+            funcFqn.startsWith("com.tinkernorth.dish.ui.kit.") ->
+                funcFqn == "com.tinkernorth.dish.ui.kit.DishSegmentedChoice" && paramType == "T"
+            funcFqn.startsWith("com.tinkernorth.dish.ui.screens.") ->
+                paramType.endsWith("ViewModel") ||
+                    paramType == "MainShellController" ||
+                    paramType == "ContextStringLookup"
+            else -> paramType.endsWith("ViewModel") || paramType in ACTIVITY_BRIDGE_PARAM_TYPES
+        }
+
+    private fun checkClasses(
+        classesFile: File,
+        failures: MutableList<String>,
+    ): Int {
+        val allowedNonStableClasses =
+            setOf(
+                "com.tinkernorth.dish.ui.screens.MainShellController",
+                "com.tinkernorth.dish.ui.screens.MainShellDeps",
+                "com.tinkernorth.dish.ui.screens.SettingsStores",
+                "com.tinkernorth.dish.ui.screens.SettingsPlatformServices",
+                "com.tinkernorth.dish.ui.kit.DishWrapRowLayoutPlan",
+                "com.tinkernorth.dish.ui.kit.AdaptiveSegmentPlan",
+                "com.tinkernorth.dish.ui.kit.DishSheetScrollBarrier",
+                "com.tinkernorth.dish.ui.theme.DishOverlayResourceCatalog",
+            )
+        val classRegex = Regex("""^(stable|unstable|runtime) class (\S+)""")
+        var uiClassCount = 0
+        for (line in classesFile.readLines()) {
+            val match = classRegex.find(line) ?: continue
+            val stability = match.groupValues[1]
+            val className = match.groupValues[2]
+            if (!isTargetClassPackage(className)) continue
+            uiClassCount++
+            if (stability != "stable" && !className.endsWith("ViewModel") && className !in allowedNonStableClasses) {
+                failures.add("Non-stable UI class ($stability): $className")
+            }
+        }
+        if (uiClassCount < MIN_UI_CLASSES) {
+            failures.add(
+                "Completeness floor failed: expected >= $MIN_UI_CLASSES ui.kit/ui.screens/ui.theme classes, found $uiClassCount",
+            )
+        }
+        return uiClassCount
+    }
+
+    private fun checkApplierLog(
+        logFile: File,
+        failures: MutableList<String>,
+    ) {
+        if (!logFile.isFile) return
+        val lines = logFile.readLines().filter { it.isNotBlank() }
+        // Zero applier-inference diagnostics are permitted anywhere in the app now that
+        // DishListDetailScaffold uses pure compose.foundation rather than material3-adaptive.
+        lines.forEach { line ->
+            failures.add("Unexpected applier-inference diagnostic in ${logFile.name}: $line")
         }
     }
+
+    private companion object {
+        const val MIN_UI_COMPOSABLES = 150
+        const val MIN_UI_CLASSES = 80
+        val COMPOSABLE_TARGET_PREFIXES =
+            listOf(
+                "com.tinkernorth.dish.ui.kit.",
+                "com.tinkernorth.dish.ui.screens.",
+                "com.tinkernorth.dish.ui.connections.",
+                "com.tinkernorth.dish.ui.main.",
+                "com.tinkernorth.dish.ui.settings.",
+                "com.tinkernorth.dish.ui.setup.",
+                "com.tinkernorth.dish.ui.theme.",
+            )
+        val CLASS_TARGET_PREFIXES =
+            listOf(
+                "com.tinkernorth.dish.ui.kit.",
+                "com.tinkernorth.dish.ui.screens.",
+                "com.tinkernorth.dish.ui.theme.",
+            )
+
+        // Hilt-injected Activity-scoped stores/coordinators accepted by Activity Compose root bridges
+        // in ui.connections, ui.main, ui.settings, and ui.setup.
+        val ACTIVITY_BRIDGE_PARAM_TYPES =
+            setOf(
+                "ForegroundDiscoveryCoordinator",
+                "ConnectionsBlockerFeed",
+                "DeviceNameStore",
+                "ThemePreferenceStore",
+            )
+    }
+}
+
+tasks.register<VerifyComposeMetricsTask>("verifyComposeMetrics") {
+    group = "verification"
+    description = "Verify Compose compiler skippability, stability, and applier metrics across UI packages."
+    dependsOn("compileGithubDebugKotlin")
+    metricsEnabled.set(providers.gradleProperty("dish.composeMetrics").map { it == "true" }.orElse(false))
+    incrementalDisabled.set(providers.gradleProperty("kotlin.incremental").map { it == "false" }.orElse(false))
+    val outDir = layout.buildDirectory.dir("compose_compiler/githubDebug")
+    metricsDir.set(outDir)
+    reportFiles.from(
+        outDir.map { dir ->
+            dir.files(
+                "app-composables.csv",
+                "app-composables.txt",
+                "app-classes.txt",
+                "app-composables.log",
+            )
+        },
+    )
+    markerFile.set(layout.buildDirectory.file("reports/compose_metrics/verified.txt"))
 }
 
 // Dependency locking for what ships: the three flavors' release runtime classpaths, whose resolved

@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
+import androidx.appcompat.app.AlertDialog
 import androidx.core.view.MenuItemCompat
 import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
@@ -112,6 +113,7 @@ class GamepadOverlayActivity :
     private lateinit var batterySource: PhoneBatterySource
 
     private var optionsMenu: Menu? = null
+    private var motionDialog: AlertDialog? = null
     private val currentPaint = MutableStateFlow<OverlayMotionPaint?>(null)
     private val padOrientation = MutableStateFlow(PadOrientation.LANDSCAPE)
     private var currentMotionState: MotionIndicatorState? = null
@@ -403,6 +405,12 @@ class GamepadOverlayActivity :
 
     private fun paintMotionOn(paint: OverlayMotionPaint?): Boolean = motionReadoutOn(paint?.let(::motionStateOf))
 
+    override fun onDestroy() {
+        motionDialog?.dismiss()
+        motionDialog = null
+        super.onDestroy()
+    }
+
     private fun showMotionDialog() {
         val state = currentMotionState ?: currentPaint.value?.let(::motionStateOf) ?: return
         val message =
@@ -410,11 +418,14 @@ class GamepadOverlayActivity :
                 append(getString(state.labelRes))
                 motionDetailRes(state)?.let { append("\n\n").append(getString(it)) }
             }
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.overlay_dialog_motion_title)
-            .setMessage(message)
-            .setPositiveButton(R.string.action_close, null)
-            .show()
+        motionDialog?.dismiss()
+        motionDialog =
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.overlay_dialog_motion_title)
+                .setMessage(message)
+                .setPositiveButton(R.string.action_close, null)
+                .setOnDismissListener { motionDialog = null }
+                .show()
     }
 
     override fun onGamepadStateChanged(state: GamepadTouchView.GamepadState) {

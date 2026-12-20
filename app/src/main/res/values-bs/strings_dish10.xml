@@ -64,6 +64,8 @@
     <string name="session_bar_dim">Zatamni</string>
     <string name="session_bar_mic_live">Mikrofon aktivan</string>
     <string name="session_bar_mouse_ready_pc">Povezano sa %1$s</string>
+    <string name="session_bar_state_collapsed">Sklopljeno</string>
+    <string name="session_bar_state_expanded">Prošireno</string>
     <string name="settings_device_name_body">Ime prikazano na računaru tokom uparivanja ili striminga.</string>
     <string name="settings_device_name_label">Ime uređaja</string>
     <string name="settings_dim_15s">15 s</string>
@@ -140,4 +142,33 @@
     <string name="binding_standard_description">Koristi ugrađeni Android sloj unosa za široku kompatibilnost.</string>
     <string name="binding_what_reaches_game">Šta stiže do igre</string>
     <string name="controller_section_this_controller">Ovaj kontroler</string>
+    <string name="card_menu_more_actions">Više radnji</string>
+    <string name="deep_link_controller_missing">Taj kontroler nije povezan.</string>
+    <string name="deep_link_pc_missing">Ta veza više nije dostupna.</string>
+    <string name="pc_detail_pin_shortcut">Prikači na početni ekran</string>
+    <string name="qs_tile_idle_subtitle">Dodirnite za otvaranje</string>
+    <string name="qs_tile_mic_label">Dish mikrofon</string>
+    <string name="qs_tile_mic_muted">Isključen zvuk</string>
+    <string name="qs_tile_mic_unavailable">Nema aktivnog mikrofona</string>
+    <string name="qs_tile_stream_label">Dish</string>
+    <string name="settings_qs_tile_body">Upravljajte strimingom direktno iz panela Brzih postavki.</string>
+    <string name="settings_qs_tile_title">Dodaj pločicu u Brze postavke</string>
+    <string name="shortcut_add_controller_long">Dodaj kontroler</string>
+    <string name="shortcut_add_controller_short">Dodaj kontroler</string>
+    <string name="shortcut_connections_long">Otvori veze</string>
+    <string name="shortcut_connections_short">Veze</string>
+    <string name="shortcut_disabled_forgotten">Ova veza je zaboravljena.</string>
+    <string name="shortcut_settings_long">Otvori postavke</string>
+    <string name="shortcut_settings_short">Postavke</string>
+    <string name="shortcuts_group_actions">Radnje</string>
+    <string name="shortcuts_group_navigation">Navigacija</string>
+    <string name="tooltip_resize_panes">Promijeni veličinu panela</string>
+    <string name="widget_dish_description">Pogledajte status striminga i otvorite Dish kontrole s početnog ekrana.</string>
+    <string name="widget_dish_idle_subtitle">Spremno za igru</string>
+    <string name="widget_dish_label">Status aplikacije Dish</string>
+    <plurals name="qs_tile_streaming_subtitle">
+        <item quantity="one">%1$s · %2$d kontroler</item>
+        <item quantity="few">%1$s · %2$d kontrolera</item>
+        <item quantity="other">%1$s · %2$d kontrolera</item>
+    </plurals>
 </resources>

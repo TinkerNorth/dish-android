@@ -14,7 +14,17 @@ class ConnectionForegroundObserver
     constructor(
         private val hub: ConnectionCoordinator,
     ) : DefaultLifecycleObserver {
+        @Volatile private var suppressedForFixture = false
+
+        val isSuppressedForFixture: Boolean get() = suppressedForFixture
+
+        /** Prevents automatic LAN and Bluetooth reconnects while a benchmark fixture is active. */
+        fun suppressAutoReconnectForFixture() {
+            suppressedForFixture = true
+        }
+
         override fun onStart(owner: LifecycleOwner) {
+            if (suppressedForFixture) return
             hub.autoReconnectAll()
         }
     }

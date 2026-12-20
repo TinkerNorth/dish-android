@@ -9,6 +9,7 @@ import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
@@ -27,20 +28,24 @@ class BindingInspectorViewModel
         private val sources: DiagnosticsSources,
     ) : ViewModel() {
         val slotId: String = savedState.get<String>(EXTRA_SLOT_ID) ?: VIRTUAL_SLOT_ID
+        private val computeDispatcher = diagnosticsComputeDispatcher(viewModelScope)
 
         val ui: StateFlow<BindingInspectorUiState> =
             sources.world
-                .map { world ->
-                    BindingInspectorUiState(
-                        binding = bindingDiag(slotId, world, sources::touchpadMode),
-                        loaded = true,
-                        nowMs = world.nowMs,
-                    )
-                }.stateIn(
+                .map(::buildUiState)
+                .flowOn(computeDispatcher)
+                .stateIn(
                     viewModelScope,
                     SharingStarted.WhileSubscribed(),
                     BindingInspectorUiState(binding = null, loaded = false, nowMs = 0L),
                 )
+
+        private fun buildUiState(world: DiagnosticsWorld): BindingInspectorUiState =
+            BindingInspectorUiState(
+                binding = bindingDiag(slotId, world, sources::touchpadMode),
+                loaded = true,
+                nowMs = world.nowMs,
+            )
 
         companion object {
             const val EXTRA_SLOT_ID = "extra_slot_id"

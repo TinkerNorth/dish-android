@@ -3,7 +3,7 @@
 
 package com.tinkernorth.dish.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,21 +14,18 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.core.input.GamepadProfile
 import com.tinkernorth.dish.source.bluetooth.BluetoothDeviceScanner
@@ -43,17 +40,22 @@ import com.tinkernorth.dish.ui.kit.DishCapabilityChip
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishErrorBanner
 import com.tinkernorth.dish.ui.kit.DishEyebrow
+import com.tinkernorth.dish.ui.kit.DishIcon
+import com.tinkernorth.dish.ui.kit.DishLinearIndeterminateBar
 import com.tinkernorth.dish.ui.kit.DishPrimaryButton
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
+import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTonalButton
 import com.tinkernorth.dish.ui.kit.DishTone
+import com.tinkernorth.dish.ui.kit.dishFocusRing
 import com.tinkernorth.dish.ui.kit.dishIsolateSheetScroll
+import com.tinkernorth.dish.ui.kit.drawDishSurface
+import com.tinkernorth.dish.ui.theme.DishColorRipple
 import com.tinkernorth.dish.ui.theme.DishShape
 import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
-import com.tinkernorth.dish.ui.theme.dishTabular
 
 @Composable
 internal fun HostPairingContent(
@@ -75,6 +77,7 @@ internal fun HostPairingContent(
                 stringResource(id = error.kind.messageRes)
             }
         }
+    val listState = rememberLazyListState()
 
     Column(modifier = Modifier.fillMaxWidth()) {
         // Pinned header stays outside the scroll barrier so dragging the drag handle or title
@@ -85,10 +88,13 @@ internal fun HostPairingContent(
                 Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
-                    .dishIsolateSheetScroll(),
+                    .dishIsolateSheetScroll(
+                        enabled = { listState.canScrollForward || listState.canScrollBackward },
+                    ),
         ) {
             HostPairingLazyBody(
                 ui = ui,
+                listState = listState,
                 resolvedError = resolvedError,
                 actions = actions,
             )
@@ -113,12 +119,12 @@ private fun HostPairingHeader(profileTitle: String) {
                 .padding(horizontal = DishSpace.s10)
                 .padding(bottom = DishSpace.s4),
     ) {
-        Text(
+        DishText(
             text = stringResource(id = R.string.dialog_bt_device_title),
             style = DishType.heading,
             color = DishTheme.colors.onSurface,
         )
-        Text(
+        DishText(
             text = stringResource(id = R.string.bt_sheet_host_subtitle, profileTitle),
             style = DishType.detail,
             color = DishTheme.colors.muted,
@@ -129,12 +135,14 @@ private fun HostPairingHeader(profileTitle: String) {
 @Composable
 private fun HostPairingLazyBody(
     ui: BluetoothHostSheetUi,
+    listState: LazyListState,
     resolvedError: String?,
     actions: BluetoothHostSheetActions,
 ) {
     val (bonded, nearby) = remember(ui.devices) { ui.devices.partition { it.bonded } }
     val hasFooter = hostDiscoveryNote(ui.hostDiscovery) != null || ui.hostDiscovery == HostDiscovery.SystemSettings
     LazyColumn(
+        state = listState,
         verticalArrangement = Arrangement.spacedBy(DishSpace.s4),
         contentPadding = PaddingValues(start = DishSpace.s10, end = DishSpace.s10, bottom = DishSpace.s4),
         modifier = Modifier.fillMaxWidth(),
@@ -162,12 +170,7 @@ private fun HostPairingLazyBody(
             }
         }
         if (ui.scanning) {
-            item(key = "scanning_indicator", contentType = "scanning_indicator") {
-                Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s2)) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    Text(stringResource(id = R.string.bt_sheet_scanning_devices), style = DishType.caption, color = DishTheme.colors.muted)
-                }
-            }
+            item(key = "scanning_indicator", contentType = "scanning_indicator") { HostScanningIndicator() }
         }
         if (nearby.isNotEmpty()) {
             item(key = "nearby_header", contentType = "section_header") {
@@ -179,7 +182,7 @@ private fun HostPairingLazyBody(
         }
         if (bonded.isEmpty() && nearby.isEmpty() && !ui.scanning) {
             item(key = "empty_devices", contentType = "empty_devices") {
-                Text(stringResource(id = R.string.bt_device_empty), style = DishType.detail, color = DishTheme.colors.muted)
+                DishText(text = stringResource(id = R.string.bt_device_empty), style = DishType.detail, color = DishTheme.colors.muted)
             }
         }
         if (hasFooter) {
@@ -187,6 +190,18 @@ private fun HostPairingLazyBody(
                 HostDiscoveryFooter(ui.hostDiscovery, actions::onOpenBluetoothSettings)
             }
         }
+    }
+}
+
+@Composable
+private fun HostScanningIndicator() {
+    Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s2)) {
+        DishLinearIndeterminateBar(modifier = Modifier.fillMaxWidth())
+        DishText(
+            text = stringResource(id = R.string.bt_sheet_scanning_devices),
+            style = DishType.caption,
+            color = DishTheme.colors.muted,
+        )
     }
 }
 
@@ -267,15 +282,14 @@ private fun GateBlock(
             horizontalArrangement = Arrangement.spacedBy(DishSpace.s4),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_bluetooth_off),
-                contentDescription = null,
+            DishIcon(
+                iconRes = R.drawable.ic_bluetooth_off,
                 tint = DishTheme.colors.warning,
-                modifier = Modifier.size(DishSize.glyphMd),
+                size = DishSize.glyphMd,
             )
             Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s2), modifier = Modifier.weight(1f)) {
-                Text(text = title, style = DishType.body, color = DishTheme.colors.onSurface)
-                Text(text = body, style = DishType.caption, color = DishTheme.colors.muted)
+                DishText(text = title, style = DishType.body, color = DishTheme.colors.onSurface)
+                DishText(text = body, style = DishType.caption, color = DishTheme.colors.muted)
                 if (actionLabel != null && onAction != null) {
                     Spacer(modifier = Modifier.height(DishSpace.s2))
                     DishPrimaryButton(text = actionLabel, onClick = onAction)
@@ -293,13 +307,13 @@ private fun DiscoverabilityOrConnectBanner(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s4), modifier = Modifier.fillMaxWidth()) {
         if (ui.connectingHostName != null) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            DishLinearIndeterminateBar(modifier = Modifier.fillMaxWidth())
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(
+                DishText(
                     text = stringResource(id = R.string.bt_sheet_connecting_host, ui.connectingHostName),
                     style = DishType.detail,
                     color = DishTheme.colors.primary,
@@ -313,8 +327,9 @@ private fun DiscoverabilityOrConnectBanner(
             }
             return@Column
         }
-        if (ui.discoverableRemainingSec > 0) {
-            DiscoverableActiveCard(remainingSec = ui.discoverableRemainingSec)
+        val discoverableUntil = ui.discoverableUntilElapsedMs
+        if (discoverableUntil != null) {
+            DiscoverableActiveCard(untilElapsedMs = discoverableUntil)
             return@Column
         }
         if (ui.discoverabilityExpired) {
@@ -343,7 +358,7 @@ private fun HostDiscoveryFooter(
     Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s3), modifier = Modifier.fillMaxWidth()) {
         val discoveryNoteRes = hostDiscoveryNote(hostDiscovery)
         if (discoveryNoteRes != null) {
-            Text(
+            DishText(
                 text = stringResource(id = discoveryNoteRes),
                 style = DishType.caption,
                 color = DishTheme.colors.muted,
@@ -360,79 +375,53 @@ private fun HostDiscoveryFooter(
 }
 
 @Composable
-private fun DiscoverableActiveCard(remainingSec: Int) {
-    DishCard(bandTone = DishTone.PRIMARY) {
-        Row(
-            verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(DishSpace.s4),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_bluetooth_searching),
-                contentDescription = null,
-                tint = DishTheme.colors.primary,
-                modifier = Modifier.size(DishSize.glyphMd),
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s1), modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(id = R.string.bt_sheet_discoverable_active, remainingSec),
-                    style = BodyTabularStyle,
-                    color = DishTheme.colors.primary,
-                )
-                Text(
-                    text = stringResource(id = R.string.bt_sheet_discoverable_hint),
-                    style = DishType.caption,
-                    color = DishTheme.colors.muted,
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun BluetoothDeviceRow(
     device: BluetoothDeviceScanner.Device,
     onClick: () -> Unit,
 ) {
-    val borderColor = DishTheme.colors.outlineSubtle
-    val border = remember(borderColor) { BorderStroke(1.dp, borderColor) }
-    Surface(
-        onClick = onClick,
-        shape = DishShape.control,
-        color = DishTheme.colors.controlFill,
-        border = border,
-        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = DishSize.target),
+    val colors = DishTheme.colors
+    val ripple = remember(colors.onSurface) { DishColorRipple(color = colors.onSurface) }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = DishSize.target)
+                .dishFocusRing(shape = DishShape.control, color = colors.primary)
+                .clip(DishShape.control)
+                .drawDishSurface(
+                    shape = DishShape.control,
+                    fillColor = colors.controlFill,
+                    borderColor = colors.outlineSubtle,
+                ).clickable(
+                    interactionSource = null,
+                    indication = ripple,
+                    role = Role.Button,
+                    onClick = onClick,
+                ).padding(horizontal = DishSpace.s6, vertical = DishSpace.s3),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = DishSpace.s6, vertical = DishSpace.s3),
-        ) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_bluetooth),
-                contentDescription = null,
-                tint = DishTheme.colors.primary,
-                modifier = Modifier.size(DishSize.glyphMd),
+        DishIcon(
+            iconRes = R.drawable.ic_bluetooth,
+            tint = colors.primary,
+            size = DishSize.glyphMd,
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            DishText(
+                text = device.name?.ifBlank { null } ?: stringResource(id = R.string.bt_sheet_device_unnamed),
+                style = DishType.detail,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = device.name?.ifBlank { null } ?: stringResource(id = R.string.bt_sheet_device_unnamed),
-                    style = DishType.detail,
-                    color = DishTheme.colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(text = device.mac, style = DishType.monoDetail, color = DishTheme.colors.muted)
-            }
-            DishCapabilityChip(
-                label =
-                    stringResource(
-                        id = if (device.bonded) R.string.bt_device_tag_paired else R.string.bt_device_tag_available,
-                    ),
-                tone = if (device.bonded) DishTone.PRIMARY else DishTone.MUTED,
-            )
+            DishText(text = device.mac, style = DishType.monoDetail, color = colors.muted)
         }
+        DishCapabilityChip(
+            label =
+                stringResource(
+                    id = if (device.bonded) R.string.bt_device_tag_paired else R.string.bt_device_tag_available,
+                ),
+            tone = if (device.bonded) DishTone.PRIMARY else DishTone.MUTED,
+        )
     }
 }
-
-private val BodyTabularStyle = DishType.body.dishTabular()

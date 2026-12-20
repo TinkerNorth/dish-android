@@ -4,30 +4,26 @@
 package com.tinkernorth.dish.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.source.store.UsbDefaultPath
 import com.tinkernorth.dish.source.store.UsbInputPreferences
 import com.tinkernorth.dish.ui.kit.DishCard
-import com.tinkernorth.dish.ui.kit.DishResponsiveRow
+import com.tinkernorth.dish.ui.kit.DishCardGroupPosition
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
-import com.tinkernorth.dish.ui.theme.DishSize
+import com.tinkernorth.dish.ui.kit.DishSegmentOption
+import com.tinkernorth.dish.ui.kit.DishSegmentedChoice
+import com.tinkernorth.dish.ui.kit.DishText
+import com.tinkernorth.dish.ui.kit.dishSegmentOptionsOf
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
@@ -38,22 +34,24 @@ internal fun SettingsPlatformSection(
     padTitleBarShown: Boolean,
     onIntent: (SettingsIntent) -> Unit,
 ) {
-    DishCard {
-        Text(text = stringResource(id = R.string.settings_usb_path_title), style = DishType.heading)
-        Text(text = stringResource(id = R.string.settings_usb_path_body), style = DishType.caption, color = DishTheme.colors.muted)
-        Spacer(modifier = Modifier.height(DishSpace.s3))
-        DishResponsiveRow(horizontalSpacing = DishSpace.s3) {
-            FilterChip(
-                selected = usbPreferences.defaultPath == UsbDefaultPath.DIRECT,
-                onClick = { onIntent(SettingsIntent.SetUsbDefaultPath(UsbDefaultPath.DIRECT)) },
-                label = { Text(text = stringResource(id = R.string.binding_mode_direct)) },
-            )
-            FilterChip(
-                selected = usbPreferences.defaultPath == UsbDefaultPath.STANDARD,
-                onClick = { onIntent(SettingsIntent.SetUsbDefaultPath(UsbDefaultPath.STANDARD)) },
-                label = { Text(text = stringResource(id = R.string.binding_mode_standard)) },
+    val directLabel = stringResource(id = R.string.binding_mode_direct)
+    val standardLabel = stringResource(id = R.string.binding_mode_standard)
+    val usbPathOptions =
+        remember(directLabel, standardLabel) {
+            dishSegmentOptionsOf(
+                DishSegmentOption(UsbDefaultPath.DIRECT, directLabel),
+                DishSegmentOption(UsbDefaultPath.STANDARD, standardLabel),
             )
         }
+    DishCard {
+        DishText(text = stringResource(id = R.string.settings_usb_path_title), style = DishType.heading)
+        DishText(text = stringResource(id = R.string.settings_usb_path_body), style = DishType.caption, color = DishTheme.colors.muted)
+        Spacer(modifier = Modifier.height(DishSpace.s3))
+        DishSegmentedChoice(
+            options = usbPathOptions,
+            selected = usbPreferences.defaultPath,
+            onSelect = { onIntent(SettingsIntent.SetUsbDefaultPath(it)) },
+        )
         Spacer(modifier = Modifier.height(DishSpace.s3))
         SettingsSwitchItem(
             title = stringResource(id = R.string.settings_usb_auto_claim_title),
@@ -82,8 +80,9 @@ internal fun SettingsAppUpdatesCard(
     appUpdateBody: String,
     appUpdateActionable: Boolean,
     onIntent: (SettingsIntent) -> Unit,
+    groupPosition: DishCardGroupPosition = DishCardGroupPosition.SINGLE,
 ) {
-    DishCard {
+    DishCard(groupPosition = groupPosition) {
         SettingsSwitchItem(
             title = stringResource(id = R.string.settings_update_checks_title),
             subtitle = stringResource(id = R.string.settings_update_checks_body),
@@ -96,7 +95,7 @@ internal fun SettingsAppUpdatesCard(
             onClick = { onIntent(SettingsIntent.CheckOrDownloadAppUpdate) },
             enabled = appUpdateActionable,
         )
-        Text(text = appUpdateBody, style = DishType.caption, color = DishTheme.colors.muted)
+        DishText(text = appUpdateBody, style = DishType.caption, color = DishTheme.colors.muted)
     }
 }
 
@@ -106,8 +105,9 @@ internal fun SettingsControllerDbCard(
     controllerDbStatusText: String,
     controllerDbCheckActionable: Boolean,
     onIntent: (SettingsIntent) -> Unit,
+    groupPosition: DishCardGroupPosition = DishCardGroupPosition.SINGLE,
 ) {
-    DishCard {
+    DishCard(groupPosition = groupPosition) {
         SettingsSwitchItem(
             title = stringResource(id = R.string.settings_controller_db_checks_title),
             subtitle = stringResource(id = R.string.settings_controller_db_checks_body),
@@ -120,7 +120,7 @@ internal fun SettingsControllerDbCard(
             onClick = { onIntent(SettingsIntent.CheckControllerDbNow) },
             enabled = controllerDbCheckActionable,
         )
-        Text(text = controllerDbStatusText, style = DishType.caption, color = DishTheme.colors.muted)
+        DishText(text = controllerDbStatusText, style = DishType.caption, color = DishTheme.colors.muted)
     }
 }
 
@@ -129,6 +129,7 @@ internal fun settingsSetupAndHelpItems(
     notificationsStateText: String,
     notificationsActionText: String,
     onIntent: (SettingsIntent) -> Unit,
+    canRequestQuickSettingsTile: Boolean = false,
 ) {
     scope.item(key = "s7_setup_wizard_card", contentType = "settings_action_card") {
         SettingsActionCard(
@@ -136,6 +137,7 @@ internal fun settingsSetupAndHelpItems(
             subtitle = stringResource(id = R.string.settings_setup_wizard_body),
             intent = SettingsIntent.OpenSetupWizard,
             onIntent = onIntent,
+            groupPosition = DishCardGroupPosition.TOP,
         )
     }
     scope.item(key = "s7_help_card", contentType = "settings_action_card") {
@@ -144,12 +146,25 @@ internal fun settingsSetupAndHelpItems(
             subtitle = stringResource(id = R.string.settings_help_body),
             intent = SettingsIntent.OpenHelp,
             onIntent = onIntent,
+            groupPosition = DishCardGroupPosition.MIDDLE,
         )
     }
-    scope.item(key = "s7_notifications_card", contentType = "settings_action_card") {
+    if (canRequestQuickSettingsTile) {
+        scope.item(key = "s7_qs_tile_card", contentType = "settings_action_card") {
+            SettingsActionCard(
+                title = stringResource(id = R.string.settings_qs_tile_title),
+                subtitle = stringResource(id = R.string.settings_qs_tile_body),
+                intent = SettingsIntent.RequestAddQuickSettingsTile,
+                onIntent = onIntent,
+                groupPosition = DishCardGroupPosition.MIDDLE,
+            )
+        }
+    }
+    scope.item(key = "s7_notifications_card", contentType = "settings_notifications_card") {
         SettingsNotificationsCard(
             notificationsStateText = notificationsStateText,
             notificationsActionText = notificationsActionText,
+            groupPosition = DishCardGroupPosition.BOTTOM,
             onIntent = onIntent,
         )
     }
@@ -159,11 +174,12 @@ internal fun settingsSetupAndHelpItems(
 private fun SettingsNotificationsCard(
     notificationsStateText: String,
     notificationsActionText: String,
+    groupPosition: DishCardGroupPosition,
     onIntent: (SettingsIntent) -> Unit,
 ) {
-    DishCard {
-        Text(text = stringResource(id = R.string.settings_notifications_title), style = DishType.heading)
-        Text(text = notificationsStateText, style = DishType.caption, color = DishTheme.colors.muted)
+    DishCard(groupPosition = groupPosition) {
+        DishText(text = stringResource(id = R.string.settings_notifications_title), style = DishType.heading)
+        DishText(text = notificationsStateText, style = DishType.caption, color = DishTheme.colors.muted)
         Spacer(modifier = Modifier.height(DishSpace.s3))
         DishSecondaryButton(
             text = notificationsActionText,
@@ -183,11 +199,13 @@ internal fun settingsDiagnosticsItems(
             subtitle = stringResource(id = R.string.settings_diagnostics_body),
             intent = SettingsIntent.OpenDiagnostics,
             onIntent = onIntent,
+            groupPosition = DishCardGroupPosition.TOP,
         )
     }
-    scope.item(key = "s8_crash_card", contentType = "settings_switch_card") {
+    scope.item(key = "s8_crash_card", contentType = "settings_single_switch_card") {
         SettingsCrashReportingCard(
             crashReportingEnabled = crashReportingEnabled,
+            groupPosition = DishCardGroupPosition.BOTTOM,
             onIntent = onIntent,
         )
     }
@@ -196,9 +214,10 @@ internal fun settingsDiagnosticsItems(
 @Composable
 private fun SettingsCrashReportingCard(
     crashReportingEnabled: Boolean,
+    groupPosition: DishCardGroupPosition,
     onIntent: (SettingsIntent) -> Unit,
 ) {
-    DishCard {
+    DishCard(groupPosition = groupPosition) {
         SettingsSwitchItem(
             title = stringResource(id = R.string.settings_crash_reporting_title),
             subtitle = stringResource(id = R.string.settings_crash_reporting_body),
@@ -221,6 +240,7 @@ internal fun settingsAboutAndSupportItems(
             subtitle = privacyPolicyHost,
             intent = SettingsIntent.OpenPrivacyPolicy,
             onIntent = onIntent,
+            groupPosition = DishCardGroupPosition.TOP,
         )
     }
     scope.item(key = "s9_licenses_card", contentType = "settings_action_card") {
@@ -229,17 +249,24 @@ internal fun settingsAboutAndSupportItems(
             subtitle = stringResource(id = R.string.settings_open_source_licenses_body),
             intent = SettingsIntent.OpenLicenses,
             onIntent = onIntent,
+            groupPosition = DishCardGroupPosition.MIDDLE,
         )
     }
     scope.item(key = "s9_version_card", contentType = "settings_kv_card") {
-        DishCard {
+        DishCard(
+            groupPosition = if (supportDishBody != null) DishCardGroupPosition.MIDDLE else DishCardGroupPosition.BOTTOM,
+        ) {
             Row(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(text = stringResource(id = R.string.settings_version_label), style = DishType.caption, color = DishTheme.colors.muted)
-                Text(text = versionText, style = DishType.monoDetail, color = DishTheme.colors.onSurface)
+                DishText(
+                    text = stringResource(id = R.string.settings_version_label),
+                    style = DishType.caption,
+                    color = DishTheme.colors.muted,
+                )
+                DishText(text = versionText, style = DishType.monoDetail, color = DishTheme.colors.onSurface)
             }
         }
     }
@@ -252,42 +279,23 @@ internal fun settingsAboutAndSupportItems(
                 subtitle = supportDishBody,
                 intent = SettingsIntent.OpenSupportDish,
                 onIntent = onIntent,
+                groupPosition = DishCardGroupPosition.BOTTOM,
             )
         }
     }
 }
 
 @Composable
-internal fun SettingsSwitchItem(
+internal fun SettingsActionCard(
     title: String,
     subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(DishSpace.s4),
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = DishSize.target)
-                .toggleable(value = checked, onValueChange = onCheckedChange, role = Role.Switch)
-                .padding(vertical = DishSpace.s2),
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = DishType.detail, color = DishTheme.colors.onSurface)
-            Text(text = subtitle, style = DishType.caption, color = DishTheme.colors.muted)
-        }
-        Switch(checked = checked, onCheckedChange = null)
-    }
-}
-
-internal fun submitDeviceNameOnDone(
-    changed: Boolean,
-    draft: String,
+    intent: SettingsIntent,
     onIntent: (SettingsIntent) -> Unit,
-    clearFocus: () -> Unit,
+    groupPosition: DishCardGroupPosition = DishCardGroupPosition.SINGLE,
 ) {
-    if (changed) onIntent(SettingsIntent.SetDeviceName(draft))
-    clearFocus()
+    DishCard(onClick = { onIntent(intent) }, groupPosition = groupPosition) {
+        DishText(text = title, style = DishType.heading, color = DishTheme.colors.onSurface)
+        Spacer(modifier = Modifier.height(DishSpace.s1))
+        DishText(text = subtitle, style = DishType.caption, color = DishTheme.colors.muted)
+    }
 }

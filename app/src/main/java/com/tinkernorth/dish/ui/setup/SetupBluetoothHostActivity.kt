@@ -109,8 +109,10 @@ class SetupBluetoothHostActivity : BaseGamepadHostActivity() {
             is SetupBluetoothHostViewModel.Event.RequestEnableBluetooth -> requestEnableBluetooth()
             is SetupBluetoothHostViewModel.Event.Done ->
                 finishToDashboard(event.hostName, getString(btHostTypeCopy(event.profile).titleRes), event.bound)
-            is SetupBluetoothHostViewModel.Event.Error ->
-                notifications.error(title = getString(R.string.dish_bluetooth), body = event.message, glyph = R.drawable.ic_bluetooth_off)
+            is SetupBluetoothHostViewModel.Event.Error -> {
+                val body = event.message ?: event.messageRes?.let(::getString).orEmpty()
+                notifications.error(title = getString(R.string.dish_bluetooth), body = body, glyph = R.drawable.ic_bluetooth_off)
+            }
         }
     }
 

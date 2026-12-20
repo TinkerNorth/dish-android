@@ -38,6 +38,7 @@ import com.tinkernorth.dish.source.store.TrackpadPickStore
 import com.tinkernorth.dish.source.system.MicPermissionGate
 import com.tinkernorth.dish.source.usb.PathChoice
 import com.tinkernorth.dish.source.usb.PhysicalPadSources
+import com.tinkernorth.dish.source.usb.PollRateStore
 import com.tinkernorth.dish.source.usb.UsbController
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
 import com.tinkernorth.dish.source.usb.UsbPhase
@@ -202,16 +203,20 @@ class UnifiedBindingFlowTest {
                 ),
             micPermission = mockk<MicPermissionGate>(relaxed = true),
             capabilityComposer = capabilityComposer,
-            satellite = satellite,
-            moonlight = mockk<MoonlightConnectionManager>(relaxed = true),
-            hostFacts =
-                SatelliteHostFacts(
-                    features = SatelliteHostFeaturesStore(),
-                    runtime = mockk(),
-                    motionBackend = mockk(),
-                    catalog = catalogRepo,
-                    capabilities = capabilitiesRepo,
+            hosts =
+                ConfigureBindingsHostSources(
+                    satellite = satellite,
+                    moonlight = mockk<MoonlightConnectionManager>(relaxed = true),
+                    hostFacts =
+                        SatelliteHostFacts(
+                            features = SatelliteHostFeaturesStore(),
+                            runtime = mockk(),
+                            motionBackend = mockk(),
+                            catalog = catalogRepo,
+                            capabilities = capabilitiesRepo,
+                        ),
                 ),
+            pollRateStore = PollRateStore(),
         )
     }
 

@@ -5,14 +5,19 @@ package com.tinkernorth.dish.ui.settings
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.recyclerview.widget.DiffUtil
+import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.databinding.ItemLicenseBinding
 
 class LicensesAdapter(
-    private val items: List<LicenseEntry>,
     private val onClick: (LicenseEntry) -> Unit,
-) : RecyclerView.Adapter<LicensesAdapter.VH>() {
+) : ListAdapter<LicenseEntry, LicensesAdapter.VH>(LicenseEntryDiff()) {
+    init {
+        stateRestorationPolicy = StateRestorationPolicy.PREVENT_WHEN_EMPTY
+    }
+
     class VH(
         val binding: ItemLicenseBinding,
     ) : RecyclerView.ViewHolder(binding.root)
@@ -29,7 +34,7 @@ class LicensesAdapter(
         holder: VH,
         position: Int,
     ) {
-        val entry = items[position]
+        val entry = getItem(position)
         holder.binding.tvLibraryName.text =
             entry.name?.takeIf { it.isNotBlank() }
                 ?: listOfNotNull(entry.group, entry.artifact).joinToString(":")
@@ -61,8 +66,18 @@ class LicensesAdapter(
             ctx.getString(R.string.licenses_open_external, holder.binding.tvLibraryName.text)
         holder.itemView.setOnClickListener { onClick(entry) }
     }
+}
 
-    override fun getItemCount(): Int = items.size
+private class LicenseEntryDiff : DiffUtil.ItemCallback<LicenseEntry>() {
+    override fun areItemsTheSame(
+        oldItem: LicenseEntry,
+        newItem: LicenseEntry,
+    ): Boolean = oldItem.group == newItem.group && oldItem.artifact == newItem.artifact && oldItem.name == newItem.name
+
+    override fun areContentsTheSame(
+        oldItem: LicenseEntry,
+        newItem: LicenseEntry,
+    ): Boolean = oldItem == newItem
 }
 
 // The link a row opens: its first licence's, else the library's own, and none when that is blank.

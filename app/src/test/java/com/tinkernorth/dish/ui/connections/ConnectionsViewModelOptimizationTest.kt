@@ -9,6 +9,8 @@ import com.tinkernorth.dish.composer.CapabilityComposer
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
+import com.tinkernorth.dish.composer.HostLiveTelemetry
+import com.tinkernorth.dish.composer.HostTelemetryStore
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.CapabilitySet
 import com.tinkernorth.dish.core.model.DiscoveredServer
@@ -36,6 +38,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -55,8 +58,10 @@ class ConnectionsViewModelOptimizationTest {
     private val devicesFlow = MutableStateFlow<Map<Int, PhysicalGamepadRegistry.Device>>(emptyMap())
     private val capabilityFlow = MutableStateFlow<Map<String, SlotCapabilities>>(emptyMap())
     private val diagnosticsFlow = MutableStateFlow<Map<String, SatelliteLinkDiagnostics>>(emptyMap())
+    private val telemetryFlow = MutableStateFlow<Map<String, HostLiveTelemetry>>(emptyMap())
     private lateinit var capabilityComposer: CapabilityComposer
     private lateinit var mouseSurfaceStore: MouseSurfaceStore
+    private lateinit var hostTelemetry: HostTelemetryStore
     private lateinit var vm: ConnectionsViewModel
 
     @Before
@@ -70,6 +75,28 @@ class ConnectionsViewModelOptimizationTest {
             mockk<ConnectionCoordinator>(relaxed = true) {
                 every { connections } returns connectionsFlow
             }
+        val gamepadRegistry =
+            mockk<PhysicalGamepadRegistry>(relaxed = true) {
+                every { devices } returns devicesFlow
+            }
+        capabilityComposer =
+            mockk(relaxed = true) {
+                every { state } returns capabilityFlow
+                every { touchpadWireMode(any()) } returns TOUCHPAD_MODE_OFF
+            }
+        mouseSurfaceStore = MouseSurfaceStore()
+        vm =
+            ConnectionsViewModel(
+                context = context,
+                hub = hub,
+                hosts = buildHostSources(),
+                gamepadRegistry = gamepadRegistry,
+                mouseSurfaceStore = mouseSurfaceStore,
+                capabilityComposer = capabilityComposer,
+            )
+    }
+
+    private fun buildHostSources(): ConnectionsHostSources {
         val satellite =
             mockk<SatelliteConnectionManager>(relaxed = true) {
                 every { discoveredServers } returns MutableStateFlow(emptyList<DiscoveredServer>())
@@ -92,28 +119,21 @@ class ConnectionsViewModelOptimizationTest {
             mockk<ConnectionStore>(relaxed = true) {
                 every { rememberedBtFlow } returns MutableStateFlow(emptyList())
             }
-        val gamepadRegistry =
-            mockk<PhysicalGamepadRegistry>(relaxed = true) {
-                every { devices } returns devicesFlow
-            }
-        capabilityComposer =
+        hostTelemetry =
             mockk(relaxed = true) {
-                every { state } returns capabilityFlow
-                every { touchpadWireMode(any()) } returns TOUCHPAD_MODE_OFF
+                every { telemetry } returns telemetryFlow
+                every { telemetryFor(any()) } answers {
+                    val id = firstArg<String>()
+                    telemetryFlow.map { it[id] }
+                }
             }
-        mouseSurfaceStore = MouseSurfaceStore()
-        vm =
-            ConnectionsViewModel(
-                context = context,
-                hub = hub,
-                satellite = satellite,
-                moonlight = moonlight,
-                store = connStore,
-                hostFeatures = SatelliteHostFeaturesStore(),
-                gamepadRegistry = gamepadRegistry,
-                mouseSurfaceStore = mouseSurfaceStore,
-                capabilityComposer = capabilityComposer,
-            )
+        return ConnectionsHostSources(
+            satellite = satellite,
+            moonlight = moonlight,
+            store = connStore,
+            hostFeatures = SatelliteHostFeaturesStore(),
+            hostTelemetry = hostTelemetry,
+        )
     }
 
     @After
@@ -174,7 +194,7 @@ class ConnectionsViewModelOptimizationTest {
         }
 
     @Test
-    fun `retryClockFlow stays idle when no satellite has retryAtMs`() =
+    fun `active satellite retryAtMs does not tick ConnectionsUiState at 1 Hz and exposes raw retryAtMs`() =
         runTest(dispatcher) {
             connectionsFlow.value =
                 listOf(
@@ -190,17 +210,101 @@ class ConnectionsViewModelOptimizationTest {
             val states = mutableListOf<ConnectionsUiState>()
             val job = backgroundScope.launch { vm.ui.collect(states::add) }
             dispatcher.scheduler.runCurrent()
+
+            val retryDeadline = System.currentTimeMillis() + 8_000L
+            diagnosticsFlow.value = mapOf("sat:1" to SatelliteLinkDiagnostics(retryAtMs = retryDeadline))
+            dispatcher.scheduler.runCurrent()
+            val afterRetrySet = states.size
+
+            val known =
+                vm.ui.value.satelliteRows
+                    .single() as SatelliteRow.Known
+            assertEquals(retryDeadline, known.retryAtMs)
+
+            dispatcher.scheduler.advanceTimeBy(4_500L)
+            dispatcher.scheduler.runCurrent()
+            assertEquals(afterRetrySet, states.size)
+            job.cancel()
+        }
+
+    @Test
+    fun `non-name device mutations do not rebuild ConnectionsUiState`() =
+        runTest(dispatcher) {
+            devicesFlow.value = mapOf(1 to PhysicalGamepadRegistry.Device(1, "DualSense", hasGyro = false))
+            val states = mutableListOf<ConnectionsUiState>()
+            val job = backgroundScope.launch { vm.ui.collect(states::add) }
+            dispatcher.scheduler.runCurrent()
             val settled = states.size
 
-            diagnosticsFlow.value = mapOf("sat:1" to SatelliteLinkDiagnostics(retryAtMs = null))
-            dispatcher.scheduler.advanceTimeBy(2_500L)
+            devicesFlow.value =
+                mapOf(
+                    1 to
+                        PhysicalGamepadRegistry.Device(
+                            id = 1,
+                            name = "DualSense",
+                            hasGyro = true,
+                            transitioning = true,
+                            disconnectingTimeLeftSec = 5,
+                        ),
+                )
             dispatcher.scheduler.runCurrent()
-            diagnosticsFlow.value = emptyMap()
-            dispatcher.scheduler.advanceTimeBy(2_500L)
+            assertEquals(settled, states.size)
+
+            devicesFlow.value = mapOf(1 to PhysicalGamepadRegistry.Device(1, "DualSense Edge"))
+            dispatcher.scheduler.runCurrent()
+            assertEquals(settled + 1, states.size)
+            assertEquals("DualSense Edge", vm.ui.value.padNames["1"])
+            job.cancel()
+        }
+
+    @Test
+    fun `pcStatusTelemetryFor and pcSessionTelemetryFor emit per-host live leaves without rebuilding ConnectionsUiState`() =
+        runTest(dispatcher) {
+            connectionsFlow.value =
+                listOf(
+                    ConnectionSummary(
+                        id = "sat:1",
+                        kind = ConnectionKind.SATELLITE,
+                        label = "PC",
+                        detail = "10.0.0.2",
+                        live = LinkState.Connected,
+                        boundSlotIds = listOf(VIRTUAL_SLOT_ID),
+                    ),
+                )
+            val uiStates = mutableListOf<ConnectionsUiState>()
+            val statusLeaves = mutableListOf<PcStatusTelemetry>()
+            val sessionLeaves = mutableListOf<PcSessionTelemetry>()
+            val uiJob = backgroundScope.launch { vm.ui.collect(uiStates::add) }
+            val statusJob = backgroundScope.launch { vm.pcStatusTelemetryFor("sat:1").collect(statusLeaves::add) }
+            val sessionJob = backgroundScope.launch { vm.pcSessionTelemetryFor("sat:1").collect(sessionLeaves::add) }
+            dispatcher.scheduler.runCurrent()
+            val settledUi = uiStates.size
+
+            telemetryFlow.value =
+                mapOf(
+                    "sat:1" to HostLiveTelemetry(rttMs = 7L, ownSlots = 1, otherSlots = 2, maxSlots = 16, retryAtMs = 99_000L),
+                    "sat:2" to HostLiveTelemetry(rttMs = 30L, ownSlots = 0, otherSlots = 4, maxSlots = 16),
+                )
             dispatcher.scheduler.runCurrent()
 
-            assertEquals(settled, states.size)
-            job.cancel()
+            assertEquals(settledUi, uiStates.size)
+            assertEquals(PcStatusTelemetry(rttMs = 7L, latencyText = "7 ms"), statusLeaves.last())
+            val latestSession = sessionLeaves.last()
+            assertEquals(1, latestSession.ownSlots)
+            assertEquals(2, latestSession.otherSlots)
+            assertEquals(16, latestSession.maxSlots)
+            assertTrue(latestSession.showSlotMeter)
+            assertEquals(99_000L, latestSession.retryAtMs)
+
+            val statusCountBeforeSibling = statusLeaves.size
+            telemetryFlow.value =
+                telemetryFlow.value + ("sat:2" to HostLiveTelemetry(rttMs = 45L, ownSlots = 0, otherSlots = 5, maxSlots = 16))
+            dispatcher.scheduler.runCurrent()
+            assertEquals(statusCountBeforeSibling, statusLeaves.size)
+
+            uiJob.cancel()
+            statusJob.cancel()
+            sessionJob.cancel()
         }
 
     @Test

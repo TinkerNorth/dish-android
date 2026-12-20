@@ -47,13 +47,14 @@ internal fun partitionedPcCardsFrom(
     context: Context,
     state: ConnectionsUiState,
     selectedId: String? = null,
+    includeLiveTelemetry: Boolean = true,
 ): PartitionedPcCards {
     val pairedOrKnown = mutableListOf<DishPcCardUi>()
     val discoveredOrUnpaired = mutableListOf<DishPcCardUi>()
     for (row in state.satelliteRows) {
         when (row) {
             is SatelliteRow.Known -> {
-                val card = satelliteKnownCardUi(context, row, row.summary.id == selectedId)
+                val card = satelliteKnownCardUi(context, row, row.summary.id == selectedId, includeLiveTelemetry)
                 if (row.summary.live == LinkState.Found) discoveredOrUnpaired.add(card) else pairedOrKnown.add(card)
             }
             is SatelliteRow.Discovered ->
@@ -64,7 +65,7 @@ internal fun partitionedPcCardsFrom(
     for (row in state.moonlightRows) {
         when (row) {
             is MoonlightRow.Known -> {
-                val card = moonlightKnownCardUi(context, row, row.summary.id == selectedId)
+                val card = moonlightKnownCardUi(context, row, row.summary.id == selectedId, includeLiveTelemetry)
                 if (row.trust.holdsPairing()) pairedOrKnown.add(card) else discoveredOrUnpaired.add(card)
             }
             is MoonlightRow.Discovered -> discoveredOrUnpaired.add(moonlightDiscoveredCardUi(context, row.host, row.host.id == selectedId))
@@ -84,8 +85,9 @@ internal fun allPcCardsFrom(
     context: Context,
     state: ConnectionsUiState,
     selectedId: String? = null,
+    includeLiveTelemetry: Boolean = true,
 ): List<DishPcCardUi> {
-    val partitioned = partitionedPcCardsFrom(context, state, selectedId)
+    val partitioned = partitionedPcCardsFrom(context, state, selectedId, includeLiveTelemetry)
     return partitioned.paired + partitioned.found
 }
 
@@ -94,6 +96,7 @@ internal fun pcDetailUiFor(
     state: ConnectionsUiState,
     connectionId: String,
     fingerprint: String? = null,
+    canPinShortcut: Boolean = false,
 ): PcDetailUi? {
     val satKnown = state.satelliteRows.filterIsInstance<SatelliteRow.Known>().firstOrNull { it.summary.id == connectionId }
     val satDisc =
@@ -104,13 +107,13 @@ internal fun pcDetailUiFor(
     val moonDisc = state.moonlightRows.filterIsInstance<MoonlightRow.Discovered>().firstOrNull { it.host.id == connectionId }
     val btSummary = state.bluetoothSummaries.firstOrNull { it.id == connectionId }
     return when {
-        satKnown != null -> satelliteDetailUi(context, satKnown, state.padNames, fingerprint)
+        satKnown != null -> satelliteDetailUi(context, satKnown, state.padNames, fingerprint, canPinShortcut)
         satDisc != null -> discoveredPcDetailUi(satelliteDiscoveredCardUi(context, satDisc.server))
-        moonKnown != null -> moonlightDetailUi(context, moonKnown, state.padNames)
+        moonKnown != null -> moonlightDetailUi(context, moonKnown, state.padNames, canPinShortcut)
         moonDisc != null -> discoveredPcDetailUi(moonlightDiscoveredCardUi(context, moonDisc.host))
         btSummary != null -> {
             val btUi = BtRowUi(btSummary, connectingLabel = null, secondaryIsForget = btSummary.id in state.rememberedBtIds)
-            bluetoothDetailUi(context, btUi, state.padNames)
+            bluetoothDetailUi(context, btUi, state.padNames, canPinShortcut)
         }
         else -> null
     }
@@ -140,6 +143,7 @@ private fun satelliteDetailUi(
     row: SatelliteRow.Known,
     padNames: Map<String, String>,
     fingerprint: String?,
+    canPinShortcut: Boolean,
 ): PcDetailUi {
     val card = satelliteKnownCardUi(context, row)
     val display = mapSatelliteKnownCard(row)
@@ -168,6 +172,7 @@ private fun satelliteDetailUi(
         primaryAction = card.primaryAction,
         canDisconnect = online || row.summary.live == LinkState.Unstable || row.summary.live == LinkState.Connecting,
         canForget = true,
+        canPinShortcut = canPinShortcut,
     )
 }
 
@@ -175,6 +180,7 @@ private fun moonlightDetailUi(
     context: Context,
     row: MoonlightRow.Known,
     padNames: Map<String, String>,
+    canPinShortcut: Boolean,
 ): PcDetailUi {
     val card = moonlightKnownCardUi(context, row)
     val online = row.summary.live == LinkState.Connected
@@ -195,6 +201,7 @@ private fun moonlightDetailUi(
         primaryAction = card.primaryAction,
         canDisconnect = online,
         canForget = true,
+        canPinShortcut = canPinShortcut,
     )
 }
 
@@ -202,6 +209,7 @@ private fun bluetoothDetailUi(
     context: Context,
     ui: BtRowUi,
     padNames: Map<String, String>,
+    canPinShortcut: Boolean,
 ): PcDetailUi {
     val card = bluetoothCardUi(context, ui)
     return PcDetailUi(
@@ -234,6 +242,7 @@ private fun bluetoothDetailUi(
                 R.string.dish_disconnect
             },
         canForget = ui.secondaryIsForget,
+        canPinShortcut = ui.secondaryIsForget && canPinShortcut,
     )
 }
 

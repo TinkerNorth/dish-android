@@ -8,9 +8,13 @@
 package com.tinkernorth.dish.ui.theme
 
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.ripple.RippleAlpha
+import androidx.compose.material.ripple.createRippleModifierNode
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalRippleConfiguration
@@ -23,9 +27,15 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorProducer
+import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.DelegatableNode
+import androidx.compose.ui.node.DelegatingNode
+import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -413,6 +423,15 @@ object DishType {
             lineHeight = 20.sp,
             letterSpacing = 0.25.sp,
         )
+    val detailTabular = detail.dishTabular()
+    val buttonLabel =
+        TextStyle(
+            fontFamily = FontFamily.Default,
+            fontWeight = FontWeight.W500,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            letterSpacing = 0.1.sp,
+        )
     val caption =
         TextStyle(
             fontFamily = FontFamily.Default,
@@ -619,6 +638,13 @@ object DishShadows {
         )
 }
 
+/** Resolves the theme-appropriate floating elevation shadow token for [colors]. */
+fun dishFloatingShadow(colors: DishColors): DishShadow =
+    if (colors == DishLightColors) DishShadows.floatingLight else DishShadows.floatingDark
+
+/** Resolves the theme-appropriate overlay elevation shadow token for [colors]. */
+fun dishOverlayShadow(colors: DishColors): DishShadow = if (colors == DishLightColors) DishShadows.overlayLight else DishShadows.overlayDark
+
 val LocalDishColors = staticCompositionLocalOf { DishDarkColors }
 
 private val DishRippleAlpha =
@@ -629,6 +655,84 @@ private val DishRippleAlpha =
         pressedAlpha = DishOpacity.PRESSED,
     )
 
+@OptIn(ExperimentalMaterial3Api::class)
+private val DishRippleConfig = RippleConfiguration(color = Color.Unspecified, rippleAlpha = DishRippleAlpha)
+
+/**
+ * Custom [IndicationNodeFactory] backed directly by [createRippleModifierNode] and Dish's
+ * press-wash opacity tokens. When [color] is [Color.Unspecified], resolves [LocalDishColors]'s
+ * `onSurface` dynamically at draw time without recomposing on theme changes.
+ */
+@Immutable
+class DishRippleNodeFactory(
+    val color: Color = Color.Unspecified,
+    val bounded: Boolean = true,
+    val radius: Dp = Dp.Unspecified,
+) : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode =
+        DishRippleDelegatingNode(
+            interactionSource = interactionSource,
+            bounded = bounded,
+            radius = radius,
+            explicitColor = color,
+        )
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is DishRippleNodeFactory) return false
+        return color == other.color && bounded == other.bounded && radius == other.radius
+    }
+
+    override fun hashCode(): Int {
+        var result = color.hashCode()
+        result = 31 * result + bounded.hashCode()
+        result = 31 * result + radius.hashCode()
+        return result
+    }
+}
+
+/** Explicit colour ripple factory for filled/tonal/text controls so ripples match foreground ink. */
+typealias DishColorRipple = DishRippleNodeFactory
+
+/** Default theme-aware surface ripple provided through [LocalIndication]. */
+val DishSurfaceRipple: IndicationNodeFactory = DishRippleNodeFactory()
+
+private class DishRippleDelegatingNode(
+    private val interactionSource: InteractionSource,
+    private val bounded: Boolean,
+    private val radius: Dp,
+    private val explicitColor: Color,
+) : DelegatingNode(),
+    CompositionLocalConsumerModifierNode {
+    private var delegatedRipple: DelegatableNode? = null
+
+    override fun onAttach() {
+        if (delegatedRipple == null) {
+            delegatedRipple =
+                delegate(
+                    createRippleModifierNode(
+                        interactionSource = interactionSource,
+                        bounded = bounded,
+                        radius = radius,
+                        color = DishRippleColorProducer(explicitColor, ::resolveSurfaceColor),
+                        rippleAlpha = ::dishRippleAlpha,
+                    ),
+                )
+        }
+    }
+
+    private fun resolveSurfaceColor(): Color = currentValueOf(LocalDishColors).onSurface
+}
+
+private class DishRippleColorProducer(
+    private val explicitColor: Color,
+    private val fallback: () -> Color,
+) : ColorProducer {
+    override fun invoke(): Color = if (explicitColor.isSpecified) explicitColor else fallback()
+}
+
+private fun dishRippleAlpha(): RippleAlpha = DishRippleAlpha
+
 /** Dish's theme. Dynamic colour stays off: Dish is brand-led. Read roles with DishTheme.colors. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -637,10 +741,6 @@ fun DishTheme(
     content: @Composable () -> Unit,
 ) {
     val colors = if (darkTheme) DishDarkColors else DishLightColors
-    val rippleConfig =
-        remember(colors.onSurface) {
-            RippleConfiguration(color = colors.onSurface, rippleAlpha = DishRippleAlpha)
-        }
     CompositionLocalProvider(LocalDishColors provides colors) {
         MaterialTheme(
             colorScheme = if (darkTheme) DarkScheme else LightScheme,
@@ -648,7 +748,8 @@ fun DishTheme(
             shapes = DishShapes,
         ) {
             CompositionLocalProvider(
-                LocalRippleConfiguration provides rippleConfig,
+                LocalIndication provides DishSurfaceRipple,
+                LocalRippleConfiguration provides DishRippleConfig,
                 content = content,
             )
         }
@@ -657,5 +758,7 @@ fun DishTheme(
 
 object DishTheme {
     val colors: DishColors
-        @Composable get() = LocalDishColors.current
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalDishColors.current
 }

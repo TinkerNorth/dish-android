@@ -29,16 +29,18 @@ class RememberedSatelliteRepository
         // SharedPreferences is atomic per key; read-modify-write of the list is not.
         private val writeLock = Any()
 
-        private val _entries = MutableStateFlow(all())
+        private val _entries = MutableStateFlow(readAllFromPrefs())
 
         // Observable mirror so derived state reacts to remember/forget instead of re-reading prefs on a tick.
         val entries: StateFlow<List<RememberedSatellite>> = _entries.asStateFlow()
 
         override fun keyOf(value: RememberedSatellite): String = value.id
 
-        override fun get(key: String): RememberedSatellite? = all().firstOrNull { it.id == key }
+        override fun get(key: String): RememberedSatellite? = _entries.value.firstOrNull { it.id == key }
 
-        override fun all(): List<RememberedSatellite> {
+        override fun all(): List<RememberedSatellite> = _entries.value
+
+        private fun readAllFromPrefs(): List<RememberedSatellite> {
             val raw = prefs.getString(KEY_SATELLITES, null) ?: return emptyList()
             return runCatching {
                 json.decodeFromString(ListSerializer(RememberedSatellite.serializer()), raw)
@@ -58,17 +60,18 @@ class RememberedSatelliteRepository
             value: RememberedSatellite,
         ) {
             synchronized(writeLock) {
-                val list = all().toMutableList()
+                val list = _entries.value.toMutableList()
                 list.removeAll { it.id == key }
                 list += value
-                persist(list)
-                _entries.value = list.toList()
+                val updated = list.toList()
+                persist(updated)
+                _entries.value = updated
             }
         }
 
         override fun remove(key: String) {
             synchronized(writeLock) {
-                val list = all().filterNot { it.id == key }
+                val list = _entries.value.filterNot { it.id == key }
                 persist(list)
                 _entries.value = list
             }

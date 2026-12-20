@@ -10,6 +10,7 @@ import com.tinkernorth.dish.databinding.ActivityHelpBinding
 import com.tinkernorth.dish.databinding.HelpFaqRowBinding
 import com.tinkernorth.dish.ui.common.BaseGamepadHostActivity
 import com.tinkernorth.dish.ui.common.DishNavigator
+import com.tinkernorth.dish.ui.common.animationsDisabled
 import com.tinkernorth.dish.ui.common.setupDishToolbar
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -17,9 +18,11 @@ import dagger.hilt.android.AndroidEntryPoint
 class HelpActivity : BaseGamepadHostActivity() {
     private lateinit var binding: ActivityHelpBinding
     private val nav by lazy { DishNavigator(this) }
+    private val expandedFaqIds = LinkedHashSet<Int>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        savedInstanceState?.getIntArray(KEY_EXPANDED_FAQS)?.forEach { expandedFaqIds += it }
         binding = setScaffoldContent(ActivityHelpBinding::inflate)
         setupDishToolbar(binding.toolbar)
 
@@ -27,6 +30,11 @@ class HelpActivity : BaseGamepadHostActivity() {
         bindSectionLabels()
         bindFaqRows()
         bindLinkCards()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putIntArray(KEY_EXPANDED_FAQS, expandedFaqIds.toIntArray())
     }
 
     private fun bindRunSetupCard() {
@@ -71,19 +79,31 @@ class HelpActivity : BaseGamepadHostActivity() {
     ) {
         row.faqQuestion.setText(question)
         row.faqAnswer.setText(answer)
-        row.faqRowRoot.setOnClickListener { toggleFaq(row) }
+        val expanded = question in expandedFaqIds
+        row.faqAnswer.isVisible = expanded
+        row.faqChevron.rotation = if (expanded) CHEVRON_EXPANDED_DEG else 0f
+        row.faqRowRoot.setOnClickListener { toggleFaq(row, question) }
     }
 
-    private fun toggleFaq(row: HelpFaqRowBinding) {
+    private fun toggleFaq(
+        row: HelpFaqRowBinding,
+        @StringRes question: Int,
+    ) {
         val expanding = !row.faqAnswer.isVisible
+        if (expanding) expandedFaqIds += question else expandedFaqIds -= question
         row.faqAnswer.isVisible = expanding
-        val rotation = if (expanding) 180f else 0f
-        val duration = resources.getInteger(R.integer.motion_duration_medium).toLong() / 2L
-        row.faqChevron
-            .animate()
-            .rotation(rotation)
-            .setDuration(duration)
-            .start()
+        val rotation = if (expanding) CHEVRON_EXPANDED_DEG else 0f
+        row.faqChevron.animate().cancel()
+        if (animationsDisabled()) {
+            row.faqChevron.rotation = rotation
+        } else {
+            val duration = resources.getInteger(R.integer.motion_duration_medium).toLong() / 2L
+            row.faqChevron
+                .animate()
+                .rotation(rotation)
+                .setDuration(duration)
+                .start()
+        }
     }
 
     private fun bindLinkCards() {
@@ -100,5 +120,10 @@ class HelpActivity : BaseGamepadHostActivity() {
         binding.cardHelpGithub.setOnClickListener {
             openExternalUrl(getString(R.string.url_github))
         }
+    }
+
+    private companion object {
+        const val KEY_EXPANDED_FAQS = "help_expanded_faqs"
+        const val CHEVRON_EXPANDED_DEG = 180f
     }
 }

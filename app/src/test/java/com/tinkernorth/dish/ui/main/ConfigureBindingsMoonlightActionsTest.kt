@@ -37,6 +37,7 @@ import com.tinkernorth.dish.source.store.SpeakerEnabledStore
 import com.tinkernorth.dish.source.store.TrackpadPickStore
 import com.tinkernorth.dish.source.system.MicPermissionGate
 import com.tinkernorth.dish.source.usb.PhysicalPadSources
+import com.tinkernorth.dish.source.usb.PollRateStore
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -156,16 +157,20 @@ class ConfigureBindingsMoonlightActionsTest {
                 ),
             micPermission = mockk<MicPermissionGate>(relaxed = true),
             capabilityComposer = capabilities,
-            satellite = satellite,
-            moonlight = moonlight,
-            hostFacts =
-                SatelliteHostFacts(
-                    features = SatelliteHostFeaturesStore(),
-                    runtime = mockk(),
-                    motionBackend = mockk(),
-                    catalog = mockk<SatelliteCatalogRepository>(relaxed = true),
-                    capabilities = mockk<SatelliteCapabilitiesRepository>(relaxed = true),
+            hosts =
+                ConfigureBindingsHostSources(
+                    satellite = satellite,
+                    moonlight = moonlight,
+                    hostFacts =
+                        SatelliteHostFacts(
+                            features = SatelliteHostFeaturesStore(),
+                            runtime = mockk(),
+                            motionBackend = mockk(),
+                            catalog = mockk<SatelliteCatalogRepository>(relaxed = true),
+                            capabilities = mockk<SatelliteCapabilitiesRepository>(relaxed = true),
+                        ),
                 ),
+            pollRateStore = PollRateStore(),
         )
 
     @After

@@ -5,8 +5,12 @@ package com.tinkernorth.dish.ui.common
 
 import android.content.res.ColorStateList
 import android.view.MenuItem
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.MenuItemCompat
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionKind
@@ -31,11 +35,26 @@ fun AppCompatActivity.showConnectionDialog(summary: ConnectionSummary?) {
     val title =
         summary?.label?.takeIf { it.isNotBlank() }
             ?: getString(R.string.overlay_dialog_connection_title)
-    MaterialAlertDialogBuilder(this)
-        .setTitle(title)
-        .setMessage(connectionDialogMessage(summary))
-        .setPositiveButton(R.string.action_close, null)
-        .show()
+    val dialog =
+        MaterialAlertDialogBuilder(this)
+            .setTitle(title)
+            .setMessage(connectionDialogMessage(summary))
+            .setPositiveButton(R.string.action_close, null)
+            .create()
+    val observer = ConnectionDialogObserver(dialog, lifecycle)
+    lifecycle.addObserver(observer)
+    dialog.setOnDismissListener { lifecycle.removeObserver(observer) }
+    dialog.show()
+}
+
+private class ConnectionDialogObserver(
+    private val dialog: AlertDialog,
+    private val lifecycle: Lifecycle,
+) : DefaultLifecycleObserver {
+    override fun onDestroy(owner: LifecycleOwner) {
+        if (dialog.isShowing) dialog.dismiss()
+        lifecycle.removeObserver(this)
+    }
 }
 
 private fun AppCompatActivity.connectionKindLabel(summary: ConnectionSummary?): String =

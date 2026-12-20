@@ -155,14 +155,20 @@ class D82ScrollAndChromeContractTest {
 
         assertTrue(settingsSections.contains("contentType = \"settings_action_card\""))
         assertTrue(settingsSections.contains("contentType = \"settings_kv_card\""))
+        assertTrue(settingsSections.contains("contentType = \"settings_notifications_card\""))
+        assertTrue(settingsSections.contains("contentType = \"settings_single_switch_card\""))
         assertTrue(settings.contains("contentType = \"settings_device_card\""))
         assertTrue(settings.contains("contentType = \"settings_chip_card\""))
+        assertTrue(settings.contains("contentType = \"settings_forwarded_card\""))
+        assertTrue(settings.contains("contentType = \"settings_filter_chips_card\""))
+        assertTrue(settings.contains("contentType = \"settings_platform_card\""))
         assertTrue(settings.contains("contentType = \"settings_switch_card\""))
         assertFalse(settingsSections.contains("ui: SettingsScreenUi"))
 
         assertTrue(homeTwoCol.contains("\"\${left}_\$right\""))
         assertFalse(pairing.contains("IntrinsicSize.Min"))
-        assertTrue(licenses.contains("Dispatchers.IO"))
+        assertTrue(licenses.contains("@IoDispatcher"))
+        assertTrue(licenses.contains("withContext(io)"))
     }
 
     @Test

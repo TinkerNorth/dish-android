@@ -9,6 +9,7 @@ import android.view.View
 import android.widget.CompoundButton
 import android.widget.Toast
 import androidx.activity.viewModels
+import androidx.appcompat.app.AlertDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.tinkernorth.dish.R
@@ -43,6 +44,7 @@ class DiagnosticsActivity : BaseGamepadHostActivity() {
     private val viewModel: DiagnosticsViewModel by viewModels()
     private lateinit var binding: ActivityDiagnosticsBinding
     private val nav by lazy { DishNavigator(this) }
+    private var activeDialog: AlertDialog? = null
 
     override val holdsScreenAwake: Boolean get() = true
 
@@ -120,6 +122,7 @@ class DiagnosticsActivity : BaseGamepadHostActivity() {
                     title = diag.name,
                     lines = controllerCardLines(diag),
                     hasActions = true,
+                    actionSignature = "${diag.host != null}:${diag.isUsbSynthetic}",
                 )
             }
         val ignoredSpecs =
@@ -259,14 +262,23 @@ class DiagnosticsActivity : BaseGamepadHostActivity() {
         }
     }
 
+    override fun onDestroy() {
+        activeDialog?.dismiss()
+        activeDialog = null
+        super.onDestroy()
+    }
+
     private fun confirmEnableLatency(switch: MaterialSwitch) {
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.diagnostics_latency_warn_title)
-            .setMessage(R.string.diagnostics_latency_warn_message)
-            .setPositiveButton(R.string.diagnostics_latency_warn_positive) { _, _ -> enableLatency() }
-            .setNegativeButton(R.string.action_cancel) { _, _ -> revertSwitch(switch) }
-            .setOnCancelListener { revertSwitch(switch) }
-            .show()
+        activeDialog?.dismiss()
+        activeDialog =
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.diagnostics_latency_warn_title)
+                .setMessage(R.string.diagnostics_latency_warn_message)
+                .setPositiveButton(R.string.diagnostics_latency_warn_positive) { _, _ -> enableLatency() }
+                .setNegativeButton(R.string.action_cancel) { _, _ -> revertSwitch(switch) }
+                .setOnCancelListener { revertSwitch(switch) }
+                .setOnDismissListener { activeDialog = null }
+                .show()
     }
 
     private fun enableLatency() {

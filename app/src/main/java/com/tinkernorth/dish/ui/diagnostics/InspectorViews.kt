@@ -176,8 +176,12 @@ class TouchPlotView
         context: Context,
         attrs: AttributeSet? = null,
     ) : View(context, attrs) {
-        private var f0: Pair<Float, Float>? = null
-        private var f1: Pair<Float, Float>? = null
+        private var f0Active = false
+        private var f0X = 0f
+        private var f0Y = 0f
+        private var f1Active = false
+        private var f1X = 0f
+        private var f1Y = 0f
         private var click = false
         private val trail0 = Path()
         private val trail1 = Path()
@@ -217,30 +221,43 @@ class TouchPlotView
         // Wire coords are full-range int16 in both axes, +Y down.
         fun update(snapshot: InputSnapshot) {
             click = snapshot.click
-            f0 = trackFinger(snapshot.f0Active, snapshot.f0X, snapshot.f0Y, trail0Buffer, trail0)
-            f1 = trackFinger(snapshot.f1Active, snapshot.f1X, snapshot.f1Y, trail1Buffer, trail1)
+            f0Active = snapshot.f0Active
+            if (f0Active) {
+                f0X = touchPlotFraction(snapshot.f0X) * width
+                f0Y = touchPlotFraction(snapshot.f0Y) * height
+                appendFingerTrail(f0X, f0Y, trail0Buffer, trail0)
+            } else {
+                clearFingerTrail(trail0Buffer, trail0)
+            }
+            f1Active = snapshot.f1Active
+            if (f1Active) {
+                f1X = touchPlotFraction(snapshot.f1X) * width
+                f1Y = touchPlotFraction(snapshot.f1Y) * height
+                appendFingerTrail(f1X, f1Y, trail1Buffer, trail1)
+            } else {
+                clearFingerTrail(trail1Buffer, trail1)
+            }
             invalidate()
         }
 
-        private fun trackFinger(
-            active: Boolean,
-            wireX: Int,
-            wireY: Int,
+        private fun appendFingerTrail(
+            px: Float,
+            py: Float,
             buffer: BoundedTrailBuffer,
             trail: Path,
-        ): Pair<Float, Float>? {
-            if (!active) {
-                if (buffer.size > 0) {
-                    buffer.clear()
-                    trail.rewind()
-                }
-                return null
-            }
-            val px = touchPlotFraction(wireX) * width
-            val py = touchPlotFraction(wireY) * height
+        ) {
             buffer.append(px, py)
             buffer.populatePath(trail)
-            return px to py
+        }
+
+        private fun clearFingerTrail(
+            buffer: BoundedTrailBuffer,
+            trail: Path,
+        ) {
+            if (buffer.size > 0) {
+                buffer.clear()
+                trail.rewind()
+            }
         }
 
         override fun onDraw(canvas: Canvas) {
@@ -249,8 +266,8 @@ class TouchPlotView
             canvas.drawRect(1f, 1f, width - 1f, height - 1f, boxPaint)
             if (!trail0.isEmpty) canvas.drawPath(trail0, trail0Paint)
             if (!trail1.isEmpty) canvas.drawPath(trail1, trail1Paint)
-            f0?.let { canvas.drawCircle(it.first, it.second, DOT_RADIUS, dot0Paint) }
-            f1?.let { canvas.drawCircle(it.first, it.second, DOT_RADIUS, dot1Paint) }
+            if (f0Active) canvas.drawCircle(f0X, f0Y, DOT_RADIUS, dot0Paint)
+            if (f1Active) canvas.drawCircle(f1X, f1Y, DOT_RADIUS, dot1Paint)
         }
 
         private companion object {
@@ -275,6 +292,7 @@ class SparklineView
             }
 
         fun update(newValues: FloatArray) {
+            if (values.contentEquals(newValues)) return
             values = newValues
             invalidate()
         }

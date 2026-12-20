@@ -16,11 +16,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishPrimaryButton
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
-import com.tinkernorth.dish.ui.kit.LocalDishBottomChromeClearance
+import com.tinkernorth.dish.ui.kit.dishBottomChromePadding
+import com.tinkernorth.dish.ui.kit.dishConfirm
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 
@@ -32,10 +35,9 @@ internal fun ControllerBindingFooter(
     onIntent: (ControllerDetailIntent) -> Unit,
     onRequestStreamingUnbind: () -> Unit,
 ) {
-    val bottomClearance = LocalDishBottomChromeClearance.current
     Surface(
         color = DishTheme.colors.surface,
-        modifier = Modifier.fillMaxWidth().padding(bottom = bottomClearance),
+        modifier = Modifier.fillMaxWidth().dishBottomChromePadding(),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             HorizontalDivider(color = DishTheme.colors.outlineSubtle)
@@ -91,6 +93,7 @@ private fun ConnectedFooterActions(
     onIntent: (ControllerDetailIntent) -> Unit,
     onRequestStreamingUnbind: () -> Unit,
 ) {
+    val haptics = LocalHapticFeedback.current
     val primaryLabel = stringResource(id = if (ui.isBound) R.string.binding_activity_apply else R.string.dish_bind)
     val primaryEnabled = ui.canApply && (!ui.isBound || ui.isDirty)
     val onUnbindClick = {
@@ -123,7 +126,7 @@ private fun ConnectedFooterActions(
             }
             DishPrimaryButton(
                 text = primaryLabel,
-                onClick = { onIntent(ControllerDetailIntent.ApplyBinding) },
+                onClick = { confirmAndApplyBinding(haptics, onIntent) },
                 enabled = primaryEnabled,
                 modifier = Modifier.weight(1f),
             )
@@ -173,7 +176,7 @@ internal fun ControllerDetailDialogs(
 }
 
 @Composable
-private fun ConfirmStreamingUnbindDialog(
+internal fun ConfirmStreamingUnbindDialog(
     controllerName: String,
     hostName: String,
     onDismiss: () -> Unit,
@@ -232,6 +235,14 @@ private fun confirmAndRun(
 ) {
     dismiss()
     action()
+}
+
+private fun confirmAndApplyBinding(
+    haptics: HapticFeedback,
+    onIntent: (ControllerDetailIntent) -> Unit,
+) {
+    haptics.dishConfirm()
+    onIntent(ControllerDetailIntent.ApplyBinding)
 }
 
 private fun discardDraftAndLeave(

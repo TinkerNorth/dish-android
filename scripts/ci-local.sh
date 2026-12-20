@@ -7,8 +7,10 @@
 # a skipped gate; --allow-missing turns the failure into a notice.
 #
 #   scripts/ci-local.sh                      every gate that needs no device
-#   scripts/ci-local.sh --quick              the fast gates: format, metadata, translations, script
-#                                            tests, Gradle deprecations, ktlint, detekt, JVM unit tests
+#   scripts/ci-local.sh --quick              the fast gates: format, metadata, translations, version
+#                                            consistency, script tests, action pins, allowlist,
+#                                            dependency locks, Gradle deprecations, ktlint, detekt,
+#                                            JVM unit tests
 #   scripts/ci-local.sh --arch               only the architecture, code-shape, and boundary tests
 #   scripts/ci-local.sh --with-instrumented  also run the instrumented tests on the attached
 #                                            device or emulator (start one with
@@ -31,15 +33,17 @@
 #     is the local counterpart of the first
 #   - the pinned-source check of version-consistency.yml (python3 scripts/check_source_urls.py
 #     downloads every source the native build fetches; weekly and on a change to the pins)
-#   - CodeQL, and dependency review (off until the repository's Dependency graph setting is on)
+#   - CodeQL, and GitHub dependency review (runs on pull requests against the repository's
+#     Dependency graph; the rest of security.yml runs locally below)
 #   - the release hardening dry run ("Release hardening (dry run)"): Grype, Syft and cosign are
 #     pinned for linux-amd64 in _release_harden.yml, so it runs on the runner only
 #   - the release tooling job ("Release tooling"): the action installs the Ruby of .ruby-version
 #     on the runner. With that Ruby and Bundler on a machine, the same two commands run anywhere:
 #     the action's bundle install, then python3 scripts/check_fastlane_options.py
 # Not exercised before a tag, because they need a secret: signing (the release keystore), the
-# Crashlytics symbol upload (google-services.json), the Play, Amazon and GitHub uploads, and the
-# baseline profile, which needs the KVM emulator release.yml starts.
+# Crashlytics symbol upload (google-services.json), and the Play, Amazon and GitHub uploads.
+# Baseline-profile generation runs on demand (`./gradlew :app:generateBaselineProfile`) and at
+# tag-time because it needs a dedicated KVM emulator lane rather than a secret.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -149,6 +153,9 @@ step "Android lint"
 
 step "JVM unit tests"
 "${GRADLE[@]}" testGithubDebugUnitTest testPlayDebugUnitTest testAmazonDebugUnitTest
+
+step "Compose compiler stability & skippability metrics"
+"${GRADLE[@]}" :app:verifyComposeMetrics -Pdish.composeMetrics=true -Pkotlin.incremental=false
 
 if [ "$(uname -s)" = Linux ]; then
   step "Native C++ tests (:app:nativeTest)"

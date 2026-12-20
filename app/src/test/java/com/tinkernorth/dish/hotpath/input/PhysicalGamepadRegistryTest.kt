@@ -15,11 +15,14 @@ import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.function.LongSupplier
@@ -152,46 +155,12 @@ class PhysicalGamepadRegistryTest {
     }
 
     @Test
-    fun `updateMeasuredPollRate sets the rate on a present device`() {
+    fun `adding a second synthetic preserves the existing synthetic entry`() {
         val registry = buildRegistry()
-        registry.addUsbSynthetic(-1000, "Pad", false, 0, 1, 2)
-        registry.updateMeasuredPollRate(-1000, 500)
-        assertEquals(500, registry.devices.value[-1000]?.pollRateHz)
-    }
-
-    @Test
-    fun `updateMeasuredPollRate never creates a device that is not present`() {
-        val registry = buildRegistry()
-        registry.updateMeasuredPollRate(-1000, 500)
-        assertNull(registry.devices.value[-1000])
-    }
-
-    @Test
-    fun `updateMeasuredPollRate after removal does not resurrect the device`() {
-        val registry = buildRegistry()
-        registry.addUsbSynthetic(-1000, "Pad", false, 0, 1, 2)
-        registry.removeUsbSynthetic(-1000)
-        registry.updateMeasuredPollRate(-1000, 500)
-        assertNull(registry.devices.value[-1000])
-    }
-
-    @Test
-    fun `updateMeasuredPollRate with the same rate is a no-op that does not re-emit`() {
-        val registry = buildRegistry()
-        registry.addUsbSynthetic(-1000, "Pad", false, 250, 1, 2)
-        val before = registry.devices.value
-        registry.updateMeasuredPollRate(-1000, 250)
-        assertSame(before, registry.devices.value)
-    }
-
-    @Test
-    fun `updating one synthetic preserves the others`() {
-        val registry = buildRegistry()
-        registry.addUsbSynthetic(-1000, "A", false, 0, 1, 2)
+        registry.addUsbSynthetic(-1000, "A", false, 250, 1, 2)
         registry.addUsbSynthetic(-1001, "B", false, 0, 3, 4)
-        registry.updateMeasuredPollRate(-1000, 500)
         assertEquals(2, registry.devices.value.size)
-        assertEquals(500, registry.devices.value[-1000]?.pollRateHz)
+        assertEquals(250, registry.devices.value[-1000]?.pollRateHz)
         assertEquals(0, registry.devices.value[-1001]?.pollRateHz)
     }
 
@@ -248,11 +217,14 @@ class PhysicalGamepadRegistryTest {
 
     // ---- a device without a USB service ----
 
-    private fun buildRegistry(usb: UsbManager?): PhysicalGamepadRegistry {
+    private fun buildRegistry(
+        usb: UsbManager?,
+        scope: CoroutineScope = CoroutineScope(SupervisorJob()),
+    ): PhysicalGamepadRegistry {
         val ctx = mockk<Context>()
         every { ctx.getSystemService(Context.INPUT_SERVICE) } returns mockk<InputManager>(relaxed = true)
         every { ctx.getSystemService(Context.USB_SERVICE) } returns usb
-        return PhysicalGamepadRegistry(ctx, CoroutineScope(SupervisorJob()), mockk(relaxed = true), mockk(relaxed = true))
+        return PhysicalGamepadRegistry(ctx, scope, mockk(relaxed = true), mockk(relaxed = true))
     }
 
     private fun frameworkPad(
@@ -413,10 +385,86 @@ class PhysicalGamepadRegistryTest {
         assertEquals("expected zero bytes allocated across $KNOWN_ID_LOOKUPS lookups", 0L, allocated)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a finishing disconnect job never removes a live reconnected device`() =
+        runTest {
+            val registry = buildRegistry(usb = null, scope = this)
+            addFrameworkPad(registry, frameworkPad(deviceId = 7, vid = VID, pid = PID))
+
+            registry.onInputDeviceRemoved(7)
+            assertTrue(
+                registry.devices.value
+                    .getValue(7)
+                    .isDisconnecting,
+            )
+
+            // Replace device 7 with a live non-disconnecting entry without cancelling the prior job,
+            // reproducing a reconnect arriving just as the disconnect delay finishes.
+            registry.addUsbSynthetic(
+                deviceId = 7,
+                name = "Reconnected",
+                hasGyro = false,
+                pollRateHz = 0,
+                vendorId = VID,
+                productId = PID,
+            )
+            assertFalse(
+                registry.devices.value
+                    .getValue(7)
+                    .isDisconnecting,
+            )
+
+            advanceTimeBy(DISCONNECT_GRACE_MS)
+            runCurrent()
+
+            assertTrue("live reconnected device must survive a stale disconnect job", 7 in registry.devices.value)
+            assertFalse(
+                registry.devices.value
+                    .getValue(7)
+                    .isDisconnecting,
+            )
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `reconnecting during disconnect delay cancels only the current disconnect job cleanly`() =
+        runTest {
+            val registry = buildRegistry(usb = null, scope = this)
+            val pad = frameworkPad(deviceId = 7, vid = VID, pid = PID)
+            addFrameworkPad(registry, pad)
+
+            registry.onInputDeviceRemoved(7)
+            advanceTimeBy(3_000L)
+            runCurrent()
+
+            addFrameworkPad(registry, pad)
+            registry.onInputDeviceRemoved(7)
+            advanceTimeBy(2_500L)
+            runCurrent()
+            assertTrue(
+                registry.devices.value
+                    .getValue(7)
+                    .isDisconnecting,
+            )
+
+            addFrameworkPad(registry, pad)
+            advanceTimeBy(DISCONNECT_GRACE_MS)
+            runCurrent()
+
+            assertTrue("reconnected pad must remain registered after prior timers expire", 7 in registry.devices.value)
+            assertFalse(
+                registry.devices.value
+                    .getValue(7)
+                    .isDisconnecting,
+            )
+        }
+
     private companion object {
         const val VID = 0x054C
         const val PID = 0x0CE6
         const val OTHER_PID = 0x09CC
+        const val DISCONNECT_GRACE_MS = 5_000L
         const val WARMUP_CYCLES = 20
         const val MEASURED_RUNS = 3
     }

@@ -135,8 +135,8 @@ class LowPowerManager(
     }
 
     private fun startCountdown() {
-        setState(State.COUNTDOWN)
         val v = views ?: return
+        setState(State.COUNTDOWN)
         v.llCountdownBanner.visibility = View.VISIBLE
         applyStreamingHintVisibility()
         v.tvCountdownSeconds.text = String.format(Locale.getDefault(), "%d", COUNTDOWN_SECONDS)

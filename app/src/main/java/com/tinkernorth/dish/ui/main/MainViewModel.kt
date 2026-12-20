@@ -36,12 +36,14 @@ import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.inputrate.InputRateStore
 import com.tinkernorth.dish.source.inputrate.InputRates
 import com.tinkernorth.dish.source.inputrate.SlotInputRates
+import com.tinkernorth.dish.source.inputrate.stripInputRateTimestamps
 import com.tinkernorth.dish.source.sensor.BatteryValidator.BatterySample
 import com.tinkernorth.dish.source.store.BatteryStatusStore
 import com.tinkernorth.dish.source.store.MotionEnabledStore
 import com.tinkernorth.dish.source.store.SatelliteHostFacts
 import com.tinkernorth.dish.source.usb.PathChoice
 import com.tinkernorth.dish.source.usb.PhysicalPadSources
+import com.tinkernorth.dish.source.usb.PollRateStore
 import com.tinkernorth.dish.source.usb.UsbController
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -54,6 +56,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -66,9 +69,20 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.stateIn
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
+import javax.inject.Singleton
 import kotlin.coroutines.ContinuationInterceptor
+
+@Singleton
+class MainTelemetrySources
+    @Inject
+    constructor(
+        val batteryStatusStore: BatteryStatusStore,
+        val inputRateStore: InputRateStore,
+        val pollRateStore: PollRateStore,
+    )
 
 @HiltViewModel
 class MainViewModel
@@ -78,22 +92,28 @@ class MainViewModel
         val satellite: SatelliteConnectionManager,
         val hub: ConnectionCoordinator,
         private val pads: PhysicalPadSources,
-        private val batteryStatusStore: BatteryStatusStore,
         private val motionEnabledStore: MotionEnabledStore,
         private val capabilityComposer: CapabilityComposer,
-        private val inputRateStore: InputRateStore,
+        private val telemetry: MainTelemetrySources,
         private val hostFacts: SatelliteHostFacts,
     ) : ViewModel() {
         private val gamepadRegistry: PhysicalGamepadRegistry get() = pads.registry
         private val native: PhysicalInputNative get() = pads.native
         private val usbGamepadManager: UsbGamepadManager get() = pads.usb
+        private val batteryStatusStore: BatteryStatusStore get() = telemetry.batteryStatusStore
+        private val inputRateStore: InputRateStore get() = telemetry.inputRateStore
+        private val pollRateStore: PollRateStore get() = telemetry.pollRateStore
 
         // Absence means "user has not toggled"; use isMotionEnabled() for default rather than reading directly.
         val motionEnabled: StateFlow<Map<String, Boolean>> = motionEnabledStore.state
         val connections: StateFlow<List<ConnectionSummary>> get() = hub.connections
 
+        internal fun currentHostFeatures(): Map<String, HostFeatureSet> = hostFacts.features.state.value
+
         private val defaultVirtualName: String = context.getString(R.string.default_virtual_controller_name)
         private val effectiveComputeDispatcher: CoroutineDispatcher = resolveComputeDispatcher(viewModelScope)
+
+        private val structuralRowsById = AtomicReference<Map<String, ControllerRow>>(emptyMap())
 
         private val _uiState = MutableStateFlow(MainUiState())
         val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
@@ -101,9 +121,44 @@ class MainViewModel
         private val _events = MutableSharedFlow<MainEvent>(extraBufferCapacity = EVENT_BUFFER)
         val events: SharedFlow<MainEvent> = _events.asSharedFlow()
 
+        private val pointerSlotsFlow: Flow<Map<String, PointerSlotUi>> =
+            capabilityComposer.state
+                .map(::pointerSlotsForCaps)
+                .distinctUntilChanged()
+
+        private val hostCompatFlow: Flow<Map<String, DishProtocolCompat>> =
+            hostFacts.features.state
+                .map(::hostCompatForFeatures)
+                .distinctUntilChanged()
+
+        private val slotAssignmentsFlow: Flow<Map<String, SlotAssignment>> =
+            observeSlotAssignments().distinctUntilChanged()
+
+        /**
+         * Rate-free and battery-free structural state for Home/Controllers lists.
+         * Never re-emits on 500 ms input-rate ticks, Direct poll-rate updates, or battery updates;
+         * pair visible cards with [rateTelemetryFor], [batteryTelemetryFor], and [directPollRateFor].
+         *
+         * Backed by a single eagerly-shared structural upstream so path-card JNI queries run once
+         * per structural change and [rowFor] stays fresh even when no list tab is subscribed.
+         */
+        val structuralUiState: StateFlow<MainUiState> =
+            buildStructuralUiFlow(effectiveComputeDispatcher)
+                .stateIn(
+                    scope = viewModelScope,
+                    started = SharingStarted.Eagerly,
+                    initialValue = MainUiState(),
+                )
+
         init {
-            buildSlotsRenderFlow(effectiveComputeDispatcher)
-                .onEach(::publishSlotsRender)
+            combine(
+                structuralUiState,
+                batteryStatusStore.samples,
+                inputRateStore.uiRates,
+                ::withTelemetry,
+            ).distinctUntilChanged()
+                .flowOn(effectiveComputeDispatcher)
+                .onEach { _uiState.value = it }
                 .launchIn(viewModelScope)
 
             satellite.events
@@ -114,53 +169,70 @@ class MainViewModel
                 .filter { it }
                 .onEach { _events.emit(MainEvent.ShowSteamBlePermissionNeeded) }
                 .launchIn(viewModelScope)
-
-            capabilityComposer.state
-                .map(::pointerSlotsForCaps)
-                .distinctUntilChanged()
-                .flowOn(effectiveComputeDispatcher)
-                .onEach(::publishPointerSlots)
-                .launchIn(viewModelScope)
-
-            hostFacts.features.state
-                .map(::hostCompatForFeatures)
-                .distinctUntilChanged()
-                .flowOn(effectiveComputeDispatcher)
-                .onEach(::publishHostCompat)
-                .launchIn(viewModelScope)
-
-            observeSlotAssignments()
-                .distinctUntilChanged()
-                .flowOn(effectiveComputeDispatcher)
-                .onEach(::publishSlotAssignments)
-                .launchIn(viewModelScope)
         }
 
-        internal fun buildSlotsRenderFlow(computeDispatcher: CoroutineDispatcher = effectiveComputeDispatcher): Flow<SlotsRender> {
-            val slotsBase =
+        /** O(1) lookup of the latest structural [ControllerRow] for [slotId]. */
+        fun rowFor(slotId: String): ControllerRow? {
+            val cached = structuralRowsById.get()
+            return if (cached.isNotEmpty()) cached[slotId] else controllerRowFor(_uiState.value, slotId)
+        }
+
+        /** O(visible) rate leaf backed by [InputRateStore.uiRates], isolated to [slotId]. */
+        fun rateTelemetryFor(slotId: String): Flow<ControllerRateTelemetry> =
+            inputRateStore.uiRates
+                .map { rates -> rateTelemetryOf(slotId, rates) }
+                .distinctUntilChanged()
+
+        /** O(visible) battery leaf backed by [BatteryStatusStore.samples], isolated to [slotId]. */
+        fun batteryTelemetryFor(slotId: String): Flow<ControllerBatteryTelemetry> =
+            batteryStatusStore.samples
+                .map { samples -> batteryTelemetryOf(slotId, samples) }
+                .distinctUntilChanged()
+
+        /** O(visible) live Direct-USB poll rate leaf backed by [PollRateStore], isolated to [slotId]. */
+        fun directPollRateFor(slotId: String): Flow<Int?> {
+            val deviceId = slotId.toIntOrNull() ?: return flowOf(null)
+            return pollRateStore.rateFor(deviceId)
+        }
+
+        internal fun buildStructuralUiFlow(computeDispatcher: CoroutineDispatcher = effectiveComputeDispatcher): Flow<MainUiState> =
+            combine(
+                buildStructuralSlotsFlow(),
+                pointerSlotsFlow,
+                hostCompatFlow,
+                slotAssignmentsFlow,
+                ::structuralMainUiOf,
+            ).distinctUntilChanged()
+                .onEach(::cacheStructuralRows)
+                .flowOn(computeDispatcher)
+
+        // Path cards (4 JNI calls/pad) live strictly inside the structural slice so 500 ms input-rate
+        // ticks and battery updates never re-invoke native model queries.
+        private fun buildStructuralSlotsFlow(): Flow<StructuralSlots> {
+            val slotsCore =
                 combine(
                     hub.connections,
                     hub.bindings,
                     gamepadRegistry.devices,
-                    batteryStatusStore.samples,
                     capabilityComposer.state,
-                    ::slotsBaseFor,
-                )
-            val normalizedRates =
-                inputRateStore.state
-                    .map(::stripRateTimestamps)
-                    .distinctUntilChanged()
-            // Keyed off path prefs so a choice re-evaluates promptly; the cards themselves are
-            // derived from the live device state, so the badge and toggle always show the actual mode.
+                    ::slotsCoreFor,
+                ).distinctUntilChanged()
             return combine(
-                slotsBase,
+                slotsCore,
                 pads.pathPrefs.state,
-                normalizedRates,
                 usbGamepadManager.controllers,
-            ) { base, _, rates, usbControllers -> slotsRenderFor(base, rates, usbControllers) }
+            ) { core, _, usbControllers -> structuralSlotsFor(core, usbControllers) }
                 .distinctUntilChanged()
-                .flowOn(computeDispatcher)
         }
+
+        internal fun buildSlotsRenderFlow(computeDispatcher: CoroutineDispatcher = effectiveComputeDispatcher): Flow<SlotsRender> =
+            combine(
+                buildStructuralSlotsFlow(),
+                batteryStatusStore.samples,
+                inputRateStore.uiRates,
+                ::slotsRenderFor,
+            ).distinctUntilChanged()
+                .flowOn(computeDispatcher)
 
         @OptIn(ExperimentalCoroutinesApi::class)
         private fun observeSlotAssignments(): Flow<Map<String, SlotAssignment>> {
@@ -217,14 +289,14 @@ class MainViewModel
             }
 
         // The slot list: the on-screen pad first, then every registry device that is not a
-        // routed twin hidden behind its claimed synthetic, each with its binding and battery.
-        private fun slotsBaseFor(
+        // routed twin hidden behind its claimed synthetic, bound via an O(1) connection index.
+        private fun slotsCoreFor(
             conns: List<ConnectionSummary>,
             bindings: Map<String, String>,
             devices: Map<Int, PhysicalGamepadRegistry.Device>,
-            batteries: Map<String, BatterySample>,
             motionCaps: Map<String, SlotCapabilities>,
-        ): SlotsBase {
+        ): SlotsCore {
+            val connsById = conns.associateBy { it.id }
             val virtual =
                 ControllerSlot(
                     id = VIRTUAL_SLOT_ID,
@@ -236,8 +308,8 @@ class MainViewModel
                 devices.values
                     .filter { dev -> dev.isUsbSynthetic || dev.id !in hiddenRoutedIds }
                     .map(::physicalSlotFor)
-            val slots = (listOf(virtual) + physical).map { slot -> slot.boundTo(conns, bindings, batteries) }
-            return SlotsBase(slots, conns, motionCaps, devices)
+            val slots = (listOf(virtual) + physical).map { slot -> slot.boundTo(connsById, bindings) }
+            return SlotsCore(slots, conns, motionCaps, devices)
         }
 
         private fun physicalSlotFor(dev: PhysicalGamepadRegistry.Device): ControllerSlot =
@@ -251,59 +323,80 @@ class MainViewModel
             )
 
         private fun ControllerSlot.boundTo(
-            conns: List<ConnectionSummary>,
+            connsById: Map<String, ConnectionSummary>,
             bindings: Map<String, String>,
-            batteries: Map<String, BatterySample>,
         ): ControllerSlot {
             val cid = bindings[id]
             return copy(
                 boundConnectionId = cid,
-                boundStatus = cid?.let { bound -> conns.firstOrNull { it.id == bound } },
-                battery = batteries[id]?.let { batteryUiFromWire(it.level, it.status) },
+                boundStatus = cid?.let(connsById::get),
             )
         }
 
-        private fun slotsRenderFor(
-            base: SlotsBase,
-            rates: InputRates,
+        private fun structuralSlotsFor(
+            core: SlotsCore,
             usbControllers: Map<Int, UsbController>,
-        ): SlotsRender {
+        ): StructuralSlots {
             val pathCards =
-                base.slots
+                core.slots
                     .mapNotNull { slot ->
-                        pathCardFor(slot, base.devices, usbControllers)?.let { slot.id to it }
+                        pathCardFor(slot, core.devices, usbControllers)?.let { slot.id to it }
                     }.toMap()
-            val inputRates =
-                base.slots
-                    .mapNotNull { slot ->
-                        rates.slots[slot.id]?.let { slot.id to it }
-                    }.toMap()
-            return SlotsRender(base.slots, base.connections, base.motionCapabilities, pathCards, inputRates, rates.screenPeakHz)
+            return StructuralSlots(
+                slots = core.slots,
+                connections = core.connections,
+                motionCapabilities = core.motionCapabilities,
+                pathCards = pathCards,
+            )
         }
 
-        private fun publishSlotsRender(render: SlotsRender) {
-            _uiState.update { prev ->
-                prev.copy(
-                    slots = render.slots,
-                    connections = render.connections,
-                    motionCapabilities = render.motionCapabilities,
-                    pathCards = render.pathCards,
-                    inputRates = render.inputRates,
-                    screenPeakHz = render.screenPeakHz,
-                )
-            }
+        private fun structuralMainUiOf(
+            structural: StructuralSlots,
+            pointerBySlot: Map<String, PointerSlotUi>,
+            hostCompat: Map<String, DishProtocolCompat>,
+            slotAssignments: Map<String, SlotAssignment>,
+        ): MainUiState =
+            MainUiState(
+                slots = structural.slots,
+                connections = structural.connections,
+                motionCapabilities = structural.motionCapabilities,
+                pointerBySlot = pointerBySlot,
+                pathCards = structural.pathCards,
+                hostCompat = hostCompat,
+                slotAssignments = slotAssignments,
+            )
+
+        private fun cacheStructuralRows(state: MainUiState) {
+            structuralRowsById.set(controllerRowsById(state))
         }
+
+        private fun withTelemetry(
+            structural: MainUiState,
+            batteries: Map<String, BatterySample>,
+            rates: InputRates,
+        ): MainUiState =
+            structural.copy(
+                slots = applyBatteries(structural.slots, batteries),
+                inputRates = slotRatesFor(structural.slots, rates),
+                screenPeakHz = rates.screenPeakHz,
+            )
+
+        private fun slotsRenderFor(
+            structural: StructuralSlots,
+            batteries: Map<String, BatterySample>,
+            rates: InputRates,
+        ): SlotsRender =
+            SlotsRender(
+                slots = applyBatteries(structural.slots, batteries),
+                connections = structural.connections,
+                motionCapabilities = structural.motionCapabilities,
+                pathCards = structural.pathCards,
+                inputRates = slotRatesFor(structural.slots, rates),
+                screenPeakHz = rates.screenPeakHz,
+            )
 
         private fun hostCompatForFeatures(features: Map<String, HostFeatureSet>): Map<String, DishProtocolCompat> =
             features.mapValues { (_, f) -> f.compat }
-
-        private fun publishHostCompat(compat: Map<String, DishProtocolCompat>) {
-            _uiState.update { it.copy(hostCompat = compat) }
-        }
-
-        private fun publishSlotAssignments(assignments: Map<String, SlotAssignment>) {
-            _uiState.update { it.copy(slotAssignments = assignments) }
-        }
 
         private suspend fun onConnectionEvent(event: ConnectionEvent) {
             when (event) {
@@ -319,10 +412,6 @@ class MainViewModel
         // be the slot's touch source.
         private fun pointerSlotsForCaps(caps: Map<String, SlotCapabilities>): Map<String, PointerSlotUi> =
             caps.mapValues { (slotId, cap) -> pointerSlotFor(slotId, cap) }
-
-        private fun publishPointerSlots(pointerSlots: Map<String, PointerSlotUi>) {
-            _uiState.update { it.copy(pointerBySlot = pointerSlots) }
-        }
 
         private fun pointerSlotFor(
             slotId: String,
@@ -478,11 +567,18 @@ class MainViewModel
             usbGamepadManager.setPathChoice(device.vendorId, device.productId, choice)
         }
 
-        internal data class SlotsBase(
+        internal data class SlotsCore(
             val slots: List<ControllerSlot>,
             val connections: List<ConnectionSummary>,
             val motionCapabilities: Map<String, SlotCapabilities>,
             val devices: Map<Int, PhysicalGamepadRegistry.Device>,
+        )
+
+        internal data class StructuralSlots(
+            val slots: List<ControllerSlot>,
+            val connections: List<ConnectionSummary>,
+            val motionCapabilities: Map<String, SlotCapabilities>,
+            val pathCards: Map<String, PathCard>,
         )
 
         internal data class SlotsRender(
@@ -499,11 +595,46 @@ class MainViewModel
         }
     }
 
-internal fun stripRateTimestamps(rates: InputRates): InputRates =
-    InputRates(
-        screenPeakHz = rates.screenPeakHz,
-        slots = rates.slots.mapValues { (_, slotRates) -> slotRates.copy(lastInputAtMs = 0L) },
+private fun applyBatteries(
+    slots: List<ControllerSlot>,
+    batteries: Map<String, BatterySample>,
+): List<ControllerSlot> =
+    if (batteries.isEmpty()) {
+        slots
+    } else {
+        slots.map { slot ->
+            val battery = batteries[slot.id]?.let { batteryUiFromWire(it.level, it.status) }
+            if (battery == slot.battery) slot else slot.copy(battery = battery)
+        }
+    }
+
+private fun slotRatesFor(
+    slots: List<ControllerSlot>,
+    rates: InputRates,
+): Map<String, SlotInputRates> =
+    slots
+        .mapNotNull { slot ->
+            rates.slots[slot.id]?.let { slot.id to it }
+        }.toMap()
+
+private fun rateTelemetryOf(
+    slotId: String,
+    rates: InputRates,
+): ControllerRateTelemetry =
+    ControllerRateTelemetry(
+        inputRates = rates.slots[slotId],
+        screenPeakHz = if (slotId == VIRTUAL_SLOT_ID) rates.screenPeakHz else 0,
     )
+
+private fun batteryTelemetryOf(
+    slotId: String,
+    samples: Map<String, BatterySample>,
+): ControllerBatteryTelemetry =
+    ControllerBatteryTelemetry(
+        battery = samples[slotId]?.let { batteryUiFromWire(it.level, it.status) },
+    )
+
+internal fun stripRateTimestamps(rates: InputRates): InputRates = stripInputRateTimestamps(rates)
 
 internal fun resolveComputeDispatcher(scope: CoroutineScope): CoroutineDispatcher {
     val interceptor = scope.coroutineContext[ContinuationInterceptor]

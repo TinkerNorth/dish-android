@@ -116,4 +116,16 @@ class RememberedBtRepositoryTest {
         repo.clear()
         assertEquals(emptyList<RememberedBt>(), repo.entries.value)
     }
+
+    @Test
+    fun `all and get serve in-memory cache without re-reading SharedPreferences`() {
+        val (ctx, store) = mapBackedPrefs()
+        val repo = RememberedBtRepository(ctx, json)
+        repo.put(entry(id = "bt:A", name = "Living PC"))
+
+        // Mutating underlying prefs directly proves all()/get() read the in-memory StateFlow cache.
+        store.clear()
+        assertEquals(listOf("bt:A"), repo.all().map { it.id })
+        assertEquals("Living PC", repo.get("bt:A")?.name)
+    }
 }

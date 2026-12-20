@@ -10,7 +10,6 @@ import com.tinkernorth.dish.source.store.DiagnosticsLogEntry
 import com.tinkernorth.dish.source.store.DiagnosticsLogStore
 import com.tinkernorth.dish.source.store.LatencyProfilingStore
 import com.tinkernorth.dish.source.system.WifiLink
-import com.tinkernorth.dish.source.system.WifiLinkSource
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -21,9 +20,11 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
@@ -37,7 +38,6 @@ class DiagnosticsViewModel
     constructor(
         latencyProfilingStore: LatencyProfilingStore,
         private val physicalInputNative: PhysicalInputNative,
-        private val wifiLinkSource: WifiLinkSource,
         private val json: Json,
         private val sources: DiagnosticsSources,
         diagnosticsLog: DiagnosticsLogStore,
@@ -72,23 +72,18 @@ class DiagnosticsViewModel
             val rows: LatencyRows,
         )
 
+        private val computeDispatcher = diagnosticsComputeDispatcher(viewModelScope)
+
         // WhileSubscribed ties the probe to the screen: the collector lives inside
         // repeatOnLifecycle(STARTED), so leaving the screen stops the fast pings.
         @OptIn(ExperimentalCoroutinesApi::class)
         val latency: StateFlow<LatencyUi> =
             latencyProfilingStore.state
                 .flatMapLatest(::latencyUiFor)
+                .flowOn(computeDispatcher)
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), LatencyUi.Off)
 
         private fun latencyUiFor(enabled: Boolean): Flow<LatencyUi> = if (enabled) probeTicks() else flowOf(LatencyUi.Off)
-
-        val wifi: StateFlow<WifiLink?> =
-            flow<WifiLink?> {
-                while (true) {
-                    emit(wifiLinkSource.read())
-                    delay(WIFI_POLL_MS)
-                }
-            }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
 
         private val world: Flow<DiagnosticsWorld> =
             sources.world.shareIn(viewModelScope, SharingStarted.WhileSubscribed(), replay = 1)
@@ -96,11 +91,24 @@ class DiagnosticsViewModel
         val overview: StateFlow<Overview> =
             world
                 .map(::overviewOf)
+                .flowOn(computeDispatcher)
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), Overview.EMPTY)
 
+        val wifi: StateFlow<WifiLink?> =
+            overview
+                .map { it.radios.wifi }
+                .distinctUntilChanged()
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
+
         val latencyPanel: StateFlow<LatencyPanelUi> =
-            combine(latency, overview) { ui, overview -> LatencyPanelUi(ui, overview.latencyRows) }
+            combine(latency, overview, ::latencyPanelOf)
+                .flowOn(computeDispatcher)
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), LatencyPanelUi(LatencyUi.Off, Overview.EMPTY.latencyRows))
+
+        private fun latencyPanelOf(
+            ui: LatencyUi,
+            overview: Overview,
+        ): LatencyPanelUi = LatencyPanelUi(ui, overview.latencyRows)
 
         val events: StateFlow<List<DiagnosticsLogEntry>> = diagnosticsLog.state
 
@@ -144,7 +152,6 @@ class DiagnosticsViewModel
 
         private companion object {
             const val LATENCY_POLL_MS = 1000L
-            const val WIFI_POLL_MS = 2000L
         }
     }
 
