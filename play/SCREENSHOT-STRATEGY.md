@@ -8,6 +8,8 @@ This file describes how every PNG currently sitting in `metadata/android/<locale
 
 144 screenshot PNGs: 8 screens times 6 locales times 3 form factors (the five Play listing locales under `play/metadata/android/` and Bosnian under `play/metadata/unsupported/bs/`, which Play has no listing for). The numbering skips 07: the Help screen is no longer captured, so the landscape shots keep their 08 and 09 names. The feature graphics live alongside them (see "Feature graphics" below).
 
+For the `phone` form factor, `scripts/generate_play_hero.py` composites each locale's freshly captured `05_slot_detail.png` inside an AOSP Pixel 10 Pro bezel (`play/artwork/hero/`) to produce a two-panel panoramic hero (`00a_hero_wireless.png` and `00b_hero_bigscreen.png`, each `1080x1920`, forming a seamless `2160x1920` spread across Play Store slots 1 and 2). To stay within Google Play's `2..8` phone screenshot limit, the `phone` capture leg prunes `05_slot_detail.png` (already featured inside the hero mockup) and `06_settings.png`, leaving 8 phone PNGs per locale (`00a`, `00b`, `01`, `02`, `03`, `04`, `08`, `09`). Run `python3 scripts/generate_play_hero.py --all --out-root build/play-hero-stage` locally to stage all 6 locales for visual review.
+
 ```
 play/metadata/android/<locale>/images/
   phoneScreenshots/        1080x1920 portrait, 1920x1080 landscape (08, 09)

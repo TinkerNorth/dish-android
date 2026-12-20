@@ -236,3 +236,37 @@ to the public domain under Creative Commons CC0 1.0, so no attribution is requir
 credited here because the art is bundled material, not a build dependency.
 
 Upstream: https://kenney.nl/assets/input-prompts
+
+## Play Store panoramic hero artwork (not shipped)
+
+`play/artwork/hero/` holds the source cutouts and fonts that `scripts/generate_play_hero.py`
+composites into Google Play Store phone screenshots (`00a_hero_wireless.png`,
+`00b_hero_bigscreen.png`). None of these assets are compiled into or distributed inside the app.
+
+- **AOSP Pixel 10 Pro and 4K TV device skins** (`pixel_10_pro_frame.png`, TV bezel in
+  `tv_wall_soundbar.png`): derived from the Android Emulator skins (`skins/pixel_10_pro`,
+  `skins/tv_4k`), Copyright The Android Open Source Project. Licensed Apache-2.0.
+- **Xonotic gameplay screenshot** (inside `tv_wall_soundbar.png`): `File:Xonotic_0.8.2_rocket.jpg`
+  by Xonotic developers (Wikimedia Commons). Licensed GNU General Public License (GPL).
+- **PS5 DualSense Cobalt Blue** (`ctrl_dualsense_cobalt.png`):
+  `File:DualSense_Wireless_Controller_Cobalt_Blue.jpg` by Sonson2 (Wikimedia Commons). CC0 1.0.
+- **PS5 DualSense White** (`ctrl_ps5.png`): `File:Playstation_DualSense_Controller.png`
+  (Wikimedia Commons). Licensed CC BY-SA 4.0.
+- **PS4 DualShock 4** (`ctrl_ps4.png`): `File:DualShock_4.jpg` by Evan-Amos (Wikimedia Commons).
+  Public domain.
+- **Xbox Wireless Controller** (`ctrl_xbox.png`): `File:Microsoft-Xbox-One-controller.jpg` by
+  Evan-Amos (Wikimedia Commons). Public domain.
+- **Nintendo Switch Pro Controller** (`ctrl_switch.png`):
+  `File:Nintendo-Switch-Pro-Controller-FL.jpg` by Evan-Amos (Wikimedia Commons). Public domain.
+- **Valve Steam Controller** (`ctrl_steam.png`): `File:Steam_Controller_(25483452893).png`
+  (Wikimedia Commons). Licensed CC BY-SA 2.0.
+- **8BitDo Ultimate 2C Controller** (`ctrl_8bitdo.png`):
+  `File:8BitDo_Ultimate_2C_Controller_and_Retro_Receiver_for_PS.png` (Wikimedia Commons). CC0 1.0.
+- **Plus Jakarta Sans** (`play/artwork/hero/fonts/PlusJakartaSans-*.ttf`): Copyright 2020 The
+  Plus Jakarta Sans Project Authors (Tokotype, https://github.com/tokotype/PlusJakartaSans).
+  Licensed SIL Open Font License 1.1 (OFL-1.1).
+- **JetBrains Mono** (`play/artwork/hero/fonts/JetBrainsMono-Bold.ttf`): Copyright 2020
+  JetBrains s.r.o. (https://github.com/JetBrains/JetBrainsMono). Licensed SIL Open Font
+  License 1.1 (OFL-1.1).
+- **Material USB trident glyph** (inline SVG path in `scripts/generate_play_hero.py`): derived
+  from Google Material Symbols (`usb`). Licensed Apache-2.0.

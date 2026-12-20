@@ -1,0 +1,308 @@
+{
+  "en-US": {
+    "p1_kicker": "DISH · FIRST-CLASS WIRELESS",
+    "p1_title_1": "Upgrade any pad",
+    "p1_title_2": "to pro wireless.",
+    "p1_sub_1": "Plug your USB controller into your phone.",
+    "p1_sub_2": "Get better wireless than any stock pad.",
+    "step1_title": "1 · USB-C to Phone",
+    "step1_sub": "DIRECT HARDWARE · 0ms ADDED",
+    "phone_status_pill": "STREAMING · USB DIRECT",
+    "p2_kicker": "LOW-LATENCY WI-FI · GYRO · HAPTICS · AUDIO",
+    "p2_title_1": "Zero lag.",
+    "p2_title_2": "Big-screen play.",
+    "p2_sub_1": "Encrypted Wi-Fi straight to your PC & TV—",
+    "p2_sub_2": "with rumble, audio, and zero Bluetooth lag.",
+    "step2_title": "2 · Wireless to Living Room TV",
+    "step2_sub": "SATELLITE · MOONLIGHT · LOCAL WI-FI",
+    "footer_kicker_1": "EVERY CONTROLLER · EVERY FEATURE WIRELESSLY",
+    "footer_kicker_2": "270+ HARDWARE PROFILES · WI-FI & BT · OPEN SOURCE",
+    "pills": {
+      "ps5": {
+        "title": "DualSense / Edge",
+        "line1": "Triggers · HD Haptics · Gyro",
+        "line2": "Touchpad · LEDs · Audio"
+      },
+      "ps4": {
+        "title": "DualShock 4",
+        "line1": "Gyro · Touchpad · Rumble",
+        "line2": "Light Bar · Speaker & Mic"
+      },
+      "xbox": {
+        "title": "Series · One · 360",
+        "line1": "Dual-Motor & Trigger Rumble",
+        "line2": "Elite · USB Direct · Dongles"
+      },
+      "switch": {
+        "title": "Switch Pro & NSO",
+        "line1": "HD Rumble · Gyro Motion",
+        "line2": "Player LEDs · N64 & SNES"
+      },
+      "steam": {
+        "title": "Steam Controller",
+        "line1": "Dual Trackpads · Gyro Aim",
+        "line2": "Back Paddles · '15 & '26"
+      },
+      "8bitdo": {
+        "title": "8BitDo, Stadia & 270+",
+        "line1": "270+ USB & BT Profiles",
+        "line2": "Fightsticks · On-Screen Pad"
+      }
+    }
+  },
+  "de-DE": {
+    "p1_kicker": "DISH · KABELLOS AUF PRO-NIVEAU",
+    "p1_title_1": "Wireless-Upgrade",
+    "p1_title_2": "für jedes Pad.",
+    "p1_sub_1": "Schließ deinen USB-Controller ans Handy an.",
+    "p1_sub_2": "Kabellos besser als jedes Standard-Pad.",
+    "step1_title": "1 · USB-C ans Handy",
+    "step1_sub": "DIREKTMODUS · +0ms LATENZ",
+    "phone_status_pill": "STREAMING · USB DIREKT",
+    "p2_kicker": "LOW-LATENCY-WLAN · GYRO · HAPTIK · AUDIO",
+    "p2_title_1": "Kein Lag.",
+    "p2_title_2": "Spielen am TV.",
+    "p2_sub_1": "Verschlüsseltes WLAN direkt an PC & TV –",
+    "p2_sub_2": "mit Vibration, Audio und ohne Bluetooth-Lag.",
+    "step2_title": "2 · Kabellos zum Wohnzimmer-TV",
+    "step2_sub": "SATELLITE · MOONLIGHT · LOKALES WLAN",
+    "footer_kicker_1": "JEDER CONTROLLER · ALLE FUNKTIONEN KABELLOS",
+    "footer_kicker_2": "270+ HARDWARE-PROFILE · WLAN & BT · OPEN SOURCE",
+    "pills": {
+      "ps5": {
+        "title": "DualSense / Edge",
+        "line1": "Adaptive Trigger · Haptik",
+        "line2": "Gyro · Touchpad · Audio"
+      },
+      "ps4": {
+        "title": "DualShock 4",
+        "line1": "Gyro · Touchpad · Vibration",
+        "line2": "Leuchtleiste · Audio & Mikro"
+      },
+      "xbox": {
+        "title": "Series · One · 360",
+        "line1": "Dual- & Trigger-Vibration",
+        "line2": "Elite · USB Direkt · Dongles"
+      },
+      "switch": {
+        "title": "Switch Pro & NSO",
+        "line1": "HD-Vibration · Gyroskop",
+        "line2": "Spieler-LEDs · N64 & SNES"
+      },
+      "steam": {
+        "title": "Steam Controller",
+        "line1": "2× Trackpads · Gyro-Zielen",
+        "line2": "Paddles · 2015 & 2026"
+      },
+      "8bitdo": {
+        "title": "8BitDo, Stadia & 270+",
+        "line1": "270+ USB- & BT-Profile",
+        "line2": "Fightsticks · Bildschirm-Pad"
+      }
+    }
+  },
+  "es-ES": {
+    "p1_kicker": "DISH · INALÁMBRICO DE GAMA ALTA",
+    "p1_title_1": "Tu mando, mejor",
+    "p1_title_2": "y sin cables.",
+    "p1_sub_1": "Conéctalo por USB al teléfono y supera",
+    "p1_sub_2": "a cualquier mando inalámbrico de serie.",
+    "step1_title": "1 · USB-C al teléfono",
+    "step1_sub": "MODO DIRECTO · 0ms AÑADIDOS",
+    "phone_status_pill": "TRANSMISIÓN · USB DIRECTO",
+    "p2_kicker": "WI-FI ULTRARRÁPIDO · GIRO · HÁPTICA · AUDIO",
+    "p2_title_1": "Cero lag.",
+    "p2_title_2": "Pantalla grande.",
+    "p2_sub_1": "Wi-Fi cifrado directo a tu PC y TV:",
+    "p2_sub_2": "vibración y audio, sin lag de Bluetooth.",
+    "step2_title": "2 · Sin cables a la TV del salón",
+    "step2_sub": "SATELLITE · MOONLIGHT · WI-FI LOCAL",
+    "footer_kicker_1": "TODOS LOS MANDOS · CADA FUNCIÓN SIN CABLES",
+    "footer_kicker_2": "270+ MODELOS · WI-FI Y BT · CÓDIGO ABIERTO",
+    "pills": {
+      "ps5": {
+        "title": "DualSense / Edge",
+        "line1": "Gatillos · Háptica HD · Giro",
+        "line2": "Touchpad · LED · Audio"
+      },
+      "ps4": {
+        "title": "DualShock 4",
+        "line1": "Giro · Touchpad · Vibración",
+        "line2": "Barra de luz · Altavoz/micro"
+      },
+      "xbox": {
+        "title": "Series · One · 360",
+        "line1": "Vibración dual y en gatillos",
+        "line2": "Elite · USB Directo · Dongle"
+      },
+      "switch": {
+        "title": "Switch Pro y NSO",
+        "line1": "Vibración HD · Giroscopio",
+        "line2": "LED de jugador · N64 y SNES"
+      },
+      "steam": {
+        "title": "Steam Controller",
+        "line1": "Doble trackpad · Giroscopio",
+        "line2": "Levas traseras · 2015 y 2026"
+      },
+      "8bitdo": {
+        "title": "8BitDo, Stadia y 270+",
+        "line1": "270+ perfiles USB y BT",
+        "line2": "Fightsticks · Mando táctil"
+      }
+    }
+  },
+  "fr-FR": {
+    "p1_kicker": "DISH · SANS FIL HAUT DE GAMME",
+    "p1_title_1": "Votre manette,",
+    "p1_title_2": "en sans-fil pro.",
+    "p1_sub_1": "Branchez-la en USB sur votre téléphone.",
+    "p1_sub_2": "Un sans-fil meilleur que celui d'origine.",
+    "step1_title": "1 · USB-C vers téléphone",
+    "step1_sub": "MODE DIRECT · +0ms DE LATENCE",
+    "phone_status_pill": "DIFFUSION · USB DIRECT",
+    "p2_kicker": "WI-FI RAPIDE · GYRO · HAPTIQUE · AUDIO",
+    "p2_title_1": "Zéro lag.",
+    "p2_title_2": "Sur grand écran.",
+    "p2_sub_1": "Wi-Fi chiffré vers votre PC et votre TV :",
+    "p2_sub_2": "vibrations et audio, sans lag Bluetooth.",
+    "step2_title": "2 · Sans fil vers votre TV",
+    "step2_sub": "SATELLITE · MOONLIGHT · WI-FI LOCAL",
+    "footer_kicker_1": "CHAQUE MANETTE · TOUTES SES FONCTIONS SANS FIL",
+    "footer_kicker_2": "270+ PROFILS DE MANETTES · WI-FI ET BT · OPEN SOURCE",
+    "pills": {
+      "ps5": {
+        "title": "DualSense / Edge",
+        "line1": "Gâchettes · Haptique · Gyro",
+        "line2": "Pavé tactile · LED · Audio"
+      },
+      "ps4": {
+        "title": "DualShock 4",
+        "line1": "Gyro · Pavé · Vibrations",
+        "line2": "Barre lumineuse · Son/micro"
+      },
+      "xbox": {
+        "title": "Series · One · 360",
+        "line1": "Vibration poignées/gâchettes",
+        "line2": "Elite · USB Direct · Dongles"
+      },
+      "switch": {
+        "title": "Switch Pro et NSO",
+        "line1": "Vibrations HD · Gyroscope",
+        "line2": "LED joueur · N64 et SNES"
+      },
+      "steam": {
+        "title": "Steam Controller",
+        "line1": "2 trackpads · Visée gyro",
+        "line2": "Palettes · 2015 et 2026"
+      },
+      "8bitdo": {
+        "title": "8BitDo, Stadia & 270+",
+        "line1": "270+ profils USB et BT",
+        "line2": "Fightsticks · Pad à l'écran"
+      }
+    }
+  },
+  "pt-BR": {
+    "p1_kicker": "DISH · SEM FIO DE PONTA",
+    "p1_title_1": "Upgrade sem fio",
+    "p1_title_2": "no seu controle.",
+    "p1_sub_1": "Conecte seu controle USB no celular.",
+    "p1_sub_2": "Conexão sem fio melhor que a de fábrica.",
+    "step1_title": "1 · USB-C no celular",
+    "step1_sub": "MODO DIRETO · 0ms EXTRA",
+    "phone_status_pill": "TRANSMITINDO · USB DIRETO",
+    "p2_kicker": "WI-FI RÁPIDO · GIROSCÓPIO · HÁPTICA · ÁUDIO",
+    "p2_title_1": "Zero lag.",
+    "p2_title_2": "Na tela grande.",
+    "p2_sub_1": "Wi-Fi criptografado direto para PC e TV,",
+    "p2_sub_2": "com vibração, áudio e sem lag do Bluetooth.",
+    "step2_title": "2 · Sem fio para a TV da sala",
+    "step2_sub": "SATELLITE · MOONLIGHT · WI-FI LOCAL",
+    "footer_kicker_1": "QUALQUER CONTROLE · TODOS OS RECURSOS SEM FIO",
+    "footer_kicker_2": "270+ PERFIS DE HARDWARE · WI-FI E BT · CÓDIGO ABERTO",
+    "pills": {
+      "ps5": {
+        "title": "DualSense / Edge",
+        "line1": "Gatilhos · Háptica HD · Giro",
+        "line2": "Touchpad · LEDs · Áudio"
+      },
+      "ps4": {
+        "title": "DualShock 4",
+        "line1": "Giro · Touchpad · Vibração",
+        "line2": "Barra de luz · Som e Mic"
+      },
+      "xbox": {
+        "title": "Series · One · 360",
+        "line1": "Vibração dupla e de gatilho",
+        "line2": "Elite · USB Direto · Dongles"
+      },
+      "switch": {
+        "title": "Switch Pro e NSO",
+        "line1": "Vibração HD · Giroscópio",
+        "line2": "LEDs de jogador · N64 e SNES"
+      },
+      "steam": {
+        "title": "Steam Controller",
+        "line1": "2× Trackpads · Mira por giro",
+        "line2": "Botões traseiros · '15 e '26"
+      },
+      "8bitdo": {
+        "title": "8BitDo, Stadia e 270+",
+        "line1": "270+ perfis · Fightsticks",
+        "line2": "USB, BT e controle na tela"
+      }
+    }
+  },
+  "bs": {
+    "p1_kicker": "DISH · VRHUNSKO BEŽIČNO IGRANJE",
+    "p1_title_1": "Svaki kontroler.",
+    "p1_title_2": "Pro bežična veza.",
+    "p1_sub_1": "Priključite USB kontroler u svoj telefon.",
+    "p1_sub_2": "Nadmašuje fabričke bežične kontrolere.",
+    "step1_title": "1 · USB-C na telefon",
+    "step1_sub": "DIRECT REŽIM · +0ms KAŠNJENJA",
+    "phone_status_pill": "STRIMING · USB DIRECT",
+    "p2_kicker": "BRZI WI-FI · ŽIROSKOP · HAPTIKA · ZVUK",
+    "p2_title_1": "Bez laga.",
+    "p2_title_2": "Igranje na TV-u.",
+    "p2_sub_1": "Enkriptovani Wi-Fi direktno na PC i TV,",
+    "p2_sub_2": "uz vibraciju i zvuk, bez Bluetooth laga.",
+    "step2_title": "2 · Bežično na TV u dnevnoj sobi",
+    "step2_sub": "SATELLITE · MOONLIGHT · LOKALNI WI-FI",
+    "footer_kicker_1": "SVAKI KONTROLER · SVE FUNKCIJE BEŽIČNO",
+    "footer_kicker_2": "270+ PROFILA · WI-FI I BT · OTVORENOG KODA",
+    "pills": {
+      "ps5": {
+        "title": "DualSense / Edge",
+        "line1": "Okidači · HD haptika · Žiro",
+        "line2": "Touchpad · LED · Zvuk"
+      },
+      "ps4": {
+        "title": "DualShock 4",
+        "line1": "Žiro · Touchpad · Vibracija",
+        "line2": "LED traka · Zvuk i mikrofon"
+      },
+      "xbox": {
+        "title": "Series · One · 360",
+        "line1": "Vibracija motora i okidača",
+        "line2": "Elite · USB Direct · Adapter"
+      },
+      "switch": {
+        "title": "Switch Pro i NSO",
+        "line1": "HD vibracija · Žiroskop",
+        "line2": "LED igrača · N64 i SNES"
+      },
+      "steam": {
+        "title": "Steam Controller",
+        "line1": "2 trackpada · Žiro ciljanje",
+        "line2": "Zadnje tipke · '15 i '26"
+      },
+      "8bitdo": {
+        "title": "8BitDo, Stadia i 270+",
+        "line1": "270+ USB i BT profila",
+        "line2": "Fightstick · Dodirni gamepad"
+      }
+    }
+  }
+}

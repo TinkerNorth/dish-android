@@ -107,4 +107,4 @@ Hosted at `https://dish.tinkernorth.com/privacy/dish-android/`. The `PRIVACY.md`
 
 ## Screenshot pipeline
 
-See [SCREENSHOT-STRATEGY.md](SCREENSHOT-STRATEGY.md) for how the screenshots in this directory were produced, including fixture data and emulator setup so they can be recreated.
+See [SCREENSHOT-STRATEGY.md](SCREENSHOT-STRATEGY.md) for how the screenshots in this directory were produced, including fixture data, emulator setup, and the localized panoramic phone hero generator (`scripts/generate_play_hero.py`, source assets in [artwork/hero/README.md](artwork/hero/README.md)).
