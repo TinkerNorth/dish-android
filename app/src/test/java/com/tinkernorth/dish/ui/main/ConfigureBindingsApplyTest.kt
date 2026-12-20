@@ -48,6 +48,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -619,6 +620,119 @@ class ConfigureBindingsApplyTest {
 
             assertEquals(ApplyState.Idle, vm.applyState.value)
             verify(exactly = 1) { hub.unbind(slotId()) }
+        }
+
+    @Test
+    fun `failed Direct claim resets draft directOn and committedDirectOn to Standard so retrying Direct dirties state`() =
+        runTest(dispatcher) {
+            usbControllersFlow.value = controller(UsbPhase.Routed, desired = PathChoice.Standard)
+            satelliteSlotsFlow.value = registered(slotId())
+            open()
+            vm.setDirect(true)
+            assertTrue(vm.ui.value.isDirty)
+
+            vm.apply()
+            dispatcher.scheduler.advanceUntilIdle()
+
+            assertEquals(res(R.string.binding_apply_warn_detail), finished().warningMessage)
+            assertEquals(
+                false,
+                vm.ui.value.draft
+                    ?.directOn,
+            )
+            assertFalse(vm.ui.value.committedDirectOn)
+            assertFalse(vm.ui.value.isDirty)
+
+            vm.setDirect(true)
+            assertTrue(vm.ui.value.isDirty)
+        }
+
+    @Test
+    fun `apply Direct to Standard waits for AwaitingFramework to settle and binds the re-enumerated framework slot`() =
+        runTest(dispatcher) {
+            val host = summary(SATELLITE_ID, ConnectionKind.SATELLITE, LinkState.Connected)
+            devicesFlow.value = mapOf(SYNTHETIC_ID to synthetic)
+            connectionsFlow.value = listOf(host)
+            bindingsFlow.value = mapOf(SYNTHETIC_ID.toString() to SATELLITE_ID)
+            satTypesFlow.value = mapOf((SATELLITE_ID to SYNTHETIC_ID.toString()) to TYPE)
+            usbControllersFlow.value =
+                mapOf(KEY to UsbController(VID, PID, "DualSense", UsbPhase.Direct, syntheticId = SYNTHETIC_ID, desired = PathChoice.Direct))
+            every { usb.setPathChoice(VID, PID, PathChoice.Standard) } answers {
+                usbControllersFlow.value =
+                    mapOf(
+                        KEY to
+                            UsbController(
+                                VID,
+                                PID,
+                                "DualSense",
+                                UsbPhase.AwaitingFramework,
+                                syntheticId = SYNTHETIC_ID,
+                                desired = PathChoice.Standard,
+                            ),
+                    )
+            }
+            vm.load(SYNTHETIC_ID.toString())
+            dispatcher.scheduler.runCurrent()
+
+            vm.setDirect(false)
+            assertTrue(vm.ui.value.isDirty)
+            vm.apply()
+            dispatcher.scheduler.runCurrent()
+
+            // Still waiting on Direct -> Standard transition; dying synthetic must not be bound yet.
+            assertEquals(0, running().doneCount)
+            verify(exactly = 0) { hub.bind(any(), any(), any()) }
+
+            // Framework re-enumerates and synthetic is removed.
+            devicesFlow.value = mapOf(FRAMEWORK_ID to framework)
+            usbControllersFlow.value =
+                mapOf(
+                    KEY to
+                        UsbController(
+                            VID,
+                            PID,
+                            "DualSense",
+                            UsbPhase.Routed,
+                            frameworkId = FRAMEWORK_ID,
+                            desired = PathChoice.Standard,
+                        ),
+                )
+            satelliteSlotsFlow.value = registered(FRAMEWORK_ID.toString())
+            dispatcher.scheduler.advanceUntilIdle()
+
+            verify(exactly = 1) { hub.bind(FRAMEWORK_ID.toString(), SATELLITE_ID, TYPE) }
+            verify(exactly = 0) { hub.bind(SYNTHETIC_ID.toString(), any(), any()) }
+            assertNull(finished().errorMessage)
+            assertNull(finished().warningMessage)
+        }
+
+    @Test
+    fun `cancelApply during Direct to Standard wait cancels cleanly without binding`() =
+        runTest(dispatcher) {
+            val host = summary(SATELLITE_ID, ConnectionKind.SATELLITE, LinkState.Connected)
+            devicesFlow.value = mapOf(SYNTHETIC_ID to synthetic)
+            connectionsFlow.value = listOf(host)
+            bindingsFlow.value = mapOf(SYNTHETIC_ID.toString() to SATELLITE_ID)
+            satTypesFlow.value = mapOf((SATELLITE_ID to SYNTHETIC_ID.toString()) to TYPE)
+            usbControllersFlow.value =
+                mapOf(KEY to UsbController(VID, PID, "DualSense", UsbPhase.Direct, syntheticId = SYNTHETIC_ID, desired = PathChoice.Direct))
+            every { usb.setPathChoice(VID, PID, PathChoice.Standard) } answers {
+                usbControllersFlow.value =
+                    mapOf(KEY to UsbController(VID, PID, "DualSense", UsbPhase.AwaitingFramework, syntheticId = SYNTHETIC_ID))
+            }
+            vm.load(SYNTHETIC_ID.toString())
+            dispatcher.scheduler.runCurrent()
+
+            vm.setDirect(false)
+            vm.apply()
+            dispatcher.scheduler.runCurrent()
+            assertTrue(vm.applyState.value is ApplyState.Running)
+
+            vm.cancelApply()
+            dispatcher.scheduler.advanceUntilIdle()
+
+            assertEquals(ApplyState.Idle, vm.applyState.value)
+            verify(exactly = 0) { hub.bind(any(), any(), any()) }
         }
 
     private fun twoSteps(): List<ApplyStep> =

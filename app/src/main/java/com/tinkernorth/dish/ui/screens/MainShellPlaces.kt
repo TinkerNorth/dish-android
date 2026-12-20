@@ -186,7 +186,11 @@ private fun ControllersPlaceHost(
                 navState.selectedControllerIdentity?.let { resolveCurrentSlotId(it, devices, slotIds) } ?: id
             }
         }
-    LaunchedEffect(effectiveSlotId, navState.selectedSlotId) {
+    val activeDevice =
+        remember(effectiveSlotId, devices) {
+            effectiveSlotId?.toIntOrNull()?.let(devices::get)
+        }
+    LaunchedEffect(effectiveSlotId, navState.selectedSlotId, activeDevice) {
         syncSelectedSlotAndTwin(effectiveSlotId, navState.selectedSlotId, sources.controller, sources.viewModels.binding)
     }
     val controllerCards =
@@ -391,7 +395,7 @@ private fun syncSelectedSlotAndTwin(
 ) {
     if (effectiveSlotId == null) return
     bindingViewModel.loadOrFollow(effectiveSlotId)
-    if (effectiveSlotId != navSelectedSlotId) {
+    if (effectiveSlotId != navSelectedSlotId || controller.state.value.selectedSlotId == effectiveSlotId) {
         controller.reconcileTwinSlot(effectiveSlotId)
     }
 }

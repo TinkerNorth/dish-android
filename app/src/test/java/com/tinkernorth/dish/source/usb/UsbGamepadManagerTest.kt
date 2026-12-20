@@ -23,6 +23,8 @@ import com.tinkernorth.dish.core.jni.PhysicalInputNative
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.input.Transport
 import com.tinkernorth.dish.source.notification.DishNotifications
+import com.tinkernorth.dish.source.store.UsbDefaultPath
+import com.tinkernorth.dish.source.store.UsbDefaultPathStore
 import com.tinkernorth.dish.source.store.UsbPathPreferenceStore
 import io.mockk.every
 import io.mockk.mockk
@@ -62,6 +64,7 @@ class UsbGamepadManagerTest {
     private val notifications = mockk<DishNotifications>(relaxed = true)
     private val hub = mockk<ConnectionCoordinator>(relaxed = true)
     private val pathPrefs = mockk<UsbPathPreferenceStore>(relaxed = true)
+    private val defaultPathStore = UsbDefaultPathStore(null)
     private val descriptors = UsbDescriptorStore()
     private val ctx = mockk<Context>(relaxed = true)
     private val device = gamepadDevice()
@@ -138,7 +141,8 @@ class UsbGamepadManagerTest {
         // an unstubbed choiceFor would read as Direct and short-circuit resolvePath. Pin it to "no pick".
         every { pathPrefs.choiceFor(vid, pid) } returns null
         val scope = CoroutineScope(SupervisorJob() + dispatcher)
-        return UsbGamepadManager(ctx, registry, Provider { hub }, notifications, scope, native, pathPrefs, descriptors, UsbHardwareStore())
+        val stores = UsbGamepadStores(pathPrefs, defaultPathStore, descriptors, UsbHardwareStore())
+        return UsbGamepadManager(ctx, registry, Provider { hub }, notifications, scope, native, stores)
     }
 
     private fun mockConn(): UsbDeviceConnection =
@@ -364,7 +368,8 @@ class UsbGamepadManagerTest {
         every { native.modelExpectsFrameworkGamepad(vid, pid) } returns true
         every { pathPrefs.choiceFor(vid, pid) } returns null
         val scope = CoroutineScope(SupervisorJob() + dispatcher)
-        return UsbGamepadManager(ctx, registry, Provider { hub }, notifications, scope, native, pathPrefs, descriptors, UsbHardwareStore())
+        val stores = UsbGamepadStores(pathPrefs, defaultPathStore, descriptors, UsbHardwareStore())
+        return UsbGamepadManager(ctx, registry, Provider { hub }, notifications, scope, native, stores)
     }
 
     @Test
@@ -532,7 +537,8 @@ class UsbGamepadManagerTest {
         every { native.modelExpectsFrameworkGamepad(vid, pid) } returns true
         every { pathPrefs.choiceFor(vid, pid) } returns null
         val scope = CoroutineScope(SupervisorJob() + dispatcher)
-        return UsbGamepadManager(ctx, reg, Provider { hub }, notifications, scope, native, pathPrefs, descriptors, UsbHardwareStore())
+        val stores = UsbGamepadStores(pathPrefs, defaultPathStore, descriptors, UsbHardwareStore())
+        return UsbGamepadManager(ctx, reg, Provider { hub }, notifications, scope, native, stores)
     }
 
     @Test
@@ -1004,7 +1010,8 @@ class UsbGamepadManagerTest {
         every { registry.devices } returns registryDevices
         every { pathPrefs.choiceFor(vid, pid) } returns null
         val scope = CoroutineScope(SupervisorJob() + dispatcher)
-        return UsbGamepadManager(ctx, registry, Provider { hub }, notifications, scope, native, pathPrefs, descriptors, UsbHardwareStore())
+        val stores = UsbGamepadStores(pathPrefs, defaultPathStore, descriptors, UsbHardwareStore())
+        return UsbGamepadManager(ctx, registry, Provider { hub }, notifications, scope, native, stores)
     }
 
     @Test
@@ -1017,5 +1024,122 @@ class UsbGamepadManagerTest {
         assertTrue(m.controllers.value.isEmpty())
         verify(exactly = 0) { registry.markDirectFailed(any(), any(), any()) }
         verify(exactly = 0) { registry.addUsbSynthetic(any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `attach, foreground reconcile, and detach broadcasts refresh registry transports`() {
+        val receiverSlot = slot<BroadcastReceiver>()
+        every {
+            ContextCompat.registerReceiver(ctx, capture(receiverSlot), any(), ContextCompat.RECEIVER_NOT_EXPORTED)
+        } returns null
+        val m = buildManager()
+        m.install()
+        verify(atLeast = 1) { registry.refreshTransports() }
+
+        val attachIntent = mockk<Intent>(relaxed = true)
+        every { attachIntent.action } returns UsbManager.ACTION_USB_DEVICE_ATTACHED
+        every { IntentCompat.getParcelableExtra(attachIntent, UsbManager.EXTRA_DEVICE, UsbDevice::class.java) } returns device
+        receiverSlot.captured.onReceive(ctx, attachIntent)
+
+        val detachIntent = mockk<Intent>(relaxed = true)
+        every { detachIntent.action } returns UsbManager.ACTION_USB_DEVICE_DETACHED
+        every { IntentCompat.getParcelableExtra(detachIntent, UsbManager.EXTRA_DEVICE, UsbDevice::class.java) } returns device
+        receiverSlot.captured.onReceive(ctx, detachIntent)
+
+        verify(atLeast = 3) { registry.refreshTransports() }
+    }
+
+    @Test
+    fun `doClaim still supersedes and migrates a tracked frameworkId whose transport transiently flipped to Bluetooth`() {
+        val m = claimTo(-1000)
+        registryDevices.value = mapOf(7 to frameworkPad(7).copy(descriptor = "usb:045e:028e:1", transport = Transport.Usb))
+        m.install()
+        assertEquals(7, m.controllers.value[key]?.frameworkId)
+
+        // Simulate a stale Bluetooth ACL name flipping the already-tracked USB framework device's transport.
+        registryDevices.value = mapOf(7 to frameworkPad(7).copy(descriptor = "usb:045e:028e:1", transport = Transport.Bluetooth))
+        assertEquals(7, m.controllers.value[key]?.frameworkId)
+
+        m.tryDirectMode(vid, pid)
+
+        verify { registry.addUsbSynthetic(-1000, "Pad", any(), any(), vid, pid, descriptor = "usb:045e:028e:1") }
+        verify(exactly = 1) { registry.forgetSupersededFramework(7) }
+        verify(exactly = 1) { hub.bindClaimedSynthetic("7", "-1000") }
+    }
+
+    @Test
+    fun `defaultPath STANDARD suppresses auto-claim of a verified fast-lane model without per-model override`() {
+        every { native.isKnownFastLaneModel(vid, pid) } returns true
+        defaultPathStore.setDefaultPath(UsbDefaultPath.STANDARD)
+        val m = servedRowsPad()
+
+        m.install()
+
+        assertEquals(UsbPhase.Routed, m.controllers.value[key]?.phase)
+        assertEquals(PathChoice.Standard, m.controllers.value[key]?.desired)
+        verify(exactly = 0) { usbManager.openDevice(any()) }
+    }
+
+    @Test
+    fun `autoClaim false suppresses auto-claim of a verified fast-lane model even when defaultPath is DIRECT`() {
+        every { native.isKnownFastLaneModel(vid, pid) } returns true
+        defaultPathStore.setDefaultPath(UsbDefaultPath.DIRECT)
+        defaultPathStore.setAutoClaim(false)
+        val m = servedRowsPad()
+
+        m.install()
+
+        assertEquals(UsbPhase.Routed, m.controllers.value[key]?.phase)
+        assertEquals(PathChoice.Standard, m.controllers.value[key]?.desired)
+        verify(exactly = 0) { usbManager.openDevice(any()) }
+    }
+
+    @Test
+    fun `changing defaultPath from STANDARD to DIRECT re-evaluates and auto-claims an unclaimed verified USB pad`() {
+        every { native.isKnownFastLaneModel(vid, pid) } returns true
+        defaultPathStore.setDefaultPath(UsbDefaultPath.STANDARD)
+        val m = servedRowsPad()
+        m.install()
+        assertEquals(UsbPhase.Routed, m.controllers.value[key]?.phase)
+
+        defaultPathStore.setDefaultPath(UsbDefaultPath.DIRECT)
+
+        assertEquals(UsbPhase.Direct, m.controllers.value[key]?.phase)
+        assertEquals(-1000, m.controllers.value[key]?.syntheticId)
+    }
+
+    @Test
+    fun `enabling autoClaim re-evaluates and auto-claims an unclaimed verified USB pad`() {
+        every { native.isKnownFastLaneModel(vid, pid) } returns true
+        defaultPathStore.setAutoClaim(false)
+        val m = servedRowsPad()
+        m.install()
+        assertEquals(UsbPhase.Routed, m.controllers.value[key]?.phase)
+
+        defaultPathStore.setAutoClaim(true)
+
+        assertEquals(UsbPhase.Direct, m.controllers.value[key]?.phase)
+    }
+
+    @Test
+    fun `switching defaultPath to STANDARD clears pending unclaimed Direct intent without dropping an already-claimed Direct pad`() {
+        every { native.isKnownFastLaneModel(vid, pid) } returns true
+        val m = servedRowsPad()
+        every { usbManager.hasPermission(device) } returns false
+        m.install()
+        assertEquals(UsbPhase.Routed, m.controllers.value[key]?.phase)
+        assertEquals(PathChoice.Direct, m.controllers.value[key]?.desired)
+
+        defaultPathStore.setDefaultPath(UsbDefaultPath.STANDARD)
+
+        assertEquals(UsbPhase.Routed, m.controllers.value[key]?.phase)
+        assertEquals(PathChoice.Standard, m.controllers.value[key]?.desired)
+
+        // An already-claimed Direct pad stays Direct when the default setting flips to Standard.
+        every { usbManager.hasPermission(device) } returns true
+        m.tryDirectMode(vid, pid)
+        assertEquals(UsbPhase.Direct, m.controllers.value[key]?.phase)
+        defaultPathStore.setAutoClaim(false)
+        assertEquals(UsbPhase.Direct, m.controllers.value[key]?.phase)
     }
 }

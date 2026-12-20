@@ -46,9 +46,16 @@ fun resolveCurrentSlotId(
 ): String {
     if (identity.slotId == VIRTUAL_SLOT_ID) return VIRTUAL_SLOT_ID
     val numericId = identity.slotId.toIntOrNull()
-    if (numericId != null && devices.containsKey(numericId)) return identity.slotId
+    val slotIsActive = activeSlotIds.isEmpty() || identity.slotId in activeSlotIds
+    if (numericId != null && devices.containsKey(numericId) && slotIsActive) return identity.slotId
     if (numericId == null && identity.slotId in activeSlotIds) return identity.slotId
-    val matchingTwin = findCompatibleTwinDevice(identity, devices)
+    val candidateDevices =
+        if (activeSlotIds.isNotEmpty()) {
+            devices.filterKeys { it.toString() in activeSlotIds }
+        } else {
+            devices
+        }
+    val matchingTwin = findCompatibleTwinDevice(identity, candidateDevices)
     return matchingTwin?.id?.toString() ?: identity.slotId
 }
 

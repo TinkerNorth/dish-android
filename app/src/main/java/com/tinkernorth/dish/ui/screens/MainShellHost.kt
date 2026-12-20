@@ -195,11 +195,18 @@ internal class MainShellController(
 
     /** Re-points shell selection to [newSlotId] when a USB twin swap replaces the active ID (D-82). */
     fun reconcileTwinSlot(newSlotId: String) {
+        deps.bindingViewModel.loadOrFollow(newSlotId)
         val current = state.value
-        if (current.selectedSlotId == newSlotId) return
         val dev = newSlotId.toIntOrNull()?.let { deps.detailViewModel.devices.value[it] }
         val nextIdentity = current.selectedControllerIdentity?.refreshedWith(newSlotId, dev) ?: deps.detailViewModel.identityFor(newSlotId)
-        deps.bindingViewModel.loadOrFollow(newSlotId)
+        if (current.selectedSlotId == newSlotId) {
+            if (dev != null && current.selectedControllerIdentity != nextIdentity) {
+                navViewModel.update {
+                    if (it.selectedSlotId == newSlotId) it.copy(selectedControllerIdentity = nextIdentity) else it
+                }
+            }
+            return
+        }
         navViewModel.update {
             it.copy(
                 selectedSlotId = newSlotId,

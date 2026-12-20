@@ -174,7 +174,8 @@ class PhysicalGamepadRegistry
             val enumerated = InputDevice.getDeviceIds().asList().mapNotNull { id -> InputDevice.getDevice(id)?.let { id to it } }
             val (pads, others) = enumerated.partition { (_, dev) -> isGamepad(dev) }
             pads.forEach { (_, dev) -> pushDeadzones(dev) }
-            _devices.value = pads.associate { (id, dev) -> id to makeRoutedDevice(id, dev) }
+            val routed = pads.associate { (id, dev) -> id to makeRoutedDevice(id, dev) }
+            _devices.update { existing -> mergeSyncedDevices(existing, routed) }
             _ignoredInputDevices.value = others.mapNotNull { (id, dev) -> ignoredOf(id, dev) }.associateBy { it.id }
         }
 
@@ -325,16 +326,30 @@ class PhysicalGamepadRegistry
         ): Transport =
             when {
                 btConnections.isConnected(name) -> Transport.Bluetooth
-                usbManager?.deviceList?.values?.any { it.vendorId == vendorId && it.productId == productId } == true ->
+                (vendorId != 0 || productId != 0) &&
+                    usbManager?.deviceList?.values?.any { it.vendorId == vendorId && it.productId == productId } == true ->
                     Transport.Usb
                 else -> Transport.Bluetooth
             }
 
-        private fun refreshTransports() {
+        fun refreshTransports() {
             _devices.update { map ->
-                map.mapValues { (_, d) ->
-                    if (d.isUsbSynthetic) d else d.copy(transport = resolveTransport(d.name, d.vendorId, d.productId))
-                }
+                var changed = false
+                val next =
+                    map.mapValues { (_, d) ->
+                        if (d.isUsbSynthetic) {
+                            d
+                        } else {
+                            val resolved = resolveTransport(d.name, d.vendorId, d.productId)
+                            if (resolved == d.transport) {
+                                d
+                            } else {
+                                changed = true
+                                d.copy(transport = resolved)
+                            }
+                        }
+                    }
+                if (changed) next else map
             }
         }
 
@@ -490,7 +505,7 @@ class PhysicalGamepadRegistry
             forgetIgnored(deviceId)
             cancelDisconnect(deviceId)
             val current = _devices.value[deviceId]
-            val probed = probeCapabilities(deviceId, dev, current)
+            val probed = probeCapabilities(deviceId, dev)
             if (!frameworkPadChanged(current, dev.name, probed)) return
 
             logReprobe(deviceId, dev, "hasGyro", current?.hasGyro, probed.hasGyro)
@@ -501,14 +516,17 @@ class PhysicalGamepadRegistry
         private fun probeCapabilities(
             deviceId: Int,
             dev: InputDevice,
-            current: Device?,
-        ) = ProbedCapabilities(
-            hasGyro = hasGyro(deviceId, sdkInt),
-            hasRumble = probeRumble(dev),
-            hasLightbar = hasLightbar(dev, sdkInt),
-            touchpadDeviceId =
-                touchpadSurfaceFor(deviceId, dev, current?.vendorId ?: 0, current?.productId ?: 0),
-        )
+        ): ProbedCapabilities {
+            val vid = inputProber.vendorIdOrZero(dev)
+            val pid = inputProber.productIdOrZero(dev)
+            return ProbedCapabilities(
+                hasGyro = hasGyro(deviceId, sdkInt),
+                hasRumble = probeRumble(dev),
+                hasLightbar = hasLightbar(dev, sdkInt),
+                touchpadDeviceId = touchpadSurfaceFor(deviceId, dev, vid, pid),
+                transport = resolveTransport(dev.name, vid, pid),
+            )
+        }
 
         private fun logReprobe(
             deviceId: Int,

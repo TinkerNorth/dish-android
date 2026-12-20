@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
@@ -133,7 +134,7 @@ class ConfigureBindingsViewModel
         fun load(slotId: String) {
             val draft =
                 synchronized(slotLock) {
-                    if (loadedSlotId == slotId) return
+                    if (loadedSlotId == slotId && _ui.value.loaded) return
                     catalogFetchJob?.cancel()
                     catalogFetchJob = null
                     loadedSlotId = slotId
@@ -146,19 +147,23 @@ class ConfigureBindingsViewModel
                     seed
                 }
             draft.hostId?.let { refreshTypeOptions(it) }
-
             startCollectorsIfNeeded()
         }
 
         /** Loads [slotId] fresh or preserves the open draft when [slotId] is a USB twin of the active pad. */
         fun loadOrFollow(slotId: String) {
-            if (loadedSlotId == slotId) return
-            val identity = currentIdentity
-            if (identity != null && _ui.value.loaded && isTwinOfIdentity(identity, slotId, gamepadRegistry.devices.value)) {
-                followTwinSlot(slotId)
-            } else {
-                load(slotId)
-            }
+            val shouldLoad =
+                synchronized(slotLock) {
+                    if (loadedSlotId == slotId && _ui.value.loaded) return
+                    val identity = currentIdentity
+                    if (identity != null && _ui.value.loaded && isTwinOfIdentity(identity, slotId, gamepadRegistry.devices.value)) {
+                        followTwinSlot(slotId)
+                        false
+                    } else {
+                        true
+                    }
+                }
+            if (shouldLoad) load(slotId)
         }
 
         /** Clears active editor state when leaving controller detail selection. */
@@ -201,7 +206,7 @@ class ConfigureBindingsViewModel
                                 draft = seed,
                                 committedHostId = boundHostId,
                                 committedType = boundType,
-                                committedDirectOn = seed.directOn,
+                                committedDirectOn = snap.isUsbSynthetic,
                                 hasUserEditedBinding = false,
                                 moonlight = null,
                             ).withCapabilities()
@@ -224,6 +229,15 @@ class ConfigureBindingsViewModel
                 .launchIn(viewModelScope)
             gamepadRegistry.devices
                 .onEach(::onDevicesChanged)
+                .flowOn(effectiveComputeDispatcher)
+                .launchIn(viewModelScope)
+            usbGamepadManager.controllers
+                .onEach { refreshSnapshot() }
+                .flowOn(effectiveComputeDispatcher)
+                .launchIn(viewModelScope)
+            pads.controllerDbActive
+                .filterNotNull()
+                .onEach { refreshSnapshot() }
                 .flowOn(effectiveComputeDispatcher)
                 .launchIn(viewModelScope)
             hostFeaturesStore.state
@@ -261,7 +275,7 @@ class ConfigureBindingsViewModel
                 micPermissionGranted = micPermission.granted,
                 committedHostId = boundHostId,
                 committedType = boundType,
-                committedDirectOn = draft.directOn,
+                committedDirectOn = snapshot.isUsbSynthetic,
                 hasUserEditedBinding = false,
             ).withCapabilities()
         }
@@ -319,10 +333,17 @@ class ConfigureBindingsViewModel
         private fun onDevicesChanged(devices: Map<Int, PhysicalGamepadRegistry.Device>) {
             synchronized(slotLock) {
                 val activeId = loadedSlotId ?: return
-                val resolvedId = currentIdentity?.let { resolveCurrentSlotId(it, devices) } ?: activeId
+                val visibleSlotIds = visibleSlotIdsOf(devices)
+                val resolvedId = currentIdentity?.let { resolveCurrentSlotId(it, devices, visibleSlotIds) } ?: activeId
                 if (resolvedId != activeId && resolvedId.toIntOrNull()?.let(devices::containsKey) == true) {
                     followTwinSlot(resolvedId)
                 } else {
+                    val activeDevice = activeId.toIntOrNull()?.let(devices::get)
+                    if (activeDevice != null) {
+                        currentIdentity =
+                            currentIdentity?.refreshedWith(activeId, activeDevice)
+                                ?: identityForDevice(activeId, activeDevice)
+                    }
                     val refreshed = buildSnapshot(activeId)
                     val present = computeSlotPresence(refreshed, devices)
                     _ui.update { state ->
@@ -333,6 +354,17 @@ class ConfigureBindingsViewModel
                                 controllerPresent = present,
                             ).withCapabilities()
                     }
+                }
+            }
+        }
+
+        private fun refreshSnapshot() {
+            synchronized(slotLock) {
+                val activeId = loadedSlotId ?: return
+                val refreshed = buildSnapshot(activeId)
+                _ui.update { state ->
+                    if (!state.loaded || loadedSlotId != activeId || state.snapshot == refreshed) return@update state
+                    state.copy(snapshot = refreshed).withCapabilities()
                 }
             }
         }
@@ -360,13 +392,12 @@ class ConfigureBindingsViewModel
                 val snap = buildSnapshot(targetSlotId)
                 _ui.update { state ->
                     if (state.loaded && loadedSlotId == targetSlotId) {
-                        val d = state.draft
-                        state.copy(
-                            snapshot = snap,
-                            committedHostId = d?.hostId,
-                            committedType = d?.type,
-                            committedDirectOn = d?.directOn == true,
-                            hasUserEditedBinding = false,
+                        reduceApplyFinishedState(
+                            state = state,
+                            snap = snap,
+                            slotId = targetSlotId,
+                            hasWarning = finished.warningMessage != null,
+                            capabilityComposer = capabilityComposer,
                         )
                     } else {
                         state
@@ -387,7 +418,7 @@ class ConfigureBindingsViewModel
                 val present = computeSlotPresence(nextSnapshot, gamepadRegistry.devices.value)
                 val boundHostId = hub.bindings.value[newSlotId]
                 val boundType = resolvedTypeForHost(boundHostId, newSlotId)
-                val nextDirectOn = seedDirectOn(dev, desiredUsbPathFor(dev))
+                val nextDirectOn = directSeedForSlot(boundHostId != null, dev, desiredUsbPathFor(dev))
                 _ui.update { state ->
                     if (!state.loaded || loadedSlotId != newSlotId) return@update state
                     reduceFollowTwinState(
@@ -704,6 +735,7 @@ class ConfigureBindingsViewModel
                 bound = hub.bindings.value[slotId] != null,
                 devices = gamepadRegistry.devices.value,
                 isKnownFastLane = native::isKnownFastLaneModel,
+                usbControllers = usbGamepadManager.controllers.value.values,
             )
 
         private fun buildHosts(): List<BindingHost> =
@@ -730,7 +762,7 @@ class ConfigureBindingsViewModel
                 hostId = hostId,
                 // No guessed default: unresolved (null) until the catalog (or a remembered pick) sets it.
                 type = remembered,
-                directOn = seedDirectOn(device, desiredUsbPathFor(device)),
+                directOn = directSeedForSlot(boundHostId != null, device, desiredUsbPathFor(device)),
                 motionOn = toggles.motion.isEnabled(slotId),
                 rumbleOn = toggles.rumble.isEnabled(slotId),
                 micOn = toggles.mic.isEnabled(slotId),
@@ -743,5 +775,18 @@ class ConfigureBindingsViewModel
             device?.let { usbGamepadManager.controllers.value[vidPidKey(it.vendorId, it.productId)]?.desired }
     }
 
+private fun directSeedForSlot(
+    isBound: Boolean,
+    device: PhysicalGamepadRegistry.Device?,
+    desired: PathChoice?,
+): Boolean = if (isBound) device?.isUsbSynthetic == true else seedDirectOn(device, desired)
+
 private fun hostCompatMapFor(features: Map<String, HostFeatureSet>): Map<String, DishProtocolCompat> =
     features.mapValues { (_, f) -> f.compat }
+
+internal fun visibleSlotIdsOf(devices: Map<Int, PhysicalGamepadRegistry.Device>): Set<String> {
+    val hidden = routedTwinIdsHiddenBySynthetics(devices.values)
+    return devices.values
+        .filter { it.isUsbSynthetic || it.id !in hidden }
+        .mapTo(hashSetOf()) { it.id.toString() }
+}

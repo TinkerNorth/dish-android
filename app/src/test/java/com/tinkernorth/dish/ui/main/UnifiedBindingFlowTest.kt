@@ -14,6 +14,7 @@ import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.InputFunctions
 import com.tinkernorth.dish.composer.LinkState
+import com.tinkernorth.dish.core.controllerdb.ActiveControllerDb
 import com.tinkernorth.dish.core.input.vidPidKey
 import com.tinkernorth.dish.core.jni.PhysicalInputNative
 import com.tinkernorth.dish.core.model.CapabilitySet
@@ -23,6 +24,7 @@ import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.input.Transport
 import com.tinkernorth.dish.repository.SatelliteCapabilitiesRepository
 import com.tinkernorth.dish.repository.SatelliteCatalogRepository
+import com.tinkernorth.dish.repository.TrackpadPick
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightTrustState
@@ -48,6 +50,10 @@ import com.tinkernorth.dish.ui.connections.ConnectionsUiState
 import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
 import com.tinkernorth.dish.ui.connections.MoonlightRow
 import com.tinkernorth.dish.ui.connections.SatelliteRow
+import com.tinkernorth.dish.ui.kit.DishMarkKind
+import com.tinkernorth.dish.ui.kit.DishStatusUi
+import com.tinkernorth.dish.ui.kit.DishTone
+import com.tinkernorth.dish.ui.screens.ControllerDetailUi
 import com.tinkernorth.dish.ui.screens.ControllerDetailViewModel
 import com.tinkernorth.dish.ui.screens.DishPlace
 import com.tinkernorth.dish.ui.screens.DishSettingsViewModel
@@ -59,6 +65,7 @@ import com.tinkernorth.dish.ui.screens.MainShellViewModels
 import com.tinkernorth.dish.ui.screens.PcBoundControllerUi
 import com.tinkernorth.dish.ui.screens.PcDetailIntent
 import com.tinkernorth.dish.ui.screens.ShellIntent
+import com.tinkernorth.dish.ui.screens.buildUnifiedControllerDetailUi
 import com.tinkernorth.dish.ui.screens.featureMatrixChips
 import com.tinkernorth.dish.ui.screens.pcDetailUiFor
 import io.mockk.coEvery
@@ -95,10 +102,12 @@ class UnifiedBindingFlowTest {
     private val satTypesFlow = MutableStateFlow<Map<Pair<String, String>, Int>>(emptyMap())
     private val devicesFlow = MutableStateFlow<Map<Int, PhysicalGamepadRegistry.Device>>(emptyMap())
     private val usbControllersFlow = MutableStateFlow<Map<Int, UsbController>>(emptyMap())
+    private val controllerDbFlow = MutableStateFlow<ActiveControllerDb?>(null)
 
     private lateinit var context: Context
     private lateinit var hub: ConnectionCoordinator
     private lateinit var usb: UsbGamepadManager
+    private lateinit var native: PhysicalInputNative
     private lateinit var capabilityComposer: CapabilityComposer
     private lateinit var vm: ConfigureBindingsViewModel
 
@@ -148,7 +157,7 @@ class UnifiedBindingFlowTest {
         every { registry.devices } returns devicesFlow
         usb = mockk(relaxed = true)
         every { usb.controllers } returns usbControllersFlow
-        val native: PhysicalInputNative = mockk(relaxed = true)
+        native = mockk(relaxed = true)
         every { native.isKnownFastLaneModel(any(), any()) } returns true
 
         capabilityComposer = mockk(relaxed = true)
@@ -192,7 +201,7 @@ class UnifiedBindingFlowTest {
         return ConfigureBindingsViewModel(
             context = context,
             hub = hub,
-            pads = PhysicalPadSources(registry, native, usb, mockk(relaxed = true), mockk(relaxed = true)),
+            pads = PhysicalPadSources(registry, native, usb, mockk(relaxed = true), mockk(relaxed = true), controllerDbFlow),
             toggles =
                 SlotToggleStores(
                     motion = mockk<MotionEnabledStore>(relaxed = true),
@@ -732,6 +741,307 @@ class UnifiedBindingFlowTest {
         )
         assertTrue(chips.all { it.active })
     }
+
+    @Test
+    fun `bound USB Standard pad with desired Direct seeds directOn false and committedDirectOn false so tapping Direct enables Apply`() =
+        runTest(dispatcher) {
+            devicesFlow.value = mapOf(FRAMEWORK_ID to frameworkPad)
+            usbControllersFlow.value =
+                mapOf(vidPidKey(VID, PID) to UsbController(VID, PID, "DualSense", UsbPhase.Routed, desired = PathChoice.Direct))
+            connectionsFlow.value = listOf(host(HOST_A))
+            bindingsFlow.value = mapOf(FRAMEWORK_ID.toString() to HOST_A)
+            satTypesFlow.value = mapOf((HOST_A to FRAMEWORK_ID.toString()) to CONTROLLER_TYPE_PLAYSTATION)
+
+            vm.load(FRAMEWORK_ID.toString())
+            dispatcher.scheduler.advanceUntilIdle()
+
+            assertEquals(
+                false,
+                vm.ui.value.draft
+                    ?.directOn,
+            )
+            assertFalse(vm.ui.value.committedDirectOn)
+            assertFalse(vm.ui.value.isDirty)
+
+            vm.setDirect(true)
+            assertTrue(vm.ui.value.isDirty)
+
+            vm.discardDraft()
+            assertEquals(
+                false,
+                vm.ui.value.draft
+                    ?.directOn,
+            )
+            assertFalse(vm.ui.value.committedDirectOn)
+            assertFalse(vm.ui.value.isDirty)
+        }
+
+    @Test
+    fun `unbound USB Standard pad with desired Direct keeps suggested directOn true while committedDirectOn reflects Standard`() =
+        runTest(dispatcher) {
+            devicesFlow.value = mapOf(FRAMEWORK_ID to frameworkPad)
+            usbControllersFlow.value =
+                mapOf(vidPidKey(VID, PID) to UsbController(VID, PID, "DualSense", UsbPhase.Routed, desired = PathChoice.Direct))
+            connectionsFlow.value = listOf(host(HOST_A))
+
+            vm.load(FRAMEWORK_ID.toString())
+            dispatcher.scheduler.advanceUntilIdle()
+
+            assertEquals(
+                true,
+                vm.ui.value.draft
+                    ?.directOn,
+            )
+            assertFalse(vm.ui.value.committedDirectOn)
+        }
+
+    @Test
+    fun `resolveCurrentSlotId immediately switches from a hidden framework id to its visible synthetic twin`() {
+        val identity = identityForDevice(FRAMEWORK_ID.toString(), frameworkPad)
+        val devices = mapOf(FRAMEWORK_ID to frameworkPad, SYNTHETIC_ID to syntheticPad)
+
+        val resolved =
+            resolveCurrentSlotId(
+                identity = identity,
+                devices = devices,
+                activeSlotIds = setOf("virtual", SYNTHETIC_ID.toString()),
+            )
+
+        assertEquals(SYNTHETIC_ID.toString(), resolved)
+    }
+
+    @Test
+    fun `onDevicesChanged refreshes currentIdentity transport from Bluetooth to Usb so subsequent synthetic twin swap follows`() =
+        runTest(dispatcher) {
+            val misclassifiedBt = frameworkPad.copy(transport = Transport.Bluetooth)
+            devicesFlow.value = mapOf(FRAMEWORK_ID to misclassifiedBt)
+            connectionsFlow.value = listOf(host(HOST_A))
+            vm.load(FRAMEWORK_ID.toString())
+            dispatcher.scheduler.advanceUntilIdle()
+            assertEquals(
+                BindingLink.BLUETOOTH,
+                vm.ui.value.snapshot
+                    ?.link,
+            )
+
+            // Transport flips to USB via refreshTransports(), then Direct claim swaps to synthetic twin.
+            devicesFlow.value = mapOf(FRAMEWORK_ID to frameworkPad)
+            dispatcher.scheduler.advanceUntilIdle()
+            assertEquals(
+                BindingLink.USB,
+                vm.ui.value.snapshot
+                    ?.link,
+            )
+
+            devicesFlow.value = mapOf(SYNTHETIC_ID to syntheticPad)
+            dispatcher.scheduler.advanceUntilIdle()
+            assertEquals(
+                SYNTHETIC_ID.toString(),
+                vm.ui.value.snapshot
+                    ?.slotId,
+            )
+            assertTrue(vm.ui.value.committedDirectOn)
+        }
+
+    @Test
+    fun `buildSlotBindingSnapshot exposes USB link and directCapable when a wired USB twin exists for a BT-classified pad`() {
+        val btPad = frameworkPad.copy(transport = Transport.Bluetooth)
+        val usbTwin = UsbController(VID, PID, "DualSense", UsbPhase.Routed, usbPresent = true)
+
+        val snap =
+            buildSlotBindingSnapshot(
+                context = context,
+                slotId = FRAMEWORK_ID.toString(),
+                bound = false,
+                devices = mapOf(FRAMEWORK_ID to btPad),
+                isKnownFastLane = native::isKnownFastLaneModel,
+                usbControllers = listOf(usbTwin),
+            )
+
+        assertEquals(BindingLink.USB, snap.link)
+        assertTrue(snap.directCapable)
+    }
+
+    @Test
+    fun `MainShellController reconcileTwinSlot always calls loadOrFollow and refreshes identity on transport flip`() {
+        val btPad = frameworkPad.copy(transport = Transport.Bluetooth)
+        val devicesState = MutableStateFlow(mapOf(FRAMEWORK_ID to btPad))
+        val detailVm: ControllerDetailViewModel =
+            mockk(relaxed = true) {
+                every { devices } returns devicesState
+                every { identityFor(FRAMEWORK_ID.toString()) } returns identityForDevice(FRAMEWORK_ID.toString(), btPad)
+            }
+        val bindingVm: ConfigureBindingsViewModel = mockk(relaxed = true) { every { ui } returns MutableStateFlow(ConfigUiState()) }
+        val deps =
+            MainShellDeps(
+                context = context,
+                viewModels =
+                    MainShellViewModels(
+                        main = mockk(relaxed = true) { every { uiState } returns MutableStateFlow(MainUiState()) },
+                        connections = mockk(relaxed = true) { every { ui } returns MutableStateFlow(ConnectionsUiState.Empty) },
+                        detail = detailVm,
+                        settings = mockk(relaxed = true),
+                        binding = bindingVm,
+                        btPairing = mockk(relaxed = true),
+                    ),
+                satellite = mockk(relaxed = true),
+                moonlight = mockk(relaxed = true),
+                btRegistry = mockk(relaxed = true),
+                hub = hub,
+                notifications = mockk(relaxed = true),
+                nav = mockk(relaxed = true),
+            )
+        val controller = MainShellController(deps, MainShellNavigationViewModel(SavedStateHandle()), mockk(relaxed = true))
+        controller.handle(ShellIntent.SelectController(FRAMEWORK_ID.toString()))
+        assertEquals(
+            Transport.Bluetooth,
+            controller.state.value.selectedControllerIdentity
+                ?.transport,
+        )
+
+        devicesState.value = mapOf(FRAMEWORK_ID to frameworkPad)
+        controller.reconcileTwinSlot(FRAMEWORK_ID.toString())
+
+        verify(atLeast = 2) { bindingVm.loadOrFollow(FRAMEWORK_ID.toString()) }
+        assertEquals(
+            Transport.Usb,
+            controller.state.value.selectedControllerIdentity
+                ?.transport,
+        )
+    }
+
+    @Test
+    fun `loadOrFollow reloads cleanly after clear`() =
+        runTest(dispatcher) {
+            devicesFlow.value = mapOf(FRAMEWORK_ID to frameworkPad)
+            connectionsFlow.value = listOf(host(HOST_A))
+            vm.load(FRAMEWORK_ID.toString())
+            dispatcher.scheduler.advanceUntilIdle()
+            vm.clear()
+            assertFalse(vm.ui.value.loaded)
+
+            vm.loadOrFollow(FRAMEWORK_ID.toString())
+            dispatcher.scheduler.advanceUntilIdle()
+            assertTrue(vm.ui.value.loaded)
+        }
+
+    @Test
+    fun `applyDraftOverlay reflects draft directOn when base is directCapable`() {
+        val row =
+            ControllerRow(
+                slot = ControllerSlot(FRAMEWORK_ID.toString(), SlotInputType.PHYSICAL, "DualSense", physicalDeviceId = FRAMEWORK_ID),
+                connections = emptyList(),
+                pathCard =
+                    PathCard(
+                        currentMode = InputPathMode.Standard,
+                        selected = PathChoice.Standard,
+                        transport = Transport.Bluetooth,
+                        directAvailable = false,
+                        recognized = true,
+                        restoring = false,
+                        standard = PathCapabilities(true, true),
+                        direct = PathCapabilities(true, true),
+                        directPollHz = 0,
+                        risk = PathRisk.None,
+                        wiredSwitchAvailable = true,
+                    ),
+            )
+        val detailVm =
+            mockk<ControllerDetailViewModel>(relaxed = true) {
+                every { detailFor(row) } returns baseDetailUi(FRAMEWORK_ID.toString(), usbDirectCapable = true, usbDirectEnabled = false)
+            }
+        val laggedConfig =
+            ConfigUiState(
+                loaded = true,
+                snapshot =
+                    BindingSnapshot(
+                        slotId = FRAMEWORK_ID.toString(),
+                        name = "DualSense",
+                        link = BindingLink.BLUETOOTH,
+                        directCapable = false,
+                        directVerified = true,
+                        bound = false,
+                    ),
+                draft = BindingDraft(hostId = HOST_A, type = CONTROLLER_TYPE_PLAYSTATION, directOn = true, motionOn = true),
+            )
+
+        val overlaid =
+            buildUnifiedControllerDetailUi(
+                context = context,
+                row = row,
+                detailViewModel = detailVm,
+                bindingViewModel = vm,
+                configState = laggedConfig,
+                applyState = ApplyState.Idle,
+                hostMetaById = emptyMap(),
+            )
+
+        assertTrue(overlaid?.usbDirectCapable == true)
+        assertTrue(overlaid?.usbDirectEnabled == true)
+    }
+
+    private fun baseDetailUi(
+        slotId: String,
+        usbDirectCapable: Boolean,
+        usbDirectEnabled: Boolean,
+    ): ControllerDetailUi =
+        ControllerDetailUi(
+            slotId = slotId,
+            name = "DualSense",
+            transportLabel = "Bluetooth",
+            status = DishStatusUi(DishMarkKind.DOT, DishTone.MUTED, "Ready"),
+            isBound = false,
+            isStreaming = false,
+            boundHostLabel = null,
+            emulateLabel = null,
+            motionAvailable = false,
+            motionEnabled = false,
+            motionOffInSettings = false,
+            rumbleAvailable = false,
+            rumbleEnabled = false,
+            rumbleOffInSettings = false,
+            trackpadChoices = emptyList(),
+            trackpadPick = TrackpadPick.OFF,
+            touchpadOffInSettings = false,
+            micAvailable = false,
+            micEnabled = false,
+            micNeedsPermission = false,
+            speakerAvailable = false,
+            speakerEnabled = false,
+            usbDirectCapable = usbDirectCapable,
+            usbDirectEnabled = usbDirectEnabled,
+            showDeadzonesAndRemap = true,
+            leftDeadzone = 0f,
+            rightDeadzone = 0f,
+            remapOverrideCount = 0,
+            features = emptyList(),
+        )
+
+    @Test
+    fun `snapshot directVerified updates reactively once deferred controller database loads`() =
+        runTest(dispatcher) {
+            every { native.isKnownFastLaneModel(VID, PID) } returns false
+            devicesFlow.value = mapOf(FRAMEWORK_ID to frameworkPad)
+            connectionsFlow.value = listOf(host(HOST_A))
+
+            vm.load(FRAMEWORK_ID.toString())
+            dispatcher.scheduler.advanceUntilIdle()
+            assertEquals(
+                false,
+                vm.ui.value.snapshot
+                    ?.directVerified,
+            )
+
+            every { native.isKnownFastLaneModel(VID, PID) } returns true
+            controllerDbFlow.value = mockk(relaxed = true)
+            dispatcher.scheduler.advanceUntilIdle()
+
+            assertEquals(
+                true,
+                vm.ui.value.snapshot
+                    ?.directVerified,
+            )
+        }
 
     private companion object {
         const val FRAMEWORK_ID = 12

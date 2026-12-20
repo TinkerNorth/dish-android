@@ -38,6 +38,7 @@ import com.tinkernorth.dish.ui.main.LogicalControllerIdentity
 import com.tinkernorth.dish.ui.main.SlotInputType
 import com.tinkernorth.dish.ui.main.identityForDevice
 import com.tinkernorth.dish.ui.main.isSlotStreaming
+import com.tinkernorth.dish.ui.main.wiredUsbTwinFor
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -137,7 +138,7 @@ class ControllerDetailViewModel
                     hostMouse = caps.destinationOk(Feature.MOUSE),
                 )
             val isPhysical = slot.inputType == SlotInputType.PHYSICAL
-            val isUsb = row.pathCard?.transport == Transport.Usb
+            val isUsb = row.pathCard?.transport == Transport.Usb || row.pathCard?.wiredSwitchAvailable == true
             val isBound = slot.boundConnectionId != null
             val streaming = !slot.isDisconnecting && isSlotStreaming(slot.boundStatus, row.slotAssignment)
             return ControllerDetailUi(
@@ -207,7 +208,10 @@ class ControllerDetailViewModel
         ) {
             val deviceId = slotId.toIntOrNull() ?: return
             val device = pads.registry.devices.value[deviceId] ?: return
-            pads.usb.setPathChoice(device.vendorId, device.productId, if (direct) PathChoice.Direct else PathChoice.Standard)
+            val usbTwin = wiredUsbTwinFor(device, pads.usb.controllers.value.values)
+            val targetVid = usbTwin?.vendorId ?: device.vendorId
+            val targetPid = usbTwin?.productId ?: device.productId
+            pads.usb.setPathChoice(targetVid, targetPid, if (direct) PathChoice.Direct else PathChoice.Standard)
         }
 
         /** Persists stick deadzones AND pushes them immediately to native `SlotTable::setDeadzones` (M-13). */

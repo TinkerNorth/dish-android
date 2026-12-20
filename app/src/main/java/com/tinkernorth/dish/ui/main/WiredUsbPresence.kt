@@ -10,9 +10,14 @@ import com.tinkernorth.dish.source.usb.UsbPhase
 internal fun wiredUsbPresentFor(
     device: PhysicalGamepadRegistry.Device,
     usbControllers: Collection<UsbController>,
-): Boolean {
-    if (device.transport != Transport.Bluetooth || device.isUsbSynthetic) return false
-    return usbControllers.any { unrepresentedUsbTwinOf(device, it) }
+): Boolean = wiredUsbTwinFor(device, usbControllers) != null
+
+internal fun wiredUsbTwinFor(
+    device: PhysicalGamepadRegistry.Device,
+    usbControllers: Collection<UsbController>,
+): UsbController? {
+    if (device.transport != Transport.Bluetooth || device.isUsbSynthetic) return null
+    return usbControllers.firstOrNull { unrepresentedUsbTwinOf(device, it) }
 }
 
 private fun unrepresentedUsbTwinOf(

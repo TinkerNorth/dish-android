@@ -48,6 +48,7 @@ internal data class ProbedCapabilities(
     val hasRumble: Boolean,
     val hasLightbar: Boolean,
     val touchpadDeviceId: Int?,
+    val transport: Transport = Transport.Usb,
 )
 
 // Attach-time InputDevice probe helpers used only on device add / change, never per input event.
@@ -165,7 +166,8 @@ private fun isSiblingSurfaceOf(
 }
 
 // Whether a re-probe warrants republishing the pad's card: a pad the registry does not hold yet, a
-// renamed one, one mid-way through a disconnect countdown, or a capability that enumerated late.
+// renamed one, one mid-way through a disconnect countdown, a transport flip, or a capability that
+// enumerated late.
 internal fun frameworkPadChanged(
     current: PhysicalGamepadRegistry.Device?,
     name: String,
@@ -177,8 +179,50 @@ internal fun frameworkPadChanged(
     val rumbleChanged = current.hasRumble != probed.hasRumble
     val lightbarChanged = current.hasLightbar != probed.hasLightbar
     val surfaceChanged = current.touchpadDeviceId != probed.touchpadDeviceId
-    val probeChanged = gyroChanged || rumbleChanged || lightbarChanged || surfaceChanged
+    val transportChanged = current.transport != probed.transport
+    val probeChanged = gyroChanged || rumbleChanged || lightbarChanged || surfaceChanged || transportChanged
     return renamed || current.isDisconnecting || probeChanged
+}
+
+// Merges cold-start InputManager enumeration with any USB synthetics or transition placeholders
+// already registered before syncAll() ran, without resurrecting a framework entry superseded by a
+// live USB synthetic.
+internal fun mergeSyncedDevices(
+    existing: Map<Int, PhysicalGamepadRegistry.Device>,
+    enumerated: Map<Int, PhysicalGamepadRegistry.Device>,
+): Map<Int, PhysicalGamepadRegistry.Device> {
+    val synthetics = existing.filterValues { it.isUsbSynthetic }
+    val liveSynthetics = synthetics.values.filter { !it.transitioning && !it.restoreStuck && !it.isReceiverSlot }
+    val keptEnumerated =
+        enumerated.filter { (id, routed) ->
+            val held = existing[id]
+            val heldAsPlaceholder = held != null && !held.isUsbSynthetic && (held.transitioning || held.needsReplug)
+            !heldAsPlaceholder && !isSupersededByLiveSynthetic(routed, liveSynthetics)
+        }
+    val preservedPlaceholders =
+        existing.filterValues { held ->
+            !held.isUsbSynthetic &&
+                (held.transitioning || held.needsReplug) &&
+                keptEnumerated.values.none { routed ->
+                    routed.id != held.id &&
+                        routed.vendorId == held.vendorId &&
+                        routed.productId == held.productId
+                }
+        }
+    return preservedPlaceholders + keptEnumerated + synthetics
+}
+
+private fun isSupersededByLiveSynthetic(
+    routed: PhysicalGamepadRegistry.Device,
+    liveSynthetics: List<PhysicalGamepadRegistry.Device>,
+): Boolean {
+    if ((routed.vendorId == 0 && routed.productId == 0) || routed.transport == Transport.Bluetooth) return false
+    return liveSynthetics.any { synth ->
+        val sameModel = synth.vendorId == routed.vendorId && synth.productId == routed.productId
+        if (!sameModel) return@any false
+        val bothHaveDescriptor = synth.descriptor.isNotBlank() && routed.descriptor.isNotBlank()
+        if (bothHaveDescriptor) synth.descriptor == routed.descriptor else true
+    }
 }
 
 // Pure projection of a device's transient ("placeholder") fields plus the identity flag that gates

@@ -110,8 +110,6 @@ internal fun reduceFollowTwinState(
         } else {
             state.draft
         }
-    val nextCommittedDirect =
-        if (nextSnapshot.directCapable && !state.hasUserEditedBinding) nextDirectOn else state.committedDirectOn
     return resolveStateCapabilities(
         state =
             state.copy(
@@ -120,10 +118,34 @@ internal fun reduceFollowTwinState(
                 controllerPresent = controllerPresent,
                 committedHostId = boundHostId,
                 committedType = boundType,
-                committedDirectOn = nextCommittedDirect,
+                committedDirectOn = nextSnapshot.isUsbSynthetic,
                 draft = syncDraft,
             ),
         slotId = newSlotId,
+        capabilityComposer = capabilityComposer,
+    )
+}
+
+internal fun reduceApplyFinishedState(
+    state: ConfigUiState,
+    snap: BindingSnapshot,
+    slotId: String,
+    hasWarning: Boolean,
+    capabilityComposer: CapabilityComposer,
+): ConfigUiState {
+    val d = state.draft
+    val nextDraft = if (hasWarning && d != null) d.copy(directOn = snap.isUsbSynthetic) else d
+    return resolveStateCapabilities(
+        state =
+            state.copy(
+                snapshot = snap,
+                draft = nextDraft,
+                committedHostId = nextDraft?.hostId,
+                committedType = nextDraft?.type,
+                committedDirectOn = snap.isUsbSynthetic,
+                hasUserEditedBinding = false,
+            ),
+        slotId = slotId,
         capabilityComposer = capabilityComposer,
     )
 }

@@ -2,6 +2,7 @@
 
 package com.tinkernorth.dish.source.bluetooth
 
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -37,6 +38,7 @@ class BluetoothConnections
                 IntentFilter().apply {
                     addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
                     addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+                    addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
                 }
             bestEffort {
                 ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
@@ -54,14 +56,28 @@ class BluetoothConnections
                 received: Context?,
                 intent: Intent?,
             ) {
-                val name = deviceName(intent) ?: return
                 when (intent?.action) {
-                    BluetoothDevice.ACTION_ACL_CONNECTED -> connectedNames.add(name)
-                    BluetoothDevice.ACTION_ACL_DISCONNECTED -> connectedNames.remove(name)
-                    else -> return
+                    BluetoothAdapter.ACTION_STATE_CHANGED -> handleAdapterStateChanged(intent)
+                    BluetoothDevice.ACTION_ACL_CONNECTED -> handleAclChanged(intent, connected = true)
+                    BluetoothDevice.ACTION_ACL_DISCONNECTED -> handleAclChanged(intent, connected = false)
                 }
-                onChanged?.invoke()
             }
+        }
+
+        private fun handleAdapterStateChanged(intent: Intent) {
+            val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+            if (state != BluetoothAdapter.STATE_OFF && state != BluetoothAdapter.STATE_TURNING_OFF) return
+            connectedNames.clear()
+            onChanged?.invoke()
+        }
+
+        private fun handleAclChanged(
+            intent: Intent,
+            connected: Boolean,
+        ) {
+            val name = deviceName(intent) ?: return
+            if (connected) connectedNames.add(name) else connectedNames.remove(name)
+            onChanged?.invoke()
         }
 
         private val receiver = BondedDeviceReceiver()

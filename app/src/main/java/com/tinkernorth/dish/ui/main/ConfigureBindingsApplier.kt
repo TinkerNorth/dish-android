@@ -23,6 +23,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -86,15 +87,22 @@ internal class ConfigureBindingsApplier(
     ): ApplyRollback {
         val initialSlotId = target.snapshot.slotId
         val device = initialSlotId.toIntOrNull()?.let { gamepadRegistry.devices.value[it] }
+        val usbTwin = device?.let { wiredUsbTwinFor(it, usbGamepadManager.controllers.value.values) }
+        val targetVid = usbTwin?.vendorId ?: device?.vendorId
+        val targetPid = usbTwin?.productId ?: device?.productId
         val priorDesired =
-            device?.let { usbGamepadManager.controllers.value[vidPidKey(it.vendorId, it.productId)]?.desired }
+            if (targetVid != null && targetPid != null) {
+                usbGamepadManager.controllers.value[vidPidKey(targetVid, targetPid)]?.desired
+            } else {
+                null
+            }
         val offersDirect = target.snapshot.link == BindingLink.USB && target.snapshot.directCapable
         val switchedToDirect = offersDirect && target.draft.directOn && priorDesired != PathChoice.Direct && device != null
         val priorHostId = hub.bindings.value[initialSlotId] ?: state.committedHostId
         val priorType = priorHostId?.let { hub.satTypes.value[it to initialSlotId] ?: state.committedType }
         return ApplyRollback(
-            vendorId = device?.vendorId,
-            productId = device?.productId,
+            vendorId = targetVid,
+            productId = targetPid,
             switchedToDirect = switchedToDirect,
             priorHostId = priorHostId,
             priorType = priorType,
@@ -270,13 +278,19 @@ internal class ConfigureBindingsApplier(
     ): Boolean {
         val deviceId = slotId.toIntOrNull() ?: return !wantDirect
         val device = gamepadRegistry.devices.value[deviceId] ?: return !wantDirect
+        val usbTwin = wiredUsbTwinFor(device, usbGamepadManager.controllers.value.values)
+        val targetVid = usbTwin?.vendorId ?: device.vendorId
+        val targetPid = usbTwin?.productId ?: device.productId
         usbGamepadManager.setPathChoice(
-            device.vendorId,
-            device.productId,
+            targetVid,
+            targetPid,
             if (wantDirect) PathChoice.Direct else PathChoice.Standard,
         )
-        if (!wantDirect) return true
-        val key = vidPidKey(device.vendorId, device.productId)
+        val key = vidPidKey(targetVid, targetPid)
+        if (!wantDirect) {
+            awaitStandardSettled(key, deviceId, device.isUsbSynthetic)
+            return true
+        }
         // Direct shows a system permission prompt; wait out the FSM (Routed while still wanting Direct = prompt open).
         val settled =
             withTimeoutOrNull(DIRECT_TIMEOUT_MS) {
@@ -292,6 +306,28 @@ internal class ConfigureBindingsApplier(
         return settled?.get(key)?.phase == UsbPhase.Direct
     }
 
+    private suspend fun awaitStandardSettled(
+        key: Int,
+        deviceId: Int,
+        wasSynthetic: Boolean,
+    ) {
+        val currentPhase = usbGamepadManager.controllers.value[key]?.phase
+        val transitionInFlight =
+            currentPhase == UsbPhase.AwaitingFramework ||
+                (wasSynthetic && (currentPhase == UsbPhase.Direct || currentPhase == UsbPhase.Claiming))
+        if (!transitionInFlight) return
+        withTimeoutOrNull(STANDARD_TIMEOUT_MS) {
+            combine(usbGamepadManager.controllers, gamepadRegistry.devices) { ctrls, devs -> ctrls[key] to devs }
+                .first { (c, devs) ->
+                    when (c?.phase) {
+                        UsbPhase.RestoreStuck, UsbPhase.NeedsReplug, null -> true
+                        UsbPhase.Routed -> !wasSynthetic || deviceId !in devs
+                        UsbPhase.AwaitingFramework, UsbPhase.Direct, UsbPhase.Claiming -> false
+                    }
+                }
+        }
+    }
+
     // A USB path switch can retire the slot id the screen was opened with:
     // Direct replaces the framework id with a synthetic twin; Standard
     // re-enumerates the framework id. Prefer whichever exists right now.
@@ -302,6 +338,7 @@ internal class ConfigureBindingsApplier(
                 BindingLink.BLUETOOTH -> Transport.Bluetooth
                 BindingLink.ONSCREEN -> null
             }
+        val devices = gamepadRegistry.devices.value
         return resolveCurrentSlotId(
             identity =
                 LogicalControllerIdentity(
@@ -314,7 +351,8 @@ internal class ConfigureBindingsApplier(
                     isUsbSynthetic = snapshot.isUsbSynthetic,
                     isReceiverSlot = snapshot.isReceiverSlot,
                 ),
-            devices = gamepadRegistry.devices.value,
+            devices = devices,
+            activeSlotIds = visibleSlotIdsOf(devices),
         )
     }
 
@@ -353,6 +391,7 @@ internal class ConfigureBindingsApplier(
     private companion object {
         const val TAG = "ConfigureBindingsVM"
         const val DIRECT_TIMEOUT_MS = 20_000L
+        const val STANDARD_TIMEOUT_MS = 6_000L
         const val CONNECT_TIMEOUT_MS = 8_000L
         const val APPLY_TIMEOUT_MS = 8_000L
         const val STEP_DIRECT = "direct"
