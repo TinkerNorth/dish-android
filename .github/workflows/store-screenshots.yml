@@ -39,6 +39,8 @@ on:
       - "**"
     paths:
       - ".github/workflows/store-screenshots.yml"
+      - "scripts/generate_play_hero.py"
+      - "play/artwork/hero/**"
 
 permissions:
   contents: read
@@ -158,6 +160,29 @@ jobs:
       # replacing the store listing's screenshots downstream.
       - name: Refuse captures with a foreign dialog
         run: python scripts/check_capture_clean.py captures
+
+      # Composite the two panoramic hero phone screenshots (00a_hero_wireless.png
+      # and 00b_hero_bigscreen.png) using this locale's freshly captured
+      # 05_slot_detail.png inside the Pixel 10 Pro bezel, and prune 05_slot_detail
+      # + 06_settings so phoneScreenshots stays at Google Play's 8-shot limit.
+      - name: Install librsvg for panoramic hero artwork
+        if: ${{ matrix.form == 'phone' }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends librsvg2-bin
+
+      - name: Generate localized panoramic phone hero panels
+        if: ${{ matrix.form == 'phone' }}
+        env:
+          HERO_LOCALE: ${{ matrix.locale }}
+        run: |
+          set -euo pipefail
+          python3 scripts/generate_play_hero.py \
+            --locale "${HERO_LOCALE}" \
+            --screenshot "captures/screengrab/${HERO_LOCALE}/05_slot_detail.png" \
+            --out-dir "captures/screengrab/${HERO_LOCALE}" \
+            --prune-for-play
 
       - name: Stage into play/metadata layout
         run: |
