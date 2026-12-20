@@ -2214,7 +2214,7 @@
     {
       "group": "org.jetbrains.kotlin",
       "artifact": "kotlin-stdlib",
-      "version": "2.5.0",
+      "version": "2.4.21",
       "name": "Kotlin Stdlib",
       "url": "https://kotlinlang.org/",
       "licenses": [

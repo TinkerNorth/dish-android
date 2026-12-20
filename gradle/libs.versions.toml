@@ -3,7 +3,7 @@ activity = "1.13.0"
 composeBom = "2026.12.00"
 navigation = "2.10.2"
 agp = "9.5.3"
-kotlin = "2.5.0"
+kotlin = "2.4.21"
 ksp = "2.3.16"
 serialization = "1.13.0"
 hilt = "2.61"
@@ -68,7 +68,6 @@ androidx-games-activity = { group = "androidx.games", name = "games-activity", v
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "serialization" }
 hilt-android = { group = "com.google.dagger", name = "hilt-android", version.ref = "hilt" }
 hilt-compiler = { group = "com.google.dagger", name = "hilt-android-compiler", version.ref = "hilt" }
-kotlin-metadata-jvm = { group = "org.jetbrains.kotlin", name = "kotlin-metadata-jvm", version.ref = "kotlin" }
 mockk = { group = "io.mockk", name = "mockk", version.ref = "mockk" }
 turbine = { group = "app.cash.turbine", name = "turbine", version.ref = "turbine" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "kotlinx-coroutines-test" }

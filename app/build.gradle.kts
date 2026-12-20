@@ -397,23 +397,6 @@ tasks.named { it.startsWith("lintAnalyze") || it.startsWith("lintVitalAnalyze") 
     mustRunAfter(tasks.named { it.startsWith("hiltJavaCompile") })
 }
 
-// Hilt 2.61's dagger-compiler pulls kotlin-metadata-jvm 2.3.21 (max metadata version 2.4.0); align
-// Hilt and KSP processor classpaths to the project's Kotlin version so hiltJavaCompile reads 2.5.0
-// bytecode metadata cleanly.
-val kotlinMetadataJvm =
-    libs.kotlin.metadata.jvm
-        .get()
-configurations.configureEach {
-    if (name.startsWith("hiltAnnotationProcessor") || name.startsWith("ksp")) {
-        resolutionStrategy.eachDependency {
-            if (requested.group == kotlinMetadataJvm.group && requested.name == kotlinMetadataJvm.name) {
-                useVersion(checkNotNull(kotlinMetadataJvm.version))
-                because("Align Hilt/KSP processor kotlin-metadata-jvm with the project Kotlin version.")
-            }
-        }
-    }
-}
-
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.core.splashscreen)
