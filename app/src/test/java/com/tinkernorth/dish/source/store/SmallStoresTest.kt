@@ -49,6 +49,14 @@ class SmallStoresTest {
                 .firstOrNull { it.getAttribute("android:name") == "firebase_crashlytics_collection_enabled" }
                 ?.getAttribute("android:value")
         assertEquals("false", value)
+
+        val providers = doc.getElementsByTagName("provider")
+        val firebaseProviderNode =
+            (0 until providers.length)
+                .map { providers.item(it) as Element }
+                .firstOrNull { it.getAttribute("android:name") == "com.google.firebase.provider.FirebaseInitProvider" }
+                ?.getAttribute("tools:node")
+        assertEquals("remove", firebaseProviderNode)
     }
 
     @Test

@@ -144,9 +144,11 @@ CI are:
   `DishTonalButton` / `DishSecondaryButton` / `DishTextButton`), `DishText`,
   `DishSegmentedChoice`, `DishSelectableRadioRow`, `DishSlotMeter`, and
   `DishStatusMark` / `DishStatusDot` / `DishRadioIndicator`
-  (`DishStatusMarks.kt`) rather than Material 3 `Surface`, `*Card`, `*Button`,
-  `FlowRow`, `RadioButton`, or `SegmentedButton`. Keep Material 3 on
-  low-frequency sheets, dialogs, inputs, and `ListDetailPaneScaffold`.
+  (`DishStatusMarks.kt`), and `DishTwoPaneListDetailScaffold`
+  (`DishListDetailScaffold.kt`) rather than Material 3 `Surface`, `*Card`,
+  `*Button`, `FlowRow`, `RadioButton`, `SegmentedButton`, or
+  `material3-adaptive` `ListDetailPaneScaffold`. Keep Material 3 strictly on
+  low-frequency sheets, dialogs, tooltips, and inputs.
 - **Zero-resize scrolling, lazy menus, and zero-coroutine pointer input**:
   never put `BoxWithConstraints` in `ui/kit/`, `ui/screens/`, or `Lazy*`
   items; never use `MediumTopAppBar` / `LargeTopAppBar` in `ui/kit/` or

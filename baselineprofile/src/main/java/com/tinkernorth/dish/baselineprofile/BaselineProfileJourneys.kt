@@ -4,10 +4,12 @@
 package com.tinkernorth.dish.baselineprofile
 
 import android.content.Intent
+import android.util.Log
 import androidx.benchmark.macro.MacrobenchmarkScope
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Direction
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import java.util.regex.Pattern
@@ -72,6 +74,7 @@ internal const val GESTURE_MARGIN_DIVISOR = 5
 private const val TAB_CLICK_SETTLE_MS = 2_000L
 private const val SHEET_GESTURE_MARGIN_PERCENT = 0.15f
 private const val CLASS_ANDROID_BUTTON = "android.widget.Button"
+private const val LOG_TAG = "BaselineProfile"
 
 internal data class BenchLaunchConfig(
     val fixture: String,
@@ -209,8 +212,13 @@ internal fun MacrobenchmarkScope.openAndCloseDetail(spec: DetailJourneySpec) {
     flingScrollable(passes = 1)
     if (device.findObject(By.desc(LABEL_BACK)) != null) {
         val backedOut = device.pressBack()
-        if (!backedOut) {
-            device.findObject(By.desc(LABEL_BACK))?.click()
+        val returned = backedOut && device.wait(Until.hasObject(spec.returnReady), TAB_CLICK_SETTLE_MS)
+        if (!returned && device.findObject(spec.returnReady) == null) {
+            try {
+                device.findObject(By.desc(LABEL_BACK))?.click()
+            } catch (e: StaleObjectException) {
+                Log.d(LOG_TAG, "Back button exited during transition back to ${spec.returnName}", e)
+            }
         }
         waitForObject(spec.returnReady, spec.returnName)
     }

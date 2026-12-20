@@ -10,11 +10,13 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.util.Log
 import android.view.KeyEvent
 import android.view.KeyboardShortcutGroup
 import android.view.Menu
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewTreeObserver
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.annotation.StringRes
@@ -195,6 +197,9 @@ class MainActivity :
     private val snackbarHostState = SnackbarHostState()
     private var shellStarted = false
     private var benchFixtureApplied = false
+    private var fullyDrawnReported = false
+    private var firstDrawObserver: FirstDrawObserver? = null
+    private val postFirstDrawRunnable = Runnable(::onPostFirstDraw)
 
     private val localNetworkPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission(), ::onLocalNetworkPermission)
@@ -312,6 +317,21 @@ class MainActivity :
     private fun onFirstComposeFrame() {
         splashHoldUntilFirstRender = false
         splashHandler.removeCallbacks(releaseSplashHold)
+        if (fullyDrawnReported || firstDrawObserver != null) return
+        firstDrawObserver = FirstDrawObserver(window.decorView, postFirstDrawRunnable).also(FirstDrawObserver::attach)
+    }
+
+    private fun onPostFirstDraw() {
+        firstDrawObserver?.detach()
+        firstDrawObserver = null
+        if (fullyDrawnReported || isDestroyed || isFinishing) return
+        fullyDrawnReported = true
+        try {
+            reportFullyDrawn()
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Unable to report activity fully drawn", e)
+        }
+        (application as? DishApplication)?.onFirstFrameDrawn()
     }
 
     // DishSessionBar owns the live microphone indicator on MainActivity, so suppress the legacy
@@ -418,6 +438,8 @@ class MainActivity :
 
     override fun onDestroy() {
         splashHandler.removeCallbacks(releaseSplashHold)
+        firstDrawObserver?.detach()
+        firstDrawObserver = null
         if (::moonlightPinHost.isInitialized) moonlightPinHost.dismiss()
         super.onDestroy()
     }
@@ -644,6 +666,33 @@ class MainActivity :
     }
 
     private companion object {
+        const val TAG = "MainActivity"
         const val SPLASH_HOLD_MAX_MS = 1500L
+    }
+}
+
+private class FirstDrawObserver(
+    private val decorView: View,
+    private val postDrawRunnable: Runnable,
+) : ViewTreeObserver.OnDrawListener {
+    private var scheduled = false
+
+    fun attach() {
+        decorView.viewTreeObserver.addOnDrawListener(this)
+        decorView.postInvalidateOnAnimation()
+    }
+
+    fun detach() {
+        decorView.removeCallbacks(postDrawRunnable)
+        val tree = decorView.viewTreeObserver
+        if (tree.isAlive) {
+            tree.removeOnDrawListener(this)
+        }
+    }
+
+    override fun onDraw() {
+        if (scheduled) return
+        scheduled = true
+        decorView.post(postDrawRunnable)
     }
 }

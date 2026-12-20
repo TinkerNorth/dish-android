@@ -17,7 +17,7 @@ import com.tinkernorth.dish.ui.theme.DishType
 
 /**
  * Material 3 [TooltipBox] + [PlainTooltip] styled with Dish's floating surface tokens for
- * icon-only controls (`Back`, `Dismiss update`, `VerticalDragHandle`, `MicLivePill`).
+ * icon-only controls (`Back`, `Dismiss update`, `DishPaneDragHandle`, `MicLivePill`).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

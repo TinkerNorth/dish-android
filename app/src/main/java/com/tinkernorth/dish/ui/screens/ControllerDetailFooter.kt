@@ -22,7 +22,7 @@ import androidx.compose.ui.res.stringResource
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishPrimaryButton
 import com.tinkernorth.dish.ui.kit.DishSecondaryButton
-import com.tinkernorth.dish.ui.kit.LocalDishBottomChromeClearance
+import com.tinkernorth.dish.ui.kit.dishBottomChromePadding
 import com.tinkernorth.dish.ui.kit.dishConfirm
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
@@ -35,10 +35,9 @@ internal fun ControllerBindingFooter(
     onIntent: (ControllerDetailIntent) -> Unit,
     onRequestStreamingUnbind: () -> Unit,
 ) {
-    val bottomClearance = LocalDishBottomChromeClearance.current
     Surface(
         color = DishTheme.colors.surface,
-        modifier = Modifier.fillMaxWidth().padding(bottom = bottomClearance),
+        modifier = Modifier.fillMaxWidth().dishBottomChromePadding(),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             HorizontalDivider(color = DishTheme.colors.outlineSubtle)

@@ -6,7 +6,6 @@ package com.tinkernorth.dish.ui.screens
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -62,10 +61,10 @@ import com.tinkernorth.dish.ui.kit.DishSlotText
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTextButton
 import com.tinkernorth.dish.ui.kit.DishWrapRow
-import com.tinkernorth.dish.ui.kit.LocalDishBottomChromeClearance
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
 import com.tinkernorth.dish.ui.kit.dishSegmentOptionsOf
 import com.tinkernorth.dish.ui.kit.dishUsesMediumTopAppBar
+import com.tinkernorth.dish.ui.kit.rememberDishClearedContentPadding
 import com.tinkernorth.dish.ui.kit.toDishSegmentOptions
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
@@ -263,17 +262,17 @@ private fun SettingsListBody(
 ) {
     val metrics = currentDishWindowMetrics()
     val verticalPad = if (metrics.isCompactHeight) DishSpace.s4 else DishSpace.s6
-    val bottomClearance = LocalDishBottomChromeClearance.current
+    val contentPadding =
+        rememberDishClearedContentPadding(
+            start = metrics.pageInset,
+            top = if (useMediumTopBar) 0.dp else verticalPad,
+            end = metrics.pageInset,
+            baseBottom = verticalPad + extraBottomPadding,
+        )
     Box(contentAlignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
-            contentPadding =
-                PaddingValues(
-                    start = metrics.pageInset,
-                    top = if (useMediumTopBar) 0.dp else verticalPad,
-                    end = metrics.pageInset,
-                    bottom = verticalPad + extraBottomPadding + bottomClearance,
-                ),
+            contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(DishSpace.s1),
             modifier = Modifier.widthIn(max = DishLayout.contentMaxReading).fillMaxSize(),
         ) {

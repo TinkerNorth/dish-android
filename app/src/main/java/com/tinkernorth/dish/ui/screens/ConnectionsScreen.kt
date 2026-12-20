@@ -7,7 +7,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,13 +50,13 @@ import com.tinkernorth.dish.ui.kit.DishTonalButton
 import com.tinkernorth.dish.ui.kit.DishTone
 import com.tinkernorth.dish.ui.kit.DishTwoPaneListDetailScaffold
 import com.tinkernorth.dish.ui.kit.DishWrapRow
-import com.tinkernorth.dish.ui.kit.LocalDishBottomChromeClearance
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
 import com.tinkernorth.dish.ui.kit.classifyListDetailTransition
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
 import com.tinkernorth.dish.ui.kit.dishAnimateItem
 import com.tinkernorth.dish.ui.kit.dishContentTransform
 import com.tinkernorth.dish.ui.kit.dishUsesMediumTopAppBar
+import com.tinkernorth.dish.ui.kit.rememberDishClearedContentPadding
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
@@ -246,7 +245,7 @@ private fun ConnectionsListContent(
     val inset = metrics.listPanePageInset
     val verticalPad = if (metrics.isCompactHeight) DishSpace.s4 else DishSpace.s6
     val topPad = if (useMediumTopBar) 0.dp else verticalPad
-    val bottomPad = verticalPad + extraBottomPadding + LocalDishBottomChromeClearance.current
+    val contentPadding = rememberDishClearedContentPadding(inset, topPad, inset, verticalPad + extraBottomPadding)
     val canRefresh = connectionsCanPullToRefresh(ui)
     val refreshing = connectionsPullRefreshIndicatorActive(ui)
     val activeScan = (ui.scanning || ui.manualScanning) && canRefresh
@@ -256,7 +255,7 @@ private fun ConnectionsListContent(
     ) {
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(start = inset, top = topPad, end = inset, bottom = bottomPad),
+            contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(DishSpace.cardGap),
             modifier = Modifier.fillMaxSize(),
         ) {

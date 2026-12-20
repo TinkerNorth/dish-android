@@ -29,26 +29,43 @@ class CrashReportingController
         override fun onStop(owner: LifecycleOwner) = Unit
 
         override fun apply(value: Boolean) {
+            if (value) {
+                ensureFirebaseInitialized()
+            }
             if (FirebaseApp.getApps(context).isEmpty()) {
-                Log.i(
-                    TAG,
-                    "Firebase not initialised (no google-services.json). Preference recorded but Crashlytics call skipped.",
-                )
+                if (value) {
+                    Log.i(
+                        TAG,
+                        "Firebase not initialised (no google-services.json). Preference recorded but Crashlytics call skipped.",
+                    )
+                }
                 return
             }
-            runCatching {
-                FirebaseCrashlytics.getInstance().isCrashlyticsCollectionEnabled = value
-            }.onFailure {
-                Log.e(TAG, "Failed to apply Crashlytics collection=$value", it)
+            val failure =
+                runCatching {
+                    FirebaseCrashlytics.getInstance().isCrashlyticsCollectionEnabled = value
+                }.exceptionOrNull()
+            if (failure != null) {
+                Log.e(TAG, "Failed to apply Crashlytics collection=$value", failure)
             }
         }
 
         fun recordNonFatal(throwable: Throwable) {
             if (FirebaseApp.getApps(context).isEmpty()) return
-            runCatching {
-                FirebaseCrashlytics.getInstance().recordException(throwable)
-            }.onFailure {
-                Log.e(TAG, "Failed to record a non-fatal", it)
+            val failure =
+                runCatching {
+                    FirebaseCrashlytics.getInstance().recordException(throwable)
+                }.exceptionOrNull()
+            if (failure != null) {
+                Log.e(TAG, "Failed to record a non-fatal", failure)
+            }
+        }
+
+        private fun ensureFirebaseInitialized() {
+            if (FirebaseApp.getApps(context).isNotEmpty()) return
+            val failure = runCatching { FirebaseApp.initializeApp(context) }.exceptionOrNull()
+            if (failure != null) {
+                Log.e(TAG, "Failed to initialise Firebase on opt-in", failure)
             }
         }
 

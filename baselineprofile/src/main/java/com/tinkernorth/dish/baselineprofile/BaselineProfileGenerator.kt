@@ -68,6 +68,7 @@ class BaselineProfileGenerator {
         exerciseControllersJourney()
         exerciseConnectionsAndSheetsJourney()
         exerciseSettingsJourney()
+        exerciseLandscapeRailJourney()
     }
 
     private fun MacrobenchmarkScope.collectEmptyStateJourney() {
@@ -88,6 +89,21 @@ class BaselineProfileGenerator {
         flingScrollable(passes = REALISTIC_FLING_PASSES)
         performPullToRefreshAtTop()
         openAndDismissCardContextMenu()
+    }
+
+    private fun MacrobenchmarkScope.exerciseLandscapeRailJourney() {
+        navigateToTab(LABEL_HOME, By.text(LABEL_DISH))
+        try {
+            device.setOrientationLeft()
+            device.waitForIdle()
+            waitForObject(By.text(LABEL_SENDS_TO), LABEL_SENDS_TO)
+            flingScrollable(passes = 1)
+        } finally {
+            device.setOrientationNatural()
+            device.waitForIdle()
+            device.unfreezeRotation()
+            device.waitForIdle()
+        }
     }
 
     private fun MacrobenchmarkScope.exerciseControllersJourney() {

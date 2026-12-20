@@ -94,18 +94,18 @@ val LocalDishWindowMetrics = compositionLocalOf<DishWindowMetrics?> { null }
  * Measured vertical space occluded by the overlaid floating bottom session dock (D-82) so
  * scrollable lists clear it completely at rest while scrolling right behind it mid-scroll.
  */
-val LocalDishBottomChromeClearance = compositionLocalOf { 0.dp }
+val LocalDishBottomChromeClearance = compositionLocalOf { ZeroDishBottomChromeClearance }
 
 /**
  * Window-space vertical hinge rectangles for book-posture foldables (provided from
  * `FoldAwareSession` when `Posture.Book` is active) wrapped in immutable [DishHingeBounds] so
- * `ListDetailPaneScaffold` avoids placing content across the physical fold.
+ * `DishTwoPaneListDetailScaffold` avoids placing content across the physical fold.
  */
 val LocalDishHingeBounds = compositionLocalOf { EmptyDishHingeBounds }
 
 /**
  * Pure conversion from vertical book-posture hinge pixel bounds to [DishHingeBounds] passed to
- * `PaneScaffoldDirective.excludedBounds`.
+ * `DishPaneScaffoldDirective.excludedBounds`.
  */
 fun dishBookHingeBounds(
     isBookPosture: Boolean,

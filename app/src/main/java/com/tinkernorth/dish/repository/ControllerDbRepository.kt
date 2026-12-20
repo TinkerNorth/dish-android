@@ -29,6 +29,19 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** Result of probing the cached controller database relative to the bundled version. */
+sealed interface CachedDbLookup {
+    data class Loaded(
+        val db: LoadedControllerDb,
+    ) : CachedDbLookup
+
+    data object Absent : CachedDbLookup
+
+    data object NotNewerThanBundled : CachedDbLookup
+
+    data object Unreadable : CachedDbLookup
+}
+
 // The controller database's two copies: the bundled one in the APK's assets, and the last verified
 // download under the app's files directory. A download is written whole into a directory beside
 // the cache and renamed over it, so a reader sees the old copy or the new one, never half of one.
@@ -57,19 +70,37 @@ class ControllerDbRepository internal constructor(
 
     // The copy built from the same file the native tables were generated from; a bundled copy that
     // does not load is a broken APK.
-    fun bundled(): LoadedControllerDb =
-        loadFrom(read = readBundled, verifyHashes = false) ?: error("the bundled controller database does not load")
+    fun bundled(): LoadedControllerDb = loadBundled() ?: error("the bundled controller database does not load")
 
     // The last verified download, or null when there is none or it no longer checks out.
-    fun cached(): LoadedControllerDb? {
-        val current = File(cacheRoot, CURRENT)
-        val dir = if (current.isDirectory) current else File(cacheRoot, PREVIOUS)
-        if (!dir.isDirectory) return null
-        return loadFrom(read = { path -> readIfThere(File(dir, path)) }, verifyHashes = true)
+    fun cached(): LoadedControllerDb? = (cachedIfNewerThan(bundledVersion = 0) as? CachedDbLookup.Loaded)?.db
+
+    // Reads only the small manifest first so an obsolete download (dbVersion <= bundledVersion)
+    // skips SHA-256 verification and 361 KB controllers.json decoding completely on cold start.
+    fun cachedIfNewerThan(bundledVersion: Int): CachedDbLookup {
+        val dir = activeCacheDir() ?: return CachedDbLookup.Absent
+        val read: (String) -> ByteArray? = { path -> readIfThere(File(dir, path)) }
+        val parsed =
+            read(MANIFEST_FILE)?.let { parseManifest(it, json) } as? ParsedManifest.Ok
+                ?: return CachedDbLookup.Unreadable
+        if (parsed.manifest.dbVersion <= bundledVersion) return CachedDbLookup.NotNewerThanBundled
+        return loadVerifiedCache(parsed.manifest, read)
     }
 
-    // Whether a download was ever stored here, whether or not it still checks out.
-    fun holdsADownload(): Boolean = File(cacheRoot, CURRENT).isDirectory || File(cacheRoot, PREVIOUS).isDirectory
+    private fun loadVerifiedCache(
+        manifest: ControllerDbManifest,
+        read: (String) -> ByteArray?,
+    ): CachedDbLookup {
+        val files = verifiedFiles(manifest, read) ?: return CachedDbLookup.Unreadable
+        val loaded = loadedFromFiles(manifest, files) ?: return CachedDbLookup.Unreadable
+        return CachedDbLookup.Loaded(loaded)
+    }
+
+    private fun activeCacheDir(): File? {
+        val current = File(cacheRoot, CURRENT)
+        val dir = if (current.isDirectory) current else File(cacheRoot, PREVIOUS)
+        return if (dir.isDirectory) dir else null
+    }
 
     // Writes beside, then renames over: the previous copy is kept until the new one is in place.
     fun store(download: DownloadedControllerDb) =
@@ -98,27 +129,12 @@ class ControllerDbRepository internal constructor(
         file.writeBytes(bytes)
     }
 
-    private fun loadFrom(
-        read: (String) -> ByteArray?,
-        verifyHashes: Boolean,
-    ): LoadedControllerDb? {
-        val manifest = read(MANIFEST_FILE)?.let { parseManifest(it, json) } as? ParsedManifest.Ok ?: return null
-        return if (verifyHashes) {
-            val files = verifiedFiles(manifest.manifest, read) ?: return null
-            loadedFromFiles(manifest.manifest, files)
-        } else {
-            loadedBundled(manifest.manifest, read)
-        }
-    }
-
-    private fun loadedBundled(
-        manifest: ControllerDbManifest,
-        read: (String) -> ByteArray?,
-    ): LoadedControllerDb? {
-        val controllerBytes = read(CONTROLLERS_FILE) ?: return null
-        val db = parseControllerDb(controllerBytes, manifest.dbVersion, json) as? ParsedDb.Ok ?: return null
-        val pathsByLocale = stringsPathsByLocale(manifest)
-        val strings = buildLazyStrings(pathsByLocale, read) ?: return null
+    private fun loadBundled(): LoadedControllerDb? {
+        val manifest = readBundled(MANIFEST_FILE).let { parseManifest(it, json) } as? ParsedManifest.Ok ?: return null
+        val controllerBytes = readBundled(CONTROLLERS_FILE)
+        val db = parseControllerDb(controllerBytes, manifest.manifest.dbVersion, json) as? ParsedDb.Ok ?: return null
+        val pathsByLocale = stringsPathsByLocale(manifest.manifest)
+        val strings = buildLazyStrings(pathsByLocale, readBundled) ?: return null
         return LoadedControllerDb(db.db, strings)
     }
 

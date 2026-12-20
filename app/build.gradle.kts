@@ -37,6 +37,10 @@ if (firebaseEnabled) {
     apply(plugin = "com.google.firebase.crashlytics")
 }
 
+// Opt-in per-ABI sideload APKs (`-Pdish.abiSplit=true`) alongside the universal APK.
+// Default stays false so CI tasks, release.yml, and check-builds.sh keep exact single-APK paths.
+val abiSplitEnabled = providers.gradleProperty("dish.abiSplit").orNull == "true"
+
 // Config-cache safe: git runs inside a ValueSource and env vars come from providers, so the version is
 // not read via process/exec state at configuration time the way System.getenv/ProcessBuilder would be.
 abstract class GitDescribeValueSource : ValueSource<String, ValueSourceParameters.None> {
@@ -95,15 +99,35 @@ android {
         // Orchestrator wipes app data (prefs, connection store) between tests.
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
 
-        // armeabi-v7a is the whole userland of the 32-bit Fire tablets and of older phones; x86_64
-        // serves emulators and Chromebooks, which lint's ChromeOsAbiSupport asks every build to keep.
-        ndk {
-            abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64")
+        if (!abiSplitEnabled) {
+            // armeabi-v7a is the whole userland of the 32-bit Fire tablets and of older phones; x86_64
+            // serves emulators and Chromebooks, which lint's ChromeOsAbiSupport asks every build to keep.
+            ndk {
+                abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64")
+            }
         }
 
         // Gates the opt-in hot-path latency instrumentation (HotPathBenchController).
         // Off for release; turned on for debug and the benchmark build type below.
         buildConfigField("boolean", "HOTPATH_BENCH", "false")
+    }
+
+    if (abiSplitEnabled) {
+        splits {
+            abi {
+                isEnable = true
+                reset()
+                include("armeabi-v7a", "arm64-v8a", "x86_64")
+                isUniversalApk = true
+            }
+        }
+        // Keep 32-bit x86 transitive AAR libs (e.g. Crashlytics NDK) out of the universal split
+        // APK since Dish only builds libsatellite.so for armeabi-v7a, arm64-v8a, and x86_64.
+        packaging {
+            jniLibs {
+                excludes += "lib/x86/**"
+            }
+        }
     }
 
     // Distribution channel decides how the app takes tips and who updates it. Every flavor ships the
@@ -386,9 +410,6 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.compose.material3.adaptive)
-    implementation(libs.androidx.compose.material3.adaptive.layout)
-    implementation(libs.androidx.compose.material3.adaptive.navigation)
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
@@ -737,8 +758,7 @@ abstract class VerifyComposeMetricsTask : DefaultTask() {
     ): Boolean =
         when {
             funcFqn.startsWith("com.tinkernorth.dish.ui.kit.") ->
-                (funcFqn == "com.tinkernorth.dish.ui.kit.DishPaneDragHandle" && paramType == "ThreePaneScaffoldScope") ||
-                    (funcFqn == "com.tinkernorth.dish.ui.kit.DishSegmentedChoice" && paramType == "T")
+                funcFqn == "com.tinkernorth.dish.ui.kit.DishSegmentedChoice" && paramType == "T"
             funcFqn.startsWith("com.tinkernorth.dish.ui.screens.") ->
                 paramType.endsWith("ViewModel") ||
                     paramType == "MainShellController" ||
@@ -787,17 +807,10 @@ abstract class VerifyComposeMetricsTask : DefaultTask() {
     ) {
         if (!logFile.isFile) return
         val lines = logFile.readLines().filter { it.isNotBlank() }
-        // Upstream androidx.compose.material3.adaptive:adaptive-layout:1.3.0 declares AnimatedPane
-        // with a nullable composable `dragToResizeHandle` parameter and no @ComposableInferredTarget,
-        // producing up to 4 arity-disagreement log lines strictly at DishListDetailScaffold.kt.
-        // Every other file in the app must have zero applier-inference diagnostics.
-        val upstreamPrefix = "applier inference DishListDetailScaffold.kt:"
-        val unexpected = lines.filterNot { it.startsWith(upstreamPrefix) }
-        unexpected.forEach { line ->
+        // Zero applier-inference diagnostics are permitted anywhere in the app now that
+        // DishListDetailScaffold uses pure compose.foundation rather than material3-adaptive.
+        lines.forEach { line ->
             failures.add("Unexpected applier-inference diagnostic in ${logFile.name}: $line")
-        }
-        if (lines.size > 4) {
-            failures.add("Too many applier-inference lines in ${logFile.name} (${lines.size} > 4)")
         }
     }
 

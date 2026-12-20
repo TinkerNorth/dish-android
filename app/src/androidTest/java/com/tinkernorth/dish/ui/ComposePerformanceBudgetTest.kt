@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Composer
 import androidx.compose.runtime.CompositionLocalProvider
@@ -63,6 +64,7 @@ import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
 import com.tinkernorth.dish.ui.kit.LocalDishWindowMetrics
 import com.tinkernorth.dish.ui.kit.dishListOf
 import com.tinkernorth.dish.ui.kit.dishWindowMetricsFor
+import com.tinkernorth.dish.ui.screens.DishAppChrome
 import com.tinkernorth.dish.ui.screens.DishPlace
 import com.tinkernorth.dish.ui.screens.DishRetainedTabHost
 import com.tinkernorth.dish.ui.screens.HomeIntent
@@ -364,6 +366,64 @@ class ComposePerformanceBudgetTest {
             Composer.setTracer(null)
         }
     }
+
+    @OptIn(InternalComposeTracingApi::class)
+    @Test
+    fun dockHeightTransitionCausesZeroContentScreenRecompositions() {
+        val tracer = ComposableInvocationTracer()
+        val dockVisible = mutableStateOf(false)
+        val homeUi =
+            HomeScreenUi(
+                controllers = listOf(sampleControllerCard(0)),
+                connections = listOf(samplePcCard(0)),
+                showNoControllersEmpty = false,
+            )
+
+        Composer.setTracer(tracer)
+        try {
+            composeRule.setContent {
+                DockClearanceTransitionTestHost(dockVisible = dockVisible, homeUi = homeUi)
+            }
+            composeRule.waitForIdle()
+
+            val initialHome = tracer.countOf(HOME_SCREEN_FQN)
+            val initialCard = tracer.countOf(DISH_CONTROLLER_CARD_FQN)
+            val initialClearanceProvider = tracer.countOf(BOTTOM_CHROME_CLEARANCE_PROVIDER_FQN)
+            assertEquals(1, initialHome)
+            assertEquals(1, initialCard)
+            assertEquals(1, initialClearanceProvider)
+
+            composeRule.runOnIdle { dockVisible.value = true }
+            composeRule.waitForIdle()
+
+            assertEquals(
+                "Dock appearance must trigger 0 BottomChromeClearanceProvider recompositions",
+                initialClearanceProvider,
+                tracer.countOf(BOTTOM_CHROME_CLEARANCE_PROVIDER_FQN),
+            )
+            assertEquals(
+                "Dock appearance must trigger 0 HomeScreen recompositions",
+                initialHome,
+                tracer.countOf(HOME_SCREEN_FQN),
+            )
+            assertEquals(
+                "Dock appearance must trigger 0 DishControllerCard recompositions",
+                initialCard,
+                tracer.countOf(DISH_CONTROLLER_CARD_FQN),
+            )
+
+            composeRule.runOnIdle { dockVisible.value = false }
+            composeRule.waitForIdle()
+
+            assertEquals(
+                "Dock dismissal must trigger 0 HomeScreen recompositions",
+                initialHome,
+                tracer.countOf(HOME_SCREEN_FQN),
+            )
+        } finally {
+            Composer.setTracer(null)
+        }
+    }
 }
 
 private fun assertHomeInitialCounts(
@@ -612,6 +672,42 @@ private fun MediumTopBarScrollBody(listState: LazyListState) {
     }
 }
 
+@Composable
+private fun DockClearanceTransitionTestHost(
+    dockVisible: MutableState<Boolean>,
+    homeUi: HomeScreenUi,
+) {
+    val snackbarHostState = remember { SnackbarHostState() }
+    val onSelectPlace: (DishPlace) -> Unit = remember { ::ignoreDishPlace }
+    val onIntent: (HomeIntent) -> Unit = remember { ::ignoreHomeIntent }
+    DishTheme {
+        CompositionLocalProvider(LocalDishWindowMetrics provides dishWindowMetricsFor(412.dp, 800.dp)) {
+            Box(modifier = Modifier.requiredSize(width = 412.dp, height = 800.dp)) {
+                DishAppChrome(
+                    selectedPlace = DishPlace.HOME,
+                    updateChip = null,
+                    snackbarHostState = snackbarHostState,
+                    onSelectPlace = onSelectPlace,
+                    onOpenUpdate = {},
+                    onDismissUpdate = {},
+                    sessionBarContent = {
+                        if (dockVisible.value) {
+                            Box(modifier = Modifier.fillMaxWidth().height(72.dp))
+                        }
+                    },
+                    content = {
+                        HomeScreen(ui = homeUi, onIntent = onIntent)
+                    },
+                )
+            }
+        }
+    }
+}
+
+private fun ignoreDishPlace(place: DishPlace) {
+    check(place.name.isNotEmpty())
+}
+
 private fun incrementAtomic(counter: AtomicInteger) {
     val next = counter.incrementAndGet()
     check(next > 0)
@@ -751,6 +847,8 @@ private const val TAG_PC_CARD = "budget_pc_card"
 private const val CLOSED_MENU_ITEM_LABEL = "Bench Menu Action"
 private const val DISH_CONTROLLER_CARD_FQN = "com.tinkernorth.dish.ui.kit.DishControllerCard"
 private const val DISH_PC_CARD_FQN = "com.tinkernorth.dish.ui.kit.DishPcCard"
+private const val HOME_SCREEN_FQN = "com.tinkernorth.dish.ui.screens.HomeScreen"
+private const val BOTTOM_CHROME_CLEARANCE_PROVIDER_FQN = "com.tinkernorth.dish.ui.screens.BottomChromeClearanceProvider"
 private const val DISH_MEDIUM_TOP_BAR_CONTAINER_FQN = "com.tinkernorth.dish.ui.kit.DishMediumTopAppBarContainer"
 private const val DISH_PINNED_MEDIUM_TOP_BAR_FQN = "com.tinkernorth.dish.ui.kit.DishPinnedMediumTopBar"
 private const val DISH_COLLAPSING_EXPANDED_TITLE_FQN = "com.tinkernorth.dish.ui.kit.DishCollapsingExpandedTitle"

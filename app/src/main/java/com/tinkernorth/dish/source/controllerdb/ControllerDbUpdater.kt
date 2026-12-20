@@ -19,6 +19,7 @@ import com.tinkernorth.dish.core.controllerdb.runControllerDbCheck
 import com.tinkernorth.dish.core.controllerdb.servedRowsOf
 import com.tinkernorth.dish.core.jni.PhysicalInputNative
 import com.tinkernorth.dish.di.IoDispatcher
+import com.tinkernorth.dish.repository.CachedDbLookup
 import com.tinkernorth.dish.repository.ControllerDbRepository
 import com.tinkernorth.dish.source.store.ControllerDbPreferenceStore
 import com.tinkernorth.dish.source.store.ControllerDbPreferences
@@ -132,9 +133,9 @@ class ControllerDbUpdater internal constructor(
     private fun load() {
         val loaded = bundledOrEmpty()
         bundled = loaded
-        val cached = cachedOrNone()
-        val downloadNoLongerReads = cached == null && repository.holdsADownload()
-        if (downloadNoLongerReads) prefs.forgetEtag()
+        val cachedLookup = cachedLookupFor(loaded.db.dbVersion)
+        if (cachedLookup == CachedDbLookup.Unreadable) prefs.forgetEtag()
+        val cached = (cachedLookup as? CachedDbLookup.Loaded)?.db
         publish(activeControllerDb(loaded, cached))
     }
 
@@ -148,10 +149,10 @@ class ControllerDbUpdater internal constructor(
 
     // A stored download the device cannot read at all is one that no longer reads: the bundled copy
     // stays in force and the next check fetches it again.
-    private fun cachedOrNone(): LoadedControllerDb? =
-        runCatching(repository::cached).getOrElse { failure ->
+    private fun cachedLookupFor(bundledVersion: Int): CachedDbLookup =
+        runCatching { repository.cachedIfNewerThan(bundledVersion) }.getOrElse { failure ->
             Log.w(TAG, "controller database: the stored download cannot be read", failure)
-            null
+            CachedDbLookup.Unreadable
         }
 
     private suspend fun runSchedule() {
@@ -201,7 +202,8 @@ class ControllerDbUpdater internal constructor(
         withContext(io) {
             try {
                 repository.store(download)
-                publish(activeControllerDb(bundled ?: repository.bundled(), repository.cached()))
+                val cached = LoadedControllerDb(download.db, download.strings)
+                publish(activeControllerDb(bundled ?: repository.bundled(), cached))
                 ControllerDbCheckResult.UPDATED
             } catch (e: IOException) {
                 Log.w(TAG, "controller database: the download could not be written", e)

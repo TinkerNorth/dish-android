@@ -4,11 +4,11 @@
 package com.tinkernorth.dish.ui.kit
 
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
-import androidx.compose.material3.adaptive.layout.PaneAdaptedValue
-import androidx.compose.material3.adaptive.layout.PaneExpansionAnchor
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishShape
@@ -17,7 +17,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-@OptIn(ExperimentalMaterial3AdaptiveApi::class)
 class DishTopAppBarAndListDetailTest {
     @Test
     fun `MediumTopAppBar is strictly gated OFF in CompactHeight and when title is suppressed`() {
@@ -76,16 +75,16 @@ class DishTopAppBarAndListDetailTest {
 
         val phoneDirective = dishPaneScaffoldDirective(phone, hinge)
         assertEquals(1, phoneDirective.maxHorizontalPartitions)
-        assertEquals(emptyList<Rect>(), phoneDirective.excludedBounds)
+        assertEquals(emptyList<Rect>(), phoneDirective.excludedBounds.rects)
 
         val landscapeDirective = dishPaneScaffoldDirective(landscapePhone, hinge)
         assertEquals(1, landscapeDirective.maxHorizontalPartitions)
-        assertEquals(emptyList<Rect>(), landscapeDirective.excludedBounds)
+        assertEquals(emptyList<Rect>(), landscapeDirective.excludedBounds.rects)
 
         val foldableDirective = dishPaneScaffoldDirective(bookFoldable, hinge)
         assertEquals(2, foldableDirective.maxHorizontalPartitions)
         assertEquals(380.dp, foldableDirective.defaultPanePreferredWidth)
-        assertEquals(hinge.rects, foldableDirective.excludedBounds)
+        assertEquals(hinge.rects, foldableDirective.excludedBounds.rects)
     }
 
     @Test
@@ -94,25 +93,25 @@ class DishTopAppBarAndListDetailTest {
         val twoDir = dishPaneScaffoldDirective(dishWindowMetricsFor(960.dp, 720.dp))
 
         val singleList = dishListDetailScaffoldValue(singleDir, hasSelection = false)
-        assertEquals(PaneAdaptedValue.Hidden, singleList.primary)
-        assertEquals(PaneAdaptedValue.Expanded, singleList.secondary)
+        assertEquals(DishPaneAdaptedValue.Hidden, singleList.primary)
+        assertEquals(DishPaneAdaptedValue.Expanded, singleList.secondary)
 
         val singleDetail = dishListDetailScaffoldValue(singleDir, hasSelection = true)
-        assertEquals(PaneAdaptedValue.Expanded, singleDetail.primary)
-        assertEquals(PaneAdaptedValue.Hidden, singleDetail.secondary)
+        assertEquals(DishPaneAdaptedValue.Expanded, singleDetail.primary)
+        assertEquals(DishPaneAdaptedValue.Hidden, singleDetail.secondary)
 
         val twoPane = dishListDetailScaffoldValue(twoDir, hasSelection = false)
-        assertEquals(PaneAdaptedValue.Expanded, twoPane.primary)
-        assertEquals(PaneAdaptedValue.Expanded, twoPane.secondary)
+        assertEquals(DishPaneAdaptedValue.Expanded, twoPane.primary)
+        assertEquals(DishPaneAdaptedValue.Expanded, twoPane.secondary)
     }
 
     @Test
     fun `pane drag anchor floor and initial anchor honor Dish 328dp card minimum at 840dp`() {
         assertTrue(DISH_LIST_PANE_MIN_WIDTH >= DishLayout.cardMinWidth)
         assertEquals(360.dp, DISH_LIST_PANE_MIN_WIDTH)
-        assertEquals(PaneExpansionAnchor.Offset.fromStart(360.dp), DISH_PANE_EXPANSION_ANCHORS[0])
-        assertEquals(PaneExpansionAnchor.Offset.fromStart(380.dp), DISH_PANE_EXPANSION_ANCHORS[INITIAL_PANE_ANCHOR_INDEX])
-        assertEquals(PaneExpansionAnchor.Proportion(0.50f), DISH_PANE_EXPANSION_ANCHORS[2])
+        assertEquals(DishPaneExpansionAnchor.OffsetFromStart(360.dp), DISH_PANE_EXPANSION_ANCHORS[0])
+        assertEquals(DishPaneExpansionAnchor.OffsetFromStart(380.dp), DISH_PANE_EXPANSION_ANCHORS[INITIAL_PANE_ANCHOR_INDEX])
+        assertEquals(DishPaneExpansionAnchor.Proportion(0.50f), DISH_PANE_EXPANSION_ANCHORS[2])
 
         val postRailViewport = 760.dp
         val fullViewport = 840.dp
@@ -122,6 +121,163 @@ class DishTopAppBarAndListDetailTest {
             assertTrue("Expected >= 328dp at 760dp post-rail, got $postRailInner", postRailInner >= DishLayout.cardMinWidth)
             assertTrue("Expected >= 328dp at 840dp viewport, got $fullInner", fullInner >= DishLayout.cardMinWidth)
         }
+    }
+
+    @Test
+    fun `pure Foundation two-pane bounds clamp drag splits, snap anchors, and avoid book hinges`() {
+        val standard =
+            dishResolveTwoPaneBounds(
+                totalWidthPx = 1000,
+                spacerPx = 16,
+                minListWidthPx = 360,
+                maxListWidthPx = 500,
+                preferredListWidthPx = 380,
+            )
+        assertFalse(standard.hingeLocked)
+        assertEquals(380, standard.listWidthPx)
+        assertEquals(396, standard.detailStartPx)
+        assertEquals(604, standard.detailWidthPx)
+        assertEquals(388, standard.dividerCenterPx)
+
+        val clampedLow =
+            dishResolveTwoPaneBounds(
+                totalWidthPx = 1000,
+                spacerPx = 16,
+                minListWidthPx = 360,
+                maxListWidthPx = 500,
+                preferredListWidthPx = 200,
+            )
+        assertEquals(360, clampedLow.listWidthPx)
+
+        val clampedHigh =
+            dishResolveTwoPaneBounds(
+                totalWidthPx = 1000,
+                spacerPx = 16,
+                minListWidthPx = 360,
+                maxListWidthPx = 500,
+                preferredListWidthPx = 720,
+            )
+        assertEquals(500, clampedHigh.listWidthPx)
+
+        val hinged =
+            dishResolveTwoPaneBounds(
+                totalWidthPx = 900,
+                spacerPx = 16,
+                minListWidthPx = 360,
+                maxListWidthPx = 450,
+                preferredListWidthPx = 380,
+                hingeLocalLeftPx = 440,
+                hingeLocalRightPx = 460,
+            )
+        assertTrue(hinged.hingeLocked)
+        assertEquals(440, hinged.listWidthPx)
+        assertEquals(460, hinged.detailStartPx)
+        assertEquals(440, hinged.detailWidthPx)
+
+        val anchors = intArrayOf(360, 380, 500)
+        assertEquals(360, dishNearestAnchorWidthPx(365, anchors))
+        assertEquals(380, dishNearestAnchorWidthPx(410, anchors))
+        assertEquals(500, dishNearestAnchorWidthPx(460, anchors))
+    }
+
+    @Test
+    fun `DishPaneDragHandle reverses horizontal drag in RTL so divider tracks finger direction`() {
+        val splitState = DishTwoPaneSplitState()
+        splitState.updateConstraints(
+            defaultPx = 380,
+            minPx = 360,
+            maxPx = 500,
+            anchorsPx = intArrayOf(360, 380, 500),
+        )
+        assertFalse(splitState.isDragReversed(LayoutDirection.Ltr))
+        assertTrue(splitState.isDragReversed(LayoutDirection.Rtl))
+
+        // In RTL the list pane sits on the physical right edge: dragging left (negative physical X)
+        // widens the list pane, and dragging right (positive physical X) narrows it.
+        splitState.onPhysicalDragDelta(physicalDeltaPx = -40f, layoutDirection = LayoutDirection.Rtl)
+        assertEquals(420, splitState.currentPreferredWidthPx(380))
+
+        splitState.onPhysicalDragDelta(physicalDeltaPx = 60f, layoutDirection = LayoutDirection.Rtl)
+        assertEquals(360, splitState.currentPreferredWidthPx(380))
+
+        // In LTR dragging right widens the list pane.
+        splitState.onPhysicalDragDelta(physicalDeltaPx = 50f, layoutDirection = LayoutDirection.Ltr)
+        assertEquals(410, splitState.currentPreferredWidthPx(380))
+    }
+
+    @Test
+    fun `book-foldable hinge avoidance excludes the physical hinge rect in RTL`() {
+        // Asymmetric RTL hinge: 980px window with 80px rail on the physical right -> scaffold spans
+        // physical [0, 900] while physical vertical hinge lies at [480, 500].
+        val totalWidth = 900
+        val physicalHingeLeft = 480
+        val physicalHingeRight = 500
+        val bounds =
+            dishResolveTwoPaneBounds(
+                totalWidthPx = totalWidth,
+                spacerPx = 16,
+                minListWidthPx = 360,
+                maxListWidthPx = 450,
+                preferredListWidthPx = 380,
+                hingeLocalLeftPx = physicalHingeLeft,
+                hingeLocalRightPx = physicalHingeRight,
+                layoutDirection = LayoutDirection.Rtl,
+            )
+        assertTrue(bounds.hingeLocked)
+        assertEquals(400, bounds.listWidthPx)
+        assertEquals(420, bounds.detailStartPx)
+        assertEquals(480, bounds.detailWidthPx)
+
+        // Compose placeRelative mirrors start-relative coordinates in RTL:
+        // physicalLeft = totalWidth - startOffset - width, physicalRight = totalWidth - startOffset.
+        val listPhysicalLeft = totalWidth - 0 - bounds.listWidthPx
+        val listPhysicalRight = totalWidth - 0
+        val detailPhysicalLeft = totalWidth - bounds.detailStartPx - bounds.detailWidthPx
+        val detailPhysicalRight = totalWidth - bounds.detailStartPx
+
+        assertEquals(500, listPhysicalLeft)
+        assertEquals(900, listPhysicalRight)
+        assertEquals(0, detailPhysicalLeft)
+        assertEquals(480, detailPhysicalRight)
+        assertTrue("RTL list pane must start at or after physical hinge right", listPhysicalLeft >= physicalHingeRight)
+        assertTrue("RTL detail pane must end at or before physical hinge left", detailPhysicalRight <= physicalHingeLeft)
+    }
+
+    @Test
+    fun `DishTwoPaneSplitState cycleAnchor normalizes clamped anchors at 759dp and 740dp without looping`() {
+        // 840dp tablet minus 80dp rail and 1dp hairline = 759dp: raw anchors [360, 380, 380] -> [360, 380].
+        val split759 = DishTwoPaneSplitState()
+        split759.updateConstraints(
+            defaultPx = 380,
+            minPx = 360,
+            maxPx = 380,
+            anchorsPx = intArrayOf(360, 380, 380),
+        )
+        assertEquals(listOf(360, 380), split759.currentAnchorWidthsPx().toList())
+        assertEquals(380, split759.currentPreferredWidthPx(380))
+        split759.cycleAnchor()
+        assertEquals(360, split759.currentPreferredWidthPx(380))
+        split759.cycleAnchor()
+        assertEquals(380, split759.currentPreferredWidthPx(380))
+        split759.cycleAnchor()
+        assertEquals(360, split759.currentPreferredWidthPx(380))
+
+        // 740dp scaffold width: raw anchors [360, 380, 370] clamped to 360..370 -> [360, 370].
+        val split740 = DishTwoPaneSplitState()
+        split740.updateConstraints(
+            defaultPx = 380,
+            minPx = 360,
+            maxPx = 370,
+            anchorsPx = intArrayOf(360, 380, 370),
+        )
+        assertEquals(listOf(360, 370), split740.currentAnchorWidthsPx().toList())
+        assertEquals(370, split740.currentPreferredWidthPx(370))
+        split740.cycleAnchor()
+        assertEquals(360, split740.currentPreferredWidthPx(370))
+        split740.cycleAnchor()
+        assertEquals(370, split740.currentPreferredWidthPx(370))
+        split740.cycleAnchor()
+        assertEquals(360, split740.currentPreferredWidthPx(370))
     }
 
     @Test
@@ -229,5 +385,32 @@ class DishTopAppBarAndListDetailTest {
         assertEquals(DishShape.control, dishSegmentShapeFor(joined = false, index = 0, count = 3))
         assertEquals(DishShape.control, dishSegmentShapeFor(joined = false, index = 1, count = 3))
         assertEquals(DishShape.control, dishSegmentShapeFor(joined = true, index = 0, count = 1))
+    }
+
+    @Test
+    fun `DishBottomClearedPaddingValues reads dock height dynamically in layout phase without reallocation`() {
+        val dockHeightPx = mutableIntStateOf(0)
+        val clearance = DishBottomChromeClearance(dockHeightPx)
+        val padding =
+            DishBottomClearedPaddingValues(
+                start = 16.dp,
+                top = 8.dp,
+                end = 20.dp,
+                baseBottom = 24.dp,
+                clearance = clearance,
+                density = Density(density = 2f),
+            )
+        assertEquals(16.dp, padding.calculateLeftPadding(LayoutDirection.Ltr))
+        assertEquals(20.dp, padding.calculateRightPadding(LayoutDirection.Ltr))
+        assertEquals(20.dp, padding.calculateLeftPadding(LayoutDirection.Rtl))
+        assertEquals(16.dp, padding.calculateRightPadding(LayoutDirection.Rtl))
+        assertEquals(8.dp, padding.calculateTopPadding())
+        assertEquals(24.dp, padding.calculateBottomPadding())
+
+        dockHeightPx.intValue = 160
+        assertEquals(104.dp, padding.calculateBottomPadding())
+
+        dockHeightPx.intValue = 0
+        assertEquals(24.dp, padding.calculateBottomPadding())
     }
 }

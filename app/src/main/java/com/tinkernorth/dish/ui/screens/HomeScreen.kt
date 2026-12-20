@@ -5,7 +5,6 @@ package com.tinkernorth.dish.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,12 +35,12 @@ import com.tinkernorth.dish.ui.kit.DishMediumTopAppBarContainer
 import com.tinkernorth.dish.ui.kit.DishNavChromeKind
 import com.tinkernorth.dish.ui.kit.DishPcCardUi
 import com.tinkernorth.dish.ui.kit.DishText
-import com.tinkernorth.dish.ui.kit.LocalDishBottomChromeClearance
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
 import com.tinkernorth.dish.ui.kit.dishAnimateItem
 import com.tinkernorth.dish.ui.kit.dishGridColumnsFor
 import com.tinkernorth.dish.ui.kit.dishUsesMediumTopAppBar
+import com.tinkernorth.dish.ui.kit.rememberDishClearedContentPadding
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
@@ -248,7 +247,6 @@ private fun HomeAdaptiveColumns(
         }
     val twoColumns = dishGridColumnsFor((paneWidth - pageInset * 2).coerceAtLeast(0.dp), maxColumns = 2) >= 2
     val verticalPad = if (metrics.isCompactHeight) DishSpace.s4 else DishSpace.s6
-    val bottomClearance = LocalDishBottomChromeClearance.current
     if (twoColumns) {
         HomeTwoColumnLayout(
             ui = ui,
@@ -256,7 +254,6 @@ private fun HomeAdaptiveColumns(
             listState = listState,
             pageInset = pageInset,
             verticalPad = verticalPad,
-            bottomClearance = bottomClearance,
             compactHeight = metrics.isCompactHeight,
             useMediumTopBar = useMediumTopBar,
             headerAccessory = headerAccessory,
@@ -276,7 +273,6 @@ private fun HomeAdaptiveColumns(
             listState = listState,
             pageInset = pageInset,
             verticalPad = verticalPad,
-            bottomClearance = bottomClearance,
             compactHeight = metrics.isCompactHeight,
             useMediumTopBar = useMediumTopBar,
             headerAccessory = headerAccessory,
@@ -329,7 +325,6 @@ private fun HomeSingleColumnLayout(
     listState: LazyListState,
     pageInset: Dp,
     verticalPad: Dp,
-    bottomClearance: Dp,
     compactHeight: Boolean,
     useMediumTopBar: Boolean,
     headerAccessory: (@Composable () -> Unit)?,
@@ -343,16 +338,17 @@ private fun HomeSingleColumnLayout(
     modifier: Modifier = Modifier,
 ) {
     val reduceMotion = LocalDishReduceMotion.current
+    val contentPadding =
+        rememberDishClearedContentPadding(
+            start = pageInset,
+            top = if (useMediumTopBar) 0.dp else verticalPad,
+            end = pageInset,
+            baseBottom = verticalPad,
+        )
     Box(contentAlignment = Alignment.TopCenter, modifier = modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
-            contentPadding =
-                PaddingValues(
-                    start = pageInset,
-                    top = if (useMediumTopBar) 0.dp else verticalPad,
-                    end = pageInset,
-                    bottom = verticalPad + bottomClearance,
-                ),
+            contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(DishSpace.cardGap),
             modifier =
                 Modifier

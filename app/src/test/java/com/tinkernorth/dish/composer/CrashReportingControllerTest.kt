@@ -34,9 +34,9 @@ class CrashReportingControllerTest {
         mockkStatic(Log::class, FirebaseApp::class, FirebaseCrashlytics::class)
         every { Log.i(any<String>(), any<String>()) } returns 0
         every { Log.e(any<String>(), any<String>(), any<Throwable>()) } returns 0
-        // Drives apply down the "Firebase not initialised" branch: no real Crashlytics on the JVM
-        // classpath, yet getApps(context) still proves apply ran for each emission.
+        // Drives apply down the "Firebase not initialised" branch by default.
         every { FirebaseApp.getApps(any()) } returns emptyList()
+        every { FirebaseApp.initializeApp(any()) } returns null
 
         context = mockk(relaxed = true)
         enabledFlow.value = false
@@ -52,15 +52,37 @@ class CrashReportingControllerTest {
     private fun controller() = CrashReportingController(context, store, scope)
 
     @Test
-    fun `opt-in flips propagate to apply on each emission`() {
+    fun `opted-out launch skips Firebase initialization while opt-in triggers lazy init`() {
         val probe = controller().probe()
         probe.start()
         scope.testScheduler.runCurrent()
-        verify(exactly = 1) { FirebaseApp.getApps(context) }
+        verify(exactly = 0) { FirebaseApp.initializeApp(context) }
+        verify(exactly = 0) { FirebaseCrashlytics.getInstance() }
 
         enabledFlow.value = true
         scope.testScheduler.runCurrent()
-        verify(exactly = 2) { FirebaseApp.getApps(context) }
+        verify(exactly = 1) { FirebaseApp.initializeApp(context) }
+        verify(exactly = 0) { FirebaseCrashlytics.getInstance() }
+    }
+
+    @Test
+    fun `opt-in lazily initializes Firebase and enables Crashlytics when google-services is present`() {
+        val app = mockk<FirebaseApp>()
+        val crashlytics = mockk<FirebaseCrashlytics>(relaxed = true)
+        var initialized = false
+        every { FirebaseApp.getApps(context) } answers { if (initialized) listOf(app) else emptyList() }
+        every { FirebaseApp.initializeApp(context) } answers {
+            initialized = true
+            app
+        }
+        every { FirebaseCrashlytics.getInstance() } returns crashlytics
+
+        enabledFlow.value = true
+        controller().probe().start()
+        scope.testScheduler.runCurrent()
+
+        verify(exactly = 1) { FirebaseApp.initializeApp(context) }
+        verify(exactly = 1) { crashlytics.isCrashlyticsCollectionEnabled = true }
     }
 
     @Test
@@ -68,7 +90,7 @@ class CrashReportingControllerTest {
         val probe = controller().probe()
         probe.start()
         scope.testScheduler.runCurrent()
-        verify(exactly = 1) { FirebaseApp.getApps(context) }
+        verify(exactly = 0) { FirebaseApp.initializeApp(context) }
 
         probe.stop()
         scope.testScheduler.runCurrent()
@@ -76,7 +98,22 @@ class CrashReportingControllerTest {
         // Process-scoped controller keeps collecting after ON_STOP, so the flip must still reach apply.
         enabledFlow.value = true
         scope.testScheduler.runCurrent()
-        verify(exactly = 2) { FirebaseApp.getApps(context) }
+        verify(exactly = 1) { FirebaseApp.initializeApp(context) }
+    }
+
+    @Test
+    fun `a FirebaseApp initializeApp failure is swallowed and the collector survives`() {
+        every { FirebaseApp.initializeApp(context) } throws IllegalStateException("bad config")
+        enabledFlow.value = true
+        controller().probe().start()
+        scope.testScheduler.runCurrent()
+        verify(exactly = 1) { FirebaseApp.initializeApp(context) }
+
+        enabledFlow.value = false
+        scope.testScheduler.runCurrent()
+        enabledFlow.value = true
+        scope.testScheduler.runCurrent()
+        verify(exactly = 2) { FirebaseApp.initializeApp(context) }
     }
 
     @Test

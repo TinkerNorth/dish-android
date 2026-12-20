@@ -125,4 +125,24 @@ class ControllerDbRepositoryTest {
             enCache.writeBytes(enCache.readBytes() + '\n'.code.toByte())
             assertNull(bundledRepo.cached())
         }
+
+    @Test
+    fun `cachedIfNewerThan skips verifying and parsing obsolete cache versions`() =
+        runTest {
+            val repository = repo()
+            assertEquals(CachedDbLookup.Absent, repository.cachedIfNewerThan(bundledVersion = 1))
+
+            repository.store(requireNotNull(downloadOf(2).download))
+            File(tmp.root, "current/controllers.json").writeText("{not valid json")
+            assertEquals(
+                "Obsolete cache returns NotNewerThanBundled from manifest alone without reading controllers.json",
+                CachedDbLookup.NotNewerThanBundled,
+                repository.cachedIfNewerThan(bundledVersion = 2),
+            )
+            assertEquals(
+                "Newer cache still verifies and rejects corrupted controllers.json",
+                CachedDbLookup.Unreadable,
+                repository.cachedIfNewerThan(bundledVersion = 1),
+            )
+        }
 }

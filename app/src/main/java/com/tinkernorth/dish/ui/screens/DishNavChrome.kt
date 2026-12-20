@@ -45,7 +45,6 @@ import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.layoutId
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,6 +52,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.COMPACT_BOTTOM_BAR_HEIGHT
+import com.tinkernorth.dish.ui.kit.DishBottomChromeClearance
 import com.tinkernorth.dish.ui.kit.DishDivider
 import com.tinkernorth.dish.ui.kit.DishIcon
 import com.tinkernorth.dish.ui.kit.DishNavChromeKind
@@ -426,12 +426,10 @@ private fun BottomChromeClearanceProvider(
     dockHeightPxState: MutableIntState,
     content: @Composable () -> Unit,
 ) {
-    val density = LocalDensity.current
-    val dockHeightPx = dockHeightPxState.intValue
-    val bottomClearance = if (dockHeightPx > 0) with(density) { dockHeightPx.toDp() } else DishSpace.s0
+    val clearance = remember(dockHeightPxState) { DishBottomChromeClearance(dockHeightPxState) }
     CompositionLocalProvider(
         LocalContentColor provides DishTheme.colors.onSurface,
-        LocalDishBottomChromeClearance provides bottomClearance,
+        LocalDishBottomChromeClearance provides clearance,
         content = content,
     )
 }
@@ -462,12 +460,15 @@ private class DishChromeMeasurePolicy(
         val contentConstraints = Constraints.fixed(contentWidth, contentHeight)
         val overlayConstraints = Constraints(minWidth = 0, maxWidth = contentWidth, minHeight = 0, maxHeight = contentHeight)
 
-        val contentPlaceable = measurables.first { it.layoutId == SLOT_CONTENT }.measure(contentConstraints)
+        // Measure the floating dock first and publish its height before measuring content so
+        // LazyColumns and footers reading DishBottomChromeClearance in layout phase see the exact
+        // clearance on Frame 1 with zero extra recompositions.
         val dockPlaceable = measurables.first { it.layoutId == SLOT_DOCK }.measure(overlayConstraints)
         val currentDockHeightPx = Snapshot.withoutReadObservation { dockHeightPxState.intValue }
         if (currentDockHeightPx != dockPlaceable.height) {
             dockHeightPxState.intValue = dockPlaceable.height
         }
+        val contentPlaceable = measurables.first { it.layoutId == SLOT_CONTENT }.measure(contentConstraints)
         val toastMaxHeight = (contentHeight - dockPlaceable.height).coerceAtLeast(0)
         val toastPlaceable =
             measurables

@@ -7,7 +7,6 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,8 +41,8 @@ import com.tinkernorth.dish.ui.kit.DishPredictiveBackContainer
 import com.tinkernorth.dish.ui.kit.DishRadioIndicator
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTextButton
-import com.tinkernorth.dish.ui.kit.LocalDishBottomChromeClearance
 import com.tinkernorth.dish.ui.kit.dishFocusRing
+import com.tinkernorth.dish.ui.kit.rememberDishClearedContentPadding
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishShape
 import com.tinkernorth.dish.ui.theme.DishSize
@@ -111,15 +110,15 @@ private fun RemapListContent(
     topBarPadding: Dp,
     onPickSource: (RemapButton) -> Unit,
 ) {
-    val bottomClearance = LocalDishBottomChromeClearance.current
+    val contentPadding =
+        rememberDishClearedContentPadding(
+            start = DishSpace.s8,
+            top = topBarPadding + DishSpace.s6,
+            end = DishSpace.s8,
+            baseBottom = DishSpace.s6,
+        )
     LazyColumn(
-        contentPadding =
-            PaddingValues(
-                start = DishSpace.s8,
-                top = topBarPadding + DishSpace.s6,
-                end = DishSpace.s8,
-                bottom = DishSpace.s6 + bottomClearance,
-            ),
+        contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(DishSpace.s4),
         modifier = Modifier.fillMaxSize(),
     ) {

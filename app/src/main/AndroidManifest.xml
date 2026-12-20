@@ -66,11 +66,17 @@
         android:theme="@style/Theme.Dish"
         tools:targetApi="33">
 
-        <!-- Opt-in crash reporting (D-72): keep Firebase Crashlytics disabled at FirebaseInitProvider
-             startup before DishApplication.onCreate() applies the user's persisted preference. -->
+        <!-- Opt-in crash reporting (D-72): keep Firebase Crashlytics disabled in manifest and
+             remove eager FirebaseInitProvider so opted-out cold launches (default) incur zero
+             Firebase/Crashlytics NDK startup cost. CrashReportingController initializes
+             FirebaseApp lazily on first opt-in. -->
         <meta-data
             android:name="firebase_crashlytics_collection_enabled"
             android:value="false" />
+        <provider
+            android:name="com.google.firebase.provider.FirebaseInitProvider"
+            android:authorities="${applicationId}.firebaseinitprovider"
+            tools:node="remove" />
 
         <activity
             android:name=".ui.main.MainActivity"

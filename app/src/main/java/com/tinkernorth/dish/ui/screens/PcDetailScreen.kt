@@ -7,7 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -51,9 +50,9 @@ import com.tinkernorth.dish.ui.kit.DishStatusUi
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTextButton
 import com.tinkernorth.dish.ui.kit.DishWrapRow
-import com.tinkernorth.dish.ui.kit.LocalDishBottomChromeClearance
 import com.tinkernorth.dish.ui.kit.dishFocusRing
 import com.tinkernorth.dish.ui.kit.drawDishSurface
+import com.tinkernorth.dish.ui.kit.rememberDishClearedContentPadding
 import com.tinkernorth.dish.ui.kit.toDishList
 import com.tinkernorth.dish.ui.theme.DishColorRipple
 import com.tinkernorth.dish.ui.theme.DishLayout
@@ -189,16 +188,16 @@ private fun PcDetailBody(
     onIntent: (PcDetailIntent) -> Unit,
     onRequestForget: () -> Unit,
 ) {
-    val bottomClearance = LocalDishBottomChromeClearance.current
+    val contentPadding =
+        rememberDishClearedContentPadding(
+            start = DishSpace.s8,
+            top = topBarPadding + DishSpace.s6,
+            end = DishSpace.s8,
+            baseBottom = DishSpace.s6,
+        )
     LazyColumn(
         state = listState,
-        contentPadding =
-            PaddingValues(
-                start = DishSpace.s8,
-                top = topBarPadding + DishSpace.s6,
-                end = DishSpace.s8,
-                bottom = DishSpace.s6 + bottomClearance,
-            ),
+        contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(DishSpace.s6),
         modifier = Modifier.fillMaxSize(),
     ) {

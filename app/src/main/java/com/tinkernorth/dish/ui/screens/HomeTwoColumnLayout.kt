@@ -5,7 +5,6 @@ package com.tinkernorth.dish.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,6 +25,7 @@ import com.tinkernorth.dish.ui.kit.DishList
 import com.tinkernorth.dish.ui.kit.DishPcCardUi
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
 import com.tinkernorth.dish.ui.kit.dishAnimateItem
+import com.tinkernorth.dish.ui.kit.rememberDishClearedContentPadding
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
 import kotlin.math.max
@@ -42,7 +42,6 @@ internal fun HomeTwoColumnLayout(
     listState: LazyListState,
     pageInset: Dp,
     verticalPad: Dp,
-    bottomClearance: Dp,
     compactHeight: Boolean,
     useMediumTopBar: Boolean,
     headerAccessory: (@Composable () -> Unit)?,
@@ -65,12 +64,12 @@ internal fun HomeTwoColumnLayout(
     val showManage = homeShowsManageConnections(ui)
 
     val topPad = if (useMediumTopBar) 0.dp else verticalPad
-    val bottomPad = verticalPad + bottomClearance
+    val contentPadding = rememberDishClearedContentPadding(pageInset, topPad, pageInset, verticalPad)
 
     Box(contentAlignment = Alignment.TopCenter, modifier = modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(start = pageInset, top = topPad, end = pageInset, bottom = bottomPad),
+            contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(DishSpace.cardGap),
             modifier = Modifier.widthIn(max = DishLayout.contentMaxGrid).fillMaxSize(),
         ) {

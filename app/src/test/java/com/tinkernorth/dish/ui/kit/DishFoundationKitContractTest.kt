@@ -218,6 +218,7 @@ private val LEAN_KIT_FILES =
         "DishUpdateChip.kt",
         "DishFeedbackKit.kt",
         "DishTopAppBar.kt",
+        "DishListDetailScaffold.kt",
         "DishPinCells.kt",
         "DishSlotMeter.kt",
     )

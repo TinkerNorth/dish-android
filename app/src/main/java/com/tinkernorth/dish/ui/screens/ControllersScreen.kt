@@ -6,7 +6,6 @@ package com.tinkernorth.dish.ui.screens
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,13 +35,13 @@ import com.tinkernorth.dish.ui.kit.DishMediumTopAppBarContainer
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTonalButton
 import com.tinkernorth.dish.ui.kit.DishTwoPaneListDetailScaffold
-import com.tinkernorth.dish.ui.kit.LocalDishBottomChromeClearance
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
 import com.tinkernorth.dish.ui.kit.classifyListDetailTransition
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
 import com.tinkernorth.dish.ui.kit.dishAnimateItem
 import com.tinkernorth.dish.ui.kit.dishContentTransform
 import com.tinkernorth.dish.ui.kit.dishUsesMediumTopAppBar
+import com.tinkernorth.dish.ui.kit.rememberDishClearedContentPadding
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
@@ -238,16 +237,16 @@ private fun ControllersListContent(
     val metrics = currentDishWindowMetrics()
     val reduceMotion = LocalDishReduceMotion.current
     val verticalPad = if (metrics.isCompactHeight) DishSpace.s4 else DishSpace.s6
-    val bottomClearance = LocalDishBottomChromeClearance.current
+    val contentPadding =
+        rememberDishClearedContentPadding(
+            start = metrics.listPanePageInset,
+            top = if (useMediumTopBar) 0.dp else verticalPad,
+            end = metrics.listPanePageInset,
+            baseBottom = verticalPad,
+        )
     LazyColumn(
         state = listState,
-        contentPadding =
-            PaddingValues(
-                start = metrics.listPanePageInset,
-                top = if (useMediumTopBar) 0.dp else verticalPad,
-                end = metrics.listPanePageInset,
-                bottom = verticalPad + bottomClearance,
-            ),
+        contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(DishSpace.cardGap),
         modifier = Modifier.fillMaxSize(),
     ) {

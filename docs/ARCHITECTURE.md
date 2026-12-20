@@ -942,10 +942,15 @@ heavy Material 3 components inside `LazyColumn` items:
   `DishWrapRow` `Layout` and single-pass intrinsic-width
   `DishSegmentedChoice`), and double `.clip()` layers (`DishCard` draws
   fill, trouble band, and border in one `drawWithCache` pass and clips
-  at most once when interactive or banded). Material 3 remains on
-  low-frequency sheets, dialogs, text fields, switches, sliders,
-  pull-to-refresh indicators, and adaptive two-pane scaffolds
-  (`ListDetailPaneScaffold`).
+  at most once when interactive or banded). `DishTwoPaneListDetailScaffold`
+  (`ui/kit/DishListDetailScaffold.kt`) is likewise pure
+  `compose.foundation` (no `material3-adaptive` dependencies), preserving
+  LTR/RTL book-foldable vertical hinge avoidance (`LocalDishHingeBounds`),
+  clamped deduplicated `360 dp`/`380 dp`/`50%` split anchors, a centered
+  `48 dp × 48 dp` RTL-aware draggable split handle (`DishPaneDragHandle`),
+  and layout-phase 0-recomposition drags.
+  Material 3 remains strictly on low-frequency sheets, dialogs, tooltips,
+  text fields, switches, sliders, and pull-to-refresh indicators.
 - **Layer-isolated indeterminate motion**: `DishSpinner` (rotating via
   `Modifier.graphicsLayer { rotationZ = ... }`) and
   `DishLinearIndeterminateBar` (wrapped in its own
@@ -1001,17 +1006,67 @@ heavy Material 3 components inside `LazyColumn` items:
   use `AnimatedContent` with expressive springs (`dishContentTransform`
   in `ui/kit/DishTransitions.kt`) without wrapping scrolling `LazyColumn`s
   in an always-on `SharedTransitionLayout` `LookaheadScope`.
-- **Single-pass chrome and layout-phase sheet bounds**:
+- **Single-pass chrome, layout-phase dock clearance, and sheet bounds**:
   `DishChromeMeasurePolicy` (`ui/screens/DishNavChrome.kt`) measures
-  `bottomNav`, `content`, `floatingDock`, `toastHost`, and
+  `bottomNav`, `floatingDock`, `content`, `toastHost`, and
   `WindowInsets.ime` in one `MeasureScope` pass (zero
   `BoxWithConstraints`, zero `Scaffold`, zero `onSizeChanged` feedback
   loop, and zero full-screen background repaint over `Theme.Dish`'s
-  `windowBackground`). `Modifier.dishBoundedSheetHeight()`
+  `windowBackground`). Measuring `floatingDock` before `content` and
+  exposing its height through a stable `DishBottomChromeClearance`
+  (`LocalDishBottomChromeClearance`, read strictly inside
+  `DishBottomClearedPaddingValues.calculateBottomPadding()` via
+  `rememberDishClearedContentPadding` and `Modifier.dishBottomChromePadding()`)
+  gives `LazyColumn`s and footers exact clearance on Frame 1 with **0
+  recompositions** when the dock appears, resizes, or dismisses.
+  `Modifier.dishBoundedSheetHeight()`
   (`ui/kit/DishAdaptiveLayout.kt`) reads `WindowInsets` (`statusBars`,
   `navigationBars`, `displayCutout`, `ime`) strictly inside
   `LayoutModifierNode.measure`, keeping modal bottom sheet IME animations
   at 0 recompositions.
+
+### Cold startup deferral, TTFD, and lazy Firebase initialization
+
+- **Two-stage startup (`AppStartup.kt`, `StartupModule.kt`, `DishApplication.kt`)**:
+  `DishApplication.onCreate()` executes only Frame-1-critical initializers
+  synchronously (`ProcessDefaultsInitializer`, `StreamingCoreInitializer`,
+  `SessionObserversInitializer`, `HardwareInputInitializer`,
+  `InputLifecycleObserversInitializer`, `BluetoothObserversInitializer`,
+  `NativeBridgesInitializer`, `BackgroundLifecycleInitializer`). Non-frame-1
+  initializers (`SatelliteMetadataInitializer`, `AudioEnginesInitializer`,
+  `DiagnosticsAndDatabaseInitializer`, `SystemEcosystemInitializer`) are
+  multibound under `@DeferredStartup` behind Dagger `Provider<Set<...>>` so
+  none of their singletons are constructed or started before Frame 1 draws.
+  `DeferredStartupGate` runs them once per process strictly after Frame 1
+  completes: `DishApplication.onCreate()` registers a one-shot
+  `FirstActivityLifecycleTracker` (`ActivityLifecycleCallbacks`) and a
+  `500 ms` headless fallback timer (for service/widget/tile/broadcast
+  starts with no Activity). As soon as any Activity starts, the tracker
+  suppresses the headless timer and arms a `2.5 s` activity safety
+  fallback (for redirected/non-dashboard Activities).
+- **Accurate TTFD (`MainActivity.kt`)**: `MainActivity.onFirstComposeFrame()`
+  releases the SplashScreen hold and attaches a one-shot `FirstDrawObserver`
+  (`ViewTreeObserver.OnDrawListener`); strictly after Frame 1 finishes
+  drawing, `onPostFirstDraw()` invokes `reportFullyDrawn()` once per launch
+  (catching `SecurityException` on API 24–28 managed/OEM devices) and
+  notifies `DishApplication.onFirstFrameDrawn()`, which registers a
+  post-first-frame `IdleHandler` so `@DeferredStartup` initializers run
+  strictly in post-startup after ART startup completion.
+- **Single-pass `ControllerDb` loading (`ControllerDbRepository.kt`,
+  `ControllerDbUpdater.kt`)**: `ControllerDbUpdater.start()` runs off `Main`
+  (`Dispatchers.IO`) inside deferred startup; `cachedIfNewerThan(bundledVersion)`
+  inspects only the small `manifest.json` first and skips SHA-256 hashing and
+  361 KB `controllers.json` decoding when a cached copy is no newer than the
+  bundled asset, and `install()` publishes the already-parsed
+  `DownloadedControllerDb` directly without re-reading from disk.
+- **Zero-cost opted-out Firebase (`AndroidManifest.xml`,
+  `CrashReportingController.kt`)**: `FirebaseInitProvider` is removed via
+  `tools:node="remove"` alongside `firebase_crashlytics_collection_enabled=false`,
+  so opted-out cold launches (default) incur zero `FirebaseApp` or Crashlytics
+  NDK startup work. When the user opts in, `CrashReportingController` lazily
+  calls `FirebaseApp.initializeApp(context)` off the Main thread before
+  enabling collection. Opt-in per-ABI sideload APKs can be built with
+  `-Pdish.abiSplit=true` (keeping universal APK builds unchanged by default).
 
 ### Strong-skipping stability discipline
 
@@ -1107,7 +1162,7 @@ without relying on flaky wall-clock thresholds:
    (`>= 150` completeness floor on both CSV and parameter reports), zero
    non-stable parameters or Compose UI classes (`ui.kit`/`ui.screens`/
    `ui.theme`, `>= 80` class floor) outside the explicit DI/framework
-   allowlist, and zero unexpected applier-inference diagnostics.
+   allowlist, and **literal 0** applier-inference diagnostics.
 4. **`ComposePerformanceBudgetTest`** (`app/src/androidTest/.../ui/`, run
    in CI's `instrumented` job): deterministic integer recomposition-count
    and unmerged semantics-node assertions using `Composer.setTracer`

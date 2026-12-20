@@ -56,9 +56,9 @@
     {
       "group": "androidx.annotation",
       "artifact": "annotation-experimental",
-      "version": "1.5.1",
+      "version": "1.4.1",
       "name": "Experimental annotation",
-      "url": "https://developer.android.com/jetpack/androidx/releases/annotation#1.5.1",
+      "url": "https://developer.android.com/jetpack/androidx/releases/annotation#1.4.1",
       "licenses": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -293,84 +293,6 @@
       "version": "1.12.1",
       "name": "Compose Layouts",
       "url": "https://developer.android.com/jetpack/androidx/releases/compose-foundation#1.12.1",
-      "licenses": [
-        {
-          "name": "The Apache Software License, Version 2.0",
-          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
-        }
-      ]
-    },
-    {
-      "group": "androidx.compose.material3.adaptive",
-      "artifact": "adaptive",
-      "version": "1.3.0",
-      "name": "Material Adaptive",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material3-adaptive#1.3.0",
-      "licenses": [
-        {
-          "name": "The Apache Software License, Version 2.0",
-          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
-        }
-      ]
-    },
-    {
-      "group": "androidx.compose.material3.adaptive",
-      "artifact": "adaptive-android",
-      "version": "1.3.0",
-      "name": "Material Adaptive",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material3-adaptive#1.3.0",
-      "licenses": [
-        {
-          "name": "The Apache Software License, Version 2.0",
-          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
-        }
-      ]
-    },
-    {
-      "group": "androidx.compose.material3.adaptive",
-      "artifact": "adaptive-layout",
-      "version": "1.3.0",
-      "name": "Material Adaptive",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material3-adaptive#1.3.0",
-      "licenses": [
-        {
-          "name": "The Apache Software License, Version 2.0",
-          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
-        }
-      ]
-    },
-    {
-      "group": "androidx.compose.material3.adaptive",
-      "artifact": "adaptive-layout-android",
-      "version": "1.3.0",
-      "name": "Material Adaptive",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material3-adaptive#1.3.0",
-      "licenses": [
-        {
-          "name": "The Apache Software License, Version 2.0",
-          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
-        }
-      ]
-    },
-    {
-      "group": "androidx.compose.material3.adaptive",
-      "artifact": "adaptive-navigation",
-      "version": "1.3.0",
-      "name": "Material Adaptive",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material3-adaptive#1.3.0",
-      "licenses": [
-        {
-          "name": "The Apache Software License, Version 2.0",
-          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
-        }
-      ]
-    },
-    {
-      "group": "androidx.compose.material3.adaptive",
-      "artifact": "adaptive-navigation-android",
-      "version": "1.3.0",
-      "name": "Material Adaptive",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material3-adaptive#1.3.0",
       "licenses": [
         {
           "name": "The Apache Software License, Version 2.0",
