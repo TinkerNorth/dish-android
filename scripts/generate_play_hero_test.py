@@ -104,6 +104,32 @@ class GeneratePlayHeroTest(unittest.TestCase):
                 self.assertNotIn("2 ms", serialized, f"{loc} must not claim <2 ms Wi-Fi latency")
                 self.assertNotIn("xonotic", serialized, f"{loc} must not display Xonotic on store banners")
 
+                budgets = {
+                    "p1_kicker": 34,
+                    "p1_title_1": 18,
+                    "p1_title_2": 18,
+                    "p1_sub_1": 44,
+                    "p1_sub_2": 44,
+                    "step1_title": 24,
+                    "step1_sub": 32,
+                    "phone_status_pill": 26,
+                    "p2_kicker": 44,
+                    "p2_title_1": 18,
+                    "p2_title_2": 18,
+                    "p2_sub_1": 44,
+                    "p2_sub_2": 44,
+                    "step2_title": 32,
+                    "step2_sub": 40,
+                    "footer_kicker_1": 48,
+                    "footer_kicker_2": 54,
+                }
+                for key, cap in budgets.items():
+                    self.assertLessEqual(len(copy[key]), cap, f"{loc}.{key} ({len(copy[key])}) exceeds {cap}")
+                for pkey in REQUIRED_PILLS:
+                    self.assertLessEqual(len(pills[pkey]["title"]), 21, f"{loc}.pills.{pkey}.title too long")
+                    self.assertLessEqual(len(pills[pkey]["line1"]), 28, f"{loc}.pills.{pkey}.line1 too long")
+                    self.assertLessEqual(len(pills[pkey]["line2"]), 28, f"{loc}.pills.{pkey}.line2 too long")
+
     def test_generated_svgs_are_valid_xml_for_all_locales(self) -> None:
         strings = gph.load_strings()
         for loc, copy in strings.items():
