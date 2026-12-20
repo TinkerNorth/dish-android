@@ -49,7 +49,7 @@ internal class LoopbackSatellite(
     // A handshake the phone refuses throws on the first read, before anything is kept.
     private fun serve(socket: SSLSocket) {
         socket.use {
-            runCatching {
+            bestEffort {
                 val input = socket.inputStream
                 val head = readHead(input)
                 input.readNBytes(contentLength(head))

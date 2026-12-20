@@ -27,7 +27,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
@@ -88,7 +89,11 @@ fun AddByAddressModalSheet(
     onSubmitMoonlight: DishSuspendCallback<ParsedHostPort, CustomConnectionSubmitResult>,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState =
+        rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = MODAL_SHEET_ENABLED_VALUES,
+        )
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -425,6 +430,8 @@ private fun AddByAddressProbingRow() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+private val MODAL_SHEET_ENABLED_VALUES = setOf(SheetValue.Hidden, SheetValue.Expanded)
 private val FORM_HOLDER_SAVER: Saver<AddByAddressFormHolder, List<Any?>> = AddByAddressFormHolderSaver()
 private val PROBE_SPINNER_STROKE = 2.dp
 private const val IDX_KIND = 0

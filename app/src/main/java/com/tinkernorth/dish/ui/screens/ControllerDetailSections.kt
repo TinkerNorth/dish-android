@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -287,6 +288,14 @@ private fun DeadzoneSliderRow(
         lastHapticPercent = (clampedValue * PERCENT_SCALE).roundToInt()
     }
     val displayValue = if (dragValue.isNaN()) clampedValue else dragValue
+    val sliderState =
+        remember(slotId) {
+            SliderState(
+                value = displayValue,
+                trackRange = StickDeadzones.MIN_DEADZONE..StickDeadzones.MAX_DEADZONE,
+            )
+        }
+    sliderState.value = displayValue
     val pct = (displayValue * PERCENT_SCALE).roundToInt()
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -301,7 +310,7 @@ private fun DeadzoneSliderRow(
             )
         }
         Slider(
-            value = displayValue,
+            state = sliderState,
             onValueChange = { next ->
                 updateDeadzoneDrag(
                     nextValue = next,
@@ -312,7 +321,6 @@ private fun DeadzoneSliderRow(
                 )
             },
             onValueChangeFinished = { commitDeadzoneDrag(dragValue, clampedValue, onChange) { dragValue = Float.NaN } },
-            valueRange = StickDeadzones.MIN_DEADZONE..StickDeadzones.MAX_DEADZONE,
             modifier = Modifier.semantics { contentDescription = label },
         )
     }

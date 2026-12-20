@@ -11,6 +11,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.tinkernorth.dish.composer.PhysicalReachabilityComposer
+import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.input.Transport
 import com.tinkernorth.dish.source.connection.TelemetrySink
@@ -94,7 +95,7 @@ class PhysicalBatterySource
             tickJob = null
             pollJob?.cancel()
             pollJob = null
-            chargingReceiver?.let { runCatching { context.unregisterReceiver(it) } }
+            chargingReceiver?.let { bestEffort { context.unregisterReceiver(it) } }
             chargingReceiver = null
             lastChargingStatus = null
             deviceKeys.forEach(statusStore::clear)

@@ -85,7 +85,12 @@ val resolvedVersion = resolveVersion()
 
 android {
     namespace = "com.tinkernorth.dish"
-    compileSdk = 37
+    compileSdk {
+        version =
+            release(37) {
+                minorApiLevel = 1
+            }
+    }
     ndkVersion = "28.2.13676358"
 
     defaultConfig {
@@ -870,7 +875,7 @@ tasks.register<VerifyComposeMetricsTask>("verifyComposeMetrics") {
 // Dependency locking for what ships: the three flavors' release runtime classpaths, whose resolved
 // versions are committed in app/gradle.lockfile, where OSV-Scanner reads them (security.yml). A build
 // resolves exactly the locked versions, and one that resolves another version or a module the lock
-// lacks fails. kotlin-stdlib-common is ignored: kotlin-stdlib 2.4 lists it only as a constraint (its
+// lacks fails. kotlin-stdlib-common is ignored: kotlin-stdlib 2.x lists it only as a constraint (its
 // classes live in kotlin-stdlib now), so no artifact comes from it and Gradle never writes it to a
 // lockfile, yet it rejects the resolution that mentions it. scripts/check-dependency-locks.sh also
 // regenerates the lock and fails on a difference. CONTRIBUTING.md, "Dependency locking", has the

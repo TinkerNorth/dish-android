@@ -244,7 +244,7 @@ class PlayBillingGateway
         private fun owned(purchase: Purchase): OwnedPurchase =
             OwnedPurchase(
                 token = purchase.purchaseToken,
-                productIds = purchase.products,
+                productIds = purchase.productsList.map { it.productId },
                 acknowledged = purchase.isAcknowledged,
                 pending = purchase.purchaseState == Purchase.PurchaseState.PENDING,
             )

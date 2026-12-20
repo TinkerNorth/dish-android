@@ -9,6 +9,7 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.source.sensor.BatteryValidator.BatterySample
 import com.tinkernorth.dish.source.store.BatteryStatusStore
@@ -54,7 +55,7 @@ class PhoneBatterySource(
     fun stop() {
         job?.cancel()
         job = null
-        chargingReceiver?.let { runCatching { context.unregisterReceiver(it) } }
+        chargingReceiver?.let { bestEffort { context.unregisterReceiver(it) } }
         chargingReceiver = null
         lastStatus = null
     }

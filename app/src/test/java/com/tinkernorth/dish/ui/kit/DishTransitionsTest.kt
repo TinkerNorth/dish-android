@@ -54,7 +54,7 @@ class DishTransitionsTest {
         val theme = File(sourceRoot, "ui/theme/DishTheme.kt").readText()
         assertTrue(theme.contains("LocalIndication provides DishSurfaceRipple"))
         assertTrue(theme.contains("LocalRippleConfiguration provides DishRippleConfig"))
-        assertTrue(theme.contains("RippleConfiguration(color = Color.Unspecified, rippleAlpha = DishRippleAlpha)"))
+        assertTrue(theme.contains("RippleConfiguration(color = Color.Unspecified)"))
         assertTrue(theme.contains("class DishRippleNodeFactory"))
         assertTrue(theme.contains("pressedAlpha = DishOpacity.PRESSED"))
         assertTrue(theme.contains("hoveredAlpha = DishOpacity.HOVER"))

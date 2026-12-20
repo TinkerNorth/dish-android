@@ -32,7 +32,7 @@ class SatelliteListAdapter(
     private val listener: SatelliteRowListener,
 ) : ListAdapter<SatelliteRow, RecyclerView.ViewHolder>(SatelliteRowDiff()) {
     override fun getItemViewType(position: Int): Int =
-        when (getItem(position)) {
+        when (checkNotNull(getItem(position))) {
             is SatelliteRow.Empty -> TYPE_EMPTY
             is SatelliteRow.Known, is SatelliteRow.Discovered -> TYPE_ROW
         }
@@ -53,7 +53,7 @@ class SatelliteListAdapter(
         holder: RecyclerView.ViewHolder,
         position: Int,
     ) {
-        when (val row = getItem(position)) {
+        when (val row = checkNotNull(getItem(position))) {
             is SatelliteRow.Empty -> (holder as EmptyVH).bind(row.message)
             is SatelliteRow.Known -> (holder as RowVH).bindKnown(row)
             is SatelliteRow.Discovered -> (holder as RowVH).bindDiscovered(row)
