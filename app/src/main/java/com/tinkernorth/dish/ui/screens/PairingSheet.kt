@@ -27,7 +27,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -103,7 +104,11 @@ fun PairingModalSheet(
     onSaveDeviceName: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState =
+        rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = PAIRING_SHEET_ENABLED_VALUES,
+        )
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -429,6 +434,8 @@ internal fun formatPairingCountdown(remainingSec: Int): String {
     return String.format(Locale.ROOT, "%d:%02d", mins, secs)
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+private val PAIRING_SHEET_ENABLED_VALUES = setOf(SheetValue.Hidden, SheetValue.Expanded)
 private const val PAIRING_COUNTDOWN_TICK_MS = 1_000L
 private const val SECONDS_PER_MINUTE = 60
 private const val WRONG_PIN_ROTATION_THRESHOLD = 3

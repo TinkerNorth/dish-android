@@ -28,7 +28,8 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -77,7 +78,11 @@ internal fun BluetoothHostSheet(
     ui: BluetoothHostSheetUi,
     actions: BluetoothHostSheetActions,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState =
+        rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = BT_SHEET_ENABLED_VALUES,
+        )
     ModalBottomSheet(
         onDismissRequest = actions::onDismiss,
         sheetState = sheetState,
@@ -288,5 +293,7 @@ private fun DiscoverableCountdownText(untilElapsedMs: Long) {
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+private val BT_SHEET_ENABLED_VALUES = setOf(SheetValue.Hidden, SheetValue.Expanded)
 private val BodyTabularStyle = DishType.body.dishTabular()
 private const val DISCOVERABLE_TICK_MS = 1_000L

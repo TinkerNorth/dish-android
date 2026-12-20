@@ -3,11 +3,9 @@
 
 package com.tinkernorth.dish.ui.screens
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyListPrefetchStrategy
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.SnackbarHostState
@@ -37,7 +35,8 @@ import kotlinx.coroutines.flow.emptyFlow
 
 /**
  * Pure Compose 4-place Dish 1.0 shell (`Home`, `Controllers`, `Connections`, `Settings`).
- * Keeps per-tab [LazyListState] across tab switches with `LazyListPrefetchStrategy`, supports
+ * Keeps per-tab [LazyListState] across tab switches (prefetching via Compose's default
+ * `LazyLayoutCacheWindow` on each tab's `LazyColumn`), supports
  * N-5 active-tab scroll-to-top with reduced-motion and haptic awareness, handles hardware keyboard
  * shortcuts (`Ctrl+1..4`, `Ctrl+,`, `Ctrl+N`, `Alt+←`, `Esc`), and reads modal-open state lazily
  * inside `onPreviewKeyEvent` so opening sheets or dialogs never recomposes the shell (D-82).
@@ -91,12 +90,8 @@ internal fun DishMainShell(
     )
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun rememberTabLazyListState(): LazyListState {
-    val prefetchStrategy = remember { LazyListPrefetchStrategy(nestedPrefetchItemCount = TAB_NESTED_PREFETCH_COUNT) }
-    return rememberLazyListState(prefetchStrategy = prefetchStrategy)
-}
+private fun rememberTabLazyListState(): LazyListState = rememberLazyListState()
 
 @Composable
 private fun DishMainShellChromeBox(
@@ -204,5 +199,3 @@ internal fun bookHingeBoundsFor(posture: Posture): DishHingeBounds =
             )
         Posture.Flat, is Posture.Tabletop -> EmptyDishHingeBounds
     }
-
-private const val TAB_NESTED_PREFETCH_COUNT = 3

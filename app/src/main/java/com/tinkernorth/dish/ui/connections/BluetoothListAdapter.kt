@@ -25,7 +25,7 @@ class BluetoothListAdapter(
     private val listener: BluetoothRowListener,
 ) : ListAdapter<BluetoothRow, RecyclerView.ViewHolder>(BluetoothRowDiff()) {
     override fun getItemViewType(position: Int): Int =
-        when (getItem(position)) {
+        when (checkNotNull(getItem(position))) {
             is BluetoothRow.Empty -> TYPE_EMPTY
             is BluetoothRow.Item -> TYPE_ROW
         }
@@ -46,7 +46,7 @@ class BluetoothListAdapter(
         holder: RecyclerView.ViewHolder,
         position: Int,
     ) {
-        when (val row = getItem(position)) {
+        when (val row = checkNotNull(getItem(position))) {
             is BluetoothRow.Empty -> (holder as EmptyVH).bind(row.message)
             is BluetoothRow.Item -> (holder as RowVH).bind(row.ui)
         }

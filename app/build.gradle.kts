@@ -85,7 +85,12 @@ val resolvedVersion = resolveVersion()
 
 android {
     namespace = "com.tinkernorth.dish"
-    compileSdk = 37
+    compileSdk {
+        version =
+            release(37) {
+                minorApiLevel = 1
+            }
+    }
     ndkVersion = "28.2.13676358"
 
     defaultConfig {
@@ -390,6 +395,23 @@ tasks.matching { it.name == "copyBaselineProfileIntoSrc" }.configureEach {
 // The order adds no task to a build: it only holds lint back while Hilt compiles.
 tasks.named { it.startsWith("lintAnalyze") || it.startsWith("lintVitalAnalyze") }.configureEach {
     mustRunAfter(tasks.named { it.startsWith("hiltJavaCompile") })
+}
+
+// Hilt 2.61's dagger-compiler pulls kotlin-metadata-jvm 2.3.21 (max metadata version 2.4.0); align
+// Hilt and KSP processor classpaths to the project's Kotlin version so hiltJavaCompile reads 2.5.0
+// bytecode metadata cleanly.
+val kotlinMetadataJvm =
+    libs.kotlin.metadata.jvm
+        .get()
+configurations.configureEach {
+    if (name.startsWith("hiltAnnotationProcessor") || name.startsWith("ksp")) {
+        resolutionStrategy.eachDependency {
+            if (requested.group == kotlinMetadataJvm.group && requested.name == kotlinMetadataJvm.name) {
+                useVersion(checkNotNull(kotlinMetadataJvm.version))
+                because("Align Hilt/KSP processor kotlin-metadata-jvm with the project Kotlin version.")
+            }
+        }
+    }
 }
 
 dependencies {
@@ -870,7 +892,7 @@ tasks.register<VerifyComposeMetricsTask>("verifyComposeMetrics") {
 // Dependency locking for what ships: the three flavors' release runtime classpaths, whose resolved
 // versions are committed in app/gradle.lockfile, where OSV-Scanner reads them (security.yml). A build
 // resolves exactly the locked versions, and one that resolves another version or a module the lock
-// lacks fails. kotlin-stdlib-common is ignored: kotlin-stdlib 2.4 lists it only as a constraint (its
+// lacks fails. kotlin-stdlib-common is ignored: kotlin-stdlib 2.x lists it only as a constraint (its
 // classes live in kotlin-stdlib now), so no artifact comes from it and Gradle never writes it to a
 // lockfile, yet it rejects the resolution that mentions it. scripts/check-dependency-locks.sh also
 // regenerates the lock and fails on a difference. CONTRIBUTING.md, "Dependency locking", has the

@@ -291,7 +291,7 @@ class UsbGamepadManager
                 usbDevices.remove(key)
                 timeouts.remove(key)?.cancel()
                 lastFrameworkId.remove(key)
-                claimedConns.remove(key)?.let { runCatching { it.connection.close() } }
+                claimedConns.remove(key)?.let { bestEffort { it.connection.close() } }
                 forgetFailure(key, device.vendorId, device.productId)
             }
             registry.refreshTransports()

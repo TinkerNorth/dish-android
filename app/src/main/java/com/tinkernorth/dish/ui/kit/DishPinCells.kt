@@ -9,10 +9,21 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
@@ -44,34 +55,57 @@ fun DishPinCells(
     isError: Boolean = false,
 ) {
     val sanitized = sanitizePinDigits(value)
+    val textFieldState = remember { TextFieldState(initialText = sanitized) }
+    val syncBridge = remember { PinTextSyncBridge(sanitized) }
+    val dispatchTick = remember { mutableIntStateOf(0) }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val haptics = LocalHapticFeedback.current
     val primaryColor = DishTheme.colors.primary
     val cursorBrush = remember(primaryColor) { SolidColor(primaryColor) }
+    val latestSanitized by rememberUpdatedState(sanitized)
+    val latestOnValueChange by rememberUpdatedState(onValueChange)
+    val latestOnComplete by rememberUpdatedState(onComplete)
+
+    // Subscribe DishPinCells to dispatchTick so same-frame "" -> "1234" -> "" round-trips recompose.
+    val observedRevision = dispatchTick.intValue
+    SideEffect {
+        syncBridge.reconcile(
+            parentDigits = sanitized,
+            fieldDigits = sanitizePinDigits(textFieldState.text.toString()),
+            observedRevision = observedRevision,
+            setFieldText = textFieldState::setTextAndPlaceCursorAtEnd,
+        )
+    }
+    LaunchedEffect(textFieldState) {
+        snapshotFlow { textFieldState.text.toString() }.collect { current ->
+            dispatchPinInput(
+                incoming = current,
+                syncBridge = syncBridge,
+                dispatchTick = dispatchTick,
+                onValueChange = latestOnValueChange,
+                onComplete = latestOnComplete,
+                onConfirmHaptic = haptics::dishConfirm,
+            )
+        }
+    }
+
     BasicTextField(
-        value = sanitized,
-        onValueChange = { incoming ->
-            dispatchPinInput(incoming, sanitized, onValueChange, onComplete, haptics::dishConfirm)
-        },
+        state = textFieldState,
         enabled = enabled,
-        singleLine = true,
+        inputTransformation = PinInputTransformation,
+        lineLimits = TextFieldLineLimits.SingleLine,
         cursorBrush = cursorBrush,
         keyboardOptions = PinKeyboardOptions,
-        keyboardActions =
-            KeyboardActions(
-                onDone = {
-                    completePinOnImeDone(
-                        digits = sanitized,
-                        onComplete = onComplete,
-                        dismissKeyboard = {
-                            dismissPinKeyboard(focusManager::clearFocus, keyboard)
-                        },
-                    )
-                },
-            ),
+        onKeyboardAction = {
+            completePinOnImeDone(
+                digits = latestSanitized,
+                onComplete = latestOnComplete,
+                dismissKeyboard = { dismissPinKeyboard(focusManager::clearFocus, keyboard) },
+            )
+        },
         modifier = modifier,
-        decorationBox = { PinCellRow(digits = sanitized, isError = isError) },
+        decorator = { PinCellRow(digits = sanitized, isError = isError) },
     )
 }
 
@@ -116,16 +150,71 @@ private fun PinCellRow(
     }
 }
 
+@Stable
+internal class PinTextSyncBridge(
+    initial: String,
+) {
+    private var lastParentValue: String = initial
+    private var lastDispatchedValue: String = initial
+    private val pendingEchoes = ArrayDeque<String>()
+
+    var dispatchRevision: Int = 0
+        private set
+
+    fun onFieldChanged(cleaned: String): Boolean {
+        if (cleaned == lastDispatchedValue) return false
+        lastDispatchedValue = cleaned
+        dispatchRevision += 1
+        pendingEchoes.addLast(cleaned)
+        return true
+    }
+
+    fun reconcile(
+        parentDigits: String,
+        fieldDigits: String,
+        observedRevision: Int = dispatchRevision,
+        setFieldText: (String) -> Unit,
+    ) {
+        if (parentDigits == fieldDigits) {
+            if (parentDigits == lastDispatchedValue) {
+                pendingEchoes.clear()
+            }
+            lastParentValue = parentDigits
+            return
+        }
+        val echoIndex = pendingEchoes.indexOf(parentDigits)
+        if (echoIndex >= 0) {
+            repeat(echoIndex + 1) { pendingEchoes.removeFirst() }
+            lastParentValue = parentDigits
+            return
+        }
+        val externalChange = parentDigits != lastParentValue
+        val rejectedOrResetEdit =
+            pendingEchoes.isNotEmpty() &&
+                fieldDigits == lastDispatchedValue &&
+                observedRevision == dispatchRevision
+        if (externalChange || rejectedOrResetEdit) {
+            pendingEchoes.clear()
+            lastParentValue = parentDigits
+            lastDispatchedValue = parentDigits
+            setFieldText(parentDigits)
+        }
+    }
+}
+
 private fun dispatchPinInput(
     incoming: String,
-    previous: String,
+    syncBridge: PinTextSyncBridge,
+    dispatchTick: MutableIntState,
     onValueChange: (String) -> Unit,
     onComplete: (String) -> Unit,
     onConfirmHaptic: () -> Unit,
 ) {
     val cleaned = sanitizePinDigits(incoming)
+    if (!syncBridge.onFieldChanged(cleaned)) return
+    dispatchTick.intValue = syncBridge.dispatchRevision
     onValueChange(cleaned)
-    if (cleaned.length == PIN_CELL_COUNT && cleaned != previous) {
+    if (cleaned.length == PIN_CELL_COUNT) {
         onConfirmHaptic()
         onComplete(cleaned)
     }
@@ -151,6 +240,15 @@ private fun dismissPinKeyboard(
 }
 
 internal fun sanitizePinDigits(raw: String): String = raw.filter(Char::isDigit).take(PIN_CELL_COUNT)
+
+private val PinInputTransformation =
+    InputTransformation {
+        val raw = asCharSequence().toString()
+        val cleaned = sanitizePinDigits(raw)
+        if (raw != cleaned) {
+            replace(0, length, cleaned)
+        }
+    }
 
 private val PinKeyboardOptions =
     KeyboardOptions(

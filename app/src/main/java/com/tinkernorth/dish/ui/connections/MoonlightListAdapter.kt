@@ -29,7 +29,7 @@ class MoonlightListAdapter(
     private val listener: MoonlightRowListener,
 ) : ListAdapter<MoonlightRow, RecyclerView.ViewHolder>(MoonlightRowDiff()) {
     override fun getItemViewType(position: Int): Int =
-        when (getItem(position)) {
+        when (checkNotNull(getItem(position))) {
             is MoonlightRow.Empty -> TYPE_EMPTY
             is MoonlightRow.Known, is MoonlightRow.Discovered -> TYPE_ROW
         }
@@ -50,7 +50,7 @@ class MoonlightListAdapter(
         holder: RecyclerView.ViewHolder,
         position: Int,
     ) {
-        when (val row = getItem(position)) {
+        when (val row = checkNotNull(getItem(position))) {
             is MoonlightRow.Empty -> (holder as EmptyVH).bind(row.message)
             is MoonlightRow.Known -> (holder as RowVH).bindKnown(row)
             is MoonlightRow.Discovered -> (holder as RowVH).bindDiscovered(row)

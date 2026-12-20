@@ -16,7 +16,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.ripple.RippleAlpha
 import androidx.compose.material.ripple.createRippleModifierNode
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RippleConfiguration
@@ -655,8 +654,7 @@ private val DishRippleAlpha =
         pressedAlpha = DishOpacity.PRESSED,
     )
 
-@OptIn(ExperimentalMaterial3Api::class)
-private val DishRippleConfig = RippleConfiguration(color = Color.Unspecified, rippleAlpha = DishRippleAlpha)
+private val DishRippleConfig = RippleConfiguration(color = Color.Unspecified)
 
 /**
  * Custom [IndicationNodeFactory] backed directly by [createRippleModifierNode] and Dish's
@@ -734,7 +732,6 @@ private class DishRippleColorProducer(
 private fun dishRippleAlpha(): RippleAlpha = DishRippleAlpha
 
 /** Dish's theme. Dynamic colour stays off: Dish is brand-led. Read roles with DishTheme.colors. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DishTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),

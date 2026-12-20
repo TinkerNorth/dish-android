@@ -117,13 +117,13 @@ class BluetoothDeviceScanner(
     }
 
     private fun teardownLocked() {
-        receiver?.let { rx -> runCatching { context.unregisterReceiver(rx) } }
+        receiver?.let { rx -> bestEffort { context.unregisterReceiver(rx) } }
         receiver = null
         cancelDiscovery()
     }
 
     private fun teardownBondReceiverLocked() {
-        bondReceiver?.let { rx -> runCatching { context.unregisterReceiver(rx) } }
+        bondReceiver?.let { rx -> bestEffort { context.unregisterReceiver(rx) } }
         bondReceiver = null
         bondingMac = null
     }
