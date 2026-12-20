@@ -11,8 +11,11 @@ private const val HEXTET_MAX_DIGITS = 4
 private const val HEX_RADIX = 16
 private const val BYTE_MASK = 0xFF
 
-// RFC 1918 private blocks, plus the link-local and loopback blocks a LAN receiver may sit on.
+// RFC 1918 private blocks, RFC 6598 CGNAT (Tailscale), plus the link-local and loopback blocks a
+// LAN or mesh-VPN receiver may sit on.
 private const val PRIVATE_10_FIRST_OCTET = 10
+private const val CGNAT_100_FIRST_OCTET = 100
+private val CGNAT_100_SECOND_OCTETS = 64..127
 private const val PRIVATE_172_FIRST_OCTET = 172
 private val PRIVATE_172_SECOND_OCTETS = 16..31
 private const val PRIVATE_192_168_FIRST_OCTET = 192
@@ -75,6 +78,7 @@ private fun parseIpv4(host: String): IntArray? {
 private fun isPrivateIpv4(o: IntArray): Boolean =
     when {
         o[0] == PRIVATE_10_FIRST_OCTET -> true
+        o[0] == CGNAT_100_FIRST_OCTET && o[1] in CGNAT_100_SECOND_OCTETS -> true
         o[0] == PRIVATE_172_FIRST_OCTET && o[1] in PRIVATE_172_SECOND_OCTETS -> true
         o[0] == PRIVATE_192_168_FIRST_OCTET && o[1] == PRIVATE_192_168_SECOND_OCTET -> true
         o[0] == LINK_LOCAL_FIRST_OCTET && o[1] == LINK_LOCAL_SECOND_OCTET -> true

@@ -331,11 +331,22 @@ class NetworkUtilsTest {
     }
 
     @Test
+    fun `isPrivateHostLiteral accepts RFC 6598 CGNAT (Tailscale) block and rejects adjacent neighbours`() {
+        assertTrue(isPrivateHostLiteral("100.64.0.0"))
+        assertTrue(isPrivateHostLiteral("100.100.100.100"))
+        assertTrue(isPrivateHostLiteral("100.127.255.255"))
+        assertFalse(isPrivateHostLiteral("100.63.255.255"))
+        assertFalse(isPrivateHostLiteral("100.128.0.0"))
+    }
+
+    @Test
     fun `isPrivateHostLiteral rejects the neighbours of each private IPv4 block`() {
         val neighbours =
             listOf(
                 "9.255.255.255",
                 "11.0.0.0",
+                "100.63.255.255",
+                "100.128.0.0",
                 "192.167.255.255",
                 "192.169.0.0",
                 "169.253.255.255",
