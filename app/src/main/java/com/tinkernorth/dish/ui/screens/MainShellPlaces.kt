@@ -186,11 +186,9 @@ private fun ControllersPlaceHost(
                 navState.selectedControllerIdentity?.let { resolveCurrentSlotId(it, devices, slotIds) } ?: id
             }
         }
-    val activeDevice =
-        remember(effectiveSlotId, devices) {
-            effectiveSlotId?.toIntOrNull()?.let(devices::get)
-        }
-    LaunchedEffect(effectiveSlotId, navState.selectedSlotId, activeDevice) {
+    val activeDevice = remember(effectiveSlotId, devices) { effectiveSlotId?.toIntOrNull()?.let(devices::get) }
+    val activeWiredSwitch = remember(effectiveSlotId, rowsById) { rowsById[effectiveSlotId]?.pathCard?.wiredSwitchAvailable == true }
+    LaunchedEffect(effectiveSlotId, navState.selectedSlotId, activeDevice, activeWiredSwitch) {
         syncSelectedSlotAndTwin(effectiveSlotId, navState.selectedSlotId, sources.controller, sources.viewModels.binding)
     }
     val controllerCards =

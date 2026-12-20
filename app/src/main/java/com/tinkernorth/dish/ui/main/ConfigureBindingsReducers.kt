@@ -118,13 +118,15 @@ internal fun reduceFollowTwinState(
                 controllerPresent = controllerPresent,
                 committedHostId = boundHostId,
                 committedType = boundType,
-                committedDirectOn = nextSnapshot.isUsbSynthetic,
+                committedDirectOn = liveDirectOn(nextSnapshot),
                 draft = syncDraft,
             ),
         slotId = newSlotId,
         capabilityComposer = capabilityComposer,
     )
 }
+
+internal fun liveDirectOn(snapshot: BindingSnapshot): Boolean = snapshot.isUsbSynthetic && !snapshot.directNeedsReplug
 
 internal fun reduceApplyFinishedState(
     state: ConfigUiState,
@@ -133,8 +135,9 @@ internal fun reduceApplyFinishedState(
     hasWarning: Boolean,
     capabilityComposer: CapabilityComposer,
 ): ConfigUiState {
+    val liveDirect = liveDirectOn(snap)
     val d = state.draft
-    val nextDraft = if (hasWarning && d != null) d.copy(directOn = snap.isUsbSynthetic) else d
+    val nextDraft = if (hasWarning && d != null) d.copy(directOn = liveDirect) else d
     return resolveStateCapabilities(
         state =
             state.copy(
@@ -142,10 +145,26 @@ internal fun reduceApplyFinishedState(
                 draft = nextDraft,
                 committedHostId = nextDraft?.hostId,
                 committedType = nextDraft?.type,
-                committedDirectOn = snap.isUsbSynthetic,
+                committedDirectOn = liveDirect,
                 hasUserEditedBinding = false,
             ),
         slotId = slotId,
         capabilityComposer = capabilityComposer,
     )
 }
+
+internal fun reduceApplyErrorState(
+    state: ConfigUiState,
+    snap: BindingSnapshot,
+    slotId: String,
+    capabilityComposer: CapabilityComposer,
+): ConfigUiState =
+    resolveStateCapabilities(
+        state =
+            state.copy(
+                snapshot = snap,
+                committedDirectOn = liveDirectOn(snap),
+            ),
+        slotId = slotId,
+        capabilityComposer = capabilityComposer,
+    )

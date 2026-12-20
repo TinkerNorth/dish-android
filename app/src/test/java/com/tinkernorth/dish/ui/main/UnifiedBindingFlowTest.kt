@@ -157,6 +157,7 @@ class UnifiedBindingFlowTest {
         every { registry.devices } returns devicesFlow
         usb = mockk(relaxed = true)
         every { usb.controllers } returns usbControllersFlow
+        every { usb.controllersByUnit } returns MutableStateFlow(emptyMap())
         native = mockk(relaxed = true)
         every { native.isKnownFastLaneModel(any(), any()) } returns true
 
@@ -844,23 +845,83 @@ class UnifiedBindingFlowTest {
         }
 
     @Test
-    fun `buildSlotBindingSnapshot exposes USB link and directCapable when a wired USB twin exists for a BT-classified pad`() {
+    fun `buildSlotBindingSnapshot exposes USB link only for unambiguous same-model USB twin and rejects cross-PID or multi-pad`() {
         val btPad = frameworkPad.copy(transport = Transport.Bluetooth)
-        val usbTwin = UsbController(VID, PID, "DualSense", UsbPhase.Routed, usbPresent = true)
+        val sameModelTwin = UsbController(VID, PID, "DualSense", UsbPhase.Routed, usbPresent = true)
+        val otherPidTwin = UsbController(VID, 0x09CC, "DS4", UsbPhase.Routed, usbPresent = true)
 
-        val snap =
+        val unambiguous =
             buildSlotBindingSnapshot(
                 context = context,
                 slotId = FRAMEWORK_ID.toString(),
                 bound = false,
                 devices = mapOf(FRAMEWORK_ID to btPad),
                 isKnownFastLane = native::isKnownFastLaneModel,
-                usbControllers = listOf(usbTwin),
+                usbControllers = listOf(sameModelTwin),
             )
+        assertEquals(BindingLink.USB, unambiguous.link)
+        assertTrue(unambiguous.directCapable)
 
-        assertEquals(BindingLink.USB, snap.link)
-        assertTrue(snap.directCapable)
+        val crossPid =
+            buildSlotBindingSnapshot(
+                context = context,
+                slotId = FRAMEWORK_ID.toString(),
+                bound = false,
+                devices = mapOf(FRAMEWORK_ID to btPad),
+                isKnownFastLane = native::isKnownFastLaneModel,
+                usbControllers = listOf(otherPidTwin),
+            )
+        assertEquals(BindingLink.BLUETOOTH, crossPid.link)
+        assertFalse(crossPid.directCapable)
+
+        val multiPad =
+            buildSlotBindingSnapshot(
+                context = context,
+                slotId = FRAMEWORK_ID.toString(),
+                bound = false,
+                devices = mapOf(FRAMEWORK_ID to btPad, SECOND_PAD_ID to secondSameModelPad),
+                isKnownFastLane = native::isKnownFastLaneModel,
+                usbControllers = listOf(sameModelTwin),
+            )
+        assertEquals(BindingLink.BLUETOOTH, multiPad.link)
+        assertFalse(multiPad.directCapable)
     }
+
+    @Test
+    fun `loadOrFollow fast-return refreshes currentIdentity so conflated BT to Usb to synthetic swap preserves dirty draft`() =
+        runTest(dispatcher) {
+            val misclassifiedBt = frameworkPad.copy(transport = Transport.Bluetooth)
+            devicesFlow.value = mapOf(FRAMEWORK_ID to misclassifiedBt)
+            connectionsFlow.value = listOf(host(HOST_A), host(HOST_B))
+            vm.load(FRAMEWORK_ID.toString())
+            dispatcher.scheduler.advanceUntilIdle()
+            vm.setHost(HOST_B)
+            vm.setDirect(true)
+
+            // Flip device to Usb and immediately invoke loadOrFollow(FRAMEWORK_ID) BEFORE the async collector drains,
+            // then swap straight to the synthetic twin (simulating StateFlow conflation).
+            devicesFlow.value = mapOf(FRAMEWORK_ID to frameworkPad)
+            vm.loadOrFollow(FRAMEWORK_ID.toString())
+            devicesFlow.value = mapOf(SYNTHETIC_ID to syntheticPad)
+            vm.loadOrFollow(SYNTHETIC_ID.toString())
+            dispatcher.scheduler.advanceUntilIdle()
+
+            assertEquals(
+                SYNTHETIC_ID.toString(),
+                vm.ui.value.snapshot
+                    ?.slotId,
+            )
+            assertEquals(
+                HOST_B,
+                vm.ui.value.draft
+                    ?.hostId,
+            )
+            assertEquals(
+                true,
+                vm.ui.value.draft
+                    ?.directOn,
+            )
+        }
 
     @Test
     fun `MainShellController reconcileTwinSlot always calls loadOrFollow and refreshes identity on transport flip`() {
@@ -907,6 +968,60 @@ class UnifiedBindingFlowTest {
             Transport.Usb,
             controller.state.value.selectedControllerIdentity
                 ?.transport,
+        )
+    }
+
+    @Test
+    fun `MainShellController reconciles stale Bluetooth pad with inline USB twin directly to synthetic without dropping selection`() {
+        val btPad = frameworkPad.copy(transport = Transport.Bluetooth)
+        val devicesState = MutableStateFlow(mapOf(FRAMEWORK_ID to btPad))
+        val detailVm: ControllerDetailViewModel =
+            mockk(relaxed = true) {
+                every { devices } returns devicesState
+                every { hasInlineUsbTwinFor(FRAMEWORK_ID.toString()) } returns true
+                every { identityFor(FRAMEWORK_ID.toString()) } returns
+                    identityForDevice(FRAMEWORK_ID.toString(), btPad, hasInlineUsbTwin = true)
+            }
+        val bindingVm: ConfigureBindingsViewModel = mockk(relaxed = true) { every { ui } returns MutableStateFlow(ConfigUiState()) }
+        val deps =
+            MainShellDeps(
+                context = context,
+                viewModels =
+                    MainShellViewModels(
+                        main = mockk(relaxed = true) { every { uiState } returns MutableStateFlow(MainUiState()) },
+                        connections = mockk(relaxed = true) { every { ui } returns MutableStateFlow(ConnectionsUiState.Empty) },
+                        detail = detailVm,
+                        settings = mockk(relaxed = true),
+                        binding = bindingVm,
+                        btPairing = mockk(relaxed = true),
+                    ),
+                satellite = mockk(relaxed = true),
+                moonlight = mockk(relaxed = true),
+                btRegistry = mockk(relaxed = true),
+                hub = hub,
+                notifications = mockk(relaxed = true),
+                nav = mockk(relaxed = true),
+            )
+        val controller = MainShellController(deps, MainShellNavigationViewModel(SavedStateHandle()), mockk(relaxed = true))
+        controller.handle(ShellIntent.SelectController(FRAMEWORK_ID.toString()))
+
+        // Direct claim replaces BT-classified framework pad with synthetic USB pad.
+        devicesState.value = mapOf(SYNTHETIC_ID to syntheticPad)
+        val identity = requireNotNull(controller.state.value.selectedControllerIdentity)
+        val effectiveSlotId =
+            resolveCurrentSlotId(identity, devicesState.value, activeSlotIds = setOf("virtual", SYNTHETIC_ID.toString()))
+        assertEquals(SYNTHETIC_ID.toString(), effectiveSlotId)
+
+        controller.reconcileTwinSlot(effectiveSlotId)
+        assertEquals(SYNTHETIC_ID.toString(), controller.state.value.selectedSlotId)
+        assertEquals(
+            Transport.Usb,
+            controller.state.value.selectedControllerIdentity
+                ?.transport,
+        )
+        assertTrue(
+            controller.state.value.selectedControllerIdentity
+                ?.isUsbSynthetic == true,
         )
     }
 

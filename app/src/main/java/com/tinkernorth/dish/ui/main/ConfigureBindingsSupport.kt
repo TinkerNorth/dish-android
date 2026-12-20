@@ -107,7 +107,7 @@ internal fun buildSlotBindingSnapshot(
         )
     }
     val device = slotId.toIntOrNull()?.let { devices[it] }
-    val hasWiredUsbTwin = device != null && wiredUsbPresentFor(device, usbControllers)
+    val hasWiredUsbTwin = device != null && inlineDirectUsbTwinFor(device, devices.values, usbControllers) != null
     val isUsb = device?.transport != Transport.Bluetooth || hasWiredUsbTwin
     val vid = device?.vendorId ?: 0
     val pid = device?.productId ?: 0

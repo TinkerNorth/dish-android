@@ -210,26 +210,92 @@ class PhysicalGamepadRegistryProbeTest {
             mergeSyncedDevices(
                 existing = mapOf(-1 to synth),
                 enumerated = mapOf(7 to supersededFw, 8 to secondUsbPad, 9 to btSameModel),
+                usbModelCounts = mapOf((VID to PID) to 2),
             )
 
         assertEquals(setOf(-1, 8, 9), merged.keys)
     }
 
     @Test
-    fun `mergeSyncedDevices preserves transitioning placeholders until a new framework id for that model arrives`() {
+    fun `mergeSyncedDevices preserves a second identical USB pad at cold start when Pad 1 claimed Direct with blank descriptor`() {
+        val coldSynth =
+            PhysicalGamepadRegistry.Device(
+                id = -1,
+                name = NAME,
+                descriptor = "",
+                isUsbSynthetic = true,
+                vendorId = VID,
+                productId = PID,
+                transport = Transport.Usb,
+            )
+        val pad1Lingering =
+            PhysicalGamepadRegistry.Device(
+                id = 7,
+                name = NAME,
+                descriptor = "usb-a",
+                vendorId = VID,
+                productId = PID,
+                transport = Transport.Usb,
+            )
+        val pad2Standard =
+            PhysicalGamepadRegistry.Device(
+                id = 8,
+                name = NAME,
+                descriptor = "usb-b",
+                vendorId = VID,
+                productId = PID,
+                transport = Transport.Usb,
+            )
+
+        // Pad 1 kernel HID already detached: enumerated holds only Pad 2. Pad 2 MUST be preserved.
+        val detachedMerged =
+            mergeSyncedDevices(
+                existing = mapOf(-1 to coldSynth),
+                enumerated = mapOf(8 to pad2Standard),
+                usbModelCounts = mapOf((VID to PID) to 2),
+            )
+        assertEquals(setOf(-1, 8), detachedMerged.keys)
+
+        // Pad 1 kernel HID still lingering: suppress exactly 1 excess duplicate, keep Pad 2.
+        val lingeringMerged =
+            mergeSyncedDevices(
+                existing = mapOf(-1 to coldSynth),
+                enumerated = mapOf(7 to pad1Lingering, 8 to pad2Standard),
+                usbModelCounts = mapOf((VID to PID) to 2),
+            )
+        assertEquals(setOf(-1, 8), lingeringMerged.keys)
+
+        // Single physical USB pad with lingering framework: suppress it so it is not resurrected.
+        val singlePadMerged =
+            mergeSyncedDevices(
+                existing = mapOf(-1 to coldSynth),
+                enumerated = mapOf(7 to pad1Lingering),
+                usbModelCounts = mapOf((VID to PID) to 1),
+            )
+        assertEquals(setOf(-1), singlePadMerged.keys)
+    }
+
+    @Test
+    fun `mergeSyncedDevices preserves transitioning placeholders until a new same-transport framework id arrives`() {
         val placeholder =
             PhysicalGamepadRegistry.Device(
                 id = 7,
                 name = NAME,
                 vendorId = VID,
                 productId = PID,
+                transport = Transport.Usb,
                 transitioning = true,
             )
         val staleSameId = placeholder.copy(transitioning = false)
-        val reenumeratedNewId = placeholder.copy(id = 11, transitioning = false)
+        val btSameModel = placeholder.copy(id = 9, transport = Transport.Bluetooth, transitioning = false)
+        val reenumeratedNewId = placeholder.copy(id = 11, transport = Transport.Usb, transitioning = false)
 
         val keptPlaceholder = mergeSyncedDevices(existing = mapOf(7 to placeholder), enumerated = mapOf(7 to staleSameId))
         assertTrue(keptPlaceholder.getValue(7).transitioning)
+
+        val keptAlongsideBt = mergeSyncedDevices(existing = mapOf(7 to placeholder), enumerated = mapOf(9 to btSameModel))
+        assertEquals(setOf(7, 9), keptAlongsideBt.keys)
+        assertTrue(keptAlongsideBt.getValue(7).transitioning)
 
         val replaced = mergeSyncedDevices(existing = mapOf(7 to placeholder), enumerated = mapOf(11 to reenumeratedNewId))
         assertEquals(setOf(11), replaced.keys)

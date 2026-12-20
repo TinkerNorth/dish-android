@@ -1142,4 +1142,15 @@ class UsbGamepadManagerTest {
         defaultPathStore.setAutoClaim(false)
         assertEquals(UsbPhase.Direct, m.controllers.value[key]?.phase)
     }
+
+    @Test
+    fun `reconcileForeground coalesces refreshTransports to a single call across multiple attached USB devices`() {
+        val secondDevice = gamepadDevice(deviceNode = "usb-pad-2")
+        val m = buildManager()
+        every { usbManager.deviceList } returns hashMapOf("d1" to device, "d2" to secondDevice)
+
+        m.reconcileForeground()
+
+        verify(exactly = 1) { registry.refreshTransports() }
+    }
 }

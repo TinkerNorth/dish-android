@@ -198,7 +198,10 @@ internal class MainShellController(
         deps.bindingViewModel.loadOrFollow(newSlotId)
         val current = state.value
         val dev = newSlotId.toIntOrNull()?.let { deps.detailViewModel.devices.value[it] }
-        val nextIdentity = current.selectedControllerIdentity?.refreshedWith(newSlotId, dev) ?: deps.detailViewModel.identityFor(newSlotId)
+        val hasInlineTwin = dev != null && deps.detailViewModel.hasInlineUsbTwinFor(newSlotId)
+        val nextIdentity =
+            current.selectedControllerIdentity?.refreshedWith(newSlotId, dev, hasInlineTwin)
+                ?: deps.detailViewModel.identityFor(newSlotId)
         if (current.selectedSlotId == newSlotId) {
             if (dev != null && current.selectedControllerIdentity != nextIdentity) {
                 navViewModel.update {

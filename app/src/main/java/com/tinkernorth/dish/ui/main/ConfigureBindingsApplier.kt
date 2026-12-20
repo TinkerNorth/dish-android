@@ -16,15 +16,19 @@ import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.store.SlotToggleStores
 import com.tinkernorth.dish.source.usb.PathChoice
 import com.tinkernorth.dish.source.usb.PhysicalPadSources
+import com.tinkernorth.dish.source.usb.UsbController
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
 import com.tinkernorth.dish.source.usb.UsbPhase
+import com.tinkernorth.dish.source.usb.UsbUnitKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -87,22 +91,15 @@ internal class ConfigureBindingsApplier(
     ): ApplyRollback {
         val initialSlotId = target.snapshot.slotId
         val device = initialSlotId.toIntOrNull()?.let { gamepadRegistry.devices.value[it] }
-        val usbTwin = device?.let { wiredUsbTwinFor(it, usbGamepadManager.controllers.value.values) }
-        val targetVid = usbTwin?.vendorId ?: device?.vendorId
-        val targetPid = usbTwin?.productId ?: device?.productId
         val priorDesired =
-            if (targetVid != null && targetPid != null) {
-                usbGamepadManager.controllers.value[vidPidKey(targetVid, targetPid)]?.desired
-            } else {
-                null
-            }
+            device?.let { usbGamepadManager.controllers.value[vidPidKey(it.vendorId, it.productId)]?.desired }
         val offersDirect = target.snapshot.link == BindingLink.USB && target.snapshot.directCapable
         val switchedToDirect = offersDirect && target.draft.directOn && priorDesired != PathChoice.Direct && device != null
         val priorHostId = hub.bindings.value[initialSlotId] ?: state.committedHostId
         val priorType = priorHostId?.let { hub.satTypes.value[it to initialSlotId] ?: state.committedType }
         return ApplyRollback(
-            vendorId = targetVid,
-            productId = targetPid,
+            vendorId = device?.vendorId,
+            productId = device?.productId,
             switchedToDirect = switchedToDirect,
             priorHostId = priorHostId,
             priorType = priorType,
@@ -189,8 +186,12 @@ internal class ConfigureBindingsApplier(
         var done = 0
         _applyState.value = ApplyState.Running(steps, done)
 
-        val directFellBack = applyDirectPathIfOffered(target)
-        if (directFellBack != null) {
+        val usbOutcome = applyDirectPathIfOffered(target)
+        if (usbOutcome != null) {
+            if (usbOutcome == UsbPathOutcome.STANDARD_RESTORE_FAILED || usbOutcome == UsbPathOutcome.SLOT_DISCONNECTED) {
+                finishUsbStepError(target, rollback, usbOutcome)
+                return
+            }
             done++
             _applyState.value = ApplyState.Running(steps, done)
         }
@@ -227,7 +228,7 @@ internal class ConfigureBindingsApplier(
             return
         }
 
-        val fellBack = directFellBack == true
+        val fellBack = usbOutcome == UsbPathOutcome.DIRECT_FELL_BACK
         clearActiveTracking(rollback)
         _applyState.value =
             finished(
@@ -246,6 +247,26 @@ internal class ConfigureBindingsApplier(
             )
     }
 
+    private fun finishUsbStepError(
+        target: ApplyTarget,
+        rollback: ApplyRollback,
+        outcome: UsbPathOutcome,
+    ) {
+        clearActiveTracking(rollback)
+        val messageRes =
+            if (outcome == UsbPathOutcome.SLOT_DISCONNECTED) {
+                R.string.binding_apply_error_slot_gone
+            } else {
+                R.string.direct_restore_failed
+            }
+        _applyState.value =
+            finished(
+                target = target,
+                slotId = target.snapshot.slotId,
+                errorMessage = context.getString(messageRes, target.snapshot.name),
+            )
+    }
+
     private fun clearActiveTracking(rollback: ApplyRollback) {
         if (activeRollback === rollback) {
             activeRollback = null
@@ -253,13 +274,11 @@ internal class ConfigureBindingsApplier(
         }
     }
 
-    // Null when this slot has no Direct path to move; otherwise whether Direct was asked for
-    // and did not take, which is the warning the user sees at the end.
-    private suspend fun applyDirectPathIfOffered(target: ApplyTarget): Boolean? {
+    // Null when this slot has no Direct path to move; otherwise the settled USB path outcome.
+    private suspend fun applyDirectPathIfOffered(target: ApplyTarget): UsbPathOutcome? {
         val offersDirect = target.snapshot.link == BindingLink.USB && target.snapshot.directCapable
         if (!offersDirect) return null
-        val achieved = applyUsbPath(target.snapshot.slotId, target.draft.directOn)
-        return target.draft.directOn && !achieved
+        return applyUsbPath(target.snapshot.slotId, target.draft.directOn)
     }
 
     private fun buildSteps(state: ConfigUiState): List<ApplyStep> {
@@ -275,27 +294,24 @@ internal class ConfigureBindingsApplier(
     private suspend fun applyUsbPath(
         slotId: String,
         wantDirect: Boolean,
-    ): Boolean {
-        val deviceId = slotId.toIntOrNull() ?: return !wantDirect
-        val device = gamepadRegistry.devices.value[deviceId] ?: return !wantDirect
-        val usbTwin = wiredUsbTwinFor(device, usbGamepadManager.controllers.value.values)
-        val targetVid = usbTwin?.vendorId ?: device.vendorId
-        val targetPid = usbTwin?.productId ?: device.productId
+    ): UsbPathOutcome {
+        val deviceId = slotId.toIntOrNull()
+        val device = deviceId?.let { gamepadRegistry.devices.value[it] }
+        if (deviceId == null || device == null) {
+            return if (wantDirect) UsbPathOutcome.DIRECT_FELL_BACK else UsbPathOutcome.APPLIED
+        }
+        val key = vidPidKey(device.vendorId, device.productId)
+        val unitKey = findTargetUnitKey(usbGamepadManager.controllersByUnit.value, key, deviceId)
         usbGamepadManager.setPathChoice(
-            targetVid,
-            targetPid,
+            device.vendorId,
+            device.productId,
             if (wantDirect) PathChoice.Direct else PathChoice.Standard,
         )
-        val key = vidPidKey(targetVid, targetPid)
-        if (!wantDirect) {
-            awaitStandardSettled(key, deviceId, device.isUsbSynthetic)
-            return true
-        }
+        if (!wantDirect) return awaitStandardSettled(key, unitKey, deviceId, device.isUsbSynthetic)
         // Direct shows a system permission prompt; wait out the FSM (Routed while still wanting Direct = prompt open).
         val settled =
             withTimeoutOrNull(DIRECT_TIMEOUT_MS) {
-                usbGamepadManager.controllers.first { map ->
-                    val c = map[key]
+                targetControllerFlow(key, unitKey).first { c ->
                     when (c?.phase) {
                         UsbPhase.Direct, UsbPhase.NeedsReplug, UsbPhase.RestoreStuck -> true
                         UsbPhase.Routed -> c.desired != PathChoice.Direct
@@ -303,30 +319,65 @@ internal class ConfigureBindingsApplier(
                     }
                 }
             }
-        return settled?.get(key)?.phase == UsbPhase.Direct
+        return if (settled?.phase == UsbPhase.Direct) UsbPathOutcome.APPLIED else UsbPathOutcome.DIRECT_FELL_BACK
     }
 
     private suspend fun awaitStandardSettled(
-        key: Int,
+        modelKey: Int,
+        unitKey: UsbUnitKey?,
         deviceId: Int,
         wasSynthetic: Boolean,
-    ) {
-        val currentPhase = usbGamepadManager.controllers.value[key]?.phase
+    ): UsbPathOutcome {
+        val current =
+            if (unitKey != null) {
+                usbGamepadManager.controllersByUnit.value[unitKey]
+            } else {
+                usbGamepadManager.controllers.value[modelKey]
+            }
         val transitionInFlight =
-            currentPhase == UsbPhase.AwaitingFramework ||
-                (wasSynthetic && (currentPhase == UsbPhase.Direct || currentPhase == UsbPhase.Claiming))
-        if (!transitionInFlight) return
-        withTimeoutOrNull(STANDARD_TIMEOUT_MS) {
-            combine(usbGamepadManager.controllers, gamepadRegistry.devices) { ctrls, devs -> ctrls[key] to devs }
-                .first { (c, devs) ->
-                    when (c?.phase) {
-                        UsbPhase.RestoreStuck, UsbPhase.NeedsReplug, null -> true
-                        UsbPhase.Routed -> !wasSynthetic || deviceId !in devs
-                        UsbPhase.AwaitingFramework, UsbPhase.Direct, UsbPhase.Claiming -> false
+            current?.phase == UsbPhase.AwaitingFramework ||
+                (wasSynthetic && (current?.phase == UsbPhase.Direct || current?.phase == UsbPhase.Claiming))
+        if (!transitionInFlight) return UsbPathOutcome.APPLIED
+        val settled =
+            withTimeoutOrNull(STANDARD_TIMEOUT_MS) {
+                combine(targetControllerFlow(modelKey, unitKey), gamepadRegistry.devices) { c, devs -> c to devs }
+                    .first { (c, devs) ->
+                        when (c?.phase) {
+                            UsbPhase.RestoreStuck, UsbPhase.NeedsReplug, null -> true
+                            UsbPhase.Routed -> !wasSynthetic || deviceId !in devs
+                            UsbPhase.AwaitingFramework, UsbPhase.Direct, UsbPhase.Claiming -> false
+                        }
                     }
-                }
+            } ?: return UsbPathOutcome.STANDARD_RESTORE_FAILED
+        return when (settled.first?.phase) {
+            UsbPhase.Routed -> UsbPathOutcome.APPLIED
+            null -> UsbPathOutcome.SLOT_DISCONNECTED
+            UsbPhase.RestoreStuck, UsbPhase.NeedsReplug, UsbPhase.AwaitingFramework, UsbPhase.Direct, UsbPhase.Claiming ->
+                UsbPathOutcome.STANDARD_RESTORE_FAILED
         }
     }
+
+    private fun targetControllerFlow(
+        modelKey: Int,
+        unitKey: UsbUnitKey?,
+    ): Flow<UsbController?> =
+        if (unitKey != null) {
+            usbGamepadManager.controllersByUnit.map { it[unitKey] }
+        } else {
+            usbGamepadManager.controllers.map { it[modelKey] }
+        }
+
+    private fun findTargetUnitKey(
+        byUnit: Map<UsbUnitKey, UsbController>,
+        modelKey: Int,
+        deviceId: Int,
+    ): UsbUnitKey? =
+        byUnit.entries
+            .firstOrNull { (uKey, c) -> uKey.model == modelKey && (c.syntheticId == deviceId || deviceId in c.slotPads) }
+            ?.key
+            ?: byUnit.entries
+                .firstOrNull { (uKey, c) -> uKey.model == modelKey && c.frameworkId == deviceId }
+                ?.key
 
     // A USB path switch can retire the slot id the screen was opened with:
     // Direct replaces the framework id with a synthetic twin; Standard
@@ -397,4 +448,11 @@ internal class ConfigureBindingsApplier(
         const val STEP_DIRECT = "direct"
         const val STEP_APPLY = "apply"
     }
+}
+
+private enum class UsbPathOutcome {
+    APPLIED,
+    DIRECT_FELL_BACK,
+    STANDARD_RESTORE_FAILED,
+    SLOT_DISCONNECTED,
 }

@@ -150,9 +150,8 @@ class UsbGamepadManager
 
         // Scan at install and again on foreground; idempotent (onUsbPresent only creates absent entries).
         fun reconcileForeground() {
-            val attached = usbManager?.deviceList?.values.orEmpty()
-            if (attached.isEmpty()) registry.refreshTransports()
-            for (device in attached) onUsbPresent(device)
+            for (device in usbManager?.deviceList?.values.orEmpty()) onUsbPresent(device, refreshTransports = false)
+            registry.refreshTransports()
         }
 
         fun tryDirectMode(
@@ -172,7 +171,8 @@ class UsbGamepadManager
                     ?.values
                     .orEmpty()
                     .filter { it.vendorId == vendorId && it.productId == productId }
-            attached.forEach(::onUsbPresent)
+            attached.forEach { onUsbPresent(it, refreshTransports = false) }
+            if (attached.isNotEmpty()) registry.refreshTransports()
             val model = vidPidKey(vendorId, productId)
             val devices = _controllersByUnit.value.keys.filter { it.model == model }
             devices.forEach { applyEvent(it, UsbEvent.Choose(choice, userInitiated = true)) }
@@ -215,9 +215,12 @@ class UsbGamepadManager
 
         private val receiver = UsbPermissionReceiver()
 
-        private fun onUsbPresent(device: UsbDevice) {
+        private fun onUsbPresent(
+            device: UsbDevice,
+            refreshTransports: Boolean = true,
+        ) {
             if (!isGamepadShaped(device)) return
-            registry.refreshTransports()
+            if (refreshTransports) registry.refreshTransports()
             val key = unitKeyOf(device, usbDevices)
             usbDevices[key] = device
             noteEndpointFacts(device)

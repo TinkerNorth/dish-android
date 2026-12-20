@@ -184,47 +184,6 @@ internal fun frameworkPadChanged(
     return renamed || current.isDisconnecting || probeChanged
 }
 
-// Merges cold-start InputManager enumeration with any USB synthetics or transition placeholders
-// already registered before syncAll() ran, without resurrecting a framework entry superseded by a
-// live USB synthetic.
-internal fun mergeSyncedDevices(
-    existing: Map<Int, PhysicalGamepadRegistry.Device>,
-    enumerated: Map<Int, PhysicalGamepadRegistry.Device>,
-): Map<Int, PhysicalGamepadRegistry.Device> {
-    val synthetics = existing.filterValues { it.isUsbSynthetic }
-    val liveSynthetics = synthetics.values.filter { !it.transitioning && !it.restoreStuck && !it.isReceiverSlot }
-    val keptEnumerated =
-        enumerated.filter { (id, routed) ->
-            val held = existing[id]
-            val heldAsPlaceholder = held != null && !held.isUsbSynthetic && (held.transitioning || held.needsReplug)
-            !heldAsPlaceholder && !isSupersededByLiveSynthetic(routed, liveSynthetics)
-        }
-    val preservedPlaceholders =
-        existing.filterValues { held ->
-            !held.isUsbSynthetic &&
-                (held.transitioning || held.needsReplug) &&
-                keptEnumerated.values.none { routed ->
-                    routed.id != held.id &&
-                        routed.vendorId == held.vendorId &&
-                        routed.productId == held.productId
-                }
-        }
-    return preservedPlaceholders + keptEnumerated + synthetics
-}
-
-private fun isSupersededByLiveSynthetic(
-    routed: PhysicalGamepadRegistry.Device,
-    liveSynthetics: List<PhysicalGamepadRegistry.Device>,
-): Boolean {
-    if ((routed.vendorId == 0 && routed.productId == 0) || routed.transport == Transport.Bluetooth) return false
-    return liveSynthetics.any { synth ->
-        val sameModel = synth.vendorId == routed.vendorId && synth.productId == routed.productId
-        if (!sameModel) return@any false
-        val bothHaveDescriptor = synth.descriptor.isNotBlank() && routed.descriptor.isNotBlank()
-        if (bothHaveDescriptor) synth.descriptor == routed.descriptor else true
-    }
-}
-
 // Pure projection of a device's transient ("placeholder") fields plus the identity flag that gates
 // them. Mutators compute the next value via placeholderTransition and copy it back onto the Device
 // unchanged.

@@ -1057,6 +1057,50 @@ class PhysicalGamepadRegistryLifecycleTest {
         )
     }
 
+    @Test
+    fun `refreshTransports runs on the listenerHandler and snapshots UsbManager deviceList once per pass`() {
+        val posted = mutableListOf<Runnable>()
+        val handler =
+            mockk<Handler> {
+                every { post(any()) } answers {
+                    posted += firstArg<Runnable>()
+                    true
+                }
+            }
+        val registry = buildRegistry(listenerHandler = handler)
+        addPad(registry, frameworkPad(PAD))
+        addPad(registry, frameworkPad(OTHER_PAD, pid = OTHER_PID))
+        listUsbModel(VID, PID)
+        listUsbModel(VID, OTHER_PID)
+
+        registry.refreshTransports()
+        assertEquals(1, posted.size)
+        // Not updated yet until the listener thread runs the posted work.
+        assertEquals(
+            Transport.Bluetooth,
+            registry.devices.value
+                .getValue(PAD)
+                .transport,
+        )
+
+        posted.removeAt(0).run()
+
+        assertEquals(
+            Transport.Usb,
+            registry.devices.value
+                .getValue(PAD)
+                .transport,
+        )
+        assertEquals(
+            Transport.Usb,
+            registry.devices.value
+                .getValue(OTHER_PAD)
+                .transport,
+        )
+        // 2 initial addPad calls + 1 single snapshot for refreshTransports (not once per device).
+        verify(exactly = 3) { usb.deviceList }
+    }
+
     private companion object {
         const val PAD = 7
         const val OTHER_PAD = 9

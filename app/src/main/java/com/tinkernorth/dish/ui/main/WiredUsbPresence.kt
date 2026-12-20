@@ -10,14 +10,54 @@ import com.tinkernorth.dish.source.usb.UsbPhase
 internal fun wiredUsbPresentFor(
     device: PhysicalGamepadRegistry.Device,
     usbControllers: Collection<UsbController>,
-): Boolean = wiredUsbTwinFor(device, usbControllers) != null
+): Boolean {
+    if (device.transport != Transport.Bluetooth || device.isUsbSynthetic) return false
+    return usbControllers.any { unrepresentedUsbTwinOf(device, it) }
+}
 
-internal fun wiredUsbTwinFor(
+/**
+ * Resolves an unambiguous live Standard-mode USB twin of the exact same `(vendorId, productId)`
+ * for a framework device currently misclassified as [Transport.Bluetooth]. Rejects cross-PID
+ * same-vendor pads (e.g. BT DS4 vs USB DualSense) and multi-pad same-model setups (e.g. BT Pad A
+ * alongside USB Pad B) so a Bluetooth pad can never steal another controller's USB Direct claim.
+ */
+internal fun inlineDirectUsbTwinFor(
     device: PhysicalGamepadRegistry.Device,
+    allDevices: Collection<PhysicalGamepadRegistry.Device>,
     usbControllers: Collection<UsbController>,
 ): UsbController? {
     if (device.transport != Transport.Bluetooth || device.isUsbSynthetic) return null
-    return usbControllers.firstOrNull { unrepresentedUsbTwinOf(device, it) }
+    if (device.vendorId == 0 || device.productId == 0) return null
+    val sameModelFrameworkCount =
+        allDevices.count {
+            !it.isUsbSynthetic &&
+                it.vendorId == device.vendorId &&
+                it.productId == device.productId
+        }
+    return usbControllers.firstOrNull { controller ->
+        isInlineDirectTwinOf(device, controller, sameModelFrameworkCount)
+    }
+}
+
+private fun isInlineDirectTwinOf(
+    device: PhysicalGamepadRegistry.Device,
+    controller: UsbController,
+    sameModelFrameworkCount: Int,
+): Boolean {
+    if (controller.phase != UsbPhase.Routed || !controller.usbPresent || controller.syntheticId != null) return false
+    if (controller.vendorId != device.vendorId || controller.productId != device.productId) return false
+    return controller.frameworkId == device.id || (controller.frameworkId == null && sameModelFrameworkCount == 1)
+}
+
+internal fun resolveRefreshedIdentity(
+    current: LogicalControllerIdentity?,
+    slotId: String,
+    devices: Map<Int, PhysicalGamepadRegistry.Device>,
+    usbControllers: Collection<UsbController>,
+): LogicalControllerIdentity? {
+    val dev = slotId.toIntOrNull()?.let(devices::get) ?: return current
+    val hasInlineTwin = inlineDirectUsbTwinFor(dev, devices.values, usbControllers) != null
+    return current?.refreshedWith(slotId, dev, hasInlineTwin) ?: identityForDevice(slotId, dev, hasInlineTwin)
 }
 
 private fun unrepresentedUsbTwinOf(

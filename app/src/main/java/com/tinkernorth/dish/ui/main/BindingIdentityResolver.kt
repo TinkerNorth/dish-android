@@ -107,6 +107,12 @@ private fun isTwinDeviceCompatible(
 internal fun identityForDevice(
     slotId: String,
     device: PhysicalGamepadRegistry.Device?,
+): LogicalControllerIdentity = identityForDevice(slotId, device, hasInlineUsbTwin = false)
+
+internal fun identityForDevice(
+    slotId: String,
+    device: PhysicalGamepadRegistry.Device?,
+    hasInlineUsbTwin: Boolean,
 ): LogicalControllerIdentity =
     LogicalControllerIdentity(
         slotId = slotId,
@@ -114,7 +120,7 @@ internal fun identityForDevice(
         productId = device?.productId ?: 0,
         descriptor = device?.descriptor.orEmpty(),
         name = device?.name.orEmpty(),
-        transport = device?.transport,
+        transport = if (hasInlineUsbTwin) Transport.Usb else device?.transport,
         isUsbSynthetic = device?.isUsbSynthetic == true,
         isReceiverSlot = device?.isReceiverSlot == true,
     )
@@ -122,6 +128,12 @@ internal fun identityForDevice(
 internal fun LogicalControllerIdentity.refreshedWith(
     resolvedSlotId: String,
     device: PhysicalGamepadRegistry.Device?,
+): LogicalControllerIdentity = refreshedWith(resolvedSlotId, device, hasInlineUsbTwin = false)
+
+internal fun LogicalControllerIdentity.refreshedWith(
+    resolvedSlotId: String,
+    device: PhysicalGamepadRegistry.Device?,
+    hasInlineUsbTwin: Boolean,
 ): LogicalControllerIdentity =
     copy(
         slotId = resolvedSlotId,
@@ -129,7 +141,7 @@ internal fun LogicalControllerIdentity.refreshedWith(
         productId = device?.productId?.takeIf { it != 0 } ?: productId,
         descriptor = device?.descriptor?.takeIf { it.isNotBlank() } ?: descriptor,
         name = device?.name?.takeIf { it.isNotBlank() } ?: name,
-        transport = device?.transport ?: transport,
+        transport = if (hasInlineUsbTwin) Transport.Usb else device?.transport ?: transport,
         isUsbSynthetic = device?.isUsbSynthetic ?: isUsbSynthetic,
         isReceiverSlot = device?.isReceiverSlot ?: isReceiverSlot,
         priorSlotIds = if (resolvedSlotId != slotId) priorSlotIds + slotId else priorSlotIds,

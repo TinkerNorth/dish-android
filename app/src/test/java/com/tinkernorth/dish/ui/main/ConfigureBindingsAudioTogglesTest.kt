@@ -102,6 +102,7 @@ class ConfigureBindingsAudioTogglesTest {
         every { registry.devices } returns devicesFlow
         val usb: UsbGamepadManager = mockk(relaxed = true)
         every { usb.controllers } returns MutableStateFlow(emptyMap())
+        every { usb.controllersByUnit } returns MutableStateFlow(emptyMap())
 
         composer = mockk(relaxed = true)
         every { composer.capabilityFor(any()) } returns SlotCapabilities.NONE
