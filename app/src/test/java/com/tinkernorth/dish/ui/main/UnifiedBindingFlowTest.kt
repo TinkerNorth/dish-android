@@ -1308,6 +1308,47 @@ class UnifiedBindingFlowTest {
         }
 
     @Test
+    fun `transiently promoted Bluetooth pad demotes back to Bluetooth once second same-model USB pad enumerates`() =
+        runTest(dispatcher) {
+            val btPadA = frameworkPad.copy(transport = Transport.Bluetooth)
+            val key = vidPidKey(VID, PID)
+            devicesFlow.value = mapOf(FRAMEWORK_ID to btPadA)
+            usbControllersFlow.value = mapOf(key to UsbController(VID, PID, "DualSense", UsbPhase.Routed, usbPresent = true))
+            val controller = buildRealMainShellController()
+
+            // Before Pad B's framework InputDevice arrives, Pad A is transiently promoted.
+            controller.handle(ShellIntent.SelectController(FRAMEWORK_ID.toString()))
+            dispatcher.scheduler.advanceUntilIdle()
+            assertEquals(
+                Transport.Usb,
+                controller.state.value.selectedControllerIdentity
+                    ?.transport,
+            )
+
+            // Pad B's framework InputDevice enumerates (sameModelFrameworkCount == 2).
+            devicesFlow.value = mapOf(FRAMEWORK_ID to btPadA, SECOND_PAD_ID to secondSameModelPad)
+            dispatcher.scheduler.advanceUntilIdle()
+            controller.reconcileTwinSlot(FRAMEWORK_ID.toString())
+
+            assertEquals(
+                Transport.Bluetooth,
+                controller.state.value.selectedControllerIdentity
+                    ?.transport,
+            )
+            assertEquals(
+                BindingLink.BLUETOOTH,
+                vm.ui.value.snapshot
+                    ?.link,
+            )
+            assertFalse(
+                vm.ui.value.snapshot
+                    ?.directCapable == true,
+            )
+            val padAIdentity = requireNotNull(controller.state.value.selectedControllerIdentity)
+            assertFalse(isTwinOfIdentity(padAIdentity, SYNTHETIC_ID.toString(), mapOf(SYNTHETIC_ID to syntheticPad)))
+        }
+
+    @Test
     fun `onDevicesChanged syncs committedDirectOn when RestoreStuck arrives after Apply error so isDirty clears`() =
         runTest(dispatcher) {
             devicesFlow.value = mapOf(SYNTHETIC_ID to syntheticPad)

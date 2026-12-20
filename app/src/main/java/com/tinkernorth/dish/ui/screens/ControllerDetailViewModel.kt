@@ -133,10 +133,11 @@ class ControllerDetailViewModel
             return inlineDirectUsbTwinFor(dev, devices.values, pads.usb.controllers.value.values) != null
         }
 
-        /** True when a wired USB controller of the same `(vid, pid)` is currently present. */
+        /** True when a wired USB controller owned by this same `(vid, pid)` framework slot is present. */
         fun hasLiveUsbModelFor(slotId: String): Boolean {
-            val dev = slotId.toIntOrNull()?.let(pads.registry.devices.value::get) ?: return false
-            return hasLiveUsbModel(dev, pads.usb.controllers.value.values)
+            val devices = pads.registry.devices.value
+            val dev = slotId.toIntOrNull()?.let(devices::get) ?: return false
+            return hasLiveUsbModel(dev, devices.values, pads.usb.controllers.value.values)
         }
 
         fun detailFor(row: ControllerRow): ControllerDetailUi {

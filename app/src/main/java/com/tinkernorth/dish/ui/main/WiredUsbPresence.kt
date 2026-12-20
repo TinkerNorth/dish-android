@@ -29,26 +29,20 @@ internal fun inlineDirectUsbTwinFor(
 ): UsbController? {
     if (device.transport != Transport.Bluetooth || device.isUsbSynthetic) return null
     if (device.vendorId == 0 || device.productId == 0) return null
-    val sameModelFrameworkCount =
-        allDevices.count {
-            !it.isUsbSynthetic &&
-                it.vendorId == device.vendorId &&
-                it.productId == device.productId
-        }
+    val sameModelCount = sameModelFrameworkCount(device, allDevices)
     return usbControllers.firstOrNull { controller ->
-        isInlineDirectTwinOf(device, controller, sameModelFrameworkCount)
+        isInlineDirectTwinOf(device, controller, sameModelCount)
     }
 }
 
 private fun isInlineDirectTwinOf(
     device: PhysicalGamepadRegistry.Device,
     controller: UsbController,
-    sameModelFrameworkCount: Int,
+    sameModelCount: Int,
 ): Boolean {
     val eligiblePhase = controller.phase == UsbPhase.Routed || controller.phase == UsbPhase.Claiming
     if (!eligiblePhase || !controller.usbPresent || controller.syntheticId != null) return false
-    if (controller.vendorId != device.vendorId || controller.productId != device.productId) return false
-    return controller.frameworkId == device.id || (controller.frameworkId == null && sameModelFrameworkCount == 1)
+    return matchesFrameworkUsbOwner(device, controller, sameModelCount)
 }
 
 internal fun isAlreadyPromotedSameSlot(
@@ -62,12 +56,31 @@ internal fun isAlreadyPromotedSameSlot(
 
 internal fun hasLiveUsbModel(
     device: PhysicalGamepadRegistry.Device,
+    allDevices: Collection<PhysicalGamepadRegistry.Device>,
     usbControllers: Collection<UsbController>,
 ): Boolean {
     if (device.isUsbSynthetic || device.vendorId == 0 || device.productId == 0) return false
-    return usbControllers.any {
-        it.usbPresent && it.vendorId == device.vendorId && it.productId == device.productId
+    val sameModelCount = sameModelFrameworkCount(device, allDevices)
+    return usbControllers.any { it.usbPresent && matchesFrameworkUsbOwner(device, it, sameModelCount) }
+}
+
+private fun sameModelFrameworkCount(
+    device: PhysicalGamepadRegistry.Device,
+    allDevices: Collection<PhysicalGamepadRegistry.Device>,
+): Int =
+    allDevices.count {
+        !it.isUsbSynthetic &&
+            it.vendorId == device.vendorId &&
+            it.productId == device.productId
     }
+
+private fun matchesFrameworkUsbOwner(
+    device: PhysicalGamepadRegistry.Device,
+    controller: UsbController,
+    sameModelCount: Int,
+): Boolean {
+    if (controller.vendorId != device.vendorId || controller.productId != device.productId) return false
+    return controller.frameworkId == device.id || (controller.frameworkId == null && sameModelCount == 1)
 }
 
 internal fun resolveRefreshedIdentity(
@@ -78,7 +91,7 @@ internal fun resolveRefreshedIdentity(
 ): LogicalControllerIdentity? {
     val dev = slotId.toIntOrNull()?.let(devices::get) ?: return current
     val keepPromotedUsb =
-        isAlreadyPromotedSameSlot(current, slotId, dev) && hasLiveUsbModel(dev, usbControllers)
+        isAlreadyPromotedSameSlot(current, slotId, dev) && hasLiveUsbModel(dev, devices.values, usbControllers)
     val hasInlineTwin = keepPromotedUsb || inlineDirectUsbTwinFor(dev, devices.values, usbControllers) != null
     return current?.refreshedWith(slotId, dev, hasInlineTwin) ?: identityForDevice(slotId, dev, hasInlineTwin)
 }
