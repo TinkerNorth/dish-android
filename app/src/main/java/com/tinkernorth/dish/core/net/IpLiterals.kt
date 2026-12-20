@@ -67,7 +67,9 @@ private fun parseIpv4(host: String): IntArray? {
     val octets = IntArray(IPV4_OCTETS)
     for (i in 0 until IPV4_OCTETS) {
         val p = parts[i]
-        val validSyntax = p.isNotEmpty() && p.length <= OCTET_MAX_DIGITS && p.all { it in '0'..'9' }
+        val validLength = p.isNotEmpty() && p.length <= OCTET_MAX_DIGITS
+        val hasLeadingZero = p.length > 1 && p[0] == '0'
+        val validSyntax = validLength && !hasLeadingZero && p.all { it in '0'..'9' }
         val v = if (validSyntax) p.toIntOrNull() else null
         if (v == null || v > OCTET_MAX) return null
         octets[i] = v
