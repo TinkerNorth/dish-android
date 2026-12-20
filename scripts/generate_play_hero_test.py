@@ -127,6 +127,10 @@ class GeneratePlayHeroTest(unittest.TestCase):
                 }
                 for key, cap in budgets.items():
                     self.assertLessEqual(len(copy[key]), cap, f"{loc}.{key} ({len(copy[key])}) exceeds {cap}")
+                if "fg_sub_1" in copy:
+                    self.assertIsInstance(copy["fg_sub_1"], str)
+                    self.assertTrue(copy["fg_sub_1"].strip(), f"{loc}.fg_sub_1 is empty")
+                    self.assertLessEqual(len(copy["fg_sub_1"]), 44, f"{loc}.fg_sub_1 exceeds 44")
                 for pkey in REQUIRED_PILLS:
                     self.assertLessEqual(len(pills[pkey]["title"]), 21, f"{loc}.pills.{pkey}.title too long")
                     self.assertLessEqual(len(pills[pkey]["line1"]), 28, f"{loc}.pills.{pkey}.line1 too long")
@@ -206,18 +210,52 @@ class GeneratePlayHeroTest(unittest.TestCase):
         self.assertIn('id="pixelAppClip"', svg_cropped)
         self.assertNotIn('id="pixelAppClip"', svg_plain)
 
+    def test_generated_feature_graphic_svgs_are_valid_xml_for_all_locales(self) -> None:
+        strings = gph.load_strings()
+        for loc, copy in strings.items():
+            for crop_bars in (False, True):
+                with self.subTest(locale=loc, crop_system_bars=crop_bars):
+                    svg = gph.build_feature_graphic_svg(loc, copy, crop_system_bars=crop_bars)
+                    root = ET.fromstring(svg)
+                    self.assertEqual(root.attrib["width"], "1024")
+                    self.assertEqual(root.attrib["height"], "500")
+                    self.assertEqual(root.attrib["viewBox"], "0 0 1024 500")
+                    lowered = svg.lower()
+                    self.assertNotIn("2ms", lowered)
+                    self.assertNotIn("xonotic", lowered)
+                    if crop_bars:
+                        self.assertIn('id="fgAppClip"', svg)
+                    else:
+                        self.assertNotIn('id="fgAppClip"', svg)
+
+    def test_committed_feature_graphics_exist_for_all_locales(self) -> None:
+        for loc in sorted(gph.load_strings()):
+            with self.subTest(locale=loc):
+                fg_dir = gph.find_committed_locale_dir(loc) / "images" / "featureGraphic"
+                pngs = sorted(fg_dir.glob("*.png"))
+                self.assertEqual(
+                    [p.name for p in pngs],
+                    [gph.feature_graphic_name(loc)],
+                    f"Expected single {gph.feature_graphic_name(loc)} in {fg_dir}",
+                )
+                self.assertEqual(gph.png_size(pngs[0]), gph.FEATURE_GRAPHIC_SIZE)
+
     @unittest.skipUnless(shutil.which("rsvg-convert"), "rsvg-convert not installed")
     def test_render_locale_end_to_end(self) -> None:
         src = ANDROID_METADATA / "en-US" / "images" / "phoneScreenshots" / "05_slot_detail.png"
         with tempfile.TemporaryDirectory() as tmp:
-            out = Path(tmp)
-            p1, p2 = gph.render_locale("en-US", src, out)
+            out = Path(tmp) / "phone"
+            fg_dir = Path(tmp) / "fg"
+            p1, p2 = gph.render_locale("en-US", src, out, feature_graphic_dir=fg_dir)
+            fg = fg_dir / gph.feature_graphic_name("en-US")
             self.assertEqual(gph.png_size(p1), (1080, 1920))
             self.assertEqual(gph.png_size(p2), (1080, 1920))
+            self.assertEqual(gph.png_size(fg), gph.FEATURE_GRAPHIC_SIZE)
             # Guard against librsvg silently dropping external <image> assets:
-            # full photographic panels are always well over 300 KB.
+            # full photographic panels are always well over 300 KB and feature graphics > 150 KB.
             self.assertGreater(p1.stat().st_size, 300_000)
             self.assertGreater(p2.stat().st_size, 300_000)
+            self.assertGreater(fg.stat().st_size, 150_000)
 
 
 if __name__ == "__main__":

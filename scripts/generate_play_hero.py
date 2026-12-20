@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LGPL-3.0-or-later
 # Copyright (C) 2026 Dish contributors.
-"""Generate localized panoramic Google Play Store hero phone screenshots.
+"""Generate localized panoramic Google Play Store hero phone screenshots and feature graphics.
 
 Renders a continuous 2160x1920 two-panel spread ("C1-A" layout) directly into
 two Play-compliant 1080x1920 portrait PNGs:
 
   - 00a_hero_wireless.png  (left panel: DualSense -> USB-C -> Pixel 10 Pro + PS5/PS4/Xbox pills)
   - 00b_hero_bigscreen.png (right panel: Wi-Fi waves -> Wall-mounted 4K OLED TV + Switch/Steam/8BitDo pills)
+
+And optionally renders the matching 1024x500 Google Play Store feature graphic
+(`hero-wireless-<locale>.png`) sharing the same hardware cutouts, OFL fonts,
+and audited localized copy.
 
 Every locale's freshly captured `05_slot_detail.png` is composited live inside
 the AOSP Pixel 10 Pro bezel frame, and typography uses bundled OFL static fonts
@@ -42,6 +46,7 @@ STRINGS_PATH = HERO_DIR / "strings.json"
 
 PANEL1_NAME = "00a_hero_wireless.png"
 PANEL2_NAME = "00b_hero_bigscreen.png"
+FEATURE_GRAPHIC_SIZE = (1024, 500)
 SOURCE_SCREEN_NAME = "05_slot_detail.png"
 # Google Play allows 2..8 screenshots per form factor. Adding the 2 panoramic
 # hero panels replaces 05_slot_detail.png (already featured inside the Pixel 10
@@ -175,6 +180,10 @@ CONTROLLERS = (
 
 def esc(text: str) -> str:
     return html.escape(text, quote=True)
+
+
+def feature_graphic_name(locale_id: str) -> str:
+    return f"hero-wireless-{locale_id}.png"
 
 
 def load_strings(path: Path = STRINGS_PATH) -> dict[str, dict]:
@@ -710,6 +719,407 @@ def build_svg(
     </svg>"""
 
 
+def _build_fg_plug_straight(x: float, y: float, angle: float, uid: str, sc: float = 0.36) -> str:
+    return f"""
+    <g transform="translate({x:.1f},{y:.1f}) rotate({angle:.1f}) scale({sc:.3f})">
+      <defs>
+        <linearGradient id="fg_sp_{uid}" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#192136"/><stop offset="32%" stop-color="#51658B"/>
+          <stop offset="65%" stop-color="#293652"/><stop offset="100%" stop-color="#0F1524"/>
+        </linearGradient>
+      </defs>
+      <rect x="-8.5" y="-4" width="17" height="7" rx="2" fill="#8C9DBB"/>
+      <rect x="-11.5" y="1" width="23" height="34" rx="5" fill="url(#fg_sp_{uid})" stroke="#6880AA" stroke-opacity="0.6" stroke-width="1.4"/>
+      <rect x="-11.5" y="9" width="23" height="4.5" fill="#4FE3FF"/>
+      <path d="M -7.5,35 L 7.5,35 L 5.5,48 L -5.5,48 Z" fill="#172034" stroke="#364666" stroke-width="1.2"/>
+    </g>"""
+
+
+def _build_fg_plug_right_angle(x: float, y: float, angle: float, uid: str, sc: float = 0.34) -> str:
+    return f"""
+    <g transform="translate({x:.1f},{y:.1f}) rotate({angle:.1f}) scale({sc:.3f})">
+      <defs>
+        <linearGradient id="fg_rp_{uid}" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#536891"/><stop offset="45%" stop-color="#26334E"/><stop offset="100%" stop-color="#111829"/>
+        </linearGradient>
+      </defs>
+      <rect x="-8.5" y="-4" width="17" height="7" rx="2" fill="#95A7C7"/>
+      <path d="M -11,1 L 11,1 A 4,4 0 0 1 15,5 L 15,21 A 6,6 0 0 1 9,27 L -26,27 L -26,9 L -11,9 Z"
+            fill="url(#fg_rp_{uid})" stroke="#6880AA" stroke-opacity="0.62" stroke-width="1.4"/>
+      <rect x="-20" y="9" width="5" height="18" fill="#4FE3FF"/>
+      <path d="M -26,11 L -26,25 L -40,23 L -40,13 Z" fill="#172034" stroke="#364666" stroke-width="1.2"/>
+    </g>"""
+
+
+def _build_fg_cable(
+    uid: str,
+    ctrl_port: tuple[float, float],
+    ctrl_angle: float,
+    phone_port: tuple[float, float],
+    ph_rot: float,
+    ds_cx: float,
+    ds_w: float,
+    ph_cx: float,
+    ph_w: float,
+) -> str:
+    cx, cy = ctrl_port
+    px, py = phone_port
+    sc_c, sc_p = 0.36, 0.34
+    cr = math.radians(ctrl_angle)
+    cdx, cdy = -math.sin(cr), math.cos(cr)
+    c_tip_x, c_tip_y = cx + 46.0 * sc_c * cdx, cy + 46.0 * sc_c * cdy
+
+    pr = math.radians(ph_rot)
+    cos_p, sin_p = math.cos(pr), math.sin(pr)
+    lx, ly = -39.0 * sc_p, 18.0 * sc_p
+    p_tip_x = px + lx * cos_p - ly * sin_p
+    p_tip_y = py + lx * sin_p + ly * cos_p
+    pdx, pdy = -cos_p, -sin_p
+
+    ds_right = ds_cx + ds_w * 0.45
+    ph_left = ph_cx - ph_w * 0.50
+    mx = (ds_right + ph_left) * 0.50 + 2.0
+    my = (cy + py) * 0.50 + 7.0
+    m_tx, m_ty = 0.20, 0.98
+    p1x, p1y = c_tip_x + cdx * 38.0, c_tip_y + cdy * 38.0
+    p2x, p2y = mx - m_tx * 44.0, my - m_ty * 44.0
+    q1x, q1y = mx + m_tx * 74.0, my + m_ty * 74.0
+    q2x, q2y = p_tip_x + pdx * 70.0, p_tip_y + pdy * 70.0
+
+    path_d = (
+        f"M {c_tip_x:.1f},{c_tip_y:.1f} "
+        f"C {p1x:.1f},{p1y:.1f} {p2x:.1f},{p2y:.1f} {mx:.1f},{my:.1f} "
+        f"C {q1x:.1f},{q1y:.1f} {q2x:.1f},{q2y:.1f} {p_tip_x:.1f},{p_tip_y:.1f}"
+    )
+    cord = f"""
+    <g fill="none" stroke-linecap="round" filter="url(#cordSh)">
+      <path d="{path_d}" stroke="#4FE3FF" stroke-width="7.5" opacity="0.18" filter="url(#blur8)"/>
+      <path d="{path_d}" stroke="#11182B" stroke-width="5.4"/>
+      <path d="{path_d}" stroke="#253454" stroke-width="3.6"/>
+      <path d="{path_d}" stroke="#4F6694" stroke-width="2.5" stroke-dasharray="2 3.5" opacity="0.36"/>
+      <path d="{path_d}" stroke="#95B9EB" stroke-width="1.0" stroke-opacity="0.52"/>
+      <path d="{path_d}" stroke="#4FE3FF" stroke-width="1.15" stroke-dasharray="9 20" opacity="0.78"/>
+    </g>"""
+    return (
+        f"<g>{cord}"
+        f"{_build_fg_plug_straight(cx, cy, ctrl_angle, uid + 'c', sc_c)}"
+        f"{_build_fg_plug_right_angle(px, py, ph_rot, uid + 'p', sc_p)}</g>"
+    )
+
+
+def _build_fg_phone(
+    ph_cx: float,
+    ph_cy: float,
+    ph_w: float,
+    ph_rot: float,
+    status_pill_text: str,
+    screen_href: str,
+    *,
+    crop_system_bars: bool = False,
+) -> str:
+    ph_h = ph_w * (2965.0 / 1408.0)
+    sx = -ph_w / 2.0 + ph_w * (59.0 / 1408.0)
+    sy = -ph_h / 2.0 + ph_h * (60.0 / 2965.0)
+    sw = ph_w * (1280.0 / 1408.0)
+    sh = ph_h * (2856.0 / 2965.0)
+    sr = ph_w * (99.0 / 1408.0)
+
+    status_h = sh * 0.056
+    pill_h = 8.8
+    pill_fs = fit_font_size(status_pill_text, 2.75, 23, 2.25)
+
+    if crop_system_bars:
+        img_w = sw * 1.03
+        img_h = img_w * (1920.0 / 1080.0)
+        img_x = sx - (img_w - sw) / 2.0
+        top_trim = img_h * 0.036
+        bot_trim = img_h * 0.025
+        top_pad = 3.8
+        app_clip_y = sy + status_h + top_pad
+        app_clip_h = img_h - top_trim - bot_trim
+        img_y = app_clip_y - top_trim
+        footer_y = app_clip_y + app_clip_h
+        footer_h = (sy + sh) - footer_y
+        pill_y = footer_y + (footer_h - pill_h - 4.5) / 2.0
+        app_markup = f"""
+            <g clip-path="url(#fgAppClip)">
+              <image x="{img_x:.2f}" y="{img_y:.2f}" width="{img_w:.2f}" height="{img_h:.2f}" href="{screen_href}" preserveAspectRatio="xMidYMin slice"/>
+            </g>"""
+        app_clip_def = f"""
+          <clipPath id="fgAppClip">
+            <rect x="{sx:.2f}" y="{app_clip_y:.2f}" width="{sw:.2f}" height="{app_clip_h:.2f}"/>
+          </clipPath>"""
+    else:
+        footer_h = sh * 0.095
+        footer_y = sy + sh - footer_h
+        app_y = sy + status_h
+        app_h = sh - status_h - footer_h
+        pill_y = footer_y + 3.2
+        app_markup = f"""
+            <image x="{sx:.2f}" y="{app_y:.2f}" width="{sw:.2f}" height="{app_h:.2f}" href="{screen_href}" preserveAspectRatio="xMidYMin slice"/>"""
+        app_clip_def = ""
+
+    return f"""
+      <g transform="translate({ph_cx:.1f},{ph_cy:.1f}) rotate({ph_rot:.1f})">
+        <defs>
+          <clipPath id="fgScreenClip">
+            <rect x="{sx:.2f}" y="{sy:.2f}" width="{sw:.2f}" height="{sh:.2f}" rx="{sr:.2f}"/>
+          </clipPath>{app_clip_def}
+        </defs>
+        <rect x="{-ph_w/2 - 4:.1f}" y="{-ph_h/2 - 4:.1f}" width="{ph_w + 8:.1f}" height="{ph_h + 8:.1f}" rx="17" fill="#4FE3FF" opacity="0.22" filter="url(#blur20)"/>
+        <g filter="url(#phSh)">
+          <g clip-path="url(#fgScreenClip)">
+            <rect x="{sx:.2f}" y="{sy:.2f}" width="{sw:.2f}" height="{sh:.2f}" fill="#060818"/>
+            <text x="{sx + 6.8:.2f}" y="{sy + 7.7:.2f}" font-family="{SANS_FONT}" font-weight="600" font-size="3.6" fill="#DCE6FF">9:41</text>
+            <g transform="translate({sx + sw - 14.0:.2f}, {sy + 5.1:.2f}) scale(0.26)" fill="none" stroke="#DCE6FF" stroke-width="1.6" stroke-linecap="round">
+              <path d="M 0,6 A 7,7 0 0 1 11,6"/>
+              <path d="M 2.3,8.2 A 4,4 0 0 1 8.7,8.2"/>
+              <circle cx="5.5" cy="10.4" r="1.1" fill="#DCE6FF" stroke="none"/>
+              <rect x="17" y="2.5" width="17" height="9" rx="2.4" stroke-opacity="0.85"/>
+              <rect x="19" y="4.5" width="12.5" height="5" rx="1.2" fill="#4FE3FF" stroke="none"/>
+              <rect x="35" y="5" width="1.8" height="4" rx="0.8" fill="#DCE6FF" stroke="none"/>
+            </g>{app_markup}
+            <rect x="{sx:.2f}" y="{footer_y:.2f}" width="{sw:.2f}" height="{footer_h:.2f}" fill="#060818"/>
+            <g transform="translate({sx + sw * 0.11:.2f}, {pill_y:.2f})">
+              <rect x="0" y="0" width="{sw * 0.78:.2f}" height="{pill_h:.2f}" rx="{pill_h/2:.2f}" fill="#0B152E" stroke="#4FE3FF" stroke-opacity="0.52" stroke-width="0.55"/>
+              <circle cx="6.0" cy="{pill_h/2:.2f}" r="1.15" fill="#22C55E"/>
+              <text x="{sw * 0.39 + 1.8:.2f}" y="{pill_h/2 + 1.05:.2f}" text-anchor="middle" font-family="{MONO_FONT}" font-weight="700" font-size="{pill_fs:.2f}" letter-spacing="0.3" fill="#9BC3E6">{esc(status_pill_text)}</text>
+            </g>
+            <rect x="{sx + sw * 0.32:.2f}" y="{sy + sh - 4.2:.2f}" width="{sw * 0.36:.2f}" height="1.15" rx="0.6" fill="#DCE6FF" opacity="0.55"/>
+          </g>
+          <image x="{-ph_w/2:.2f}" y="{-ph_h/2:.2f}" width="{ph_w:.2f}" height="{ph_h:.2f}" href="pixel_10_pro_frame.png"/>
+        </g>
+      </g>"""
+
+
+def _build_fg_footer_pills(locale_id: str, copy: dict) -> str:
+    cw, ch, gap, fy = 146.0, 96.0, 12.0, 382.0
+    start_x = 44.0
+    uid = locale_id.replace("-", "_")
+
+    k1 = copy["footer_kicker_1"]
+    k2 = copy["footer_kicker_2"]
+    k1_fs = fit_font_size(k1, 9.8, 44, 8.2)
+    k2_fs = fit_font_size(k2, 9.6, 49, 8.0)
+    k1_ls = 1.5 if len(k1) <= 44 else 1.0
+    k2_ls = 1.4 if len(k2) <= 49 else 0.9
+
+    defs: list[str] = []
+    parts: list[str] = [
+        '<line x1="44" y1="338" x2="980" y2="338" stroke="#4FE3FF" stroke-opacity="0.22" stroke-width="1.2"/>',
+        f'<text x="44" y="357" font-family="{MONO_FONT}" font-weight="700" font-size="{k1_fs:.1f}" letter-spacing="{k1_ls:.1f}" fill="#4FE3FF">{esc(k1)}</text>',
+        f'<text x="980" y="357" text-anchor="end" font-family="{MONO_FONT}" font-weight="700" font-size="{k2_fs:.1f}" letter-spacing="{k2_ls:.1f}" fill="#7D96C4">{esc(k2)}</text>',
+    ]
+
+    pill_copy = copy["pills"]
+    for idx, c in enumerate(CONTROLLERS):
+        k = c["key"]
+        pc = pill_copy[k]
+        x = start_x + idx * (cw + gap)
+        gid = f"fgp_{uid}_{k}"
+        defs.append(f"""
+        <linearGradient id="{gid}_bg" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="{c['card_bg_top']}"/>
+          <stop offset="100%" stop-color="{c['card_bg_bot']}"/>
+        </linearGradient>
+        <clipPath id="{gid}_clip"><rect x="0" y="0" width="{cw:.1f}" height="{ch:.1f}" rx="15"/></clipPath>""")
+
+        tag_w = len(c["brand_tag"]) * 5.8 + 12.5
+        tag_stroke = ' stroke="#66C0F4" stroke-opacity="0.72" stroke-width="0.9"' if k == "steam" else ""
+        img_w = 72.0 * c["scale"]
+        img_h = 53.0 * c["scale"]
+        img_cx = cw - 34.5 if k in ("switch", "steam", "8bitdo") else cw - 37.0
+        img_cy = 14.0
+
+        t_fs = fit_font_size(pc["title"], 11.0, 17, 9.2)
+        l1_fs = fit_font_size(pc["line1"], 8.5, 25, 7.2)
+        l2_fs = fit_font_size(pc["line2"], 8.1, 26, 7.0)
+
+        parts.append(f"""
+        <g transform="translate({x:.1f},{fy:.1f})">
+          <g clip-path="url(#{gid}_clip)">
+            <rect x="0" y="0" width="{cw:.1f}" height="{ch:.1f}" rx="15" fill="url(#{gid}_bg)"/>
+            <ellipse cx="{img_cx:.1f}" cy="22" rx="54" ry="36" fill="{c['brand_glow']}" opacity="0.34" filter="url(#blur14)"/>
+            <rect x="0" y="0" width="{cw:.1f}" height="3" fill="{c['brand_primary']}"/>
+            <rect x="0" y="0" width="66" height="3" fill="{c['brand_bright']}" opacity="0.88"/>
+          </g>
+          <rect x="0" y="0" width="{cw:.1f}" height="{ch:.1f}" rx="15" fill="none" stroke="{c['brand_bright']}" stroke-opacity="0.52" stroke-width="1.25"/>
+
+          <rect x="9" y="10" width="{tag_w:.1f}" height="16.5" rx="8.25" fill="{c['tag_bg']}"{tag_stroke}/>
+          <text x="{9 + tag_w/2:.1f}" y="21.2" text-anchor="middle" font-family="{MONO_FONT}" font-weight="700" font-size="8.4" letter-spacing="0.45" fill="{c['tag_fg']}">{esc(c['brand_tag'])}</text>
+
+          <g transform="translate({img_cx:.1f},{img_cy:.1f}) rotate({c['rot']:.1f})">
+            <image x="{-img_w/2:.1f}" y="{-img_h/2:.1f}" width="{img_w:.1f}" height="{img_h:.1f}" href="{c['img']}" preserveAspectRatio="xMidYMid meet" filter="url(#pillCtrlSh)"/>
+          </g>
+
+          <line x1="9" y1="44" x2="{cw - 9:.1f}" y2="44" stroke="{c['brand_bright']}" stroke-opacity="0.18" stroke-width="0.9"/>
+          <text x="9" y="59.5" font-family="{SANS_FONT}" font-weight="800" font-size="{t_fs:.1f}" fill="#F0F5FF">{esc(pc['title'])}</text>
+          <text x="9" y="73.5" font-family="{SANS_FONT}" font-weight="600" font-size="{l1_fs:.1f}" fill="{c['brand_bright']}">{esc(pc['line1'])}</text>
+          <text x="9" y="86.5" font-family="{SANS_FONT}" font-weight="500" font-size="{l2_fs:.1f}" fill="#A2B2D8">{esc(pc['line2'])}</text>
+        </g>""")
+    return f"<defs>{''.join(defs)}</defs>" + "".join(parts)
+
+
+def build_feature_graphic_svg(
+    locale_id: str,
+    copy: dict,
+    *,
+    screen_href: str = "phone_screen.png",
+    crop_system_bars: bool = False,
+) -> str:
+    """Build the 1024x500 Google Play Store feature graphic matching the panoramic hero strategy."""
+    uid = locale_id.replace("-", "_")
+    ds_cx, ds_cy, ds_w, ds_rot = 528.0, 218.0, 162.0, -10.0
+    ph_cx, ph_cy, ph_w, ph_rot = 674.0, 200.0, 104.0, -2.5
+    tv_cx, tv_cy, tv_w = 876.0, 202.0, 206.0
+
+    ds_h = ds_w * (730.0 / 800.0)
+    lu, lv = (0.700 - 0.5) * ds_w, (0.160 - 0.5) * ds_h
+    ds_r = math.radians(ds_rot)
+    ctrl_port = (
+        ds_cx + lu * math.cos(ds_r) - lv * math.sin(ds_r),
+        ds_cy + lu * math.sin(ds_r) + lv * math.cos(ds_r),
+    )
+    ctrl_angle = 209.0 + ds_rot
+
+    ph_h = ph_w * (2965.0 / 1408.0)
+    pr = math.radians(ph_rot)
+    phone_port = (ph_cx - (ph_h / 2) * math.sin(pr), ph_cy + (ph_h / 2) * math.cos(pr))
+
+    tv_h = tv_w * (681.0 / 1000.0)
+    tx, ty = tv_cx - tv_w / 2.0, tv_cy - tv_h / 2.0
+
+    ox = ph_cx + ph_w * 0.49
+    oy = tv_cy - tv_h * 0.05
+    waves = f"""
+    <g>
+      <ellipse cx="{ox + 22:.1f}" cy="{oy:.1f}" rx="42" ry="34" fill="#4FE3FF" opacity="0.24" filter="url(#blur20)"/>
+      <g fill="none" stroke-linecap="round">
+        <path d="M {ox + 8:.1f},{oy - 14:.1f} A 19,19 0 0 1 {ox + 8:.1f},{oy + 14:.1f}" stroke="#4FE3FF" stroke-width="5" opacity="0.30" filter="url(#blur6)"/>
+        <path d="M {ox + 18:.1f},{oy - 25:.1f} A 33,33 0 0 1 {ox + 18:.1f},{oy + 25:.1f}" stroke="#4FE3FF" stroke-width="5" opacity="0.24" filter="url(#blur6)"/>
+        <path d="M {ox + 8:.1f},{oy - 14:.1f} A 19,19 0 0 1 {ox + 8:.1f},{oy + 14:.1f}" stroke="#4FE3FF" stroke-width="2.6" opacity="0.98"/>
+        <path d="M {ox + 18:.1f},{oy - 25:.1f} A 33,33 0 0 1 {ox + 18:.1f},{oy + 25:.1f}" stroke="#4FE3FF" stroke-width="2.2" opacity="0.82"/>
+        <path d="M {ox + 29:.1f},{oy - 36:.1f} A 47,47 0 0 1 {ox + 29:.1f},{oy + 36:.1f}" stroke="#4FE3FF" stroke-width="1.8" opacity="0.58"/>
+        <path d="M {ox + 40:.1f},{oy - 46:.1f} A 60,60 0 0 1 {ox + 40:.1f},{oy + 46:.1f}" stroke="#4FE3FF" stroke-width="1.4" stroke-dasharray="4 5" opacity="0.38"/>
+        <circle cx="{ox:.1f}" cy="{oy:.1f}" r="3.2" fill="#4FE3FF"/>
+        <circle cx="{ox:.1f}" cy="{oy:.1f}" r="7.0" fill="#4FE3FF" opacity="0.30"/>
+      </g>
+    </g>"""
+
+    title_1 = copy["p2_title_1"]
+    title_2 = copy["p2_title_2"]
+    sub_1 = copy.get("fg_sub_1", copy["p1_sub_1"])
+    sub_2 = copy["p1_sub_2"]
+
+    k_fs = fit_font_size(copy["p1_kicker"], 12.2, 30, 10.2)
+    t_max = max(len(title_1), len(title_2))
+    t_fs = fit_font_size("x" * t_max, 49.0, 16, 40.0)
+    s_max = max(len(sub_1), len(sub_2))
+    s_fs = fit_font_size("x" * s_max, 17.6, 41, 15.0)
+
+    st1_t_fs = fit_font_size(copy["step1_title"], 12.4, 20, 10.6)
+    st1_s_fs = fit_font_size(copy["step1_sub"], 8.6, 27, 7.4)
+    st2_t_fs = fit_font_size(copy["step2_title"], 12.0, 29, 9.8)
+    st2_s_fs = fit_font_size(copy["step2_sub"], 8.4, 35, 7.2)
+
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="500" viewBox="0 0 1024 500">
+      <defs>
+        <filter id="blur24" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="24"/></filter>
+        <filter id="blur20" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="20"/></filter>
+        <filter id="blur14" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="14"/></filter>
+        <filter id="blur8" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="8"/></filter>
+        <filter id="blur6" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="6"/></filter>
+        <filter id="ctrlSh" x="-25%" y="-25%" width="150%" height="150%"><feDropShadow dx="0" dy="11" stdDeviation="9" flood-color="#000108" flood-opacity="0.82"/></filter>
+        <filter id="pillCtrlSh" x="-25%" y="-25%" width="150%" height="150%"><feDropShadow dx="0" dy="5" stdDeviation="4.5" flood-color="#000108" flood-opacity="0.76"/></filter>
+        <filter id="phSh" x="-25%" y="-20%" width="150%" height="150%"><feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#00020A" flood-opacity="0.78"/></filter>
+        <filter id="tvSh" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="12" stdDeviation="12" flood-color="#00020A" flood-opacity="0.86"/></filter>
+        <filter id="cardSh" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#00020C" flood-opacity="0.65"/></filter>
+        <filter id="cordSh" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="5" stdDeviation="4" flood-color="#00020A" flood-opacity="0.70"/></filter>
+        <radialGradient id="navyRad" cx="60%" cy="44%" r="68%">
+          <stop offset="0%" stop-color="#0F1F44"/><stop offset="50%" stop-color="#080F24"/><stop offset="100%" stop-color="#050714"/>
+        </radialGradient>
+        <linearGradient id="auroraRibbon" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#2C93AD" stop-opacity="0.0"/><stop offset="28%" stop-color="#4FE3FF" stop-opacity="0.46"/>
+          <stop offset="62%" stop-color="#4FE3FF" stop-opacity="0.86"/><stop offset="88%" stop-color="#22B8DA" stop-opacity="0.48"/>
+          <stop offset="100%" stop-color="#0D748E" stop-opacity="0.0"/>
+        </linearGradient>
+        <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+          <circle cx="11" cy="11" r="1.2" fill="#4FE3FF" opacity="0.14"/>
+        </pattern>
+        <radialGradient id="dotMaskGrad" cx="62%" cy="44%" r="58%">
+          <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95"/><stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.0"/>
+        </radialGradient>
+        <mask id="dotMask"><rect width="1024" height="500" fill="url(#dotMaskGrad)"/></mask>
+      </defs>
+
+      <!-- Dish Deep-Space Navy + Cyan Signal Aurora Backdrop -->
+      <rect width="1024" height="500" fill="url(#navyRad)"/>
+      <g fill="none">
+        <path d="M -40,242 C 240,280 460,236 660,204 C 810,182 920,192 1064,216" stroke="url(#auroraRibbon)" stroke-width="70" opacity="0.16" filter="url(#blur24)"/>
+        <path d="M -40,246 C 240,274 460,232 660,202 C 810,182 920,196 1064,212" stroke="url(#auroraRibbon)" stroke-width="7.5" opacity="0.32" filter="url(#blur8)"/>
+        <path d="M -40,246 C 240,274 460,232 660,202 C 810,182 920,196 1064,212" stroke="url(#auroraRibbon)" stroke-width="2.0" opacity="0.72"/>
+        <path d="M -40,260 C 250,288 460,248 655,218 C 805,196 925,208 1064,228" stroke="url(#auroraRibbon)" stroke-width="1.2" opacity="0.42"/>
+      </g>
+      <rect width="1024" height="500" fill="url(#dots)" mask="url(#dotMask)"/>
+
+      <!-- Ambient TV Backlight Glow -->
+      <ellipse cx="{tv_cx:.1f}" cy="{tv_cy - 8:.1f}" rx="124" ry="82" fill="#4FE3FF" opacity="0.28" filter="url(#blur24)"/>
+      <ellipse cx="{tv_cx + 16:.1f}" cy="{tv_cy - 14:.1f}" rx="72" ry="48" fill="#F59E0B" opacity="0.16" filter="url(#blur24)"/>
+
+      <!-- Left Column: Main & Secondary CTAs -->
+      <g>
+        <image x="44" y="38" width="28" height="28" href="dish_logo_cyan.png"/>
+        <text x="82" y="57" font-family="{MONO_FONT}" font-weight="700" font-size="{k_fs:.1f}" letter-spacing="2.2" fill="#4FE3FF">{esc(copy['p1_kicker'])}</text>
+
+        <text x="44" y="144" font-family="{SANS_FONT}" font-weight="800" font-size="{t_fs:.1f}" letter-spacing="-1.6" fill="#F0F5FF">{esc(title_1)}</text>
+        <text x="44" y="198" font-family="{SANS_FONT}" font-weight="800" font-size="{t_fs:.1f}" letter-spacing="-1.6" fill="#4FE3FF">{esc(title_2)}</text>
+
+        <text x="45" y="246" font-family="{SANS_FONT}" font-weight="500" font-size="{s_fs:.1f}" fill="#A6B4DA">{esc(sub_1)}</text>
+        <text x="45" y="273" font-family="{SANS_FONT}" font-weight="500" font-size="{s_fs:.1f}" fill="#A6B4DA">{esc(sub_2)}</text>
+      </g>
+
+      <!-- Right Stage: Wall-Mounted 4K OLED -> Wi-Fi Arcs -> Pixel 10 Pro -> USB-C -> DualSense -->
+      <image x="{tx:.1f}" y="{ty:.1f}" width="{tv_w:.1f}" height="{tv_h:.1f}" href="tv_wall_soundbar.png" filter="url(#tvSh)"/>
+
+      {waves}
+      {_build_fg_cable(uid, ctrl_port, ctrl_angle, phone_port, ph_rot, ds_cx, ds_w, ph_cx, ph_w)}
+      {_build_fg_phone(ph_cx, ph_cy, ph_w, ph_rot, copy['phone_status_pill'], screen_href, crop_system_bars=crop_system_bars)}
+
+      <!-- Real Cobalt Blue PS5 DualSense (CC0) -->
+      <g transform="translate({ds_cx:.1f},{ds_cy:.1f}) rotate({ds_rot:.1f})">
+        <ellipse cx="0" cy="10" rx="{ds_w * 0.40:.1f}" ry="{ds_h * 0.28:.1f}" fill="#4FE3FF" opacity="0.18" filter="url(#blur20)"/>
+        <image x="{-ds_w/2:.1f}" y="{-ds_h/2:.1f}" width="{ds_w:.1f}" height="{ds_h:.1f}" href="ctrl_dualsense_cobalt.png" filter="url(#ctrlSh)"/>
+      </g>
+
+      <!-- Step 1 Badge (Material USB Trident) -->
+      <g transform="translate(442, 30)" filter="url(#cardSh)">
+        <rect x="0" y="0" width="236" height="44" rx="12" fill="#0B142E" stroke="#4FE3FF" stroke-opacity="0.60" stroke-width="1.25"/>
+        <rect x="6" y="6" width="32" height="32" rx="8" fill="#13294A"/>
+        <g transform="translate(10.5, 10.5) scale(0.96)" fill="#4FE3FF">
+          <polygon points="12,2.2 8.8,6.6 15.2,6.6"/>
+          <path d="M 12,6.0 V 18.2 M 12,15.4 L 6.6,12.2 V 9.4 M 12,13.6 L 17.4,10.6 V 8.0"
+                fill="none" stroke="#4FE3FF" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="12" cy="19.6" r="2.2"/>
+          <circle cx="6.6" cy="8.4" r="1.75"/>
+          <rect x="15.6" y="5.6" width="3.6" height="3.6" rx="0.7"/>
+        </g>
+        <text x="46" y="20.5" font-family="{SANS_FONT}" font-weight="800" font-size="{st1_t_fs:.1f}" fill="#F0F5FF">{esc(copy['step1_title'])}</text>
+        <text x="46" y="35.5" font-family="{MONO_FONT}" font-weight="700" font-size="{st1_s_fs:.1f}" letter-spacing="0.4" fill="#4FE3FF">{esc(copy['step1_sub'])}</text>
+      </g>
+
+      <!-- Step 2 Badge -->
+      <g transform="translate(708, 30)" filter="url(#cardSh)">
+        <rect x="0" y="0" width="272" height="44" rx="22" fill="#0B1530" stroke="#22C55E" stroke-opacity="0.72" stroke-width="1.35"/>
+        <circle cx="22" cy="22" r="4.5" fill="#22C55E"/><circle cx="22" cy="22" r="8.8" fill="#22C55E" opacity="0.26"/>
+        <text x="38" y="20.5" font-family="{SANS_FONT}" font-weight="700" font-size="{st2_t_fs:.1f}" fill="#F0F5FF">{esc(copy['step2_title'])}</text>
+        <text x="38" y="35.2" font-family="{MONO_FONT}" font-weight="700" font-size="{st2_s_fs:.1f}" letter-spacing="0.4" fill="#8FCFE3">{esc(copy['step2_sub'])}</text>
+      </g>
+
+      <!-- Bottom Full-Width Strip: All 6 Branded Real-Photo Controller Pills -->
+      {_build_fg_footer_pills(locale_id, copy)}
+    </svg>"""
+
+
 def _write_fontconfig(work_dir: Path, fonts_dir: Path) -> Path:
     conf = work_dir / "fonts.conf"
     cache_dir = work_dir / "fc-cache"
@@ -749,6 +1159,56 @@ def prune_for_play(out_dir: Path) -> list[str]:
     return removed
 
 
+def render_feature_graphic(
+    locale_id: str,
+    screenshot_path: Path,
+    out_path: Path,
+    *,
+    strings: dict[str, dict] | None = None,
+) -> Path:
+    if shutil.which("rsvg-convert") is None:
+        raise RuntimeError(
+            "rsvg-convert not found on PATH. Install librsvg2-bin (Debian/Ubuntu) or librsvg (macOS)."
+        )
+    all_strings = strings if strings is not None else load_strings()
+    if locale_id not in all_strings:
+        raise KeyError(f"Unsupported locale {locale_id!r}; available: {sorted(all_strings)}")
+    if not screenshot_path.is_file():
+        raise FileNotFoundError(f"Source screenshot not found: {screenshot_path}")
+
+    copy = all_strings[locale_id]
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    crop_system_bars = has_android_status_bar(screenshot_path)
+
+    with tempfile.TemporaryDirectory(prefix=f"dish_fg_{locale_id}_") as tmp:
+        work = Path(tmp)
+        _stage_assets(work, screenshot_path)
+        fc_conf = _write_fontconfig(work, FONTS_DIR)
+        env = os.environ.copy()
+        env["FONTCONFIG_FILE"] = str(fc_conf)
+
+        svg_path = work / "feature_graphic.svg"
+        svg_path.write_text(
+            build_feature_graphic_svg(
+                locale_id,
+                copy,
+                screen_href="phone_screen.png",
+                crop_system_bars=crop_system_bars,
+            ),
+            encoding="utf-8",
+        )
+        subprocess.run(
+            ["rsvg-convert", str(svg_path), "-o", str(out_path)],
+            check=True,
+            env=env,
+        )
+
+    dims = png_size(out_path)
+    if dims != FEATURE_GRAPHIC_SIZE:
+        raise RuntimeError(f"Expected {FEATURE_GRAPHIC_SIZE[0]}x{FEATURE_GRAPHIC_SIZE[1]} for {out_path}, got {dims}")
+    return out_path
+
+
 def render_locale(
     locale_id: str,
     screenshot_path: Path,
@@ -757,6 +1217,7 @@ def render_locale(
     strings: dict[str, dict] | None = None,
     do_prune: bool = False,
     write_panorama: bool = False,
+    feature_graphic_dir: Path | None = None,
 ) -> tuple[Path, Path]:
     if shutil.which("rsvg-convert") is None:
         raise RuntimeError(
@@ -772,6 +1233,10 @@ def render_locale(
     out_dir.mkdir(parents=True, exist_ok=True)
     p1_out = out_dir / PANEL1_NAME
     p2_out = out_dir / PANEL2_NAME
+    fg_out: Path | None = None
+    if feature_graphic_dir is not None:
+        feature_graphic_dir.mkdir(parents=True, exist_ok=True)
+        fg_out = feature_graphic_dir / feature_graphic_name(locale_id)
 
     crop_system_bars = has_android_status_bar(screenshot_path)
 
@@ -808,10 +1273,34 @@ def render_locale(
                 env=env,
             )
 
+        if fg_out is not None:
+            fg_svg = work / "feature_graphic.svg"
+            fg_svg.write_text(
+                build_feature_graphic_svg(
+                    locale_id,
+                    copy,
+                    screen_href="phone_screen.png",
+                    crop_system_bars=crop_system_bars,
+                ),
+                encoding="utf-8",
+            )
+            subprocess.run(
+                ["rsvg-convert", str(fg_svg), "-o", str(fg_out)],
+                check=True,
+                env=env,
+            )
+
     for out_png in (p1_out, p2_out):
         dims = png_size(out_png)
         if dims != (1080, 1920):
             raise RuntimeError(f"Expected 1080x1920 for {out_png}, got {dims}")
+
+    if fg_out is not None:
+        fg_dims = png_size(fg_out)
+        if fg_dims != FEATURE_GRAPHIC_SIZE:
+            raise RuntimeError(
+                f"Expected {FEATURE_GRAPHIC_SIZE[0]}x{FEATURE_GRAPHIC_SIZE[1]} for {fg_out}, got {fg_dims}"
+            )
 
     if do_prune:
         prune_for_play(out_dir)
@@ -828,19 +1317,21 @@ def find_committed_locale_dir(locale_id: str) -> Path:
 
 
 def stage_all_locales(out_root: Path, *, write_panorama: bool = False) -> list[tuple[str, Path, Path]]:
-    """Copy committed phoneScreenshots for every locale into out_root and generate the upload-ready 8-shot set."""
+    """Copy committed phoneScreenshots for every locale into out_root and generate the upload-ready 8-shot set and feature graphics."""
     all_strings = load_strings()
-    jobs: list[tuple[str, Path, Path]] = []
+    jobs: list[tuple[str, Path, Path, Path]] = []
     for locale_id in sorted(all_strings):
         src_locale = find_committed_locale_dir(locale_id)
         rel_bucket = "android" if (REPO_ROOT / "play" / "metadata" / "android" / locale_id).is_dir() else "unsupported"
         src_shots = src_locale / "images" / "phoneScreenshots"
         src_screen = src_shots / SOURCE_SCREEN_NAME
-        dst_shots = out_root / "play" / "metadata" / rel_bucket / locale_id / "images" / "phoneScreenshots"
+        dst_images = out_root / "play" / "metadata" / rel_bucket / locale_id / "images"
+        dst_shots = dst_images / "phoneScreenshots"
+        dst_fg = dst_images / "featureGraphic"
         if dst_shots.exists():
             shutil.rmtree(dst_shots)
         shutil.copytree(src_shots, dst_shots)
-        jobs.append((locale_id, src_screen, dst_shots))
+        jobs.append((locale_id, src_screen, dst_shots, dst_fg))
 
     results: list[tuple[str, Path, Path]] = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(6, len(jobs))) as ex:
@@ -853,8 +1344,9 @@ def stage_all_locales(out_root: Path, *, write_panorama: bool = False) -> list[t
                 strings=all_strings,
                 do_prune=True,
                 write_panorama=write_panorama,
+                feature_graphic_dir=dst_fg,
             ): loc
-            for loc, src_screen, dst_shots in jobs
+            for loc, src_screen, dst_shots, dst_fg in jobs
         }
         for fut in concurrent.futures.as_completed(futs):
             loc = futs[fut]
@@ -863,16 +1355,49 @@ def stage_all_locales(out_root: Path, *, write_panorama: bool = False) -> list[t
     return sorted(results, key=lambda r: r[0])
 
 
+def update_committed_feature_graphics() -> list[tuple[str, Path]]:
+    """Regenerate the committed 1024x500 featureGraphic PNG for every supported locale."""
+    all_strings = load_strings()
+    jobs: list[tuple[str, Path, Path]] = []
+    for locale_id in sorted(all_strings):
+        loc_dir = find_committed_locale_dir(locale_id)
+        src_screen = loc_dir / "images" / "phoneScreenshots" / SOURCE_SCREEN_NAME
+        fg_dir = loc_dir / "images" / "featureGraphic"
+        fg_dir.mkdir(parents=True, exist_ok=True)
+        for stale in fg_dir.glob("*.png"):
+            if stale.name != feature_graphic_name(locale_id):
+                stale.unlink()
+        jobs.append((locale_id, src_screen, fg_dir / feature_graphic_name(locale_id)))
+
+    results: list[tuple[str, Path]] = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(6, len(jobs))) as ex:
+        futs = {
+            ex.submit(render_feature_graphic, loc, src_screen, dst_png, strings=all_strings): loc
+            for loc, src_screen, dst_png in jobs
+        }
+        for fut in concurrent.futures.as_completed(futs):
+            loc = futs[fut]
+            results.append((loc, fut.result()))
+    return sorted(results, key=lambda r: r[0])
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--locale", help="Single locale tag to render (e.g. en-US, de-DE, bs)")
     parser.add_argument("--screenshot", type=Path, help="Path to the locale's 05_slot_detail.png capture")
     parser.add_argument("--out-dir", type=Path, help="Destination directory for 00a/00b PNGs")
+    parser.add_argument("--feature-graphic-dir", type=Path, help="Optional destination directory for the 1024x500 hero-wireless-<locale>.png feature graphic")
     parser.add_argument("--prune-for-play", action="store_true", help="Drop 05_slot_detail.png and 06_settings.png from --out-dir so phoneScreenshots stays at 8 PNGs")
-    parser.add_argument("--all", action="store_true", help="Stage upload-ready 8-shot phoneScreenshots for every supported locale")
+    parser.add_argument("--all", action="store_true", help="Stage upload-ready 8-shot phoneScreenshots and feature graphics for every supported locale")
     parser.add_argument("--out-root", type=Path, help="Output root when using --all (e.g. build/play-hero-stage)")
+    parser.add_argument("--update-feature-graphics", action="store_true", help="Regenerate committed play/metadata/*/images/featureGraphic/*.png for all locales")
     parser.add_argument("--panorama", action="store_true", help="Also write a 2160x1920 panorama PNG beside the slices")
     args = parser.parse_args(argv)
+
+    if args.update_feature_graphics:
+        for loc, fg_path in update_committed_feature_graphics():
+            print(f"[{loc}] updated {fg_path}")
+        return 0
 
     if args.all:
         if not args.out_root:
@@ -880,11 +1405,11 @@ def main(argv: list[str] | None = None) -> int:
         results = stage_all_locales(args.out_root, write_panorama=args.panorama)
         for loc, p1, p2 in results:
             count = len(list(p1.parent.glob("*.png")))
-            print(f"[{loc}] generated {p1.name}, {p2.name} ({count} PNGs in {p1.parent})")
+            print(f"[{loc}] generated {p1.name}, {p2.name}, and {feature_graphic_name(loc)} ({count} phone PNGs in {p1.parent})")
         return 0
 
     if not (args.locale and args.screenshot and args.out_dir):
-        parser.error("Provide either --all --out-root DIR or --locale LOC --screenshot PNG --out-dir DIR")
+        parser.error("Provide --update-feature-graphics, --all --out-root DIR, or --locale LOC --screenshot PNG --out-dir DIR")
 
     p1, p2 = render_locale(
         args.locale,
@@ -892,8 +1417,12 @@ def main(argv: list[str] | None = None) -> int:
         args.out_dir,
         do_prune=args.prune_for_play,
         write_panorama=args.panorama,
+        feature_graphic_dir=args.feature_graphic_dir,
     )
-    print(f"[{args.locale}] generated {p1} and {p2}")
+    msg = f"[{args.locale}] generated {p1} and {p2}"
+    if args.feature_graphic_dir is not None:
+        msg += f" + {args.feature_graphic_dir / feature_graphic_name(args.locale)}"
+    print(msg)
     return 0
 
 
