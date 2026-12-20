@@ -352,7 +352,7 @@ class ConfigureBindingsViewModel
                     val present = computeSlotPresence(refreshed, devices)
                     _ui.update { state ->
                         if (!state.loaded || loadedSlotId != activeId) return@update state
-                        state.copy(snapshot = refreshed, controllerPresent = present).withCapabilities()
+                        reduceDevicesChangedState(state, refreshed, present, activeId, capabilityComposer)
                     }
                 }
             }

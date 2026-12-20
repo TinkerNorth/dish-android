@@ -106,6 +106,7 @@ class UnifiedBindingFlowTest {
 
     private lateinit var context: Context
     private lateinit var hub: ConnectionCoordinator
+    private lateinit var registry: PhysicalGamepadRegistry
     private lateinit var usb: UsbGamepadManager
     private lateinit var native: PhysicalInputNative
     private lateinit var capabilityComposer: CapabilityComposer
@@ -153,7 +154,7 @@ class UnifiedBindingFlowTest {
         every { hub.bind(any(), any(), any()) } returns true
         every { hub.summary(any()) } answers { connectionsFlow.value.firstOrNull { it.id == firstArg<String>() } }
 
-        val registry: PhysicalGamepadRegistry = mockk(relaxed = true)
+        registry = mockk(relaxed = true)
         every { registry.devices } returns devicesFlow
         usb = mockk(relaxed = true)
         every { usb.controllers } returns usbControllersFlow
@@ -1157,6 +1158,265 @@ class UnifiedBindingFlowTest {
                     ?.directVerified,
             )
         }
+
+    @Test
+    fun `stale Bluetooth pad preserves Usb identity through Claiming and Direct lingering handoff in ConfigureBindingsViewModel`() =
+        runTest(dispatcher) {
+            val btPad = frameworkPad.copy(transport = Transport.Bluetooth)
+            val key = vidPidKey(VID, PID)
+            devicesFlow.value = mapOf(FRAMEWORK_ID to btPad)
+            usbControllersFlow.value = mapOf(key to UsbController(VID, PID, "DualSense", UsbPhase.Routed, usbPresent = true))
+            connectionsFlow.value = listOf(host(HOST_A))
+
+            vm.load(FRAMEWORK_ID.toString())
+            dispatcher.scheduler.advanceUntilIdle()
+            assertEquals(
+                BindingLink.USB,
+                vm.ui.value.snapshot
+                    ?.link,
+            )
+            assertTrue(
+                vm.ui.value.snapshot
+                    ?.directCapable == true,
+            )
+
+            // Phase flips Routed -> Claiming -> Direct while framework BT entry still briefly lingers.
+            usbControllersFlow.value = mapOf(key to UsbController(VID, PID, "DualSense", UsbPhase.Claiming, usbPresent = true))
+            dispatcher.scheduler.advanceUntilIdle()
+            assertEquals(
+                BindingLink.USB,
+                vm.ui.value.snapshot
+                    ?.link,
+            )
+            assertTrue(
+                vm.ui.value.snapshot
+                    ?.directCapable == true,
+            )
+
+            usbControllersFlow.value =
+                mapOf(key to UsbController(VID, PID, "DualSense", UsbPhase.Direct, usbPresent = true, syntheticId = SYNTHETIC_ID))
+            dispatcher.scheduler.advanceUntilIdle()
+            vm.loadOrFollow(FRAMEWORK_ID.toString())
+
+            // Synthetic appears alongside lingering framework pad; ViewModel must seamlessly follow SYNTHETIC_ID.
+            devicesFlow.value = mapOf(FRAMEWORK_ID to btPad, SYNTHETIC_ID to syntheticPad)
+            dispatcher.scheduler.advanceUntilIdle()
+            assertEquals(
+                SYNTHETIC_ID.toString(),
+                vm.ui.value.snapshot
+                    ?.slotId,
+            )
+            assertTrue(vm.ui.value.controllerPresent)
+            assertTrue(vm.ui.value.committedDirectOn)
+        }
+
+    @Test
+    fun `MainShellController with real DetailViewModel preserves Usb identity across Claiming and Direct handoff`() =
+        runTest(dispatcher) {
+            val btPad = frameworkPad.copy(transport = Transport.Bluetooth)
+            val key = vidPidKey(VID, PID)
+            devicesFlow.value = mapOf(FRAMEWORK_ID to btPad)
+            usbControllersFlow.value = mapOf(key to UsbController(VID, PID, "DualSense", UsbPhase.Routed, usbPresent = true))
+            val controller = buildRealMainShellController()
+
+            controller.handle(ShellIntent.SelectController(FRAMEWORK_ID.toString()))
+            assertEquals(
+                Transport.Usb,
+                controller.state.value.selectedControllerIdentity
+                    ?.transport,
+            )
+
+            usbControllersFlow.value = mapOf(key to UsbController(VID, PID, "DualSense", UsbPhase.Claiming, usbPresent = true))
+            controller.reconcileTwinSlot(FRAMEWORK_ID.toString())
+            assertEquals(
+                Transport.Usb,
+                controller.state.value.selectedControllerIdentity
+                    ?.transport,
+            )
+
+            usbControllersFlow.value =
+                mapOf(key to UsbController(VID, PID, "DualSense", UsbPhase.Direct, usbPresent = true, syntheticId = SYNTHETIC_ID))
+            controller.reconcileTwinSlot(FRAMEWORK_ID.toString())
+            assertEquals(
+                Transport.Usb,
+                controller.state.value.selectedControllerIdentity
+                    ?.transport,
+            )
+
+            devicesFlow.value = mapOf(FRAMEWORK_ID to btPad, SYNTHETIC_ID to syntheticPad)
+            val identity = requireNotNull(controller.state.value.selectedControllerIdentity)
+            val effectiveSlotId =
+                resolveCurrentSlotId(identity, devicesFlow.value, activeSlotIds = setOf("virtual", SYNTHETIC_ID.toString()))
+            assertEquals(SYNTHETIC_ID.toString(), effectiveSlotId)
+
+            controller.reconcileTwinSlot(effectiveSlotId)
+            assertEquals(SYNTHETIC_ID.toString(), controller.state.value.selectedSlotId)
+            assertEquals(
+                Transport.Usb,
+                controller.state.value.selectedControllerIdentity
+                    ?.transport,
+            )
+            assertTrue(
+                controller.state.value.selectedControllerIdentity
+                    ?.isUsbSynthetic == true,
+            )
+        }
+
+    @Test
+    fun `unplugging USB cable cleanly demotes promoted Bluetooth identity back to Bluetooth`() =
+        runTest(dispatcher) {
+            val btPad = frameworkPad.copy(transport = Transport.Bluetooth)
+            val key = vidPidKey(VID, PID)
+            devicesFlow.value = mapOf(FRAMEWORK_ID to btPad)
+            usbControllersFlow.value = mapOf(key to UsbController(VID, PID, "DualSense", UsbPhase.Routed, usbPresent = true))
+            val controller = buildRealMainShellController()
+
+            controller.handle(ShellIntent.SelectController(FRAMEWORK_ID.toString()))
+            dispatcher.scheduler.advanceUntilIdle()
+            assertEquals(
+                Transport.Usb,
+                controller.state.value.selectedControllerIdentity
+                    ?.transport,
+            )
+            assertEquals(
+                BindingLink.USB,
+                vm.ui.value.snapshot
+                    ?.link,
+            )
+
+            // USB cable unplugged while pad remains active over Bluetooth.
+            usbControllersFlow.value = emptyMap()
+            dispatcher.scheduler.advanceUntilIdle()
+            controller.reconcileTwinSlot(FRAMEWORK_ID.toString())
+
+            assertEquals(
+                Transport.Bluetooth,
+                controller.state.value.selectedControllerIdentity
+                    ?.transport,
+            )
+            assertEquals(
+                BindingLink.BLUETOOTH,
+                vm.ui.value.snapshot
+                    ?.link,
+            )
+            assertFalse(
+                vm.ui.value.snapshot
+                    ?.directCapable == true,
+            )
+            val demotedIdentity = requireNotNull(controller.state.value.selectedControllerIdentity)
+            assertFalse(isTwinOfIdentity(demotedIdentity, SYNTHETIC_ID.toString(), mapOf(SYNTHETIC_ID to syntheticPad)))
+        }
+
+    @Test
+    fun `onDevicesChanged syncs committedDirectOn when RestoreStuck arrives after Apply error so isDirty clears`() =
+        runTest(dispatcher) {
+            devicesFlow.value = mapOf(SYNTHETIC_ID to syntheticPad)
+            connectionsFlow.value = listOf(host(HOST_A))
+            bindingsFlow.value = mapOf(SYNTHETIC_ID.toString() to HOST_A)
+            satTypesFlow.value = mapOf((HOST_A to SYNTHETIC_ID.toString()) to CONTROLLER_TYPE_PLAYSTATION)
+
+            vm.load(SYNTHETIC_ID.toString())
+            dispatcher.scheduler.advanceUntilIdle()
+            assertTrue(vm.ui.value.committedDirectOn)
+            assertFalse(vm.ui.value.isDirty)
+
+            vm.setDirect(false)
+            assertTrue(vm.ui.value.isDirty)
+
+            // Apply finishes with RestoreStuck error just before devicesFlow propagates restoreStuck = true.
+            vm.onApplyStateChanged(
+                ApplyState.Finished(
+                    errorMessage = "Unplug and reconnect to switch back to Standard.",
+                    warningMessage = null,
+                    hostName = "Desktop A",
+                    controllerName = "DualSense Wireless Controller",
+                    slotId = SYNTHETIC_ID.toString(),
+                ),
+            )
+            assertTrue(vm.ui.value.isDirty)
+
+            devicesFlow.value = mapOf(SYNTHETIC_ID to syntheticPad.copy(restoreStuck = true))
+            dispatcher.scheduler.advanceUntilIdle()
+
+            assertTrue(
+                vm.ui.value.snapshot
+                    ?.directNeedsReplug == true,
+            )
+            assertFalse(vm.ui.value.committedDirectOn)
+            assertFalse(vm.ui.value.isDirty)
+        }
+
+    @Test
+    fun `onDevicesChanged syncs committedDirectOn and draft when RestoreStuck arrives externally without user edits`() =
+        runTest(dispatcher) {
+            devicesFlow.value = mapOf(SYNTHETIC_ID to syntheticPad)
+            connectionsFlow.value = listOf(host(HOST_A))
+            bindingsFlow.value = mapOf(SYNTHETIC_ID.toString() to HOST_A)
+            satTypesFlow.value = mapOf((HOST_A to SYNTHETIC_ID.toString()) to CONTROLLER_TYPE_PLAYSTATION)
+
+            vm.load(SYNTHETIC_ID.toString())
+            dispatcher.scheduler.advanceUntilIdle()
+            assertTrue(vm.ui.value.committedDirectOn)
+            assertEquals(
+                true,
+                vm.ui.value.draft
+                    ?.directOn,
+            )
+            assertFalse(vm.ui.value.isDirty)
+
+            devicesFlow.value = mapOf(SYNTHETIC_ID to syntheticPad.copy(restoreStuck = true))
+            dispatcher.scheduler.advanceUntilIdle()
+
+            assertFalse(vm.ui.value.committedDirectOn)
+            assertEquals(
+                false,
+                vm.ui.value.draft
+                    ?.directOn,
+            )
+            assertFalse(vm.ui.value.isDirty)
+        }
+
+    private fun buildRealMainShellController(): MainShellController {
+        val pads = PhysicalPadSources(registry, native, usb, mockk(relaxed = true), mockk(relaxed = true), controllerDbFlow)
+        val detailVm =
+            ControllerDetailViewModel(
+                context = context,
+                hub = hub,
+                pads = pads,
+                toggles =
+                    SlotToggleStores(
+                        motion = mockk(relaxed = true),
+                        rumble = mockk(relaxed = true),
+                        mic = mockk(relaxed = true),
+                        speaker = mockk(relaxed = true),
+                        trackpadPick = mockk(relaxed = true),
+                    ),
+                deadzones = mockk(relaxed = true),
+                remaps = mockk(relaxed = true),
+                capabilityComposer = capabilityComposer,
+                micPermission = mockk(relaxed = true),
+            )
+        val deps =
+            MainShellDeps(
+                context = context,
+                viewModels =
+                    MainShellViewModels(
+                        main = mockk(relaxed = true) { every { uiState } returns MutableStateFlow(MainUiState()) },
+                        connections = mockk(relaxed = true) { every { ui } returns MutableStateFlow(ConnectionsUiState.Empty) },
+                        detail = detailVm,
+                        settings = mockk(relaxed = true),
+                        binding = vm,
+                        btPairing = mockk(relaxed = true),
+                    ),
+                satellite = mockk(relaxed = true),
+                moonlight = mockk(relaxed = true),
+                btRegistry = mockk(relaxed = true),
+                hub = hub,
+                notifications = mockk(relaxed = true),
+                nav = mockk(relaxed = true),
+            )
+        return MainShellController(deps, MainShellNavigationViewModel(SavedStateHandle()), mockk(relaxed = true))
+    }
 
     private companion object {
         const val FRAMEWORK_ID = 12

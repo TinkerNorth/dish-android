@@ -168,3 +168,26 @@ internal fun reduceApplyErrorState(
         slotId = slotId,
         capabilityComposer = capabilityComposer,
     )
+
+internal fun reduceDevicesChangedState(
+    state: ConfigUiState,
+    refreshed: BindingSnapshot,
+    controllerPresent: Boolean,
+    slotId: String,
+    capabilityComposer: CapabilityComposer,
+): ConfigUiState {
+    val nextCommittedDirect = if (controllerPresent) liveDirectOn(refreshed) else state.committedDirectOn
+    val canSyncDraft = controllerPresent && refreshed.bound && !state.hasUserEditedBinding
+    val nextDraft = if (canSyncDraft) state.draft?.copy(directOn = nextCommittedDirect) else state.draft
+    return resolveStateCapabilities(
+        state =
+            state.copy(
+                snapshot = refreshed,
+                controllerPresent = controllerPresent,
+                committedDirectOn = nextCommittedDirect,
+                draft = nextDraft,
+            ),
+        slotId = slotId,
+        capabilityComposer = capabilityComposer,
+    )
+}
