@@ -471,6 +471,7 @@ class ConfigureBindingsApplyTest {
             usbControllersFlow.value = controller(UsbPhase.Claiming)
             open()
             vm.setDirect(true)
+            vm.setRumble(false)
 
             vm.apply()
             dispatcher.scheduler.runCurrent()
@@ -480,7 +481,7 @@ class ConfigureBindingsApplyTest {
             dispatcher.scheduler.advanceUntilIdle()
 
             verify { hub.bind(SYNTHETIC_ID.toString(), SATELLITE_ID, TYPE) }
-            verify { rumbleStore.setEnabled(SYNTHETIC_ID.toString(), any()) }
+            verify { rumbleStore.setEnabled(SYNTHETIC_ID.toString(), false) }
             assertNull(finished().errorMessage)
         }
 

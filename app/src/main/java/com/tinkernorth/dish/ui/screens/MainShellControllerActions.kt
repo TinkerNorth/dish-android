@@ -66,6 +66,7 @@ internal fun MainShellController.handleControllerAndBindingIntent(
     when (intent) {
         is ShellIntent.OpenEditBinding -> requestOpenEditBinding(intent.slotId, intent.preselectedHostId)
         ShellIntent.CloseEditBinding -> requestCloseEditBinding()
+        ShellIntent.CloseControllerSettingsFromBinding -> closeControllerSettingsFromBinding()
         is ShellIntent.EditBinding -> handleEditBindingIntent(intent.slotId, intent.intent)
         is ShellIntent.BindingPrimary -> handleBindingPrimary(intent.slotId, mainUi)
         is ShellIntent.BindingEdit -> requestOpenEditBinding(intent.slotId)

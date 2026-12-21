@@ -95,7 +95,7 @@ internal fun foldedRecords(
     refiled: RememberedMoonlight,
     pinsAgree: Boolean,
 ): RememberedMoonlight {
-    if (filed == null) return refiled
+    if (filed == null) return refiled.copy(paired = refiled.paired && pinsAgree)
     val trusted = trustedOf(filed, refiled)
     val refiledPickedAnApp = refiled.lastAppId.isNotEmpty()
     return refiled.copy(

@@ -3,13 +3,21 @@
 
 package com.tinkernorth.dish.source.connection
 
+import com.tinkernorth.dish.core.model.CatalogDto
 import com.tinkernorth.dish.core.model.DiscoveredServer
+import com.tinkernorth.dish.core.model.ServerCapabilitiesDto
+import com.tinkernorth.dish.core.net.DiscoveryGateway
+import com.tinkernorth.dish.core.net.HttpReply
 import com.tinkernorth.dish.core.net.isIpv6Literal
 import com.tinkernorth.dish.core.net.isPrivateHostLiteral
 import com.tinkernorth.dish.repository.ConnectionStore
+import com.tinkernorth.dish.repository.RememberedSatellite
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
@@ -105,3 +113,70 @@ private fun isNumericIpv4Literal(host: String): Boolean =
     host.split('.').let { parts -> parts.size == IPV4_PART_COUNT && parts.all { p -> p.isNotEmpty() && p.all { it in '0'..'9' } } }
 
 private const val IPV4_PART_COUNT = 4
+
+private val SATELLITE_CAPABILITY_KEYS =
+    setOf(
+        "protocolVersion",
+        "serverVersion",
+        "maxControllers",
+        "backend",
+        "backends",
+        "host",
+        "motion",
+        "controllerAudio",
+    )
+
+private fun HttpReply?.isOkSatelliteReply(): Boolean {
+    val trusted = this != null && !unreachable && !pinMismatch
+    return trusted && status == HttpURLConnection.HTTP_OK
+}
+
+internal fun isValidSatelliteCapabilitiesReply(
+    reply: HttpReply?,
+    json: Json,
+): Boolean {
+    val body = reply?.takeIf { it.isOkSatelliteReply() }?.body ?: return false
+    val obj = runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject ?: return false
+    val hasKnownKey = obj.keys.any { it in SATELLITE_CAPABILITY_KEYS }
+    val decoded = if (hasKnownKey) runCatching { json.decodeFromString(ServerCapabilitiesDto.serializer(), body) }.getOrNull() else null
+    return decoded != null && decoded.protocolVersion > 0
+}
+
+internal fun isValidSatelliteCatalogReply(
+    reply: HttpReply?,
+    json: Json,
+): Boolean {
+    if (!reply.isOkSatelliteReply()) return false
+    val body = reply?.body ?: return false
+    val decoded = runCatching { json.decodeFromString(CatalogDto.serializer(), body) }.getOrNull()
+    return decoded != null && decoded.controllerTypes.isNotEmpty()
+}
+
+internal suspend fun probeSatelliteAddressChange(
+    existing: RememberedSatellite,
+    target: DiscoveredServer,
+    discoveryRepo: DiscoveryGateway,
+    store: ConnectionStore,
+    json: Json,
+): ConnectionError? {
+    val targetIpChanged = target.ip != existing.ip
+    val pinAtTargetBefore = store.satellitePins.pinnedFingerprint(target.ip)
+    val otherUsesTargetIp = store.remembered().any { it.id != existing.id && it.ip == target.ip }
+    val capReply = replyOrNull { discoveryRepo.serverCapabilities(target.ip, target.httpPort) }
+    val validReply =
+        when {
+            capReply?.pinMismatch == true -> return ConnectionError.IdentityChanged
+            isValidSatelliteCapabilitiesReply(capReply, json) -> true
+            capReply?.status == HttpURLConnection.HTTP_NOT_FOUND -> {
+                val catReply = replyOrNull { discoveryRepo.catalog(target.ip, target.httpPort, "en", etag = null) }
+                if (catReply?.pinMismatch == true) return ConnectionError.IdentityChanged
+                isValidSatelliteCatalogReply(catReply, json)
+            }
+            else -> false
+        }
+    val shouldForgetFreshProbePin = targetIpChanged && pinAtTargetBefore == null && !otherUsesTargetIp
+    if (!validReply && shouldForgetFreshProbePin) {
+        store.satellitePins.forget(target.ip)
+    }
+    return if (validReply) null else ConnectionError.ServerUnreachable
+}

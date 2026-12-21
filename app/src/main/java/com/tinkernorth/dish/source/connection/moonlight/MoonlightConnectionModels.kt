@@ -94,6 +94,11 @@ sealed interface MoonlightError {
         val httpPort: Int,
     ) : MoonlightError
 
+    data class AddressAlreadyInUse(
+        val address: String,
+        val httpPort: Int,
+    ) : MoonlightError
+
     data class NoAppsAvailable(
         val hostName: String,
     ) : MoonlightError

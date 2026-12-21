@@ -106,6 +106,7 @@ internal fun MainShellController.handlePcDetail(
         }
         PcDetailIntent.BindController -> startBindControllerToConnection(connectionId, connectionsUi)
         PcDetailIntent.EditAddress -> openEditAddressForConnection(connectionId)
+        PcDetailIntent.CopyAddress -> copyConnectionAddress(connectionId, connectionsUi)
         is PcDetailIntent.OpenController -> requestOpenEditBinding(intent.slotId)
     }
 }

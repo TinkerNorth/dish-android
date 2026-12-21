@@ -216,4 +216,6 @@
     <string name="edit_address_title">Modifier l\'adresse</string>
     <string name="edit_address_save">Enregistrer l\'adresse</string>
     <string name="deep_link_binding_missing">Cette liaison n\'est pas disponible.</string>
+    <string name="pc_detail_copy_address">Copier l\'adresse</string>
+    <string name="pc_detail_address_copied">Adresse copiée</string>
 </resources>

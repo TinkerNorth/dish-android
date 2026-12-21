@@ -12,6 +12,7 @@ import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.SatelliteSessionState
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnection
 import com.tinkernorth.dish.source.store.ControllerTypeStore
+import com.tinkernorth.dish.source.store.LightBarEnabledStore
 import com.tinkernorth.dish.source.store.SatelliteHostFacts
 import com.tinkernorth.dish.source.store.SlotBindingStore
 import kotlinx.coroutines.flow.StateFlow
@@ -46,6 +47,15 @@ data class ConnectionSummary(
 )
 
 @Singleton
+class SlotBindingStores
+    @Inject
+    constructor(
+        val bindings: SlotBindingStore,
+        val types: ControllerTypeStore,
+        val lightBar: LightBarEnabledStore,
+    )
+
+@Singleton
 class ConnectionCoordinator
     @Inject
     constructor(
@@ -53,12 +63,36 @@ class ConnectionCoordinator
         private val bt: BluetoothGamepadRegistry,
         private val moonlight: com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager,
         private val store: ConnectionStore,
-        private val bindingStore: SlotBindingStore,
-        private val typeStore: ControllerTypeStore,
+        private val slotStores: SlotBindingStores,
         private val hostFacts: SatelliteHostFacts,
         private val composer: ConnectionsComposer,
         private val gamepadRegistry: PhysicalGamepadRegistry,
     ) {
+        internal constructor(
+            satellite: SatelliteConnectionManager,
+            bt: BluetoothGamepadRegistry,
+            moonlight: com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager,
+            store: ConnectionStore,
+            bindingStore: SlotBindingStore,
+            typeStore: ControllerTypeStore,
+            hostFacts: SatelliteHostFacts,
+            composer: ConnectionsComposer,
+            gamepadRegistry: PhysicalGamepadRegistry,
+        ) : this(
+            satellite = satellite,
+            bt = bt,
+            moonlight = moonlight,
+            store = store,
+            slotStores = SlotBindingStores(bindingStore, typeStore, LightBarEnabledStore(null)),
+            hostFacts = hostFacts,
+            composer = composer,
+            gamepadRegistry = gamepadRegistry,
+        )
+
+        private val bindingStore: SlotBindingStore get() = slotStores.bindings
+        private val typeStore: ControllerTypeStore get() = slotStores.types
+        private val lightBarStore: LightBarEnabledStore get() = slotStores.lightBar
+
         val bindings: StateFlow<Map<String, String>> = bindingStore.state
         val satTypes: StateFlow<Map<Pair<String, String>, Int>> = typeStore.state
 
@@ -164,6 +198,7 @@ class ConnectionCoordinator
             toSlotId: String,
         ) {
             if (fromSlotId == toSlotId) return
+            lightBarStore.migrate(fromSlotId, toSlotId)
             val connId = bindingStore.connectionFor(fromSlotId) ?: return
             val type = typeStore.typeFor(connId, fromSlotId)
             if (type != null) typeStore.setType(connId, toSlotId, type)
@@ -181,9 +216,12 @@ class ConnectionCoordinator
             twinSlotId: String?,
             syntheticSlotId: String,
         ) {
-            if (twinSlotId != null && bindingStore.connectionFor(twinSlotId) != null) {
-                migrateSlotBinding(twinSlotId, syntheticSlotId)
-                return
+            if (twinSlotId != null) {
+                lightBarStore.migrate(twinSlotId, syntheticSlotId)
+                if (bindingStore.connectionFor(twinSlotId) != null) {
+                    migrateSlotBinding(twinSlotId, syntheticSlotId)
+                    return
+                }
             }
             val target =
                 connections.value.singleOrNull {

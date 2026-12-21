@@ -282,33 +282,83 @@ class SatelliteConnectionManager
         suspend fun connectManual(server: DiscoveredServer): ManualSatelliteConnectResult = manualConnector.connectManual(server)
 
         /**
-         * Updates the address/ports of a remembered satellite without corrupting TOFU pins,
-         * refreshes its live connection target, and reconnects cleanly.
+         * Resolves, collision-checks, and probes [host] before updating a remembered satellite's
+         * address/ports, tearing down the prior live session before key/pin migration, clearing
+         * stale diagnostics, migrating legacy IDs/facts, and reconnecting cleanly.
          */
-        fun updateRememberedAddress(
+        suspend fun updateRememberedAddress(
             connectionId: String,
-            ip: String,
+            host: String,
             udpPort: Int,
             httpPort: Int,
             pairPort: Int,
+            beforeReconnect: (oldId: String, newId: String) -> Unit = { _, _ -> },
+        ): ManualSatelliteConnectResult =
+            withContext(ioDispatcher) {
+                val existing =
+                    store.remembered().firstOrNull { it.id == connectionId }
+                        ?: return@withContext ManualSatelliteConnectResult.Failed(ConnectionError.ServerUnreachable)
+                val candidate =
+                    existing.toDiscovered().copy(
+                        ip = host,
+                        udpPort = udpPort,
+                        httpPort = httpPort,
+                        pairPort = pairPort,
+                    )
+                val resolved = resolveManualSatelliteServer(candidate)
+                if (resolved is ManualServerResolution.Failed) {
+                    return@withContext ManualSatelliteConnectResult.Failed(resolved.error)
+                }
+                val target = (resolved as ManualServerResolution.Ready).server
+                val newId = satelliteConnectionIdFor(target)
+                val collides =
+                    store.remembered().any { other ->
+                        other.id != connectionId && (other.id == newId || (other.ip == target.ip && other.udpPort == target.udpPort))
+                    }
+                if (collides) {
+                    return@withContext ManualSatelliteConnectResult.Failed(ConnectionError.AddressAlreadyInUse)
+                }
+                val probeErr = probeSatelliteAddressChange(existing, target, discoveryRepo, store, json)
+                if (probeErr != null) {
+                    return@withContext ManualSatelliteConnectResult.Failed(probeErr)
+                }
+                commitRememberedAddressUpdate(connectionId, target, beforeReconnect)
+            }
+
+        private fun commitRememberedAddressUpdate(
+            connectionId: String,
+            target: DiscoveredServer,
+            beforeReconnect: (oldId: String, newId: String) -> Unit,
         ): ManualSatelliteConnectResult {
-            if (isIpv6Literal(ip)) return ManualSatelliteConnectResult.Failed(ConnectionError.Ipv6Unsupported)
-            if (!isPrivateHostLiteral(ip)) return ManualSatelliteConnectResult.Failed(ConnectionError.ServerUnreachable)
+            synchronized(gate.lock) {
+                disconnectAt(connectionId)
+            }
             val updated =
                 store.updateSatelliteAddress(
                     id = connectionId,
-                    ip = ip,
-                    udpPort = udpPort,
-                    httpPort = httpPort,
-                    pairPort = pairPort,
-                ) ?: return ManualSatelliteConnectResult.Failed(ConnectionError.ServerUnreachable)
+                    ip = target.ip,
+                    udpPort = target.udpPort,
+                    httpPort = target.httpPort,
+                    pairPort = target.pairPort,
+                ) ?: return ManualSatelliteConnectResult.Failed(ConnectionError.AddressAlreadyInUse)
+            val finalId = updated.id
             val discovered = updated.toDiscovered()
-            synchronized(gate.lock) {
-                disconnectAt(connectionId)
+            gate.forget(connectionId)
+            protocol.forget(connectionId)
+            if (finalId != connectionId) {
+                gate.forget(finalId)
+                protocol.forget(finalId)
+                hostFacts.migrateConnection(connectionId, finalId)
+                _connections.update { it - connectionId }
+                beforeReconnect(connectionId, finalId)
+            } else {
                 _connections.value[connectionId]?.updateServer(discovered)
             }
+            if (store.satelliteSharedKey(finalId) == null) {
+                return ManualSatelliteConnectResult.PairingRequired(discovered)
+            }
             connect(discovered, ConnectIntent.USER_INITIATED)
-            return ManualSatelliteConnectResult.Connected(connectionId)
+            return ManualSatelliteConnectResult.Connected(finalId)
         }
 
         override suspend fun openPairedSession(

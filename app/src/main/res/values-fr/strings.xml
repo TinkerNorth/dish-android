@@ -297,6 +297,8 @@
     <string name="conn_error_title_pairing_failed">Échec de l\'appairage avec %1$s</string>
     <string name="conn_error_title_session_failed">Impossible de se connecter à %1$s</string>
     <string name="conn_error_title_apply_failed">Manette non configurée sur %1$s</string>
+    <string name="conn_error_title_address_already_in_use">L\'adresse de %1$s est déjà ajoutée</string>
+    <string name="conn_error_address_already_in_use">Une autre connexion enregistrée utilise déjà cette adresse.</string>
     <string name="ml_error_no_host_answered">Aucun hôte Moonlight n\'a répondu à %1$s.</string>
     <string name="ml_error_no_apps">Aucune appli disponible sur %1$s.</string>
     <string name="ml_error_app_removed">%1$s n\'est plus sur %2$s. Choisissez une autre application.</string>
@@ -509,8 +511,8 @@
     <string name="binding_rate_hz_peak">~%1$d Hz</string>
     <string name="binding_rate_pending">…</string>
     <string name="binding_card_not_bound">Non liée</string>
-    <string name="binding_action_configure">Configurer la liaison</string>
-    <string name="binding_activity_title">Configurer la liaison</string>
+    <string name="binding_action_configure">Modifier la liaison</string>
+    <string name="binding_activity_title">Modifier la liaison</string>
     <string name="binding_activity_apply">Appliquer</string>
     <string name="binding_apply_success_title">Liaison appliquée</string>
     <string name="binding_apply_success_detail">%1$s est actif sur %2$s.</string>

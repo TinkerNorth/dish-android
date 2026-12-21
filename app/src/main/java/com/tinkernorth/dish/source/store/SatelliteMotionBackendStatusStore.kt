@@ -54,6 +54,19 @@ class SatelliteMotionBackendStatusStore
             setState { current -> current.filterNot { (k, _) -> k.first == connectionId } }
         }
 
+        fun migrateConnection(
+            oldId: String,
+            newId: String,
+        ) {
+            if (oldId == newId) return
+            setState { current ->
+                val moved = current.filterKeys { it.first == oldId }
+                if (moved.isEmpty()) return@setState current
+                val remaining = current.filterNot { (k, _) -> k.first == oldId }
+                remaining + moved.mapKeys { (k, _) -> newId to k.second }
+            }
+        }
+
         fun slotStatusesFor(
             connectionId: String,
             boundSlotIds: List<String>,

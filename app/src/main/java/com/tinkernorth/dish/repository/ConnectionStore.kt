@@ -102,7 +102,8 @@ class ConnectionStore
 
         /**
          * Updates the network address/ports of an existing remembered satellite without
-         * overwriting any sibling host's pinned certificate or losing this host's pairing key.
+         * overwriting any sibling host's record or pinned certificate, migrating legacy ip:port
+         * ids and shared keys atomically while preserving conflicting pins.
          */
         fun updateSatelliteAddress(
             id: String,
@@ -112,25 +113,50 @@ class ConnectionStore
             pairPort: Int,
         ): RememberedSatellite? {
             val existing = satellites.get(id) ?: return null
-            val oldIp = existing.ip
-            val updated =
+            val candidate =
                 existing.copy(
                     ip = ip,
                     udpPort = udpPort,
                     httpPort = httpPort,
                     pairPort = pairPort,
                 )
-            if (oldIp != ip) {
-                val otherUsesOldIp = satellites.all().any { it.id != id && it.ip == oldIp }
-                if (satellitePins.pinnedFingerprint(ip) == null) {
-                    satellitePins.pinnedFingerprint(oldIp)?.let { satellitePins.pin(ip, it) }
+            val newId = satelliteConnectionIdFor(candidate.toDiscovered())
+            val collides =
+                satellites.all().any { other ->
+                    other.id != id && (other.id == newId || (other.ip == ip && other.udpPort == udpPort))
                 }
-                if (!otherUsesOldIp) {
-                    satellitePins.forget(oldIp)
+            if (collides) return null
+            val updated = candidate.copy(id = newId)
+            migratePinOnManualAddressEdit(id = id, oldIp = existing.ip, newIp = ip)
+            if (newId != id) {
+                if (satelliteKeys.get(newId) == null) {
+                    satelliteKeys.get(id)?.let { satelliteKeys.put(newId, it) }
                 }
+                satellites.put(updated)
+                satelliteKeys.remove(id)
+                satellites.remove(id)
+            } else if (existing != updated) {
+                satellites.put(updated)
             }
-            if (existing != updated) satellites.put(updated)
             return updated
+        }
+
+        private fun migratePinOnManualAddressEdit(
+            id: String,
+            oldIp: String,
+            newIp: String,
+        ) {
+            if (oldIp == newIp) return
+            val otherUsesOldIp = satellites.all().any { it.id != id && it.ip == oldIp }
+            val oldPin = satellitePins.pinnedFingerprint(oldIp)
+            val newPin = satellitePins.pinnedFingerprint(newIp)
+            val conflictingNewPin = oldPin != null && newPin != null && !oldPin.equals(newPin, ignoreCase = true)
+            if (newPin == null && oldPin != null) {
+                satellitePins.pin(newIp, oldPin)
+            }
+            if (!otherUsesOldIp && !conflictingNewPin) {
+                satellitePins.forget(oldIp)
+            }
         }
 
         private fun migratePinOnAddressChange(

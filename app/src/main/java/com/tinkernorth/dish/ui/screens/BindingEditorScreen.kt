@@ -128,7 +128,7 @@ private fun BindingEditorScaffold(
                 .fillMaxSize(),
     ) {
         BindingEditorTopBar(
-            title = stringResource(id = if (ui.isBound) R.string.dish_configure_binding else R.string.dish_bind),
+            title = stringResource(id = if (ui.isBound) R.string.dish_edit_binding else R.string.dish_bind),
             subtitle = ui.controllerName,
             onBack = onRequestLeave,
         )

@@ -58,7 +58,7 @@ internal class ConfigureBindingsApplier(
     fun apply(state: ConfigUiState) {
         val target = resolveApplyTarget(state) ?: return
         if (_applyState.value is ApplyState.Running) return
-        val steps = buildSteps(state)
+        val steps = buildSteps(state, target)
         val rollback = captureRollback(state, target)
         activeRollback = rollback
         _applyState.value = ApplyState.Running(steps, 0)
@@ -93,8 +93,11 @@ internal class ConfigureBindingsApplier(
         val device = initialSlotId.toIntOrNull()?.let { gamepadRegistry.devices.value[it] }
         val priorDesired =
             device?.let { usbGamepadManager.controllers.value[vidPidKey(it.vendorId, it.productId)]?.desired }
-        val offersDirect = target.snapshot.link == BindingLink.USB && target.snapshot.directCapable
-        val switchedToDirect = offersDirect && target.draft.directOn && priorDesired != PathChoice.Direct && device != null
+        val switchedToDirect =
+            shouldApplyDirectPath(state, target) &&
+                target.draft.directOn &&
+                priorDesired != PathChoice.Direct &&
+                device != null
         val priorHostId = hub.bindings.value[initialSlotId] ?: state.committedHostId
         val priorType = priorHostId?.let { hub.satTypes.value[it to initialSlotId] ?: state.committedType }
         return ApplyRollback(
@@ -160,21 +163,31 @@ internal class ConfigureBindingsApplier(
         slotId = slotId,
     )
 
-    // Local delivery gates, persisted per slot. Rumble applies regardless of the controller's
-    // own motor because the phone vibrates as a fallback. Motion and audio are gated on the
-    // path carrying them: writing a mic "on" for a slot with no microphone endpoint would
-    // advertise one the moment the user moved that slot to a host that has one.
+    // Local delivery gates, persisted per slot ONLY when explicitly edited in the binding draft
+    // so EditBindingScreen Apply never overwrites immediate-apply hardware settings changed in
+    // ControllerDetailScreen (D-88).
     private fun persistLocalGates(
         state: ConfigUiState,
         draft: BindingDraft,
         slotId: String,
     ) {
-        if (state.motionAvailable) toggles.motion.setEnabled(slotId, draft.motionOn)
-        toggles.rumble.setEnabled(slotId, draft.rumbleOn)
-        if (state.micAvailable) toggles.mic.setEnabled(slotId, draft.micOn)
-        if (state.speakerAvailable) toggles.speaker.setEnabled(slotId, draft.speakerOn)
+        val edited = state.editedHardwareFields
+        if (DraftHardwareField.MOTION in edited && state.motionAvailable) toggles.motion.setEnabled(slotId, draft.motionOn)
+        if (DraftHardwareField.RUMBLE in edited) toggles.rumble.setEnabled(slotId, draft.rumbleOn)
+        if (DraftHardwareField.MIC in edited && state.micAvailable) toggles.mic.setEnabled(slotId, draft.micOn)
+        if (DraftHardwareField.SPEAKER in edited && state.speakerAvailable) toggles.speaker.setEnabled(slotId, draft.speakerOn)
         val pick = draft.trackpadPick
-        if (state.trackpadChoices.isNotEmpty() && pick != null) toggles.trackpadPick.setPick(slotId, pick)
+        if (DraftHardwareField.TRACKPAD in edited && state.trackpadChoices.isNotEmpty() && pick != null) {
+            toggles.trackpadPick.setPick(slotId, pick)
+        }
+    }
+
+    private fun isSlotCurrentlyPresent(snapshot: BindingSnapshot): Boolean {
+        if (snapshot.link == BindingLink.ONSCREEN) return true
+        val slotId = resolveCurrentSlotId(snapshot)
+        val id = slotId.toIntOrNull() ?: return true
+        val device = gamepadRegistry.devices.value[id]
+        return device != null && !device.isDisconnecting
     }
 
     private suspend fun runApply(
@@ -183,10 +196,14 @@ internal class ConfigureBindingsApplier(
         steps: List<ApplyStep>,
         rollback: ApplyRollback,
     ) {
+        if (!isSlotCurrentlyPresent(target.snapshot)) {
+            finishSlotGoneError(target, target.snapshot.slotId, rollback)
+            return
+        }
         var done = 0
         _applyState.value = ApplyState.Running(steps, done)
 
-        val usbOutcome = applyDirectPathIfOffered(target)
+        val usbOutcome = applyDirectPathIfOffered(state, target)
         if (usbOutcome != null) {
             if (usbOutcome == UsbPathOutcome.STANDARD_RESTORE_FAILED || usbOutcome == UsbPathOutcome.SLOT_DISCONNECTED) {
                 finishUsbStepError(target, rollback, usbOutcome)
@@ -197,55 +214,55 @@ internal class ConfigureBindingsApplier(
         }
 
         val slotId = resolveCurrentSlotId(target.snapshot)
-        persistLocalGates(state, target.draft, slotId)
-
-        val bound = hub.bind(slotId, target.host.id, target.type)
-        if (!bound) {
-            clearActiveTracking(rollback)
-            _applyState.value =
-                finished(
-                    target = target,
-                    slotId = slotId,
-                    errorMessage =
-                        context.getString(R.string.binding_apply_error_slot_gone, target.snapshot.name),
-                )
+        if (!hub.bind(slotId, target.host.id, target.type)) {
+            finishSlotGoneError(target, slotId, rollback)
             return
         }
         rollback.boundSlotId = slotId
+        persistLocalGates(state, target.draft, slotId)
 
         val applied = awaitApplied(target.host, slotId)
         done++
         _applyState.value = ApplyState.Running(steps, done)
-        if (!applied) {
-            clearActiveTracking(rollback)
-            _applyState.value =
-                finished(
-                    target = target,
-                    slotId = slotId,
-                    errorMessage =
-                        context.getString(R.string.binding_apply_error_no_connect, target.host.label),
-                )
-            return
-        }
+        clearActiveTracking(rollback)
+        _applyState.value = buildApplyTerminalState(target, slotId, applied, usbOutcome == UsbPathOutcome.DIRECT_FELL_BACK)
+    }
 
-        val fellBack = usbOutcome == UsbPathOutcome.DIRECT_FELL_BACK
+    private fun finishSlotGoneError(
+        target: ApplyTarget,
+        slotId: String,
+        rollback: ApplyRollback,
+    ) {
         clearActiveTracking(rollback)
         _applyState.value =
             finished(
                 target = target,
                 slotId = slotId,
-                warningMessage =
-                    if (fellBack) {
-                        context.getString(
-                            R.string.binding_apply_warn_detail,
-                            target.snapshot.name,
-                            target.host.label,
-                        )
-                    } else {
-                        null
-                    },
+                errorMessage = context.getString(R.string.binding_apply_error_slot_gone, target.snapshot.name),
             )
     }
+
+    private fun buildApplyTerminalState(
+        target: ApplyTarget,
+        slotId: String,
+        applied: Boolean,
+        fellBack: Boolean,
+    ): ApplyState.Finished =
+        if (!applied) {
+            finished(
+                target = target,
+                slotId = slotId,
+                errorMessage = context.getString(R.string.binding_apply_error_no_connect, target.host.label),
+            )
+        } else {
+            val warning =
+                if (fellBack) {
+                    context.getString(R.string.binding_apply_warn_detail, target.snapshot.name, target.host.label)
+                } else {
+                    null
+                }
+            finished(target = target, slotId = slotId, warningMessage = warning)
+        }
 
     private fun finishUsbStepError(
         target: ApplyTarget,
@@ -274,17 +291,29 @@ internal class ConfigureBindingsApplier(
         }
     }
 
-    // Null when this slot has no Direct path to move; otherwise the settled USB path outcome.
-    private suspend fun applyDirectPathIfOffered(target: ApplyTarget): UsbPathOutcome? {
+    private fun shouldApplyDirectPath(
+        state: ConfigUiState,
+        target: ApplyTarget,
+    ): Boolean {
         val offersDirect = target.snapshot.link == BindingLink.USB && target.snapshot.directCapable
-        if (!offersDirect) return null
+        return offersDirect && (state.hasUserEditedDirect || target.draft.directOn != state.committedDirectOn)
+    }
+
+    // Null when this slot has no Direct path change to apply; otherwise the settled USB path outcome.
+    private suspend fun applyDirectPathIfOffered(
+        state: ConfigUiState,
+        target: ApplyTarget,
+    ): UsbPathOutcome? {
+        if (!shouldApplyDirectPath(state, target)) return null
         return applyUsbPath(target.snapshot.slotId, target.draft.directOn)
     }
 
-    private fun buildSteps(state: ConfigUiState): List<ApplyStep> {
+    private fun buildSteps(
+        state: ConfigUiState,
+        target: ApplyTarget,
+    ): List<ApplyStep> {
         val out = mutableListOf<ApplyStep>()
-        val snapshot = state.snapshot
-        if (snapshot?.link == BindingLink.USB && snapshot.directCapable) {
+        if (shouldApplyDirectPath(state, target)) {
             out += ApplyStep(STEP_DIRECT, context.getString(R.string.binding_label_connection))
         }
         out += ApplyStep(STEP_APPLY, context.getString(R.string.binding_label_destination))

@@ -149,11 +149,15 @@ class D88FourObjectIaTest {
                 mapBindingCard(
                     row(
                         slot = slot("1", bound = sat),
-                        pathCard = usbStandardPath(failure = DirectClaimFailure.PermissionDenied),
+                        pathCard =
+                            usbStandardPath(failure = DirectClaimFailure.PermissionDenied).copy(
+                                standard = PathCapabilities(rumble = true, motion = false),
+                                direct = PathCapabilities(rumble = true, motion = true),
+                            ),
                         motionCap =
                             SlotCapabilities(
                                 controller = micAndMotion,
-                                transport = micAndMotion,
+                                transport = CapabilitySet(setOf(Feature.MIC)),
                                 type = micAndMotion,
                                 host = micAndMotion,
                                 userEnabled = micAndMotion,

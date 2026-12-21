@@ -27,6 +27,7 @@ internal data class PersistedShellNavigationState(
     val selectedControllerIdentity: LogicalControllerIdentity? = null,
     val editingBindingSlotId: String? = null,
     val editingBindingIdentity: LogicalControllerIdentity? = null,
+    val showingControllerSettingsFromBinding: Boolean = false,
     val showingRemapForSlotId: String? = null,
     val selectedConnectionId: String? = null,
     val showAddAddressSheet: Boolean = false,
@@ -70,6 +71,7 @@ class MainShellNavigationViewModel
             const val PREFIX_SELECTED_IDENTITY = "shell_identity"
             const val KEY_EDIT_BINDING_SLOT = "shell_edit_binding_slot"
             const val PREFIX_EDIT_IDENTITY = "shell_edit_identity"
+            const val KEY_CTRL_SETTINGS_FROM_BINDING = "shell_ctrl_settings_from_binding"
             const val KEY_REMAP_SLOT = "shell_remap_slot"
             const val KEY_SELECTED_CONN = "shell_selected_conn"
             const val KEY_ADD_ADDRESS_SHEET = "shell_add_address_sheet"
@@ -85,6 +87,7 @@ class MainShellNavigationViewModel
                 selectedControllerIdentity = restoreIdentity(handle, PREFIX_SELECTED_IDENTITY),
                 editingBindingSlotId = handle.get<String>(KEY_EDIT_BINDING_SLOT),
                 editingBindingIdentity = restoreIdentity(handle, PREFIX_EDIT_IDENTITY),
+                showingControllerSettingsFromBinding = handle.get<Boolean>(KEY_CTRL_SETTINGS_FROM_BINDING) ?: false,
                 showingRemapForSlotId = handle.get<String>(KEY_REMAP_SLOT),
                 selectedConnectionId = handle.get<String>(KEY_SELECTED_CONN),
                 showAddAddressSheet = handle.get<Boolean>(KEY_ADD_ADDRESS_SHEET) ?: false,
@@ -119,6 +122,7 @@ class MainShellNavigationViewModel
             persistIdentity(handle, PREFIX_SELECTED_IDENTITY, state.selectedControllerIdentity)
             handle[KEY_EDIT_BINDING_SLOT] = state.editingBindingSlotId
             persistIdentity(handle, PREFIX_EDIT_IDENTITY, state.editingBindingIdentity)
+            handle[KEY_CTRL_SETTINGS_FROM_BINDING] = state.showingControllerSettingsFromBinding
             handle[KEY_REMAP_SLOT] = state.showingRemapForSlotId
             handle[KEY_SELECTED_CONN] = state.selectedConnectionId
             handle[KEY_ADD_ADDRESS_SHEET] = state.showAddAddressSheet
@@ -148,6 +152,7 @@ internal fun persistedSnapshotOf(state: ShellNavigationState): PersistedShellNav
         selectedControllerIdentity = state.selectedControllerIdentity,
         editingBindingSlotId = state.editingBindingSlotId,
         editingBindingIdentity = state.editingBindingIdentity,
+        showingControllerSettingsFromBinding = state.showingControllerSettingsFromBinding,
         showingRemapForSlotId = state.showingRemapForSlotId,
         selectedConnectionId = state.selectedConnectionId,
         showAddAddressSheet = state.showAddAddressSheet,

@@ -9,6 +9,7 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.Feature
+import com.tinkernorth.dish.core.model.SlotCapabilities
 import com.tinkernorth.dish.hotpath.input.Transport
 import com.tinkernorth.dish.source.usb.DirectClaimFailure
 import com.tinkernorth.dish.ui.common.StatusMarkKind
@@ -114,6 +115,36 @@ private fun directPathHardwareStatus(path: PathCard?): ControllerStatusDisplay? 
             )
 
         else -> null
+    }
+}
+
+internal fun directNeededFeatureEnums(path: PathCard?): Set<Feature> {
+    if (path == null) return emptySet()
+    val canSwitchToDirect = path.directAvailable && path.recognized
+    val alreadyDirect = path.currentMode == InputPathMode.Direct
+    if (!canSwitchToDirect || alreadyDirect) return emptySet()
+    return buildSet {
+        if (path.suggestDirectForTouch) add(Feature.TOUCHPAD)
+        if (!path.standard.motion && path.direct.motion) add(Feature.MOTION)
+        if (!path.standard.rumble && path.direct.rumble) add(Feature.RUMBLE)
+    }
+}
+
+/**
+ * Features unlocked by switching to USB Direct that are actually supported by BOTH the selected
+ * emulated controller type (`typeOk`) and the destination host (`hostOk`).
+ */
+internal fun directUnlockedFeaturesForTarget(
+    path: PathCard?,
+    caps: SlotCapabilities,
+): Set<Feature> {
+    val fromPath = directNeededFeatureEnums(path)
+    val blockedByTransport =
+        caps.controller.features.filterTo(mutableSetOf()) { feature ->
+            feature !in caps.transport
+        }
+    return (fromPath + blockedByTransport).filterTo(mutableSetOf()) { feature ->
+        caps.typeOk(feature) && feature in caps.host
     }
 }
 

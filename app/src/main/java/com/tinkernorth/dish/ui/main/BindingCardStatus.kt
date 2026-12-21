@@ -70,8 +70,17 @@ private fun bindingFeatureProblemStatus(
     hostFeatures: HostFeatureSet?,
 ): BindingStatusDisplay? {
     val problems = mutableListOf<BindingStatusDisplay>()
-    val directNeeded = directNeededFeatures(row.pathCard)
-    val directPermissionNeeded = row.pathCard?.failure == DirectClaimFailure.PermissionDenied
+    val allowDirectFix = bound.kind == ConnectionKind.SATELLITE
+    val directNeeded =
+        if (allowDirectFix) {
+            directUnlockedFeaturesForTarget(row.pathCard, row.motionCap)
+        } else {
+            emptySet()
+        }
+    val directPermissionNeeded =
+        allowDirectFix &&
+            row.pathCard?.failure == DirectClaimFailure.PermissionDenied &&
+            directNeeded.isNotEmpty()
     if (directPermissionNeeded) {
         problems += bindingWarningStatus(R.string.dish_needs_direct, BindingFixDisplay(R.string.dish_allow, BindingFixTarget.USE_DIRECT))
     } else if (directNeeded.isNotEmpty()) {

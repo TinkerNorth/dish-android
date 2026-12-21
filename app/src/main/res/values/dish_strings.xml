@@ -21,7 +21,6 @@
     <!-- At most 15 characters (width budget on the card). -->
     <string name="dish_check_buttons">Check buttons</string>
     <string name="dish_checking_the_pc">Checking the PC…</string>
-    <string name="dish_configure_binding">Configure binding</string>
     <!-- At most 30 characters (width budget on the card). -->
     <string name="dish_confirm_code_on_the_pc">Confirm code on the PC</string>
     <string name="dish_connect">Connect</string>

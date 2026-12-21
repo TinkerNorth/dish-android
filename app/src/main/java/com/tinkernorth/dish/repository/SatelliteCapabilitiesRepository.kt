@@ -46,6 +46,15 @@ class SatelliteCapabilitiesRepository
 
         fun lastFetched(satelliteId: String): ServerCapabilitiesDto? = lastFetched[satelliteId]
 
+        fun migrateConnection(
+            oldId: String,
+            newId: String,
+        ) {
+            if (oldId == newId) return
+            val prior = lastFetched.remove(oldId) ?: return
+            lastFetched.putIfAbsent(newId, prior)
+        }
+
         suspend fun refresh(
             server: DiscoveredServer,
             satelliteId: String,

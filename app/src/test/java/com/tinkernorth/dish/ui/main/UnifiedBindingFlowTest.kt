@@ -1067,6 +1067,7 @@ class UnifiedBindingFlowTest {
                         wiredSwitchAvailable = true,
                     ),
             )
+        val motionOnly = CapabilitySet(setOf(Feature.MOTION))
         val laggedConfig =
             ConfigUiState(
                 loaded = true,
@@ -1079,7 +1080,17 @@ class UnifiedBindingFlowTest {
                         directVerified = true,
                         bound = false,
                     ),
+                hosts = listOf(BindingHost(HOST_A, "Den PC", ConnectionKind.SATELLITE)),
                 draft = BindingDraft(hostId = HOST_A, type = CONTROLLER_TYPE_PLAYSTATION, directOn = false, motionOn = true),
+                capabilities =
+                    SlotCapabilities(
+                        controller = motionOnly,
+                        transport = CapabilitySet.EMPTY,
+                        type = motionOnly,
+                        host = motionOnly,
+                        userEnabled = motionOnly,
+                        runtimeDown = CapabilitySet.EMPTY,
+                    ),
             )
 
         val editUi =

@@ -5,7 +5,6 @@ package com.tinkernorth.dish.ui.main
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.composer.CapabilityComposer
 import com.tinkernorth.dish.composer.ConnectionCoordinator
@@ -224,6 +223,9 @@ class ConfigureBindingsViewModel
                                 committedType = boundType,
                                 committedDirectOn = liveDirectOn(snap),
                                 hasUserEditedBinding = false,
+                                hasUserEditedDirect = false,
+                                editedHardwareFields = emptySet(),
+                                liveMicEnabled = toggles.mic.isEnabled(slotId),
                                 moonlight = null,
                             ).withCapabilities()
                     }
@@ -266,6 +268,10 @@ class ConfigureBindingsViewModel
                 .onEach(::onApplyStateChanged)
                 .flowOn(effectiveComputeDispatcher)
                 .launchIn(viewModelScope)
+            toggles.mic.state
+                .onEach(::onMicStoreChanged)
+                .flowOn(effectiveComputeDispatcher)
+                .launchIn(viewModelScope)
             moonlightController.observeEvents()
         }
 
@@ -293,6 +299,9 @@ class ConfigureBindingsViewModel
                 committedType = boundType,
                 committedDirectOn = liveDirectOn(snapshot),
                 hasUserEditedBinding = false,
+                hasUserEditedDirect = false,
+                editedHardwareFields = emptySet(),
+                liveMicEnabled = toggles.mic.isEnabled(slotId),
             ).withCapabilities()
         }
 
@@ -394,6 +403,17 @@ class ConfigureBindingsViewModel
             }
         }
 
+        private fun onMicStoreChanged(raw: Map<String, Boolean>) {
+            synchronized(slotLock) {
+                val activeId = loadedSlotId ?: return
+                val enabled = raw[activeId] ?: toggles.mic.isEnabled(activeId)
+                _ui.update { state ->
+                    if (!state.loaded || loadedSlotId != activeId || state.liveMicEnabled == enabled) return@update state
+                    state.copy(liveMicEnabled = enabled)
+                }
+            }
+        }
+
         internal fun onApplyStateChanged(apply: ApplyState) {
             val finished = apply as? ApplyState.Finished ?: return
             synchronized(slotLock) {
@@ -428,25 +448,22 @@ class ConfigureBindingsViewModel
                         ?: currentIdentity?.refreshedWith(newSlotId, dev)
                         ?: identityForDevice(newSlotId, dev)
                 val nextSnapshot = buildSnapshot(newSlotId)
-                val nextHosts = buildHosts()
-                val present = computeSlotPresence(nextSnapshot, gamepadRegistry.devices.value)
                 val boundHostId = hub.bindings.value[newSlotId]
-                val boundType = resolvedTypeForHost(hub, boundHostId, newSlotId)
-                val nextDirectOn =
-                    directSeedForSlot(boundHostId != null, dev, desiredUsbPathFor(usbGamepadManager.controllers.value, dev))
-                _ui.update { state ->
-                    if (!state.loaded || loadedSlotId != newSlotId) return@update state
-                    reduceFollowTwinState(
-                        state = state,
+                val desiredPath = desiredUsbPathFor(usbGamepadManager.controllers.value, dev)
+                val input =
+                    FollowTwinInput(
                         newSlotId = newSlotId,
                         nextSnapshot = nextSnapshot,
-                        nextHosts = nextHosts,
-                        controllerPresent = present,
+                        nextHosts = buildHosts(),
+                        controllerPresent = computeSlotPresence(nextSnapshot, devices),
                         boundHostId = boundHostId,
-                        boundType = boundType,
-                        nextDirectOn = nextDirectOn,
-                        capabilityComposer = capabilityComposer,
+                        boundType = resolvedTypeForHost(hub, boundHostId, newSlotId),
+                        nextDirectOn = directSeedForSlot(boundHostId != null, dev, desiredPath),
+                        liveMicEnabled = toggles.mic.isEnabled(newSlotId),
                     )
+                _ui.update { state ->
+                    if (!state.loaded || loadedSlotId != newSlotId) return@update state
+                    reduceFollowTwinState(state, input, capabilityComposer)
                 }
             }
         }
@@ -532,9 +549,9 @@ class ConfigureBindingsViewModel
                 )
             }
 
-        fun setMotion(on: Boolean) = _ui.update { it.copy(draft = it.draft?.copy(motionOn = on)).withCapabilities() }
+        fun setMotion(on: Boolean) = editHardwareField(DraftHardwareField.MOTION) { it.copy(motionOn = on) }
 
-        fun setRumble(on: Boolean) = _ui.update { it.copy(draft = it.draft?.copy(rumbleOn = on)).withCapabilities() }
+        fun setRumble(on: Boolean) = editHardwareField(DraftHardwareField.RUMBLE) { it.copy(rumbleOn = on) }
 
         /**
          * Turning the microphone on is also the moment to ask for it: the grant is what
@@ -542,13 +559,18 @@ class ConfigureBindingsViewModel
          * service claim its microphone type later. Turning it off never asks.
          */
         fun setMic(on: Boolean) {
-            _ui.update { it.copy(draft = it.draft?.copy(micOn = on)).withCapabilities() }
+            editHardwareField(DraftHardwareField.MIC) { it.copy(micOn = on) }
             if (on && !micPermission.granted) _micPermissionRequests.tryEmit(Unit)
         }
 
-        fun setSpeaker(on: Boolean) = _ui.update { it.copy(draft = it.draft?.copy(speakerOn = on)).withCapabilities() }
+        fun setSpeaker(on: Boolean) = editHardwareField(DraftHardwareField.SPEAKER) { it.copy(speakerOn = on) }
 
-        fun setTrackpadPick(pick: TrackpadPick) = _ui.update { it.copy(draft = it.draft?.copy(trackpadPick = pick)).withCapabilities() }
+        fun setTrackpadPick(pick: TrackpadPick) = editHardwareField(DraftHardwareField.TRACKPAD) { it.copy(trackpadPick = pick) }
+
+        private fun editHardwareField(
+            field: DraftHardwareField,
+            transform: (BindingDraft) -> BindingDraft,
+        ) = _ui.update { reduceDraftHardwareEdit(it, field, loadedSlotId, capabilityComposer, transform) }
 
         /** Re-read RECORD_AUDIO: on resume, and when a request the screen launched resolves. */
         fun refreshMicPermission() {
@@ -648,27 +670,13 @@ class ConfigureBindingsViewModel
         }
 
         private fun refreshBluetoothTypeOptions() {
-            _ui.update { state ->
-                state
-                    .copy(
-                        typeOptions = listOf(TypeOption(CONTROLLER_TYPE_XBOX, context.getString(R.string.picker_type_xbox))),
-                        typeFetchFailed = false,
-                        draft = state.draft?.copy(type = CONTROLLER_TYPE_XBOX),
-                    ).withCapabilities()
-            }
+            _ui.update { state -> bluetoothTypeOptionsState(context, state, loadedSlotId, capabilityComposer) }
         }
 
         private fun refreshMoonlightTypeOptions(hostId: String) {
             val stored = loadedSlotId?.let { hub.satTypes.value[hostId to it] }
             val seeded = fromStored(stored ?: moonlight.rememberedEmulatedType(hostId))
-            _ui.update { state ->
-                state
-                    .copy(
-                        typeOptions = buildMoonlightTypeOptions(context),
-                        typeFetchFailed = false,
-                        draft = state.draft?.copy(type = state.draft.type ?: seeded),
-                    ).withCapabilities()
-            }
+            _ui.update { state -> moonlightTypeOptionsState(context, state, seeded, loadedSlotId, capabilityComposer) }
             refreshMoonlight()
         }
 

@@ -216,4 +216,6 @@
     <string name="edit_address_title">Uredi adresu</string>
     <string name="edit_address_save">Sačuvaj adresu</string>
     <string name="deep_link_binding_missing">To povezivanje nije dostupno.</string>
+    <string name="pc_detail_copy_address">Kopiraj adresu</string>
+    <string name="pc_detail_address_copied">Adresa kopirana</string>
 </resources>

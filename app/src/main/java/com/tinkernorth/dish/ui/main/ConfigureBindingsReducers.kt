@@ -83,45 +83,57 @@ internal fun reduceSelectDirectState(
             state.copy(
                 draft = state.draft?.copy(directOn = on),
                 hasUserEditedBinding = state.hasUserEditedBinding || changed,
+                hasUserEditedDirect = true,
             ),
         slotId = slotId,
         capabilityComposer = capabilityComposer,
     )
 }
 
+internal data class FollowTwinInput(
+    val newSlotId: String,
+    val nextSnapshot: BindingSnapshot,
+    val nextHosts: List<BindingHost>,
+    val controllerPresent: Boolean,
+    val boundHostId: String?,
+    val boundType: Int?,
+    val nextDirectOn: Boolean,
+    val liveMicEnabled: Boolean?,
+)
+
 internal fun reduceFollowTwinState(
     state: ConfigUiState,
-    newSlotId: String,
-    nextSnapshot: BindingSnapshot,
-    nextHosts: List<BindingHost>,
-    controllerPresent: Boolean,
-    boundHostId: String?,
-    boundType: Int?,
-    nextDirectOn: Boolean,
+    input: FollowTwinInput,
     capabilityComposer: CapabilityComposer,
 ): ConfigUiState {
+    val draft = state.draft
+    val nextSnapshot = input.nextSnapshot
     val syncDraft =
-        if (!state.hasUserEditedBinding && state.draft != null) {
-            state.draft.copy(
-                hostId = boundHostId ?: state.draft.hostId,
-                type = boundType ?: state.draft.type,
-                directOn = if (nextSnapshot.directCapable) nextDirectOn else state.draft.directOn,
-            )
-        } else {
-            state.draft
+        when {
+            draft == null -> null
+            !state.hasUserEditedBinding ->
+                draft.copy(
+                    hostId = input.boundHostId ?: draft.hostId,
+                    type = input.boundType ?: draft.type,
+                    directOn = if (nextSnapshot.directCapable) input.nextDirectOn else draft.directOn,
+                )
+            !state.hasUserEditedDirect && nextSnapshot.directCapable ->
+                draft.copy(directOn = liveDirectOn(nextSnapshot))
+            else -> draft
         }
     return resolveStateCapabilities(
         state =
             state.copy(
                 snapshot = nextSnapshot,
-                hosts = nextHosts,
-                controllerPresent = controllerPresent,
-                committedHostId = boundHostId,
-                committedType = boundType,
+                hosts = input.nextHosts,
+                controllerPresent = input.controllerPresent,
+                committedHostId = input.boundHostId,
+                committedType = input.boundType,
                 committedDirectOn = liveDirectOn(nextSnapshot),
                 draft = syncDraft,
+                liveMicEnabled = input.liveMicEnabled ?: state.liveMicEnabled,
             ),
-        slotId = newSlotId,
+        slotId = input.newSlotId,
         capabilityComposer = capabilityComposer,
     )
 }
@@ -147,6 +159,8 @@ internal fun reduceApplyFinishedState(
                 committedType = nextDraft?.type,
                 committedDirectOn = liveDirect,
                 hasUserEditedBinding = false,
+                hasUserEditedDirect = false,
+                editedHardwareFields = emptySet(),
             ),
         slotId = slotId,
         capabilityComposer = capabilityComposer,
@@ -176,13 +190,19 @@ internal fun reduceDevicesChangedState(
     slotId: String,
     capabilityComposer: CapabilityComposer,
 ): ConfigUiState {
-    val nextCommittedDirect = if (controllerPresent) liveDirectOn(refreshed) else state.committedDirectOn
-    val canSyncDraft = controllerPresent && refreshed.bound && !state.hasUserEditedBinding
-    val nextDraft = if (canSyncDraft) state.draft?.copy(directOn = nextCommittedDirect) else state.draft
+    val effectiveSnapshot =
+        if (!controllerPresent && refreshed.name.isBlank() && !state.snapshot?.name.isNullOrBlank()) {
+            refreshed.copy(name = state.snapshot.name)
+        } else {
+            refreshed
+        }
+    val nextCommittedDirect = if (controllerPresent) liveDirectOn(effectiveSnapshot) else state.committedDirectOn
+    val canSyncDirect = controllerPresent && !state.hasUserEditedDirect && (effectiveSnapshot.bound || nextCommittedDirect)
+    val nextDraft = if (canSyncDirect) state.draft?.copy(directOn = nextCommittedDirect) else state.draft
     return resolveStateCapabilities(
         state =
             state.copy(
-                snapshot = refreshed,
+                snapshot = effectiveSnapshot,
                 controllerPresent = controllerPresent,
                 committedDirectOn = nextCommittedDirect,
                 draft = nextDraft,

@@ -74,6 +74,13 @@ private class ConnectionsStandaloneModalHolder(
         selectedId = id
     }
 
+    fun repointSelectedConnection(
+        expectedOldId: String,
+        newId: String,
+    ) {
+        if (selectedId == expectedOldId) selectedId = newId
+    }
+
     fun openNewAddressSheet() {
         addressPrefill = null
         showAddSheet = true
@@ -225,15 +232,15 @@ private fun ConnectionsActivityOverlays(
     val prefill = holder.addressPrefill
     val editingId = prefill?.editingConnectionId
     val submitSatellite =
-        remember(actions, editingId) {
+        remember(actions, editingId, holder) {
             DishSuspendCallback<ParsedSatelliteAddress, CustomConnectionSubmitResult> { addr ->
-                actions.submitSatellite(addr, editingId)
+                actions.submitSatellite(addr, editingId, holder::repointSelectedConnection)
             }
         }
     val submitMoonlight =
         remember(actions, editingId, holder) {
             DishSuspendCallback<ParsedHostPort, CustomConnectionSubmitResult> { hp ->
-                actions.submitMoonlight(hp, editingId, holder::selectConnection)
+                actions.submitMoonlight(hp, editingId, holder::repointSelectedConnection)
             }
         }
     if (holder.showAddSheet) {

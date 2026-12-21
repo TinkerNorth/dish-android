@@ -209,4 +209,6 @@
     <string name="edit_address_title">Adresse bearbeiten</string>
     <string name="edit_address_save">Adresse speichern</string>
     <string name="deep_link_binding_missing">Diese Zuordnung ist nicht verfügbar.</string>
+    <string name="pc_detail_copy_address">Adresse kopieren</string>
+    <string name="pc_detail_address_copied">Adresse kopiert</string>
 </resources>

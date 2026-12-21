@@ -298,6 +298,8 @@
     <string name="conn_error_title_pairing_failed">No se pudo emparejar con %1$s</string>
     <string name="conn_error_title_session_failed">No se pudo conectar con %1$s</string>
     <string name="conn_error_title_apply_failed">Mando no configurado en %1$s</string>
+    <string name="conn_error_title_address_already_in_use">La dirección de %1$s ya está añadida</string>
+    <string name="conn_error_address_already_in_use">Otra conexión guardada ya usa esta dirección.</string>
     <string name="ml_error_no_host_answered">Ningún host Moonlight respondió en %1$s.</string>
     <string name="ml_error_no_apps">No hay apps disponibles en %1$s.</string>
     <string name="ml_error_app_removed">%1$s ya no está en %2$s. Elige otra app.</string>
@@ -510,8 +512,8 @@
     <string name="binding_rate_hz_peak">~%1$d Hz</string>
     <string name="binding_rate_pending">…</string>
     <string name="binding_card_not_bound">Sin vincular</string>
-    <string name="binding_action_configure">Configurar vínculo</string>
-    <string name="binding_activity_title">Configurar vínculos</string>
+    <string name="binding_action_configure">Editar vinculación</string>
+    <string name="binding_activity_title">Editar vinculación</string>
     <string name="binding_activity_apply">Aplicar</string>
     <string name="binding_apply_success_title">Vínculo aplicado</string>
     <string name="binding_apply_success_detail">%1$s está activo en %2$s.</string>

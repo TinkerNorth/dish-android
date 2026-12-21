@@ -37,4 +37,16 @@ class SatelliteHostFacts
             deviceName = DeviceNameStore(null, DeviceNameStore.DEFAULT_FALLBACK),
             pointerRefused = PointerRefusedStore(),
         )
+
+        fun migrateConnection(
+            oldId: String,
+            newId: String,
+        ) {
+            if (oldId == newId) return
+            features.migrateConnection(oldId, newId)
+            runtime.migrateConnection(oldId, newId)
+            motionBackend.migrateConnection(oldId, newId)
+            catalog.migrateConnection(oldId, newId)
+            capabilities.migrateConnection(oldId, newId)
+        }
     }

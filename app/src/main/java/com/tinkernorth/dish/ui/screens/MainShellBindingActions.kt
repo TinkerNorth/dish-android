@@ -87,7 +87,7 @@ internal fun MainShellController.handleEditBindingIntent(
 ) {
     val callbacks =
         EditBindingCallbacks(
-            onOpenControllerSettings = ::requestSelectController,
+            onOpenControllerSettings = ::openControllerSettingsFromBinding,
             onManageConnections = ::openManageConnectionsFromBinding,
             onCustomConnection = ::openCustomConnectionFromBinding,
             onRequestMicPermission = hooks::requestMicPermission,

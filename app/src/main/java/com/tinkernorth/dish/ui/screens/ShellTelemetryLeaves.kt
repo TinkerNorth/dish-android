@@ -65,6 +65,7 @@ internal data class SlotDetailStoreSnapshot(
     val trackpad: TrackpadPick?,
     val padSkinOverride: GamepadSkin?,
     val padTitleBarShown: Boolean,
+    val micPermissionGranted: Boolean,
     val remaps: DishMap<RemapButton, RemapButton>,
 )
 
@@ -227,19 +228,21 @@ internal fun DirectPollRateLeaf(
     }
 }
 
-/**
- * Collects the slot-scoped store projections plus [ControllerDetailViewModel.globalFeatures]
- * so editing another controller's deadzone, remap, or toggle never recomposes this detail pane.
- */
+@Immutable
+private data class SlotPerPadToggleSnapshot(
+    val motion: Boolean,
+    val rumble: Boolean,
+    val lightBar: Boolean,
+    val mic: Boolean,
+    val speaker: Boolean,
+    val trackpad: TrackpadPick?,
+)
+
 @Composable
-internal fun collectSlotDetailStoreSnapshot(
+private fun collectSlotPerPadToggles(
     slotId: String,
     detailViewModel: ControllerDetailViewModel,
-): SlotDetailStoreSnapshot {
-    val dzFlow = remember(slotId, detailViewModel) { detailViewModel.deadzoneFor(slotId) }
-    val dzInit = remember(slotId, detailViewModel) { detailViewModel.deadzoneMap.value[slotId] ?: StickDeadzones() }
-    val deadzones by dzFlow.collectAsStateWithLifecycle(initialValue = dzInit)
-    val globals by detailViewModel.globalFeatures.collectAsStateWithLifecycle()
+): SlotPerPadToggleSnapshot {
     val motionFlow = remember(slotId, detailViewModel) { detailViewModel.motionFor(slotId) }
     val motionInit = remember(slotId, detailViewModel) { detailViewModel.motionState.value[slotId] ?: MotionEnabledStore.DEFAULT_ENABLED }
     val motion by motionFlow.collectAsStateWithLifecycle(initialValue = motionInit)
@@ -264,23 +267,44 @@ internal fun collectSlotDetailStoreSnapshot(
     val trackpadFlow = remember(slotId, detailViewModel) { detailViewModel.trackpadFor(slotId) }
     val trackpadInit = remember(slotId, detailViewModel) { detailViewModel.trackpadState.value[slotId] }
     val trackpad by trackpadFlow.collectAsStateWithLifecycle(initialValue = trackpadInit)
+    return remember(motion, rumble, lightBar, mic, speaker, trackpad) {
+        SlotPerPadToggleSnapshot(motion, rumble, lightBar, mic, speaker, trackpad)
+    }
+}
+
+/**
+ * Collects the slot-scoped store projections plus [ControllerDetailViewModel.globalFeatures]
+ * so editing another controller's deadzone, remap, or toggle never recomposes this detail pane.
+ */
+@Composable
+internal fun collectSlotDetailStoreSnapshot(
+    slotId: String,
+    detailViewModel: ControllerDetailViewModel,
+): SlotDetailStoreSnapshot {
+    val dzFlow = remember(slotId, detailViewModel) { detailViewModel.deadzoneFor(slotId) }
+    val dzInit = remember(slotId, detailViewModel) { detailViewModel.deadzoneMap.value[slotId] ?: StickDeadzones() }
+    val deadzones by dzFlow.collectAsStateWithLifecycle(initialValue = dzInit)
+    val globals by detailViewModel.globalFeatures.collectAsStateWithLifecycle()
+    val toggles = collectSlotPerPadToggles(slotId, detailViewModel)
     val padSkinOverride by detailViewModel.padSkinOverride.collectAsStateWithLifecycle()
     val padTitleBarShown by detailViewModel.padTitleBarShown.collectAsStateWithLifecycle()
+    val micPermissionGranted by detailViewModel.micPermissionGranted.collectAsStateWithLifecycle()
     val remapsFlow = remember(slotId, detailViewModel) { detailViewModel.remapsFor(slotId) }
     val remapsInit = remember(slotId, detailViewModel) { detailViewModel.remapMap.value[slotId].orEmpty() }
     val remaps by remapsFlow.collectAsStateWithLifecycle(initialValue = remapsInit)
-    return remember(deadzones, globals, motion, rumble, lightBar, mic, speaker, trackpad, padSkinOverride, padTitleBarShown, remaps) {
+    return remember(deadzones, globals, toggles, padSkinOverride, padTitleBarShown, micPermissionGranted, remaps) {
         SlotDetailStoreSnapshot(
             deadzones = deadzones,
             globals = globals,
-            motion = motion,
-            rumble = rumble,
-            lightBar = lightBar,
-            mic = mic,
-            speaker = speaker,
-            trackpad = trackpad,
+            motion = toggles.motion,
+            rumble = toggles.rumble,
+            lightBar = toggles.lightBar,
+            mic = toggles.mic,
+            speaker = toggles.speaker,
+            trackpad = toggles.trackpad,
             padSkinOverride = padSkinOverride,
             padTitleBarShown = padTitleBarShown,
+            micPermissionGranted = micPermissionGranted,
             remaps = remaps.toDishMap(),
         )
     }

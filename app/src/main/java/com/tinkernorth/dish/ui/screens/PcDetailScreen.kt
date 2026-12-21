@@ -123,6 +123,8 @@ sealed interface PcDetailIntent {
 
     data object EditAddress : PcDetailIntent
 
+    data object CopyAddress : PcDetailIntent
+
     data class OpenController(
         val slotId: String,
     ) : PcDetailIntent
@@ -242,10 +244,12 @@ private fun PcDetailBody(
                 canDisconnect = ui.canDisconnect,
                 disconnectLabelRes = ui.disconnectLabelRes,
                 canEditAddress = ui.canEditAddress,
+                canCopyAddress = !ui.address.isNullOrBlank(),
                 canForget = ui.canForget,
                 canPinShortcut = ui.canPinShortcut,
                 onDisconnect = { onIntent(PcDetailIntent.Disconnect) },
                 onEditAddress = { onIntent(PcDetailIntent.EditAddress) },
+                onCopyAddress = { onIntent(PcDetailIntent.CopyAddress) },
                 onInspect = { onIntent(PcDetailIntent.InspectHost) },
                 onPinShortcut = { onIntent(PcDetailIntent.PinToHomeScreen) },
                 onRequestForget = onRequestForget,
@@ -388,10 +392,12 @@ private fun PcManagementCard(
     canDisconnect: Boolean,
     disconnectLabelRes: Int,
     canEditAddress: Boolean,
+    canCopyAddress: Boolean,
     canForget: Boolean,
     canPinShortcut: Boolean,
     onDisconnect: () -> Unit,
     onEditAddress: () -> Unit,
+    onCopyAddress: () -> Unit,
     onInspect: () -> Unit,
     onPinShortcut: () -> Unit,
     onRequestForget: () -> Unit,
@@ -411,6 +417,12 @@ private fun PcManagementCard(
                 DishSecondaryButton(
                     text = stringResource(id = R.string.pc_detail_edit_address),
                     onClick = onEditAddress,
+                )
+            }
+            if (canCopyAddress) {
+                DishSecondaryButton(
+                    text = stringResource(id = R.string.pc_detail_copy_address),
+                    onClick = onCopyAddress,
                 )
             }
             DishSecondaryButton(

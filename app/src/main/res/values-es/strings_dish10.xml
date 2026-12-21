@@ -216,4 +216,6 @@
     <string name="edit_address_title">Editar dirección</string>
     <string name="edit_address_save">Guardar dirección</string>
     <string name="deep_link_binding_missing">Esa vinculación no está disponible.</string>
+    <string name="pc_detail_copy_address">Copiar dirección</string>
+    <string name="pc_detail_address_copied">Dirección copiada</string>
 </resources>

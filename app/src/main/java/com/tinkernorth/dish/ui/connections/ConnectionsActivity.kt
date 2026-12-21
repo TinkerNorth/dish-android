@@ -2,6 +2,8 @@
 
 package com.tinkernorth.dish.ui.connections
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.result.contract.ActivityResultContracts
@@ -50,6 +52,7 @@ import com.tinkernorth.dish.ui.screens.BindControllerOptionUi
 import com.tinkernorth.dish.ui.screens.CustomConnectionSubmitResult
 import com.tinkernorth.dish.ui.screens.PcDetailIntent
 import com.tinkernorth.dish.ui.screens.PendingBindControllerPicker
+import com.tinkernorth.dish.ui.screens.pcDetailUiFor
 import com.tinkernorth.dish.ui.screens.resolveBoundNamesForConnection
 import com.tinkernorth.dish.ui.screens.resolveConnectionKindForShortcut
 import dagger.hilt.android.AndroidEntryPoint
@@ -190,9 +193,14 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
     internal suspend fun submitManualSatellite(
         address: ParsedSatelliteAddress,
         editingConnectionId: String? = null,
+        onConnectionIdChanged: (oldId: String, newId: String) -> Unit = { _, _ -> },
     ): CustomConnectionSubmitResult =
         if (editingConnectionId != null) {
-            viewModel.updateRememberedSatelliteAddress(editingConnectionId, address)
+            viewModel.updateRememberedSatelliteAddress(
+                connectionId = editingConnectionId,
+                address = address,
+                onHostIdChanged = onConnectionIdChanged,
+            )
         } else {
             viewModel.submitManualSatellite(address)
         }
@@ -200,7 +208,7 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
     internal suspend fun submitManualMoonlight(
         hostPort: ParsedHostPort,
         editingConnectionId: String? = null,
-        onConnectionIdChanged: (String) -> Unit = {},
+        onConnectionIdChanged: (oldId: String, newId: String) -> Unit = { _, _ -> },
     ): CustomConnectionSubmitResult =
         if (editingConnectionId != null) {
             viewModel.updateRememberedMoonlightAddress(
@@ -345,8 +353,26 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
             PcDetailIntent.InspectHost -> nav.toHostInspector(connectionId, hub.summary(connectionId)?.label ?: connectionId)
             PcDetailIntent.PinToHomeScreen -> pinPcShortcut(connectionId, state)
             PcDetailIntent.BindController, PcDetailIntent.EditAddress -> Unit
+            PcDetailIntent.CopyAddress -> copyConnectionAddress(connectionId, state)
             is PcDetailIntent.OpenController -> nav.toConfigureBindings(intent.slotId)
         }
+    }
+
+    private fun copyConnectionAddress(
+        connectionId: String,
+        state: ConnectionsUiState,
+    ) {
+        val address =
+            pcDetailUiFor(this, state, connectionId)
+                ?.address
+                ?.takeIf { it.isNotBlank() } ?: return
+        val clipboard = getSystemService(ClipboardManager::class.java) ?: return
+        clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.pc_detail_copy_address), address))
+        notifications.info(
+            glyph = R.drawable.ic_satellite_connected,
+            title = getString(R.string.pc_detail_address_copied),
+            key = "copy-address",
+        )
     }
 
     private fun pinPcShortcut(
@@ -482,12 +508,13 @@ internal class ConnectionsComposeActions(
     suspend fun submitSatellite(
         address: ParsedSatelliteAddress,
         editingConnectionId: String? = null,
-    ): CustomConnectionSubmitResult = activity.submitManualSatellite(address, editingConnectionId)
+        onConnectionIdChanged: (oldId: String, newId: String) -> Unit = { _, _ -> },
+    ): CustomConnectionSubmitResult = activity.submitManualSatellite(address, editingConnectionId, onConnectionIdChanged)
 
     suspend fun submitMoonlight(
         hostPort: ParsedHostPort,
         editingConnectionId: String? = null,
-        onConnectionIdChanged: (String) -> Unit = {},
+        onConnectionIdChanged: (oldId: String, newId: String) -> Unit = { _, _ -> },
     ): CustomConnectionSubmitResult = activity.submitManualMoonlight(hostPort, editingConnectionId, onConnectionIdChanged)
 
     fun buildBindPickerOrLaunch(

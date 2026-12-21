@@ -150,7 +150,8 @@ class ConfigureBindingsActivity : BaseGamepadHostActivity() {
             finish()
             return
         }
-        viewModel.load(slotId, preselectedHostId = intent.getStringExtra(EXTRA_PRESELECTED_HOST_ID))
+        val preselectedHost = if (savedInstanceState == null) intent.getStringExtra(EXTRA_PRESELECTED_HOST_ID) else null
+        viewModel.loadOrFollow(slotId, preselectedHostId = preselectedHost)
         moonlightPinHost = MoonlightPinDialogHost(this, connectionsViewModel::cancelMoonlightPairing)
         observeActivityStreams()
         val host = ConfigureBindingsHost(this)

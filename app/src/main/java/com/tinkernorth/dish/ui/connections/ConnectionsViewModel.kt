@@ -496,20 +496,27 @@ class ConnectionsViewModel
         internal suspend fun updateRememberedSatelliteAddress(
             connectionId: String,
             address: ParsedSatelliteAddress,
+            onHostIdChanged: (oldId: String, newId: String) -> Unit = { _, _ -> },
             onPairingRequired: (DiscoveredServer) -> Unit = ::openSatellitePairing,
         ): CustomConnectionSubmitResult =
             when (
                 val result =
                     satellite.updateRememberedAddress(
                         connectionId = connectionId,
-                        ip = address.host,
+                        host = address.host,
                         udpPort = address.udpPort,
                         httpPort = address.httpsPort,
                         pairPort = address.httpsPort,
+                        beforeReconnect = hub::retargetConnectionBindings,
                     )
             ) {
-                is ManualSatelliteConnectResult.Connected -> CustomConnectionSubmitResult.Done
+                is ManualSatelliteConnectResult.Connected -> {
+                    if (result.connectionId != connectionId) onHostIdChanged(connectionId, result.connectionId)
+                    CustomConnectionSubmitResult.Done
+                }
                 is ManualSatelliteConnectResult.PairingRequired -> {
+                    val nextId = satelliteConnectionIdFor(result.server)
+                    if (nextId != connectionId) onHostIdChanged(connectionId, nextId)
                     onPairingRequired(result.server)
                     CustomConnectionSubmitResult.Done
                 }
@@ -522,15 +529,20 @@ class ConnectionsViewModel
         internal suspend fun updateRememberedMoonlightAddress(
             connectionId: String,
             hostPort: ParsedHostPort,
-            onHostIdChanged: (String) -> Unit = {},
+            onHostIdChanged: (oldId: String, newId: String) -> Unit = { _, _ -> },
             onPairMoonlight: (MoonlightHost) -> Unit = ::pairMoonlight,
         ): CustomConnectionSubmitResult =
-            when (val result = moonlight.updateRememberedAddress(connectionId, hostPort.host, hostPort.port)) {
+            when (
+                val result =
+                    moonlight.updateRememberedAddress(
+                        oldHostId = connectionId,
+                        address = hostPort.host,
+                        httpPort = hostPort.port,
+                        beforeRemoveOld = hub::retargetConnectionBindings,
+                    )
+            ) {
                 is MoonlightManualAddResult.Added -> {
-                    if (result.host.id != connectionId) {
-                        hub.retargetConnectionBindings(connectionId, result.host.id)
-                        onHostIdChanged(result.host.id)
-                    }
+                    if (result.host.id != connectionId) onHostIdChanged(connectionId, result.host.id)
                     if (!result.alreadyPaired) onPairMoonlight(result.host)
                     CustomConnectionSubmitResult.Done
                 }

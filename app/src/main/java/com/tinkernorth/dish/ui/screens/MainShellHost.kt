@@ -75,7 +75,7 @@ internal data class ShellNavigationState(
     val selectedControllerIdentity: LogicalControllerIdentity? = null,
     val editingBindingSlotId: String? = null,
     val editingBindingIdentity: LogicalControllerIdentity? = null,
-    val editingBindingPreselectedHostId: String? = null,
+    val showingControllerSettingsFromBinding: Boolean = false,
     val showingRemapForSlotId: String? = null,
     val selectedConnectionId: String? = null,
     val showAddAddressSheet: Boolean = false,
@@ -235,6 +235,7 @@ internal class MainShellController(
             it.copy(
                 editingBindingSlotId = newSlotId,
                 editingBindingIdentity = nextIdentity,
+                showingRemapForSlotId = if (it.showingRemapForSlotId != null) newSlotId else null,
             )
         }
     }
@@ -355,8 +356,10 @@ internal class MainShellController(
     private fun handleKeyboardBack() {
         val current = state.value
         when {
-            current.editingBindingSlotId != null -> requestCloseEditBinding()
             current.showingRemapForSlotId != null -> navViewModel.update { it.copy(showingRemapForSlotId = null) }
+            current.editingBindingSlotId != null && current.showingControllerSettingsFromBinding ->
+                closeControllerSettingsFromBinding()
+            current.editingBindingSlotId != null -> requestCloseEditBinding()
             current.place == DishPlace.CONTROLLERS && current.selectedSlotId != null -> selectControllerImmediate(null)
             current.place == DishPlace.CONNECTIONS && current.selectedConnectionId != null -> selectConnection(null)
         }
@@ -379,7 +382,8 @@ internal class MainShellController(
                 place = DishPlace.CONNECTIONS,
                 editingBindingSlotId = null,
                 editingBindingIdentity = null,
-                editingBindingPreselectedHostId = null,
+                showingControllerSettingsFromBinding = false,
+                showingRemapForSlotId = null,
                 showAddAddressSheet = true,
                 addAddressPrefill =
                     AddAddressPrefill(
@@ -419,7 +423,7 @@ internal class MainShellController(
                 place = place,
                 editingBindingSlotId = null,
                 editingBindingIdentity = null,
-                editingBindingPreselectedHostId = null,
+                showingControllerSettingsFromBinding = false,
                 showingRemapForSlotId = null,
                 pendingNavigation = null,
             )
@@ -432,8 +436,12 @@ internal class MainShellController(
     ) {
         val current = state.value
         val identity = current.editingBindingIdentity
-        if (identity != null && isTwinOfIdentity(identity, slotId, deps.detailViewModel.devices.value)) {
-            reconcileEditBindingTwinSlot(slotId)
+        val matchesCurrentEditing =
+            current.editingBindingSlotId == slotId ||
+                (identity != null && isTwinOfIdentity(identity, slotId, deps.detailViewModel.devices.value))
+        if (current.editingBindingSlotId != null && preselectedHostId == null && matchesCurrentEditing) {
+            if (current.showingControllerSettingsFromBinding) closeControllerSettingsFromBinding()
+            if (current.editingBindingSlotId != slotId) reconcileEditBindingTwinSlot(slotId)
             return
         }
         if (isEditBindingDirty() && current.editingBindingSlotId != slotId) {
@@ -459,7 +467,7 @@ internal class MainShellController(
             it.copy(
                 editingBindingSlotId = slotId,
                 editingBindingIdentity = identity,
-                editingBindingPreselectedHostId = preselectedHostId,
+                showingControllerSettingsFromBinding = false,
                 showingRemapForSlotId = null,
                 pendingNavigation = null,
                 pendingBindControllerPicker = null,
@@ -481,7 +489,8 @@ internal class MainShellController(
             it.copy(
                 editingBindingSlotId = null,
                 editingBindingIdentity = null,
-                editingBindingPreselectedHostId = null,
+                showingControllerSettingsFromBinding = false,
+                showingRemapForSlotId = null,
                 pendingNavigation = null,
             )
         }
@@ -512,7 +521,7 @@ internal class MainShellController(
                     selectedControllerIdentity = null,
                     editingBindingSlotId = null,
                     editingBindingIdentity = null,
-                    editingBindingPreselectedHostId = null,
+                    showingControllerSettingsFromBinding = false,
                     showingRemapForSlotId = null,
                     pendingNavigation = null,
                 )
@@ -527,7 +536,7 @@ internal class MainShellController(
                 selectedControllerIdentity = identity,
                 editingBindingSlotId = null,
                 editingBindingIdentity = null,
-                editingBindingPreselectedHostId = null,
+                showingControllerSettingsFromBinding = false,
                 showingRemapForSlotId = null,
                 pendingNavigation = null,
             )
@@ -550,7 +559,8 @@ internal class MainShellController(
                 selectedConnectionId = connectionId,
                 editingBindingSlotId = null,
                 editingBindingIdentity = null,
-                editingBindingPreselectedHostId = null,
+                showingControllerSettingsFromBinding = false,
+                showingRemapForSlotId = null,
                 pendingNavigation = null,
             )
         }
@@ -601,6 +611,7 @@ internal class MainShellController(
             deps.connectionsViewModel.updateRememberedSatelliteAddress(
                 connectionId = editingId,
                 address = address,
+                onHostIdChanged = ::repointSelectedConnectionId,
                 onPairingRequired = ::openPairing,
             )
         } else {
@@ -622,9 +633,16 @@ internal class MainShellController(
         }
     }
 
-    private fun repointSelectedConnectionId(newConnectionId: String) {
+    private fun repointSelectedConnectionId(
+        expectedOldId: String,
+        newConnectionId: String,
+    ) {
         navViewModel.update { current ->
-            if (current.selectedConnectionId != null) current.copy(selectedConnectionId = newConnectionId) else current
+            if (current.selectedConnectionId == expectedOldId) {
+                current.copy(selectedConnectionId = newConnectionId)
+            } else {
+                current
+            }
         }
     }
 

@@ -124,6 +124,7 @@ class ControllerDetailViewModel
         val padSkinOverride: StateFlow<GamepadSkin?> get() = onScreenPad?.skinPreference?.state ?: fallbackSkinOverride.state
         val padTitleBarShown: StateFlow<Boolean>
             get() = onScreenPad?.titleBar?.state ?: fallbackTitleBarState
+        val micPermissionGranted: StateFlow<Boolean> get() = micPermission.state
         val devices: StateFlow<Map<Int, PhysicalGamepadRegistry.Device>> get() = pads.registry.devices
 
         /** Slot-scoped deadzone projection so detail leaves ignore edits to other slots. */

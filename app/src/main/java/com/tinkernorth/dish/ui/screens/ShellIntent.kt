@@ -49,6 +49,8 @@ sealed interface ShellIntent {
 
     data object CloseEditBinding : ShellIntent
 
+    data object CloseControllerSettingsFromBinding : ShellIntent
+
     data class EditBinding(
         val slotId: String,
         val intent: EditBindingIntent,

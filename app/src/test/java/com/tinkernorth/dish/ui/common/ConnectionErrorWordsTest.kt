@@ -37,6 +37,7 @@ private val EVERY_CONNECTION_ERROR: List<ConnectionError> =
         ConnectionError.SessionRefused(REASON),
         ConnectionError.ApplyFailed(SERVER, FAILURES),
         ConnectionError.Ipv6Unsupported,
+        ConnectionError.AddressAlreadyInUse,
     )
 
 private val EVERY_MOONLIGHT_ERROR: List<MoonlightError> =
@@ -44,6 +45,7 @@ private val EVERY_MOONLIGHT_ERROR: List<MoonlightError> =
         MoonlightError.NoHostAnswered(ADDRESS, MoonlightHost.DEFAULT_HTTP_PORT),
         MoonlightError.NoAppsAvailable(SERVER),
         MoonlightError.AppRemoved(SERVER, "Steam"),
+        MoonlightError.AddressAlreadyInUse(ADDRESS, MoonlightHost.DEFAULT_HTTP_PORT),
     )
 
 // Every locale the app ships: lint fails the build on a string missing from any of them.

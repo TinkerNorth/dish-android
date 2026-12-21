@@ -204,7 +204,6 @@ private val DISH_WORD_STRING_IDS =
         R.string.dish_charging,
         R.string.dish_check_buttons,
         R.string.dish_checking_the_pc,
-        R.string.dish_configure_binding,
         R.string.dish_confirm_code_on_the_pc,
         R.string.dish_connect,
         R.string.dish_connected,

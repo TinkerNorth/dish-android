@@ -68,10 +68,7 @@ internal fun dispatchEditBindingIntent(
     if (dispatchDraftPickerIntent(intent, bindingViewModel, callbacks)) return
     when (intent) {
         EditBindingIntent.OpenControllerSettings -> callbacks.onOpenControllerSettings(slotId)
-        EditBindingIntent.SwitchToDirect -> {
-            detailViewModel.setUsbDirect(slotId, true)
-            bindingViewModel.setDirect(true)
-        }
+        EditBindingIntent.SwitchToDirect -> bindingViewModel.setDirect(true)
         EditBindingIntent.RequestMicPermission -> {
             detailViewModel.refreshMicPermission()
             bindingViewModel.requestMicPermission()

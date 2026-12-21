@@ -5,6 +5,7 @@ package com.tinkernorth.dish.ui.screens
 
 import android.content.Context
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.SlotCapabilities
 import com.tinkernorth.dish.ui.kit.DishFactRowUi
@@ -15,13 +16,13 @@ import com.tinkernorth.dish.ui.kit.toDishList
 import com.tinkernorth.dish.ui.main.ApplyState
 import com.tinkernorth.dish.ui.main.BindingCardDisplay
 import com.tinkernorth.dish.ui.main.BindingLink
-import com.tinkernorth.dish.ui.main.BindingSnapshot
 import com.tinkernorth.dish.ui.main.ConfigUiState
 import com.tinkernorth.dish.ui.main.ConfigureBindingsViewModel
 import com.tinkernorth.dish.ui.main.ControllerRow
 import com.tinkernorth.dish.ui.main.HostDestinationMeta
 import com.tinkernorth.dish.ui.main.InputPathMode
 import com.tinkernorth.dish.ui.main.SlotInputType
+import com.tinkernorth.dish.ui.main.directUnlockedFeaturesForTarget
 import com.tinkernorth.dish.ui.main.isPathUnreadable
 import com.tinkernorth.dish.ui.main.isSlotStreaming
 import com.tinkernorth.dish.ui.main.mapBindingCard
@@ -71,7 +72,7 @@ internal fun buildEditBindingUi(
         moonlightSession = configState.moonlightSession,
         blocker = mapBindingBlocker(context, configState.blocker),
         features = previewFeatureChips(context, configState, row?.motionCap).toDishList(),
-        canSwitchToDirect = canSwitchToDirectFor(row, snap, draft?.directOn),
+        canSwitchToDirect = canSwitchToDirectFor(row, configState),
         micNeedsPermission = configState.micNeedsPermission,
         canOpenGamepad = live && row?.slot?.inputType == SlotInputType.VIRTUAL,
         canOpenTouchpad = live && row?.slot?.inputType == SlotInputType.PHYSICAL && row.pointer?.touchpadOpenable == true,
@@ -117,15 +118,27 @@ private fun resolveEditBindingStatus(
 
 private fun canSwitchToDirectFor(
     row: ControllerRow?,
-    snap: BindingSnapshot?,
-    draftDirectOn: Boolean?,
+    configState: ConfigUiState,
 ): Boolean {
+    val host = configState.selectedHost
+    val draft = configState.draft
     val path = row?.pathCard
-    if (path?.currentMode == InputPathMode.Direct) return false
-    val pathCanSwitch =
-        path != null && ((path.directAvailable && path.recognized) || path.wiredSwitchAvailable)
-    val snapCanSwitch = snap?.link == BindingLink.USB && snap.directCapable && draftDirectOn == false
-    return pathCanSwitch || snapCanSwitch
+    val snap = configState.snapshot.takeIf { configState.loaded }
+    val usbCapable =
+        (path != null && ((path.directAvailable && path.recognized) || path.wiredSwitchAvailable)) ||
+            (snap?.link == BindingLink.USB && snap.directCapable)
+    val eligible =
+        host?.kind == ConnectionKind.SATELLITE &&
+            draft != null &&
+            !draft.directOn &&
+            path?.currentMode != InputPathMode.Direct &&
+            usbCapable
+    if (!eligible) return false
+    val caps =
+        configState.capabilities.takeIf { it != SlotCapabilities.NONE }
+            ?: row?.motionCap
+            ?: SlotCapabilities.NONE
+    return directUnlockedFeaturesForTarget(path, caps).isNotEmpty()
 }
 
 private fun liveSlotFactFor(

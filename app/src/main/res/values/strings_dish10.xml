@@ -209,4 +209,6 @@
     <string name="edit_address_title">Edit address</string>
     <string name="edit_address_save">Save address</string>
     <string name="deep_link_binding_missing">That binding is not available.</string>
+    <string name="pc_detail_copy_address">Copy address</string>
+    <string name="pc_detail_address_copied">Address copied</string>
 </resources>

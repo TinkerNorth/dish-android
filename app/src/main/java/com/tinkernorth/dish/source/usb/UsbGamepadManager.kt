@@ -25,6 +25,7 @@ import com.tinkernorth.dish.core.jni.PhysicalInputNative
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.input.Transport
 import com.tinkernorth.dish.source.notification.DishNotifications
+import com.tinkernorth.dish.source.store.LightBarEnabledStore
 import com.tinkernorth.dish.source.store.UsbDefaultPathStore
 import com.tinkernorth.dish.source.store.UsbPathPreferenceStore
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -55,7 +56,15 @@ class UsbGamepadStores
         val defaultPath: UsbDefaultPathStore,
         val descriptors: UsbDescriptorStore,
         val hardware: UsbHardwareStore,
-    )
+        val lightBar: LightBarEnabledStore,
+    ) {
+        internal constructor(
+            pathPrefs: UsbPathPreferenceStore,
+            defaultPath: UsbDefaultPathStore,
+            descriptors: UsbDescriptorStore,
+            hardware: UsbHardwareStore,
+        ) : this(pathPrefs, defaultPath, descriptors, hardware, LightBarEnabledStore(null))
+    }
 
 // Drives one UsbPathMachine (the pure, exhaustively-tested FSM in UsbPathMachine.kt) per physical device.
 // World signals (USB attach/detach, framework presence, permission, claim results, timeouts) become
@@ -78,6 +87,7 @@ class UsbGamepadManager
         private val defaultPath: UsbDefaultPathStore get() = stores.defaultPath
         private val descriptors: UsbDescriptorStore get() = stores.descriptors
         private val hardware: UsbHardwareStore get() = stores.hardware
+        private val lightBar: LightBarEnabledStore get() = stores.lightBar
         private val usbManager = context.getSystemService(Context.USB_SERVICE) as? UsbManager
         private val claimer = UsbDeviceClaimer(native)
 
@@ -93,6 +103,7 @@ class UsbGamepadManager
         private val usbDevices = HashMap<UsbUnitKey, UsbDevice>()
         private val claimedConns = HashMap<UsbUnitKey, ClaimedConn>()
         private val lastFrameworkId = HashMap<UsbUnitKey, Int?>()
+        private val releasedSyntheticId = HashMap<UsbUnitKey, Int>()
         private val timeouts = HashMap<UsbUnitKey, Job>()
         private val directFailures = HashMap<UsbUnitKey, DirectClaimFailure>()
 
@@ -291,6 +302,7 @@ class UsbGamepadManager
                 usbDevices.remove(key)
                 timeouts.remove(key)?.cancel()
                 lastFrameworkId.remove(key)
+                releasedSyntheticId.remove(key)
                 claimedConns.remove(key)?.let { bestEffort { it.connection.close() } }
                 forgetFailure(key, device.vendorId, device.productId)
             }
@@ -344,7 +356,7 @@ class UsbGamepadManager
                 UsbEffect.Reclaim -> runReclaim(key, c)
                 UsbEffect.Release -> releaseToFramework(key)
                 UsbEffect.RequestPermission -> usbDevices[key]?.let { requestPermission(it) }
-                is UsbEffect.BindFramework -> bindTo(fx.frameworkId, c.connId, c.type)
+                is UsbEffect.BindFramework -> bindFrameworkTwin(key, fx.frameworkId, c.connId, c.type)
                 is UsbEffect.RemoveSynthetic -> removeSynthetic(key, fx.syntheticId)
                 UsbEffect.BeginHold -> registry.beginModelTransition(c.vendorId, c.productId)
                 UsbEffect.EndHold -> registry.endModelTransition(c.vendorId, c.productId)
@@ -426,11 +438,13 @@ class UsbGamepadManager
             key: UsbUnitKey,
             c: UsbController,
         ) {
-            val oldPlaceholder = c.syntheticId
+            val oldPlaceholder = c.syntheticId ?: releasedSyntheticId[key]
             val outcome = usbDevices[key]?.let { doClaim(key, it) }
             oldPlaceholder?.let { registry.removeUsbSynthetic(it) }
             when (outcome) {
                 is ClaimOutcome.Ok -> {
+                    oldPlaceholder?.let { lightBar.migrate(it.toString(), outcome.syntheticId.toString()) }
+                    releasedSyntheticId.remove(key)
                     bindTo(outcome.syntheticId, c.connId, c.type)
                     applyEvent(key, UsbEvent.ClaimSucceeded(outcome.syntheticId))
                 }
@@ -503,6 +517,7 @@ class UsbGamepadManager
                 vendorId = device.vendorId,
                 productId = device.productId,
             )
+            routedFrameworkId?.let { lightBar.migrate(it.toString(), pad.syntheticId.toString()) }
             connectionHubProvider.get().bindClaimedSynthetic(routedFrameworkId?.toString(), pad.syntheticId.toString())
             routedFrameworkId?.let { registry.forgetSupersededFramework(it) }
         }
@@ -525,6 +540,7 @@ class UsbGamepadManager
             key: UsbUnitKey,
             syntheticId: Int,
         ) {
+            releasedSyntheticId[key] = syntheticId
             val hub = connectionHubProvider.get()
             val synthSlot = syntheticId.toString()
             val connId = hub.bindings.value[synthSlot]
@@ -534,6 +550,18 @@ class UsbGamepadManager
                 map + (key to c.copy(connId = connId, type = type))
             }
             registry.setUsbSyntheticTransitioning(syntheticId, true)
+        }
+
+        private fun bindFrameworkTwin(
+            key: UsbUnitKey,
+            frameworkId: Int,
+            connId: String?,
+            type: Int?,
+        ) {
+            releasedSyntheticId.remove(key)?.let { fromSynthetic ->
+                lightBar.migrate(fromSynthetic.toString(), frameworkId.toString())
+            }
+            bindTo(frameworkId, connId, type)
         }
 
         private fun bindTo(

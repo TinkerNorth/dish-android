@@ -297,6 +297,8 @@
     <string name="conn_error_title_pairing_failed">Kopplung mit %1$s fehlgeschlagen</string>
     <string name="conn_error_title_session_failed">Verbindung mit %1$s fehlgeschlagen</string>
     <string name="conn_error_title_apply_failed">Controller auf %1$s nicht eingerichtet</string>
+    <string name="conn_error_title_address_already_in_use">Adresse von %1$s bereits vorhanden</string>
+    <string name="conn_error_address_already_in_use">Eine andere gespeicherte Verbindung verwendet diese Adresse bereits.</string>
     <string name="ml_error_no_host_answered">Unter %1$s hat kein Moonlight-Host geantwortet.</string>
     <string name="ml_error_no_apps">Auf %1$s sind keine Apps verfügbar.</string>
     <string name="ml_error_app_removed">%1$s ist auf %2$s nicht mehr vorhanden. Wähle eine andere App.</string>
@@ -502,8 +504,8 @@
     <string name="binding_rate_hz_peak">~%1$d Hz</string>
     <string name="binding_rate_pending">…</string>
     <string name="binding_card_not_bound">Nicht zugeordnet</string>
-    <string name="binding_action_configure">Zuordnung konfigurieren</string>
-    <string name="binding_activity_title">Zuordnung konfigurieren</string>
+    <string name="binding_action_configure">Zuordnung bearbeiten</string>
+    <string name="binding_activity_title">Zuordnung bearbeiten</string>
     <string name="binding_activity_apply">Übernehmen</string>
     <string name="binding_apply_success_title">Zuordnung übernommen</string>
     <string name="binding_apply_success_detail">%1$s ist auf %2$s aktiv.</string>

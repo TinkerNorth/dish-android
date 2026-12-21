@@ -44,6 +44,23 @@ class LightBarEnabledStore
             setState { it + (slotId to enabled) }
         }
 
+        /**
+         * Carries an explicit per-controller light bar preference across USB Standard <-> Direct
+         * twin-slot transitions so turning off a controller's light bar survives path switches.
+         */
+        fun migrate(
+            fromSlotId: String,
+            toSlotId: String,
+        ) {
+            if (fromSlotId == toSlotId) return
+            val existing = state.value[fromSlotId] ?: return
+            prefs?.edit {
+                putBoolean(slotFlagKey(PREFIX, toSlotId), existing)
+                remove(slotFlagKey(PREFIX, fromSlotId))
+            }
+            setState { (it - fromSlotId) + (toSlotId to existing) }
+        }
+
         // Absent entry collapses to DEFAULT_ENABLED; the raw map keeps absence distinct.
         fun isEnabled(slotId: String): Boolean = state.value[slotId] ?: DEFAULT_ENABLED
 

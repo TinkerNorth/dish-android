@@ -65,6 +65,18 @@ class SatelliteHostFeaturesStore
         fun clearConnection(connectionId: String) {
             setState { if (connectionId in it) it - connectionId else it }
         }
+
+        fun migrateConnection(
+            oldId: String,
+            newId: String,
+        ) {
+            if (oldId == newId) return
+            setState { map ->
+                val prior = map[oldId] ?: return@setState map
+                val moved = if (newId in map) map else map + (newId to prior)
+                moved - oldId
+            }
+        }
     }
 
 // A host the store already holds keeps the audio verdict its capabilities probe read, the
