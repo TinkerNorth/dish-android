@@ -557,7 +557,7 @@ jobs:
       # harness cannot linger as a stale committed PNG, and every listing
       # locale must have every form factor: a partial set is a failed
       # capture, not something to paper over with the committed images.
-      - name: Replace committed screenshots with the fresh capture
+      - name: Replace committed screenshots and feature graphics with the fresh capture
         if: ${{ steps.gate.outputs.enabled == 'true' }}
         shell: bash
         run: |
@@ -565,7 +565,7 @@ jobs:
           replaced=0
           for locdir in play/metadata/android/*/; do
             loc=$(basename "$locdir")
-            for form in phoneScreenshots sevenInchScreenshots tenInchScreenshots; do
+            for form in phoneScreenshots sevenInchScreenshots tenInchScreenshots featureGraphic; do
               src="fresh/play/metadata/android/${loc}/images/${form}"
               if ! compgen -G "${src}/*.png" > /dev/null; then
                 echo "::error::No ${form} captures for ${loc} in the screenshots artifacts."
@@ -578,7 +578,7 @@ jobs:
               replaced=$((replaced + $(find "$dest" -name '*.png' | wc -l)))
             done
           done
-          echo "Replaced the committed screenshot set with ${replaced} fresh captures."
+          echo "Replaced the committed screenshots and feature graphics with ${replaced} fresh assets."
 
       - name: Locate signed AAB and mapping
         if: ${{ steps.gate.outputs.enabled == 'true' }}

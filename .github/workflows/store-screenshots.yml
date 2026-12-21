@@ -162,7 +162,8 @@ jobs:
         run: python scripts/check_capture_clean.py captures
 
       # Composite the two panoramic hero phone screenshots (00a_hero_wireless.png
-      # and 00b_hero_bigscreen.png) using this locale's freshly captured
+      # and 00b_hero_bigscreen.png) and the matching 1024x500 feature graphic
+      # (hero-wireless-<locale>.png) using this locale's freshly captured
       # 05_slot_detail.png inside the Pixel 10 Pro bezel, and prune 05_slot_detail
       # + 06_settings so phoneScreenshots stays at Google Play's 8-shot limit.
       - name: Install librsvg for panoramic hero artwork
@@ -172,7 +173,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends librsvg2-bin
 
-      - name: Generate localized panoramic phone hero panels
+      - name: Generate localized panoramic phone hero panels and feature graphic
         if: ${{ matrix.form == 'phone' }}
         env:
           HERO_LOCALE: ${{ matrix.locale }}
@@ -182,6 +183,7 @@ jobs:
             --locale "${HERO_LOCALE}" \
             --screenshot "captures/screengrab/${HERO_LOCALE}/05_slot_detail.png" \
             --out-dir "captures/screengrab/${HERO_LOCALE}" \
+            --feature-graphic-dir "captures/featureGraphic/${HERO_LOCALE}" \
             --prune-for-play
 
       - name: Stage into play/metadata layout
@@ -192,6 +194,11 @@ jobs:
             dest="stage/play/metadata/android/${loc}/images/${{ matrix.form }}Screenshots"
             mkdir -p "$dest"
             cp "$locdir"*.png "$dest/"
+            if [ -d "captures/featureGraphic/${loc}" ]; then
+              fg_dest="stage/play/metadata/android/${loc}/images/featureGraphic"
+              mkdir -p "$fg_dest"
+              cp "captures/featureGraphic/${loc}/"*.png "$fg_dest/"
+            fi
           done
           find stage -name '*.png' | wc -l
 
