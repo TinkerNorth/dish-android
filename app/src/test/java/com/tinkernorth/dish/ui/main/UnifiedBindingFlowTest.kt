@@ -24,7 +24,6 @@ import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.input.Transport
 import com.tinkernorth.dish.repository.SatelliteCapabilitiesRepository
 import com.tinkernorth.dish.repository.SatelliteCatalogRepository
-import com.tinkernorth.dish.repository.TrackpadPick
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightTrustState
@@ -50,10 +49,6 @@ import com.tinkernorth.dish.ui.connections.ConnectionsUiState
 import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
 import com.tinkernorth.dish.ui.connections.MoonlightRow
 import com.tinkernorth.dish.ui.connections.SatelliteRow
-import com.tinkernorth.dish.ui.kit.DishMarkKind
-import com.tinkernorth.dish.ui.kit.DishStatusUi
-import com.tinkernorth.dish.ui.kit.DishTone
-import com.tinkernorth.dish.ui.screens.ControllerDetailUi
 import com.tinkernorth.dish.ui.screens.ControllerDetailViewModel
 import com.tinkernorth.dish.ui.screens.DishPlace
 import com.tinkernorth.dish.ui.screens.DishSettingsViewModel
@@ -65,7 +60,7 @@ import com.tinkernorth.dish.ui.screens.MainShellViewModels
 import com.tinkernorth.dish.ui.screens.PcBoundControllerUi
 import com.tinkernorth.dish.ui.screens.PcDetailIntent
 import com.tinkernorth.dish.ui.screens.ShellIntent
-import com.tinkernorth.dish.ui.screens.buildUnifiedControllerDetailUi
+import com.tinkernorth.dish.ui.screens.buildEditBindingUi
 import com.tinkernorth.dish.ui.screens.featureMatrixChips
 import com.tinkernorth.dish.ui.screens.pcDetailUiFor
 import io.mockk.coEvery
@@ -441,9 +436,9 @@ class UnifiedBindingFlowTest {
         val navVm = MainShellNavigationViewModel(SavedStateHandle())
         val controller = MainShellController(deps, navVm, mockk<MainShellActivityHooks>(relaxed = true))
 
-        controller.handle(ShellIntent.ControllerSecondary(FRAMEWORK_ID.toString()))
+        controller.handle(ShellIntent.SelectController(FRAMEWORK_ID.toString()))
 
-        verify(exactly = 0) { nav.toConfigureBindings(any()) }
+        verify(exactly = 0) { nav.toConfigureBindings(any(), any()) }
         assertEquals(DishPlace.CONTROLLERS, controller.state.value.place)
         assertEquals(FRAMEWORK_ID.toString(), controller.state.value.selectedSlotId)
         assertNotNull(controller.state.value.selectedControllerIdentity)
@@ -455,23 +450,19 @@ class UnifiedBindingFlowTest {
             controller.state.value.selectedControllerIdentity
                 ?.slotId,
         )
+
+        controller.handle(ShellIntent.OpenEditBinding(FRAMEWORK_ID.toString()))
+        assertEquals(FRAMEWORK_ID.toString(), controller.state.value.editingBindingSlotId)
+        controller.reconcileEditBindingTwinSlot(SYNTHETIC_ID.toString())
+        assertEquals(SYNTHETIC_ID.toString(), controller.state.value.editingBindingSlotId)
     }
 
     @Test
-    fun `MainShellController N-14 guard holds pending place change while dirty and discards on confirm`() {
+    fun `MainShellController N-14 guard holds pending place change while EditBinding is dirty and discards on confirm`() {
         val dirtyConfig =
             ConfigUiState(
                 loaded = true,
-                snapshot =
-                    BindingSnapshot(
-                        slotId = FRAMEWORK_ID.toString(),
-                        name = "DualSense",
-                        link = BindingLink.USB,
-                        directCapable = true,
-                        directVerified = true,
-                        bound = false,
-                        directPollHz = 0,
-                    ),
+                snapshot = BindingSnapshot(FRAMEWORK_ID.toString(), "DualSense", BindingLink.USB, true, true, false, 0),
                 hosts = listOf(BindingHost(HOST_A, "Desktop", ConnectionKind.SATELLITE)),
                 draft = BindingDraft(hostId = HOST_B, type = CONTROLLER_TYPE_XBOX, directOn = false, motionOn = true),
                 hasUserEditedBinding = true,
@@ -487,13 +478,11 @@ class UnifiedBindingFlowTest {
                 context = context,
                 viewModels =
                     MainShellViewModels(
-                        main =
-                            mockk<MainViewModel>(relaxed = true) {
-                                every { uiState } returns MutableStateFlow(MainUiState())
-                            },
+                        main = mockk<MainViewModel>(relaxed = true) { every { uiState } returns MutableStateFlow(MainUiState()) },
                         connections =
                             mockk<ConnectionsViewModel>(relaxed = true) {
-                                every { ui } returns MutableStateFlow(ConnectionsUiState.Empty)
+                                every { ui } returns
+                                    MutableStateFlow(ConnectionsUiState.Empty)
                             },
                         detail = detailVm,
                         settings = mockk<DishSettingsViewModel>(relaxed = true),
@@ -509,14 +498,19 @@ class UnifiedBindingFlowTest {
             )
         val controller = MainShellController(deps, MainShellNavigationViewModel(SavedStateHandle()), mockk(relaxed = true))
         controller.handle(ShellIntent.SelectController(FRAMEWORK_ID.toString()))
+        controller.handle(ShellIntent.SelectPlace(DishPlace.HOME))
+        assertEquals(DishPlace.HOME, controller.state.value.place)
+        assertNull(controller.state.value.pendingNavigation)
 
+        controller.handle(ShellIntent.OpenEditBinding(FRAMEWORK_ID.toString()))
         controller.handle(ShellIntent.SelectPlace(DishPlace.CONNECTIONS))
-        assertEquals(DishPlace.CONTROLLERS, controller.state.value.place)
+        assertEquals(DishPlace.HOME, controller.state.value.place)
         assertEquals(ShellIntent.SelectPlace(DishPlace.CONNECTIONS), controller.state.value.pendingNavigation)
 
         controller.handle(ShellIntent.ConfirmDiscardNavigation)
         verify(exactly = 1) { bindingVm.discardDraft() }
         assertEquals(DishPlace.CONNECTIONS, controller.state.value.place)
+        assertNull(controller.state.value.editingBindingSlotId)
         assertNull(controller.state.value.pendingNavigation)
     }
 
@@ -675,7 +669,7 @@ class UnifiedBindingFlowTest {
     }
 
     @Test
-    fun `MainShellController OpenController opens bound controller inside unified screen`() {
+    fun `MainShellController PcDetail OpenController jumps straight to Edit Binding for that controller`() {
         val detailVm: ControllerDetailViewModel =
             mockk(relaxed = true) {
                 every { devices } returns MutableStateFlow(mapOf(FRAMEWORK_ID to frameworkPad))
@@ -707,8 +701,9 @@ class UnifiedBindingFlowTest {
         controller.handle(ShellIntent.SelectPlace(DishPlace.CONNECTIONS))
         controller.handle(ShellIntent.PcDetail(HOST_A, PcDetailIntent.OpenController("12")))
 
-        assertEquals(DishPlace.CONTROLLERS, controller.state.value.place)
-        assertEquals("12", controller.state.value.selectedSlotId)
+        assertEquals(DishPlace.CONNECTIONS, controller.state.value.place)
+        assertEquals("12", controller.state.value.editingBindingSlotId)
+        verify(atLeast = 1) { bindingVm.loadOrFollow("12") }
     }
 
     @Test
@@ -925,7 +920,7 @@ class UnifiedBindingFlowTest {
         }
 
     @Test
-    fun `MainShellController reconcileTwinSlot always calls loadOrFollow and refreshes identity on transport flip`() {
+    fun `MainShellController twin reconciliation refreshes identity on Controller Detail and calls loadOrFollow on Edit Binding`() {
         val btPad = frameworkPad.copy(transport = Transport.Bluetooth)
         val devicesState = MutableStateFlow(mapOf(FRAMEWORK_ID to btPad))
         val detailVm: ControllerDetailViewModel =
@@ -963,11 +958,21 @@ class UnifiedBindingFlowTest {
 
         devicesState.value = mapOf(FRAMEWORK_ID to frameworkPad)
         controller.reconcileTwinSlot(FRAMEWORK_ID.toString())
-
-        verify(atLeast = 2) { bindingVm.loadOrFollow(FRAMEWORK_ID.toString()) }
         assertEquals(
             Transport.Usb,
             controller.state.value.selectedControllerIdentity
+                ?.transport,
+        )
+
+        // Edit Binding twin reconciliation also refreshes identity and keeps bindingViewModel following.
+        devicesState.value = mapOf(FRAMEWORK_ID to btPad)
+        controller.handle(ShellIntent.OpenEditBinding(FRAMEWORK_ID.toString()))
+        devicesState.value = mapOf(FRAMEWORK_ID to frameworkPad)
+        controller.reconcileEditBindingTwinSlot(FRAMEWORK_ID.toString())
+        verify(atLeast = 2) { bindingVm.loadOrFollow(FRAMEWORK_ID.toString()) }
+        assertEquals(
+            Transport.Usb,
+            controller.state.value.editingBindingIdentity
                 ?.transport,
         )
     }
@@ -1062,10 +1067,6 @@ class UnifiedBindingFlowTest {
                         wiredSwitchAvailable = true,
                     ),
             )
-        val detailVm =
-            mockk<ControllerDetailViewModel>(relaxed = true) {
-                every { detailFor(row) } returns baseDetailUi(FRAMEWORK_ID.toString(), usbDirectCapable = true, usbDirectEnabled = false)
-            }
         val laggedConfig =
             ConfigUiState(
                 loaded = true,
@@ -1073,65 +1074,26 @@ class UnifiedBindingFlowTest {
                     BindingSnapshot(
                         slotId = FRAMEWORK_ID.toString(),
                         name = "DualSense",
-                        link = BindingLink.BLUETOOTH,
-                        directCapable = false,
+                        link = BindingLink.USB,
+                        directCapable = true,
                         directVerified = true,
                         bound = false,
                     ),
-                draft = BindingDraft(hostId = HOST_A, type = CONTROLLER_TYPE_PLAYSTATION, directOn = true, motionOn = true),
+                draft = BindingDraft(hostId = HOST_A, type = CONTROLLER_TYPE_PLAYSTATION, directOn = false, motionOn = true),
             )
 
-        val overlaid =
-            buildUnifiedControllerDetailUi(
+        val editUi =
+            buildEditBindingUi(
                 context = context,
                 row = row,
-                detailViewModel = detailVm,
                 bindingViewModel = vm,
                 configState = laggedConfig,
                 applyState = ApplyState.Idle,
                 hostMetaById = emptyMap(),
             )
 
-        assertTrue(overlaid?.usbDirectCapable == true)
-        assertTrue(overlaid?.usbDirectEnabled == true)
+        assertTrue(editUi?.canSwitchToDirect == true)
     }
-
-    private fun baseDetailUi(
-        slotId: String,
-        usbDirectCapable: Boolean,
-        usbDirectEnabled: Boolean,
-    ): ControllerDetailUi =
-        ControllerDetailUi(
-            slotId = slotId,
-            name = "DualSense",
-            transportLabel = "Bluetooth",
-            status = DishStatusUi(DishMarkKind.DOT, DishTone.MUTED, "Ready"),
-            isBound = false,
-            isStreaming = false,
-            boundHostLabel = null,
-            emulateLabel = null,
-            motionAvailable = false,
-            motionEnabled = false,
-            motionOffInSettings = false,
-            rumbleAvailable = false,
-            rumbleEnabled = false,
-            rumbleOffInSettings = false,
-            trackpadChoices = emptyList(),
-            trackpadPick = TrackpadPick.OFF,
-            touchpadOffInSettings = false,
-            micAvailable = false,
-            micEnabled = false,
-            micNeedsPermission = false,
-            speakerAvailable = false,
-            speakerEnabled = false,
-            usbDirectCapable = usbDirectCapable,
-            usbDirectEnabled = usbDirectEnabled,
-            showDeadzonesAndRemap = true,
-            leftDeadzone = 0f,
-            rightDeadzone = 0f,
-            remapOverrideCount = 0,
-            features = emptyList(),
-        )
 
     @Test
     fun `snapshot directVerified updates reactively once deferred controller database loads`() =
@@ -1272,10 +1234,16 @@ class UnifiedBindingFlowTest {
             val controller = buildRealMainShellController()
 
             controller.handle(ShellIntent.SelectController(FRAMEWORK_ID.toString()))
+            controller.handle(ShellIntent.OpenEditBinding(FRAMEWORK_ID.toString()))
             dispatcher.scheduler.advanceUntilIdle()
             assertEquals(
                 Transport.Usb,
                 controller.state.value.selectedControllerIdentity
+                    ?.transport,
+            )
+            assertEquals(
+                Transport.Usb,
+                controller.state.value.editingBindingIdentity
                     ?.transport,
             )
             assertEquals(
@@ -1288,10 +1256,17 @@ class UnifiedBindingFlowTest {
             usbControllersFlow.value = emptyMap()
             dispatcher.scheduler.advanceUntilIdle()
             controller.reconcileTwinSlot(FRAMEWORK_ID.toString())
+            controller.reconcileEditBindingTwinSlot(FRAMEWORK_ID.toString())
+            dispatcher.scheduler.advanceUntilIdle()
 
             assertEquals(
                 Transport.Bluetooth,
                 controller.state.value.selectedControllerIdentity
+                    ?.transport,
+            )
+            assertEquals(
+                Transport.Bluetooth,
+                controller.state.value.editingBindingIdentity
                     ?.transport,
             )
             assertEquals(
@@ -1318,10 +1293,16 @@ class UnifiedBindingFlowTest {
 
             // Before Pad B's framework InputDevice arrives, Pad A is transiently promoted.
             controller.handle(ShellIntent.SelectController(FRAMEWORK_ID.toString()))
+            controller.handle(ShellIntent.OpenEditBinding(FRAMEWORK_ID.toString()))
             dispatcher.scheduler.advanceUntilIdle()
             assertEquals(
                 Transport.Usb,
                 controller.state.value.selectedControllerIdentity
+                    ?.transport,
+            )
+            assertEquals(
+                Transport.Usb,
+                controller.state.value.editingBindingIdentity
                     ?.transport,
             )
 
@@ -1329,10 +1310,17 @@ class UnifiedBindingFlowTest {
             devicesFlow.value = mapOf(FRAMEWORK_ID to btPadA, SECOND_PAD_ID to secondSameModelPad)
             dispatcher.scheduler.advanceUntilIdle()
             controller.reconcileTwinSlot(FRAMEWORK_ID.toString())
+            controller.reconcileEditBindingTwinSlot(FRAMEWORK_ID.toString())
+            dispatcher.scheduler.advanceUntilIdle()
 
             assertEquals(
                 Transport.Bluetooth,
                 controller.state.value.selectedControllerIdentity
+                    ?.transport,
+            )
+            assertEquals(
+                Transport.Bluetooth,
+                controller.state.value.editingBindingIdentity
                     ?.transport,
             )
             assertEquals(

@@ -6,42 +6,35 @@ package com.tinkernorth.dish.ui.screens
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionKind
+import com.tinkernorth.dish.composer.ConnectionSummary
+import com.tinkernorth.dish.core.model.GamepadSkin
 import com.tinkernorth.dish.repository.TrackpadPick
 import com.tinkernorth.dish.source.store.GlobalFeatureSettings
+import com.tinkernorth.dish.source.store.LightBarEnabledStore
 import com.tinkernorth.dish.source.store.MicEnabledStore
 import com.tinkernorth.dish.source.store.MotionEnabledStore
 import com.tinkernorth.dish.source.store.RemapButton
 import com.tinkernorth.dish.source.store.RumbleEnabledStore
 import com.tinkernorth.dish.source.store.SpeakerEnabledStore
 import com.tinkernorth.dish.source.store.StickDeadzones
-import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
-import com.tinkernorth.dish.ui.connections.PcSessionTelemetry
-import com.tinkernorth.dish.ui.connections.PcStatusTelemetry
-import com.tinkernorth.dish.ui.connections.remainingRetrySeconds
 import com.tinkernorth.dish.ui.kit.DishCapabilityChip
 import com.tinkernorth.dish.ui.kit.DishCardFactRow
-import com.tinkernorth.dish.ui.kit.DishFactRowUi
 import com.tinkernorth.dish.ui.kit.DishMap
-import com.tinkernorth.dish.ui.kit.DishPcCardUi
-import com.tinkernorth.dish.ui.kit.DishSlotMeter
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTone
 import com.tinkernorth.dish.ui.kit.foreground
 import com.tinkernorth.dish.ui.kit.toDishMap
+import com.tinkernorth.dish.ui.main.BindingRatesDisplay
 import com.tinkernorth.dish.ui.main.ConfigureBindingsViewModel
 import com.tinkernorth.dish.ui.main.ControllerBatteryTelemetry
 import com.tinkernorth.dish.ui.main.ControllerRateTelemetry
@@ -50,15 +43,14 @@ import com.tinkernorth.dish.ui.main.InputPathMode
 import com.tinkernorth.dish.ui.main.MainViewModel
 import com.tinkernorth.dish.ui.main.RatesDisplay
 import com.tinkernorth.dish.ui.main.SlotInputType
+import com.tinkernorth.dish.ui.main.bindingRatesDisplayFor
 import com.tinkernorth.dish.ui.main.controllerRatesDisplayFor
+import com.tinkernorth.dish.ui.main.isPathUnreadable
 import com.tinkernorth.dish.ui.main.isSlotStreaming
 import com.tinkernorth.dish.ui.theme.DishSpace
-import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
-import kotlinx.coroutines.delay
 import java.util.Locale
 
-private const val RETRY_TICK_MS = 1_000L
 private const val LEAF_SUMMARY_TRAVERSAL = 0f
 
 @Immutable
@@ -67,9 +59,12 @@ internal data class SlotDetailStoreSnapshot(
     val globals: GlobalFeatureSettings,
     val motion: Boolean,
     val rumble: Boolean,
+    val lightBar: Boolean,
     val mic: Boolean,
     val speaker: Boolean,
     val trackpad: TrackpadPick?,
+    val padSkinOverride: GamepadSkin?,
+    val padTitleBarShown: Boolean,
     val remaps: DishMap<RemapButton, RemapButton>,
 )
 
@@ -99,8 +94,65 @@ internal fun ControllerBatteryLeaf(
 }
 
 /**
- * `O(visible)` input-rate and motion-rate leaf for a controller card. Idle and Bluetooth cards
- * render their static fact without subscribing to [MainViewModel.rateTelemetryFor].
+ * `O(visible)` live rate + host RTT leaf for a [DishBindingCard] (`500 Hz · 4 ms`, `Direct link`,
+ * or `Paused`). Never subscribes to rate or RTT streams when paused or Bluetooth.
+ */
+@Composable
+internal fun BindingRateLeaf(
+    slotId: String,
+    row: ControllerRow?,
+    main: MainViewModel,
+) {
+    val currentRow = row ?: return
+    val bound = currentRow.slot.boundStatus ?: return
+    val context = LocalContext.current
+    val rates =
+        when {
+            isPathUnreadable(currentRow.pathCard) ||
+                currentRow.slot.isDisconnecting ||
+                !isSlotStreaming(bound, currentRow.slotAssignment) ->
+                BindingRatesDisplay.Paused
+            bound.kind == ConnectionKind.BLUETOOTH -> BindingRatesDisplay.DirectLink
+            else -> collectLiveBindingRates(slotId = slotId, row = currentRow, bound = bound, main = main)
+        }
+    val fact = remember(context, rates) { formatBindingRatesFact(context, rates) }
+    DishCardFactRow(
+        fact = fact,
+        modifier = Modifier.padding(top = DishSpace.rowGap).semantics { traversalIndex = LEAF_SUMMARY_TRAVERSAL },
+    )
+}
+
+@Composable
+private fun collectLiveBindingRates(
+    slotId: String,
+    row: ControllerRow,
+    bound: ConnectionSummary,
+    main: MainViewModel,
+): BindingRatesDisplay {
+    val rateFlow = remember(slotId, main) { main.rateTelemetryFor(slotId) }
+    val rate by rateFlow.collectAsStateWithLifecycle(initialValue = ControllerRateTelemetry())
+    val rttFlow = remember(bound.id, main) { main.hostRttFor(bound.id) }
+    val rttMs by rttFlow.collectAsStateWithLifecycle(initialValue = null)
+    val directHz =
+        if (row.pathCard?.currentMode == InputPathMode.Direct) {
+            val pollFlow = remember(slotId, main) { main.directPollRateFor(slotId) }
+            pollFlow.collectAsStateWithLifecycle(initialValue = row.pathCard.directPollHz.takeIf { it > 0 }).value
+        } else {
+            row.pathCard?.directPollHz
+        }
+    return bindingRatesDisplayFor(
+        row = row,
+        bound = bound,
+        inputRates = rate.inputRates,
+        screenPeakHz = rate.screenPeakHz,
+        directPollHz = directHz,
+        rttMs = rttMs,
+    )
+}
+
+/**
+ * `O(visible)` input-rate and motion-rate leaf for live hardware telemetry. Idle and Bluetooth
+ * states render their static fact without subscribing to [MainViewModel.rateTelemetryFor].
  */
 @Composable
 internal fun ControllerRateLeaf(
@@ -113,9 +165,9 @@ internal fun ControllerRateLeaf(
     val bound = currentRow.slot.boundStatus
     val rates =
         when {
-            bound?.kind == ConnectionKind.BLUETOOTH -> RatesDisplay.Empty(R.string.card_value_not_available)
+            bound?.kind == ConnectionKind.BLUETOOTH -> RatesDisplay.Empty(R.string.dish_direct_link)
             currentRow.slot.isDisconnecting || !isSlotStreaming(bound, currentRow.slotAssignment) ->
-                RatesDisplay.Empty(R.string.card_value_not_streaming)
+                RatesDisplay.Empty(R.string.dish_paused)
             else -> collectLiveControllerRates(slotId = slotId, row = currentRow, main = main)
         }
     val fact = remember(context, rates) { formatRatesFact(context, rates) }
@@ -148,97 +200,6 @@ private fun collectLiveControllerRates(
     )
 }
 
-/** `O(visible)` live RTT badge leaf for a PC card's status row. */
-@Composable
-internal fun PcStatusTelemetryLeaf(
-    connectionId: String,
-    connections: ConnectionsViewModel,
-) {
-    val flow = remember(connectionId, connections) { connections.pcStatusTelemetryFor(connectionId) }
-    val status by flow.collectAsStateWithLifecycle(initialValue = PcStatusTelemetry())
-    val latency = status.latencyText ?: return
-    DishText(
-        text = latency,
-        style = DishType.monoDetail,
-        color = DishTheme.colors.muted,
-    )
-}
-
-/**
- * `O(visible)` live session occupancy, slot meter, and retry countdown leaf for a PC card.
- * Seeds initial values from [card] so frame 0 never jumps before the telemetry flow emits.
- */
-@Composable
-internal fun PcSessionTelemetryLeaf(
-    card: DishPcCardUi,
-    connections: ConnectionsViewModel,
-) {
-    val flow = remember(card.id, connections) { connections.pcSessionTelemetryFor(card.id) }
-    val initial =
-        remember(card.id, card.ownSlots, card.otherSlots, card.maxSlots, card.showSlotMeter) {
-            PcSessionTelemetry(
-                ownSlots = card.ownSlots,
-                otherSlots = card.otherSlots,
-                maxSlots = card.maxSlots,
-                showSlotMeter = card.showSlotMeter,
-            )
-        }
-    val telemetry by flow.collectAsStateWithLifecycle(initialValue = initial)
-    val retryAtMs = telemetry.retryAtMs
-    if (retryAtMs != null) {
-        RetryCountdownFactRow(
-            retryAtMs = retryAtMs,
-            fallbackFact = card.sessionFact,
-        )
-    } else {
-        val summary = telemetry.occupancySummary
-        val fact = if (summary != null) card.sessionFact.copy(value = summary) else card.sessionFact
-        DishCardFactRow(
-            fact = fact,
-            modifier = Modifier.padding(top = DishSpace.s4).semantics { traversalIndex = LEAF_SUMMARY_TRAVERSAL },
-        )
-    }
-    if (telemetry.showSlotMeter && telemetry.maxSlots > 0) {
-        DishSlotMeter(
-            ownSlots = telemetry.ownSlots,
-            otherSlots = telemetry.otherSlots,
-            maxSlots = telemetry.maxSlots,
-            modifier = Modifier.padding(top = DishSpace.s3),
-        )
-    }
-}
-
-@Composable
-private fun RetryCountdownFactRow(
-    retryAtMs: Long,
-    fallbackFact: DishFactRowUi,
-) {
-    var remainingSec by remember(retryAtMs) {
-        mutableIntStateOf(remainingRetrySeconds(retryAtMs, System.currentTimeMillis()) ?: 0)
-    }
-    LaunchedEffect(retryAtMs) {
-        while (true) {
-            val next = remainingRetrySeconds(retryAtMs, System.currentTimeMillis()) ?: 0
-            remainingSec = next
-            if (next <= 0) break
-            delay(RETRY_TICK_MS)
-        }
-    }
-    val fact =
-        if (remainingSec > 0) {
-            fallbackFact.copy(
-                value = pluralStringResource(R.plurals.dish_retrying_in_n_s_slots_held, remainingSec, remainingSec),
-                tone = DishTone.WARNING,
-            )
-        } else {
-            fallbackFact
-        }
-    DishCardFactRow(
-        fact = fact,
-        modifier = Modifier.padding(top = DishSpace.s4).semantics { traversalIndex = LEAF_SUMMARY_TRAVERSAL },
-    )
-}
-
 /** `O(visible)` live Direct-USB poll-rate chip leaf for controller detail's Input path card. */
 @Composable
 internal fun DirectPollRateLeaf(
@@ -267,7 +228,7 @@ internal fun DirectPollRateLeaf(
 }
 
 /**
- * Collects the seven slot-scoped store projections plus [ControllerDetailViewModel.globalFeatures]
+ * Collects the slot-scoped store projections plus [ControllerDetailViewModel.globalFeatures]
  * so editing another controller's deadzone, remap, or toggle never recomposes this detail pane.
  */
 @Composable
@@ -285,6 +246,12 @@ internal fun collectSlotDetailStoreSnapshot(
     val rumbleFlow = remember(slotId, detailViewModel) { detailViewModel.rumbleFor(slotId) }
     val rumbleInit = remember(slotId, detailViewModel) { detailViewModel.rumbleState.value[slotId] ?: RumbleEnabledStore.DEFAULT_ENABLED }
     val rumble by rumbleFlow.collectAsStateWithLifecycle(initialValue = rumbleInit)
+    val lightBarFlow = remember(slotId, detailViewModel) { detailViewModel.lightBarFor(slotId) }
+    val lightBarInit =
+        remember(slotId, detailViewModel) {
+            detailViewModel.lightBarState.value[slotId] ?: LightBarEnabledStore.DEFAULT_ENABLED
+        }
+    val lightBar by lightBarFlow.collectAsStateWithLifecycle(initialValue = lightBarInit)
     val micFlow = remember(slotId, detailViewModel) { detailViewModel.micFor(slotId) }
     val micInit = remember(slotId, detailViewModel) { detailViewModel.micState.value[slotId] ?: MicEnabledStore.DEFAULT_ENABLED }
     val mic by micFlow.collectAsStateWithLifecycle(initialValue = micInit)
@@ -297,10 +264,24 @@ internal fun collectSlotDetailStoreSnapshot(
     val trackpadFlow = remember(slotId, detailViewModel) { detailViewModel.trackpadFor(slotId) }
     val trackpadInit = remember(slotId, detailViewModel) { detailViewModel.trackpadState.value[slotId] }
     val trackpad by trackpadFlow.collectAsStateWithLifecycle(initialValue = trackpadInit)
+    val padSkinOverride by detailViewModel.padSkinOverride.collectAsStateWithLifecycle()
+    val padTitleBarShown by detailViewModel.padTitleBarShown.collectAsStateWithLifecycle()
     val remapsFlow = remember(slotId, detailViewModel) { detailViewModel.remapsFor(slotId) }
     val remapsInit = remember(slotId, detailViewModel) { detailViewModel.remapMap.value[slotId].orEmpty() }
     val remaps by remapsFlow.collectAsStateWithLifecycle(initialValue = remapsInit)
-    return remember(deadzones, globals, motion, rumble, mic, speaker, trackpad, remaps) {
-        SlotDetailStoreSnapshot(deadzones, globals, motion, rumble, mic, speaker, trackpad, remaps.toDishMap())
+    return remember(deadzones, globals, motion, rumble, lightBar, mic, speaker, trackpad, padSkinOverride, padTitleBarShown, remaps) {
+        SlotDetailStoreSnapshot(
+            deadzones = deadzones,
+            globals = globals,
+            motion = motion,
+            rumble = rumble,
+            lightBar = lightBar,
+            mic = mic,
+            speaker = speaker,
+            trackpad = trackpad,
+            padSkinOverride = padSkinOverride,
+            padTitleBarShown = padTitleBarShown,
+            remaps = remaps.toDishMap(),
+        )
     }
 }

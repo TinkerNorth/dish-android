@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -28,10 +27,10 @@ import com.tinkernorth.dish.ui.kit.DishSelectableRadioRow
 import com.tinkernorth.dish.ui.kit.DishSpinner
 import com.tinkernorth.dish.ui.kit.DishStatusDot
 import com.tinkernorth.dish.ui.kit.DishText
+import com.tinkernorth.dish.ui.kit.DishTextButton
 import com.tinkernorth.dish.ui.kit.DishTonalButton
 import com.tinkernorth.dish.ui.kit.DishTone
 import com.tinkernorth.dish.ui.kit.DishWrapRow
-import com.tinkernorth.dish.ui.kit.toDishList
 import com.tinkernorth.dish.ui.main.TypeLoad
 import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
@@ -40,7 +39,7 @@ import com.tinkernorth.dish.ui.theme.DishType
 import java.util.Locale
 
 @Composable
-internal fun UnifiedInputPathSection(
+internal fun HardwareInputPathSection(
     ui: ControllerDetailUi,
     onIntent: (ControllerDetailIntent) -> Unit,
     directPollBadge: (@Composable () -> Unit)? = null,
@@ -114,8 +113,8 @@ private fun InputPathDirectBadge(ui: ControllerDetailUi) {
 
 @Composable
 internal fun UnifiedDestinationSection(
-    ui: ControllerDetailUi,
-    onIntent: (ControllerDetailIntent) -> Unit,
+    ui: EditBindingUi,
+    onIntent: (EditBindingIntent) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
         DishEyebrow(text = stringResource(id = R.string.dish_sends_to))
@@ -132,11 +131,11 @@ internal fun UnifiedDestinationSection(
                     verticalSpacing = DishSpace.s3,
                 ) {
                     ManageConnectionsButton(
-                        onManageConnections = { onIntent(ControllerDetailIntent.ManageConnections) },
+                        onManageConnections = { onIntent(EditBindingIntent.ManageConnections) },
                     )
                     DishSecondaryButton(
                         text = stringResource(id = R.string.dish_custom_connection),
-                        onClick = { onIntent(ControllerDetailIntent.CustomConnection) },
+                        onClick = { onIntent(EditBindingIntent.CustomConnection) },
                         iconRes = R.drawable.ic_add,
                     )
                 }
@@ -151,12 +150,12 @@ internal fun UnifiedDestinationSection(
                         DestinationHostRadioRow(
                             host = host,
                             selected = host.id == ui.selectedHostId,
-                            onSelect = { onIntent(ControllerDetailIntent.SelectHost(host.id)) },
+                            onSelect = { onIntent(EditBindingIntent.SelectHost(host.id)) },
                         )
                     }
                 }
             }
-            ManageConnectionsButton(onManageConnections = { onIntent(ControllerDetailIntent.ManageConnections) })
+            ManageConnectionsButton(onManageConnections = { onIntent(EditBindingIntent.ManageConnections) })
         }
     }
 }
@@ -205,8 +204,8 @@ private fun ManageConnectionsButton(onManageConnections: () -> Unit) {
 
 @Composable
 internal fun UnifiedEmulateAsSection(
-    ui: ControllerDetailUi,
-    onIntent: (ControllerDetailIntent) -> Unit,
+    ui: EditBindingUi,
+    onIntent: (EditBindingIntent) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
         DishEyebrow(text = stringResource(id = R.string.dish_emulate_as))
@@ -230,18 +229,16 @@ internal fun UnifiedEmulateAsSection(
             ui.typeLoad == TypeLoad.Loading -> EmulateTypesLoadingCard()
             ui.typeLoad == TypeLoad.Error ->
                 DishErrorBanner(
-                    message = stringResource(id = R.string.dish_couldn_t_bind),
+                    message = stringResource(id = R.string.dish_couldn_t_apply),
                     actionLabel = stringResource(id = R.string.dish_try_again),
-                    onAction = { onIntent(ControllerDetailIntent.RetryTypeLoad) },
+                    onAction = { onIntent(EditBindingIntent.RetryTypeLoad) },
                 )
-            else -> {
-                val types = remember(ui.types) { ui.types.toDishList() }
+            else ->
                 EmulateTypesRadioList(
-                    types = types,
+                    types = ui.types,
                     selectedTypeId = ui.selectedTypeId,
-                    onSelectType = { onIntent(ControllerDetailIntent.SelectType(it)) },
+                    onSelectType = { onIntent(EditBindingIntent.SelectType(it)) },
                 )
-            }
         }
     }
 }
@@ -259,7 +256,7 @@ private fun EmulateTypesLoadingCard() {
                 strokeWidth = TYPE_SPINNER_STROKE,
             )
             DishText(
-                text = stringResource(id = R.string.dish_checking_the_pc),
+                text = stringResource(id = R.string.dish_checking),
                 style = DishType.detail,
                 color = DishTheme.colors.muted,
             )
@@ -301,15 +298,20 @@ private fun LastUsedTypeTrailing(lastUsedHere: Boolean) {
     }
 }
 
+/**
+ * Live `What reaches your game` (`F1`–`F3`) preview with inline quick-fixes (`Switch to Direct`
+ * and `Allow` microphone permission) so users never bounce tabs while editing a binding.
+ */
 @Composable
 internal fun UnifiedFeaturePreviewSection(
-    hasSelectedHost: Boolean,
-    features: DishList<FeaturePreviewChipUi>,
+    ui: EditBindingUi,
+    onIntent: (EditBindingIntent) -> Unit,
 ) {
+    val hasSelectedHost = ui.selectedHostId != null
     Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s3)) {
         DishEyebrow(text = stringResource(id = R.string.binding_what_reaches_game))
         DishCard {
-            if (!hasSelectedHost || features.isEmpty()) {
+            if (!hasSelectedHost || ui.features.isEmpty()) {
                 DishText(
                     text = stringResource(id = R.string.binding_select_destination_hint),
                     style = DishType.detail,
@@ -321,11 +323,35 @@ internal fun UnifiedFeaturePreviewSection(
                     verticalSpacing = DishSpace.s3,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    features.forEach { item ->
+                    ui.features.forEach { item ->
                         key(item.label) {
                             DishCapabilityChip(
                                 label = item.label,
                                 tone = if (item.active) DishTone.PRIMARY else DishTone.MUTED,
+                            )
+                        }
+                    }
+                }
+                if (ui.canSwitchToDirect || ui.micNeedsPermission) {
+                    Spacer(modifier = Modifier.height(DishSpace.s4))
+                    DishWrapRow(
+                        horizontalSpacing = DishSpace.s3,
+                        verticalSpacing = DishSpace.s2,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        if (ui.canSwitchToDirect) {
+                            DishTextButton(
+                                text = stringResource(id = R.string.edit_binding_switch_to_direct),
+                                onClick = { onIntent(EditBindingIntent.SwitchToDirect) },
+                            )
+                        }
+                        if (ui.micNeedsPermission) {
+                            val micAccessLabel = stringResource(id = R.string.dish_microphone_needs_access)
+                            val allowLabel = stringResource(id = R.string.dish_allow)
+                            DishTextButton(
+                                text = "$micAccessLabel · $allowLabel",
+                                contentColor = DishTheme.colors.warning,
+                                onClick = { onIntent(EditBindingIntent.RequestMicPermission) },
                             )
                         }
                     }

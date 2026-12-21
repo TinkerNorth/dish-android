@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+package com.tinkernorth.dish.source.store
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.core.content.edit
+import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Per-slot light bar follow-game preference (D-88), defaulting to on (`Follow game`).
+ * Combined with [GlobalFeatureSettingsStore.lightBarFollowsGame] in [FeedbackRouter] and
+ * [CapabilityComposer] so turning off either the global master or an individual controller
+ * suppresses light bar output cleanly without replugging the virtual pad.
+ */
+@Singleton
+class LightBarEnabledStore
+    internal constructor(
+        private val prefs: SharedPreferences?,
+        initial: Map<String, Boolean>,
+    ) : AbstractStateSource<Map<String, Boolean>>(initialState = initial) {
+        @Inject
+        constructor(
+            @ApplicationContext context: Context,
+        ) : this(
+            prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
+            initial = readSlotFlags(context, PREFIX),
+        )
+
+        internal constructor(prefs: SharedPreferences?) : this(
+            prefs = prefs,
+            initial = emptyMap(),
+        )
+
+        fun setEnabled(
+            slotId: String,
+            enabled: Boolean,
+        ) {
+            prefs?.edit { putBoolean(slotFlagKey(PREFIX, slotId), enabled) }
+            setState { it + (slotId to enabled) }
+        }
+
+        // Absent entry collapses to DEFAULT_ENABLED; the raw map keeps absence distinct.
+        fun isEnabled(slotId: String): Boolean = state.value[slotId] ?: DEFAULT_ENABLED
+
+        companion object {
+            const val DEFAULT_ENABLED: Boolean = true
+            private const val PREFS_NAME = "user_preferences"
+            private const val PREFIX = "lightbar_enabled:"
+        }
+    }

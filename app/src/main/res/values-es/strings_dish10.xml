@@ -141,7 +141,6 @@
     <string name="binding_select_destination_hint">Elige un PC para ver qué llega a tu juego.</string>
     <string name="binding_standard_description">Usa la capa de entrada integrada de Android para mayor compatibilidad.</string>
     <string name="binding_what_reaches_game">Qué llega a tu juego</string>
-    <string name="controller_section_this_controller">Este mando</string>
     <string name="card_menu_more_actions">Más acciones</string>
     <string name="deep_link_controller_missing">Ese mando no está conectado.</string>
     <string name="deep_link_pc_missing">Esa conexión ya no está disponible.</string>
@@ -171,4 +170,50 @@
         <item quantity="many">%1$s · %2$d mandos</item>
         <item quantity="other">%1$s · %2$d mandos</item>
     </plurals>
+    <string name="home_section_bindings">Vinculaciones</string>
+    <string name="home_ready_single">Listo · %1$s</string>
+    <plurals name="home_pcs_ready">
+        <item quantity="one">%1$d PC listo</item>
+        <item quantity="many">%1$d PCs listos</item>
+        <item quantity="other">%1$d PCs listos</item>
+    </plurals>
+    <plurals name="home_connections_ready">
+        <item quantity="one">%1$d conexión lista</item>
+        <item quantity="many">%1$d conexiones listas</item>
+        <item quantity="other">%1$d conexiones listas</item>
+    </plurals>
+    <plurals name="home_controllers_ready_to_bind">
+        <item quantity="one">%1$d mando listo para vincular</item>
+        <item quantity="many">%1$d mandos listos para vincular</item>
+        <item quantity="other">%1$d mandos listos para vincular</item>
+    </plurals>
+    <string name="edit_binding_title">Editar vinculación</string>
+    <string name="edit_binding_new_title">Vincular mando</string>
+    <string name="edit_binding_controller_settings">Ajustes del mando</string>
+    <string name="edit_binding_live_telemetry">Enlace activo</string>
+    <string name="edit_binding_switch_to_direct">Cambiar a Direct</string>
+    <string name="controller_detail_binding_eyebrow">Vinculación</string>
+    <string name="controller_detail_capabilities_eyebrow">Capacidades</string>
+    <string name="controller_detail_onscreen_eyebrow">Mando en pantalla</string>
+    <string name="controller_detail_pad_skin_title">Estilo del mando</string>
+    <string name="controller_detail_pad_skin_auto">Automático</string>
+    <string name="controller_detail_pad_skin_body">Coincide con el mando emulado cuando está en Automático.</string>
+    <string name="controller_detail_light_bar_title">Barra luminosa</string>
+    <string name="controller_detail_hardware_telemetry">Entrada en directo</string>
+    <string name="controller_detail_tools_eyebrow">Herramientas de hardware</string>
+    <string name="pc_detail_active_bindings">Vinculaciones activas</string>
+    <string name="pc_detail_bind_controller">Vincular un mando</string>
+    <string name="pc_detail_bind_controller_title">Vincular un mando a %1$s</string>
+    <string name="pc_detail_edit_address">Editar dirección</string>
+    <string name="pc_detail_telemetry_eyebrow">Telemetría de conexión</string>
+    <string name="pc_detail_telemetry_rtt">Latencia</string>
+    <string name="pc_detail_telemetry_protocol">Protocolo</string>
+    <string name="pc_detail_telemetry_backend">Controlador</string>
+    <string name="pc_detail_telemetry_slots">Ranuras activas</string>
+    <string name="pc_detail_telemetry_protocol_v">v%1$d</string>
+    <string name="pc_detail_telemetry_backend_ok">Listo</string>
+    <string name="pc_detail_telemetry_backend_unavailable">No disponible</string>
+    <string name="edit_address_title">Editar dirección</string>
+    <string name="edit_address_save">Guardar dirección</string>
+    <string name="deep_link_binding_missing">Esa vinculación no está disponible.</string>
 </resources>

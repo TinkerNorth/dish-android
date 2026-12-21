@@ -183,4 +183,31 @@
         <item quantity="many">%1$d sources</item>
         <item quantity="other">%1$d sources</item>
     </plurals>
+    <string name="dish_one_pad_bluetooth">1 manette · Bluetooth</string>
+    <string name="dish_adaptive_triggers">Gâchettes adaptatives</string>
+    <string name="dish_add_a_binding">Ajouter une liaison</string>
+    <string name="dish_binding">Liaison</string>
+    <string name="dish_checking">Vérification…</string>
+    <string name="dish_connect_a_controller_to_a_pc_or_bluetooth_device_to_start">Connectez une manette à un PC ou un appareil Bluetooth pour commencer à jouer.</string>
+    <string name="dish_couldn_t_apply">Échec de l\'application</string>
+    <string name="dish_direct_available">Direct disponible</string>
+    <string name="dish_direct_link">Lien direct</string>
+    <string name="dish_edit_binding">Modifier la liaison</string>
+    <string name="dish_light_bar">Barre lumineuse</string>
+    <string name="dish_microphone">Microphone</string>
+    <string name="dish_needs_direct">Direct requis</string>
+    <string name="dish_no_active_bindings">Aucune liaison active</string>
+    <string name="dish_open_binding">Ouvrir la liaison</string>
+    <string name="dish_paused">En pause</string>
+    <string name="dish_pc_full_n_of_n">PC plein · %1$d sur %2$d</string>
+    <string name="dish_rumble">Vibration</string>
+    <string name="dish_slot">Emplacement</string>
+    <string name="dish_speaker">Haut-parleur</string>
+    <string name="dish_sticks_buttons">Sticks et boutons</string>
+    <string name="dish_supports">Prend en charge</string>
+    <string name="dish_switch">Basculer</string>
+    <string name="dish_touchpad">Pavé tactile</string>
+    <string name="dish_waiting_for_controller">En attente de manette</string>
+    <string name="dish_waiting_for_pc">En attente du PC</string>
+    <string name="dish_waiting_to_connect">En attente de connexion</string>
 </resources>

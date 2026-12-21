@@ -43,7 +43,6 @@
     </plurals>
     <string name="controller_remap_pick_title">Remapear %1$s para</string>
     <string name="controller_remap_title">Remapear botões</string>
-    <string name="controller_section_this_controller">Este controle</string>
     <string name="controller_toggles_eyebrow">Controles do controle</string>
     <string name="controller_tuning_eyebrow">Analógicos e botões</string>
     <string name="detail_select_item_placeholder">Selecione um item para ver os detalhes.</string>
@@ -171,4 +170,50 @@
         <item quantity="many">%1$s · %2$d controles</item>
         <item quantity="other">%1$s · %2$d controles</item>
     </plurals>
+    <string name="home_section_bindings">Vinculações</string>
+    <string name="home_ready_single">Pronto · %1$s</string>
+    <plurals name="home_pcs_ready">
+        <item quantity="one">%1$d PC pronto</item>
+        <item quantity="many">%1$d PCs prontos</item>
+        <item quantity="other">%1$d PCs prontos</item>
+    </plurals>
+    <plurals name="home_connections_ready">
+        <item quantity="one">%1$d conexão pronta</item>
+        <item quantity="many">%1$d conexões prontas</item>
+        <item quantity="other">%1$d conexões prontas</item>
+    </plurals>
+    <plurals name="home_controllers_ready_to_bind">
+        <item quantity="one">%1$d controle pronto para vincular</item>
+        <item quantity="many">%1$d controles prontos para vincular</item>
+        <item quantity="other">%1$d controles prontos para vincular</item>
+    </plurals>
+    <string name="edit_binding_title">Editar vinculação</string>
+    <string name="edit_binding_new_title">Vincular controle</string>
+    <string name="edit_binding_controller_settings">Configurações do controle</string>
+    <string name="edit_binding_live_telemetry">Link ativo</string>
+    <string name="edit_binding_switch_to_direct">Trocar para Direct</string>
+    <string name="controller_detail_binding_eyebrow">Vinculação</string>
+    <string name="controller_detail_capabilities_eyebrow">Recursos</string>
+    <string name="controller_detail_onscreen_eyebrow">Controle na tela</string>
+    <string name="controller_detail_pad_skin_title">Estilo do controle</string>
+    <string name="controller_detail_pad_skin_auto">Automático</string>
+    <string name="controller_detail_pad_skin_body">Acompanha o controle emulado quando definido como Automático.</string>
+    <string name="controller_detail_light_bar_title">Barra de luz</string>
+    <string name="controller_detail_hardware_telemetry">Entrada ao vivo</string>
+    <string name="controller_detail_tools_eyebrow">Ferramentas de hardware</string>
+    <string name="pc_detail_active_bindings">Vinculações ativas</string>
+    <string name="pc_detail_bind_controller">Vincular um controle</string>
+    <string name="pc_detail_bind_controller_title">Vincular um controle a %1$s</string>
+    <string name="pc_detail_edit_address">Editar endereço</string>
+    <string name="pc_detail_telemetry_eyebrow">Telemetria da conexão</string>
+    <string name="pc_detail_telemetry_rtt">Latência</string>
+    <string name="pc_detail_telemetry_protocol">Protocolo</string>
+    <string name="pc_detail_telemetry_backend">Driver</string>
+    <string name="pc_detail_telemetry_slots">Slots ativos</string>
+    <string name="pc_detail_telemetry_protocol_v">v%1$d</string>
+    <string name="pc_detail_telemetry_backend_ok">Pronto</string>
+    <string name="pc_detail_telemetry_backend_unavailable">Indisponível</string>
+    <string name="edit_address_title">Editar endereço</string>
+    <string name="edit_address_save">Salvar endereço</string>
+    <string name="deep_link_binding_missing">Essa vinculação não está disponível.</string>
 </resources>

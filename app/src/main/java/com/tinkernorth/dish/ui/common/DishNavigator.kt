@@ -78,10 +78,18 @@ class DishNavigator(
         go(R.id.donateActivity)
     }
 
-    fun toConfigureBindings(slotId: String) {
+    fun toConfigureBindings(
+        slotId: String,
+        preselectedHostId: String? = null,
+    ) {
         go(
             R.id.configureBindingsActivity,
-            Bundle().apply { putString(ConfigureBindingsActivity.EXTRA_SLOT_ID, slotId) },
+            Bundle().apply {
+                putString(ConfigureBindingsActivity.EXTRA_SLOT_ID, slotId)
+                if (preselectedHostId != null) {
+                    putString(ConfigureBindingsActivity.EXTRA_PRESELECTED_HOST_ID, preselectedHostId)
+                }
+            },
         )
     }
 

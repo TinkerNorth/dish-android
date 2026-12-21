@@ -27,6 +27,7 @@ internal fun isConnectionsUiHydrated(connectionsUi: ConnectionsUiState): Boolean
 
 internal fun deepLinkNeedsHydration(link: DishDeepLink): Boolean =
     when (link) {
+        is DishDeepLink.BindingDetail,
         is DishDeepLink.ControllerDetail,
         is DishDeepLink.PcDetail,
         is DishDeepLink.PlayGamepad,
@@ -42,6 +43,7 @@ internal fun isDeepLinkStateHydrated(
     connectionsUi: ConnectionsUiState,
 ): Boolean =
     when (link) {
+        is DishDeepLink.BindingDetail,
         is DishDeepLink.ControllerDetail,
         is DishDeepLink.PlayGamepad,
         -> isMainUiHydrated(mainUi)
@@ -82,14 +84,29 @@ internal fun MainShellController.dispatchDeepLink(
     connectionsUi: ConnectionsUiState,
     skipDirtyGuard: Boolean = false,
 ) {
-    if (!skipDirtyGuard && state.value.selectedSlotId != null && deps.bindingViewModel.ui.value.isDirty) {
+    if (!skipDirtyGuard && isEditBindingDirty()) {
         navViewModel.update { it.copy(pendingNavigation = ShellIntent.OpenDeepLink(deepLink)) }
         return
     }
     when (deepLink) {
         DishDeepLink.Home -> navigatePlaceFromDeepLink(DishPlace.HOME)
+        is DishDeepLink.BindingDetail ->
+            openSlotFromDeepLink(
+                slotId = deepLink.slotId,
+                mainUi = mainUi,
+                onFound = ::openEditBindingImmediate,
+                fallbackPlace = DishPlace.HOME,
+                missingNoticeRes = R.string.deep_link_binding_missing,
+            )
         DishDeepLink.Controllers -> navigatePlaceFromDeepLink(DishPlace.CONTROLLERS)
-        is DishDeepLink.ControllerDetail -> openControllerFromDeepLink(deepLink.slotId, mainUi)
+        is DishDeepLink.ControllerDetail ->
+            openSlotFromDeepLink(
+                slotId = deepLink.slotId,
+                mainUi = mainUi,
+                onFound = ::selectControllerImmediate,
+                fallbackPlace = DishPlace.CONTROLLERS,
+                missingNoticeRes = R.string.deep_link_controller_missing,
+            )
         DishDeepLink.Connections -> navigatePlaceFromDeepLink(DishPlace.CONNECTIONS)
         is DishDeepLink.PcDetail -> openPcFromDeepLink(deepLink.connectionId, connectionsUi)
         DishDeepLink.Settings -> navigatePlaceFromDeepLink(DishPlace.SETTINGS)
@@ -109,15 +126,18 @@ internal fun MainShellController.dispatchDeepLink(
     }
 }
 
-private fun MainShellController.openControllerFromDeepLink(
+private fun MainShellController.openSlotFromDeepLink(
     slotId: String,
     mainUi: MainUiState,
+    onFound: (String) -> Unit,
+    fallbackPlace: DishPlace,
+    missingNoticeRes: Int,
 ) {
     if (mainUi.slots.any { it.id == slotId }) {
-        handle(ShellIntent.SelectController(slotId))
+        onFound(slotId)
     } else {
-        navigatePlaceFromDeepLink(DishPlace.CONTROLLERS)
-        hooks.performSessionAction(ShellSessionAction.ShowNotice(R.string.deep_link_controller_missing))
+        navigatePlaceFromDeepLink(fallbackPlace)
+        hooks.performSessionAction(ShellSessionAction.ShowNotice(missingNoticeRes))
     }
 }
 
@@ -133,5 +153,27 @@ private fun MainShellController.openPcFromDeepLink(
         hooks.performSessionAction(ShellSessionAction.ShowNotice(R.string.deep_link_pc_missing))
     }
 }
+
+internal fun findGamepadSlotForDeepLink(
+    connectionId: String?,
+    mainUi: MainUiState,
+): String? =
+    if (connectionId != null) {
+        mainUi.slots.firstOrNull { it.boundConnectionId == connectionId }?.id
+    } else {
+        mainUi.slots.firstOrNull { it.boundConnectionId != null }?.id
+    }
+
+internal fun findTouchpadSlotForDeepLink(
+    slotId: String?,
+    mainUi: MainUiState,
+): String? =
+    if (slotId != null) {
+        slotId.takeIf { mainUi.pointerBySlot[it]?.touchpadOpenable == true }
+    } else {
+        mainUi.pointerBySlot.entries
+            .firstOrNull { it.value.touchpadOpenable }
+            ?.key
+    }
 
 private const val DEEP_LINK_HYDRATION_TIMEOUT_MS = 500L

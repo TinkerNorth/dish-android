@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.ui.screens
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -85,6 +86,9 @@ fun AddByAddressModalSheet(
     initialKind: AddHostTargetKind = AddHostTargetKind.SATELLITE,
     initialHostPort: String = "",
     initialUdpPort: String = "",
+    @StringRes titleRes: Int = R.string.dish_custom_connection,
+    @StringRes submitLabelRes: Int = R.string.dish_connect,
+    lockKind: Boolean = false,
     onSubmitSatellite: DishSuspendCallback<ParsedSatelliteAddress, CustomConnectionSubmitResult>,
     onSubmitMoonlight: DishSuspendCallback<ParsedHostPort, CustomConnectionSubmitResult>,
     onDismiss: () -> Unit,
@@ -105,6 +109,9 @@ fun AddByAddressModalSheet(
             initialKind = initialKind,
             initialHostPort = initialHostPort,
             initialUdpPort = initialUdpPort,
+            titleRes = titleRes,
+            submitLabelRes = submitLabelRes,
+            lockKind = lockKind,
             onSubmitSatellite = onSubmitSatellite,
             onSubmitMoonlight = onSubmitMoonlight,
             onDismiss = onDismiss,
@@ -210,12 +217,15 @@ private fun AddByAddressForm(
     initialKind: AddHostTargetKind,
     initialHostPort: String,
     initialUdpPort: String,
+    @StringRes titleRes: Int,
+    @StringRes submitLabelRes: Int,
+    lockKind: Boolean,
     onSubmitSatellite: DishSuspendCallback<ParsedSatelliteAddress, CustomConnectionSubmitResult>,
     onSubmitMoonlight: DishSuspendCallback<ParsedHostPort, CustomConnectionSubmitResult>,
     onDismiss: () -> Unit,
 ) {
     val holder =
-        rememberSaveable(saver = FORM_HOLDER_SAVER) {
+        rememberSaveable(initialKind, initialHostPort, initialUdpPort, saver = FORM_HOLDER_SAVER) {
             AddByAddressFormHolder(
                 initialKind = initialKind,
                 initialHostPort = initialHostPort,
@@ -257,6 +267,9 @@ private fun AddByAddressForm(
 
     AddByAddressFormBody(
         holder = holder,
+        titleRes = titleRes,
+        submitLabelRes = submitLabelRes,
+        lockKind = lockKind,
         onSubmit = onSubmit,
         onCancel = onCancel,
     )
@@ -265,6 +278,9 @@ private fun AddByAddressForm(
 @Composable
 private fun AddByAddressFormBody(
     holder: AddByAddressFormHolder,
+    @StringRes titleRes: Int,
+    @StringRes submitLabelRes: Int,
+    lockKind: Boolean,
     onSubmit: () -> Unit,
     onCancel: () -> Unit,
 ) {
@@ -288,14 +304,21 @@ private fun AddByAddressFormBody(
                     .padding(horizontal = DishSpace.s8, vertical = DishSpace.s5),
         ) {
             DishText(
-                text = stringResource(id = R.string.dish_custom_connection),
+                text = stringResource(id = titleRes),
                 style = DishType.heading,
                 color = DishTheme.colors.onSurface,
             )
-            AddHostKindSection(holder = holder)
+            if (!lockKind) {
+                AddHostKindSection(holder = holder)
+            }
             HostAddressSection(holder = holder, onSubmit = onSubmit)
             SatelliteUdpSection(holder = holder, onSubmit = onSubmit)
-            AddByAddressStatusAndButtons(holder = holder, onCancel = onCancel, onSubmit = onSubmit)
+            AddByAddressStatusAndButtons(
+                holder = holder,
+                submitLabelRes = submitLabelRes,
+                onCancel = onCancel,
+                onSubmit = onSubmit,
+            )
             Spacer(modifier = Modifier.height(DishSpace.s2))
         }
     }
@@ -383,6 +406,7 @@ private fun SatelliteUdpSection(
 @Composable
 private fun AddByAddressStatusAndButtons(
     holder: AddByAddressFormHolder,
+    @StringRes submitLabelRes: Int,
     onCancel: () -> Unit,
     onSubmit: () -> Unit,
 ) {
@@ -401,7 +425,7 @@ private fun AddByAddressStatusAndButtons(
             modifier = Modifier.weight(1f),
         )
         DishPrimaryButton(
-            text = stringResource(id = R.string.dish_connect),
+            text = stringResource(id = submitLabelRes),
             onClick = onSubmit,
             enabled = !probing,
             maxLines = 2,

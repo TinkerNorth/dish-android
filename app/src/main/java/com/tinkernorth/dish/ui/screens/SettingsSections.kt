@@ -31,7 +31,6 @@ import com.tinkernorth.dish.ui.theme.DishType
 @Composable
 internal fun SettingsPlatformSection(
     usbPreferences: UsbInputPreferences,
-    padTitleBarShown: Boolean,
     onIntent: (SettingsIntent) -> Unit,
 ) {
     val directLabel = stringResource(id = R.string.binding_mode_direct)
@@ -58,17 +57,6 @@ internal fun SettingsPlatformSection(
             subtitle = stringResource(id = R.string.settings_usb_auto_claim_body),
             checked = usbPreferences.autoClaim,
             onCheckedChange = { onIntent(SettingsIntent.SetUsbAutoClaim(it)) },
-        )
-        SettingsSwitchItem(
-            title = stringResource(id = R.string.settings_pad_title_bar_title),
-            subtitle = stringResource(id = R.string.settings_pad_title_bar_body),
-            checked = padTitleBarShown,
-            onCheckedChange = { onIntent(SettingsIntent.SetPadTitleBar(it)) },
-        )
-        Spacer(modifier = Modifier.height(DishSpace.s3))
-        DishSecondaryButton(
-            text = stringResource(id = R.string.pad_arrange_title),
-            onClick = { onIntent(SettingsIntent.OpenPadArrange) },
         )
     }
 }

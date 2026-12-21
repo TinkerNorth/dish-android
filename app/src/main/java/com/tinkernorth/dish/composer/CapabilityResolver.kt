@@ -121,6 +121,7 @@ internal fun userEnabledCapabilities(
     rumbleOn: Boolean,
     micOn: Boolean,
     speakerOn: Boolean,
+    lightBarOn: Boolean = true,
 ): CapabilitySet {
     val out =
         mutableSetOf(
@@ -129,10 +130,10 @@ internal fun userEnabledCapabilities(
             Feature.TOUCHPAD,
             Feature.MOUSE,
             Feature.BATTERY,
-            Feature.LIGHTBAR,
             Feature.TRIGGER_EFFECTS,
             Feature.PLAYER_LEDS,
         )
+    if (lightBarOn) out += Feature.LIGHTBAR
     if (motionOn) out += Feature.MOTION
     if (rumbleOn) {
         out += Feature.RUMBLE

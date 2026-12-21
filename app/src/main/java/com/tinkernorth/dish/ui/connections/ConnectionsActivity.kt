@@ -6,26 +6,15 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
-import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
-import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionCoordinator
+import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.ForegroundDiscoveryCoordinator
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.DiscoveredServer
@@ -50,44 +39,20 @@ import com.tinkernorth.dish.ui.common.connectionErrorWords
 import com.tinkernorth.dish.ui.common.observeWhileStarted
 import com.tinkernorth.dish.ui.common.openExternalLink
 import com.tinkernorth.dish.ui.common.setupDishToolbar
-import com.tinkernorth.dish.ui.kit.DishList
-import com.tinkernorth.dish.ui.kit.DishSuspendCallback
-import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
 import com.tinkernorth.dish.ui.kit.toDishList
 import com.tinkernorth.dish.ui.main.ContextStringLookup
+import com.tinkernorth.dish.ui.main.MainViewModel
 import com.tinkernorth.dish.ui.main.MouseOverlayActivity
-import com.tinkernorth.dish.ui.screens.AddByAddressModalSheet
-import com.tinkernorth.dish.ui.screens.BluetoothHostSheet
-import com.tinkernorth.dish.ui.screens.ConfirmForgetPcDialog
-import com.tinkernorth.dish.ui.screens.ConnectionBlockerUi
-import com.tinkernorth.dish.ui.screens.ConnectionsScreen
-import com.tinkernorth.dish.ui.screens.ConnectionsScreenUi
+import com.tinkernorth.dish.ui.main.isSlotStreaming
+import com.tinkernorth.dish.ui.screens.AddAddressPrefill
+import com.tinkernorth.dish.ui.screens.AddHostTargetKind
+import com.tinkernorth.dish.ui.screens.BindControllerOptionUi
 import com.tinkernorth.dish.ui.screens.CustomConnectionSubmitResult
-import com.tinkernorth.dish.ui.screens.MENU_PC_DISCONNECT
-import com.tinkernorth.dish.ui.screens.MENU_PC_FORGET
-import com.tinkernorth.dish.ui.screens.MENU_PC_OPEN
-import com.tinkernorth.dish.ui.screens.MENU_PC_OPEN_MOUSE
-import com.tinkernorth.dish.ui.screens.MENU_PC_PRIMARY
-import com.tinkernorth.dish.ui.screens.PairingModalSheet
 import com.tinkernorth.dish.ui.screens.PcDetailIntent
-import com.tinkernorth.dish.ui.screens.PcDetailScreen
-import com.tinkernorth.dish.ui.screens.PcSessionTelemetryLeaf
-import com.tinkernorth.dish.ui.screens.PcStatusTelemetryLeaf
-import com.tinkernorth.dish.ui.screens.PendingForgetPrompt
-import com.tinkernorth.dish.ui.screens.isReduceMotionEnabled
-import com.tinkernorth.dish.ui.screens.isSatelliteConnectedInUi
-import com.tinkernorth.dish.ui.screens.pairingUiFor
-import com.tinkernorth.dish.ui.screens.partitionedPcCardsFrom
-import com.tinkernorth.dish.ui.screens.pcDetailUiFor
+import com.tinkernorth.dish.ui.screens.PendingBindControllerPicker
 import com.tinkernorth.dish.ui.screens.resolveBoundNamesForConnection
 import com.tinkernorth.dish.ui.screens.resolveConnectionKindForShortcut
-import com.tinkernorth.dish.ui.screens.resolveDarkTheme
-import com.tinkernorth.dish.ui.screens.resolvePcCardMenuItems
-import com.tinkernorth.dish.ui.theme.DishTheme
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -113,6 +78,7 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
 
     private lateinit var binding: ActivityConnectionsBinding
     private val viewModel: ConnectionsViewModel by viewModels()
+    private val mainViewModel: MainViewModel by viewModels()
     private val btPairingViewModel: BluetoothHostPairingViewModel by viewModels()
     private val nav by lazy { DishNavigator(this) }
 
@@ -221,11 +187,94 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
 
     internal fun addBluetooth() = btPairingViewModel.openSheet()
 
-    internal suspend fun submitManualSatellite(address: ParsedSatelliteAddress): CustomConnectionSubmitResult =
-        viewModel.submitManualSatellite(address)
+    internal suspend fun submitManualSatellite(
+        address: ParsedSatelliteAddress,
+        editingConnectionId: String? = null,
+    ): CustomConnectionSubmitResult =
+        if (editingConnectionId != null) {
+            viewModel.updateRememberedSatelliteAddress(editingConnectionId, address)
+        } else {
+            viewModel.submitManualSatellite(address)
+        }
 
-    internal suspend fun submitManualMoonlight(hostPort: ParsedHostPort): CustomConnectionSubmitResult =
-        viewModel.submitManualMoonlight(hostPort)
+    internal suspend fun submitManualMoonlight(
+        hostPort: ParsedHostPort,
+        editingConnectionId: String? = null,
+        onConnectionIdChanged: (String) -> Unit = {},
+    ): CustomConnectionSubmitResult =
+        if (editingConnectionId != null) {
+            viewModel.updateRememberedMoonlightAddress(
+                connectionId = editingConnectionId,
+                hostPort = hostPort,
+                onHostIdChanged = onConnectionIdChanged,
+            )
+        } else {
+            viewModel.submitManualMoonlight(hostPort)
+        }
+
+    internal fun buildBindControllerPickerOrLaunch(
+        connectionId: String,
+        state: ConnectionsUiState,
+    ): PendingBindControllerPicker? {
+        val mainUi = mainViewModel.uiState.value
+        val eligible = mainUi.slots.filter { !it.isDisconnecting && it.boundConnectionId != connectionId }
+        return when {
+            eligible.isEmpty() -> {
+                nav.toSetupInput()
+                null
+            }
+            eligible.size == 1 -> {
+                nav.toConfigureBindings(eligible.first().id, preselectedHostId = connectionId)
+                null
+            }
+            else -> {
+                val pcName =
+                    resolveBoundNamesForConnection(connectionId, state)?.first
+                        ?: hub.summary(connectionId)?.label
+                        ?: connectionId
+                val options =
+                    eligible
+                        .map { slot ->
+                            val host = slot.boundStatus?.label
+                            val detail =
+                                when {
+                                    host == null -> getString(R.string.dish_not_bound)
+                                    isSlotStreaming(slot.boundStatus, mainUi.slotAssignments[slot.id]) ->
+                                        getString(R.string.card_prefix_and_name, getString(R.string.dish_streaming), host)
+                                    else ->
+                                        getString(R.string.card_prefix_and_name, getString(R.string.dish_waiting), host)
+                                }
+                            BindControllerOptionUi(slotId = slot.id, name = slot.name, detail = detail)
+                        }.toDishList()
+                PendingBindControllerPicker(connectionId = connectionId, pcName = pcName, options = options)
+            }
+        }
+    }
+
+    internal fun editAddressPrefillFor(connectionId: String): AddAddressPrefill? {
+        val sat = viewModel.rememberedSatelliteAddressPrefill(connectionId)
+        if (sat != null) {
+            return AddAddressPrefill(
+                kind = AddHostTargetKind.SATELLITE,
+                host = sat.first,
+                udpPort = sat.second,
+                editingConnectionId = connectionId,
+            )
+        }
+        val moon = viewModel.rememberedMoonlightAddressPrefill(connectionId)
+        return moon?.let {
+            AddAddressPrefill(
+                kind = AddHostTargetKind.MOONLIGHT,
+                host = it,
+                editingConnectionId = connectionId,
+            )
+        }
+    }
+
+    internal fun openConfigureBinding(
+        slotId: String,
+        preselectedHostId: String? = null,
+    ) = nav.toConfigureBindings(slotId, preselectedHostId)
 
     internal fun handlePrimaryConnectionAction(
         connectionId: String,
@@ -272,7 +321,7 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
         }
     }
 
-    private fun handleBluetoothSummaryAction(summary: com.tinkernorth.dish.composer.ConnectionSummary) {
+    private fun handleBluetoothSummaryAction(summary: ConnectionSummary) {
         val action = bluetoothActionDisplay(summary) ?: return
         when (action.kind) {
             PcActionKind.CONNECT, PcActionKind.RECONNECT -> hub.reconnectForThePerson(summary.id)
@@ -295,6 +344,7 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
             PcDetailIntent.ForgetConfirmed -> hub.forgetConnection(connectionId)
             PcDetailIntent.InspectHost -> nav.toHostInspector(connectionId, hub.summary(connectionId)?.label ?: connectionId)
             PcDetailIntent.PinToHomeScreen -> pinPcShortcut(connectionId, state)
+            PcDetailIntent.BindController, PcDetailIntent.EditAddress -> Unit
             is PcDetailIntent.OpenController -> nav.toConfigureBindings(intent.slotId)
         }
     }
@@ -414,7 +464,7 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
 }
 
 @Stable
-private class ConnectionsComposeActions(
+internal class ConnectionsComposeActions(
     private val activity: ConnectionsActivity,
 ) {
     fun scan() = activity.startScan()
@@ -429,9 +479,28 @@ private class ConnectionsComposeActions(
 
     fun blockerAction(blockerId: String) = activity.handleBlockerAction(blockerId)
 
-    suspend fun submitSatellite(address: ParsedSatelliteAddress): CustomConnectionSubmitResult = activity.submitManualSatellite(address)
+    suspend fun submitSatellite(
+        address: ParsedSatelliteAddress,
+        editingConnectionId: String? = null,
+    ): CustomConnectionSubmitResult = activity.submitManualSatellite(address, editingConnectionId)
 
-    suspend fun submitMoonlight(hostPort: ParsedHostPort): CustomConnectionSubmitResult = activity.submitManualMoonlight(hostPort)
+    suspend fun submitMoonlight(
+        hostPort: ParsedHostPort,
+        editingConnectionId: String? = null,
+        onConnectionIdChanged: (String) -> Unit = {},
+    ): CustomConnectionSubmitResult = activity.submitManualMoonlight(hostPort, editingConnectionId, onConnectionIdChanged)
+
+    fun buildBindPickerOrLaunch(
+        connectionId: String,
+        state: ConnectionsUiState,
+    ): PendingBindControllerPicker? = activity.buildBindControllerPickerOrLaunch(connectionId, state)
+
+    fun editAddressPrefill(connectionId: String): AddAddressPrefill? = activity.editAddressPrefillFor(connectionId)
+
+    fun openConfigureBinding(
+        slotId: String,
+        preselectedHostId: String? = null,
+    ) = activity.openConfigureBinding(slotId, preselectedHostId)
 
     fun primaryAction(
         id: String,
@@ -457,258 +526,3 @@ private class ConnectionsComposeActions(
 
     fun dismissPairing() = activity.dismissPairing()
 }
-
-@Composable
-private fun ConnectionsActivityComposeBody(
-    viewModel: ConnectionsViewModel,
-    btPairingViewModel: BluetoothHostPairingViewModel,
-    foregroundDiscovery: ForegroundDiscoveryCoordinator,
-    blockerFeed: ConnectionsBlockerFeed,
-    deviceNameStore: DeviceNameStore,
-    themePreferenceStore: ThemePreferenceStore,
-    actions: ConnectionsComposeActions,
-) {
-    val themeMode by themePreferenceStore.state.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    val reduceMotion = remember(context) { isReduceMotionEnabled(context) }
-
-    DishTheme(darkTheme = resolveDarkTheme(themeMode)) {
-        CompositionLocalProvider(LocalDishReduceMotion provides reduceMotion) {
-            ConnectionsActivityScreenLeaf(
-                viewModel = viewModel,
-                foregroundDiscovery = foregroundDiscovery,
-                blockerFeed = blockerFeed,
-                actions = actions,
-            )
-            ConnectionsPairingSheetLeaf(
-                viewModel = viewModel,
-                deviceNameStore = deviceNameStore,
-                actions = actions,
-            )
-            ConnectionsBluetoothSheetLeaf(btPairingViewModel = btPairingViewModel)
-        }
-    }
-}
-
-@Composable
-private fun ConnectionsActivityScreenLeaf(
-    viewModel: ConnectionsViewModel,
-    foregroundDiscovery: ForegroundDiscoveryCoordinator,
-    blockerFeed: ConnectionsBlockerFeed,
-    actions: ConnectionsComposeActions,
-) {
-    val state by viewModel.ui.collectAsStateWithLifecycle()
-    val fgDiscovery by foregroundDiscovery.foregroundDiscoveryActive.collectAsStateWithLifecycle()
-    val needsLocalNetwork by foregroundDiscovery.localNetworkNeedsPermission.collectAsStateWithLifecycle()
-    val deniedLocalNetwork by foregroundDiscovery.localNetworkDenied.collectAsStateWithLifecycle()
-    val blockers by blockerFeed.blockers.collectAsStateWithLifecycle(initialValue = emptyList())
-    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
-    var showAddSheet by rememberSaveable { mutableStateOf(false) }
-    var pendingForget by remember { mutableStateOf<PendingForgetPrompt?>(null) }
-    val blockersList = remember(blockers) { blockers.toDishList() }
-    val submitSatellite = remember(actions) { DishSuspendCallback(actions::submitSatellite) }
-    val submitMoonlight = remember(actions) { DishSuspendCallback(actions::submitMoonlight) }
-
-    ConnectionsActivityScreenContent(
-        viewModel = viewModel,
-        state = state,
-        blockers = blockersList,
-        foregroundDiscoveryActive = fgDiscovery,
-        localNetworkNeedsPermission = needsLocalNetwork,
-        localNetworkDenied = deniedLocalNetwork,
-        selectedId = selectedId,
-        actions = actions,
-        onSelectId = { selectedId = it },
-        onShowAddSheet = { showAddSheet = true },
-        onRequestForget = { pendingForget = it },
-    )
-    if (showAddSheet) {
-        AddByAddressModalSheet(
-            onSubmitSatellite = submitSatellite,
-            onSubmitMoonlight = submitMoonlight,
-            onDismiss = { showAddSheet = false },
-        )
-    }
-    val forgetPrompt = pendingForget
-    if (forgetPrompt != null) {
-        val boundNames = remember(forgetPrompt.boundControllerNames) { forgetPrompt.boundControllerNames.toDishList() }
-        ConfirmForgetPcDialog(
-            pcName = forgetPrompt.pcName,
-            boundControllerNames = boundNames,
-            onDismiss = { pendingForget = null },
-            onConfirm = {
-                confirmStandalonePcForget(
-                    connectionId = forgetPrompt.connectionId,
-                    state = state,
-                    selectedId = selectedId,
-                    actions = actions,
-                    onClearSelection = { selectedId = null },
-                    onDismissPrompt = { pendingForget = null },
-                )
-            },
-        )
-    }
-}
-
-@Composable
-private fun ConnectionsActivityScreenContent(
-    viewModel: ConnectionsViewModel,
-    state: ConnectionsUiState,
-    blockers: DishList<ConnectionBlockerUi>,
-    foregroundDiscoveryActive: Boolean,
-    localNetworkNeedsPermission: Boolean,
-    localNetworkDenied: Boolean,
-    selectedId: String?,
-    actions: ConnectionsComposeActions,
-    onSelectId: (String?) -> Unit,
-    onShowAddSheet: () -> Unit,
-    onRequestForget: (PendingForgetPrompt) -> Unit,
-) {
-    val context = LocalContext.current
-    val manualScanning = state.scanning || state.moonlightScanning
-    val canPinShortcut = remember(context) { ShortcutManagerCompat.isRequestPinShortcutSupported(context) }
-    val partitioned =
-        remember(context, state, selectedId) {
-            partitionedPcCardsFrom(context, state, selectedId, includeLiveTelemetry = false)
-        }
-    val resolveMenu =
-        remember(context, viewModel) { { connectionId: String -> resolvePcCardMenuItems(context, connectionId, viewModel.ui.value) } }
-    val screenUi =
-        ConnectionsScreenUi(
-            pairedCards = partitioned.paired,
-            foundCards = partitioned.found,
-            blockers = blockers,
-            scanning = foregroundDiscoveryActive || manualScanning,
-            manualScanning = manualScanning,
-            localNetworkNeedsPermission = localNetworkNeedsPermission,
-            localNetworkDenied = localNetworkDenied,
-            selectedConnectionId = selectedId,
-        )
-    ConnectionsScreen(
-        ui = screenUi,
-        onScan = actions::scan,
-        onAddByAddress = onShowAddSheet,
-        onAddBluetooth = actions::addBluetooth,
-        onGetSatellite = actions::getSatellite,
-        onGrantLocalNetwork = actions::grantLocalNetwork,
-        onOpenLocalNetworkSettings = actions::openAppSettings,
-        onBlockerAction = actions::blockerAction,
-        onSelectConnection = onSelectId,
-        onPrimaryAction = { id -> actions.primaryAction(id, state) },
-        onSecondaryAction = onSelectId,
-        onResolveMenuItems = resolveMenu,
-        onCardMenuAction = { id, actionId ->
-            dispatchStandalonePcContextMenu(id, actionId, state, actions, onSelectId, onRequestForget)
-        },
-        statusSuffix = { connectionId -> PcStatusTelemetryLeaf(connectionId = connectionId, connections = viewModel) },
-        sessionTelemetry = { card -> PcSessionTelemetryLeaf(card = card, connections = viewModel) },
-        showTitle = false,
-        extraBottomPadding = STANDALONE_CONNECTIONS_PILL_CLEARANCE,
-        detailPane = { showBack, animatedConnectionId ->
-            ConnectionsActivityDetailPane(state, animatedConnectionId, canPinShortcut, showBack, actions, onSelectId)
-        },
-    )
-}
-
-@Composable
-private fun ConnectionsActivityDetailPane(
-    state: ConnectionsUiState,
-    animatedConnectionId: String?,
-    canPinShortcut: Boolean,
-    showBack: Boolean,
-    actions: ConnectionsComposeActions,
-    onSelectId: (String?) -> Unit,
-) {
-    val context = LocalContext.current
-    val detail =
-        remember(context, state, animatedConnectionId, canPinShortcut) {
-            animatedConnectionId?.let { pcDetailUiFor(context, state, it, canPinShortcut = canPinShortcut) }
-        }
-    if (detail != null) {
-        PcDetailScreen(
-            ui = detail,
-            showBackButton = showBack,
-            onBack = { onSelectId(null) },
-            onIntent = { intent -> actions.pcDetail(detail.id, intent, state) },
-        )
-    }
-}
-
-private fun dispatchStandalonePcContextMenu(
-    connectionId: String,
-    actionId: String,
-    state: ConnectionsUiState,
-    actions: ConnectionsComposeActions,
-    onSelectId: (String?) -> Unit,
-    onRequestForget: (PendingForgetPrompt) -> Unit,
-) {
-    when (actionId) {
-        MENU_PC_OPEN -> onSelectId(connectionId)
-        MENU_PC_PRIMARY -> actions.primaryAction(connectionId, state)
-        MENU_PC_OPEN_MOUSE -> actions.pcDetail(connectionId, PcDetailIntent.OpenMouse, state)
-        MENU_PC_DISCONNECT -> actions.disconnectOrCancel(connectionId, state)
-        MENU_PC_FORGET -> {
-            val (name, boundNames) = resolveBoundNamesForConnection(connectionId, state) ?: return
-            onRequestForget(PendingForgetPrompt(connectionId, name, boundNames))
-        }
-    }
-}
-
-private fun confirmStandalonePcForget(
-    connectionId: String,
-    state: ConnectionsUiState,
-    selectedId: String?,
-    actions: ConnectionsComposeActions,
-    onClearSelection: () -> Unit,
-    onDismissPrompt: () -> Unit,
-) {
-    actions.pcDetail(connectionId, PcDetailIntent.ForgetConfirmed, state)
-    if (selectedId == connectionId) onClearSelection()
-    onDismissPrompt()
-}
-
-@Composable
-private fun ConnectionsPairingSheetLeaf(
-    viewModel: ConnectionsViewModel,
-    deviceNameStore: DeviceNameStore,
-    actions: ConnectionsComposeActions,
-) {
-    val pairing by viewModel.activePairing.collectAsStateWithLifecycle()
-    val expiresAtElapsedMs by viewModel.activePairingExpiresAtElapsedMs.collectAsStateWithLifecycle()
-    val pairingId = pairing?.server?.let(::satelliteConnectionIdFor)
-    LaunchedEffect(pairingId, viewModel) {
-        val targetId = pairingId ?: return@LaunchedEffect
-        viewModel.ui
-            .map { ui -> isSatelliteConnectedInUi(ui, targetId) }
-            .distinctUntilChanged()
-            .filter { it }
-            .collect { actions.dismissPairing() }
-    }
-    val active = pairing ?: return
-    val deviceName by deviceNameStore.state.collectAsStateWithLifecycle()
-    val sheetUi =
-        remember(active, expiresAtElapsedMs, deviceName) {
-            pairingUiFor(active.copy(expiresAtElapsedMs = expiresAtElapsedMs ?: active.expiresAtElapsedMs), deviceName)
-        } ?: return
-    PairingModalSheet(
-        ui = sheetUi,
-        onSubmitPin = actions::submitPin,
-        onRetryApproval = actions::retryApproval,
-        onSaveDeviceName = actions::saveDeviceName,
-        onDismiss = actions::dismissPairing,
-    )
-}
-
-@Composable
-private fun ConnectionsBluetoothSheetLeaf(btPairingViewModel: BluetoothHostPairingViewModel) {
-    val btSheetUi by btPairingViewModel.ui.collectAsStateWithLifecycle()
-    val btSheetActions = remember(btPairingViewModel) { bluetoothHostSheetActions(btPairingViewModel) }
-    if (btSheetUi.open) {
-        BluetoothHostSheet(
-            ui = btSheetUi,
-            actions = btSheetActions,
-        )
-    }
-}
-
-private val STANDALONE_CONNECTIONS_PILL_CLEARANCE = 96.dp

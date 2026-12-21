@@ -24,7 +24,6 @@ import com.tinkernorth.dish.source.store.DimTimeoutStore
 import com.tinkernorth.dish.source.store.GlobalFeatureSettingsStore
 import com.tinkernorth.dish.source.store.LeaveBehaviorStore
 import com.tinkernorth.dish.source.store.NotificationAskStore
-import com.tinkernorth.dish.source.store.PadTitleBarStore
 import com.tinkernorth.dish.source.store.ThemeMode
 import com.tinkernorth.dish.source.store.ThemePreferenceStore
 import com.tinkernorth.dish.source.store.UsbDefaultPathStore
@@ -91,7 +90,6 @@ class DishSettingsViewModelTest {
                 dimTimeout = DimTimeoutStore(prefsCtx),
                 leaveBehavior = LeaveBehaviorStore(prefsCtx),
                 usbDefaultPath = UsbDefaultPathStore(prefsCtx),
-                padTitleBar = PadTitleBarStore(prefsCtx),
                 crashReporting = CrashReportingStore(prefsCtx),
             )
         capabilityState = MutableStateFlow(emptyMap())

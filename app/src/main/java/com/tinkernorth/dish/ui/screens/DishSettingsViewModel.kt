@@ -27,7 +27,6 @@ import com.tinkernorth.dish.source.store.GlobalLightBarMode
 import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.store.LeaveBehaviorStore
 import com.tinkernorth.dish.source.store.NotificationAskStore
-import com.tinkernorth.dish.source.store.PadTitleBarStore
 import com.tinkernorth.dish.source.store.ThemeMode
 import com.tinkernorth.dish.source.store.ThemePreferenceStore
 import com.tinkernorth.dish.source.store.UsbDefaultPath
@@ -75,7 +74,6 @@ class SettingsStores
         val dimTimeout: DimTimeoutStore,
         val leaveBehavior: LeaveBehaviorStore,
         val usbDefaultPath: UsbDefaultPathStore,
-        val padTitleBar: PadTitleBarStore,
         val crashReporting: CrashReportingStore,
     )
 
@@ -145,7 +143,6 @@ class DishSettingsViewModel
             val inputAndDiagFlow =
                 combine(
                     stores.usbDefaultPath.state,
-                    stores.padTitleBar.state,
                     stores.crashReporting.state,
                     services.notificationAccess.state,
                     notificationsRoute,
@@ -193,8 +190,6 @@ class DishSettingsViewModel
 
         fun setUsbAutoClaim(autoClaim: Boolean) = stores.usbDefaultPath.setAutoClaim(autoClaim)
 
-        fun setPadTitleBar(shown: Boolean) = stores.padTitleBar.setShown(shown)
-
         fun setAppUpdateChecks(enabled: Boolean) = services.updateNotices.setChecksEnabled(enabled)
 
         fun checkOrDownloadUrl(): String? {
@@ -238,7 +233,6 @@ class DishSettingsViewModel
                 canFloatTile = tile.canFloat,
                 leaveDetailText = leaveDetailText(leaveDetailFor(shownLeave, tile)),
                 usbPreferences = input.usb,
-                padTitleBarShown = input.padTitleBar,
                 appUpdatesSupported = services.updateNotices.supported,
                 appUpdateChecksEnabled = updateStatus.checksEnabled,
                 appUpdateTitle = context.getString(updateLine.title),
@@ -288,7 +282,6 @@ class DishSettingsViewModel
 
         private data class InputAndDiagSlice(
             val usb: UsbInputPreferences,
-            val padTitleBar: Boolean,
             val crashReporting: Boolean,
             val notificationAccess: NotificationAccess,
             val notificationsRoute: NotificationsRoute,
@@ -314,7 +307,6 @@ private fun emptySettingsScreenUi(): SettingsScreenUi =
         canFloatTile = false,
         leaveDetailText = "",
         usbPreferences = UsbInputPreferences(),
-        padTitleBarShown = false,
         appUpdatesSupported = false,
         appUpdateChecksEnabled = false,
         appUpdateTitle = "",

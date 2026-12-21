@@ -42,15 +42,40 @@ sealed interface ShellIntent {
 
     data object DismissUpdateChip : ShellIntent
 
+    data class OpenEditBinding(
+        val slotId: String,
+        val preselectedHostId: String? = null,
+    ) : ShellIntent
+
+    data object CloseEditBinding : ShellIntent
+
+    data class EditBinding(
+        val slotId: String,
+        val intent: EditBindingIntent,
+    ) : ShellIntent
+
+    data class BindingPrimary(
+        val slotId: String,
+    ) : ShellIntent
+
+    data class BindingEdit(
+        val slotId: String,
+    ) : ShellIntent
+
+    data class BindingFix(
+        val slotId: String,
+    ) : ShellIntent
+
+    data class BindingContextMenu(
+        val slotId: String,
+        val actionId: String,
+    ) : ShellIntent
+
     data class SelectController(
         val slotId: String?,
     ) : ShellIntent
 
     data class ControllerPrimary(
-        val slotId: String,
-    ) : ShellIntent
-
-    data class ControllerSecondary(
         val slotId: String,
     ) : ShellIntent
 
@@ -132,6 +157,13 @@ sealed interface ShellIntent {
     data class PcDetail(
         val connectionId: String,
         val intent: PcDetailIntent,
+    ) : ShellIntent
+
+    data object DismissBindControllerPicker : ShellIntent
+
+    data class SelectBindControllerFromPicker(
+        val slotId: String,
+        val connectionId: String,
     ) : ShellIntent
 
     data class SubmitPairingPin(

@@ -156,17 +156,24 @@ class MainShellComposeRootIsolationTest {
         }
 
     @Test
-    fun `active tab re-tap on dirty controller detail triggers N-14 discard guard`() =
+    fun `active tab re-tap triggers N-14 discard guard on dirty edit binding and pops immediately on hardware detail`() =
         runTest(dispatcher) {
             val dirtyState = mockk<ConfigUiState>(relaxed = true) { every { isDirty } returns true }
             val controller = buildController(MutableStateFlow(dirtyState))
 
+            // Hardware Controller Detail (D-88) is 100% immediate-apply: never triggers N-14 leave guard.
             controller.handle(ShellIntent.SelectController("pad-1"))
             assertEquals("pad-1", controller.state.value.selectedSlotId)
-
             controller.handle(ShellIntent.SelectPlace(DishPlace.CONTROLLERS))
-            assertEquals("pad-1", controller.state.value.selectedSlotId)
-            assertEquals(ShellIntent.SelectController(null), controller.state.value.pendingNavigation)
+            assertNull(controller.state.value.selectedSlotId)
+            assertNull(controller.state.value.pendingNavigation)
+
+            // Edit Binding (D-88) strictly enforces N-14 dirty-draft guard on tab switch and active-tab re-tap.
+            controller.handle(ShellIntent.OpenEditBinding("pad-1"))
+            assertEquals("pad-1", controller.state.value.editingBindingSlotId)
+            controller.handle(ShellIntent.SelectPlace(DishPlace.CONTROLLERS))
+            assertEquals("pad-1", controller.state.value.editingBindingSlotId)
+            assertEquals(ShellIntent.SelectPlace(DishPlace.CONTROLLERS), controller.state.value.pendingNavigation)
         }
 
     @Test
@@ -285,9 +292,10 @@ class MainShellComposeRootIsolationTest {
                     localNetworkNeedsPermission = needsLocalNet,
                 )
 
-            controller.handle(ShellIntent.SelectController("pad-1"))
+            controller.handle(ShellIntent.OpenEditBinding("pad-1"))
             val guardedLinks =
                 listOf(
+                    DishDeepLink.BindingDetail("pad-2"),
                     DishDeepLink.PcDetail("sat-1"),
                     DishDeepLink.CustomConnection(host = "192.168.1.5"),
                     DishDeepLink.Diagnostics,
@@ -301,7 +309,7 @@ class MainShellComposeRootIsolationTest {
             for (link in guardedLinks) {
                 controller.handle(ShellIntent.OpenDeepLink(link))
                 assertEquals(ShellIntent.OpenDeepLink(link), controller.state.value.pendingNavigation)
-                assertEquals("pad-1", controller.state.value.selectedSlotId)
+                assertEquals("pad-1", controller.state.value.editingBindingSlotId)
             }
             verify(exactly = 0) { nav.toDiagnostics() }
             verify(exactly = 0) { nav.toSetupInput() }
@@ -471,35 +479,42 @@ class MainShellComposeRootIsolationTest {
         val homeHost = placesSource.substringAfter("fun HomePlaceHost(").substringBefore("fun ControllersPlaceHost(")
         assertTrue(homeHost.contains("mainVm.structuralUiState.collectAsStateWithLifecycle()"))
         assertTrue(homeHost.contains("sources.blockerFeed.isNetworkBlocked.collectAsStateWithLifecycle()"))
-        assertTrue(homeHost.contains("remember(context, rows)"))
-        assertTrue(homeHost.contains("remember(context, connUi)"))
+        assertTrue(homeHost.contains("remember(context, rows, hostFeatures)"))
+        assertTrue(homeHost.contains("bindingCardUiFrom("))
+        assertTrue(homeHost.contains("buildHomeReadinessStrips("))
+        assertTrue(homeHost.contains("BindingRateLeaf("))
         assertFalse(homeHost.contains("buildControllerMenuMap"))
         assertFalse(homeHost.contains("buildPcMenuMap"))
 
         val detailPane = placesSource.substringAfter("fun ControllersDetailPane(").substringBefore("fun ConnectionsPlaceHost(")
         assertTrue(detailPane.contains("collectSlotDetailStoreSnapshot("))
         assertTrue(detailPane.contains("DirectPollRateLeaf("))
-        assertTrue(detailPane.contains("remember(context, detailRow, detailStores"))
-        assertTrue(detailPane.contains("buildUnifiedControllerDetailUi("))
+        assertTrue(detailPane.contains("ControllerRateLeaf("))
+        assertTrue(detailPane.contains("remember(detailRow, detailStores, vms.detail)"))
+
+        val editBindingPlace = File(sourceRoot, "ui/screens/MainShellEditBindingPlace.kt").readText()
+        assertTrue(editBindingPlace.contains("buildEditBindingUi("))
+        assertTrue(editBindingPlace.contains("BindingRateLeaf("))
     }
 
     @Test
     fun `standalone activities isolate themeMode above DishTheme and remember detail mappers`() {
-        val connActivity = File(sourceRoot, "ui/connections/ConnectionsActivity.kt").readText()
+        val connCompose = File(sourceRoot, "ui/connections/ConnectionsActivityCompose.kt").readText()
         val connBeforeTheme =
-            connActivity
+            connCompose
                 .substringAfter("fun ConnectionsActivityComposeBody(")
                 .substringBefore("DishTheme(")
         assertEquals(1, Regex("""collectAsStateWithLifecycle""").findAll(connBeforeTheme).count())
         assertTrue(connBeforeTheme.contains("themePreferenceStore.state.collectAsStateWithLifecycle()"))
-        assertTrue(connActivity.contains("ConnectionsPairingSheetLeaf("))
-        assertTrue(connActivity.contains("ConnectionsBluetoothSheetLeaf("))
-        assertTrue(connActivity.contains("partitionedPcCardsFrom(context, state, selectedId, includeLiveTelemetry = false)"))
-        assertTrue(connActivity.contains("val canPinShortcut = remember(context)"))
-        assertTrue(connActivity.contains("remember(context, state, animatedConnectionId, canPinShortcut)"))
-        assertTrue(connActivity.contains("activePairingExpiresAtElapsedMs"))
-        assertFalse(connActivity.contains("buildPcMenuMap"))
-        assertFalse(connActivity.contains("btScanner"))
+        assertTrue(connCompose.contains("ConnectionsPairingSheetLeaf("))
+        assertTrue(connCompose.contains("ConnectionsBluetoothSheetLeaf("))
+        assertTrue(connCompose.contains("partitionedPcCardsFrom(context, state, selectedId, includeLiveTelemetry = false)"))
+        assertTrue(connCompose.contains("val canPinShortcut = remember(context)"))
+        assertTrue(connCompose.contains("remember(context, state, animatedConnectionId, canPinShortcut)"))
+        assertTrue(connCompose.contains("activePairingExpiresAtElapsedMs"))
+        assertTrue(connCompose.contains("PcLiveTelemetryCardLeaf("))
+        assertFalse(connCompose.contains("buildPcMenuMap"))
+        assertFalse(connCompose.contains("btScanner"))
 
         val bindingsActivity = File(sourceRoot, "ui/main/ConfigureBindingsActivity.kt").readText()
         val bindingsBeforeTheme =
@@ -512,9 +527,13 @@ class MainShellComposeRootIsolationTest {
         assertTrue(bindingsActivity.contains("mainViewModel.structuralUiState.collectAsStateWithLifecycle()"))
         assertTrue(bindingsActivity.contains("collectSlotDetailStoreSnapshot("))
         assertTrue(bindingsActivity.contains("DirectPollRateLeaf("))
+        assertTrue(bindingsActivity.contains("ControllerRateLeaf("))
+        assertTrue(bindingsActivity.contains("BindingRateLeaf("))
         assertTrue(bindingsActivity.contains("activePairingExpiresAtElapsedMs"))
-        assertTrue(bindingsActivity.contains("remember(context, detailRow, stores"))
-        assertTrue(bindingsActivity.contains("UnifiedDetailCallbacks("))
+        assertTrue(bindingsActivity.contains("remember(detailRow, stores, host.detailViewModel)"))
+        assertTrue(bindingsActivity.contains("buildEditBindingUi("))
+        assertTrue(bindingsActivity.contains("EditBindingCallbacks("))
+        assertTrue(bindingsActivity.contains("ControllerDetailCallbacks("))
 
         val settingsActivity = File(sourceRoot, "ui/settings/SettingsActivity.kt").readText()
         val settingsBeforeTheme =

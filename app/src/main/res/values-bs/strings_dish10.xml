@@ -141,7 +141,6 @@
     <string name="binding_select_destination_hint">Odaberi računar da vidiš šta stiže do igre.</string>
     <string name="binding_standard_description">Koristi ugrađeni Android sloj unosa za široku kompatibilnost.</string>
     <string name="binding_what_reaches_game">Šta stiže do igre</string>
-    <string name="controller_section_this_controller">Ovaj kontroler</string>
     <string name="card_menu_more_actions">Više radnji</string>
     <string name="deep_link_controller_missing">Taj kontroler nije povezan.</string>
     <string name="deep_link_pc_missing">Ta veza više nije dostupna.</string>
@@ -171,4 +170,50 @@
         <item quantity="few">%1$s · %2$d kontrolera</item>
         <item quantity="other">%1$s · %2$d kontrolera</item>
     </plurals>
+    <string name="home_section_bindings">Povezivanja</string>
+    <string name="home_ready_single">Spremno · %1$s</string>
+    <plurals name="home_pcs_ready">
+        <item quantity="one">%1$d računar spreman</item>
+        <item quantity="few">%1$d računara spremna</item>
+        <item quantity="other">%1$d računara spremno</item>
+    </plurals>
+    <plurals name="home_connections_ready">
+        <item quantity="one">%1$d veza spremna</item>
+        <item quantity="few">%1$d veze spremne</item>
+        <item quantity="other">%1$d veza spremno</item>
+    </plurals>
+    <plurals name="home_controllers_ready_to_bind">
+        <item quantity="one">%1$d kontroler spreman za povezivanje</item>
+        <item quantity="few">%1$d kontrolera spremna za povezivanje</item>
+        <item quantity="other">%1$d kontrolera spremno za povezivanje</item>
+    </plurals>
+    <string name="edit_binding_title">Uredi povezivanje</string>
+    <string name="edit_binding_new_title">Poveži kontroler</string>
+    <string name="edit_binding_controller_settings">Postavke kontrolera</string>
+    <string name="edit_binding_live_telemetry">Aktivna veza</string>
+    <string name="edit_binding_switch_to_direct">Prebaci na Direct</string>
+    <string name="controller_detail_binding_eyebrow">Povezivanje</string>
+    <string name="controller_detail_capabilities_eyebrow">Mogućnosti</string>
+    <string name="controller_detail_onscreen_eyebrow">Kontroler na ekranu</string>
+    <string name="controller_detail_pad_skin_title">Izgled kontrolera</string>
+    <string name="controller_detail_pad_skin_auto">Automatski</string>
+    <string name="controller_detail_pad_skin_body">Prati emulirani kontroler kada je postavljeno na Automatski.</string>
+    <string name="controller_detail_light_bar_title">Svjetlosna traka</string>
+    <string name="controller_detail_hardware_telemetry">Aktivni unos</string>
+    <string name="controller_detail_tools_eyebrow">Hardverski alati</string>
+    <string name="pc_detail_active_bindings">Aktivna povezivanja</string>
+    <string name="pc_detail_bind_controller">Poveži kontroler</string>
+    <string name="pc_detail_bind_controller_title">Poveži kontroler na %1$s</string>
+    <string name="pc_detail_edit_address">Uredi adresu</string>
+    <string name="pc_detail_telemetry_eyebrow">Telemetrija veze</string>
+    <string name="pc_detail_telemetry_rtt">Kašnjenje</string>
+    <string name="pc_detail_telemetry_protocol">Protokol</string>
+    <string name="pc_detail_telemetry_backend">Pozadinski servis</string>
+    <string name="pc_detail_telemetry_slots">Aktivni slotovi</string>
+    <string name="pc_detail_telemetry_protocol_v">v%1$d</string>
+    <string name="pc_detail_telemetry_backend_ok">Spremno</string>
+    <string name="pc_detail_telemetry_backend_unavailable">Nedostupno</string>
+    <string name="edit_address_title">Uredi adresu</string>
+    <string name="edit_address_save">Sačuvaj adresu</string>
+    <string name="deep_link_binding_missing">To povezivanje nije dostupno.</string>
 </resources>

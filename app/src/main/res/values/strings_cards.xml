@@ -1,38 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="card_conn_this_phone">This phone</string>
-    <string name="card_conn_bluetooth">Bluetooth</string>
-    <string name="card_conn_usb_direct">USB · Direct</string>
-    <string name="card_conn_usb_standard">USB · Standard</string>
     <string name="card_battery_full">Full</string>
 
     <string name="card_status_streaming">Streaming</string>
-    <string name="card_status_connected">Connected</string>
-    <string name="card_status_not_connected">Not connected</string>
-    <string name="card_status_not_responding">Not responding</string>
-    <string name="card_status_checking_pc">Checking the PC…</string>
-    <string name="card_status_layout_guessed">Layout guessed</string>
     <string name="card_status_touchpad_needs_direct">Touchpad needs Direct</string>
     <string name="card_status_motion_needs_direct">Motion needs Direct</string>
     <string name="card_status_rumble_needs_direct">Rumble needs Direct</string>
-    <plurals name="card_status_n_features_need_direct">
-        <item quantity="one">%1$d feature needs Direct</item>
-        <item quantity="other">%1$d features need Direct</item>
-    </plurals>
-    <string name="card_status_mic_needs_access">Microphone needs access</string>
-    <string name="card_status_motion_stopped">Motion stopped</string>
-    <string name="card_status_speaker_not_playing">Speaker isn\'t playing</string>
     <string name="card_status_haptics_not_playing">Haptic audio isn\'t playing</string>
-    <plurals name="card_status_n_problems">
-        <item quantity="one">%1$d problem</item>
-        <item quantity="other">%1$d problems</item>
-    </plurals>
-
-    <string name="card_fix_use_direct">Use Direct</string>
-    <string name="card_fix_check_buttons">Check buttons</string>
-    <string name="card_fix_allow">Allow</string>
-    <string name="card_fix_see_why">See why</string>
-    <string name="card_fix_see_all">See all</string>
 
     <string name="card_label_sends_to">Sends to</string>
     <string name="card_label_emulate_as">Emulate as</string>
@@ -41,20 +15,10 @@
     <string name="card_value_not_streaming">Not streaming</string>
     <string name="card_value_not_available">Not available</string>
 
-    <string name="card_sends_slot_of">Slot %1$d of %2$d</string>
-    <string name="card_sends_slot_of_held">Slot %1$d of %2$d, held</string>
-    <string name="card_sends_held">Held</string>
-    <string name="card_sends_applying">Applying…</string>
-    <string name="card_sends_waiting">Waiting</string>
-    <string name="card_sends_no_free_slot">No free slot</string>
-    <string name="card_sends_couldnt_bind">Couldn\'t bind</string>
     <string name="card_prefix_and_name" translatable="false">%1$s · %2$s</string>
 
     <string name="card_action_bind">Bind</string>
-    <string name="card_action_bind_elsewhere">Bind elsewhere</string>
-    <string name="card_action_try_again">Try again</string>
     <string name="card_action_open_gamepad">Open gamepad</string>
-    <string name="card_action_open_touchpad">Open touchpad</string>
     <string name="card_action_open_mouse">Open mouse</string>
 
     <string name="pc_kind_satellite">Satellite</string>

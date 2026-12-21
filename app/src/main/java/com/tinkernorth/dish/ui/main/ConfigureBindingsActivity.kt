@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,7 +46,7 @@ import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionEvent
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.store.DeviceNameStore
-import com.tinkernorth.dish.source.store.RemapButton
+import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.store.ThemePreferenceStore
 import com.tinkernorth.dish.source.system.PERMISSION
 import com.tinkernorth.dish.ui.common.BaseGamepadHostActivity
@@ -54,29 +55,34 @@ import com.tinkernorth.dish.ui.common.applyDishActivityTransitions
 import com.tinkernorth.dish.ui.common.connectionErrorWords
 import com.tinkernorth.dish.ui.common.enableDishEdgeToEdge
 import com.tinkernorth.dish.ui.common.observeWhileStarted
-import com.tinkernorth.dish.ui.connections.ConnectionsUiState
 import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
 import com.tinkernorth.dish.ui.connections.MoonlightPinDialogHost
 import com.tinkernorth.dish.ui.connections.ParsedHostPort
 import com.tinkernorth.dish.ui.connections.ParsedSatelliteAddress
 import com.tinkernorth.dish.ui.connections.postMoonlightEventNotification
-import com.tinkernorth.dish.ui.kit.DishMap
 import com.tinkernorth.dish.ui.kit.DishSuspendCallback
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
 import com.tinkernorth.dish.ui.screens.AddByAddressModalSheet
+import com.tinkernorth.dish.ui.screens.BindingRateLeaf
 import com.tinkernorth.dish.ui.screens.ButtonRemapScreen
+import com.tinkernorth.dish.ui.screens.ControllerBatteryLeaf
+import com.tinkernorth.dish.ui.screens.ControllerDetailCallbacks
 import com.tinkernorth.dish.ui.screens.ControllerDetailScreen
 import com.tinkernorth.dish.ui.screens.ControllerDetailUi
 import com.tinkernorth.dish.ui.screens.ControllerDetailViewModel
+import com.tinkernorth.dish.ui.screens.ControllerRateLeaf
 import com.tinkernorth.dish.ui.screens.CustomConnectionSubmitResult
 import com.tinkernorth.dish.ui.screens.DirectPollRateLeaf
+import com.tinkernorth.dish.ui.screens.EditBindingCallbacks
+import com.tinkernorth.dish.ui.screens.EditBindingScreen
+import com.tinkernorth.dish.ui.screens.EditBindingUi
 import com.tinkernorth.dish.ui.screens.PairingModalSheet
 import com.tinkernorth.dish.ui.screens.SlotDetailStoreSnapshot
-import com.tinkernorth.dish.ui.screens.UnifiedDetailCallbacks
-import com.tinkernorth.dish.ui.screens.buildUnifiedControllerDetailUi
+import com.tinkernorth.dish.ui.screens.buildEditBindingUi
 import com.tinkernorth.dish.ui.screens.collectSlotDetailStoreSnapshot
 import com.tinkernorth.dish.ui.screens.controllerRowsFrom
-import com.tinkernorth.dish.ui.screens.dispatchUnifiedDetailIntent
+import com.tinkernorth.dish.ui.screens.dispatchControllerDetailIntent
+import com.tinkernorth.dish.ui.screens.dispatchEditBindingIntent
 import com.tinkernorth.dish.ui.screens.hostDestinationMetaMap
 import com.tinkernorth.dish.ui.screens.isReduceMotionEnabled
 import com.tinkernorth.dish.ui.screens.isSatelliteConnectedInUi
@@ -91,9 +97,9 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * Standalone entry point for configuring a controller binding (D-70, D-82): hosts the exact same
- * unified single-page [ControllerDetailScreen] shared with the in-app shell so every entry point
- * (deep link, notification, card tap, Bind) renders zero split-brain.
+ * Standalone entry point for editing a controller binding (D-70, D-82, D-88): hosts the exact
+ * same Draft [EditBindingScreen] shared with the in-app shell, with seamless navigation into
+ * immediate-apply [ControllerDetailScreen] and [ButtonRemapScreen] when needed.
  */
 @AndroidEntryPoint
 class ConfigureBindingsActivity : BaseGamepadHostActivity() {
@@ -107,12 +113,14 @@ class ConfigureBindingsActivity : BaseGamepadHostActivity() {
 
     @Inject lateinit var deviceNameStore: DeviceNameStore
 
+    @Inject lateinit var hostFeatures: SatelliteHostFeaturesStore
+
     private lateinit var binding: ActivityConfigureBindingsBinding
-    private val viewModel: ConfigureBindingsViewModel by viewModels()
-    private val detailViewModel: ControllerDetailViewModel by viewModels()
-    private val mainViewModel: MainViewModel by viewModels()
-    private val connectionsViewModel: ConnectionsViewModel by viewModels()
-    private val nav by lazy { DishNavigator(this) }
+    internal val viewModel: ConfigureBindingsViewModel by viewModels()
+    internal val detailViewModel: ControllerDetailViewModel by viewModels()
+    internal val mainViewModel: MainViewModel by viewModels()
+    internal val connectionsViewModel: ConnectionsViewModel by viewModels()
+    internal val nav by lazy { DishNavigator(this) }
     private lateinit var moonlightPinHost: MoonlightPinDialogHost
 
     override val showsStreamingPill: Boolean get() = false
@@ -142,31 +150,58 @@ class ConfigureBindingsActivity : BaseGamepadHostActivity() {
             finish()
             return
         }
-        viewModel.load(slotId)
+        viewModel.load(slotId, preselectedHostId = intent.getStringExtra(EXTRA_PRESELECTED_HOST_ID))
         moonlightPinHost = MoonlightPinDialogHost(this, connectionsViewModel::cancelMoonlightPairing)
         observeActivityStreams()
-        val submitSatellite = DishSuspendCallback(connectionsViewModel::submitManualSatellite)
-        val submitMoonlight = DishSuspendCallback(connectionsViewModel::submitManualMoonlight)
+        val host = ConfigureBindingsHost(this)
         binding.composeBindingEditor.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
         binding.composeBindingEditor.setContent {
             ConfigureBindingsComposeRoot(
                 initialSlotId = slotId,
-                viewModel = viewModel,
-                detailViewModel = detailViewModel,
-                mainViewModel = mainViewModel,
-                connectionsViewModel = connectionsViewModel,
+                host = host,
                 themePreferenceStore = themePreferenceStore,
                 deviceNameStore = deviceNameStore,
-                onCheckButtons = nav::toInputInspector,
-                onOpenSettings = nav::toSettings,
-                onManageConnections = nav::toConnections,
-                onSubmitSatellite = submitSatellite,
-                onSubmitMoonlight = submitMoonlight,
-                onRequestMicPermission = ::requestMicPermission,
-                onFinishedSuccess = ::finishWithSuccessToast,
-                onNavigateBack = ::finish,
             )
         }
+    }
+
+    internal fun openPadArrange() = nav.toPadArrange(detailViewModel.padArrangeSkin())
+
+    internal fun openGamepad(slotId: String) {
+        val cid =
+            mainViewModel.uiState.value.slots
+                .firstOrNull { it.id == slotId }
+                ?.boundConnectionId ?: return
+        nav.toGamepad(connectionId = cid, skin = mainViewModel.gamepadSkinFor(slotId))
+    }
+
+    internal fun openTouchpad(slotId: String) {
+        val mainUi = mainViewModel.uiState.value
+        val cid = mainUi.slots.firstOrNull { it.id == slotId }?.boundConnectionId ?: return
+        if (mainUi.pointerBySlot[slotId]?.touchpadOpenable != true) return
+        nav.toTouchpad(connectionId = cid, slotId = slotId)
+    }
+
+    internal fun requestMicPermission() {
+        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    internal fun finishWithSuccessToast(state: ApplyState.Finished) {
+        val warning = state.warningMessage
+        if (warning != null) {
+            notifications.postDeferred(
+                severity = DishNotification.Severity.WARN,
+                title = getString(R.string.binding_apply_warn_title),
+                body = warning,
+            )
+        } else {
+            notifications.postDeferred(
+                severity = DishNotification.Severity.SUCCESS,
+                title = getString(R.string.binding_apply_success_title),
+                body = getString(R.string.binding_apply_success_detail, state.controllerName, state.hostName),
+            )
+        }
+        finish()
     }
 
     private fun observeActivityStreams() {
@@ -196,10 +231,6 @@ class ConfigureBindingsActivity : BaseGamepadHostActivity() {
     }
 
     private fun onMoonlightEvent(event: MoonlightConnectionEvent) = postMoonlightEventNotification(this, notifications, event)
-
-    private fun requestMicPermission() {
-        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-    }
 
     override fun onStart() {
         super.onStart()
@@ -234,46 +265,64 @@ class ConfigureBindingsActivity : BaseGamepadHostActivity() {
         return insets
     }
 
-    private fun finishWithSuccessToast(state: ApplyState.Finished) {
-        val warning = state.warningMessage
-        if (warning != null) {
-            notifications.postDeferred(
-                severity = DishNotification.Severity.WARN,
-                title = getString(R.string.binding_apply_warn_title),
-                body = warning,
-            )
-        } else {
-            notifications.postDeferred(
-                severity = DishNotification.Severity.SUCCESS,
-                title = getString(R.string.binding_apply_success_title),
-                body = getString(R.string.binding_apply_success_detail, state.controllerName, state.hostName),
-            )
-        }
-        finish()
-    }
-
     companion object {
         const val EXTRA_SLOT_ID = "extra_slot_id"
+        const val EXTRA_PRESELECTED_HOST_ID = "extra_preselected_host_id"
     }
+}
+
+@Stable
+private class ConfigureBindingsHost(
+    private val activity: ConfigureBindingsActivity,
+) {
+    val bindingViewModel: ConfigureBindingsViewModel get() = activity.viewModel
+    val detailViewModel: ControllerDetailViewModel get() = activity.detailViewModel
+    val mainViewModel: MainViewModel get() = activity.mainViewModel
+    val connectionsViewModel: ConnectionsViewModel get() = activity.connectionsViewModel
+    val hostFeatures: SatelliteHostFeaturesStore get() = activity.hostFeatures
+    val submitSatellite =
+        DishSuspendCallback<ParsedSatelliteAddress, CustomConnectionSubmitResult>(
+            activity.connectionsViewModel::submitManualSatellite,
+        )
+    val submitMoonlight =
+        DishSuspendCallback<ParsedHostPort, CustomConnectionSubmitResult>(
+            activity.connectionsViewModel::submitManualMoonlight,
+        )
+
+    fun checkButtons(
+        slotId: String,
+        name: String,
+    ) = activity.nav.toInputInspector(slotId, name)
+
+    fun openSettings() = activity.nav.toSettings()
+
+    fun manageConnections() = activity.nav.toConnections()
+
+    fun openPadArrange() = activity.openPadArrange()
+
+    fun openGamepad(slotId: String) = activity.openGamepad(slotId)
+
+    fun openTouchpad(slotId: String) = activity.openTouchpad(slotId)
+
+    fun requestMicPermission() = activity.requestMicPermission()
+
+    fun finishedSuccess(state: ApplyState.Finished) = activity.finishWithSuccessToast(state)
+
+    fun navigateBack() = activity.finish()
+}
+
+private enum class StandaloneBindingPane {
+    EDIT_BINDING,
+    CONTROLLER_SETTINGS,
+    BUTTON_REMAP,
 }
 
 @Composable
 private fun ConfigureBindingsComposeRoot(
     initialSlotId: String,
-    viewModel: ConfigureBindingsViewModel,
-    detailViewModel: ControllerDetailViewModel,
-    mainViewModel: MainViewModel,
-    connectionsViewModel: ConnectionsViewModel,
+    host: ConfigureBindingsHost,
     themePreferenceStore: ThemePreferenceStore,
     deviceNameStore: DeviceNameStore,
-    onCheckButtons: (slotId: String, name: String) -> Unit,
-    onOpenSettings: () -> Unit,
-    onManageConnections: () -> Unit,
-    onSubmitSatellite: DishSuspendCallback<ParsedSatelliteAddress, CustomConnectionSubmitResult>,
-    onSubmitMoonlight: DishSuspendCallback<ParsedHostPort, CustomConnectionSubmitResult>,
-    onRequestMicPermission: () -> Unit,
-    onFinishedSuccess: (ApplyState.Finished) -> Unit,
-    onNavigateBack: () -> Unit,
 ) {
     val themeMode by themePreferenceStore.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -281,23 +330,9 @@ private fun ConfigureBindingsComposeRoot(
 
     DishTheme(darkTheme = resolveDarkTheme(themeMode)) {
         CompositionLocalProvider(LocalDishReduceMotion provides reduceMotion) {
-            ConfigureBindingsContentLeaf(
-                initialSlotId = initialSlotId,
-                viewModel = viewModel,
-                detailViewModel = detailViewModel,
-                mainViewModel = mainViewModel,
-                connectionsViewModel = connectionsViewModel,
-                onCheckButtons = onCheckButtons,
-                onOpenSettings = onOpenSettings,
-                onManageConnections = onManageConnections,
-                onSubmitSatellite = onSubmitSatellite,
-                onSubmitMoonlight = onSubmitMoonlight,
-                onRequestMicPermission = onRequestMicPermission,
-                onFinishedSuccess = onFinishedSuccess,
-                onNavigateBack = onNavigateBack,
-            )
+            ConfigureBindingsContentLeaf(initialSlotId = initialSlotId, host = host)
             ConfigureBindingsPairingLeaf(
-                connectionsViewModel = connectionsViewModel,
+                connectionsViewModel = host.connectionsViewModel,
                 deviceNameStore = deviceNameStore,
             )
         }
@@ -307,79 +342,172 @@ private fun ConfigureBindingsComposeRoot(
 @Composable
 private fun ConfigureBindingsContentLeaf(
     initialSlotId: String,
-    viewModel: ConfigureBindingsViewModel,
-    detailViewModel: ControllerDetailViewModel,
-    mainViewModel: MainViewModel,
-    connectionsViewModel: ConnectionsViewModel,
-    onCheckButtons: (slotId: String, name: String) -> Unit,
-    onOpenSettings: () -> Unit,
-    onManageConnections: () -> Unit,
-    onSubmitSatellite: DishSuspendCallback<ParsedSatelliteAddress, CustomConnectionSubmitResult>,
-    onSubmitMoonlight: DishSuspendCallback<ParsedHostPort, CustomConnectionSubmitResult>,
-    onRequestMicPermission: () -> Unit,
-    onFinishedSuccess: (ApplyState.Finished) -> Unit,
-    onNavigateBack: () -> Unit,
+    host: ConfigureBindingsHost,
 ) {
-    val configState by viewModel.ui.collectAsStateWithLifecycle()
-    val applyState by viewModel.applyState.collectAsStateWithLifecycle()
-    val mainUi by mainViewModel.structuralUiState.collectAsStateWithLifecycle()
-    val connUi by connectionsViewModel.ui.collectAsStateWithLifecycle()
+    val configState by host.bindingViewModel.ui.collectAsStateWithLifecycle()
+    val applyState by host.bindingViewModel.applyState.collectAsStateWithLifecycle()
+    val mainUi by host.mainViewModel.structuralUiState.collectAsStateWithLifecycle()
+    val connUi by host.connectionsViewModel.ui.collectAsStateWithLifecycle()
+    val features by host.hostFeatures.state.collectAsStateWithLifecycle()
 
     LaunchedEffect(applyState) {
         val finished = applyState as? ApplyState.Finished ?: return@LaunchedEffect
-        if (finished.errorMessage == null) onFinishedSuccess(finished)
+        if (finished.errorMessage == null) host.finishedSuccess(finished)
     }
-    LaunchedEffect(viewModel) {
-        viewModel.micPermissionRequests.collect { onRequestMicPermission() }
+    LaunchedEffect(host.bindingViewModel) {
+        host.bindingViewModel.micPermissionRequests.collect { host.requestMicPermission() }
     }
 
     val activeSlotId = configState.snapshot?.slotId ?: initialSlotId
-    val stores = collectSlotDetailStoreSnapshot(activeSlotId, detailViewModel)
-    val detailUi =
-        collectBindingsDetailUi(
-            activeSlotId = activeSlotId,
-            mainUi = mainUi,
-            connUi = connUi,
-            stores = stores,
-            detailViewModel = detailViewModel,
-            bindingViewModel = viewModel,
-            configState = configState,
-            applyState = applyState,
-        )
-
-    ConfigureBindingsContent(
-        detailUi = detailUi,
-        remapOverrides = stores.remaps,
-        detailViewModel = detailViewModel,
-        bindingViewModel = viewModel,
-        onCheckButtons = onCheckButtons,
-        onOpenSettings = onOpenSettings,
-        onManageConnections = onManageConnections,
-        onSubmitSatellite = onSubmitSatellite,
-        onSubmitMoonlight = onSubmitMoonlight,
-        onRequestMicPermission = onRequestMicPermission,
-        onNavigateBack = onNavigateBack,
-    )
-}
-
-@Composable
-private fun collectBindingsDetailUi(
-    activeSlotId: String,
-    mainUi: MainUiState,
-    connUi: ConnectionsUiState,
-    stores: SlotDetailStoreSnapshot,
-    detailViewModel: ControllerDetailViewModel,
-    bindingViewModel: ConfigureBindingsViewModel,
-    configState: ConfigUiState,
-    applyState: ApplyState,
-): ControllerDetailUi? {
+    val stores = collectSlotDetailStoreSnapshot(activeSlotId, host.detailViewModel)
     val context = LocalContext.current
     val rows = remember(mainUi) { controllerRowsFrom(mainUi) }
     val detailRow = remember(rows, activeSlotId) { rows.firstOrNull { it.slot.id == activeSlotId } }
     val hostMeta = remember(connUi) { hostDestinationMetaMap(connUi) }
-    return remember(context, detailRow, stores, detailViewModel, bindingViewModel, configState, applyState, hostMeta) {
-        buildUnifiedControllerDetailUi(context, detailRow, detailViewModel, bindingViewModel, configState, applyState, hostMeta)
+    val rowFeatures = detailRow?.slot?.boundConnectionId?.let { features[it] }
+    val editUi =
+        remember(context, detailRow, host.bindingViewModel, configState, applyState, hostMeta, rowFeatures) {
+            buildEditBindingUi(context, detailRow, host.bindingViewModel, configState, applyState, hostMeta, rowFeatures)
+        }
+    val detailUi = remember(detailRow, stores, host.detailViewModel) { detailRow?.let(host.detailViewModel::detailFor) }
+
+    ConfigureBindingsPaneHost(
+        editUi = editUi,
+        detailUi = detailUi,
+        detailRow = detailRow,
+        stores = stores,
+        host = host,
+    )
+}
+
+@Composable
+private fun ConfigureBindingsPaneHost(
+    editUi: EditBindingUi?,
+    detailUi: ControllerDetailUi?,
+    detailRow: ControllerRow?,
+    stores: SlotDetailStoreSnapshot,
+    host: ConfigureBindingsHost,
+) {
+    var activePane by rememberSaveable { mutableStateOf(StandaloneBindingPane.EDIT_BINDING) }
+    var showCustomConnectionSheet by rememberSaveable { mutableStateOf(false) }
+    val safeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout).union(WindowInsets.ime)
+
+    Box(modifier = Modifier.fillMaxSize().windowInsetsPadding(safeInsets)) {
+        when (activePane) {
+            StandaloneBindingPane.BUTTON_REMAP ->
+                if (detailUi != null) {
+                    ButtonRemapScreen(
+                        controllerName = detailUi.name,
+                        overrides = stores.remaps,
+                        onSetMapping = { src, dst -> host.detailViewModel.setRemap(detailUi.slotId, src, dst) },
+                        onResetAll = { host.detailViewModel.resetRemaps(detailUi.slotId) },
+                        onBack = { activePane = StandaloneBindingPane.CONTROLLER_SETTINGS },
+                    )
+                }
+
+            StandaloneBindingPane.CONTROLLER_SETTINGS ->
+                if (detailUi != null) {
+                    StandaloneControllerSettingsPane(
+                        detailUi = detailUi,
+                        detailRow = detailRow,
+                        host = host,
+                        onOpenBinding = { activePane = StandaloneBindingPane.EDIT_BINDING },
+                        onOpenRemap = { activePane = StandaloneBindingPane.BUTTON_REMAP },
+                    )
+                }
+
+            StandaloneBindingPane.EDIT_BINDING ->
+                if (editUi != null) {
+                    StandaloneEditBindingPane(
+                        editUi = editUi,
+                        detailRow = detailRow,
+                        host = host,
+                        onOpenControllerSettings = { activePane = StandaloneBindingPane.CONTROLLER_SETTINGS },
+                        onOpenCustomConnection = { showCustomConnectionSheet = true },
+                    )
+                }
+        }
+        if (showCustomConnectionSheet) {
+            AddByAddressModalSheet(
+                onSubmitSatellite = host.submitSatellite,
+                onSubmitMoonlight = host.submitMoonlight,
+                onDismiss = { showCustomConnectionSheet = false },
+            )
+        }
     }
+}
+
+@Composable
+private fun StandaloneEditBindingPane(
+    editUi: EditBindingUi,
+    detailRow: ControllerRow?,
+    host: ConfigureBindingsHost,
+    onOpenControllerSettings: () -> Unit,
+    onOpenCustomConnection: () -> Unit,
+) {
+    val callbacks =
+        remember(host, onOpenControllerSettings, onOpenCustomConnection) {
+            EditBindingCallbacks(
+                onOpenControllerSettings = { _ -> onOpenControllerSettings() },
+                onManageConnections = host::manageConnections,
+                onCustomConnection = onOpenCustomConnection,
+                onRequestMicPermission = host::requestMicPermission,
+                onOpenGamepad = host::openGamepad,
+                onOpenTouchpad = host::openTouchpad,
+                onUnbindConfirmed = { targetSlot -> unbindAndLeave(host.detailViewModel, targetSlot, host::navigateBack) },
+            )
+        }
+    EditBindingScreen(
+        ui = editUi,
+        showBackButton = true,
+        onBack = host::navigateBack,
+        onIntent = { intent ->
+            dispatchEditBindingIntent(editUi.slotId, intent, host.detailViewModel, host.bindingViewModel, callbacks)
+        },
+        batteryBadge = { ControllerBatteryLeaf(slotId = editUi.slotId, row = detailRow, main = host.mainViewModel) },
+        telemetryFooter = { BindingRateLeaf(slotId = editUi.slotId, row = detailRow, main = host.mainViewModel) },
+    )
+}
+
+@Composable
+private fun StandaloneControllerSettingsPane(
+    detailUi: ControllerDetailUi,
+    detailRow: ControllerRow?,
+    host: ConfigureBindingsHost,
+    onOpenBinding: () -> Unit,
+    onOpenRemap: () -> Unit,
+) {
+    val callbacks =
+        remember(host, onOpenBinding, onOpenRemap) {
+            ControllerDetailCallbacks(
+                onOpenBinding = { _ -> onOpenBinding() },
+                onOpenButtonRemap = { _ -> onOpenRemap() },
+                onCheckButtons = host::checkButtons,
+                onOpenSettings = host::openSettings,
+                onRequestMicPermission = host::requestMicPermission,
+                onOpenPadArrange = host::openPadArrange,
+            )
+        }
+    ControllerDetailScreen(
+        ui = detailUi,
+        showBackButton = true,
+        onBack = onOpenBinding,
+        onIntent = { intent ->
+            dispatchControllerDetailIntent(detailUi.slotId, detailUi.name, intent, host.detailViewModel, callbacks)
+        },
+        directPollBadge = {
+            DirectPollRateLeaf(
+                slotId = detailUi.slotId,
+                usbDirectEnabled = detailUi.usbDirectEnabled,
+                directVerified = detailUi.directVerified,
+                fallbackPollHz = detailUi.directPollHz,
+                binding = host.bindingViewModel,
+            )
+        },
+        hardwareTelemetry = {
+            ControllerRateLeaf(slotId = detailUi.slotId, row = detailRow, main = host.mainViewModel)
+        },
+    )
 }
 
 @Composable
@@ -410,105 +538,6 @@ private fun ConfigureBindingsPairingLeaf(
         onRetryApproval = connectionsViewModel::retrySatellitePairingApproval,
         onSaveDeviceName = deviceNameStore::setName,
         onDismiss = connectionsViewModel::dismissSatellitePairing,
-    )
-}
-
-@Composable
-private fun ConfigureBindingsContent(
-    detailUi: ControllerDetailUi?,
-    remapOverrides: DishMap<RemapButton, RemapButton>,
-    detailViewModel: ControllerDetailViewModel,
-    bindingViewModel: ConfigureBindingsViewModel,
-    onCheckButtons: (slotId: String, name: String) -> Unit,
-    onOpenSettings: () -> Unit,
-    onManageConnections: () -> Unit,
-    onSubmitSatellite: DishSuspendCallback<ParsedSatelliteAddress, CustomConnectionSubmitResult>,
-    onSubmitMoonlight: DishSuspendCallback<ParsedHostPort, CustomConnectionSubmitResult>,
-    onRequestMicPermission: () -> Unit,
-    onNavigateBack: () -> Unit,
-) {
-    var showingRemap by rememberSaveable { mutableStateOf(false) }
-    var showCustomConnectionSheet by rememberSaveable { mutableStateOf(false) }
-    val safeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout).union(WindowInsets.ime)
-    Box(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(safeInsets),
-    ) {
-        if (showingRemap && detailUi != null) {
-            ButtonRemapScreen(
-                controllerName = detailUi.name,
-                overrides = remapOverrides,
-                onSetMapping = { src, dst -> detailViewModel.setRemap(detailUi.slotId, src, dst) },
-                onResetAll = { detailViewModel.resetRemaps(detailUi.slotId) },
-                onBack = { showingRemap = false },
-            )
-        } else if (detailUi != null) {
-            ConfigureBindingsDetailPane(
-                detailUi = detailUi,
-                detailViewModel = detailViewModel,
-                bindingViewModel = bindingViewModel,
-                onOpenRemap = { showingRemap = true },
-                onOpenCustomConnection = { showCustomConnectionSheet = true },
-                onCheckButtons = onCheckButtons,
-                onOpenSettings = onOpenSettings,
-                onManageConnections = onManageConnections,
-                onRequestMicPermission = onRequestMicPermission,
-                onNavigateBack = onNavigateBack,
-            )
-        }
-        if (showCustomConnectionSheet) {
-            AddByAddressModalSheet(
-                onSubmitSatellite = onSubmitSatellite,
-                onSubmitMoonlight = onSubmitMoonlight,
-                onDismiss = { showCustomConnectionSheet = false },
-            )
-        }
-    }
-}
-
-@Composable
-private fun ConfigureBindingsDetailPane(
-    detailUi: ControllerDetailUi,
-    detailViewModel: ControllerDetailViewModel,
-    bindingViewModel: ConfigureBindingsViewModel,
-    onOpenRemap: () -> Unit,
-    onOpenCustomConnection: () -> Unit,
-    onCheckButtons: (slotId: String, name: String) -> Unit,
-    onOpenSettings: () -> Unit,
-    onManageConnections: () -> Unit,
-    onRequestMicPermission: () -> Unit,
-    onNavigateBack: () -> Unit,
-) {
-    val callbacks =
-        remember(detailViewModel, onCheckButtons, onOpenSettings, onManageConnections, onRequestMicPermission, onNavigateBack) {
-            UnifiedDetailCallbacks(
-                onOpenButtonRemap = { _ -> onOpenRemap() },
-                onCheckButtons = onCheckButtons,
-                onOpenSettings = onOpenSettings,
-                onManageConnections = onManageConnections,
-                onCustomConnection = onOpenCustomConnection,
-                onRequestMicPermission = onRequestMicPermission,
-                onUnbindConfirmed = { targetSlot -> unbindAndLeave(detailViewModel, targetSlot, onNavigateBack) },
-            )
-        }
-    ControllerDetailScreen(
-        ui = detailUi,
-        showBackButton = true,
-        onBack = onNavigateBack,
-        onIntent = { intent ->
-            dispatchUnifiedDetailIntent(detailUi.slotId, detailUi.name, intent, detailViewModel, bindingViewModel, callbacks)
-        },
-        directPollBadge = {
-            DirectPollRateLeaf(
-                slotId = detailUi.slotId,
-                usbDirectEnabled = detailUi.usbDirectEnabled,
-                directVerified = detailUi.directVerified,
-                fallbackPollHz = detailUi.directPollHz,
-                binding = bindingViewModel,
-            )
-        },
     )
 }
 

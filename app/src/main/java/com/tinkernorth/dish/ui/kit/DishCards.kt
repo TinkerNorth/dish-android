@@ -23,7 +23,6 @@ import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.ui.theme.DishShape
 import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
@@ -31,17 +30,17 @@ import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
 
 /**
- * Lean hot-list controller card built directly on Foundation [DishCard], [DishText], [DishWrapRow],
- * and Canvas-native marks. Supports lazy on-demand context menus (`onResolveMenuItems` is invoked
- * strictly on long-press / right-click) and `O(visible)` leaf telemetry slots ([batteryBadge],
- * [telemetryFooter]).
+ * Route-first Binding card (D-88) built directly on Foundation [DishCard], [DishText],
+ * [DishWrapRow], [DishTonalIconButton], and Canvas-native marks. Supports lazy on-demand context
+ * menus (`onResolveMenuItems` invoked strictly on long-press / right-click) and `O(visible)` leaf
+ * telemetry slots ([batteryBadge], [telemetryFooter]).
  */
 @Composable
-fun DishControllerCard(
-    ui: DishControllerCardUi,
-    onOpenDetail: () -> Unit,
+fun DishBindingCard(
+    ui: DishBindingCardUi,
+    onOpenBinding: () -> Unit,
     onPrimaryAction: () -> Unit,
-    onSecondaryAction: () -> Unit,
+    onEditBinding: () -> Unit,
     onFixAction: () -> Unit,
     modifier: Modifier = Modifier,
     hasContextMenu: Boolean = false,
@@ -62,15 +61,15 @@ fun DishControllerCard(
     DishCard(
         selected = ui.selected,
         bandTone = if (ui.status.banded) ui.status.tone else null,
-        onClick = onOpenDetail,
+        onClick = onOpenBinding,
         onLongClick = openMenu,
         onLongClickLabel = menuActionLabel,
         modifier = modifier.semantics { isTraversalGroup = true },
     ) {
-        ControllerCardContent(
+        BindingCardContent(
             ui = ui,
             onPrimaryAction = onPrimaryAction,
-            onSecondaryAction = onSecondaryAction,
+            onEditBinding = onEditBinding,
             onFixAction = onFixAction,
             batteryBadge = batteryBadge,
             telemetryFooter = telemetryFooter,
@@ -88,13 +87,115 @@ fun DishControllerCard(
 }
 
 @Composable
-private fun ControllerCardContent(
-    ui: DishControllerCardUi,
+private fun BindingCardContent(
+    ui: DishBindingCardUi,
     onPrimaryAction: () -> Unit,
-    onSecondaryAction: () -> Unit,
+    onEditBinding: () -> Unit,
     onFixAction: () -> Unit,
     batteryBadge: (@Composable () -> Unit)?,
     telemetryFooter: (@Composable () -> Unit)?,
+) {
+    val routeSubtitle = remember(ui.destinationName) { "→ ${ui.destinationName}" }
+    CardHeaderRow(
+        glyphRes = ui.glyphRes,
+        title = ui.name,
+        subtitle = routeSubtitle,
+        trailingBadge = ui.batteryText,
+        trailingTone = ui.batteryTone,
+        trailingContent = batteryBadge,
+        showChevron = true,
+        modifier = Modifier.semantics { traversalIndex = CARD_TRAVERSAL_SUMMARY },
+    )
+    CardStatusSummary(
+        status = ui.status,
+        fixActionLabel = ui.fixActionLabel,
+        onFixAction = onFixAction,
+        modifier = Modifier.padding(top = DishSpace.s4).semantics { traversalIndex = CARD_TRAVERSAL_SUMMARY },
+    )
+    DishCardFactRow(
+        fact = ui.emulateAs,
+        modifier = Modifier.padding(top = DishSpace.s4).semantics { traversalIndex = CARD_TRAVERSAL_SUMMARY },
+    )
+    DishCardFactRow(
+        fact = ui.slot,
+        modifier = Modifier.padding(top = DishSpace.rowGap).semantics { traversalIndex = CARD_TRAVERSAL_SUMMARY },
+    )
+    if (telemetryFooter != null) {
+        telemetryFooter()
+    } else {
+        DishCardFactRow(
+            fact = ui.rates,
+            modifier = Modifier.padding(top = DishSpace.rowGap).semantics { traversalIndex = CARD_TRAVERSAL_SUMMARY },
+        )
+    }
+    BindingCardActionBar(
+        primary = ui.primaryAction,
+        editLabel = ui.editActionLabel,
+        editIconRes = ui.editIconRes,
+        onPrimary = onPrimaryAction,
+        onEditBinding = onEditBinding,
+    )
+}
+
+/**
+ * Hardware-and-capabilities Controller card (D-88) built directly on Foundation [DishCard],
+ * [DishText], [DishWrapRow], and Canvas-native marks. Shows hardware status only, monochrome
+ * capability glyphs (`Supports`), finite-first `Binding` summary, and at most one
+ * hardware/navigation action (`Bind` or `Open binding`).
+ */
+@Composable
+fun DishControllerCard(
+    ui: DishControllerCardUi,
+    onOpenDetail: () -> Unit,
+    onPrimaryAction: () -> Unit,
+    onFixAction: () -> Unit,
+    modifier: Modifier = Modifier,
+    hasContextMenu: Boolean = false,
+    onResolveMenuItems: (() -> DishList<DishCardMenuItem>)? = null,
+    menuActionLabel: String? = null,
+    onMenuItemClick: (String) -> Unit = {},
+    batteryBadge: (@Composable () -> Unit)? = null,
+) {
+    var openMenuItems by remember { mutableStateOf<DishList<DishCardMenuItem>?>(null) }
+    val canOpenMenu = hasContextMenu && onResolveMenuItems != null
+    val openMenu: (() -> Unit)? =
+        if (canOpenMenu) {
+            { openMenuItems = onResolveMenuItems().takeIf { it.isNotEmpty() } }
+        } else {
+            null
+        }
+    DishCard(
+        selected = ui.selected,
+        bandTone = if (ui.status.banded) ui.status.tone else null,
+        onClick = onOpenDetail,
+        onLongClick = openMenu,
+        onLongClickLabel = menuActionLabel,
+        modifier = modifier.semantics { isTraversalGroup = true },
+    ) {
+        ControllerCardContent(
+            ui = ui,
+            onPrimaryAction = onPrimaryAction,
+            onFixAction = onFixAction,
+            batteryBadge = batteryBadge,
+        )
+        val menuItems = openMenuItems
+        if (menuItems != null) {
+            DishCardContextMenu(
+                expanded = true,
+                items = menuItems,
+                onDismiss = { openMenuItems = null },
+                onSelectItem = onMenuItemClick,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ControllerCardContent(
+    ui: DishControllerCardUi,
+    onPrimaryAction: () -> Unit,
+    onFixAction: () -> Unit,
+    batteryBadge: (@Composable () -> Unit)?,
 ) {
     CardHeaderRow(
         glyphRes = ui.glyphRes,
@@ -104,41 +205,36 @@ private fun ControllerCardContent(
         trailingTone = ui.batteryTone,
         trailingContent = batteryBadge,
         showChevron = true,
-        modifier = Modifier.semantics { traversalIndex = TRAVERSAL_SUMMARY },
+        modifier = Modifier.semantics { traversalIndex = CARD_TRAVERSAL_SUMMARY },
     )
     CardStatusSummary(
         status = ui.status,
-        modifier = Modifier.padding(top = DishSpace.s4).semantics { traversalIndex = TRAVERSAL_SUMMARY },
+        fixActionLabel = ui.fixActionLabel,
+        onFixAction = onFixAction,
+        modifier = Modifier.padding(top = DishSpace.s4).semantics { traversalIndex = CARD_TRAVERSAL_SUMMARY },
+    )
+    DishCardSupportsRow(
+        label = ui.supportsLabel,
+        glyphs = ui.capabilityGlyphs,
+        fallbackText = ui.supportsFallbackText,
+        modifier = Modifier.padding(top = DishSpace.s4).semantics { traversalIndex = CARD_TRAVERSAL_SUMMARY },
     )
     DishCardFactRow(
-        fact = ui.sendsTo,
-        modifier = Modifier.padding(top = DishSpace.s4).semantics { traversalIndex = TRAVERSAL_SUMMARY },
+        fact = ui.bindingFact,
+        modifier = Modifier.padding(top = DishSpace.rowGap).semantics { traversalIndex = CARD_TRAVERSAL_SUMMARY },
     )
-    DishCardFactRow(
-        fact = ui.emulateAs,
-        modifier = Modifier.padding(top = DishSpace.rowGap).semantics { traversalIndex = TRAVERSAL_SUMMARY },
-    )
-    if (telemetryFooter != null) {
-        telemetryFooter()
-    } else if (ui.rates != null) {
-        DishCardFactRow(
-            fact = ui.rates,
-            modifier = Modifier.padding(top = DishSpace.rowGap).semantics { traversalIndex = TRAVERSAL_SUMMARY },
+    val primary = ui.primaryAction
+    if (primary != null) {
+        DishActionButton(
+            action = primary,
+            onClick = onPrimaryAction,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = DishSpace.s6)
+                    .semantics { traversalIndex = CARD_TRAVERSAL_PRIMARY },
         )
     }
-    if (ui.fixActionLabel != null) {
-        DishTextButton(
-            text = ui.fixActionLabel,
-            onClick = onFixAction,
-            modifier = Modifier.semantics { traversalIndex = TRAVERSAL_FIX },
-        )
-    }
-    CardActionRow(
-        primary = ui.primaryAction,
-        secondary = ui.secondaryAction,
-        onPrimary = onPrimaryAction,
-        onSecondary = onSecondaryAction,
-    )
 }
 
 /**
@@ -213,19 +309,19 @@ private fun PcCardContent(
         subtitle = subtitle,
         subtitleOverflow = TextOverflow.MiddleEllipsis,
         showChevron = true,
-        modifier = Modifier.semantics { traversalIndex = TRAVERSAL_SUMMARY },
+        modifier = Modifier.semantics { traversalIndex = CARD_TRAVERSAL_SUMMARY },
     )
     CardStatusSummary(
         status = ui.status,
         suffix = statusSuffix,
-        modifier = Modifier.padding(top = DishSpace.s4).semantics { traversalIndex = TRAVERSAL_SUMMARY },
+        modifier = Modifier.padding(top = DishSpace.s4).semantics { traversalIndex = CARD_TRAVERSAL_SUMMARY },
     )
     if (sessionTelemetry != null) {
         sessionTelemetry()
     } else {
         DishCardFactRow(
             fact = ui.sessionFact,
-            modifier = Modifier.padding(top = DishSpace.s4).semantics { traversalIndex = TRAVERSAL_SUMMARY },
+            modifier = Modifier.padding(top = DishSpace.s4).semantics { traversalIndex = CARD_TRAVERSAL_SUMMARY },
         )
         if (ui.showSlotMeter && ui.maxSlots > 0) {
             DishSlotMeter(
@@ -238,7 +334,7 @@ private fun PcCardContent(
     }
     DishCardFactRow(
         fact = ui.pointerFact,
-        modifier = Modifier.padding(top = DishSpace.rowGap).semantics { traversalIndex = TRAVERSAL_SUMMARY },
+        modifier = Modifier.padding(top = DishSpace.rowGap).semantics { traversalIndex = CARD_TRAVERSAL_SUMMARY },
     )
     CardActionRow(
         primary = ui.primaryAction,
@@ -288,8 +384,8 @@ fun DishEmptyCard(
 }
 
 /**
- * Reusable single-line fact row matching [DishControllerCard] and [DishPcCard] label/value
- * alignment so `O(visible)` telemetry leaf composables can render rates or session rows cleanly.
+ * Reusable single-line fact row matching [DishBindingCard], [DishControllerCard], and [DishPcCard]
+ * label/value alignment so `O(visible)` telemetry leaf composables render consistently.
  */
 @Composable
 fun DishCardFactRow(
@@ -305,7 +401,7 @@ fun DishCardFactRow(
             text = fact.label,
             style = DishType.caption,
             color = DishTheme.colors.muted,
-            modifier = Modifier.width(FACT_LABEL_WIDTH),
+            modifier = Modifier.width(CARD_FACT_LABEL_WIDTH),
         )
         if (fact.mark == null) {
             DishText(
@@ -320,194 +416,15 @@ fun DishCardFactRow(
                 horizontalArrangement = Arrangement.spacedBy(DishSpace.s2),
                 modifier = Modifier.weight(1f),
             ) {
-                DishStatusMark(mark = fact.mark, tone = fact.tone)
+                DishStatusMark(mark = fact.mark, tone = fact.markTone)
                 DishText(
                     text = fact.value,
                     style = DishType.detailTabular,
                     color = fact.tone.foreground(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
     }
 }
-
-@Composable
-private fun CardHeaderRow(
-    @DrawableRes glyphRes: Int,
-    title: String,
-    subtitle: String,
-    modifier: Modifier = Modifier,
-    subtitleOverflow: TextOverflow = TextOverflow.Ellipsis,
-    trailingBadge: String? = null,
-    trailingTone: DishTone = DishTone.MUTED,
-    trailingContent: (@Composable () -> Unit)? = null,
-    showChevron: Boolean = false,
-) {
-    val colors = DishTheme.colors
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(DishSpace.s6),
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier =
-                Modifier
-                    .size(DishSize.glyphXl)
-                    .drawDishSurface(shape = DishShape.tile, fillColor = colors.primaryFill),
-        ) {
-            DishIcon(
-                iconRes = glyphRes,
-                tint = colors.primary,
-                size = DishSize.glyphMd,
-            )
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            DishText(
-                text = title,
-                style = DishType.heading,
-                color = colors.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            DishText(
-                text = subtitle,
-                style = DishType.caption,
-                color = DishTheme.colors.muted,
-                maxLines = 1,
-                overflow = subtitleOverflow,
-            )
-        }
-        if (trailingContent != null) {
-            trailingContent()
-        } else if (trailingBadge != null) {
-            DishText(
-                text = trailingBadge,
-                style = DishType.monoDetail,
-                color = trailingTone.foreground(colors),
-            )
-        }
-        if (showChevron) {
-            DishChevronRight(color = colors.muted)
-        }
-    }
-}
-
-@Composable
-private fun CardStatusSummary(
-    status: DishStatusUi,
-    modifier: Modifier = Modifier,
-    suffix: (@Composable () -> Unit)? = null,
-) {
-    val colors = DishTheme.colors
-    DishWrapRow(
-        horizontalSpacing = DishSpace.s4,
-        verticalSpacing = DishSpace.s2,
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
-        ) {
-            DishStatusMark(mark = status.mark, tone = status.tone)
-            DishText(
-                text = status.label,
-                style = DishType.detail,
-                color = status.tone.foreground(colors),
-            )
-        }
-        if (status.latencyText != null) {
-            DishText(
-                text = status.latencyText,
-                style = DishType.monoDetail,
-                color = DishTheme.colors.muted,
-            )
-        }
-        suffix?.invoke()
-        if (status.secondaryText != null) {
-            DishText(
-                text = status.secondaryText,
-                style = DishType.caption,
-                color = DishTheme.colors.muted,
-            )
-        }
-        if (status.showUpdateReady && status.updateReadyLabel != null) {
-            DishText(
-                text = status.updateReadyLabel,
-                style = DishType.caption,
-                color = DishTheme.colors.muted,
-            )
-        }
-    }
-}
-
-@Composable
-private fun CardActionRow(
-    primary: DishActionUi?,
-    secondary: DishActionUi?,
-    onPrimary: () -> Unit,
-    onSecondary: () -> Unit,
-) {
-    if (primary == null && secondary == null) return
-    DishWrapRow(
-        horizontalSpacing = DishSpace.clusterGap,
-        verticalSpacing = DishSpace.s3,
-        modifier = Modifier.fillMaxWidth().padding(top = DishSpace.s6),
-    ) {
-        if (primary != null) {
-            DishActionButton(
-                action = primary,
-                onClick = onPrimary,
-                modifier = Modifier.semantics { traversalIndex = TRAVERSAL_PRIMARY },
-            )
-        }
-        if (secondary != null) {
-            DishActionButton(
-                action = secondary,
-                onClick = onSecondary,
-                modifier = Modifier.semantics { traversalIndex = TRAVERSAL_SECONDARY },
-            )
-        }
-    }
-    val reason = primary?.takeIf { !it.enabled }?.disabledReason
-    if (reason != null) {
-        DishText(
-            text = reason,
-            style = DishType.caption,
-            color = DishTheme.colors.muted,
-            modifier = Modifier.padding(top = DishSpace.s2),
-        )
-    }
-}
-
-@Composable
-private fun DishActionButton(
-    action: DishActionUi,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    if (action.filled) {
-        DishPrimaryButton(
-            text = action.label,
-            onClick = onClick,
-            enabled = action.enabled,
-            iconRes = action.iconRes,
-            modifier = modifier,
-        )
-    } else {
-        DishTonalButton(
-            text = action.label,
-            onClick = onClick,
-            enabled = action.enabled,
-            iconRes = action.iconRes,
-            modifier = modifier,
-        )
-    }
-}
-
-private val FACT_LABEL_WIDTH = 74.dp
-private const val TRAVERSAL_SUMMARY = 0f
-private const val TRAVERSAL_FIX = 1f
-private const val TRAVERSAL_PRIMARY = 2f
-private const val TRAVERSAL_SECONDARY = 3f

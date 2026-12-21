@@ -89,7 +89,6 @@ data class SettingsScreenUi(
     val canFloatTile: Boolean,
     val leaveDetailText: String,
     val usbPreferences: UsbInputPreferences,
-    val padTitleBarShown: Boolean,
     val appUpdatesSupported: Boolean,
     val appUpdateChecksEnabled: Boolean,
     val appUpdateTitle: String,
@@ -151,12 +150,6 @@ sealed interface SettingsIntent {
         val autoClaim: Boolean,
     ) : SettingsIntent
 
-    data class SetPadTitleBar(
-        val shown: Boolean,
-    ) : SettingsIntent
-
-    data object OpenPadArrange : SettingsIntent
-
     data class SetAppUpdateChecks(
         val enabled: Boolean,
     ) : SettingsIntent
@@ -196,7 +189,7 @@ sealed interface SettingsIntent {
  * 2. Appearance
  * 3. Forwarded features (D-4: Motion, Rumble, Touchpad, Light bar — NO global Mic/Speaker)
  * 4. Power and screen (OLED dim timeout + Leave behavior)
- * 5. Platform and input (Default USB path, auto-claim, on-screen pad title bar & Arrange)
+ * 5. Platform and input (Default USB path, auto-claim)
  * 6. Updates and controller database (GitHub-only app updates + Controller DB)
  * 7. Setup and help (Setup wizard, Help guide, Notifications)
  * 8. Diagnostics and support (Diagnostics bundle + opt-in crash reporting defaulting OFF)
@@ -328,7 +321,7 @@ private fun LazyListScope.settingsSections(
     }
     item(key = "s5_platform", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_platform_input) }
     item(key = "s5_platform_card", contentType = "settings_platform_card") {
-        SettingsPlatformSection(ui.usbPreferences, ui.padTitleBarShown, onIntent)
+        SettingsPlatformSection(ui.usbPreferences, onIntent)
     }
     item(key = "s6_updates", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_updates_and_db) }
     if (ui.appUpdatesSupported) {

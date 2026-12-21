@@ -196,30 +196,31 @@ class MainShellConnectionActionsTest {
     }
 
     @Test
-    fun `OpenSettingsForwardedFeatures routes through requestPlaceSwitch for dirty guard and remap cleanup`() {
+    fun `ControllerDetail OpenSettings switches immediately while dirty EditBinding ManageConnections triggers N-14 guard`() {
         val dirtyState = mockk<ConfigUiState>(relaxed = true) { every { isDirty } returns true }
         val bindingUi = MutableStateFlow(dirtyState)
         val controller = buildController(bindingUi = bindingUi)
 
+        // Controller Detail (D-88) is 100% immediate-apply: switches directly to Settings & clears remap.
         controller.handle(ShellIntent.SelectController("pad-1"))
         controller.openButtonRemapFor("pad-1")
         assertEquals("pad-1", controller.state.value.showingRemapForSlotId)
 
         controller.handle(ShellIntent.Detail("pad-1", ControllerDetailIntent.OpenSettingsForwardedFeatures))
-        assertEquals(DishPlace.CONTROLLERS, controller.state.value.place)
-        assertEquals(ShellIntent.SelectPlace(DishPlace.SETTINGS), controller.state.value.pendingNavigation)
-
-        controller.handle(ShellIntent.ConfirmDiscardNavigation)
         assertEquals(DishPlace.SETTINGS, controller.state.value.place)
         assertNull(controller.state.value.showingRemapForSlotId)
         assertNull(controller.state.value.pendingNavigation)
 
-        // Clean draft with active remap still clears showingRemapForSlotId when switching to Settings.
-        bindingUi.value = ConfigUiState()
-        controller.handle(ShellIntent.SelectController("pad-1"))
-        controller.openButtonRemapFor("pad-1")
-        controller.handle(ShellIntent.Detail("pad-1", ControllerDetailIntent.OpenSettingsForwardedFeatures))
+        // Edit Binding (D-88) enforces N-14 dirty-draft guard when ManageConnections attempts to switch places.
+        controller.handle(ShellIntent.OpenEditBinding("pad-1"))
+        controller.handle(ShellIntent.EditBinding("pad-1", EditBindingIntent.ManageConnections))
         assertEquals(DishPlace.SETTINGS, controller.state.value.place)
-        assertNull(controller.state.value.showingRemapForSlotId)
+        assertEquals("pad-1", controller.state.value.editingBindingSlotId)
+        assertEquals(ShellIntent.SelectPlace(DishPlace.CONNECTIONS), controller.state.value.pendingNavigation)
+
+        controller.handle(ShellIntent.ConfirmDiscardNavigation)
+        assertEquals(DishPlace.CONNECTIONS, controller.state.value.place)
+        assertNull(controller.state.value.editingBindingSlotId)
+        assertNull(controller.state.value.pendingNavigation)
     }
 }

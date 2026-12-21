@@ -183,4 +183,31 @@
         <item quantity="few">%1$d izvora</item>
         <item quantity="other">%1$d izvora</item>
     </plurals>
+    <string name="dish_one_pad_bluetooth">1 kontroler · Bluetooth</string>
+    <string name="dish_adaptive_triggers">Prilagodljivi okidači</string>
+    <string name="dish_add_a_binding">Dodaj povezivanje</string>
+    <string name="dish_binding">Povezivanje</string>
+    <string name="dish_checking">Provjeravanje…</string>
+    <string name="dish_connect_a_controller_to_a_pc_or_bluetooth_device_to_start">Povežite kontroler s računarom ili Bluetooth uređajem da počnete igrati.</string>
+    <string name="dish_couldn_t_apply">Primjena nije uspjela</string>
+    <string name="dish_direct_available">Direct dostupan</string>
+    <string name="dish_direct_link">Direktna veza</string>
+    <string name="dish_edit_binding">Uredi povezivanje</string>
+    <string name="dish_light_bar">Svjetlosna traka</string>
+    <string name="dish_microphone">Mikrofon</string>
+    <string name="dish_needs_direct">Treba Direct</string>
+    <string name="dish_no_active_bindings">Nema aktivnih povezivanja</string>
+    <string name="dish_open_binding">Otvori povezivanje</string>
+    <string name="dish_paused">Pauzirano</string>
+    <string name="dish_pc_full_n_of_n">Računar pun · %1$d od %2$d</string>
+    <string name="dish_rumble">Vibracija</string>
+    <string name="dish_slot">Slot</string>
+    <string name="dish_speaker">Zvučnik</string>
+    <string name="dish_sticks_buttons">Palice i dugmad</string>
+    <string name="dish_supports">Podržava</string>
+    <string name="dish_switch">Prebaci</string>
+    <string name="dish_touchpad">Touchpad</string>
+    <string name="dish_waiting_for_controller">Čeka se kontroler</string>
+    <string name="dish_waiting_for_pc">Čeka se računar</string>
+    <string name="dish_waiting_to_connect">Čeka se povezivanje</string>
 </resources>

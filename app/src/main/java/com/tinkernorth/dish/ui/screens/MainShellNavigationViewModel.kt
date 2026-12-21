@@ -25,6 +25,8 @@ internal data class PersistedShellNavigationState(
     val place: DishPlace = DishPlace.HOME,
     val selectedSlotId: String? = null,
     val selectedControllerIdentity: LogicalControllerIdentity? = null,
+    val editingBindingSlotId: String? = null,
+    val editingBindingIdentity: LogicalControllerIdentity? = null,
     val showingRemapForSlotId: String? = null,
     val selectedConnectionId: String? = null,
     val showAddAddressSheet: Boolean = false,
@@ -65,14 +67,9 @@ class MainShellNavigationViewModel
         private companion object {
             const val KEY_PLACE = "shell_place"
             const val KEY_SELECTED_SLOT = "shell_selected_slot"
-            const val KEY_IDENTITY_SLOT = "shell_identity_slot"
-            const val KEY_IDENTITY_VID = "shell_identity_vid"
-            const val KEY_IDENTITY_PID = "shell_identity_pid"
-            const val KEY_IDENTITY_DESC = "shell_identity_desc"
-            const val KEY_IDENTITY_NAME = "shell_identity_name"
-            const val KEY_IDENTITY_TRANSPORT = "shell_identity_transport"
-            const val KEY_IDENTITY_SYNTHETIC = "shell_identity_synthetic"
-            const val KEY_IDENTITY_RECEIVER = "shell_identity_receiver"
+            const val PREFIX_SELECTED_IDENTITY = "shell_identity"
+            const val KEY_EDIT_BINDING_SLOT = "shell_edit_binding_slot"
+            const val PREFIX_EDIT_IDENTITY = "shell_edit_identity"
             const val KEY_REMAP_SLOT = "shell_remap_slot"
             const val KEY_SELECTED_CONN = "shell_selected_conn"
             const val KEY_ADD_ADDRESS_SHEET = "shell_add_address_sheet"
@@ -82,29 +79,34 @@ class MainShellNavigationViewModel
         private fun restoreState(handle: SavedStateHandle): ShellNavigationState {
             val placeName = handle.get<String>(KEY_PLACE)
             val place = DishPlace.entries.firstOrNull { it.name == placeName } ?: DishPlace.HOME
-            val identitySlot = handle.get<String>(KEY_IDENTITY_SLOT)
-            val identity =
-                identitySlot?.let {
-                    val transportName = handle.get<String>(KEY_IDENTITY_TRANSPORT)
-                    LogicalControllerIdentity(
-                        slotId = it,
-                        vendorId = handle.get<Int>(KEY_IDENTITY_VID) ?: 0,
-                        productId = handle.get<Int>(KEY_IDENTITY_PID) ?: 0,
-                        descriptor = handle.get<String>(KEY_IDENTITY_DESC).orEmpty(),
-                        name = handle.get<String>(KEY_IDENTITY_NAME).orEmpty(),
-                        transport = transportName?.let { n -> Transport.entries.firstOrNull { t -> t.name == n } },
-                        isUsbSynthetic = handle.get<Boolean>(KEY_IDENTITY_SYNTHETIC) ?: false,
-                        isReceiverSlot = handle.get<Boolean>(KEY_IDENTITY_RECEIVER) ?: false,
-                    )
-                }
             return ShellNavigationState(
                 place = place,
                 selectedSlotId = handle.get<String>(KEY_SELECTED_SLOT),
-                selectedControllerIdentity = identity,
+                selectedControllerIdentity = restoreIdentity(handle, PREFIX_SELECTED_IDENTITY),
+                editingBindingSlotId = handle.get<String>(KEY_EDIT_BINDING_SLOT),
+                editingBindingIdentity = restoreIdentity(handle, PREFIX_EDIT_IDENTITY),
                 showingRemapForSlotId = handle.get<String>(KEY_REMAP_SLOT),
                 selectedConnectionId = handle.get<String>(KEY_SELECTED_CONN),
                 showAddAddressSheet = handle.get<Boolean>(KEY_ADD_ADDRESS_SHEET) ?: false,
                 updateChipDismissed = handle.get<Boolean>(KEY_UPDATE_DISMISSED) ?: false,
+            )
+        }
+
+        private fun restoreIdentity(
+            handle: SavedStateHandle,
+            prefix: String,
+        ): LogicalControllerIdentity? {
+            val identitySlot = handle.get<String>("${prefix}_slot") ?: return null
+            val transportName = handle.get<String>("${prefix}_transport")
+            return LogicalControllerIdentity(
+                slotId = identitySlot,
+                vendorId = handle.get<Int>("${prefix}_vid") ?: 0,
+                productId = handle.get<Int>("${prefix}_pid") ?: 0,
+                descriptor = handle.get<String>("${prefix}_desc").orEmpty(),
+                name = handle.get<String>("${prefix}_name").orEmpty(),
+                transport = transportName?.let { n -> Transport.entries.firstOrNull { t -> t.name == n } },
+                isUsbSynthetic = handle.get<Boolean>("${prefix}_synthetic") ?: false,
+                isReceiverSlot = handle.get<Boolean>("${prefix}_receiver") ?: false,
             )
         }
 
@@ -114,19 +116,28 @@ class MainShellNavigationViewModel
         ) {
             handle[KEY_PLACE] = state.place.name
             handle[KEY_SELECTED_SLOT] = state.selectedSlotId
-            val identity = state.selectedControllerIdentity
-            handle[KEY_IDENTITY_SLOT] = identity?.slotId
-            handle[KEY_IDENTITY_VID] = identity?.vendorId ?: 0
-            handle[KEY_IDENTITY_PID] = identity?.productId ?: 0
-            handle[KEY_IDENTITY_DESC] = identity?.descriptor
-            handle[KEY_IDENTITY_NAME] = identity?.name
-            handle[KEY_IDENTITY_TRANSPORT] = identity?.transport?.name
-            handle[KEY_IDENTITY_SYNTHETIC] = identity?.isUsbSynthetic ?: false
-            handle[KEY_IDENTITY_RECEIVER] = identity?.isReceiverSlot ?: false
+            persistIdentity(handle, PREFIX_SELECTED_IDENTITY, state.selectedControllerIdentity)
+            handle[KEY_EDIT_BINDING_SLOT] = state.editingBindingSlotId
+            persistIdentity(handle, PREFIX_EDIT_IDENTITY, state.editingBindingIdentity)
             handle[KEY_REMAP_SLOT] = state.showingRemapForSlotId
             handle[KEY_SELECTED_CONN] = state.selectedConnectionId
             handle[KEY_ADD_ADDRESS_SHEET] = state.showAddAddressSheet
             handle[KEY_UPDATE_DISMISSED] = state.updateChipDismissed
+        }
+
+        private fun persistIdentity(
+            handle: SavedStateHandle,
+            prefix: String,
+            identity: LogicalControllerIdentity?,
+        ) {
+            handle["${prefix}_slot"] = identity?.slotId
+            handle["${prefix}_vid"] = identity?.vendorId ?: 0
+            handle["${prefix}_pid"] = identity?.productId ?: 0
+            handle["${prefix}_desc"] = identity?.descriptor
+            handle["${prefix}_name"] = identity?.name
+            handle["${prefix}_transport"] = identity?.transport?.name
+            handle["${prefix}_synthetic"] = identity?.isUsbSynthetic ?: false
+            handle["${prefix}_receiver"] = identity?.isReceiverSlot ?: false
         }
     }
 
@@ -135,6 +146,8 @@ internal fun persistedSnapshotOf(state: ShellNavigationState): PersistedShellNav
         place = state.place,
         selectedSlotId = state.selectedSlotId,
         selectedControllerIdentity = state.selectedControllerIdentity,
+        editingBindingSlotId = state.editingBindingSlotId,
+        editingBindingIdentity = state.editingBindingIdentity,
         showingRemapForSlotId = state.showingRemapForSlotId,
         selectedConnectionId = state.selectedConnectionId,
         showAddAddressSheet = state.showAddAddressSheet,

@@ -108,9 +108,9 @@ class ControllerAdapter(
             val model = mapControllerCard(row)
             bindHeader(model)
             bindStatus(model)
-            bindSendsTo(model.sendsTo)
-            bindEmulateAs(model.emulateAs)
-            bindRates(model.rates)
+            bindBindingFact(model.bindingFact)
+            bindEmulateAs(controllerEmulateAsDisplay(row.slot))
+            bindRates(controllerRatesDisplayFor(row, row.inputRates, row.screenPeakHz, row.pathCard?.directPollHz))
             bindActions(model)
             views.cardController.setOnClickListener { listener.onConfigure(model.slotId) }
         }
@@ -171,18 +171,22 @@ class ControllerAdapter(
             views.btnStatusFix.setOnClickListener { dispatchFix(fix.target, model) }
         }
 
-        private fun bindSendsTo(sendsTo: SendsToDisplay) {
+        private fun bindBindingFact(fact: ControllerBindingFactDisplay) {
             val markSize = ctx.resources.getDimensionPixelSize(R.dimen.card_fact_mark_size)
-            bindCompoundMark(views.tvSendsToValue, sendsTo.mark, sendsTo.tone, markSize)
-            val prefixText = sendsTo.prefix?.let { resolveCardText(ctx, it) }
+            val mark = fact.mark
+            if (mark != null) {
+                bindCompoundMark(views.tvSendsToValue, mark, fact.markTone, markSize)
+            } else {
+                views.tvSendsToValue.setCompoundDrawablesRelative(null, null, null, null)
+            }
+            val prefixText = ctx.getString(fact.prefixRes)
             views.tvSendsToValue.text =
-                when {
-                    prefixText != null && sendsTo.hostName != null ->
-                        ctx.getString(R.string.card_prefix_and_name, prefixText, sendsTo.hostName)
-                    prefixText != null -> prefixText
-                    else -> sendsTo.hostName.orEmpty()
+                if (fact.hostName != null) {
+                    ctx.getString(R.string.card_prefix_and_name, prefixText, fact.hostName)
+                } else {
+                    prefixText
                 }
-            val colorRes = if (sendsTo.muted) R.color.colorMuted else R.color.colorOnSurface
+            val colorRes = if (fact.muted) R.color.colorMuted else R.color.colorOnSurface
             views.tvSendsToValue.setTextColor(ctx.getColor(colorRes))
         }
 
@@ -234,6 +238,15 @@ class ControllerAdapter(
 
         private fun bindActions(model: ControllerCardDisplay) {
             val bar = model.actionBar
+            if (bar == null) {
+                views.btnPrimaryFilled.isVisible = false
+                views.btnPrimaryTonal.isVisible = false
+                views.btnConfigure.isVisible = false
+                views.btnPrimaryFilled.setOnClickListener(null)
+                views.btnPrimaryTonal.setOnClickListener(null)
+                views.btnConfigure.setOnClickListener(null)
+                return
+            }
             val filled = bar.emphasis == CardButtonEmphasis.FILLED
             views.btnPrimaryFilled.isVisible = filled
             views.btnPrimaryTonal.isVisible = !filled
@@ -243,19 +256,8 @@ class ControllerAdapter(
             primaryButton.contentDescription =
                 ctx.getString(R.string.card_a11y_for_target, ctx.getString(bar.primaryLabelRes), model.name)
             primaryButton.setOnClickListener { dispatchPrimary(bar.primaryTarget, model.slotId) }
-
-            views.btnConfigure.isVisible = bar.showConfigureIcon
-            views.btnConfigure.contentDescription =
-                ctx.getString(
-                    R.string.card_a11y_for_target,
-                    ctx.getString(R.string.binding_action_configure),
-                    model.name,
-                )
-            if (bar.showConfigureIcon) {
-                views.btnConfigure.setOnClickListener { listener.onConfigure(model.slotId) }
-            } else {
-                views.btnConfigure.setOnClickListener(null)
-            }
+            views.btnConfigure.isVisible = false
+            views.btnConfigure.setOnClickListener(null)
         }
 
         private fun dispatchFix(
@@ -265,7 +267,7 @@ class ControllerAdapter(
             when (target) {
                 ControllerFixTarget.USE_DIRECT -> listener.onSwitchToDirect(model.slotId)
                 ControllerFixTarget.CHECK_BUTTONS -> listener.onCheckButtons(model.slotId, model.name)
-                ControllerFixTarget.OPEN_CONFIG -> listener.onConfigure(model.slotId)
+                ControllerFixTarget.OPEN_BINDING -> listener.onConfigure(model.slotId)
             }
         }
 
@@ -274,10 +276,7 @@ class ControllerAdapter(
             slotId: String,
         ) {
             when (target) {
-                ControllerPrimaryTarget.OPEN_CONFIG -> listener.onConfigure(slotId)
-                ControllerPrimaryTarget.RETRY_BIND -> listener.onRetryBind(slotId)
-                ControllerPrimaryTarget.OPEN_GAMEPAD -> listener.onOpenGamepad(slotId)
-                ControllerPrimaryTarget.OPEN_TOUCHPAD -> listener.onOpenTouchpad(slotId)
+                ControllerPrimaryTarget.OPEN_BINDING -> listener.onConfigure(slotId)
             }
         }
     }

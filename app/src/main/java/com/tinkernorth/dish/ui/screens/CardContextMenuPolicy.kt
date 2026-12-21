@@ -9,7 +9,7 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishCardMenuItem
 
 /**
- * Pure D-49 / D-71 / D-85.4 card context-menu item specification:
+ * Pure D-49 / D-71 / D-85.4 / D-88 card context-menu item specification:
  * - group 0: `Open` alone
  * - group 1: state-available card actions in the card's order (hidden when unavailable, never dimmed)
  * - group 2: destructive action (`Unbind` or `Forget`) alone
@@ -23,7 +23,17 @@ data class CardContextMenuSpec(
 )
 
 /**
- * Pure input model for building a controller card's long-press / right-click context menu.
+ * Pure input model for building a Binding card's long-press / right-click context menu (D-88).
+ */
+@Immutable
+data class BindingMenuInput(
+    val fixActionLabelRes: Int? = null,
+    val primaryActionLabelRes: Int? = null,
+    val primaryOpensEditor: Boolean = false,
+)
+
+/**
+ * Pure input model for building a hardware Controller card's long-press / right-click context menu.
  */
 @Immutable
 data class ControllerMenuInput(
@@ -45,6 +55,12 @@ data class PcMenuInput(
     val primaryActionLabelRes: Int? = null,
 )
 
+const val MENU_BINDING_OPEN = "binding_open"
+const val MENU_BINDING_FIX = "binding_fix"
+const val MENU_BINDING_PRIMARY = "binding_primary"
+const val MENU_BINDING_EDIT = "binding_edit"
+const val MENU_BINDING_UNBIND = "binding_unbind"
+
 const val MENU_CTRL_OPEN = "ctrl_open"
 const val MENU_CTRL_FIX = "ctrl_fix"
 const val MENU_CTRL_PRIMARY = "ctrl_primary"
@@ -62,8 +78,34 @@ private const val MENU_GROUP_ACTIONS = 1
 private const val MENU_GROUP_DESTRUCTIVE = 2
 
 /**
- * Builds controller card context menu items following D-49 / D-85.4 3-group ownership rules
- * (`<= 3` groups, `<= 5` items, zero `Bind to <PC>` submenus) and D-71 unbind safeguards.
+ * Builds Binding card context menu items following D-49 / D-88 3-group ownership rules:
+ * `Open` | state-available fix + primary + `Edit binding` | destructive `Unbind` (D-71).
+ */
+fun bindingContextMenuSpecs(input: BindingMenuInput): List<CardContextMenuSpec> =
+    buildList {
+        add(CardContextMenuSpec(MENU_BINDING_OPEN, R.string.dish_open, MENU_GROUP_OPEN))
+        if (input.fixActionLabelRes != null) {
+            add(CardContextMenuSpec(MENU_BINDING_FIX, input.fixActionLabelRes, MENU_GROUP_ACTIONS))
+        }
+        if (input.primaryActionLabelRes != null) {
+            add(CardContextMenuSpec(MENU_BINDING_PRIMARY, input.primaryActionLabelRes, MENU_GROUP_ACTIONS))
+        }
+        if (!input.primaryOpensEditor) {
+            add(CardContextMenuSpec(MENU_BINDING_EDIT, R.string.dish_edit_binding, MENU_GROUP_ACTIONS))
+        }
+        add(
+            CardContextMenuSpec(
+                id = MENU_BINDING_UNBIND,
+                labelRes = R.string.dish_unbind,
+                group = MENU_GROUP_DESTRUCTIVE,
+                destructive = true,
+            ),
+        )
+    }
+
+/**
+ * Builds hardware Controller card context menu items following D-49 / D-88 3-group ownership rules:
+ * `Open` (Controller settings) | hardware fix + `Bind` or `Open binding` | destructive `Unbind`.
  */
 fun controllerContextMenuSpecs(input: ControllerMenuInput): List<CardContextMenuSpec> =
     buildList {
@@ -75,7 +117,7 @@ fun controllerContextMenuSpecs(input: ControllerMenuInput): List<CardContextMenu
             add(CardContextMenuSpec(MENU_CTRL_PRIMARY, input.primaryActionLabelRes, MENU_GROUP_ACTIONS))
         }
         if (input.isBound && !input.primaryOpensConfig) {
-            add(CardContextMenuSpec(MENU_CTRL_CONFIGURE, R.string.dish_configure_binding, MENU_GROUP_ACTIONS))
+            add(CardContextMenuSpec(MENU_CTRL_CONFIGURE, R.string.dish_open_binding, MENU_GROUP_ACTIONS))
         }
         if (input.isBound) {
             add(

@@ -142,6 +142,20 @@ class ConnectionCoordinator
             }
         }
 
+        fun retargetConnectionBindings(
+            fromConnectionId: String,
+            toConnectionId: String,
+        ) {
+            if (fromConnectionId == toConnectionId) return
+            val slots = bindingStore.slotsFor(fromConnectionId).toList()
+            for (slotId in slots) {
+                val type = typeStore.typeFor(fromConnectionId, slotId)
+                if (type != null) typeStore.setType(toConnectionId, slotId, type)
+                bindingStore.bind(slotId, toConnectionId)
+                if (type != null) typeStore.clear(fromConnectionId, slotId)
+            }
+        }
+
         // The binding re-keys in ONE store emission, so the topology diff reads it as a
         // same-type remove+add pair and renames the connection slot in place (index kept,
         // no server-side unplug/replug).

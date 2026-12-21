@@ -281,6 +281,36 @@ class SatelliteConnectionManager
 
         suspend fun connectManual(server: DiscoveredServer): ManualSatelliteConnectResult = manualConnector.connectManual(server)
 
+        /**
+         * Updates the address/ports of a remembered satellite without corrupting TOFU pins,
+         * refreshes its live connection target, and reconnects cleanly.
+         */
+        fun updateRememberedAddress(
+            connectionId: String,
+            ip: String,
+            udpPort: Int,
+            httpPort: Int,
+            pairPort: Int,
+        ): ManualSatelliteConnectResult {
+            if (isIpv6Literal(ip)) return ManualSatelliteConnectResult.Failed(ConnectionError.Ipv6Unsupported)
+            if (!isPrivateHostLiteral(ip)) return ManualSatelliteConnectResult.Failed(ConnectionError.ServerUnreachable)
+            val updated =
+                store.updateSatelliteAddress(
+                    id = connectionId,
+                    ip = ip,
+                    udpPort = udpPort,
+                    httpPort = httpPort,
+                    pairPort = pairPort,
+                ) ?: return ManualSatelliteConnectResult.Failed(ConnectionError.ServerUnreachable)
+            val discovered = updated.toDiscovered()
+            synchronized(gate.lock) {
+                disconnectAt(connectionId)
+                _connections.value[connectionId]?.updateServer(discovered)
+            }
+            connect(discovered, ConnectIntent.USER_INITIATED)
+            return ManualSatelliteConnectResult.Connected(connectionId)
+        }
+
         override suspend fun openPairedSession(
             conn: SatelliteConnection,
             server: DiscoveredServer,

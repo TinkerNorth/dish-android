@@ -38,35 +38,14 @@ class D82ScrollAndChromeContractTest {
     private val sourceRoot = File(mainDir, "java/com/tinkernorth/dish")
 
     @Test
-    fun `homeTwoColumnRowKey derives stable unique keys from item IDs`() {
-        val keyA =
-            homeTwoColumnRowKey(
-                index = 0,
-                controllersEmpty = false,
-                controllerId = "12",
-                connectionsEmpty = false,
-                connectionId = "pc:a",
-            )
-        val keyB =
-            homeTwoColumnRowKey(
-                index = 0,
-                controllersEmpty = false,
-                controllerId = "14",
-                connectionsEmpty = false,
-                connectionId = "pc:a",
-            )
-        val emptyKey =
-            homeTwoColumnRowKey(
-                index = 0,
-                controllersEmpty = true,
-                controllerId = null,
-                connectionsEmpty = true,
-                connectionId = null,
-            )
+    fun `homeTwoColumnBindingRowKey derives stable unique keys from binding IDs`() {
+        val keyA = homeTwoColumnBindingRowKey(leftId = "12", rightId = "14")
+        val keyB = homeTwoColumnBindingRowKey(leftId = "12", rightId = "15")
+        val singleKey = homeTwoColumnBindingRowKey(leftId = "12", rightId = null)
 
-        assertEquals("row:ctrl:12:conn:pc:a", keyA)
+        assertEquals("row:bind:12:bind:14", keyA)
         assertNotEquals(keyA, keyB)
-        assertEquals("row:empty_ctrl:empty_conn", emptyKey)
+        assertEquals("row:bind:12:spacer", singleKey)
     }
 
     @Test
@@ -165,7 +144,7 @@ class D82ScrollAndChromeContractTest {
         assertTrue(settings.contains("contentType = \"settings_switch_card\""))
         assertFalse(settingsSections.contains("ui: SettingsScreenUi"))
 
-        assertTrue(homeTwoCol.contains("\"\${left}_\$right\""))
+        assertTrue(homeTwoCol.contains("homeTwoColumnBindingRowKey"))
         assertFalse(pairing.contains("IntrinsicSize.Min"))
         assertTrue(licenses.contains("@IoDispatcher"))
         assertTrue(licenses.contains("withContext(io)"))
@@ -195,10 +174,12 @@ class D82ScrollAndChromeContractTest {
     fun `Settings eyebrows declare section_header contentType and DishCards matches Android updateReady and secondary emphasis`() {
         val settings = File(sourceRoot, "ui/screens/SettingsScreen.kt").readText()
         val cards = File(sourceRoot, "ui/kit/DishCards.kt").readText()
+        val cardParts = File(sourceRoot, "ui/kit/DishCardParts.kt").readText()
         val headerMatches = Regex("""contentType = "section_header"""").findAll(settings).count()
         assertEquals(9, headerMatches)
-        assertFalse(cards.contains("DishCapabilityChip(\n                label = status.updateReadyLabel"))
+        assertFalse(cardParts.contains("DishCapabilityChip(\n                label = status.updateReadyLabel"))
         assertTrue(cards.contains("color = DishTheme.colors.muted"))
         assertFalse(cards.contains("outlined = true"))
+        assertFalse(cardParts.contains("outlined = true"))
     }
 }

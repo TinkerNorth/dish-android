@@ -74,7 +74,6 @@ class SettingsActivity : BaseGamepadHostActivity() {
             is SettingsIntent.SetLeaveBehavior -> viewModel.setLeaveBehavior(intent.behavior)
             is SettingsIntent.SetUsbDefaultPath -> viewModel.setUsbDefaultPath(intent.path)
             is SettingsIntent.SetUsbAutoClaim -> viewModel.setUsbAutoClaim(intent.autoClaim)
-            is SettingsIntent.SetPadTitleBar -> viewModel.setPadTitleBar(intent.shown)
             else -> return false
         }
         return true
@@ -82,7 +81,6 @@ class SettingsActivity : BaseGamepadHostActivity() {
 
     private fun handleNavigationIntent(intent: SettingsIntent) {
         when (intent) {
-            SettingsIntent.OpenPadArrange -> nav.toPadArrange()
             is SettingsIntent.SetAppUpdateChecks -> viewModel.setAppUpdateChecks(intent.enabled)
             SettingsIntent.CheckOrDownloadAppUpdate -> viewModel.checkOrDownloadUrl()?.let(::openExternalUrl)
             is SettingsIntent.SetControllerDbChecks -> viewModel.setControllerDbChecks(intent.enabled)

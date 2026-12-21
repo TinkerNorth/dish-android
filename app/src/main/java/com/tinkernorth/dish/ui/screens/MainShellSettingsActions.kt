@@ -23,7 +23,6 @@ private fun MainShellController.handleSettingsPreferenceIntent(intent: SettingsI
         is SettingsIntent.SetLeaveBehavior -> deps.settingsViewModel.setLeaveBehavior(intent.behavior)
         is SettingsIntent.SetUsbDefaultPath -> deps.settingsViewModel.setUsbDefaultPath(intent.path)
         is SettingsIntent.SetUsbAutoClaim -> deps.settingsViewModel.setUsbAutoClaim(intent.autoClaim)
-        is SettingsIntent.SetPadTitleBar -> deps.settingsViewModel.setPadTitleBar(intent.shown)
         else -> return false
     }
     return true
@@ -31,7 +30,6 @@ private fun MainShellController.handleSettingsPreferenceIntent(intent: SettingsI
 
 private fun MainShellController.handleSettingsNavigationIntent(intent: SettingsIntent) {
     when (intent) {
-        SettingsIntent.OpenPadArrange -> deps.nav.toPadArrange()
         is SettingsIntent.SetAppUpdateChecks -> deps.settingsViewModel.setAppUpdateChecks(intent.enabled)
         SettingsIntent.CheckOrDownloadAppUpdate -> openUpdateDownload()
         is SettingsIntent.SetControllerDbChecks -> deps.settingsViewModel.setControllerDbChecks(intent.enabled)

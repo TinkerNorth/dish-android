@@ -183,4 +183,31 @@
         <item quantity="many">%1$d fuentes</item>
         <item quantity="other">%1$d fuentes</item>
     </plurals>
+    <string name="dish_one_pad_bluetooth">1 mando · Bluetooth</string>
+    <string name="dish_adaptive_triggers">Gatillos adaptativos</string>
+    <string name="dish_add_a_binding">Añadir vinculación</string>
+    <string name="dish_binding">Vinculación</string>
+    <string name="dish_checking">Comprobando…</string>
+    <string name="dish_connect_a_controller_to_a_pc_or_bluetooth_device_to_start">Conecta un mando a un PC o dispositivo Bluetooth para empezar a jugar.</string>
+    <string name="dish_couldn_t_apply">No se pudo aplicar</string>
+    <string name="dish_direct_available">Direct disponible</string>
+    <string name="dish_direct_link">Enlace directo</string>
+    <string name="dish_edit_binding">Editar vinculación</string>
+    <string name="dish_light_bar">Barra luminosa</string>
+    <string name="dish_microphone">Micrófono</string>
+    <string name="dish_needs_direct">Necesita Direct</string>
+    <string name="dish_no_active_bindings">Sin vinculaciones activas</string>
+    <string name="dish_open_binding">Abrir vinculación</string>
+    <string name="dish_paused">En pausa</string>
+    <string name="dish_pc_full_n_of_n">PC lleno · %1$d de %2$d</string>
+    <string name="dish_rumble">Vibración</string>
+    <string name="dish_slot">Ranura</string>
+    <string name="dish_speaker">Altavoz</string>
+    <string name="dish_sticks_buttons">Sticks y botones</string>
+    <string name="dish_supports">Compatible con</string>
+    <string name="dish_switch">Cambiar</string>
+    <string name="dish_touchpad">Panel táctil</string>
+    <string name="dish_waiting_for_controller">Esperando mando</string>
+    <string name="dish_waiting_for_pc">Esperando PC</string>
+    <string name="dish_waiting_to_connect">Esperando conexión</string>
 </resources>

@@ -200,4 +200,31 @@
         <item quantity="one">%1$d source</item>
         <item quantity="other">%1$d sources</item>
     </plurals>
+    <string name="dish_one_pad_bluetooth">1 pad · Bluetooth</string>
+    <string name="dish_adaptive_triggers">Adaptive triggers</string>
+    <string name="dish_add_a_binding">Add a binding</string>
+    <string name="dish_binding">Binding</string>
+    <string name="dish_checking">Checking…</string>
+    <string name="dish_connect_a_controller_to_a_pc_or_bluetooth_device_to_start">Connect a controller to a PC or Bluetooth device to start playing.</string>
+    <string name="dish_couldn_t_apply">Couldn\'t apply</string>
+    <string name="dish_direct_available">Direct available</string>
+    <string name="dish_direct_link">Direct link</string>
+    <string name="dish_edit_binding">Edit binding</string>
+    <string name="dish_light_bar">Light bar</string>
+    <string name="dish_microphone">Microphone</string>
+    <string name="dish_needs_direct">Needs Direct</string>
+    <string name="dish_no_active_bindings">No active bindings</string>
+    <string name="dish_open_binding">Open binding</string>
+    <string name="dish_paused">Paused</string>
+    <string name="dish_pc_full_n_of_n">PC full · %1$d of %2$d</string>
+    <string name="dish_rumble">Rumble</string>
+    <string name="dish_slot">Slot</string>
+    <string name="dish_speaker">Speaker</string>
+    <string name="dish_sticks_buttons">Sticks &amp; buttons</string>
+    <string name="dish_supports">Supports</string>
+    <string name="dish_switch">Switch</string>
+    <string name="dish_touchpad">Touchpad</string>
+    <string name="dish_waiting_for_controller">Waiting for controller</string>
+    <string name="dish_waiting_for_pc">Waiting for PC</string>
+    <string name="dish_waiting_to_connect">Waiting to connect</string>
 </resources>

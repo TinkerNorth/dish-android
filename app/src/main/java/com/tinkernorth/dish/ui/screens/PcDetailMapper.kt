@@ -173,6 +173,9 @@ private fun satelliteDetailUi(
         canDisconnect = online || row.summary.live == LinkState.Unstable || row.summary.live == LinkState.Connecting,
         canForget = true,
         canPinShortcut = canPinShortcut,
+        canBindController = true,
+        canEditAddress = true,
+        showLiveTelemetry = true,
     )
 }
 
@@ -202,6 +205,9 @@ private fun moonlightDetailUi(
         canDisconnect = online,
         canForget = true,
         canPinShortcut = canPinShortcut,
+        canBindController = true,
+        canEditAddress = true,
+        showLiveTelemetry = true,
     )
 }
 
@@ -243,6 +249,9 @@ private fun bluetoothDetailUi(
             },
         canForget = ui.secondaryIsForget,
         canPinShortcut = ui.secondaryIsForget && canPinShortcut,
+        canBindController = ui.secondaryIsForget || ui.summary.live == LinkState.Connected,
+        canEditAddress = false,
+        showLiveTelemetry = false,
     )
 }
 

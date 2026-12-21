@@ -11,11 +11,13 @@ import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.CapabilitySet
 import com.tinkernorth.dish.core.model.Feature
+import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.SlotCapabilities
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.core.net.moonlight.NINTENDO
 import com.tinkernorth.dish.hotpath.input.Transport
 import com.tinkernorth.dish.source.inputrate.SlotInputRates
+import com.tinkernorth.dish.source.usb.DirectClaimFailure
 import com.tinkernorth.dish.source.usb.PathChoice
 import com.tinkernorth.dish.ui.common.StatusMarkKind
 import com.tinkernorth.dish.ui.common.StatusTone
@@ -96,6 +98,7 @@ class ControllerCardModelTest {
         direct: PathCapabilities = PathCapabilities(rumble = true, motion = true),
         directPollHz: Int = 250,
         suggestDirectForTouch: Boolean = false,
+        failure: DirectClaimFailure? = null,
     ) = PathCard(
         transport = transport,
         currentMode = mode,
@@ -108,6 +111,7 @@ class ControllerCardModelTest {
         directPollHz = directPollHz,
         suggestDirectForTouch = suggestDirectForTouch,
         restoring = false,
+        failure = failure,
     )
 
     private fun capsWith(
@@ -123,140 +127,158 @@ class ControllerCardModelTest {
     )
 
     @Test
-    fun `streaming usb direct physical pad shows full metrics and configure action`() {
-        val model =
-            mapControllerCard(
-                ControllerRow(
-                    slot = slot(),
-                    connections = emptyList(),
-                    motionCap = capsWith(enabled = setOf(Feature.MOTION)),
-                    pathCard = path(transport = Transport.Usb, mode = InputPathMode.Direct, directPollHz = 250),
-                    inputRates = SlotInputRates(controllerHz = 240, gyroHz = 250),
-                    slotAssignment = SlotAssignment(slotNumber = 1, maxSlots = 4, registered = true),
-                ),
+    fun `streaming usb direct physical pad shows hardware status on Controller card and live route facts on Binding card`() {
+        val row =
+            ControllerRow(
+                slot = slot(),
+                connections = emptyList(),
+                motionCap = capsWith(enabled = setOf(Feature.MOTION, Feature.RUMBLE, Feature.MIC)),
+                pathCard = path(transport = Transport.Usb, mode = InputPathMode.Direct, directPollHz = 250),
+                inputRates = SlotInputRates(controllerHz = 240, gyroHz = 250),
+                slotAssignment = SlotAssignment(slotNumber = 1, maxSlots = 4, registered = true),
             )
 
-        assertEquals(R.drawable.ic_gamepad, model.tileIconRes)
-        assertEquals(R.string.card_conn_usb_direct, model.connectionRes)
-        assertEquals(78, model.battery?.percent)
-        assertFalse(model.battery?.isLow ?: true)
-        assertEquals(StatusMarkKind.DOT, model.status.mark)
-        assertEquals(StatusTone.SUCCESS, model.status.tone)
-        assertEquals(R.string.card_status_streaming, model.status.text.resId)
-        assertFalse(model.status.banded)
-        assertNull(model.status.fix)
-        assertEquals(StatusMarkKind.DOT, model.sendsTo.mark)
-        assertEquals(R.string.card_sends_slot_of, model.sendsTo.prefix?.resId)
-        assertEquals(1, model.sendsTo.prefix?.intArg1)
-        assertEquals(4, model.sendsTo.prefix?.intArg2)
-        assertEquals("Living Room PC", model.sendsTo.hostName)
+        val ctrl = mapControllerCard(row)
+        assertEquals(R.drawable.ic_gamepad, ctrl.tileIconRes)
+        assertEquals(R.string.dish_usb_direct, ctrl.connectionRes)
+        assertEquals(78, ctrl.battery?.percent)
+        assertFalse(ctrl.battery?.isLow ?: true)
+        assertEquals(StatusMarkKind.RING, ctrl.status.mark)
+        assertEquals(StatusTone.PRIMARY, ctrl.status.tone)
+        assertEquals(R.string.dish_connected, ctrl.status.text.resId)
+        assertEquals(
+            listOf(R.string.dish_motion, R.string.dish_rumble, R.string.dish_microphone),
+            ctrl.supportedGlyphs.map { it.labelRes },
+        )
+        assertEquals(StatusMarkKind.DOT, ctrl.bindingFact.mark)
+        assertEquals(StatusTone.SUCCESS, ctrl.bindingFact.markTone)
+        assertEquals(R.string.dish_streaming, ctrl.bindingFact.prefixRes)
+        assertEquals("Living Room PC", ctrl.bindingFact.hostName)
+        assertEquals(R.string.dish_open_binding, ctrl.actionBar?.primaryLabelRes)
+        assertEquals(CardButtonEmphasis.TONAL, ctrl.actionBar?.emphasis)
+        assertEquals(ControllerPrimaryTarget.OPEN_BINDING, ctrl.actionBar?.primaryTarget)
+
+        val binding = mapBindingCard(row, rttMs = 4L)
+        assertNotNull(binding)
+        assertEquals(StatusMarkKind.DOT, binding!!.status.mark)
+        assertEquals(StatusTone.SUCCESS, binding.status.tone)
+        assertEquals(R.string.dish_streaming, binding.status.text.resId)
+        assertEquals("Living Room PC", binding.destinationName)
         assertEquals(
             EmulateAsDisplay.ResourceLabel(bundledControllerTypeLabelRes(CONTROLLER_TYPE_DUALSENSE)),
-            model.emulateAs,
+            binding.emulateAs,
         )
-        val rates = model.rates as RatesDisplay.Active
+        assertEquals(R.string.dish_n_of_n, binding.slotFact.text.resId)
+        assertEquals(1, binding.slotFact.text.intArg1)
+        assertEquals(4, binding.slotFact.text.intArg2)
+        val rates = binding.rates as BindingRatesDisplay.Live
         assertEquals(RateValueDisplay.Measured(250), rates.input)
-        assertEquals(RateValueDisplay.Measured(250), rates.motion)
-        assertEquals(R.string.binding_action_configure, model.actionBar.primaryLabelRes)
-        assertEquals(CardButtonEmphasis.TONAL, model.actionBar.emphasis)
-        assertFalse(model.actionBar.showConfigureIcon)
+        assertEquals(4L, rates.rttMs)
+        assertNull(binding.primaryAction)
     }
 
     @Test
-    fun `virtual pad hides battery shows screen peak rate and offers open gamepad with tune icon`() {
+    fun `virtual pad offers Open gamepad on Binding card and Open binding on Controller card`() {
         val bound = satSummary(slotId = VIRTUAL_SLOT_ID, type = CONTROLLER_TYPE_XBOX)
-        val model =
-            mapControllerCard(
-                ControllerRow(
-                    slot =
-                        slot(
-                            id = VIRTUAL_SLOT_ID,
-                            inputType = SlotInputType.VIRTUAL,
-                            name = "On-screen controller",
-                            bound = bound,
-                            battery = BatteryUi(level = 50, charging = false),
-                        ),
-                    connections = listOf(bound),
-                    screenPeakHz = 120,
-                    slotAssignment = SlotAssignment(slotNumber = 2, maxSlots = 4, registered = true),
-                ),
+        val row =
+            ControllerRow(
+                slot =
+                    slot(
+                        id = VIRTUAL_SLOT_ID,
+                        inputType = SlotInputType.VIRTUAL,
+                        name = "On-screen controller",
+                        bound = bound,
+                        battery = BatteryUi(level = 50, charging = false),
+                    ),
+                connections = listOf(bound),
+                screenPeakHz = 120,
+                slotAssignment = SlotAssignment(slotNumber = 2, maxSlots = 4, registered = true),
             )
 
-        assertEquals(R.drawable.ic_phone, model.tileIconRes)
-        assertEquals(R.string.card_conn_this_phone, model.connectionRes)
-        assertNull(model.battery)
-        val rates = model.rates as RatesDisplay.Active
+        val ctrl = mapControllerCard(row)
+        assertEquals(R.drawable.ic_phone, ctrl.tileIconRes)
+        assertEquals(R.string.dish_this_phone, ctrl.connectionRes)
+        assertNull(ctrl.battery)
+        assertEquals(R.string.dish_open_binding, ctrl.actionBar?.primaryLabelRes)
+        assertEquals(ControllerPrimaryTarget.OPEN_BINDING, ctrl.actionBar?.primaryTarget)
+
+        val binding = mapBindingCard(row, rttMs = 3L)!!
+        assertNull(binding.battery)
+        val rates = binding.rates as BindingRatesDisplay.Live
         assertEquals(RateValueDisplay.Peak(120), rates.input)
-        assertNull(rates.motion)
-        assertEquals(R.string.card_action_open_gamepad, model.actionBar.primaryLabelRes)
-        assertEquals(CardButtonEmphasis.TONAL, model.actionBar.emphasis)
-        assertEquals(ControllerPrimaryTarget.OPEN_GAMEPAD, model.actionBar.primaryTarget)
-        assertTrue(model.actionBar.showConfigureIcon)
+        assertEquals(R.string.dish_open_gamepad, binding.primaryAction?.labelRes)
+        assertEquals(CardButtonEmphasis.TONAL, binding.primaryAction?.emphasis)
+        assertEquals(BindingPrimaryTarget.OPEN_GAMEPAD, binding.primaryAction?.target)
     }
 
     @Test
-    fun `physical pad with phone touchpad openable offers open touchpad and tune icon`() {
-        val model =
-            mapControllerCard(
-                ControllerRow(
-                    slot = slot(),
-                    connections = emptyList(),
-                    pointer = PointerSlotUi(mode = "ds4", touchpadOpenable = true, mouseOpenable = true),
-                    slotAssignment = SlotAssignment(slotNumber = 1, maxSlots = 4, registered = true),
-                ),
+    fun `physical pad with phone touchpad openable offers Open touchpad on Binding card only`() {
+        val row =
+            ControllerRow(
+                slot = slot(),
+                connections = emptyList(),
+                pointer = PointerSlotUi(mode = "ds4", touchpadOpenable = true, mouseOpenable = true),
+                slotAssignment = SlotAssignment(slotNumber = 1, maxSlots = 4, registered = true),
             )
 
-        assertEquals(R.string.card_action_open_touchpad, model.actionBar.primaryLabelRes)
-        assertEquals(CardButtonEmphasis.TONAL, model.actionBar.emphasis)
-        assertEquals(ControllerPrimaryTarget.OPEN_TOUCHPAD, model.actionBar.primaryTarget)
-        assertTrue(model.actionBar.showConfigureIcon)
+        val ctrl = mapControllerCard(row)
+        assertEquals(R.string.dish_open_binding, ctrl.actionBar?.primaryLabelRes)
+
+        val binding = mapBindingCard(row)!!
+        assertEquals(R.string.dish_open_touchpad, binding.primaryAction?.labelRes)
+        assertEquals(CardButtonEmphasis.TONAL, binding.primaryAction?.emphasis)
+        assertEquals(BindingPrimaryTarget.OPEN_TOUCHPAD, binding.primaryAction?.target)
     }
 
     @Test
-    fun `unbound pad shows filled bind button and muted placeholders`() {
-        val model =
-            mapControllerCard(
-                ControllerRow(
-                    slot = slot(bound = null),
-                    connections = emptyList(),
-                    pathCard = path(transport = Transport.Bluetooth, mode = InputPathMode.Standard, directAvailable = false),
-                ),
+    fun `unbound Bluetooth pad filters audio glyphs shows Not bound and filled Bind button`() {
+        val row =
+            ControllerRow(
+                slot = slot(bound = null),
+                connections = emptyList(),
+                motionCap = capsWith(enabled = setOf(Feature.MOTION, Feature.RUMBLE, Feature.MIC, Feature.SPEAKER)),
+                pathCard = path(transport = Transport.Bluetooth, mode = InputPathMode.Standard, directAvailable = false),
             )
 
-        assertEquals(R.string.card_conn_bluetooth, model.connectionRes)
-        assertEquals(StatusMarkKind.RING, model.status.mark)
-        assertEquals(StatusTone.PRIMARY, model.status.tone)
-        assertEquals(R.string.card_status_connected, model.status.text.resId)
-        assertEquals(StatusMarkKind.DASH, model.sendsTo.mark)
-        assertEquals(R.string.binding_card_not_bound, model.sendsTo.prefix?.resId)
-        assertTrue(model.sendsTo.muted)
-        assertEquals(EmulateAsDisplay.NotSet, model.emulateAs)
-        assertEquals(RatesDisplay.Empty(R.string.card_value_not_streaming), model.rates)
-        assertEquals(R.string.card_action_bind, model.actionBar.primaryLabelRes)
-        assertEquals(CardButtonEmphasis.FILLED, model.actionBar.emphasis)
-        assertFalse(model.actionBar.showConfigureIcon)
+        assertNull(mapBindingCard(row))
+        val ctrl = mapControllerCard(row)
+        assertEquals(R.string.dish_bluetooth, ctrl.connectionRes)
+        assertEquals(StatusMarkKind.RING, ctrl.status.mark)
+        assertEquals(StatusTone.PRIMARY, ctrl.status.tone)
+        assertEquals(R.string.dish_connected, ctrl.status.text.resId)
+        assertEquals(
+            listOf(R.string.dish_motion, R.string.dish_rumble),
+            ctrl.supportedGlyphs.map { it.labelRes },
+        )
+        assertNull(ctrl.bindingFact.mark)
+        assertEquals(R.string.dish_not_bound, ctrl.bindingFact.prefixRes)
+        assertTrue(ctrl.bindingFact.muted)
+        assertEquals(R.string.dish_bind, ctrl.actionBar?.primaryLabelRes)
+        assertEquals(CardButtonEmphasis.FILLED, ctrl.actionBar?.emphasis)
     }
 
     @Test
-    fun `disconnecting pad hides battery shows not connected and held slot`() {
-        val model =
-            mapControllerCard(
-                ControllerRow(
-                    slot = slot(isDisconnecting = true, battery = BatteryUi(level = 42, charging = false)),
-                    connections = emptyList(),
-                    slotAssignment = SlotAssignment(slotNumber = 1, maxSlots = 4, registered = true),
-                ),
+    fun `disconnecting pad hides battery collapses Controller action bar and pauses Binding card`() {
+        val row =
+            ControllerRow(
+                slot = slot(isDisconnecting = true, battery = BatteryUi(level = 42, charging = false)),
+                connections = emptyList(),
+                slotAssignment = SlotAssignment(slotNumber = 1, maxSlots = 4, registered = true),
             )
 
-        assertNull(model.battery)
-        assertEquals(StatusMarkKind.RING, model.status.mark)
-        assertEquals(StatusTone.MUTED, model.status.tone)
-        assertEquals(R.string.card_status_not_connected, model.status.text.resId)
-        assertFalse(model.status.banded)
-        assertEquals(StatusMarkKind.RING, model.sendsTo.mark)
-        assertEquals(StatusTone.WARNING, model.sendsTo.tone)
-        assertEquals(R.string.card_sends_slot_of_held, model.sendsTo.prefix?.resId)
-        assertEquals(RatesDisplay.Empty(R.string.card_value_not_streaming), model.rates)
+        val ctrl = mapControllerCard(row)
+        assertNull(ctrl.battery)
+        assertEquals(StatusMarkKind.RING, ctrl.status.mark)
+        assertEquals(StatusTone.MUTED, ctrl.status.tone)
+        assertEquals(R.string.dish_not_connected, ctrl.status.text.resId)
+        assertFalse(ctrl.status.banded)
+        assertNull(ctrl.actionBar)
+
+        val binding = mapBindingCard(row)!!
+        assertNull(binding.battery)
+        assertEquals(R.string.dish_waiting_for_controller, binding.status.text.resId)
+        assertEquals(R.string.dish_waiting, binding.slotFact.text.resId)
+        assertEquals(BindingRatesDisplay.Paused, binding.rates)
     }
 
     @Test
@@ -283,95 +305,87 @@ class ControllerCardModelTest {
     }
 
     @Test
-    fun `hardware failure outranks guessed layout and feature problems with error band`() {
-        val model =
-            mapControllerCard(
-                ControllerRow(
-                    slot = slot(),
-                    connections = emptyList(),
-                    pathCard = path(risk = PathRisk.GuessedLayout).copy(needsReplug = true),
-                ),
+    fun `hardware failure outranks guessed layout and Direct warnings with error band`() {
+        val row =
+            ControllerRow(
+                slot = slot(),
+                connections = emptyList(),
+                pathCard = path(risk = PathRisk.GuessedLayout).copy(needsReplug = true),
             )
+        val ctrl = mapControllerCard(row)
+        assertEquals(StatusMarkKind.CROSS, ctrl.status.mark)
+        assertEquals(StatusTone.ERROR, ctrl.status.tone)
+        assertEquals(R.string.dish_not_responding, ctrl.status.text.resId)
+        assertTrue(ctrl.status.banded)
+        assertNull(ctrl.status.fix)
+        assertNull(ctrl.actionBar)
 
-        assertEquals(StatusMarkKind.CROSS, model.status.mark)
-        assertEquals(StatusTone.ERROR, model.status.tone)
-        assertEquals(R.string.card_status_not_responding, model.status.text.resId)
-        assertTrue(model.status.banded)
-        assertNull(model.status.fix)
+        val binding = mapBindingCard(row)!!
+        assertEquals(StatusMarkKind.CROSS, binding.status.mark)
+        assertEquals(StatusTone.ERROR, binding.status.tone)
+        assertEquals(R.string.dish_not_responding, binding.status.text.resId)
+        assertEquals(BindingRatesDisplay.Paused, binding.rates)
     }
 
     @Test
-    fun `guessed direct layout shows warning band and Check buttons fix`() {
-        val model =
+    fun `Direct permission denied and Direct available emit inline Allow and Switch fixes`() {
+        val denied =
             mapControllerCard(
                 ControllerRow(
-                    slot = slot(),
+                    slot = slot(bound = null),
                     connections = emptyList(),
-                    pathCard = path(mode = InputPathMode.Direct, risk = PathRisk.GuessedLayout),
+                    pathCard = path(mode = InputPathMode.Standard, failure = DirectClaimFailure.PermissionDenied),
                 ),
             )
+        assertEquals(R.string.dish_needs_direct, denied.status.text.resId)
+        assertEquals(R.string.dish_allow, denied.status.fix?.labelRes)
+        assertEquals(ControllerFixTarget.USE_DIRECT, denied.status.fix?.target)
 
-        assertEquals(StatusMarkKind.TRIANGLE, model.status.mark)
-        assertEquals(StatusTone.WARNING, model.status.tone)
-        assertEquals(R.string.card_status_layout_guessed, model.status.text.resId)
-        assertTrue(model.status.banded)
-        assertEquals(R.string.card_fix_check_buttons, model.status.fix?.labelRes)
-        assertEquals(ControllerFixTarget.CHECK_BUTTONS, model.status.fix?.target)
-    }
-
-    @Test
-    fun `single and multiple features needing Direct pick named vs counted warning with Use Direct fix`() {
-        val single =
+        val optional =
             mapControllerCard(
                 ControllerRow(
-                    slot = slot(),
+                    slot = slot(bound = null),
                     connections = emptyList(),
                     pathCard =
                         path(
                             mode = InputPathMode.Standard,
-                            standard = PathCapabilities(rumble = true, motion = false),
+                            standard = PathCapabilities(rumble = true, motion = true),
                             direct = PathCapabilities(rumble = true, motion = true),
-                            suggestDirectForTouch = false,
                         ),
                 ),
             )
-        assertEquals(R.string.card_status_motion_needs_direct, single.status.text.resId)
-        assertEquals(ControllerFixTarget.USE_DIRECT, single.status.fix?.target)
-
-        val plural =
-            mapControllerCard(
-                ControllerRow(
-                    slot = slot(),
-                    connections = emptyList(),
-                    pathCard =
-                        path(
-                            mode = InputPathMode.Standard,
-                            standard = PathCapabilities(rumble = false, motion = false),
-                            direct = PathCapabilities(rumble = true, motion = true),
-                            suggestDirectForTouch = true,
-                        ),
-                ),
-            )
-        assertEquals(R.plurals.card_status_n_features_need_direct, plural.status.text.resId)
-        assertEquals(3, plural.status.text.intArg1)
-        assertEquals(ControllerFixTarget.USE_DIRECT, plural.status.fix?.target)
+        assertEquals(R.string.dish_direct_available, optional.status.text.resId)
+        assertEquals(R.string.dish_switch, optional.status.fix?.labelRes)
+        assertEquals(ControllerFixTarget.USE_DIRECT, optional.status.fix?.target)
     }
 
     @Test
-    fun `runtime down features combine into N problems with See all fix when multiple fail`() {
-        val single =
-            mapControllerCard(
+    fun `runtime down features and host audio off surface on Binding card worst-first`() {
+        val micDown =
+            mapBindingCard(
                 ControllerRow(
                     slot = slot(),
                     connections = emptyList(),
                     motionCap = capsWith(enabled = setOf(Feature.MIC), runtimeDown = setOf(Feature.MIC)),
                 ),
-            )
-        assertEquals(R.string.card_status_mic_needs_access, single.status.text.resId)
-        assertEquals(R.string.card_fix_allow, single.status.fix?.labelRes)
+            )!!
+        assertEquals(R.string.dish_microphone_needs_access, micDown.status.text.resId)
+        assertEquals(R.string.dish_allow, micDown.status.fix?.labelRes)
+        assertEquals(BindingFixTarget.ALLOW_MIC, micDown.status.fix?.target)
+
+        val micOffOnPc =
+            mapBindingCard(
+                ControllerRow(
+                    slot = slot(),
+                    connections = emptyList(),
+                    motionCap = capsWith(enabled = setOf(Feature.MIC)),
+                ),
+                hostFeatures = HostFeatureSet.SATELLITE_DEFAULT.copy(controllerMic = false),
+            )!!
+        assertEquals(R.string.dish_microphone_off_on_the_pc, micOffOnPc.status.text.resId)
 
         val multiple =
-            mapControllerCard(
+            mapBindingCard(
                 ControllerRow(
                     slot = slot(),
                     connections = emptyList(),
@@ -381,75 +395,78 @@ class ControllerCardModelTest {
                             runtimeDown = setOf(Feature.MIC, Feature.SPEAKER),
                         ),
                 ),
-            )
-        assertEquals(R.plurals.card_status_n_problems, multiple.status.text.resId)
+            )!!
+        assertEquals(R.plurals.dish_n_problems, multiple.status.text.resId)
         assertEquals(2, multiple.status.text.intArg1)
-        assertEquals(R.string.card_fix_see_all, multiple.status.fix?.labelRes)
-        assertEquals(ControllerFixTarget.OPEN_CONFIG, multiple.status.fix?.target)
+        assertEquals(R.string.dish_see_all, multiple.status.fix?.labelRes)
+        assertEquals(BindingFixTarget.EDIT_BINDING, multiple.status.fix?.target)
     }
 
     @Test
-    fun `slots full and generic apply errors drive filled escalation buttons`() {
+    fun `slots full and generic apply errors drive filled escalation buttons on Binding card`() {
         val full =
-            mapControllerCard(
+            mapBindingCard(
                 ControllerRow(
                     slot = slot(),
                     connections = emptyList(),
                     slotAssignment = SlotAssignment(slotNumber = 1, maxSlots = 4, registered = false, applyError = "slots_full"),
                 ),
-            )
-        assertEquals(StatusMarkKind.CROSS, full.sendsTo.mark)
-        assertEquals(R.string.card_sends_no_free_slot, full.sendsTo.prefix?.resId)
-        assertEquals(R.string.card_action_bind_elsewhere, full.actionBar.primaryLabelRes)
-        assertEquals(CardButtonEmphasis.FILLED, full.actionBar.emphasis)
-        assertTrue(full.actionBar.showConfigureIcon)
+            )!!
+        assertEquals(R.string.dish_no_free_slot, full.status.text.resId)
+        assertEquals(R.string.dish_pc_full_n_of_n, full.slotFact.text.resId)
+        assertEquals(4, full.slotFact.text.intArg1)
+        assertEquals(R.string.dish_bind_elsewhere, full.primaryAction?.labelRes)
+        assertEquals(CardButtonEmphasis.FILLED, full.primaryAction?.emphasis)
+        assertEquals(BindingPrimaryTarget.EDIT_BINDING, full.primaryAction?.target)
 
         val otherError =
-            mapControllerCard(
+            mapBindingCard(
                 ControllerRow(
                     slot = slot(),
                     connections = emptyList(),
                     slotAssignment = SlotAssignment(slotNumber = 1, maxSlots = 4, registered = false, applyError = "backend_error"),
                 ),
-            )
-        assertEquals(R.string.card_sends_couldnt_bind, otherError.sendsTo.prefix?.resId)
-        assertEquals(R.string.card_action_try_again, otherError.actionBar.primaryLabelRes)
-        assertEquals(ControllerPrimaryTarget.RETRY_BIND, otherError.actionBar.primaryTarget)
-        assertEquals(CardButtonEmphasis.FILLED, otherError.actionBar.emphasis)
+            )!!
+        assertEquals(R.string.dish_couldn_t_apply, otherError.status.text.resId)
+        assertEquals(R.string.dish_try_again, otherError.primaryAction?.labelRes)
+        assertEquals(BindingPrimaryTarget.RETRY_BIND, otherError.primaryAction?.target)
+        assertEquals(CardButtonEmphasis.FILLED, otherError.primaryAction?.emphasis)
     }
 
     @Test
-    fun `bluetooth destination omits slot count and reports Not available for rates`() {
-        val model =
-            mapControllerCard(
+    fun `bluetooth destination reports 1 pad Bluetooth slot and Direct link rates`() {
+        val binding =
+            mapBindingCard(
                 ControllerRow(
                     slot = slot(bound = btSummary(profile = "PlayStation")),
                     connections = emptyList(),
                 ),
-            )
+            )!!
 
-        assertEquals(StatusMarkKind.DOT, model.sendsTo.mark)
-        assertNull(model.sendsTo.prefix)
-        assertEquals("Steam Deck", model.sendsTo.hostName)
-        assertEquals(EmulateAsDisplay.RawLabel("PlayStation"), model.emulateAs)
-        assertEquals(RatesDisplay.Empty(R.string.card_value_not_available), model.rates)
+        assertEquals("Steam Deck", binding.destinationName)
+        assertEquals(EmulateAsDisplay.RawLabel("PlayStation"), binding.emulateAs)
+        assertEquals(R.string.dish_one_pad_bluetooth, binding.slotFact.text.resId)
+        assertEquals(BindingRatesDisplay.DirectLink, binding.rates)
     }
 
     @Test
     fun `moonlight destination resolves moonlight emulated controller type label`() {
-        val model =
-            mapControllerCard(
+        val binding =
+            mapBindingCard(
                 ControllerRow(
                     slot = slot(bound = moonlightSummary(type = NINTENDO)),
                     connections = emptyList(),
                     slotAssignment = SlotAssignment(slotNumber = 1, maxSlots = 4, registered = true),
                 ),
-            )
+                rttMs = 6L,
+            )!!
 
         assertEquals(
             EmulateAsDisplay.ResourceLabel(moonlightTypeLabelRes(NINTENDO)),
-            model.emulateAs,
+            binding.emulateAs,
         )
-        assertNotNull(model.rates as? RatesDisplay.Active)
+        val rates = binding.rates as? BindingRatesDisplay.Live
+        assertNotNull(rates)
+        assertEquals(6L, rates?.rttMs)
     }
 }

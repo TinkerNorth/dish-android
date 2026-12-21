@@ -241,6 +241,52 @@ class MoonlightConnectionManager
                 MoonlightManualAddResult.Added(host = host, alreadyPaired = alreadyPaired)
             }
 
+        /**
+         * Updates the address/port of a remembered Moonlight host, folding TLS certificate pins
+         * safely without overwriting a conflicting host's pin and migrating stored bindings.
+         */
+        suspend fun updateRememberedAddress(
+            oldHostId: String,
+            address: String,
+            httpPort: Int,
+        ): MoonlightManualAddResult =
+            withContext(ioDispatcher) {
+                val existing = store.get(oldHostId) ?: return@withContext probeAndAddManualHost(address, httpPort)
+                val newId = moonlightHostIdFor(address, httpPort)
+                if (newId == oldHostId) {
+                    return@withContext MoonlightManualAddResult.Added(
+                        host = existing.toHost(),
+                        alreadyPaired = existing.paired,
+                    )
+                }
+                convergeLock.withLock {
+                    epochs.bump(oldHostId)
+                    releaseSessionFor(oldHostId, hostFor(oldHostId))
+                    val targetRecord = store.get(newId)
+                    val trustedId = targetRecord?.let { trustedOf(it, existing).id } ?: oldHostId
+                    val pinsAgree = gateway.foldPins(oldHostId, newId, trustedHostId = trustedId)
+                    val refiled =
+                        existing.copy(
+                            id = newId,
+                            address = address,
+                            httpPort = httpPort,
+                        )
+                    val merged = foldedRecords(filed = targetRecord, refiled = refiled, pinsAgree = pinsAgree)
+                    store.put(merged)
+                    bindings.forHost(oldHostId).forEach { binding ->
+                        bindings.put(binding.copy(hostId = newId))
+                    }
+                    store.remove(oldHostId)
+                    hostFacts.forget(oldHostId)
+                    _connections.updateAndGet { it - oldHostId }
+                    _discovered.value = _discovered.value.filterNot { it.id == oldHostId }
+                    _verifiedHostIds.value = _verifiedHostIds.value - oldHostId
+                    _takenOverHostIds.value = _takenOverHostIds.value - oldHostId
+                    publishSessionHosts()
+                    MoonlightManualAddResult.Added(host = merged.toHost(), alreadyPaired = merged.paired)
+                }
+            }
+
         /** Probe a manually typed address and add it if it answers /serverinfo. */
         fun addManualHost(
             address: String,

@@ -100,6 +100,39 @@ class ConnectionStore
                 }
         }
 
+        /**
+         * Updates the network address/ports of an existing remembered satellite without
+         * overwriting any sibling host's pinned certificate or losing this host's pairing key.
+         */
+        fun updateSatelliteAddress(
+            id: String,
+            ip: String,
+            udpPort: Int,
+            httpPort: Int,
+            pairPort: Int,
+        ): RememberedSatellite? {
+            val existing = satellites.get(id) ?: return null
+            val oldIp = existing.ip
+            val updated =
+                existing.copy(
+                    ip = ip,
+                    udpPort = udpPort,
+                    httpPort = httpPort,
+                    pairPort = pairPort,
+                )
+            if (oldIp != ip) {
+                val otherUsesOldIp = satellites.all().any { it.id != id && it.ip == oldIp }
+                if (satellitePins.pinnedFingerprint(ip) == null) {
+                    satellitePins.pinnedFingerprint(oldIp)?.let { satellitePins.pin(ip, it) }
+                }
+                if (!otherUsesOldIp) {
+                    satellitePins.forget(oldIp)
+                }
+            }
+            if (existing != updated) satellites.put(updated)
+            return updated
+        }
+
         private fun migratePinOnAddressChange(
             oldIp: String?,
             newIp: String,

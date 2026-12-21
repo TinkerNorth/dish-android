@@ -18,17 +18,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.tinkernorth.dish.ui.kit.DishBindingCardUi
 import com.tinkernorth.dish.ui.kit.DishCardMenuItem
 import com.tinkernorth.dish.ui.kit.DishCollapsingExpandedTitle
-import com.tinkernorth.dish.ui.kit.DishControllerCardUi
 import com.tinkernorth.dish.ui.kit.DishList
-import com.tinkernorth.dish.ui.kit.DishPcCardUi
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
 import com.tinkernorth.dish.ui.kit.dishAnimateItem
 import com.tinkernorth.dish.ui.kit.rememberDishClearedContentPadding
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
-import kotlin.math.max
 
 internal fun homeCanPullToRefresh(ui: HomeScreenUi): Boolean =
     !ui.localNetworkNeedsPermission && !ui.localNetworkDenied && !ui.discoveryBlockedByNetwork
@@ -45,24 +43,15 @@ internal fun HomeTwoColumnLayout(
     compactHeight: Boolean,
     useMediumTopBar: Boolean,
     headerAccessory: (@Composable () -> Unit)?,
-    onResolveControllerMenuItems: ((String) -> DishList<DishCardMenuItem>)?,
-    onResolveConnectionMenuItems: ((String) -> DishList<DishCardMenuItem>)?,
-    controllerBatteryBadge: (@Composable (String) -> Unit)?,
-    controllerTelemetryFooter: (@Composable (String) -> Unit)?,
-    connectionStatusSuffix: (@Composable (String) -> Unit)?,
-    connectionSessionTelemetry: (@Composable (DishPcCardUi) -> Unit)?,
+    onResolveBindingMenuItems: ((String) -> DishList<DishCardMenuItem>)?,
+    bindingBatteryBadge: (@Composable (String) -> Unit)?,
+    bindingTelemetryFooter: (@Composable (String) -> Unit)?,
     onIntent: (HomeIntent) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val reduceMotion = LocalDishReduceMotion.current
-    val controllersEmpty = ui.showNoControllersEmpty || ui.controllers.isEmpty()
-    val connectionsEmpty = ui.connections.isEmpty()
-    val leftCount = if (controllersEmpty) 1 else ui.controllers.size
-    val rightCount = if (connectionsEmpty) 1 else ui.connections.size
-    val rowCount = max(leftCount, rightCount)
-    val showSeeAll = homeShowsSeeAllControllers(ui)
-    val showManage = homeShowsManageConnections(ui)
-
+    val bindings = ui.bindings
+    val rowCount = (bindings.size + 1) / 2
     val topPad = if (useMediumTopBar) 0.dp else verticalPad
     val contentPadding = rememberDishClearedContentPadding(pageInset, topPad, pageInset, verticalPad)
 
@@ -82,131 +71,58 @@ internal fun HomeTwoColumnLayout(
                     HomeTopHeaderRow(compactHeight = compactHeight, headerAccessory = headerAccessory)
                 }
             }
-            item(key = "section_headers", contentType = "section_headers_row") {
-                HomeTwoColumnSectionHeaders(showSeeAllControllers = showSeeAll, showManageConnections = showManage, onIntent = onIntent)
+            homeReadinessStripItems(ui = ui, onIntent = onIntent)
+            item(key = "bindings_hdr", contentType = "section_header") {
+                HomeBindingsHeader(showAction = homeShowsHeaderAddBinding(ui), onIntent = onIntent)
             }
-            items(
-                count = rowCount,
-                key = { row -> "row:$row" },
-                contentType = { row ->
-                    val needsNet = ui.localNetworkNeedsPermission
-                    homeTwoColumnRowContentType(row, controllersEmpty, leftCount, connectionsEmpty, needsNet, rightCount)
-                },
-            ) { index ->
-                HomeTwoColumnRowAt(
-                    index = index,
-                    ui = ui,
-                    controllersEmpty = controllersEmpty,
-                    connectionsEmpty = connectionsEmpty,
-                    onResolveControllerMenuItems = onResolveControllerMenuItems,
-                    onResolveConnectionMenuItems = onResolveConnectionMenuItems,
-                    controllerBatteryBadge = controllerBatteryBadge,
-                    controllerTelemetryFooter = controllerTelemetryFooter,
-                    connectionStatusSuffix = connectionStatusSuffix,
-                    connectionSessionTelemetry = connectionSessionTelemetry,
-                    onIntent = onIntent,
-                    modifier = Modifier.dishAnimateItem(this, reduceMotion),
-                )
+            if (bindings.isEmpty()) {
+                item(key = "bindings_empty", contentType = "bindings_empty_card") {
+                    HomeEmptyBindingsCard(onIntent = onIntent)
+                }
+            } else {
+                items(
+                    count = rowCount,
+                    key = { rowIndex ->
+                        val left = bindings[rowIndex * 2]
+                        val right = bindings.getOrNull(rowIndex * 2 + 1)
+                        homeTwoColumnBindingRowKey(leftId = left.id, rightId = right?.id)
+                    },
+                    contentType = { rowIndex ->
+                        val hasRight = rowIndex * 2 + 1 < bindings.size
+                        homeTwoColumnBindingRowContentType(hasRight = hasRight)
+                    },
+                ) { rowIndex ->
+                    val left = bindings[rowIndex * 2]
+                    val right = bindings.getOrNull(rowIndex * 2 + 1)
+                    HomeTwoColumnBindingRow(
+                        left = left,
+                        right = right,
+                        onResolveBindingMenuItems = onResolveBindingMenuItems,
+                        bindingBatteryBadge = bindingBatteryBadge,
+                        bindingTelemetryFooter = bindingTelemetryFooter,
+                        onIntent = onIntent,
+                        modifier = Modifier.dishAnimateItem(this, reduceMotion),
+                    )
+                }
             }
         }
     }
 }
 
-@Composable
-private fun HomeTwoColumnRowAt(
-    index: Int,
-    ui: HomeScreenUi,
-    controllersEmpty: Boolean,
-    connectionsEmpty: Boolean,
-    onResolveControllerMenuItems: ((String) -> DishList<DishCardMenuItem>)?,
-    onResolveConnectionMenuItems: ((String) -> DishList<DishCardMenuItem>)?,
-    controllerBatteryBadge: (@Composable (String) -> Unit)?,
-    controllerTelemetryFooter: (@Composable (String) -> Unit)?,
-    connectionStatusSuffix: (@Composable (String) -> Unit)?,
-    connectionSessionTelemetry: (@Composable (DishPcCardUi) -> Unit)?,
-    onIntent: (HomeIntent) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val showEmptyConn = connectionsEmpty && index == 0
-    HomeTwoColumnRow(
-        showEmptyControllers = controllersEmpty && index == 0,
-        controller = if (controllersEmpty) null else ui.controllers.getOrNull(index),
-        onResolveControllerMenuItems = onResolveControllerMenuItems,
-        controllerBatteryBadge = controllerBatteryBadge,
-        controllerTelemetryFooter = controllerTelemetryFooter,
-        showEmptyConnections = showEmptyConn,
-        connection = if (connectionsEmpty) null else ui.connections.getOrNull(index),
-        onResolveConnectionMenuItems = onResolveConnectionMenuItems,
-        connectionStatusSuffix = connectionStatusSuffix,
-        connectionSessionTelemetry = connectionSessionTelemetry,
-        scanningConnections = showEmptyConn && ui.scanningConnections,
-        localNetworkNeedsPermission = showEmptyConn && ui.localNetworkNeedsPermission,
-        localNetworkDenied = showEmptyConn && ui.localNetworkDenied,
-        onIntent = onIntent,
-        modifier = modifier,
-    )
-}
+internal fun homeTwoColumnBindingRowKey(
+    leftId: String,
+    rightId: String?,
+): String = if (rightId != null) "row:bind:$leftId:bind:$rightId" else "row:bind:$leftId:spacer"
 
-private fun homeTwoColumnRowContentType(
-    row: Int,
-    controllersEmpty: Boolean,
-    leftCount: Int,
-    connectionsEmpty: Boolean,
-    localNetworkNeedsPermission: Boolean,
-    rightCount: Int,
-): String {
-    val left =
-        when {
-            controllersEmpty && row == 0 -> "empty"
-            row < leftCount -> "ctrl"
-            else -> "spacer"
-        }
-    val right =
-        when {
-            connectionsEmpty && row == 0 -> if (localNetworkNeedsPermission) "primer" else "empty"
-            row < rightCount -> "pc"
-            else -> "spacer"
-        }
-    return "${left}_$right"
-}
-
-internal fun homeTwoColumnRowKey(
-    index: Int,
-    controllersEmpty: Boolean,
-    controllerId: String?,
-    connectionsEmpty: Boolean,
-    connectionId: String?,
-): String {
-    val leftPart =
-        when {
-            controllersEmpty && index == 0 -> "empty_ctrl"
-            controllerId != null -> "ctrl:$controllerId"
-            else -> "none_ctrl"
-        }
-    val rightPart =
-        when {
-            connectionsEmpty && index == 0 -> "empty_conn"
-            connectionId != null -> "conn:$connectionId"
-            else -> "none_conn"
-        }
-    return "row:$leftPart:$rightPart"
-}
+internal fun homeTwoColumnBindingRowContentType(hasRight: Boolean): String = if (hasRight) "bind_bind" else "bind_spacer"
 
 @Composable
-private fun HomeTwoColumnRow(
-    showEmptyControllers: Boolean,
-    controller: DishControllerCardUi?,
-    onResolveControllerMenuItems: ((String) -> DishList<DishCardMenuItem>)?,
-    controllerBatteryBadge: (@Composable (String) -> Unit)?,
-    controllerTelemetryFooter: (@Composable (String) -> Unit)?,
-    showEmptyConnections: Boolean,
-    connection: DishPcCardUi?,
-    onResolveConnectionMenuItems: ((String) -> DishList<DishCardMenuItem>)?,
-    connectionStatusSuffix: (@Composable (String) -> Unit)?,
-    connectionSessionTelemetry: (@Composable (DishPcCardUi) -> Unit)?,
-    scanningConnections: Boolean,
-    localNetworkNeedsPermission: Boolean,
-    localNetworkDenied: Boolean,
+private fun HomeTwoColumnBindingRow(
+    left: DishBindingCardUi,
+    right: DishBindingCardUi?,
+    onResolveBindingMenuItems: ((String) -> DishList<DishCardMenuItem>)?,
+    bindingBatteryBadge: (@Composable (String) -> Unit)?,
+    bindingTelemetryFooter: (@Composable (String) -> Unit)?,
     onIntent: (HomeIntent) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -216,41 +132,29 @@ private fun HomeTwoColumnRow(
         modifier = modifier.fillMaxWidth(),
     ) {
         Box(modifier = Modifier.weight(1f)) {
-            when {
-                showEmptyControllers -> HomeEmptyControllersCard(onIntent = onIntent)
-                controller != null ->
-                    key(controller.id) {
-                        HomeControllerCardItem(
-                            card = controller,
-                            onResolveMenuItems = onResolveControllerMenuItems,
-                            batteryBadge = controllerBatteryBadge,
-                            telemetryFooter = controllerTelemetryFooter,
-                            onIntent = onIntent,
-                        )
-                    }
-                else -> Spacer(modifier = Modifier.fillMaxWidth())
+            key(left.id) {
+                HomeBindingCardItem(
+                    card = left,
+                    onResolveMenuItems = onResolveBindingMenuItems,
+                    batteryBadge = bindingBatteryBadge,
+                    telemetryFooter = bindingTelemetryFooter,
+                    onIntent = onIntent,
+                )
             }
         }
         Box(modifier = Modifier.weight(1f)) {
-            when {
-                showEmptyConnections ->
-                    HomeEmptyConnectionsCard(
-                        scanningConnections = scanningConnections,
-                        localNetworkNeedsPermission = localNetworkNeedsPermission,
-                        localNetworkDenied = localNetworkDenied,
+            if (right != null) {
+                key(right.id) {
+                    HomeBindingCardItem(
+                        card = right,
+                        onResolveMenuItems = onResolveBindingMenuItems,
+                        batteryBadge = bindingBatteryBadge,
+                        telemetryFooter = bindingTelemetryFooter,
                         onIntent = onIntent,
                     )
-                connection != null ->
-                    key(connection.id) {
-                        HomeConnectionCardItem(
-                            card = connection,
-                            onResolveMenuItems = onResolveConnectionMenuItems,
-                            statusSuffix = connectionStatusSuffix,
-                            sessionTelemetry = connectionSessionTelemetry,
-                            onIntent = onIntent,
-                        )
-                    }
-                else -> Spacer(modifier = Modifier.fillMaxWidth())
+                }
+            } else {
+                Spacer(modifier = Modifier.fillMaxWidth())
             }
         }
     }

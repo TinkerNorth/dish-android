@@ -60,42 +60,39 @@ class D83CtaAndLoaderContractTest {
         }
 
     @Test
-    fun `HomeIntent enforces unambiguous D-83 three-way routing`() {
-        assertEquals(ShellIntent.SelectPlace(DishPlace.CONNECTIONS), mapHomeIntent(HomeIntent.AddConnection))
-        assertEquals(ShellIntent.SelectPlace(DishPlace.CONNECTIONS), mapHomeIntent(HomeIntent.ManageConnections))
-        assertEquals(ShellIntent.OpenAddAddressSheet, mapHomeIntent(HomeIntent.CustomConnection))
-        assertEquals(ShellIntent.RequestLocalNetworkPermission, mapHomeIntent(HomeIntent.GrantLocalNetworkPermission))
-        assertEquals(ShellIntent.OpenAppSettings, mapHomeIntent(HomeIntent.OpenLocalNetworkSettings))
-        assertEquals(ShellIntent.SelectPlace(DishPlace.CONTROLLERS), mapHomeIntent(HomeIntent.SeeAllControllers))
+    fun `HomeIntent enforces unambiguous D-88 pure-bindings routing`() {
+        assertEquals(ShellIntent.AddController, mapHomeIntent(HomeIntent.AddBinding))
+        assertEquals(ShellIntent.ScanConnections, mapHomeIntent(HomeIntent.RefreshConnections))
+        assertEquals(ShellIntent.SelectPlace(DishPlace.CONNECTIONS), mapHomeIntent(HomeIntent.OpenReadyConnections))
+        assertEquals(ShellIntent.OpenEditBinding("pad-1"), mapHomeIntent(HomeIntent.OpenUnboundControllers("pad-1")))
+        assertEquals(ShellIntent.SelectPlace(DishPlace.CONTROLLERS), mapHomeIntent(HomeIntent.OpenUnboundControllers(null)))
+        assertEquals(ShellIntent.OpenEditBinding("pad-1"), mapHomeIntent(HomeIntent.OpenBinding("pad-1")))
+        assertEquals(ShellIntent.BindingPrimary("pad-1"), mapHomeIntent(HomeIntent.BindingPrimary("pad-1")))
+        assertEquals(ShellIntent.BindingEdit("pad-1"), mapHomeIntent(HomeIntent.BindingEdit("pad-1")))
+        assertEquals(ShellIntent.BindingFix("pad-1"), mapHomeIntent(HomeIntent.BindingFix("pad-1")))
     }
 
     @Test
     fun `HomeScreenUi and ConnectionsScreenUi represent scanning loaders and permission primer cleanly`() {
-        val homeScanning =
+        val homeIdle =
             HomeScreenUi(
-                controllers = emptyList(),
-                connections = emptyList(),
-                showNoControllersEmpty = true,
-                scanningConnections = true,
+                manualScanningConnections = false,
                 localNetworkNeedsPermission = false,
                 localNetworkDenied = false,
             )
-        assertTrue(homeScanning.scanningConnections)
-        assertFalse(homeScanning.localNetworkNeedsPermission)
-        assertFalse(homeScanning.localNetworkDenied)
+        assertFalse(homeIdle.manualScanningConnections)
+        assertFalse(homeIdle.localNetworkNeedsPermission)
+        assertFalse(homeIdle.localNetworkDenied)
 
         val homePrimer =
             HomeScreenUi(
-                controllers = emptyList(),
-                connections = emptyList(),
-                showNoControllersEmpty = false,
-                scanningConnections = false,
+                manualScanningConnections = true,
                 localNetworkNeedsPermission = true,
                 localNetworkDenied = true,
             )
         assertTrue(homePrimer.localNetworkNeedsPermission)
         assertTrue(homePrimer.localNetworkDenied)
-        assertFalse(homePrimer.scanningConnections)
+        assertFalse(homeCanPullToRefresh(homePrimer))
 
         val connectionsUi =
             ConnectionsScreenUi(
@@ -387,24 +384,24 @@ class D83CtaAndLoaderContractTest {
     }
 
     @Test
-    fun `ControllerDetailIntent routes ManageConnections and CustomConnection to distinct callbacks`() {
+    fun `EditBindingIntent routes ManageConnections and CustomConnection to distinct callbacks`() {
         val recorder = RecordingDetailCallbacks()
         val detailVm = mockk<ControllerDetailViewModel>(relaxed = true)
         val bindingVm = mockk<ConfigureBindingsViewModel>(relaxed = true)
         val callbacks =
-            UnifiedDetailCallbacks(
-                onOpenButtonRemap = recorder::ignoreSlot,
-                onCheckButtons = recorder::ignoreCheck,
-                onOpenSettings = recorder::noop,
+            EditBindingCallbacks(
+                onOpenControllerSettings = recorder::ignoreSlot,
                 onManageConnections = recorder::manage,
                 onCustomConnection = recorder::custom,
                 onRequestMicPermission = recorder::noop,
+                onOpenGamepad = recorder::ignoreSlot,
+                onOpenTouchpad = recorder::ignoreSlot,
                 onUnbindConfirmed = recorder::ignoreSlot,
             )
 
-        dispatchUnifiedDetailIntent("0", "Pad", ControllerDetailIntent.ManageConnections, detailVm, bindingVm, callbacks)
-        dispatchUnifiedDetailIntent("0", "Pad", ControllerDetailIntent.CustomConnection, detailVm, bindingVm, callbacks)
-        dispatchUnifiedDetailIntent("0", "Pad", ControllerDetailIntent.CancelApply, detailVm, bindingVm, callbacks)
+        dispatchEditBindingIntent("0", EditBindingIntent.ManageConnections, detailVm, bindingVm, callbacks)
+        dispatchEditBindingIntent("0", EditBindingIntent.CustomConnection, detailVm, bindingVm, callbacks)
+        dispatchEditBindingIntent("0", EditBindingIntent.CancelApply, detailVm, bindingVm, callbacks)
 
         assertEquals(1, recorder.managedCount)
         assertEquals(1, recorder.customCount)
@@ -412,15 +409,12 @@ class D83CtaAndLoaderContractTest {
     }
 
     @Test
-    fun `D-83 UI sources use Manage connections, Custom connection, Add a connection, and DishLinearIndeterminateBar`() {
+    fun `D-83 and D-88 UI sources use canonical binding, connection, and loader copy`() {
         val homeSections = File(mainDir, "java/com/tinkernorth/dish/ui/screens/HomeScreenSections.kt").readText()
-        assertTrue(homeSections.contains("DishLinearIndeterminateBar"))
-        assertTrue(homeSections.contains("R.string.connections_looking_for_network"))
-        assertTrue(homeSections.contains("R.string.dish_add_a_connection"))
-        assertTrue(homeSections.contains("R.string.dish_manage_connections"))
-        assertTrue(homeSections.contains("R.string.dish_custom_connection"))
-        assertTrue(homeSections.contains("R.string.local_network_primer_title"))
-        assertTrue(homeSections.contains("R.string.local_network_open_settings"))
+        assertTrue(homeSections.contains("R.string.home_section_bindings"))
+        assertTrue(homeSections.contains("R.string.dish_no_active_bindings"))
+        assertTrue(homeSections.contains("R.string.dish_add_a_binding"))
+        assertTrue(homeSections.contains("HomeReadinessStripRow"))
 
         val connectionsScreen = File(mainDir, "java/com/tinkernorth/dish/ui/screens/ConnectionsScreen.kt").readText()
         assertTrue(connectionsScreen.contains("DishLinearIndeterminateBar"))

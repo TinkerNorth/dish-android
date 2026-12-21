@@ -104,7 +104,9 @@ internal fun MainShellController.handlePcDetail(
             val (label, kind) = resolveConnectionKindForShortcut(connectionId, connectionsUi) ?: return
             hooks.performSessionAction(ShellSessionAction.PinPcShortcut(connectionId, label, kind))
         }
-        is PcDetailIntent.OpenController -> requestSelectController(intent.slotId)
+        PcDetailIntent.BindController -> startBindControllerToConnection(connectionId, connectionsUi)
+        PcDetailIntent.EditAddress -> openEditAddressForConnection(connectionId)
+        is PcDetailIntent.OpenController -> requestOpenEditBinding(intent.slotId)
     }
 }
 
