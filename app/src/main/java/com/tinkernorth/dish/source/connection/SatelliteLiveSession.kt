@@ -22,7 +22,7 @@ internal class SatelliteLiveSession(
     private val discoveryRepo: DiscoveryGateway,
     private val json: Json,
     private val deviceId: String,
-    private val reportApplyFailures: (String, List<ControllerApplyDto>) -> Unit,
+    private val host: SatelliteMutationHost,
 ) {
     val connectionId: String get() = session.connectionId
 
@@ -32,15 +32,17 @@ internal class SatelliteLiveSession(
     ) {
         conn.adoptEpoch(response.epoch)
         if (descriptor != null && response.controller != null) {
+            val applied = listOf(response.controller)
             conn.applyResults(
-                listOf(response.controller),
+                applied,
                 listOf(descriptor),
                 onApplyFailures = ::onApplyFailures,
             )
+            host.onApplyResults(conn.id, applied)
         }
     }
 
-    private fun onApplyFailures(failures: List<ControllerApplyDto>) = reportApplyFailures(server.name, failures)
+    private fun onApplyFailures(failures: List<ControllerApplyDto>) = host.onApplyFailures(server.name, failures)
 
     suspend fun fetchView(): SessionViewDto? {
         val raw =

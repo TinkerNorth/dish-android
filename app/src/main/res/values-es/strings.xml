@@ -553,6 +553,7 @@
     <string name="diagnostics_offline">Sin conexión</string>
     <string name="diagnostics_vigem">Mandos virtuales</string>
     <string name="diagnostics_available">Disponible</string>
+    <string name="diagnostics_idle">Inactivo</string>
     <string name="diagnostics_unavailable">No disponible</string>
     <string name="diagnostics_active_controllers">Mandos activos</string>
     <string name="diagnostics_server_epoch">Época del host</string>

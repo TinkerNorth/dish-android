@@ -399,6 +399,11 @@ class SatelliteConnectionManager
                 serverName: String,
                 failures: List<ControllerApplyDto>,
             ) = reportApplyFailures(serverName, failures)
+
+            override fun onApplyResults(
+                connectionId: String,
+                results: List<ControllerApplyDto>,
+            ) = noteApplyBackendAvailability(hostFacts, connectionId, results)
         }
 
         private fun restartForSessionPut(
@@ -536,6 +541,7 @@ class SatelliteConnectionManager
                 mutations.releaseSession(attempt.server, connId, creds.proof)
                 return ConnectionError.ServerUnreachable
             }
+            noteApplyBackendAvailability(hostFacts, id, resp.controllers)
             return null
         }
 
@@ -776,6 +782,19 @@ private fun noteMouseControlGrant(
         mouseControlDenyReason = denyReason,
         backendUnavailable = hostFacts.features.featuresFor(id)?.backendUnavailable == true,
     )
+}
+
+private fun noteApplyBackendAvailability(
+    hostFacts: SatelliteHostFacts,
+    id: String,
+    results: List<ControllerApplyDto>,
+) {
+    when {
+        results.any { it.result == ControllerApplyDto.APPLY_BACKEND_UNAVAILABLE } ->
+            hostFacts.features.noteBackendUnavailable(id, backendUnavailable = true)
+        results.any { it.ok } ->
+            hostFacts.features.noteBackendUnavailable(id, backendUnavailable = false)
+    }
 }
 
 private data class SatelliteHostProjection(

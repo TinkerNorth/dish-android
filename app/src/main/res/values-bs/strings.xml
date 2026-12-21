@@ -550,6 +550,7 @@
     <string name="diagnostics_offline">Van mreže</string>
     <string name="diagnostics_vigem">Virtualni kontroleri</string>
     <string name="diagnostics_available">Dostupno</string>
+    <string name="diagnostics_idle">Neaktivno</string>
     <string name="diagnostics_unavailable">Nedostupno</string>
     <string name="diagnostics_active_controllers">Aktivni kontroleri</string>
     <string name="diagnostics_server_epoch">Epoha hosta</string>

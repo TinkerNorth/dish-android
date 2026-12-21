@@ -556,6 +556,7 @@
     <string name="diagnostics_offline">Offline</string>
     <string name="diagnostics_vigem">Virtual controllers</string>
     <string name="diagnostics_available">Available</string>
+    <string name="diagnostics_idle">Idle</string>
     <string name="diagnostics_unavailable">Unavailable</string>
     <string name="diagnostics_active_controllers">Active controllers</string>
     <string name="diagnostics_server_epoch">Host epoch</string>

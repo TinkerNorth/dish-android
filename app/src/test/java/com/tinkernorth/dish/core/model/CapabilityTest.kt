@@ -502,4 +502,28 @@ class CapabilityTest {
             )
         assertTrue(futureVersion.extendedMouse)
     }
+
+    @Test
+    fun `fromServerCapabilities marks missing driver and unentitled stub unavailable while healthy or omitted stay available`() {
+        val missingDriver =
+            hostFeaturesFromServerCapabilities(
+                ServerCapabilitiesDto(backend = ServerBackendDto(id = "vigem", supported = true, available = false)),
+            )
+        assertTrue(missingDriver.backendUnavailable)
+
+        val macOsStub =
+            hostFeaturesFromServerCapabilities(
+                ServerCapabilitiesDto(backend = ServerBackendDto(id = "none", supported = false, available = false)),
+            )
+        assertTrue(macOsStub.backendUnavailable)
+
+        val healthy =
+            hostFeaturesFromServerCapabilities(
+                ServerCapabilitiesDto(backend = ServerBackendDto(id = "vigem", supported = true, available = true)),
+            )
+        assertFalse(healthy.backendUnavailable)
+
+        val legacyOmitted = hostFeaturesFromServerCapabilities(ServerCapabilitiesDto())
+        assertFalse(legacyOmitted.backendUnavailable)
+    }
 }

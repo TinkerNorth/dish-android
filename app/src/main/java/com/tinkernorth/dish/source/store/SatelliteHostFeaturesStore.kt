@@ -62,6 +62,13 @@ class SatelliteHostFeaturesStore
             setState { withHostRuntime(it, connectionId, mouseControlDenyReason, backendUnavailable) }
         }
 
+        fun noteBackendUnavailable(
+            connectionId: String,
+            backendUnavailable: Boolean,
+        ) {
+            setState { withBackendUnavailable(it, connectionId, backendUnavailable) }
+        }
+
         fun clearConnection(connectionId: String) {
             setState { if (connectionId in it) it - connectionId else it }
         }
@@ -152,4 +159,14 @@ internal fun withHostRuntime(
             backendUnavailable = backendUnavailable,
         )
     return features + (connectionId to moved)
+}
+
+internal fun withBackendUnavailable(
+    features: Map<String, HostFeatureSet>,
+    connectionId: String,
+    backendUnavailable: Boolean,
+): Map<String, HostFeatureSet> {
+    val base = features[connectionId] ?: HostFeatureSet.SATELLITE_DEFAULT
+    if (base.backendUnavailable == backendUnavailable) return features
+    return features + (connectionId to base.copy(backendUnavailable = backendUnavailable))
 }

@@ -182,4 +182,37 @@ class HostTelemetryStoreTest {
             runCurrent()
             verify(exactly = 0) { h.controllerRepo.sessionStatsJson(any()) }
         }
+
+    @Test
+    fun `publishes satellite ackBackendAvailable and ackActiveControllers across active, idle, and bus crash states`() =
+        runTest(StandardTestDispatcher()) {
+            val h = buildHarness(backgroundScope, StandardTestDispatcher(testScheduler))
+            val sub = backgroundScope.launch { h.store.telemetryFor("sat:1").collect {} }
+            h.satState.value = SatelliteSessionState.Live
+            runCurrent()
+
+            val preAck = h.store.telemetry.value["sat:1"]
+            assertNull(preAck?.ackBackendAvailable)
+            assertEquals(0, preAck?.ackActiveControllers)
+
+            h.satOccupancy.value = SatelliteLiveOccupancy(3, 0b01, vigemAvailable = true, pointerRefused = false)
+            runCurrent()
+            val active = h.store.telemetry.value["sat:1"]
+            assertEquals(true, active?.ackBackendAvailable)
+            assertEquals(3, active?.ackActiveControllers)
+
+            h.satOccupancy.value = SatelliteLiveOccupancy(0, 0, vigemAvailable = false, pointerRefused = false)
+            runCurrent()
+            val idle = h.store.telemetry.value["sat:1"]
+            assertEquals(false, idle?.ackBackendAvailable)
+            assertEquals(0, idle?.ackActiveControllers)
+
+            h.satOccupancy.value = SatelliteLiveOccupancy(1, 0b01, vigemAvailable = false, pointerRefused = false)
+            runCurrent()
+            val busCrash = h.store.telemetry.value["sat:1"]
+            assertEquals(false, busCrash?.ackBackendAvailable)
+            assertEquals(1, busCrash?.ackActiveControllers)
+
+            sub.cancel()
+        }
 }

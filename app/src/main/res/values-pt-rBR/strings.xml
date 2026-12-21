@@ -553,6 +553,7 @@
     <string name="diagnostics_offline">Offline</string>
     <string name="diagnostics_vigem">Controles virtuais</string>
     <string name="diagnostics_available">Disponível</string>
+    <string name="diagnostics_idle">Inativo</string>
     <string name="diagnostics_unavailable">Indisponível</string>
     <string name="diagnostics_active_controllers">Controles ativos</string>
     <string name="diagnostics_server_epoch">Época do host</string>

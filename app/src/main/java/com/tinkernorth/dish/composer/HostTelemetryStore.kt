@@ -46,6 +46,8 @@ data class HostLiveTelemetry(
     val otherSlots: Int = 0,
     val maxSlots: Int = 0,
     val retryAtMs: Long? = null,
+    val ackBackendAvailable: Boolean? = null,
+    val ackActiveControllers: Int = 0,
 )
 
 private data class HostTopologySnapshot(
@@ -194,6 +196,8 @@ class HostTelemetryStore
                 otherSlots = satelliteOtherSlots(occ, ownSlots),
                 maxSlots = maxSlots,
                 retryAtMs = diag?.retryAtMs,
+                ackBackendAvailable = occ?.vigemAvailable,
+                ackActiveControllers = occ?.totalActiveControllers ?: 0,
             )
         }
 

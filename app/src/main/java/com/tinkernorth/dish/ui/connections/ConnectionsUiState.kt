@@ -7,6 +7,7 @@ import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.HostFeatureSet
+import com.tinkernorth.dish.core.model.isSatelliteBackendUnavailable
 import com.tinkernorth.dish.core.net.DISH_PROTOCOL_SESSION_POINTER
 import com.tinkernorth.dish.core.net.DishProtocolCompat
 import com.tinkernorth.dish.core.net.dishProtocolCompatFor
@@ -182,7 +183,12 @@ fun satelliteRows(
             val occ = context.occupancyById[summary.id]
             val diag = context.diagnosticsById[summary.id]
             val otherSlots = otherSlotsFor(occ, summary.boundSlotIds.size)
-            val backendDown = feat?.backendUnavailable == true || occ?.vigemAvailable == false
+            val backendDown =
+                isSatelliteBackendUnavailable(
+                    capabilitiesBackendUnavailable = feat?.backendUnavailable == true,
+                    ackBackendAvailable = occ?.vigemAvailable,
+                    ackActiveControllers = occ?.totalActiveControllers ?: 0,
+                )
             val retrySec = remainingRetrySeconds(diag?.retryAtMs, context.nowMs)
             add(
                 SatelliteRow.Known(

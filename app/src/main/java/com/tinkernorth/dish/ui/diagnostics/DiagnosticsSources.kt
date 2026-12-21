@@ -256,11 +256,12 @@ class SatelliteSnapshotSources
             if (handle < 0) {
                 return SatelliteSnapshot(live = state == SatelliteSessionState.Live, slots = slots, telemetry = null, facts = facts)
             }
+            val epoch = controllerRepo.getServerEpoch(handle)
             val telemetry =
                 SatelliteTelemetry(
                     vigemAvailable = controllerRepo.getVigemAvailable(handle) > 0,
                     activeControllers = controllerRepo.getActiveControllerCount(handle),
-                    epoch = controllerRepo.getServerEpoch(handle),
+                    epoch = epoch,
                     activeBitmap = controllerRepo.getActiveBitmap(handle),
                 )
             val indices = slots.values.map { it.controllerIndex }.distinct()

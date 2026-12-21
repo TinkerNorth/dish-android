@@ -7,9 +7,15 @@ import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.HostFeatureSet
+import com.tinkernorth.dish.core.model.ServerBackendDto
+import com.tinkernorth.dish.core.model.ServerCapabilitiesDto
+import com.tinkernorth.dish.core.model.hostFeaturesFromServerCapabilities
 import com.tinkernorth.dish.core.net.DISH_PROTOCOL_CURRENT
 import com.tinkernorth.dish.core.net.DishProtocolCompat
+import com.tinkernorth.dish.source.connection.SatelliteLiveOccupancy
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConnectionsUiStateTest {
@@ -97,5 +103,54 @@ class ConnectionsUiStateTest {
                 features = mapOf("satellite:mid:aa" to HostFeatureSet.SATELLITE_DEFAULT),
             )
         assertEquals(DishProtocolCompat.UNKNOWN, (rows[0] as SatelliteRow.Known).compat)
+    }
+
+    private fun knownRowFor(
+        feature: HostFeatureSet?,
+        occupancy: SatelliteLiveOccupancy?,
+    ): SatelliteRow.Known {
+        val id = "satellite:mid:aa"
+        val rows =
+            satelliteRows(
+                conns = listOf(summary(id).copy(live = LinkState.Connected)),
+                discovered = emptyList(),
+                features = feature?.let { mapOf(id to it) }.orEmpty(),
+                context =
+                    SatelliteRowsContext(
+                        occupancyById = occupancy?.let { mapOf(id to it) }.orEmpty(),
+                    ),
+            )
+        return rows.single() as SatelliteRow.Known
+    }
+
+    private fun occ(
+        vigemAvailable: Boolean?,
+        activeControllers: Int,
+    ) = SatelliteLiveOccupancy(
+        totalActiveControllers = activeControllers,
+        activeBitmap = if (activeControllers > 0) 1 else 0,
+        vigemAvailable = vigemAvailable,
+        pointerRefused = false,
+    )
+
+    @Test
+    fun `satelliteRows backendUnavailable follows the idle-bus truth table across every state`() {
+        val healthy = HostFeatureSet.SATELLITE_DEFAULT.copy(backendUnavailable = false)
+        val missingDriver = HostFeatureSet.SATELLITE_DEFAULT.copy(backendUnavailable = true)
+        val macOsStub =
+            hostFeaturesFromServerCapabilities(
+                ServerCapabilitiesDto(backend = ServerBackendDto(id = "none", supported = false, available = false)),
+            )
+
+        assertFalse(knownRowFor(healthy, occ(vigemAvailable = false, activeControllers = 0)).backendUnavailable)
+        assertFalse(knownRowFor(healthy, occ(vigemAvailable = true, activeControllers = 1)).backendUnavailable)
+        assertTrue(knownRowFor(missingDriver, occ(vigemAvailable = false, activeControllers = 0)).backendUnavailable)
+        assertTrue(knownRowFor(macOsStub, occ(vigemAvailable = false, activeControllers = 0)).backendUnavailable)
+        assertTrue(knownRowFor(healthy, occ(vigemAvailable = false, activeControllers = 1)).backendUnavailable)
+        assertFalse(knownRowFor(null, occ(vigemAvailable = false, activeControllers = 0)).backendUnavailable)
+        assertFalse(knownRowFor(healthy, null).backendUnavailable)
+        assertFalse(knownRowFor(healthy, occ(vigemAvailable = null, activeControllers = 0)).backendUnavailable)
+        assertTrue(knownRowFor(missingDriver, null).backendUnavailable)
+        assertTrue(knownRowFor(missingDriver, occ(vigemAvailable = null, activeControllers = 0)).backendUnavailable)
     }
 }

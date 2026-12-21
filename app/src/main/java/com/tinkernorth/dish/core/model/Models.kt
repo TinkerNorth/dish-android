@@ -82,6 +82,7 @@ data class ControllerApplyDto(
     companion object {
         const val APPLY_OK = "ok"
         const val APPLY_REPLUG_FAILED = "replugFailed"
+        const val APPLY_BACKEND_UNAVAILABLE = "backendUnavailable"
     }
 }
 

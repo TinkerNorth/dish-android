@@ -9,6 +9,10 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.Feature
+import com.tinkernorth.dish.core.model.HostFeatureSet
+import com.tinkernorth.dish.core.model.ServerBackendDto
+import com.tinkernorth.dish.core.model.ServerCapabilitiesDto
+import com.tinkernorth.dish.core.model.hostFeaturesFromServerCapabilities
 import com.tinkernorth.dish.hotpath.input.Transport
 import com.tinkernorth.dish.source.audio.PadAudioFacts
 import com.tinkernorth.dish.source.audio.PadAudioReason
@@ -48,6 +52,7 @@ class DiagnosticsFormattingTest {
                 "%04x:%04x".format(formatArg(0), formatArg(1))
             }
             every { getString(R.string.diagnostics_source_mask_value, *anyVararg()) } answers { "0x%08x".format(formatArg(0)) }
+            every { getString(R.string.diagnostics_protocol_value, *anyVararg()) } answers { "v${formatArg(0)}" }
         }
 
     private fun MockKAnswerScope<*, *>.formatArg(index: Int): Any? = secondArg<Array<Any?>>()[index]
@@ -232,6 +237,46 @@ class DiagnosticsFormattingTest {
         assertEquals(
             "s${R.string.diagnostics_pad_audio_name_shared}",
             context.padAudioValue(PadAudioFacts(PadAudioReason.PAD_NAME_SHARED, PadAudioRoute.NONE, emptyList())),
+        )
+    }
+
+    private fun satelliteVigemLine(
+        features: HostFeatureSet?,
+        telemetry: SatelliteTelemetry,
+    ): String {
+        val diag = host(ConnectionKind.SATELLITE).copy(features = features, telemetry = telemetry)
+        return context.satelliteHostLines(diag).first { it.startsWith("s${R.string.diagnostics_vigem}=") }
+    }
+
+    @Test
+    fun `satelliteHostLines distinguishes Available, Idle, Unavailable, and Unknown across every backend state`() {
+        val healthy = HostFeatureSet.SATELLITE_DEFAULT.copy(backendUnavailable = false)
+        val missingDriver = HostFeatureSet.SATELLITE_DEFAULT.copy(backendUnavailable = true)
+        val macOsStub =
+            hostFeaturesFromServerCapabilities(
+                ServerCapabilitiesDto(backend = ServerBackendDto(id = "none", supported = false, available = false)),
+            )
+        val idleTelemetry = SatelliteTelemetry(vigemAvailable = false, activeControllers = 0, epoch = 2, activeBitmap = 0)
+        val activeTelemetry = SatelliteTelemetry(vigemAvailable = true, activeControllers = 1, epoch = 2, activeBitmap = 1)
+        val busCrashTelemetry = SatelliteTelemetry(vigemAvailable = false, activeControllers = 1, epoch = 2, activeBitmap = 1)
+        val preAckTelemetry = SatelliteTelemetry(vigemAvailable = false, activeControllers = -1, epoch = -1, activeBitmap = -1)
+
+        assertEquals("s${R.string.diagnostics_vigem}=s${R.string.diagnostics_idle}", satelliteVigemLine(healthy, idleTelemetry))
+        assertEquals("s${R.string.diagnostics_vigem}=s${R.string.diagnostics_available}", satelliteVigemLine(healthy, activeTelemetry))
+        assertEquals(
+            "s${R.string.diagnostics_vigem}=s${R.string.diagnostics_unavailable}",
+            satelliteVigemLine(missingDriver, idleTelemetry),
+        )
+        assertEquals("s${R.string.diagnostics_vigem}=s${R.string.diagnostics_unavailable}", satelliteVigemLine(macOsStub, idleTelemetry))
+        assertEquals(
+            "s${R.string.diagnostics_vigem}=s${R.string.diagnostics_unavailable}",
+            satelliteVigemLine(healthy, busCrashTelemetry),
+        )
+        assertEquals("s${R.string.diagnostics_vigem}=s${R.string.diagnostics_idle}", satelliteVigemLine(null, idleTelemetry))
+        assertEquals("s${R.string.diagnostics_vigem}=s${R.string.diagnostics_unknown}", satelliteVigemLine(healthy, preAckTelemetry))
+        assertEquals(
+            "s${R.string.diagnostics_vigem}=s${R.string.diagnostics_unavailable}",
+            satelliteVigemLine(missingDriver, preAckTelemetry),
         )
     }
 }

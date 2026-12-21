@@ -39,6 +39,11 @@ internal interface SatelliteMutationHost {
         serverName: String,
         failures: List<ControllerApplyDto>,
     )
+
+    fun onApplyResults(
+        connectionId: String,
+        results: List<ControllerApplyDto>,
+    )
 }
 
 /**
@@ -179,7 +184,7 @@ internal class SatelliteMutationCoordinator(
             discoveryRepo = discoveryRepo,
             json = json,
             deviceId = identity.deviceId,
-            reportApplyFailures = host::onApplyFailures,
+            host = host,
         )
     }
 

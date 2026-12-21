@@ -5,6 +5,8 @@ package com.tinkernorth.dish.ui.diagnostics
 import android.content.Context
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionKind
+import com.tinkernorth.dish.core.model.HostBackendState
+import com.tinkernorth.dish.core.model.satelliteBackendState
 import com.tinkernorth.dish.core.net.DishProtocolCompat
 import com.tinkernorth.dish.core.net.dishProtocolCompatFor
 import com.tinkernorth.dish.source.connection.SatelliteConnection
@@ -50,8 +52,13 @@ internal fun Context.satelliteHostLines(host: HostDiag): List<String> {
     if (telemetry == null) {
         lines += diagKv(R.string.diagnostics_host, getString(R.string.diagnostics_offline))
     } else {
-        val vigem = getString(if (telemetry.vigemAvailable) R.string.diagnostics_available else R.string.diagnostics_unavailable)
-        lines += diagKv(R.string.diagnostics_vigem, vigem)
+        val backendState =
+            satelliteBackendState(
+                capabilitiesBackendUnavailable = host.features?.backendUnavailable == true,
+                ackBackendAvailable = if (telemetry.epoch >= 0) telemetry.vigemAvailable else null,
+                ackActiveControllers = telemetry.activeControllers,
+            )
+        lines += diagKv(R.string.diagnostics_vigem, getString(backendStateLabelRes(backendState)))
         val max = host.satellite?.facts?.maxControllers
         val active =
             max?.let { getString(R.string.diagnostics_active_of_max, telemetry.activeControllers, it) }
@@ -68,6 +75,14 @@ internal fun Context.satelliteHostLines(host: HostDiag): List<String> {
     if (closeReason >= 0) lines += diagKv(R.string.diagnostics_close_reason, closeReasonLabel(closeReason))
     return lines
 }
+
+private fun backendStateLabelRes(state: HostBackendState): Int =
+    when (state) {
+        HostBackendState.AVAILABLE -> R.string.diagnostics_available
+        HostBackendState.IDLE -> R.string.diagnostics_idle
+        HostBackendState.UNAVAILABLE -> R.string.diagnostics_unavailable
+        HostBackendState.UNKNOWN -> R.string.diagnostics_unknown
+    }
 
 private fun Context.protocolValue(version: Int): String {
     val base = getString(R.string.diagnostics_protocol_value, version)

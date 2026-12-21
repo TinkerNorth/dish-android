@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.source.connection
 
+import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.net.DISH_PROTOCOL_CURRENT
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -954,5 +955,68 @@ class SatelliteConnectionManagerLifecycleTest : SatelliteConnectionManagerFixtur
             assertTrue(
                 events.any { it is ConnectionEvent.Error && it.error == ConnectionError.ApplyFailed("Pc", "#0: backendUnavailable") },
             )
+            assertEquals(true, hostFeaturesStore.featuresFor(serverId)?.backendUnavailable)
+        }
+
+    @Test
+    fun `controller apply backendUnavailable while idle marks host unavailable while preserving deny reason and ok clears it`() =
+        runMgrTest { mgr, _ ->
+            stubLiveSession()
+            hostFeaturesStore.setFeatures(
+                serverId,
+                HostFeatureSet.SATELLITE_DEFAULT.copy(
+                    mouseControl = false,
+                    mouseControlDenyReason = HostFeatureSet.MOUSE_DENY_DISABLED_BY_HOST,
+                    backendUnavailable = false,
+                ),
+            )
+            coEvery {
+                discoveryRepo.putController(any(), any(), any(), any(), any(), any(), any())
+            } returns ok("""{"epoch":2,"controller":{"ctrlIdx":0,"result":"backendUnavailable"}}""")
+            connectLive(mgr)
+
+            mgr.get(serverId)!!.attachSlot("slot-1", controllerType = 1)
+            scope.testScheduler.runCurrent()
+
+            val afterFailure = hostFeaturesStore.featuresFor(serverId)
+            assertEquals(true, afterFailure?.backendUnavailable)
+            assertEquals(HostFeatureSet.MOUSE_DENY_DISABLED_BY_HOST, afterFailure?.mouseControlDenyReason)
+
+            coEvery {
+                discoveryRepo.putController(any(), any(), any(), any(), any(), any(), any())
+            } returns ok("""{"epoch":3,"controller":{"ctrlIdx":0,"result":"ok","appliedType":1}}""")
+            mgr.get(serverId)!!.retrySlot("slot-1")
+            scope.testScheduler.runCurrent()
+
+            assertEquals(false, hostFeaturesStore.featuresFor(serverId)?.backendUnavailable)
+        }
+
+    @Test
+    fun `session PUT backendUnavailable marks host unavailable while noSlots leaves backend available`() =
+        runMgrTest { mgr, _ ->
+            stubStoredKey()
+            every { controllerRepo.openSocket(any(), any()) } returns OPEN_SOCKET
+            coEvery {
+                discoveryRepo.putSession(any(), any(), any(), any(), any(), any(), any(), any())
+            } returns
+                ok(
+                    """{"connectionId":"conn_1","token":"00000001","sessionSalt":"0102030405060708",""" +
+                        """"epoch":1,"protocolVersion":2,"controllers":[{"ctrlIdx":0,"result":"noSlots"}],""" +
+                        """"hostFeatures":{"mouseControl":{"granted":false}}}""",
+                )
+            connectLive(mgr)
+            assertFalse(hostFeaturesStore.featuresFor(serverId)?.backendUnavailable == true)
+
+            mgr.disconnect(serverId)
+            coEvery {
+                discoveryRepo.putSession(any(), any(), any(), any(), any(), any(), any(), any())
+            } returns
+                ok(
+                    """{"connectionId":"conn_2","token":"00000002","sessionSalt":"0102030405060708",""" +
+                        """"epoch":2,"protocolVersion":2,"controllers":[{"ctrlIdx":0,"result":"backendUnavailable"}],""" +
+                        """"hostFeatures":{"mouseControl":{"granted":false}}}""",
+                )
+            connectLive(mgr)
+            assertEquals(true, hostFeaturesStore.featuresFor(serverId)?.backendUnavailable)
         }
 }

@@ -20,6 +20,7 @@ import com.tinkernorth.dish.core.model.DiscoverySource
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.SlotCapabilities
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
+import com.tinkernorth.dish.core.model.isSatelliteBackendUnavailable
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.repository.ConnectionStore
@@ -288,7 +289,11 @@ class ConnectionsViewModel
                     ?: features?.protocolVersion?.takeIf { it > 0 }
             val backendAvailable =
                 if (summary.kind == ConnectionKind.SATELLITE) {
-                    features?.backendUnavailable?.let { !it } ?: true
+                    !isSatelliteBackendUnavailable(
+                        capabilitiesBackendUnavailable = features?.backendUnavailable == true,
+                        ackBackendAvailable = live?.ackBackendAvailable,
+                        ackActiveControllers = live?.ackActiveControllers ?: 0,
+                    )
                 } else {
                     null
                 }

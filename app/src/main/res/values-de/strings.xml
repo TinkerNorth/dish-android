@@ -544,6 +544,7 @@
     <string name="diagnostics_offline">Offline</string>
     <string name="diagnostics_vigem">Virtuelle Controller</string>
     <string name="diagnostics_available">Verfügbar</string>
+    <string name="diagnostics_idle">Inaktiv</string>
     <string name="diagnostics_unavailable">Nicht verfügbar</string>
     <string name="diagnostics_active_controllers">Aktive Controller</string>
     <string name="diagnostics_server_epoch">Host-Epoche</string>

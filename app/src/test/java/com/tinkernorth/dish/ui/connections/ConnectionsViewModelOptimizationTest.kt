@@ -15,6 +15,7 @@ import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.CapabilitySet
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.Feature
+import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.SlotCapabilities
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.core.model.capabilitySetOf
@@ -46,6 +47,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -59,6 +61,7 @@ class ConnectionsViewModelOptimizationTest {
     private val capabilityFlow = MutableStateFlow<Map<String, SlotCapabilities>>(emptyMap())
     private val diagnosticsFlow = MutableStateFlow<Map<String, SatelliteLinkDiagnostics>>(emptyMap())
     private val telemetryFlow = MutableStateFlow<Map<String, HostLiveTelemetry>>(emptyMap())
+    private lateinit var hostFeaturesStore: SatelliteHostFeaturesStore
     private lateinit var capabilityComposer: CapabilityComposer
     private lateinit var mouseSurfaceStore: MouseSurfaceStore
     private lateinit var hostTelemetry: HostTelemetryStore
@@ -127,11 +130,12 @@ class ConnectionsViewModelOptimizationTest {
                     telemetryFlow.map { it[id] }
                 }
             }
+        hostFeaturesStore = SatelliteHostFeaturesStore()
         return ConnectionsHostSources(
             satellite = satellite,
             moonlight = moonlight,
             store = connStore,
-            hostFeatures = SatelliteHostFeaturesStore(),
+            hostFeatures = hostFeaturesStore,
             hostTelemetry = hostTelemetry,
         )
     }
@@ -320,6 +324,65 @@ class ConnectionsViewModelOptimizationTest {
             vm.buildUiFlow(Dispatchers.Default).first()
 
             assertTrue("Expected DefaultDispatcher worker, got $wireThread", wireThread.startsWith("DefaultDispatcher-worker"))
+        }
+
+    private fun satLiveTelemetry(
+        ackBackendAvailable: Boolean?,
+        ackActiveControllers: Int,
+    ): Map<String, HostLiveTelemetry> =
+        mapOf(
+            "sat:1" to
+                HostLiveTelemetry(
+                    rttMs = 5L,
+                    ownSlots = ackActiveControllers,
+                    maxSlots = 16,
+                    ackBackendAvailable = ackBackendAvailable,
+                    ackActiveControllers = ackActiveControllers,
+                ),
+        )
+
+    @Test
+    fun `pcDetailTelemetryFor reflects idle-bus healthy state, missing driver, and live bus crash`() =
+        runTest(dispatcher) {
+            connectionsFlow.value =
+                listOf(
+                    ConnectionSummary(
+                        id = "sat:1",
+                        kind = ConnectionKind.SATELLITE,
+                        label = "PC",
+                        detail = "10.0.0.2",
+                        live = LinkState.Connected,
+                        boundSlotIds = emptyList(),
+                    ),
+                )
+            val details = mutableListOf<PcLiveDetailTelemetry>()
+            val job = backgroundScope.launch { vm.pcDetailTelemetryFor("sat:1").collect(details::add) }
+            dispatcher.scheduler.runCurrent()
+
+            assertEquals(true, details.last().backendAvailable)
+
+            telemetryFlow.value = satLiveTelemetry(ackBackendAvailable = false, ackActiveControllers = 0)
+            dispatcher.scheduler.runCurrent()
+            assertEquals(true, details.last().backendAvailable)
+
+            telemetryFlow.value = satLiveTelemetry(ackBackendAvailable = true, ackActiveControllers = 1)
+            dispatcher.scheduler.runCurrent()
+            assertEquals(true, details.last().backendAvailable)
+
+            telemetryFlow.value = satLiveTelemetry(ackBackendAvailable = false, ackActiveControllers = 1)
+            dispatcher.scheduler.runCurrent()
+            assertFalse(details.last().backendAvailable ?: true)
+
+            telemetryFlow.value = emptyMap()
+            hostFeaturesStore.setFeatures("sat:1", HostFeatureSet.SATELLITE_DEFAULT.copy(backendUnavailable = true))
+            dispatcher.scheduler.runCurrent()
+            assertFalse(details.last().backendAvailable ?: true)
+
+            telemetryFlow.value = satLiveTelemetry(ackBackendAvailable = false, ackActiveControllers = 0)
+            dispatcher.scheduler.runCurrent()
+            assertFalse(details.last().backendAvailable ?: true)
+
+            job.cancel()
         }
 
     private fun capsOf(vararg features: Feature): SlotCapabilities =

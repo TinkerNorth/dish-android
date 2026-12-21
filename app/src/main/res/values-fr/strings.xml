@@ -552,6 +552,7 @@
     <string name="diagnostics_offline">Hors ligne</string>
     <string name="diagnostics_vigem">Manettes virtuelles</string>
     <string name="diagnostics_available">Disponible</string>
+    <string name="diagnostics_idle">Inactif</string>
     <string name="diagnostics_unavailable">Indisponible</string>
     <string name="diagnostics_active_controllers">Manettes actives</string>
     <string name="diagnostics_server_epoch">Époque de l\'hôte</string>

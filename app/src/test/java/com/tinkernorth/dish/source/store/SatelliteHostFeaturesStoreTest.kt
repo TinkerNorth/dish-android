@@ -282,4 +282,24 @@ class SatelliteHostFeaturesStoreTest {
         assertEquals(HostFeatureSet.SATELLITE_DEFAULT.copy(protocolVersion = 3), next["sat-B"])
         assertEquals(settledVersion["sat-A"], next["sat-A"])
     }
+
+    @Test
+    fun `noteBackendUnavailable updates unavailability while preserving other runtime fields and avoids redundant writes`() {
+        val empty = emptyMap<String, HostFeatureSet>()
+        assertSame(empty, withBackendUnavailable(empty, "sat-A", backendUnavailable = false))
+
+        store.setFeatures("sat-A", features.copy(mouseControl = false, mouseControlDenyReason = HostFeatureSet.MOUSE_DENY_DISABLED_BY_HOST))
+        val beforeUnchanged = store.state.value
+        store.noteBackendUnavailable("sat-A", backendUnavailable = false)
+        assertSame(beforeUnchanged, store.state.value)
+
+        store.noteBackendUnavailable("sat-A", backendUnavailable = true)
+        assertEquals(true, store.featuresFor("sat-A")?.backendUnavailable)
+        assertEquals(HostFeatureSet.MOUSE_DENY_DISABLED_BY_HOST, store.featuresFor("sat-A")?.mouseControlDenyReason)
+        assertEquals(false, store.featuresFor("sat-A")?.mouseControl)
+
+        store.noteBackendUnavailable("sat-A", backendUnavailable = false)
+        assertEquals(false, store.featuresFor("sat-A")?.backendUnavailable)
+        assertEquals(HostFeatureSet.MOUSE_DENY_DISABLED_BY_HOST, store.featuresFor("sat-A")?.mouseControlDenyReason)
+    }
 }
