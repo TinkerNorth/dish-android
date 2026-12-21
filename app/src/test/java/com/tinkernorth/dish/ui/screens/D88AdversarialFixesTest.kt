@@ -77,6 +77,7 @@ import com.tinkernorth.dish.ui.main.PathCapabilities
 import com.tinkernorth.dish.ui.main.PathCard
 import com.tinkernorth.dish.ui.main.PathRisk
 import com.tinkernorth.dish.ui.main.SlotInputType
+import com.tinkernorth.dish.ui.main.directUnlockedFeaturesForTarget
 import com.tinkernorth.dish.ui.main.identityForDevice
 import com.tinkernorth.dish.ui.main.mapBindingCard
 import io.mockk.coEvery
@@ -470,6 +471,24 @@ class D88AdversarialFixesTest {
         )
         verify(exactly = 1) { bindingVm.setDirect(true) }
         verify(exactly = 0) { detailVm.setUsbDirect(any(), any()) }
+    }
+
+    @Test
+    fun `Finding 7b - directUnlockedFeaturesForTarget ignores destination transport and checks only path unlocks`() {
+        val motionSet = CapabilitySet(setOf(Feature.MOTION))
+        val standardNoMotion = standardUsbPathMissingMotion()
+        val capsMissingDestinationTransport =
+            SlotCapabilities(motionSet, CapabilitySet.EMPTY, motionSet, motionSet, motionSet, CapabilitySet.EMPTY)
+
+        assertEquals(emptySet<Feature>(), directUnlockedFeaturesForTarget(path = null, caps = capsMissingDestinationTransport))
+        assertEquals(
+            emptySet<Feature>(),
+            directUnlockedFeaturesForTarget(
+                path = standardNoMotion.copy(standard = standardNoMotion.standard.copy(motion = true)),
+                caps = capsMissingDestinationTransport,
+            ),
+        )
+        assertEquals(setOf(Feature.MOTION), directUnlockedFeaturesForTarget(standardNoMotion, capsMissingDestinationTransport))
     }
 
     private fun standardUsbPathMissingMotion(): PathCard =

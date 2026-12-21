@@ -102,8 +102,9 @@ class ConnectionStore
 
         /**
          * Updates the network address/ports of an existing remembered satellite without
-         * overwriting any sibling host's record or pinned certificate, migrating legacy ip:port
-         * ids and shared keys atomically while preserving conflicting pins.
+         * overwriting any sibling host's record or pinned certificate, refusing conflicting
+         * target pins before mutating any state, and migrating legacy ip:port ids, shared keys,
+         * and verified pins atomically.
          */
         fun updateSatelliteAddress(
             id: String,
@@ -111,21 +112,12 @@ class ConnectionStore
             udpPort: Int,
             httpPort: Int,
             pairPort: Int,
-        ): RememberedSatellite? {
-            val existing = satellites.get(id) ?: return null
-            val candidate =
-                existing.copy(
-                    ip = ip,
-                    udpPort = udpPort,
-                    httpPort = httpPort,
-                    pairPort = pairPort,
-                )
+        ): SatelliteAddressUpdateResult {
+            val existing = satellites.get(id) ?: return SatelliteAddressUpdateResult.NotFound
+            val candidate = existing.copy(ip = ip, udpPort = udpPort, httpPort = httpPort, pairPort = pairPort)
             val newId = satelliteConnectionIdFor(candidate.toDiscovered())
-            val collides =
-                satellites.all().any { other ->
-                    other.id != id && (other.id == newId || (other.ip == ip && other.udpPort == udpPort))
-                }
-            if (collides) return null
+            if (hasAddressCollision(id, newId, ip, udpPort)) return SatelliteAddressUpdateResult.AddressCollision
+            if (hasPinConflict(existing.ip, ip)) return SatelliteAddressUpdateResult.PinMismatch
             val updated = candidate.copy(id = newId)
             migratePinOnManualAddressEdit(id = id, oldIp = existing.ip, newIp = ip)
             if (newId != id) {
@@ -138,7 +130,27 @@ class ConnectionStore
             } else if (existing != updated) {
                 satellites.put(updated)
             }
-            return updated
+            return SatelliteAddressUpdateResult.Updated(updated)
+        }
+
+        private fun hasAddressCollision(
+            id: String,
+            newId: String,
+            ip: String,
+            udpPort: Int,
+        ): Boolean =
+            satellites.all().any { other ->
+                other.id != id && (other.id == newId || (other.ip == ip && other.udpPort == udpPort))
+            }
+
+        internal fun hasPinConflict(
+            oldIp: String,
+            newIp: String,
+        ): Boolean {
+            if (oldIp == newIp) return false
+            val oldPin = satellitePins.pinnedFingerprint(oldIp) ?: return false
+            val newPin = satellitePins.pinnedFingerprint(newIp) ?: return false
+            return !oldPin.equals(newPin, ignoreCase = true)
         }
 
         private fun migratePinOnManualAddressEdit(
@@ -147,14 +159,10 @@ class ConnectionStore
             newIp: String,
         ) {
             if (oldIp == newIp) return
+            val oldPin = satellitePins.pinnedFingerprint(oldIp) ?: return
             val otherUsesOldIp = satellites.all().any { it.id != id && it.ip == oldIp }
-            val oldPin = satellitePins.pinnedFingerprint(oldIp)
-            val newPin = satellitePins.pinnedFingerprint(newIp)
-            val conflictingNewPin = oldPin != null && newPin != null && !oldPin.equals(newPin, ignoreCase = true)
-            if (newPin == null && oldPin != null) {
-                satellitePins.pin(newIp, oldPin)
-            }
-            if (!otherUsesOldIp && !conflictingNewPin) {
+            satellitePins.pin(newIp, oldPin)
+            if (!otherUsesOldIp) {
                 satellitePins.forget(oldIp)
             }
         }
@@ -205,6 +213,18 @@ class ConnectionStore
             bt.remove(id)
         }
     }
+
+sealed interface SatelliteAddressUpdateResult {
+    data class Updated(
+        val row: RememberedSatellite,
+    ) : SatelliteAddressUpdateResult
+
+    data object NotFound : SatelliteAddressUpdateResult
+
+    data object AddressCollision : SatelliteAddressUpdateResult
+
+    data object PinMismatch : SatelliteAddressUpdateResult
+}
 
 @Serializable
 data class RememberedSatellite(

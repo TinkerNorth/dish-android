@@ -9,14 +9,20 @@ import com.tinkernorth.dish.core.jni.ControllerRepository
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.net.DiscoveryGateway
 import com.tinkernorth.dish.core.net.HttpReply
+import com.tinkernorth.dish.core.net.LoopbackSatellite
+import com.tinkernorth.dish.core.net.SatelliteHttpClient
+import com.tinkernorth.dish.core.net.loopbackCertificate
 import com.tinkernorth.dish.repository.ConnectionStore
 import com.tinkernorth.dish.repository.RememberedBtRepository
 import com.tinkernorth.dish.repository.RememberedSatellite
 import com.tinkernorth.dish.repository.RememberedSatelliteRepository
+import com.tinkernorth.dish.repository.SatelliteAddressUpdateResult
 import com.tinkernorth.dish.repository.SatelliteCapabilitiesRepository
 import com.tinkernorth.dish.repository.SatelliteCatalogRepository
 import com.tinkernorth.dish.repository.SatellitePinRepository
 import com.tinkernorth.dish.repository.SatelliteSharedKeyRepository
+import com.tinkernorth.dish.repository.mapBackedPrefs
+import com.tinkernorth.dish.repository.sha256FingerprintHex
 import com.tinkernorth.dish.source.store.SatelliteHostFacts
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.store.SatelliteHostRuntimeStore
@@ -25,12 +31,15 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import okhttp3.tls.HeldCertificate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -43,10 +52,10 @@ import javax.inject.Provider
 class SatelliteEditAddressTest {
     private val json = Json { ignoreUnknownKeys = true }
 
-    private class FakeStoreHarness {
+    private class RealPinStoreHarness {
         val satellites = linkedMapOf<String, RememberedSatellite>()
         val keys = linkedMapOf<String, String>()
-        val pins = linkedMapOf<String, String>()
+        val pins = SatellitePinRepository(mapBackedPrefs().first)
 
         private val satRepo =
             mockk<RememberedSatelliteRepository>(relaxed = true).also { repo ->
@@ -69,15 +78,11 @@ class SatelliteEditAddressTest {
                 every { repo.put(any(), any()) } answers { keys[firstArg()] = secondArg() }
                 every { repo.remove(any()) } answers { keys.remove(firstArg<String>()) }
             }
-        private val pinRepo =
-            mockk<SatellitePinRepository>(relaxed = true).also { repo ->
-                every { repo.pinnedFingerprint(any()) } answers { pins[firstArg()] }
-                every { repo.pin(any(), any()) } answers { pins[firstArg()] = secondArg() }
-                every { repo.forget(any()) } answers { pins.remove(firstArg<String>()) }
-            }
 
-        val store = ConnectionStore(satRepo, btRepo, keyRepo, pinRepo)
+        val store = ConnectionStore(satRepo, btRepo, keyRepo, pins)
     }
+
+    private fun fingerprintOf(held: HeldCertificate): String = sha256FingerprintHex(held.certificate.encoded)
 
     @Test
     fun `isValidSatelliteCapabilitiesReply rejects empty JSON, random JSON, and HTML 404 while accepting real caps`() {
@@ -102,69 +107,66 @@ class SatelliteEditAddressTest {
 
     @Test
     fun `ConnectionStore updateSatelliteAddress rejects sibling collision without touching store or pins`() {
-        val h = FakeStoreHarness()
+        val h = RealPinStoreHarness()
         val satA = RememberedSatellite("sat:m1", "PC A", "192.168.1.10", 9876, 9443, 9443, machineId = "m1")
         val satB = RememberedSatellite("sat:m2", "PC B", "192.168.1.20", 9876, 9443, 9443, machineId = "m2")
         h.satellites[satA.id] = satA
         h.satellites[satB.id] = satB
-        h.pins["192.168.1.10"] = "fp-a"
-        h.pins["192.168.1.20"] = "fp-b"
+        h.pins.pin("192.168.1.10", "fp-a")
+        h.pins.pin("192.168.1.20", "fp-b")
 
-        val updated = h.store.updateSatelliteAddress(satA.id, "192.168.1.20", 9876, 9443, 9443)
+        val result = h.store.updateSatelliteAddress(satA.id, "192.168.1.20", 9876, 9443, 9443)
 
-        assertNull(updated)
+        assertEquals(SatelliteAddressUpdateResult.AddressCollision, result)
         assertEquals("192.168.1.10", h.satellites[satA.id]?.ip)
-        assertEquals("fp-a", h.pins["192.168.1.10"])
-        assertEquals("fp-b", h.pins["192.168.1.20"])
+        assertEquals("fp-a", h.pins.pinnedFingerprint("192.168.1.10"))
+        assertEquals("fp-b", h.pins.pinnedFingerprint("192.168.1.20"))
     }
 
     @Test
-    fun `ConnectionStore updateSatelliteAddress preserves conflicting target pin and oldIp pin when pins differ`() {
-        val h = FakeStoreHarness()
+    fun `ConnectionStore updateSatelliteAddress refuses conflicting target pin without mutating store or pins`() {
+        val h = RealPinStoreHarness()
         val satA = RememberedSatellite("sat:m1", "PC A", "192.168.1.10", 9876, 9443, 9443, machineId = "m1")
         h.satellites[satA.id] = satA
-        h.pins["192.168.1.10"] = "fp-a"
-        h.pins["192.168.1.30"] = "fp-other"
+        h.pins.pin("192.168.1.10", "fp-a")
+        h.pins.pin("192.168.1.30", "fp-other")
 
-        val updated = h.store.updateSatelliteAddress(satA.id, "192.168.1.30", 9876, 9443, 9443)
+        val result = h.store.updateSatelliteAddress(satA.id, "192.168.1.30", 9876, 9443, 9443)
 
-        assertNotNull(updated)
-        assertEquals("fp-other", h.pins["192.168.1.30"])
-        assertEquals("fp-a", h.pins["192.168.1.10"])
+        assertEquals(SatelliteAddressUpdateResult.PinMismatch, result)
+        assertEquals("192.168.1.10", h.satellites[satA.id]?.ip)
+        assertEquals("fp-other", h.pins.pinnedFingerprint("192.168.1.30"))
+        assertEquals("fp-a", h.pins.pinnedFingerprint("192.168.1.10"))
+        assertEquals(0, h.pins.drops("192.168.1.10"))
+        assertEquals(0, h.pins.drops("192.168.1.30"))
     }
 
     @Test
-    fun `updateRememberedAddress rejects HTML 404 and empty JSON probes and cleans stray probe pin without touching old pin`() =
+    fun `updateRememberedAddress rejects conflicting existing target pin before probing without mutating pins`() =
         runTest {
-            val h = FakeStoreHarness()
+            val h = RealPinStoreHarness()
             val sat = RememberedSatellite("sat:m1", "PC A", "192.168.1.10", 9876, 9443, 9443, machineId = "m1")
             h.satellites[sat.id] = sat
             h.keys[sat.id] = "aa".repeat(32)
-            h.pins["192.168.1.10"] = "fp-old"
+            h.pins.pin("192.168.1.10", "fp-old")
+            h.pins.pin("192.168.1.99", "fp-other")
             val discovery = mockk<DiscoveryGateway>(relaxed = true)
-            coEvery { discovery.serverCapabilities("192.168.1.99", 9443) } answers {
-                h.pins["192.168.1.99"] = "fp-stray-web"
-                HttpReply(200, "{}", null)
-            }
             val mgr = buildManager(this, h.store, discovery)
 
-            val emptyResult = mgr.updateRememberedAddress(sat.id, "192.168.1.99", 9876, 9443, 9443)
-            assertEquals(ManualSatelliteConnectResult.Failed(ConnectionError.ServerUnreachable), emptyResult)
-            assertEquals("192.168.1.10", h.satellites[sat.id]?.ip)
-            assertEquals("fp-old", h.pins["192.168.1.10"])
-            assertNull(h.pins["192.168.1.99"])
+            val result = mgr.updateRememberedAddress(sat.id, "192.168.1.99", 9876, 9443, 9443)
 
-            coEvery { discovery.serverCapabilities("192.168.1.98", 9443) } returns HttpReply(404, "<html>404</html>", null)
-            coEvery { discovery.catalog("192.168.1.98", 9443, any(), any()) } returns HttpReply(404, "<html>404</html>", null)
-            val htmlResult = mgr.updateRememberedAddress(sat.id, "192.168.1.98", 9876, 9443, 9443)
-            assertEquals(ManualSatelliteConnectResult.Failed(ConnectionError.ServerUnreachable), htmlResult)
+            assertEquals(ManualSatelliteConnectResult.Failed(ConnectionError.IdentityChanged), result)
             assertEquals("192.168.1.10", h.satellites[sat.id]?.ip)
+            assertEquals("fp-old", h.pins.pinnedFingerprint("192.168.1.10"))
+            assertEquals("fp-other", h.pins.pinnedFingerprint("192.168.1.99"))
+            coVerify(exactly = 0) { discovery.probeServerCapabilities(any(), any(), any()) }
+            coVerify(exactly = 0) { discovery.serverCapabilities(any(), any()) }
         }
 
     @Test
     fun `updateRememberedAddress rejects IPv6, non-private IP, and sibling collision before probing`() =
         runTest {
-            val h = FakeStoreHarness()
+            val h = RealPinStoreHarness()
             val satA = RememberedSatellite("sat:m1", "PC A", "192.168.1.10", 9876, 9443, 9443, machineId = "m1")
             val satB = RememberedSatellite("sat:m2", "PC B", "192.168.1.20", 9876, 9443, 9443, machineId = "m2")
             h.satellites[satA.id] = satA
@@ -184,21 +186,21 @@ class SatelliteEditAddressTest {
                 ManualSatelliteConnectResult.Failed(ConnectionError.AddressAlreadyInUse),
                 mgr.updateRememberedAddress(satA.id, "192.168.1.20", 9876, 9443, 9443),
             )
-            coVerify(exactly = 0) { discovery.serverCapabilities(any(), any()) }
+            coVerify(exactly = 0) { discovery.probeServerCapabilities(any(), any(), any()) }
         }
 
     @Test
     fun `updateRememberedAddress migrates legacy ip-port id, key, pin, and hostFacts, and invokes beforeReconnect`() =
         runTest {
-            val h = FakeStoreHarness()
+            val h = RealPinStoreHarness()
             val oldServer = DiscoveredServer(name = "Legacy PC", ip = "192.168.1.10", udpPort = 9876, pairPort = 9443, httpPort = 9443)
             val oldId = satelliteConnectionIdFor(oldServer)
             h.satellites[oldId] = RememberedSatellite(oldId, "Legacy PC", "192.168.1.10", 9876, 9443, 9443, machineId = "")
             h.keys[oldId] = "bb".repeat(32)
-            h.pins["192.168.1.10"] = "fp-legacy"
+            h.pins.pin("192.168.1.10", "fp-legacy")
 
             val discovery = mockk<DiscoveryGateway>(relaxed = true)
-            coEvery { discovery.serverCapabilities("192.168.1.50", 9444) } returns
+            coEvery { discovery.probeServerCapabilities("192.168.1.50", 9444, "fp-legacy") } returns
                 HttpReply(200, """{"protocolVersion":5,"maxControllers":16}""", null)
             coEvery { discovery.putSession(any(), any(), any(), any(), any(), any(), any(), any()) } returns
                 HttpReply(0, "", null)
@@ -227,11 +229,164 @@ class SatelliteEditAddressTest {
             assertNotNull(h.satellites[expectedNewId])
             assertNull(h.keys[oldId])
             assertEquals("bb".repeat(32), h.keys[expectedNewId])
-            assertEquals("fp-legacy", h.pins["192.168.1.50"])
-            assertNull(h.pins["192.168.1.10"])
+            assertEquals("fp-legacy", h.pins.pinnedFingerprint("192.168.1.50"))
+            assertNull(h.pins.pinnedFingerprint("192.168.1.10"))
             assertEquals(listOf(oldId to expectedNewId), retargeted)
             assertEquals(5, hostFacts.features.featuresFor(expectedNewId)?.protocolVersion)
             assertNull(hostFacts.features.featuresFor(oldId))
+        }
+
+    // ── Real SatellitePinRepository + Real TofuTrustManager + Real TLS loopback handshakes ──
+
+    @Test
+    fun `real TLS edit address rejects different-cert satellite at newIp with IdentityChanged without mutating pins or store`() =
+        runTest {
+            val h = RealPinStoreHarness()
+            val pairedCert = loopbackCertificate()
+            val impostorCert = loopbackCertificate()
+            val oldPin = fingerprintOf(pairedCert)
+            val satId = satelliteConnectionIdFor(DiscoveredServer("Den PC", "192.168.1.10", 9876, 9443, 9443, machineId = "m1"))
+            val sat = RememberedSatellite(satId, "Den PC", "192.168.1.10", 9876, 9443, 9443, machineId = "m1")
+            h.satellites[sat.id] = sat
+            h.keys[sat.id] = "aa".repeat(32)
+            h.pins.pin("192.168.1.10", oldPin)
+
+            val http = SatelliteHttpClient(h.pins)
+            val gateway = DiscoveryGateway(mockk(relaxed = true), http, Dispatchers.IO)
+            val mgr = buildManager(this, h.store, gateway, ioDispatcher = Dispatchers.IO)
+
+            LoopbackSatellite(impostorCert, body = VALID_CAPS_BODY).use { impostor ->
+                val result =
+                    mgr.updateRememberedAddress(
+                        connectionId = sat.id,
+                        host = LoopbackSatellite.ADDRESS,
+                        udpPort = 9876,
+                        httpPort = impostor.port,
+                        pairPort = impostor.port,
+                    )
+
+                assertEquals(ManualSatelliteConnectResult.Failed(ConnectionError.IdentityChanged), result)
+                assertTrue("impostor must never receive HTTP request", impostor.requestLines.isEmpty())
+                assertEquals("192.168.1.10", h.satellites[sat.id]?.ip)
+                assertEquals(oldPin, h.pins.pinnedFingerprint("192.168.1.10"))
+                assertNull(h.pins.pinnedFingerprint(LoopbackSatellite.ADDRESS))
+                assertEquals(0, h.pins.drops(LoopbackSatellite.ADDRESS))
+                assertEquals(0, h.pins.drops("192.168.1.10"))
+            }
+        }
+
+    @Test
+    fun `real TLS non-satellite HTTPS 404 probe does not poison DroppedPins and subsequent real satellite succeeds`() =
+        runTest {
+            val h = RealPinStoreHarness()
+            val webCert = loopbackCertificate()
+            val satCert = loopbackCertificate()
+            val satPin = fingerprintOf(satCert)
+            // Unpinned satellite moving onto an IP that first serves a non-Satellite HTTPS 404,
+            // then hosts a real Satellite: zero DroppedPins poisoning on the failed probe.
+            val satId = satelliteConnectionIdFor(DiscoveredServer("Den PC", "192.168.1.10", 9876, 9443, 9443, machineId = "m1"))
+            val sat = RememberedSatellite(satId, "Den PC", "192.168.1.10", 9876, 9443, 9443, machineId = "m1")
+            h.satellites[sat.id] = sat
+
+            val http = SatelliteHttpClient(h.pins)
+            val gateway = DiscoveryGateway(mockk(relaxed = true), http, Dispatchers.IO)
+            val mgr = buildManager(this, h.store, gateway, ioDispatcher = Dispatchers.IO)
+
+            LoopbackSatellite(webCert, body = "<html>404</html>", statusLine = "HTTP/1.1 404 Not Found").use { notSat ->
+                val failed =
+                    mgr.updateRememberedAddress(
+                        connectionId = sat.id,
+                        host = LoopbackSatellite.ADDRESS,
+                        udpPort = 9876,
+                        httpPort = notSat.port,
+                        pairPort = notSat.port,
+                    )
+
+                assertEquals(ManualSatelliteConnectResult.Failed(ConnectionError.ServerUnreachable), failed)
+                assertEquals("192.168.1.10", h.satellites[sat.id]?.ip)
+                assertNull(h.pins.pinnedFingerprint(LoopbackSatellite.ADDRESS))
+                assertEquals(0, h.pins.drops(LoopbackSatellite.ADDRESS))
+            }
+
+            // Now pin the paired cert on oldIp and probe a 404 presenting the same cert, followed
+            // by the real Satellite presenting that same cert: still zero DroppedPins poisoning.
+            h.pins.pin("192.168.1.10", satPin)
+            h.keys[sat.id] = "cc".repeat(32)
+
+            LoopbackSatellite(satCert, body = "<html>404</html>", statusLine = "HTTP/1.1 404 Not Found").use { wrongPort ->
+                val failed =
+                    mgr.updateRememberedAddress(
+                        connectionId = sat.id,
+                        host = LoopbackSatellite.ADDRESS,
+                        udpPort = 9876,
+                        httpPort = wrongPort.port,
+                        pairPort = wrongPort.port,
+                    )
+
+                assertEquals(ManualSatelliteConnectResult.Failed(ConnectionError.ServerUnreachable), failed)
+                assertNull(h.pins.pinnedFingerprint(LoopbackSatellite.ADDRESS))
+                assertEquals(0, h.pins.drops(LoopbackSatellite.ADDRESS))
+            }
+
+            LoopbackSatellite(satCert, body = VALID_CAPS_BODY).use { realSat ->
+                val ok =
+                    mgr.updateRememberedAddress(
+                        connectionId = sat.id,
+                        host = LoopbackSatellite.ADDRESS,
+                        udpPort = 9876,
+                        httpPort = realSat.port,
+                        pairPort = realSat.port,
+                    )
+
+                assertEquals(ManualSatelliteConnectResult.Connected(sat.id), ok)
+                assertEquals(LoopbackSatellite.ADDRESS, h.satellites[sat.id]?.ip)
+                assertEquals(satPin, h.pins.pinnedFingerprint(LoopbackSatellite.ADDRESS))
+                assertNull(h.pins.pinnedFingerprint("192.168.1.10"))
+                assertEquals(200, http.getServerCapabilities(LoopbackSatellite.ADDRESS, realSat.port).status)
+            }
+        }
+
+    @Test
+    fun `real TLS paired satellite moving to a previously-forgotten IP succeeds when presenting oldPin`() =
+        runTest {
+            val h = RealPinStoreHarness()
+            val oldForgottenCert = loopbackCertificate()
+            val pairedCert = loopbackCertificate()
+            val pairedPin = fingerprintOf(pairedCert)
+
+            // Target IP previously held another host whose pin was forgotten (leaving DroppedPins).
+            h.pins.pin(LoopbackSatellite.ADDRESS, fingerprintOf(oldForgottenCert))
+            h.pins.forget(LoopbackSatellite.ADDRESS)
+            assertEquals(1, h.pins.drops(LoopbackSatellite.ADDRESS))
+            assertNull(h.pins.pinnedFingerprint(LoopbackSatellite.ADDRESS))
+
+            val satId = satelliteConnectionIdFor(DiscoveredServer("Den PC", "192.168.1.10", 9876, 9443, 9443, machineId = "m1"))
+            val sat = RememberedSatellite(satId, "Den PC", "192.168.1.10", 9876, 9443, 9443, machineId = "m1")
+            h.satellites[sat.id] = sat
+            h.keys[sat.id] = "dd".repeat(32)
+            h.pins.pin("192.168.1.10", pairedPin)
+
+            val http = SatelliteHttpClient(h.pins)
+            val gateway = DiscoveryGateway(mockk(relaxed = true), http, Dispatchers.IO)
+            val mgr = buildManager(this, h.store, gateway, ioDispatcher = Dispatchers.IO)
+
+            LoopbackSatellite(pairedCert, body = VALID_CAPS_BODY).use { movedSat ->
+                val result =
+                    mgr.updateRememberedAddress(
+                        connectionId = sat.id,
+                        host = LoopbackSatellite.ADDRESS,
+                        udpPort = 9876,
+                        httpPort = movedSat.port,
+                        pairPort = movedSat.port,
+                    )
+
+                assertEquals(ManualSatelliteConnectResult.Connected(sat.id), result)
+                assertEquals(LoopbackSatellite.ADDRESS, h.satellites[sat.id]?.ip)
+                assertEquals(pairedPin, h.pins.pinnedFingerprint(LoopbackSatellite.ADDRESS))
+                assertNull(h.pins.pinnedFingerprint("192.168.1.10"))
+                // Standard LAST_PIN request now succeeds because pin(newIp, oldPin) overrides stale dropped[newIp].
+                assertEquals(200, http.getServerCapabilities(LoopbackSatellite.ADDRESS, movedSat.port).status)
+            }
         }
 
     private fun buildHostFacts(): SatelliteHostFacts =
@@ -248,8 +403,8 @@ class SatelliteEditAddressTest {
         store: ConnectionStore,
         discovery: DiscoveryGateway,
         hostFacts: SatelliteHostFacts = buildHostFacts(),
+        ioDispatcher: CoroutineDispatcher = UnconfinedTestDispatcher(testScope.testScheduler),
     ): SatelliteConnectionManager {
-        val dispatcher = UnconfinedTestDispatcher(testScope.testScheduler)
         val context = mockk<Context>(relaxed = true)
         val composer =
             mockk<CapabilityComposer>(relaxed = true).apply {
@@ -262,9 +417,13 @@ class SatelliteEditAddressTest {
             controllerRepo = mockk<ControllerRepository>(relaxed = true),
             store = store,
             json = json,
-            ioDispatcher = dispatcher,
+            ioDispatcher = ioDispatcher,
             capabilityProvider = Provider { composer },
             hostFacts = hostFacts,
         )
+    }
+
+    private companion object {
+        const val VALID_CAPS_BODY = """{"protocolVersion":5,"maxControllers":16}"""
     }
 }

@@ -1048,62 +1048,48 @@ class UnifiedBindingFlowTest {
 
     @Test
     fun `applyDraftOverlay reflects draft directOn when base is directCapable`() {
-        val row =
-            ControllerRow(
-                slot = ControllerSlot(FRAMEWORK_ID.toString(), SlotInputType.PHYSICAL, "DualSense", physicalDeviceId = FRAMEWORK_ID),
-                connections = emptyList(),
-                pathCard =
-                    PathCard(
-                        currentMode = InputPathMode.Standard,
-                        selected = PathChoice.Standard,
-                        transport = Transport.Bluetooth,
-                        directAvailable = false,
-                        recognized = true,
-                        restoring = false,
-                        standard = PathCapabilities(true, true),
-                        direct = PathCapabilities(true, true),
-                        directPollHz = 0,
-                        risk = PathRisk.None,
-                        wiredSwitchAvailable = true,
-                    ),
+        val path =
+            PathCard(
+                currentMode = InputPathMode.Standard,
+                selected = PathChoice.Standard,
+                transport = Transport.Usb,
+                directAvailable = true,
+                recognized = true,
+                restoring = false,
+                standard = PathCapabilities(motion = false, rumble = true),
+                direct = PathCapabilities(motion = true, rumble = true),
+                directPollHz = 0,
+                risk = PathRisk.None,
+                wiredSwitchAvailable = true,
             )
+        val slot = ControllerSlot(FRAMEWORK_ID.toString(), SlotInputType.PHYSICAL, "DualSense", physicalDeviceId = FRAMEWORK_ID)
+        val row = ControllerRow(slot = slot, connections = emptyList(), pathCard = path)
         val motionOnly = CapabilitySet(setOf(Feature.MOTION))
-        val laggedConfig =
+        val snapshot =
+            BindingSnapshot(
+                slotId = FRAMEWORK_ID.toString(),
+                name = "DualSense",
+                link = BindingLink.USB,
+                directCapable = true,
+                directVerified = true,
+                bound = false,
+            )
+        val caps = SlotCapabilities(motionOnly, motionOnly, motionOnly, motionOnly, motionOnly, CapabilitySet.EMPTY)
+        val draft = BindingDraft(hostId = HOST_A, type = CONTROLLER_TYPE_PLAYSTATION, directOn = false, motionOn = true)
+        val config =
             ConfigUiState(
                 loaded = true,
-                snapshot =
-                    BindingSnapshot(
-                        slotId = FRAMEWORK_ID.toString(),
-                        name = "DualSense",
-                        link = BindingLink.USB,
-                        directCapable = true,
-                        directVerified = true,
-                        bound = false,
-                    ),
+                snapshot = snapshot,
                 hosts = listOf(BindingHost(HOST_A, "Den PC", ConnectionKind.SATELLITE)),
-                draft = BindingDraft(hostId = HOST_A, type = CONTROLLER_TYPE_PLAYSTATION, directOn = false, motionOn = true),
-                capabilities =
-                    SlotCapabilities(
-                        controller = motionOnly,
-                        transport = CapabilitySet.EMPTY,
-                        type = motionOnly,
-                        host = motionOnly,
-                        userEnabled = motionOnly,
-                        runtimeDown = CapabilitySet.EMPTY,
-                    ),
+                draft = draft,
+                capabilities = caps,
             )
 
-        val editUi =
-            buildEditBindingUi(
-                context = context,
-                row = row,
-                bindingViewModel = vm,
-                configState = laggedConfig,
-                applyState = ApplyState.Idle,
-                hostMetaById = emptyMap(),
-            )
+        val editUi = buildEditBindingUi(context, row, vm, config, ApplyState.Idle, emptyMap())
+        val stagedUi = buildEditBindingUi(context, row, vm, config.copy(draft = draft.copy(directOn = true)), ApplyState.Idle, emptyMap())
 
         assertTrue(editUi?.canSwitchToDirect == true)
+        assertFalse(stagedUi?.canSwitchToDirect == true)
     }
 
     @Test

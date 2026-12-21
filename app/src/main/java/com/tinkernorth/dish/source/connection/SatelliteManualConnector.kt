@@ -12,6 +12,7 @@ import com.tinkernorth.dish.core.net.isIpv6Literal
 import com.tinkernorth.dish.core.net.isPrivateHostLiteral
 import com.tinkernorth.dish.repository.ConnectionStore
 import com.tinkernorth.dish.repository.RememberedSatellite
+import com.tinkernorth.dish.repository.SatelliteAddressUpdateResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
@@ -152,6 +153,33 @@ internal fun isValidSatelliteCatalogReply(
     return decoded != null && decoded.controllerTypes.isNotEmpty()
 }
 
+internal suspend fun prepareRememberedAddressUpdate(
+    connectionId: String,
+    host: String,
+    udpPort: Int,
+    httpPort: Int,
+    pairPort: Int,
+    discoveryRepo: DiscoveryGateway,
+    store: ConnectionStore,
+    json: Json,
+): ManualServerResolution {
+    val existing =
+        store.remembered().firstOrNull { it.id == connectionId }
+            ?: return ManualServerResolution.Failed(ConnectionError.ServerUnreachable)
+    val candidate = existing.toDiscovered().copy(ip = host, udpPort = udpPort, httpPort = httpPort, pairPort = pairPort)
+    val resolved = resolveManualSatelliteServer(candidate)
+    if (resolved is ManualServerResolution.Failed) return resolved
+    val target = (resolved as ManualServerResolution.Ready).server
+    val newId = satelliteConnectionIdFor(target)
+    val collides =
+        store.remembered().any { other ->
+            other.id != connectionId && (other.id == newId || (other.ip == target.ip && other.udpPort == target.udpPort))
+        }
+    if (collides) return ManualServerResolution.Failed(ConnectionError.AddressAlreadyInUse)
+    val probeErr = probeSatelliteAddressChange(existing, target, discoveryRepo, store, json)
+    return if (probeErr != null) ManualServerResolution.Failed(probeErr) else ManualServerResolution.Ready(target)
+}
+
 internal suspend fun probeSatelliteAddressChange(
     existing: RememberedSatellite,
     target: DiscoveredServer,
@@ -159,24 +187,50 @@ internal suspend fun probeSatelliteAddressChange(
     store: ConnectionStore,
     json: Json,
 ): ConnectionError? {
-    val targetIpChanged = target.ip != existing.ip
-    val pinAtTargetBefore = store.satellitePins.pinnedFingerprint(target.ip)
-    val otherUsesTargetIp = store.remembered().any { it.id != existing.id && it.ip == target.ip }
-    val capReply = replyOrNull { discoveryRepo.serverCapabilities(target.ip, target.httpPort) }
-    val validReply =
-        when {
-            capReply?.pinMismatch == true -> return ConnectionError.IdentityChanged
-            isValidSatelliteCapabilitiesReply(capReply, json) -> true
-            capReply?.status == HttpURLConnection.HTTP_NOT_FOUND -> {
-                val catReply = replyOrNull { discoveryRepo.catalog(target.ip, target.httpPort, "en", etag = null) }
-                if (catReply?.pinMismatch == true) return ConnectionError.IdentityChanged
-                isValidSatelliteCatalogReply(catReply, json)
-            }
-            else -> false
-        }
-    val shouldForgetFreshProbePin = targetIpChanged && pinAtTargetBefore == null && !otherUsesTargetIp
-    if (!validReply && shouldForgetFreshProbePin) {
-        store.satellitePins.forget(target.ip)
+    if (store.hasPinConflict(existing.ip, target.ip)) {
+        return ConnectionError.IdentityChanged
     }
-    return if (validReply) null else ConnectionError.ServerUnreachable
+    val expectedPin =
+        store.satellitePins.pinnedFingerprint(existing.ip)
+            ?: store.satellitePins.pinnedFingerprint(target.ip)
+    val capReply = replyOrNull { discoveryRepo.probeServerCapabilities(target.ip, target.httpPort, expectedPin) }
+    return when {
+        capReply?.pinMismatch == true -> ConnectionError.IdentityChanged
+        isValidSatelliteCapabilitiesReply(capReply, json) -> null
+        capReply?.status == HttpURLConnection.HTTP_NOT_FOUND ->
+            probeCatalogFallback(target, discoveryRepo, expectedPin, json)
+        else -> ConnectionError.ServerUnreachable
+    }
 }
+
+private suspend fun probeCatalogFallback(
+    target: DiscoveredServer,
+    discoveryRepo: DiscoveryGateway,
+    expectedPin: String?,
+    json: Json,
+): ConnectionError? {
+    val catReply = replyOrNull { discoveryRepo.probeCatalog(target.ip, target.httpPort, "en", etag = null, expectedPin) }
+    return when {
+        catReply?.pinMismatch == true -> ConnectionError.IdentityChanged
+        isValidSatelliteCatalogReply(catReply, json) -> null
+        else -> ConnectionError.ServerUnreachable
+    }
+}
+
+internal fun precheckSatelliteAddressUpdate(
+    store: ConnectionStore,
+    connectionId: String,
+    targetIp: String,
+): ConnectionError? {
+    val current = store.remembered().firstOrNull { it.id == connectionId } ?: return ConnectionError.ServerUnreachable
+    return if (store.hasPinConflict(current.ip, targetIp)) ConnectionError.IdentityChanged else null
+}
+
+internal fun satelliteAddressUpdateError(result: SatelliteAddressUpdateResult): ConnectionError =
+    when (result) {
+        SatelliteAddressUpdateResult.PinMismatch -> ConnectionError.IdentityChanged
+        SatelliteAddressUpdateResult.AddressCollision -> ConnectionError.AddressAlreadyInUse
+        SatelliteAddressUpdateResult.NotFound,
+        is SatelliteAddressUpdateResult.Updated,
+        -> ConnectionError.ServerUnreachable
+    }

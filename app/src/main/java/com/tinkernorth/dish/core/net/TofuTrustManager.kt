@@ -13,6 +13,24 @@ import javax.net.ssl.SSLSession
 import javax.net.ssl.X509TrustManager
 
 /**
+ * How a TLS handshake validates a host's self-signed certificate against [SatellitePinRepository].
+ *
+ * [Standard] settles through [SatellitePinRepository] (normal TOFU/pinning).
+ * [ReadOnlyProbe] NEVER mutates [SatellitePinRepository] (no `settle`, `pin`, or `forget`, and no
+ * `DroppedPins` entries): when [expectedPin] is non-null, only a matching certificate is accepted;
+ * otherwise, any valid leaf certificate is accepted for the unauthenticated probe alone.
+ */
+sealed interface PinPolicy {
+    data class Standard(
+        val unpinned: Unpinned = Unpinned.LAST_PIN,
+    ) : PinPolicy
+
+    data class ReadOnlyProbe(
+        val expectedPin: String? = null,
+    ) : PinPolicy
+}
+
+/**
  * Trust-on-first-use for a LAN host that presents a self-signed certificate: the first
  * handshake with [hostId] pins the presented certificate's SHA-256 fingerprint, every later
  * one must present that same certificate or the handshake fails. There is no CA to validate
@@ -39,9 +57,16 @@ import javax.net.ssl.X509TrustManager
 internal class TofuTrustManager(
     private val hostId: String,
     private val pins: SatellitePinRepository,
-    private val unpinned: Unpinned,
+    private val policy: PinPolicy,
     private val onMismatch: () -> Unit = {},
 ) : X509TrustManager {
+    constructor(
+        hostId: String,
+        pins: SatellitePinRepository,
+        unpinned: Unpinned,
+        onMismatch: () -> Unit = {},
+    ) : this(hostId, pins, PinPolicy.Standard(unpinned), onMismatch)
+
     // Only ever the client side of a handshake; a peer asking this side to vouch for a
     // client certificate is outside the contract, so it is refused, never waved through.
     override fun checkClientTrusted(
@@ -55,7 +80,7 @@ internal class TofuTrustManager(
 
     // How many times the host's pin had been dropped when this connection was set up: a drop after
     // that, a Forget while the request was on its way, leaves this handshake nothing to pin.
-    private val dropsAtStart = pins.drops(hostId)
+    private val dropsAtStart = if (policy is PinPolicy.Standard) pins.drops(hostId) else 0
 
     override fun checkServerTrusted(
         chain: Array<out X509Certificate>?,
@@ -63,20 +88,41 @@ internal class TofuTrustManager(
     ) {
         val leaf = chain?.firstOrNull() ?: throw CertificateException("the host presented no certificate")
         val presented = sha256FingerprintHex(leaf.encoded)
+        when (val mode = policy) {
+            is PinPolicy.Standard -> verifyStandard(presented, mode.unpinned)
+            is PinPolicy.ReadOnlyProbe -> verifyReadOnlyProbe(presented, mode.expectedPin)
+        }
+        accepted = presented
+    }
+
+    private fun verifyStandard(
+        presented: String,
+        unpinned: Unpinned,
+    ) {
         when (pins.settle(hostId, presented, unpinned, dropsAtStart)) {
             TofuVerdict.TRUST_FIRST_USE -> Log.i(TAG, "pinned a certificate on first use")
             TofuVerdict.MATCH -> Unit
-            TofuVerdict.MISMATCH -> {
-                Log.e(TAG, "cert pin MISMATCH, aborting (possible MITM)")
-                onMismatch()
-                throw CertificateException("cert pin mismatch")
-            }
+            TofuVerdict.MISMATCH -> failMismatch()
             TofuVerdict.FORGOTTEN -> {
                 Log.w(TAG, "the host was forgotten; trusting nothing it presents")
                 throw CertificateException("host forgotten")
             }
         }
-        accepted = presented
+    }
+
+    private fun verifyReadOnlyProbe(
+        presented: String,
+        expectedPin: String?,
+    ) {
+        if (expectedPin != null && !expectedPin.equals(presented, ignoreCase = true)) {
+            failMismatch()
+        }
+    }
+
+    private fun failMismatch(): Nothing {
+        Log.e(TAG, "cert pin MISMATCH, aborting (possible MITM)")
+        onMismatch()
+        throw CertificateException("cert pin mismatch")
     }
 
     /**

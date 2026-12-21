@@ -137,16 +137,10 @@ internal fun directNeededFeatureEnums(path: PathCard?): Set<Feature> {
 internal fun directUnlockedFeaturesForTarget(
     path: PathCard?,
     caps: SlotCapabilities,
-): Set<Feature> {
-    val fromPath = directNeededFeatureEnums(path)
-    val blockedByTransport =
-        caps.controller.features.filterTo(mutableSetOf()) { feature ->
-            feature !in caps.transport
-        }
-    return (fromPath + blockedByTransport).filterTo(mutableSetOf()) { feature ->
+): Set<Feature> =
+    directNeededFeatureEnums(path).filterTo(mutableSetOf()) { feature ->
         caps.typeOk(feature) && feature in caps.host
     }
-}
 
 internal fun directNeededFeatures(path: PathCard?): List<Int> {
     if (path == null) return emptyList()
