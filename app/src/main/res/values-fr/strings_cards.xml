@@ -2,7 +2,6 @@
 <resources>
     <string name="card_battery_full">Pleine</string>
 
-    <string name="card_status_streaming">En diffusion</string>
     <string name="card_status_touchpad_needs_direct">Le pavé tactile nécessite Direct</string>
     <string name="card_status_motion_needs_direct">Le mouvement nécessite Direct</string>
     <string name="card_status_rumble_needs_direct">Les vibrations nécessitent Direct</string>
@@ -12,11 +11,8 @@
     <string name="card_label_emulate_as">Émuler comme</string>
     <string name="card_label_rates">Fréquences</string>
     <string name="card_value_not_set">Non défini</string>
-    <string name="card_value_not_streaming">Hors diffusion</string>
     <string name="card_value_not_available">Non disponible</string>
 
-    <string name="card_action_bind">Lier</string>
-    <string name="card_action_open_gamepad">Ouvrir la manette</string>
     <string name="card_action_open_mouse">Ouvrir la souris</string>
 
     <string name="pc_kind_satellite">Satellite</string>

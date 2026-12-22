@@ -2,7 +2,6 @@
 <resources>
     <string name="card_battery_full">Completa</string>
 
-    <string name="card_status_streaming">Transmitiendo</string>
     <string name="card_status_touchpad_needs_direct">El panel táctil necesita Directo</string>
     <string name="card_status_motion_needs_direct">El movimiento necesita Directo</string>
     <string name="card_status_rumble_needs_direct">La vibración necesita Directo</string>
@@ -12,11 +11,8 @@
     <string name="card_label_emulate_as">Emular como</string>
     <string name="card_label_rates">Tasas</string>
     <string name="card_value_not_set">Sin definir</string>
-    <string name="card_value_not_streaming">Sin transmitir</string>
     <string name="card_value_not_available">No disponible</string>
 
-    <string name="card_action_bind">Vincular</string>
-    <string name="card_action_open_gamepad">Abrir mando</string>
     <string name="card_action_open_mouse">Abrir ratón</string>
 
     <string name="pc_kind_satellite">Satellite</string>

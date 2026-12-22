@@ -2,7 +2,6 @@
 <resources>
     <string name="card_battery_full">Full</string>
 
-    <string name="card_status_streaming">Streaming</string>
     <string name="card_status_touchpad_needs_direct">Touchpad needs Direct</string>
     <string name="card_status_motion_needs_direct">Motion needs Direct</string>
     <string name="card_status_rumble_needs_direct">Rumble needs Direct</string>
@@ -12,13 +11,10 @@
     <string name="card_label_emulate_as">Emulate as</string>
     <string name="card_label_rates">Rates</string>
     <string name="card_value_not_set">Not set</string>
-    <string name="card_value_not_streaming">Not streaming</string>
     <string name="card_value_not_available">Not available</string>
 
     <string name="card_prefix_and_name" translatable="false">%1$s · %2$s</string>
 
-    <string name="card_action_bind">Bind</string>
-    <string name="card_action_open_gamepad">Open gamepad</string>
     <string name="card_action_open_mouse">Open mouse</string>
 
     <string name="pc_kind_satellite">Satellite</string>
