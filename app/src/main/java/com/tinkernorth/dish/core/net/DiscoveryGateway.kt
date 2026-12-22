@@ -263,6 +263,26 @@ class DiscoveryGateway
                 http.getServerCapabilities(ip, port)
             }
 
+        suspend fun probeServerCapabilities(
+            ip: String,
+            port: Int,
+            expectedPin: String? = null,
+        ): HttpReply =
+            withContext(ioDispatcher) {
+                http.probeServerCapabilities(ip, port, expectedPin)
+            }
+
+        suspend fun probeCatalog(
+            ip: String,
+            port: Int,
+            acceptLanguage: String,
+            etag: String? = null,
+            expectedPin: String? = null,
+        ): HttpReply =
+            withContext(ioDispatcher) {
+                http.probeCatalog(ip, port, acceptLanguage, etag, expectedPin)
+            }
+
         suspend fun connectionDiagnostics(
             ip: String,
             port: Int,

@@ -8,20 +8,22 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.common.StatusMarkKind
 import com.tinkernorth.dish.ui.common.StatusTone
 import com.tinkernorth.dish.ui.kit.DishActionUi
+import com.tinkernorth.dish.ui.kit.DishCapabilityGlyphUi
 import com.tinkernorth.dish.ui.kit.DishControllerCardUi
 import com.tinkernorth.dish.ui.kit.DishFactRowUi
 import com.tinkernorth.dish.ui.kit.DishMarkKind
 import com.tinkernorth.dish.ui.kit.DishStatusUi
 import com.tinkernorth.dish.ui.kit.DishTone
+import com.tinkernorth.dish.ui.kit.toDishList
 import com.tinkernorth.dish.ui.main.BatteryUi
 import com.tinkernorth.dish.ui.main.CardButtonEmphasis
 import com.tinkernorth.dish.ui.main.ControllerBatteryDisplay
+import com.tinkernorth.dish.ui.main.ControllerBindingFactDisplay
 import com.tinkernorth.dish.ui.main.ControllerCardDisplay
 import com.tinkernorth.dish.ui.main.ControllerRow
 import com.tinkernorth.dish.ui.main.EmulateAsDisplay
 import com.tinkernorth.dish.ui.main.RateValueDisplay
 import com.tinkernorth.dish.ui.main.RatesDisplay
-import com.tinkernorth.dish.ui.main.SendsToDisplay
 import com.tinkernorth.dish.ui.main.batteryStateRes
 import com.tinkernorth.dish.ui.main.mapControllerCard
 import com.tinkernorth.dish.ui.main.resolveCardText
@@ -52,33 +54,33 @@ internal fun controllerCardUiFrom(
     selected: Boolean = false,
 ): DishControllerCardUi = controllerCardUiFromDisplay(context, mapControllerCard(row), selected)
 
-private fun controllerCardUiFromDisplay(
+internal fun controllerCardUiFromDisplay(
     context: Context,
     card: ControllerCardDisplay,
-    selected: Boolean,
+    selected: Boolean = false,
 ): DishControllerCardUi {
-    val actionBar = card.actionBar
     val primary =
-        DishActionUi(
-            label = context.getString(actionBar.primaryLabelRes),
-            iconRes = actionBar.primaryIconRes,
-            filled = actionBar.emphasis == CardButtonEmphasis.FILLED,
-        )
-    val secondary =
-        if (actionBar.showConfigureIcon) {
+        card.actionBar?.let { actionBar ->
             DishActionUi(
-                label = context.getString(R.string.dish_configure_binding),
-                iconRes = R.drawable.ic_tune,
+                label = context.getString(actionBar.primaryLabelRes),
+                iconRes = actionBar.primaryIconRes,
+                filled = actionBar.emphasis == CardButtonEmphasis.FILLED,
             )
-        } else {
-            null
         }
+    val glyphs =
+        card.supportedGlyphs
+            .map { spec ->
+                DishCapabilityGlyphUi(
+                    iconRes = spec.iconRes,
+                    label = context.getString(spec.labelRes),
+                )
+            }.toDishList()
     return DishControllerCardUi(
         id = card.slotId,
         name = card.name,
         glyphRes = card.tileIconRes,
         transportLabel = context.getString(card.connectionRes),
-        batteryText = card.battery?.let { formatBatteryBadge(context, it) },
+        batteryText = card.battery?.let { formatBatteryDisplayBadge(context, it) },
         batteryTone = if (card.battery?.isLow == true) DishTone.WARNING else DishTone.MUTED,
         status =
             DishStatusUi(
@@ -87,11 +89,11 @@ private fun controllerCardUiFromDisplay(
                 label = resolveCardText(context, card.status.text),
                 banded = card.status.banded,
             ),
-        sendsTo = formatSendsToFact(context, card.sendsTo),
-        emulateAs = formatEmulateAsFact(context, card.emulateAs),
-        rates = formatRatesFact(context, card.rates),
+        supportsLabel = context.getString(R.string.dish_supports),
+        capabilityGlyphs = glyphs,
+        supportsFallbackText = context.getString(R.string.dish_sticks_buttons),
+        bindingFact = formatBindingFact(context, card.bindingFact),
         primaryAction = primary,
-        secondaryAction = secondary,
         fixActionLabel = card.status.fix?.let { context.getString(it.labelRes) },
         selected = selected,
     )
@@ -106,37 +108,33 @@ internal fun formatBatteryUiBadge(
     return if (battery.charging) "$base · ${context.getString(R.string.dish_charging)}" else base
 }
 
-private fun formatBatteryBadge(
+internal fun formatBatteryDisplayBadge(
     context: Context,
     battery: ControllerBatteryDisplay,
 ): String {
+    if (battery.showFullText) return context.getString(R.string.dish_full)
     val pct = battery.percent ?: return context.getString(battery.spokenStateRes)
     val base = String.format(Locale.ROOT, "%d%%", pct)
     return if (battery.charging) "$base · ${context.getString(R.string.dish_charging)}" else base
 }
 
-private fun formatSendsToFact(
+internal fun formatBindingFact(
     context: Context,
-    sendsTo: SendsToDisplay,
+    binding: ControllerBindingFactDisplay,
 ): DishFactRowUi {
-    val prefix = sendsTo.prefix?.let { resolveCardText(context, it) }
-    val host = sendsTo.hostName
-    val value =
-        when {
-            prefix != null && !host.isNullOrBlank() -> "$host · $prefix"
-            !host.isNullOrBlank() -> host
-            prefix != null -> prefix
-            else -> context.getString(R.string.dish_not_bound)
-        }
+    val prefix = context.getString(binding.prefixRes)
+    val host = binding.hostName
+    val value = if (!host.isNullOrBlank()) "$prefix · $host" else prefix
     return DishFactRowUi(
-        label = context.getString(R.string.dish_sends_to),
+        label = context.getString(R.string.dish_binding),
         value = value,
-        tone = if (sendsTo.muted) DishTone.MUTED else sendsTo.tone.toDishTone(),
-        mark = sendsTo.mark.toDishMark(),
+        tone = if (binding.muted) DishTone.MUTED else DishTone.ON_SURFACE,
+        mark = binding.mark?.toDishMark(),
+        markTone = binding.markTone.toDishTone(),
     )
 }
 
-private fun formatEmulateAsFact(
+internal fun formatEmulateAsFact(
     context: Context,
     emulateAs: EmulateAsDisplay,
 ): DishFactRowUi {

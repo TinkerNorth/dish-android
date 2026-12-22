@@ -3,12 +3,15 @@
 
 package com.tinkernorth.dish.ui.main
 
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.Feature
+import com.tinkernorth.dish.core.model.SlotCapabilities
+import com.tinkernorth.dish.hotpath.input.Transport
+import com.tinkernorth.dish.source.usb.DirectClaimFailure
 import com.tinkernorth.dish.ui.common.StatusMarkKind
 import com.tinkernorth.dish.ui.common.StatusTone
 
@@ -25,80 +28,121 @@ internal fun isSlotStreaming(
     return assignment.registered
 }
 
+internal fun isPathUnreadable(path: PathCard?): Boolean {
+    if (path == null) return false
+    val fatalFailure = path.failure != null && path.failure != DirectClaimFailure.PermissionDenied
+    return fatalFailure || path.needsReplug || path.restoreStuck
+}
+
+/**
+ * Hardware-only status for [DishControllerCard] (D-88, `contracts/controller-card.json`):
+ * strictly reports hardware readiness & path health (ZERO streaming/waiting/checking status).
+ */
 internal fun controllerStatusDisplay(row: ControllerRow): ControllerStatusDisplay {
     val slot = row.slot
     val path = row.pathCard
-    val bound = slot.boundStatus
-    val notResponding = path != null && (path.failure != null || path.needsReplug || path.restoreStuck)
-    val guessedDirectLayout = path?.currentMode == InputPathMode.Direct && path.risk == PathRisk.GuessedLayout
-
     return when {
-        slot.isDisconnecting ->
-            ControllerStatusDisplay(
-                mark = StatusMarkKind.RING,
-                tone = StatusTone.MUTED,
-                text = CardTextSpec.Text(R.string.card_status_not_connected),
-                banded = false,
-            )
-
-        notResponding ->
+        isPathUnreadable(path) ->
             ControllerStatusDisplay(
                 mark = StatusMarkKind.CROSS,
                 tone = StatusTone.ERROR,
-                text = CardTextSpec.Text(R.string.card_status_not_responding),
+                text = CardTextSpec.Text(R.string.dish_not_responding),
                 banded = true,
-            )
-
-        guessedDirectLayout ->
-            ControllerStatusDisplay(
-                mark = StatusMarkKind.TRIANGLE,
-                tone = StatusTone.WARNING,
-                text = CardTextSpec.Text(R.string.card_status_layout_guessed),
-                banded = true,
-                fix = ControllerFixDisplay(R.string.card_fix_check_buttons, ControllerFixTarget.CHECK_BUTTONS),
             )
 
         else ->
-            featureProblemStatus(row)
-                ?: healthyStatusDisplay(path, bound, row.slotAssignment)
+            directPathHardwareStatus(path)
+                ?: if (slot.isDisconnecting) {
+                    ControllerStatusDisplay(
+                        mark = StatusMarkKind.RING,
+                        tone = StatusTone.MUTED,
+                        text = CardTextSpec.Text(R.string.dish_not_connected),
+                        banded = false,
+                    )
+                } else {
+                    ControllerStatusDisplay(
+                        mark = StatusMarkKind.RING,
+                        tone = StatusTone.PRIMARY,
+                        text = CardTextSpec.Text(R.string.dish_connected),
+                        banded = false,
+                    )
+                }
     }
 }
 
-private fun featureProblemStatus(row: ControllerRow): ControllerStatusDisplay? {
-    val directNeeded = directNeededFeatures(row.pathCard)
-    val runtimeProblems = runtimeDownProblems(row)
-    val totalDistinct = (if (directNeeded.isNotEmpty()) 1 else 0) + runtimeProblems.size
+private fun directPathHardwareStatus(path: PathCard?): ControllerStatusDisplay? {
+    path ?: return null
+    val directNeeded = directNeededFeatures(path)
+    val directOptional =
+        path.directAvailable &&
+            path.recognized &&
+            path.currentMode != InputPathMode.Direct &&
+            directNeeded.isEmpty()
+    return when {
+        path.failure == DirectClaimFailure.PermissionDenied ->
+            ControllerStatusDisplay(
+                mark = StatusMarkKind.TRIANGLE,
+                tone = StatusTone.WARNING,
+                text = CardTextSpec.Text(R.string.dish_needs_direct),
+                banded = true,
+                fix = ControllerFixDisplay(R.string.dish_allow, ControllerFixTarget.USE_DIRECT),
+            )
 
-    if (totalDistinct == 0) return null
-    if (totalDistinct > 1) {
-        val count = directNeeded.size + runtimeProblems.size
-        return ControllerStatusDisplay(
-            mark = StatusMarkKind.TRIANGLE,
-            tone = StatusTone.WARNING,
-            text = CardTextSpec.Plural(R.plurals.card_status_n_problems, quantity = count),
-            banded = true,
-            fix = ControllerFixDisplay(R.string.card_fix_see_all, ControllerFixTarget.OPEN_CONFIG),
-        )
+        directNeeded.isNotEmpty() ->
+            ControllerStatusDisplay(
+                mark = StatusMarkKind.TRIANGLE,
+                tone = StatusTone.WARNING,
+                text = CardTextSpec.Text(R.string.dish_needs_direct),
+                banded = true,
+                fix = ControllerFixDisplay(R.string.dish_switch, ControllerFixTarget.USE_DIRECT),
+            )
+
+        path.currentMode == InputPathMode.Direct && path.risk == PathRisk.GuessedLayout ->
+            ControllerStatusDisplay(
+                mark = StatusMarkKind.TRIANGLE,
+                tone = StatusTone.WARNING,
+                text = CardTextSpec.Text(R.string.dish_layout_guessed),
+                banded = true,
+            )
+
+        directOptional ->
+            ControllerStatusDisplay(
+                mark = StatusMarkKind.RING,
+                tone = StatusTone.PRIMARY,
+                text = CardTextSpec.Text(R.string.dish_direct_available),
+                banded = false,
+                fix = ControllerFixDisplay(R.string.dish_switch, ControllerFixTarget.USE_DIRECT),
+            )
+
+        else -> null
     }
-    if (directNeeded.isNotEmpty()) {
-        val text =
-            if (directNeeded.size == 1) {
-                CardTextSpec.Text(directNeeded.first())
-            } else {
-                CardTextSpec.Plural(R.plurals.card_status_n_features_need_direct, quantity = directNeeded.size)
-            }
-        return ControllerStatusDisplay(
-            mark = StatusMarkKind.TRIANGLE,
-            tone = StatusTone.WARNING,
-            text = text,
-            banded = true,
-            fix = ControllerFixDisplay(R.string.card_fix_use_direct, ControllerFixTarget.USE_DIRECT),
-        )
-    }
-    return runtimeProblems.first()
 }
 
-private fun directNeededFeatures(path: PathCard?): List<Int> {
+internal fun directNeededFeatureEnums(path: PathCard?): Set<Feature> {
+    if (path == null) return emptySet()
+    val canSwitchToDirect = path.directAvailable && path.recognized
+    val alreadyDirect = path.currentMode == InputPathMode.Direct
+    if (!canSwitchToDirect || alreadyDirect) return emptySet()
+    return buildSet {
+        if (path.suggestDirectForTouch) add(Feature.TOUCHPAD)
+        if (!path.standard.motion && path.direct.motion) add(Feature.MOTION)
+        if (!path.standard.rumble && path.direct.rumble) add(Feature.RUMBLE)
+    }
+}
+
+/**
+ * Features unlocked by switching to USB Direct that are actually supported by BOTH the selected
+ * emulated controller type (`typeOk`) and the destination host (`hostOk`).
+ */
+internal fun directUnlockedFeaturesForTarget(
+    path: PathCard?,
+    caps: SlotCapabilities,
+): Set<Feature> =
+    directNeededFeatureEnums(path).filterTo(mutableSetOf()) { feature ->
+        caps.typeOk(feature) && feature in caps.host
+    }
+
+internal fun directNeededFeatures(path: PathCard?): List<Int> {
     if (path == null) return emptyList()
     val canSwitchToDirect = path.directAvailable && path.recognized
     val alreadyDirect = path.currentMode == InputPathMode.Direct
@@ -110,163 +154,86 @@ private fun directNeededFeatures(path: PathCard?): List<Int> {
     }
 }
 
-private fun runtimeDownProblems(row: ControllerRow): List<ControllerStatusDisplay> {
-    val bound = row.slot.boundStatus ?: return emptyList()
-    if (bound.live != LinkState.Connected) return emptyList()
-    val down = row.motionCap.runtimeDown
-    return buildList {
-        if (Feature.MIC in down && row.motionCap.isEnabled(Feature.MIC)) {
-            add(warningStatus(R.string.card_status_mic_needs_access, R.string.card_fix_allow))
-        }
-        if (Feature.MOTION in down && row.motionCap.isEnabled(Feature.MOTION)) {
-            add(warningStatus(R.string.card_status_motion_stopped, R.string.card_fix_see_why))
-        }
-        if (Feature.SPEAKER in down && row.motionCap.isEnabled(Feature.SPEAKER)) {
-            add(warningStatus(R.string.card_status_speaker_not_playing, R.string.card_fix_see_why))
-        }
-        if (Feature.HAPTIC_AUDIO in down && row.motionCap.isEnabled(Feature.HAPTIC_AUDIO)) {
-            add(warningStatus(R.string.card_status_haptics_not_playing, R.string.card_fix_see_why))
-        }
+internal data class ControllerCapabilityGlyphSpec(
+    val feature: Feature,
+    @param:DrawableRes val iconRes: Int,
+    @param:StringRes val labelRes: Int,
+)
+
+/**
+ * Canonical 7-feature hardware capability glyph list (D-66 / D-88): filtered to real
+ * OS-reachable hardware capabilities on this controller's transport (never Microphone or Speaker
+ * over Bluetooth).
+ */
+internal fun controllerSupportedGlyphs(row: ControllerRow): List<ControllerCapabilityGlyphSpec> {
+    val controllerCaps = row.motionCap.controller
+    val isBluetoothPhysical =
+        row.slot.inputType == SlotInputType.PHYSICAL &&
+            row.pathCard?.transport != Transport.Usb
+    return CANONICAL_SUPPORTS_GLYPHS.filter { spec ->
+        val disallowedAudio = isBluetoothPhysical && (spec.feature == Feature.MIC || spec.feature == Feature.SPEAKER)
+        !disallowedAudio && spec.feature in controllerCaps
     }
 }
 
-private fun warningStatus(
-    @StringRes textRes: Int,
-    @StringRes fixRes: Int,
-): ControllerStatusDisplay =
-    ControllerStatusDisplay(
-        mark = StatusMarkKind.TRIANGLE,
-        tone = StatusTone.WARNING,
-        text = CardTextSpec.Text(textRes),
-        banded = true,
-        fix = ControllerFixDisplay(fixRes, ControllerFixTarget.OPEN_CONFIG),
-    )
-
-private fun healthyStatusDisplay(
-    path: PathCard?,
-    bound: ConnectionSummary?,
-    assignment: SlotAssignment?,
-): ControllerStatusDisplay =
-    when {
-        path?.restoring == true || bound?.live == LinkState.Connecting ->
-            ControllerStatusDisplay(
-                mark = StatusMarkKind.SPINNER,
-                tone = StatusTone.PRIMARY,
-                text = CardTextSpec.Text(R.string.card_status_checking_pc),
-                banded = false,
-            )
-
-        isSlotStreaming(bound, assignment) ->
-            ControllerStatusDisplay(
-                mark = StatusMarkKind.DOT,
-                tone = StatusTone.SUCCESS,
-                text = CardTextSpec.Text(R.string.card_status_streaming),
-                banded = false,
-            )
-
-        else ->
-            ControllerStatusDisplay(
-                mark = StatusMarkKind.RING,
-                tone = StatusTone.PRIMARY,
-                text = CardTextSpec.Text(R.string.card_status_connected),
-                banded = false,
-            )
-    }
-
-internal fun controllerSendsToDisplay(row: ControllerRow): SendsToDisplay {
+/**
+ * V-14 finite-first Binding summary fact for [DishControllerCard]:
+ * `Not bound` (muted), `Streaming · <Destination>` (success dot), `Checking… · <Destination>`, or
+ * `Waiting · <Destination>`.
+ */
+internal fun controllerBindingFactDisplay(row: ControllerRow): ControllerBindingFactDisplay {
     val slot = row.slot
     val bound =
-        slot.boundStatus ?: return SendsToDisplay(
-            mark = StatusMarkKind.DASH,
-            tone = StatusTone.MUTED,
-            prefix = CardTextSpec.Text(R.string.binding_card_not_bound),
+        slot.boundStatus ?: return ControllerBindingFactDisplay(
+            mark = null,
+            markTone = StatusTone.MUTED,
+            textTone = StatusTone.MUTED,
+            prefixRes = R.string.dish_not_bound,
             hostName = null,
             muted = true,
         )
-    if (bound.kind == ConnectionKind.BLUETOOTH) {
-        return bluetoothSendsToDisplay(slot, bound)
-    }
-    return slottedSendsToDisplay(slot, bound, row.slotAssignment)
-}
-
-private fun bluetoothSendsToDisplay(
-    slot: ControllerSlot,
-    bound: ConnectionSummary,
-): SendsToDisplay =
-    when {
-        slot.isDisconnecting || bound.live == LinkState.Unstable || bound.live == LinkState.Connecting ->
-            SendsToDisplay(
-                mark = StatusMarkKind.RING,
-                tone = StatusTone.WARNING,
-                prefix = CardTextSpec.Text(R.string.card_sends_held),
-                hostName = bound.label,
-                muted = false,
-            )
-
-        bound.live == LinkState.Connected ->
-            SendsToDisplay(
-                mark = StatusMarkKind.DOT,
-                tone = StatusTone.SUCCESS,
-                prefix = null,
-                hostName = bound.label,
-                muted = false,
-            )
-
-        else ->
-            SendsToDisplay(
-                mark = StatusMarkKind.RING,
-                tone = StatusTone.MUTED,
-                prefix = CardTextSpec.Text(R.string.card_sends_waiting),
-                hostName = bound.label,
-                muted = false,
-            )
-    }
-
-private fun slottedSendsToDisplay(
-    slot: ControllerSlot,
-    bound: ConnectionSummary,
-    assignment: SlotAssignment?,
-): SendsToDisplay {
-    fun sendsTo(
-        mark: StatusMarkKind,
-        tone: StatusTone,
-        prefix: CardTextSpec,
-    ): SendsToDisplay = SendsToDisplay(mark = mark, tone = tone, prefix = prefix, hostName = bound.label, muted = false)
-
-    val error = assignment?.applyError?.takeIf { it != APPLY_ERROR_OK }
-    val slotHeld = slot.isDisconnecting || bound.live == LinkState.Unstable
-    val awaitingRegistration = bound.live == LinkState.Connected && assignment != null && !assignment.registered
-    val isApplying = bound.live == LinkState.Connecting || awaitingRegistration
+    val assignment = row.slotAssignment
+    val awaitingReg = bound.live == LinkState.Connected && assignment != null && !assignment.registered
     return when {
-        error == APPLY_ERROR_SLOTS_FULL ->
-            sendsTo(StatusMarkKind.CROSS, StatusTone.ERROR, CardTextSpec.Text(R.string.card_sends_no_free_slot))
-
-        error != null ->
-            sendsTo(StatusMarkKind.CROSS, StatusTone.ERROR, CardTextSpec.Text(R.string.card_sends_couldnt_bind))
-
-        slotHeld ->
-            sendsTo(
-                StatusMarkKind.RING,
-                StatusTone.WARNING,
-                if (assignment != null) {
-                    CardTextSpec.Text(R.string.card_sends_slot_of_held, assignment.slotNumber, assignment.maxSlots)
-                } else {
-                    CardTextSpec.Text(R.string.card_sends_held)
-                },
+        !slot.isDisconnecting && isSlotStreaming(bound, assignment) ->
+            ControllerBindingFactDisplay(
+                mark = StatusMarkKind.DOT,
+                markTone = StatusTone.SUCCESS,
+                textTone = StatusTone.MUTED,
+                prefixRes = R.string.dish_streaming,
+                hostName = bound.label,
+                muted = false,
             )
 
-        isApplying ->
-            sendsTo(StatusMarkKind.SPINNER, StatusTone.PRIMARY, CardTextSpec.Text(R.string.card_sends_applying))
-
-        bound.live == LinkState.Connected -> {
-            val number = assignment?.slotNumber ?: 1
-            val defaultMax =
-                if (bound.kind == ConnectionKind.MOONLIGHT) DEFAULT_MOONLIGHT_MAX_SLOTS else DEFAULT_SATELLITE_MAX_SLOTS
-            val max = assignment?.maxSlots ?: defaultMax
-            sendsTo(StatusMarkKind.DOT, StatusTone.SUCCESS, CardTextSpec.Text(R.string.card_sends_slot_of, number, max))
-        }
+        bound.live == LinkState.Connecting || awaitingReg ->
+            ControllerBindingFactDisplay(
+                mark = StatusMarkKind.SPINNER,
+                markTone = StatusTone.PRIMARY,
+                textTone = StatusTone.MUTED,
+                prefixRes = R.string.dish_checking,
+                hostName = bound.label,
+                muted = true,
+            )
 
         else ->
-            sendsTo(StatusMarkKind.RING, StatusTone.MUTED, CardTextSpec.Text(R.string.card_sends_waiting))
+            ControllerBindingFactDisplay(
+                mark = StatusMarkKind.RING,
+                markTone = StatusTone.MUTED,
+                textTone = StatusTone.MUTED,
+                prefixRes = R.string.dish_waiting,
+                hostName = bound.label,
+                muted = true,
+            )
     }
 }
+
+private val CANONICAL_SUPPORTS_GLYPHS =
+    listOf(
+        ControllerCapabilityGlyphSpec(Feature.MOTION, R.drawable.ic_motion, R.string.dish_motion),
+        ControllerCapabilityGlyphSpec(Feature.TOUCHPAD, R.drawable.ic_touchpad, R.string.dish_touchpad),
+        ControllerCapabilityGlyphSpec(Feature.RUMBLE, R.drawable.ic_rumble, R.string.dish_rumble),
+        ControllerCapabilityGlyphSpec(Feature.TRIGGER_EFFECTS, R.drawable.ic_trigger_effects, R.string.dish_adaptive_triggers),
+        ControllerCapabilityGlyphSpec(Feature.LIGHTBAR, R.drawable.ic_lightbar, R.string.dish_light_bar),
+        ControllerCapabilityGlyphSpec(Feature.MIC, R.drawable.ic_mic, R.string.dish_microphone),
+        ControllerCapabilityGlyphSpec(Feature.SPEAKER, R.drawable.ic_speaker, R.string.dish_speaker),
+    )

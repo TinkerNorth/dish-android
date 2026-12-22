@@ -16,7 +16,6 @@
     <string name="dish_charging">lädt</string>
     <string name="dish_check_buttons">Tasten prüfen</string>
     <string name="dish_checking_the_pc">Prüfe PC…</string>
-    <string name="dish_configure_binding">Zuordnung konfigurieren</string>
     <string name="dish_confirm_code_on_the_pc">Code am PC bestätigen</string>
     <string name="dish_connect">Verbinden</string>
     <string name="dish_connected">Verbunden</string>
@@ -170,4 +169,31 @@
         <item quantity="one">%1$d Quelle</item>
         <item quantity="other">%1$d Quellen</item>
     </plurals>
+    <string name="dish_one_pad_bluetooth">1 Controller · Bluetooth</string>
+    <string name="dish_adaptive_triggers">Adaptive Trigger</string>
+    <string name="dish_add_a_binding">Zuordnung hinzufügen</string>
+    <string name="dish_binding">Zuordnung</string>
+    <string name="dish_checking">Wird geprüft…</string>
+    <string name="dish_connect_a_controller_to_a_pc_or_bluetooth_device_to_start">Verbinde einen Controller mit einem PC oder Bluetooth-Gerät, um loszuspielen.</string>
+    <string name="dish_couldn_t_apply">Übernahme fehlgeschlagen</string>
+    <string name="dish_direct_available">Direct verfügbar</string>
+    <string name="dish_direct_link">Direktverbindung</string>
+    <string name="dish_edit_binding">Zuordnung bearbeiten</string>
+    <string name="dish_light_bar">Leuchtleiste</string>
+    <string name="dish_microphone">Mikrofon</string>
+    <string name="dish_needs_direct">Braucht Direct</string>
+    <string name="dish_no_active_bindings">Keine aktiven Zuordnungen</string>
+    <string name="dish_open_binding">Zuordnung öffnen</string>
+    <string name="dish_paused">Pausiert</string>
+    <string name="dish_pc_full_n_of_n">PC voll · %1$d von %2$d</string>
+    <string name="dish_rumble">Vibration</string>
+    <string name="dish_slot">Platz</string>
+    <string name="dish_speaker">Lautsprecher</string>
+    <string name="dish_sticks_buttons">Sticks &amp; Tasten</string>
+    <string name="dish_supports">Unterstützt</string>
+    <string name="dish_switch">Wechseln</string>
+    <string name="dish_touchpad">Touchpad</string>
+    <string name="dish_waiting_for_controller">Wartet auf Controller</string>
+    <string name="dish_waiting_for_pc">Wartet auf PC</string>
+    <string name="dish_waiting_to_connect">Wartet auf Verbindung</string>
 </resources>

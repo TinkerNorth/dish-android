@@ -16,7 +16,6 @@
     <string name="dish_charging">carregando</string>
     <string name="dish_check_buttons">Testar botões</string>
     <string name="dish_checking_the_pc">Verificando o PC…</string>
-    <string name="dish_configure_binding">Configurar vinculação</string>
     <string name="dish_confirm_code_on_the_pc">Confirme o código no PC</string>
     <string name="dish_connect">Conectar</string>
     <string name="dish_connected">Conectado</string>
@@ -183,4 +182,31 @@
         <item quantity="many">%1$d fontes</item>
         <item quantity="other">%1$d fontes</item>
     </plurals>
+    <string name="dish_one_pad_bluetooth">1 controle · Bluetooth</string>
+    <string name="dish_adaptive_triggers">Gatilhos adaptáveis</string>
+    <string name="dish_add_a_binding">Adicionar vinculação</string>
+    <string name="dish_binding">Vinculação</string>
+    <string name="dish_checking">Verificando…</string>
+    <string name="dish_connect_a_controller_to_a_pc_or_bluetooth_device_to_start">Conecte um controle a um PC ou dispositivo Bluetooth para começar a jogar.</string>
+    <string name="dish_couldn_t_apply">Não foi possível aplicar</string>
+    <string name="dish_direct_available">Direct disponível</string>
+    <string name="dish_direct_link">Link direto</string>
+    <string name="dish_edit_binding">Editar vinculação</string>
+    <string name="dish_light_bar">Barra de luz</string>
+    <string name="dish_microphone">Microfone</string>
+    <string name="dish_needs_direct">Requer Direct</string>
+    <string name="dish_no_active_bindings">Sem vinculações ativas</string>
+    <string name="dish_open_binding">Abrir vinculação</string>
+    <string name="dish_paused">Pausado</string>
+    <string name="dish_pc_full_n_of_n">PC cheio · %1$d de %2$d</string>
+    <string name="dish_rumble">Vibração</string>
+    <string name="dish_slot">Slot</string>
+    <string name="dish_speaker">Alto-falante</string>
+    <string name="dish_sticks_buttons">Analógicos e botões</string>
+    <string name="dish_supports">Compatível com</string>
+    <string name="dish_switch">Trocar</string>
+    <string name="dish_touchpad">Touchpad</string>
+    <string name="dish_waiting_for_controller">Aguardando controle</string>
+    <string name="dish_waiting_for_pc">Aguardando PC</string>
+    <string name="dish_waiting_to_connect">Aguardando conexão</string>
 </resources>

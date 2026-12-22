@@ -28,12 +28,12 @@ import com.tinkernorth.dish.ui.connections.BtRowUi
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
 import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
 import com.tinkernorth.dish.ui.connections.mapBluetoothHostCard
-import com.tinkernorth.dish.ui.kit.DishControllerCardUi
+import com.tinkernorth.dish.ui.kit.DishBindingCardUi
 import com.tinkernorth.dish.ui.kit.DishFactRowUi
 import com.tinkernorth.dish.ui.kit.DishMarkKind
-import com.tinkernorth.dish.ui.kit.DishPcCardUi
 import com.tinkernorth.dish.ui.kit.DishStatusUi
 import com.tinkernorth.dish.ui.kit.DishTone
+import com.tinkernorth.dish.ui.kit.toDishList
 import com.tinkernorth.dish.ui.main.ConfigureBindingsViewModel
 import com.tinkernorth.dish.ui.main.MainUiState
 import com.tinkernorth.dish.ui.main.MainViewModel
@@ -222,19 +222,12 @@ class D84BluetoothAndChromeContractTest {
     }
 
     @Test
-    fun `Home zero-duplication policy hides Manage connections and See all when empty and shows when populated`() {
-        val emptyUi = HomeScreenUi(controllers = emptyList(), connections = emptyList(), showNoControllersEmpty = true)
-        assertFalse(homeShowsManageConnections(emptyUi))
-        assertFalse(homeShowsSeeAllControllers(emptyUi))
+    fun `Home zero-duplication policy hides Add a binding header action when empty and shows when populated`() {
+        val emptyUi = HomeScreenUi()
+        assertFalse(homeShowsHeaderAddBinding(emptyUi))
 
-        val populatedUi =
-            HomeScreenUi(
-                controllers = listOf(dummyControllerCard()),
-                connections = listOf(dummyPcCard("sat:1", "PC")),
-                showNoControllersEmpty = false,
-            )
-        assertTrue(homeShowsManageConnections(populatedUi))
-        assertTrue(homeShowsSeeAllControllers(populatedUi))
+        val populatedUi = HomeScreenUi(bindings = listOf(dummyBindingCard()).toDishList())
+        assertTrue(homeShowsHeaderAddBinding(populatedUi))
     }
 
     @Test
@@ -338,29 +331,17 @@ class D84BluetoothAndChromeContractTest {
         }
     }
 
-    private fun dummyControllerCard(): DishControllerCardUi =
-        DishControllerCardUi(
+    private fun dummyBindingCard(): DishBindingCardUi =
+        DishBindingCardUi(
             id = "0",
             name = "Pad",
-            transportLabel = "USB",
-            glyphRes = R.drawable.ic_ctrl_xbox,
-            status = DishStatusUi(mark = DishMarkKind.DOT, tone = DishTone.PRIMARY, label = "Ready", banded = false),
-            sendsTo = DishFactRowUi(label = "Sends to", value = "PC", tone = DishTone.MUTED),
-            emulateAs = DishFactRowUi(label = "Emulate as", value = "Xbox", tone = DishTone.MUTED),
-        )
-
-    private fun dummyPcCard(
-        id: String,
-        name: String,
-    ): DishPcCardUi =
-        DishPcCardUi(
-            id = id,
-            name = name,
-            kindLabel = "Satellite",
-            address = "192.168.1.5",
-            glyphRes = R.drawable.ic_satellite,
-            status = DishStatusUi(mark = DishMarkKind.DOT, tone = DishTone.PRIMARY, label = "Ready", banded = false),
-            sessionFact = DishFactRowUi(label = "Session", value = "Ready", tone = DishTone.MUTED),
-            pointerFact = DishFactRowUi(label = "Pointer", value = "Free", tone = DishTone.MUTED),
+            glyphRes = R.drawable.ic_gamepad,
+            destinationName = "Den PC",
+            status = DishStatusUi(mark = DishMarkKind.DOT, tone = DishTone.SUCCESS, label = "Streaming", banded = false),
+            emulateAs = DishFactRowUi(label = "Emulate as", value = "Xbox", tone = DishTone.ON_SURFACE),
+            slot = DishFactRowUi(label = "Slot", value = "1 of 16", tone = DishTone.ON_SURFACE),
+            rates = DishFactRowUi(label = "Rates", value = "500 Hz · 4 ms", tone = DishTone.ON_SURFACE),
+            editActionLabel = "Edit binding",
+            editIconRes = R.drawable.ic_tune,
         )
 }

@@ -13,6 +13,7 @@ import com.tinkernorth.dish.ui.common.StatusTone
 import com.tinkernorth.dish.ui.screens.showNoControllersEmptyFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -25,7 +26,7 @@ class ControllerCardStatusTest {
     }
 
     @Test
-    fun `unbound physical controller shows connected status, Not bound sends-to, and filled Bind action`() {
+    fun `unbound physical controller shows connected status, Not bound fact, and filled Bind action`() {
         val row =
             ControllerRow(
                 slot = ControllerSlot(id = "7", inputType = SlotInputType.PHYSICAL, name = "DualSense", physicalDeviceId = 7),
@@ -34,14 +35,16 @@ class ControllerCardStatusTest {
         val card = mapControllerCard(row)
         assertEquals(StatusMarkKind.RING, card.status.mark)
         assertEquals(StatusTone.PRIMARY, card.status.tone)
-        assertEquals(StatusMarkKind.DASH, card.sendsTo.mark)
-        assertTrue(card.sendsTo.muted)
-        assertEquals(R.string.card_action_bind, card.actionBar.primaryLabelRes)
-        assertEquals(CardButtonEmphasis.FILLED, card.actionBar.emphasis)
+        assertEquals(R.string.dish_connected, card.status.text.resId)
+        assertNull(card.bindingFact.mark)
+        assertEquals(R.string.dish_not_bound, card.bindingFact.prefixRes)
+        assertTrue(card.bindingFact.muted)
+        assertEquals(R.string.dish_bind, card.actionBar?.primaryLabelRes)
+        assertEquals(CardButtonEmphasis.FILLED, card.actionBar?.emphasis)
     }
 
     @Test
-    fun `streaming controller reports dynamic maxSlots from server session facts`() {
+    fun `streaming binding reports dynamic maxSlots and controller card reports finite-first Streaming summary`() {
         val pc =
             ConnectionSummary(
                 id = "sat-1",
@@ -65,11 +68,19 @@ class ControllerCardStatusTest {
                 connections = listOf(pc),
                 slotAssignment = SlotAssignment(slotNumber = 3, maxSlots = 12, registered = true),
             )
-        val card = mapControllerCard(row)
-        assertEquals(StatusMarkKind.DOT, card.status.mark)
-        assertEquals(StatusTone.SUCCESS, card.status.tone)
-        assertEquals(3, card.sendsTo.prefix?.intArg1)
-        assertEquals(12, card.sendsTo.prefix?.intArg2)
+        val ctrl = mapControllerCard(row)
+        assertEquals(R.string.dish_connected, ctrl.status.text.resId)
+        assertEquals(StatusMarkKind.DOT, ctrl.bindingFact.mark)
+        assertEquals(StatusTone.SUCCESS, ctrl.bindingFact.markTone)
+        assertEquals(R.string.dish_streaming, ctrl.bindingFact.prefixRes)
+        assertEquals("Desk", ctrl.bindingFact.hostName)
+        assertEquals(R.string.dish_open_binding, ctrl.actionBar?.primaryLabelRes)
+
+        val binding = mapBindingCard(row)!!
+        assertEquals(StatusMarkKind.DOT, binding.status.mark)
+        assertEquals(StatusTone.SUCCESS, binding.status.tone)
+        assertEquals(3, binding.slotFact.text.intArg1)
+        assertEquals(12, binding.slotFact.text.intArg2)
     }
 
     @Test

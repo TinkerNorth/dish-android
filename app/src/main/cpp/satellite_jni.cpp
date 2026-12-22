@@ -763,17 +763,10 @@ Java_com_tinkernorth_dish_core_jni_SessionNative_isConnectionAlive(JNIEnv*, jobj
     });
 }
 
-JNIEXPORT jint JNICALL
-Java_com_tinkernorth_dish_core_jni_SessionNative_getServerEpoch(JNIEnv*, jobject, jint handle) {
-    return readOpenSession<jint>(handle, -1, [](const dish_session::Session& s) {
-        return s.serverEpoch.load(std::memory_order_acquire);
-    });
-}
-
-JNIEXPORT jint JNICALL
-Java_com_tinkernorth_dish_core_jni_SessionNative_getActiveBitmap(JNIEnv*, jobject, jint handle) {
-    return readOpenSession<jint>(handle, -1, [](const dish_session::Session& s) {
-        return s.activeBitmap.load(std::memory_order_acquire);
+JNIEXPORT jlong JNICALL Java_com_tinkernorth_dish_core_jni_SessionNative_getPackedHeartbeatAck(
+    JNIEnv*, jobject, const jint handle) {
+    return readOpenSession<jlong>(handle, 0, [](const dish_session::Session& s) {
+        return static_cast<jlong>(s.heartbeatAck.load(std::memory_order_acquire));
     });
 }
 
@@ -788,20 +781,6 @@ JNIEXPORT jlong JNICALL
 Java_com_tinkernorth_dish_core_jni_SessionNative_getSendCounter(JNIEnv*, jobject, jint handle) {
     return readOpenSession<jlong>(handle, 0, [](const dish_session::Session& s) {
         return (jlong)dish_counter::sendCounterView(s.counter);
-    });
-}
-
-JNIEXPORT jint JNICALL
-Java_com_tinkernorth_dish_core_jni_SessionNative_getVigemAvailable(JNIEnv*, jobject, jint handle) {
-    return readOpenSession<jint>(handle, -1, [](const dish_session::Session& s) {
-        return (jint)s.vigemAvailable.load(std::memory_order_acquire);
-    });
-}
-
-JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_SessionNative_getActiveControllerCount(
-    JNIEnv*, jobject, jint handle) {
-    return readOpenSession<jint>(handle, -1, [](const dish_session::Session& s) {
-        return (jint)s.activeControllerCount.load(std::memory_order_acquire);
     });
 }
 

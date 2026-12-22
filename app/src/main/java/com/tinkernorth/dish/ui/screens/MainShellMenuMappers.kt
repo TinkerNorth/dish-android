@@ -7,6 +7,7 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.LinkState
+import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
 import com.tinkernorth.dish.ui.connections.MoonlightRow
@@ -15,9 +16,10 @@ import com.tinkernorth.dish.ui.connections.SatelliteRow
 import com.tinkernorth.dish.ui.connections.bluetoothActionDisplay
 import com.tinkernorth.dish.ui.connections.mapSatelliteKnownCard
 import com.tinkernorth.dish.ui.connections.moonlightActionDisplay
+import com.tinkernorth.dish.ui.main.BindingPrimaryTarget
 import com.tinkernorth.dish.ui.main.ControllerPrimaryTarget
 import com.tinkernorth.dish.ui.main.ControllerRow
-import com.tinkernorth.dish.ui.main.MainUiState
+import com.tinkernorth.dish.ui.main.mapBindingCard
 import com.tinkernorth.dish.ui.main.mapControllerCard
 
 internal fun hasConnectionId(
@@ -69,35 +71,26 @@ internal fun resolveConnectionKindForShortcut(
     }
 }
 
-internal fun findGamepadSlotForDeepLink(
-    connectionId: String?,
-    mainUi: MainUiState,
-): String? =
-    if (connectionId != null) {
-        mainUi.slots.firstOrNull { it.boundConnectionId == connectionId }?.id
-    } else {
-        mainUi.slots.firstOrNull { it.boundConnectionId != null }?.id
-    }
-
-internal fun findTouchpadSlotForDeepLink(
-    slotId: String?,
-    mainUi: MainUiState,
-): String? =
-    if (slotId != null) {
-        slotId.takeIf { mainUi.pointerBySlot[it]?.touchpadOpenable == true }
-    } else {
-        mainUi.pointerBySlot.entries
-            .firstOrNull { it.value.touchpadOpenable }
-            ?.key
-    }
+internal fun bindingMenuInputFor(
+    row: ControllerRow,
+    hostFeatures: HostFeatureSet? = null,
+): BindingMenuInput? {
+    val display = mapBindingCard(row, hostFeatures = hostFeatures) ?: return null
+    val primary = display.primaryAction
+    return BindingMenuInput(
+        fixActionLabelRes = display.status.fix?.labelRes,
+        primaryActionLabelRes = primary?.labelRes,
+        primaryOpensEditor = primary?.target == BindingPrimaryTarget.EDIT_BINDING,
+    )
+}
 
 internal fun controllerMenuInputFor(row: ControllerRow): ControllerMenuInput {
     val display = mapControllerCard(row)
     return ControllerMenuInput(
         isBound = row.slot.boundConnectionId != null,
         fixActionLabelRes = display.status.fix?.labelRes,
-        primaryActionLabelRes = display.actionBar.primaryLabelRes,
-        primaryOpensConfig = display.actionBar.primaryTarget == ControllerPrimaryTarget.OPEN_CONFIG,
+        primaryActionLabelRes = display.actionBar?.primaryLabelRes,
+        primaryOpensConfig = display.actionBar?.primaryTarget == ControllerPrimaryTarget.OPEN_BINDING,
     )
 }
 

@@ -1,59 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="card_conn_this_phone">Dieses Telefon</string>
-    <string name="card_conn_bluetooth">Bluetooth</string>
-    <string name="card_conn_usb_direct">USB · Direkt</string>
-    <string name="card_conn_usb_standard">USB · Standard</string>
     <string name="card_battery_full">Voll</string>
 
-    <string name="card_status_streaming">Streamt</string>
-    <string name="card_status_connected">Verbunden</string>
-    <string name="card_status_not_connected">Nicht verbunden</string>
-    <string name="card_status_not_responding">Reagiert nicht</string>
-    <string name="card_status_checking_pc">PC wird geprüft…</string>
-    <string name="card_status_layout_guessed">Layout geschätzt</string>
     <string name="card_status_touchpad_needs_direct">Touchpad braucht Direkt</string>
     <string name="card_status_motion_needs_direct">Bewegung braucht Direkt</string>
     <string name="card_status_rumble_needs_direct">Vibration braucht Direkt</string>
-    <plurals name="card_status_n_features_need_direct">
-        <item quantity="one">%1$d Funktion braucht Direkt</item>
-        <item quantity="other">%1$d Funktionen brauchen Direkt</item>
-    </plurals>
-    <string name="card_status_mic_needs_access">Mikrofon braucht Zugriff</string>
-    <string name="card_status_motion_stopped">Bewegung gestoppt</string>
-    <string name="card_status_speaker_not_playing">Lautsprecher spielt nicht</string>
     <string name="card_status_haptics_not_playing">Haptik-Audio spielt nicht</string>
-    <plurals name="card_status_n_problems">
-        <item quantity="one">%1$d Problem</item>
-        <item quantity="other">%1$d Probleme</item>
-    </plurals>
-
-    <string name="card_fix_use_direct">Direkt nutzen</string>
-    <string name="card_fix_check_buttons">Tasten prüfen</string>
-    <string name="card_fix_allow">Erlauben</string>
-    <string name="card_fix_see_why">Grund ansehen</string>
-    <string name="card_fix_see_all">Alle ansehen</string>
 
     <string name="card_label_sends_to">Sendet an</string>
     <string name="card_label_emulate_as">Emuliert als</string>
     <string name="card_label_rates">Raten</string>
     <string name="card_value_not_set">Nicht festgelegt</string>
-    <string name="card_value_not_streaming">Streamt nicht</string>
     <string name="card_value_not_available">Nicht verfügbar</string>
 
-    <string name="card_sends_slot_of">Slot %1$d von %2$d</string>
-    <string name="card_sends_slot_of_held">Slot %1$d von %2$d, gehalten</string>
-    <string name="card_sends_held">Gehalten</string>
-    <string name="card_sends_applying">Wird angewendet…</string>
-    <string name="card_sends_waiting">Wartet</string>
-    <string name="card_sends_no_free_slot">Kein freier Slot</string>
-    <string name="card_sends_couldnt_bind">Zuordnung fehlgeschlagen</string>
-
-    <string name="card_action_bind">Zuordnen</string>
-    <string name="card_action_bind_elsewhere">Woanders zuordnen</string>
-    <string name="card_action_try_again">Erneut versuchen</string>
-    <string name="card_action_open_gamepad">Gamepad öffnen</string>
-    <string name="card_action_open_touchpad">Touchpad öffnen</string>
     <string name="card_action_open_mouse">Maus öffnen</string>
 
     <string name="pc_kind_satellite">Satellite</string>

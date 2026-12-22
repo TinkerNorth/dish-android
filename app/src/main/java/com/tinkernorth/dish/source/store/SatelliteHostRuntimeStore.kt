@@ -29,4 +29,16 @@ class SatelliteHostRuntimeStore
         fun clearConnection(hostId: String) {
             setState { if (hostId in it) it - hostId else it }
         }
+
+        fun migrateConnection(
+            oldId: String,
+            newId: String,
+        ) {
+            if (oldId == newId) return
+            setState { map ->
+                val prior = map[oldId] ?: return@setState map
+                val moved = if (newId in map) map else map + (newId to prior)
+                moved - oldId
+            }
+        }
     }

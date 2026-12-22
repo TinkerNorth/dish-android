@@ -23,6 +23,7 @@ import com.tinkernorth.dish.core.jni.PhysicalInputNative
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.input.Transport
 import com.tinkernorth.dish.source.notification.DishNotifications
+import com.tinkernorth.dish.source.store.LightBarEnabledStore
 import com.tinkernorth.dish.source.store.UsbDefaultPath
 import com.tinkernorth.dish.source.store.UsbDefaultPathStore
 import com.tinkernorth.dish.source.store.UsbPathPreferenceStore
@@ -43,6 +44,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -141,7 +143,7 @@ class UsbGamepadManagerTest {
         // an unstubbed choiceFor would read as Direct and short-circuit resolvePath. Pin it to "no pick".
         every { pathPrefs.choiceFor(vid, pid) } returns null
         val scope = CoroutineScope(SupervisorJob() + dispatcher)
-        val stores = UsbGamepadStores(pathPrefs, defaultPathStore, descriptors, UsbHardwareStore())
+        val stores = UsbGamepadStores(pathPrefs, defaultPathStore, descriptors, UsbHardwareStore(), lightBarStore)
         return UsbGamepadManager(ctx, registry, Provider { hub }, notifications, scope, native, stores)
     }
 
@@ -368,7 +370,7 @@ class UsbGamepadManagerTest {
         every { native.modelExpectsFrameworkGamepad(vid, pid) } returns true
         every { pathPrefs.choiceFor(vid, pid) } returns null
         val scope = CoroutineScope(SupervisorJob() + dispatcher)
-        val stores = UsbGamepadStores(pathPrefs, defaultPathStore, descriptors, UsbHardwareStore())
+        val stores = UsbGamepadStores(pathPrefs, defaultPathStore, descriptors, UsbHardwareStore(), lightBarStore)
         return UsbGamepadManager(ctx, registry, Provider { hub }, notifications, scope, native, stores)
     }
 
@@ -1010,7 +1012,7 @@ class UsbGamepadManagerTest {
         every { registry.devices } returns registryDevices
         every { pathPrefs.choiceFor(vid, pid) } returns null
         val scope = CoroutineScope(SupervisorJob() + dispatcher)
-        val stores = UsbGamepadStores(pathPrefs, defaultPathStore, descriptors, UsbHardwareStore())
+        val stores = UsbGamepadStores(pathPrefs, defaultPathStore, descriptors, UsbHardwareStore(), lightBarStore)
         return UsbGamepadManager(ctx, registry, Provider { hub }, notifications, scope, native, stores)
     }
 
@@ -1143,6 +1145,8 @@ class UsbGamepadManagerTest {
         assertEquals(UsbPhase.Direct, m.controllers.value[key]?.phase)
     }
 
+    private val lightBarStore = LightBarEnabledStore(null)
+
     @Test
     fun `reconcileForeground coalesces refreshTransports to a single call across multiple attached USB devices`() {
         val secondDevice = gamepadDevice(deviceNode = "usb-pad-2")
@@ -1152,5 +1156,29 @@ class UsbGamepadManagerTest {
         m.reconcileForeground()
 
         verify(exactly = 1) { registry.refreshTransports() }
+    }
+
+    @Test
+    fun `LightBarEnabledStore migrates across Standard to Direct and Direct to Standard even when unbound`() {
+        val m = claimTo(-1000)
+        registryDevices.value = mapOf(7 to frameworkPad(7))
+        lightBarStore.setEnabled("7", false)
+        m.install()
+
+        m.setPathChoice(vid, pid, PathChoice.Direct)
+        assertEquals(UsbPhase.Direct, m.controllers.value[key]?.phase)
+        assertFalse(lightBarStore.isEnabled("-1000"))
+        assertTrue(lightBarStore.isEnabled("7"))
+
+        registryDevices.value = emptyMap()
+        m.setPathChoice(vid, pid, PathChoice.Standard)
+        assertEquals(UsbPhase.AwaitingFramework, m.controllers.value[key]?.phase)
+
+        registryDevices.value = mapOf(9 to frameworkPad(9))
+        scheduler.runCurrent()
+
+        assertEquals(UsbPhase.Routed, m.controllers.value[key]?.phase)
+        assertFalse(lightBarStore.isEnabled("9"))
+        assertTrue(lightBarStore.isEnabled("-1000"))
     }
 }

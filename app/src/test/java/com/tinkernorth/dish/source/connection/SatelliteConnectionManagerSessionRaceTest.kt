@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.source.connection
 
+import com.tinkernorth.dish.core.model.packHeartbeatAck
 import com.tinkernorth.dish.core.net.HttpReply
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -29,7 +30,8 @@ private const val DEATH_MISSES = 5
 // The epoch a heartbeat ack reports when the satellite's topology drifted from the first session's
 // (granted at epoch 1), and the one it reports when no enriched ack has arrived.
 private const val DRIFTED_EPOCH = 9
-private const val NO_ACK_EPOCH = -1
+private val driftedAck = packHeartbeatAck(backendAvailable = false, activeControllers = 0, epoch = DRIFTED_EPOCH, activeBitmap = 0)
+private const val NO_ACK = 0L
 
 private const val SEND_COUNTER_FRESH = 0L
 
@@ -110,7 +112,7 @@ class SatelliteConnectionManagerSessionRaceTest : SatelliteConnectionManagerFixt
             viewAnswered.await()
             ok(view)
         }
-        every { controllerRepo.getServerEpoch(any()) } returnsMany listOf(DRIFTED_EPOCH, NO_ACK_EPOCH)
+        every { controllerRepo.getPackedHeartbeatAck(any()) } returnsMany listOf(driftedAck, NO_ACK)
         every { controllerRepo.getSendCounter(any()) } returnsMany listOf(COUNTER_REPUSH_THRESHOLD, SEND_COUNTER_FRESH)
         scope.testScheduler.advanceTimeBy(ONE_TICK_MS)
         scope.testScheduler.runCurrent()
@@ -153,7 +155,7 @@ class SatelliteConnectionManagerSessionRaceTest : SatelliteConnectionManagerFixt
         val answered = CompletableDeferred<Unit>()
         coEvery { discoveryRepo.getSession(any(), any(), any(), any(), any()) } coAnswers { replyAfterGate(answered, REJECTED) }
         every { controllerRepo.openSocket(any(), any()) } returns 6
-        every { controllerRepo.getServerEpoch(any()) } returnsMany listOf(DRIFTED_EPOCH, NO_ACK_EPOCH)
+        every { controllerRepo.getPackedHeartbeatAck(any()) } returnsMany listOf(driftedAck, NO_ACK)
         every { controllerRepo.getSendCounter(any()) } returnsMany listOf(COUNTER_REPUSH_THRESHOLD, SEND_COUNTER_FRESH)
         scope.testScheduler.advanceTimeBy(ONE_TICK_MS)
         scope.testScheduler.runCurrent()
@@ -180,7 +182,7 @@ class SatelliteConnectionManagerSessionRaceTest : SatelliteConnectionManagerFixt
             sessionPutsGrant("conn_2", "conn_3")
             coEvery { discoveryRepo.getSession(any(), any(), any(), any(), any()) } returns
                 ok(matchingViewBody(epoch = DRIFTED_EPOCH))
-            every { controllerRepo.getServerEpoch(any()) } returnsMany listOf(DRIFTED_EPOCH, NO_ACK_EPOCH)
+            every { controllerRepo.getPackedHeartbeatAck(any()) } returnsMany listOf(driftedAck, NO_ACK)
             every { controllerRepo.getSendCounter(any()) } returnsMany listOf(COUNTER_REPUSH_THRESHOLD, SEND_COUNTER_FRESH)
 
             scope.testScheduler.advanceTimeBy(ONE_TICK_MS)
@@ -295,7 +297,7 @@ class SatelliteConnectionManagerSessionRaceTest : SatelliteConnectionManagerFixt
         runMgrTest(io) { mgr, _ ->
             stubLiveSession()
             connectLive(mgr)
-            every { controllerRepo.getServerEpoch(any()) } returnsMany listOf(DRIFTED_EPOCH, NO_ACK_EPOCH)
+            every { controllerRepo.getPackedHeartbeatAck(any()) } returnsMany listOf(driftedAck, NO_ACK)
             coEvery { discoveryRepo.getSession(any(), any(), any(), any(), any()) } returns
                 ok(matchingViewBody(epoch = DRIFTED_EPOCH))
             io.holdNext = 1

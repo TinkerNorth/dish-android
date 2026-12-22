@@ -44,13 +44,20 @@ data class DishFactRowUi(
     val value: String,
     val tone: DishTone = DishTone.ON_SURFACE,
     val mark: DishMarkKind? = null,
+    val markTone: DishTone = tone,
     val actionLabel: String? = null,
+)
+
+@Immutable
+data class DishCapabilityGlyphUi(
+    @param:DrawableRes val iconRes: Int,
+    val label: String,
 )
 
 @Immutable
 data class DishActionUi(
     val label: String,
-    @DrawableRes val iconRes: Int? = null,
+    @param:DrawableRes val iconRes: Int? = null,
     val filled: Boolean = false,
     val enabled: Boolean = true,
     val disabledReason: String? = null,
@@ -58,19 +65,38 @@ data class DishActionUi(
 )
 
 @Immutable
+data class DishBindingCardUi(
+    val id: String,
+    val name: String,
+    @param:DrawableRes val glyphRes: Int,
+    val destinationName: String,
+    val batteryText: String? = null,
+    val batteryTone: DishTone = DishTone.MUTED,
+    val status: DishStatusUi,
+    val emulateAs: DishFactRowUi,
+    val slot: DishFactRowUi,
+    val rates: DishFactRowUi,
+    val primaryAction: DishActionUi? = null,
+    val editActionLabel: String,
+    @param:DrawableRes val editIconRes: Int,
+    val fixActionLabel: String? = null,
+    val selected: Boolean = false,
+)
+
+@Immutable
 data class DishControllerCardUi(
     val id: String,
     val name: String,
-    @DrawableRes val glyphRes: Int,
+    @param:DrawableRes val glyphRes: Int,
     val transportLabel: String,
     val batteryText: String? = null,
     val batteryTone: DishTone = DishTone.MUTED,
     val status: DishStatusUi,
-    val sendsTo: DishFactRowUi,
-    val emulateAs: DishFactRowUi,
-    val rates: DishFactRowUi? = null,
+    val supportsLabel: String,
+    val capabilityGlyphs: DishList<DishCapabilityGlyphUi> = emptyDishList(),
+    val supportsFallbackText: String,
+    val bindingFact: DishFactRowUi,
     val primaryAction: DishActionUi? = null,
-    val secondaryAction: DishActionUi? = null,
     val fixActionLabel: String? = null,
     val selected: Boolean = false,
 )

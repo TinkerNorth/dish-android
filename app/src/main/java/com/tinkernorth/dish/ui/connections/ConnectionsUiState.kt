@@ -7,6 +7,7 @@ import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.HostFeatureSet
+import com.tinkernorth.dish.core.model.isSatelliteBackendUnavailable
 import com.tinkernorth.dish.core.net.DISH_PROTOCOL_SESSION_POINTER
 import com.tinkernorth.dish.core.net.DishProtocolCompat
 import com.tinkernorth.dish.core.net.dishProtocolCompatFor
@@ -44,6 +45,7 @@ sealed interface SatelliteRow {
         val mouseControlDenyReason: String? = null,
         val protocolVersion: Int = 0,
         val boundPadNames: List<String> = emptyList(),
+        val registeredPadNames: List<String> = boundPadNames,
         val maxSlots: Int = DEFAULT_SATELLITE_SLOTS,
         val otherSlots: Int = 0,
         val pointerActiveOnPhone: Boolean = false,
@@ -181,8 +183,13 @@ fun satelliteRows(
             val mouseSupported = feat?.mouseControl ?: HostFeatureSet.SATELLITE_DEFAULT.mouseControl
             val occ = context.occupancyById[summary.id]
             val diag = context.diagnosticsById[summary.id]
-            val otherSlots = otherSlotsFor(occ, summary.boundSlotIds.size)
-            val backendDown = feat?.backendUnavailable == true || occ?.vigemAvailable == false
+            val otherSlots = otherSlotsFor(occ, summary.registeredSlotIds.size)
+            val backendDown =
+                isSatelliteBackendUnavailable(
+                    capabilitiesBackendUnavailable = feat?.backendUnavailable == true,
+                    ackBackendAvailable = occ?.vigemAvailable,
+                    ackActiveControllers = occ?.totalActiveControllers ?: 0,
+                )
             val retrySec = remainingRetrySeconds(diag?.retryAtMs, context.nowMs)
             add(
                 SatelliteRow.Known(
@@ -192,6 +199,7 @@ fun satelliteRows(
                     mouseControlDenyReason = feat?.mouseControlDenyReason,
                     protocolVersion = version ?: 0,
                     boundPadNames = summary.boundSlotIds.mapNotNull { context.padNames[it] },
+                    registeredPadNames = summary.registeredSlotIds.mapNotNull { context.padNames[it] },
                     maxSlots = context.maxSlotsById[summary.id] ?: DEFAULT_SATELLITE_SLOTS,
                     otherSlots = otherSlots,
                     pointerActiveOnPhone =

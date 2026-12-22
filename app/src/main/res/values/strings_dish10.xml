@@ -42,7 +42,6 @@
     </plurals>
     <string name="controller_remap_pick_title">Remap %1$s to</string>
     <string name="controller_remap_title">Button remap</string>
-    <string name="controller_section_this_controller">This controller</string>
     <string name="controller_toggles_eyebrow">Controller controls</string>
     <string name="controller_tuning_eyebrow">Sticks and buttons</string>
     <string name="detail_select_item_placeholder">Select an item to inspect its details.</string>
@@ -167,4 +166,49 @@
         <item quantity="one">%1$s · %2$d pad</item>
         <item quantity="other">%1$s · %2$d pads</item>
     </plurals>
+    <string name="home_section_bindings">Bindings</string>
+    <string name="home_ready_single">Ready · %1$s</string>
+    <plurals name="home_pcs_ready">
+        <item quantity="one">%1$d PC ready</item>
+        <item quantity="other">%1$d PCs ready</item>
+    </plurals>
+    <plurals name="home_connections_ready">
+        <item quantity="one">%1$d connection ready</item>
+        <item quantity="other">%1$d connections ready</item>
+    </plurals>
+    <plurals name="home_controllers_ready_to_bind">
+        <item quantity="one">%1$d controller ready to bind</item>
+        <item quantity="other">%1$d controllers ready to bind</item>
+    </plurals>
+    <string name="edit_binding_title">Edit binding</string>
+    <string name="edit_binding_new_title">Bind controller</string>
+    <string name="edit_binding_controller_settings">Controller settings</string>
+    <string name="edit_binding_live_telemetry">Live link</string>
+    <string name="edit_binding_switch_to_direct">Switch to Direct</string>
+    <string name="controller_detail_binding_eyebrow">Binding</string>
+    <string name="controller_detail_capabilities_eyebrow">Capabilities</string>
+    <string name="controller_detail_onscreen_eyebrow">On-screen pad</string>
+    <string name="controller_detail_pad_skin_title">Pad skin</string>
+    <string name="controller_detail_pad_skin_auto">Auto</string>
+    <string name="controller_detail_pad_skin_body">Matches the emulated controller when set to Auto.</string>
+    <string name="controller_detail_light_bar_title">Light bar</string>
+    <string name="controller_detail_hardware_telemetry">Live input</string>
+    <string name="controller_detail_tools_eyebrow">Hardware tools</string>
+    <string name="pc_detail_active_bindings">Active bindings</string>
+    <string name="pc_detail_bind_controller">Bind a controller</string>
+    <string name="pc_detail_bind_controller_title">Bind a controller to %1$s</string>
+    <string name="pc_detail_edit_address">Edit address</string>
+    <string name="pc_detail_telemetry_eyebrow">Connection telemetry</string>
+    <string name="pc_detail_telemetry_rtt">Latency</string>
+    <string name="pc_detail_telemetry_protocol">Protocol</string>
+    <string name="pc_detail_telemetry_backend">Backend</string>
+    <string name="pc_detail_telemetry_slots">Active slots</string>
+    <string name="pc_detail_telemetry_protocol_v">v%1$d</string>
+    <string name="pc_detail_telemetry_backend_ok">Ready</string>
+    <string name="pc_detail_telemetry_backend_unavailable">Unavailable</string>
+    <string name="edit_address_title">Edit address</string>
+    <string name="edit_address_save">Save address</string>
+    <string name="deep_link_binding_missing">That binding is not available.</string>
+    <string name="pc_detail_copy_address">Copy address</string>
+    <string name="pc_detail_address_copied">Address copied</string>
 </resources>

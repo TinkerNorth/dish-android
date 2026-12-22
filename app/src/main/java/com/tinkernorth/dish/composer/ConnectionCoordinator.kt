@@ -12,6 +12,7 @@ import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.SatelliteSessionState
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnection
 import com.tinkernorth.dish.source.store.ControllerTypeStore
+import com.tinkernorth.dish.source.store.LightBarEnabledStore
 import com.tinkernorth.dish.source.store.SatelliteHostFacts
 import com.tinkernorth.dish.source.store.SlotBindingStore
 import kotlinx.coroutines.flow.StateFlow
@@ -43,7 +44,19 @@ data class ConnectionSummary(
     // again (a satellite by the person, a Bluetooth host by its next start), so no pad bound to it is
     // waiting for it.
     val closedByThePerson: Boolean = false,
-)
+    private val unregisteredSlotIds: Set<String> = emptySet(),
+) {
+    val registeredSlotIds: List<String> = if (unregisteredSlotIds.isEmpty()) boundSlotIds else boundSlotIds - unregisteredSlotIds
+}
+
+@Singleton
+class SlotBindingStores
+    @Inject
+    constructor(
+        val bindings: SlotBindingStore,
+        val types: ControllerTypeStore,
+        val lightBar: LightBarEnabledStore,
+    )
 
 @Singleton
 class ConnectionCoordinator
@@ -53,12 +66,36 @@ class ConnectionCoordinator
         private val bt: BluetoothGamepadRegistry,
         private val moonlight: com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager,
         private val store: ConnectionStore,
-        private val bindingStore: SlotBindingStore,
-        private val typeStore: ControllerTypeStore,
+        private val slotStores: SlotBindingStores,
         private val hostFacts: SatelliteHostFacts,
         private val composer: ConnectionsComposer,
         private val gamepadRegistry: PhysicalGamepadRegistry,
     ) {
+        internal constructor(
+            satellite: SatelliteConnectionManager,
+            bt: BluetoothGamepadRegistry,
+            moonlight: com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager,
+            store: ConnectionStore,
+            bindingStore: SlotBindingStore,
+            typeStore: ControllerTypeStore,
+            hostFacts: SatelliteHostFacts,
+            composer: ConnectionsComposer,
+            gamepadRegistry: PhysicalGamepadRegistry,
+        ) : this(
+            satellite = satellite,
+            bt = bt,
+            moonlight = moonlight,
+            store = store,
+            slotStores = SlotBindingStores(bindingStore, typeStore, LightBarEnabledStore(null)),
+            hostFacts = hostFacts,
+            composer = composer,
+            gamepadRegistry = gamepadRegistry,
+        )
+
+        private val bindingStore: SlotBindingStore get() = slotStores.bindings
+        private val typeStore: ControllerTypeStore get() = slotStores.types
+        private val lightBarStore: LightBarEnabledStore get() = slotStores.lightBar
+
         val bindings: StateFlow<Map<String, String>> = bindingStore.state
         val satTypes: StateFlow<Map<Pair<String, String>, Int>> = typeStore.state
 
@@ -142,6 +179,20 @@ class ConnectionCoordinator
             }
         }
 
+        fun retargetConnectionBindings(
+            fromConnectionId: String,
+            toConnectionId: String,
+        ) {
+            if (fromConnectionId == toConnectionId) return
+            val slots = bindingStore.slotsFor(fromConnectionId).toList()
+            for (slotId in slots) {
+                val type = typeStore.typeFor(fromConnectionId, slotId)
+                if (type != null) typeStore.setType(toConnectionId, slotId, type)
+                bindingStore.bind(slotId, toConnectionId)
+                if (type != null) typeStore.clear(fromConnectionId, slotId)
+            }
+        }
+
         // The binding re-keys in ONE store emission, so the topology diff reads it as a
         // same-type remove+add pair and renames the connection slot in place (index kept,
         // no server-side unplug/replug).
@@ -150,6 +201,7 @@ class ConnectionCoordinator
             toSlotId: String,
         ) {
             if (fromSlotId == toSlotId) return
+            lightBarStore.migrate(fromSlotId, toSlotId)
             val connId = bindingStore.connectionFor(fromSlotId) ?: return
             val type = typeStore.typeFor(connId, fromSlotId)
             if (type != null) typeStore.setType(connId, toSlotId, type)
@@ -167,9 +219,12 @@ class ConnectionCoordinator
             twinSlotId: String?,
             syntheticSlotId: String,
         ) {
-            if (twinSlotId != null && bindingStore.connectionFor(twinSlotId) != null) {
-                migrateSlotBinding(twinSlotId, syntheticSlotId)
-                return
+            if (twinSlotId != null) {
+                lightBarStore.migrate(twinSlotId, syntheticSlotId)
+                if (bindingStore.connectionFor(twinSlotId) != null) {
+                    migrateSlotBinding(twinSlotId, syntheticSlotId)
+                    return
+                }
             }
             val target =
                 connections.value.singleOrNull {

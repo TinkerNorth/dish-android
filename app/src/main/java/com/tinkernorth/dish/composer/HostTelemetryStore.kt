@@ -46,6 +46,8 @@ data class HostLiveTelemetry(
     val otherSlots: Int = 0,
     val maxSlots: Int = 0,
     val retryAtMs: Long? = null,
+    val ackBackendAvailable: Boolean? = null,
+    val ackActiveControllers: Int = 0,
 )
 
 private data class HostTopologySnapshot(
@@ -174,7 +176,8 @@ class HostTelemetryStore
         ): HostLiveTelemetry {
             val isLive = conn?.state?.value == SatelliteSessionState.Live
             val occ = if (isLive) conn.occupancy.value else null
-            val ownSlots = conn?.slots?.value?.size ?: 0
+            val slots = conn?.slots?.value.orEmpty()
+            val ownSlots = slots.values.count { it.registered }
             val maxSlots =
                 conn
                     ?.sessionFacts
@@ -194,6 +197,8 @@ class HostTelemetryStore
                 otherSlots = satelliteOtherSlots(occ, ownSlots),
                 maxSlots = maxSlots,
                 retryAtMs = diag?.retryAtMs,
+                ackBackendAvailable = occ?.vigemAvailable,
+                ackActiveControllers = occ?.totalActiveControllers ?: 0,
             )
         }
 

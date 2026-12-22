@@ -35,16 +35,12 @@ void handleHeartbeatAck(Session& s, const uint8_t* decrypted, const uint16_t msg
     // Kotlin-side reconcile against involuntary server-side topology loss.
     if (msgLen >= dish_wire::HEARTBEAT_ACK_ENRICHED_BYTES &&
         decLen >= 4 + dish_wire::HEARTBEAT_ACK_ENRICHED_BYTES) {
-        uint8_t backend = decrypted[4];
-        uint8_t count = decrypted[5];
-        const int32_t epoch =
-            dish_bits::asInt32(dish_bits::u32(dish_bits::loadBe16(decrypted + 6)));
-        const int32_t bitmap =
-            dish_bits::asInt32(dish_bits::u32(dish_bits::loadBe16(decrypted + 8)));
-        s.vigemAvailable.store((int8_t)(backend != 0U ? 1 : 0), std::memory_order_release);
-        s.activeControllerCount.store((int8_t)count, std::memory_order_release);
-        s.serverEpoch.store(epoch, std::memory_order_release);
-        s.activeBitmap.store(bitmap, std::memory_order_release);
+        const uint8_t backend = decrypted[4];
+        const uint8_t count = decrypted[5];
+        const uint16_t epoch = dish_bits::loadBe16(decrypted + 6);
+        const uint16_t bitmap = dish_bits::loadBe16(decrypted + 8);
+        s.heartbeatAck.store(dish_session::packHeartbeatAck(backend != 0U, count, epoch, bitmap),
+                             std::memory_order_release);
     }
 }
 

@@ -4,6 +4,7 @@ package com.tinkernorth.dish.ui.connections
 
 import android.content.Context
 import android.os.SystemClock
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tinkernorth.dish.R
@@ -19,6 +20,7 @@ import com.tinkernorth.dish.core.model.DiscoverySource
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.SlotCapabilities
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
+import com.tinkernorth.dish.core.model.isSatelliteBackendUnavailable
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.repository.ConnectionStore
@@ -253,6 +255,59 @@ class ConnectionsViewModel
                 ::sessionTelemetryOf,
             ).distinctUntilChanged()
 
+        /**
+         * O(visible) live telemetry leaf for [PcDetailScreen] carrying RTT, protocol version,
+         * backend availability, and active slot occupancy without rebuilding [ConnectionsUiState].
+         */
+        fun pcDetailTelemetryFor(connectionId: String): Flow<PcLiveDetailTelemetry> =
+            combine(
+                hostTelemetry.telemetryFor(connectionId),
+                summaryFlowFor(connectionId),
+                hostFeatures.state.map { it[connectionId] }.distinctUntilChanged(),
+                ::detailTelemetryOf,
+            ).distinctUntilChanged()
+
+        private fun detailTelemetryOf(
+            live: HostLiveTelemetry?,
+            summary: ConnectionSummary?,
+            features: HostFeatureSet?,
+        ): PcLiveDetailTelemetry {
+            val isLive = summary?.live == LinkState.Connected || summary?.live == LinkState.Unstable
+            if (!isLive || summary.kind == ConnectionKind.BLUETOOTH) {
+                return PcLiveDetailTelemetry(isLive = false)
+            }
+            val ownSlots = ownSlotsFor(summary.kind, live, summary)
+            val otherSlots = if (summary.kind == ConnectionKind.SATELLITE) live?.otherSlots ?: 0 else 0
+            val maxSlots = maxSlotsFor(summary.kind, live)
+            val satConn = if (summary.kind == ConnectionKind.SATELLITE) satellite.get(summary.id) else null
+            val protocolVersion =
+                satConn
+                    ?.sessionFacts
+                    ?.value
+                    ?.protocolVersion
+                    ?.takeIf { it > 0 }
+                    ?: features?.protocolVersion?.takeIf { it > 0 }
+            val backendAvailable =
+                if (summary.kind == ConnectionKind.SATELLITE) {
+                    !isSatelliteBackendUnavailable(
+                        capabilitiesBackendUnavailable = features?.backendUnavailable == true,
+                        ackBackendAvailable = live?.ackBackendAvailable,
+                        ackActiveControllers = live?.ackActiveControllers ?: 0,
+                    )
+                } else {
+                    null
+                }
+            return PcLiveDetailTelemetry(
+                isLive = true,
+                rttMs = live?.rttMs,
+                protocolVersion = protocolVersion,
+                backendAvailable = backendAvailable,
+                ownSlots = ownSlots,
+                otherSlots = otherSlots,
+                maxSlots = maxSlots,
+            )
+        }
+
         private fun summaryFlowFor(connectionId: String): Flow<ConnectionSummary?> =
             hub.connections
                 .map { conns -> conns.firstOrNull { it.id == connectionId } }
@@ -294,7 +349,7 @@ class ConnectionsViewModel
         ): Int =
             when (kind) {
                 ConnectionKind.MOONLIGHT -> maxOf(live?.ownSlots ?: 0, summary?.boundSlotIds?.size ?: 0)
-                ConnectionKind.SATELLITE, ConnectionKind.BLUETOOTH -> summary?.boundSlotIds?.size ?: 0
+                ConnectionKind.SATELLITE, ConnectionKind.BLUETOOTH -> summary?.registeredSlotIds?.size ?: 0
                 null -> live?.ownSlots ?: 0
             }
 
@@ -318,7 +373,7 @@ class ConnectionsViewModel
             otherSlots: Int,
         ): String? {
             if (!online || summary == null || summary.kind == ConnectionKind.BLUETOOTH) return null
-            val boundPadNames = summary.boundSlotIds.mapNotNull { padNames[it] }
+            val boundPadNames = summary.registeredSlotIds.mapNotNull { padNames[it] }
             return onlineSessionValue(boundPadNames, ownSlots, maxSlots, otherSlots)
                 .text
                 ?.let { spec -> resolveCardText(context, spec) }
@@ -443,6 +498,91 @@ class ConnectionsViewModel
                     )
             }
 
+        internal suspend fun updateRememberedSatelliteAddress(
+            connectionId: String,
+            address: ParsedSatelliteAddress,
+            onHostIdChanged: (oldId: String, newId: String) -> Unit = { _, _ -> },
+            onPairingRequired: (DiscoveredServer) -> Unit = ::openSatellitePairing,
+        ): CustomConnectionSubmitResult =
+            when (
+                val result =
+                    satellite.updateRememberedAddress(
+                        connectionId = connectionId,
+                        host = address.host,
+                        udpPort = address.udpPort,
+                        httpPort = address.httpsPort,
+                        pairPort = address.httpsPort,
+                        beforeReconnect = hub::retargetConnectionBindings,
+                    )
+            ) {
+                is ManualSatelliteConnectResult.Connected -> {
+                    if (result.connectionId != connectionId) onHostIdChanged(connectionId, result.connectionId)
+                    CustomConnectionSubmitResult.Done
+                }
+                is ManualSatelliteConnectResult.PairingRequired -> {
+                    val nextId = satelliteConnectionIdFor(result.server)
+                    if (nextId != connectionId) onHostIdChanged(connectionId, nextId)
+                    onPairingRequired(result.server)
+                    CustomConnectionSubmitResult.Done
+                }
+                is ManualSatelliteConnectResult.Failed ->
+                    CustomConnectionSubmitResult.Error(
+                        connectionErrorWords(result.error, ContextStringLookup(context)).body,
+                    )
+            }
+
+        internal suspend fun updateRememberedMoonlightAddress(
+            connectionId: String,
+            hostPort: ParsedHostPort,
+            onHostIdChanged: (oldId: String, newId: String) -> Unit = { _, _ -> },
+            onPairMoonlight: (MoonlightHost) -> Unit = ::pairMoonlight,
+        ): CustomConnectionSubmitResult =
+            when (
+                val result =
+                    moonlight.updateRememberedAddress(
+                        oldHostId = connectionId,
+                        address = hostPort.host,
+                        httpPort = hostPort.port,
+                        beforeRemoveOld = hub::retargetConnectionBindings,
+                    )
+            ) {
+                is MoonlightManualAddResult.Added -> {
+                    if (result.host.id != connectionId) onHostIdChanged(connectionId, result.host.id)
+                    if (!result.alreadyPaired) onPairMoonlight(result.host)
+                    CustomConnectionSubmitResult.Done
+                }
+                is MoonlightManualAddResult.Failed ->
+                    CustomConnectionSubmitResult.Error(
+                        moonlightErrorText(result.error, ContextStringLookup(context)),
+                    )
+            }
+
+        internal fun rememberedSatelliteAddressPrefill(connectionId: String): Pair<String, String>? {
+            val remembered = store.remembered().firstOrNull { it.id == connectionId } ?: return null
+            val hostPort =
+                if (remembered.httpPort > 0 && remembered.httpPort != DEFAULT_SATELLITE_HTTP_PORT) {
+                    "${remembered.ip}:${remembered.httpPort}"
+                } else {
+                    remembered.ip
+                }
+            val udp =
+                if (remembered.udpPort > 0 && remembered.udpPort != DEFAULT_SATELLITE_UDP_PORT) {
+                    remembered.udpPort.toString()
+                } else {
+                    ""
+                }
+            return hostPort to udp
+        }
+
+        internal fun rememberedMoonlightAddressPrefill(connectionId: String): String? {
+            val host = moonlight.rememberedHost(connectionId) ?: return null
+            return if (host.httpPort > 0 && host.httpPort != MoonlightHost.DEFAULT_HTTP_PORT) {
+                "${host.address}:${host.httpPort}"
+            } else {
+                host.address
+            }
+        }
+
         private val activePairingState = MutableStateFlow<ActivePairingState?>(null)
         internal val activePairing: StateFlow<ActivePairingState?> = activePairingState.asStateFlow()
 
@@ -541,6 +681,17 @@ class ConnectionsViewModel
         }
     }
 
+@Immutable
+data class PcLiveDetailTelemetry(
+    val isLive: Boolean = false,
+    val rttMs: Long? = null,
+    val protocolVersion: Int? = null,
+    val backendAvailable: Boolean? = null,
+    val ownSlots: Int = 0,
+    val otherSlots: Int = 0,
+    val maxSlots: Int = 0,
+)
+
 private fun occupancyMapFlow(conns: Map<String, SatelliteConnection>): Flow<Map<String, SatelliteLiveOccupancy>> {
     if (conns.isEmpty()) return flowOf(emptyMap())
     val flows =
@@ -553,3 +704,5 @@ private fun occupancyMapFlow(conns: Map<String, SatelliteConnection>): Flow<Map<
 private const val STOP_TIMEOUT_MS = 5_000L
 private const val PAIRING_COUNTDOWN_SECONDS = 120
 private const val PAIRING_COUNTDOWN_MS = PAIRING_COUNTDOWN_SECONDS * 1_000L
+private const val DEFAULT_SATELLITE_HTTP_PORT = 9443
+private const val DEFAULT_SATELLITE_UDP_PORT = 9876

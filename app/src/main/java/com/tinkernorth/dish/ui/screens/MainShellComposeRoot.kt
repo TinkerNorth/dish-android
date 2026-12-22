@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ForegroundDiscoveryCoordinator
 import com.tinkernorth.dish.composer.MicIndicatorCoordinator
 import com.tinkernorth.dish.composer.PlayComposer
@@ -131,6 +132,7 @@ private fun ShellChromeAndContentLeaf(
                     nav.activePairing != null ||
                     nav.pendingContextUnbind != null ||
                     nav.pendingContextForget != null ||
+                    nav.pendingBindControllerPicker != null ||
                     sources.viewModels.btPairing.ui.value.open
             }
         }
@@ -170,13 +172,26 @@ private fun ShellOverlaysLeaf(sources: MainShellComposeSources) {
     val onSubmitMoonlight = remember(controller) { DishSuspendCallback(controller::submitManualMoonlight) }
 
     if (overlay.showAddAddressSheet) {
+        val prefill = overlay.addAddressPrefill
+        val editing = prefill?.editingConnectionId != null
         AddByAddressModalSheet(
-            initialKind = overlay.addAddressPrefill?.kind ?: AddHostTargetKind.SATELLITE,
-            initialHostPort = overlay.addAddressPrefill?.host.orEmpty(),
-            initialUdpPort = overlay.addAddressPrefill?.udpPort.orEmpty(),
+            initialKind = prefill?.kind ?: AddHostTargetKind.SATELLITE,
+            initialHostPort = prefill?.host.orEmpty(),
+            initialUdpPort = prefill?.udpPort.orEmpty(),
+            titleRes = if (editing) R.string.edit_address_title else R.string.dish_custom_connection,
+            submitLabelRes = if (editing) R.string.edit_address_save else R.string.dish_connect,
+            lockKind = editing,
             onSubmitSatellite = onSubmitSatellite,
             onSubmitMoonlight = onSubmitMoonlight,
             onDismiss = { onIntent(ShellIntent.DismissAddAddressSheet) },
+        )
+    }
+    val bindPicker = overlay.pendingBindControllerPicker
+    if (bindPicker != null) {
+        BindControllerPickerDialog(
+            prompt = bindPicker,
+            onSelect = { slotId -> onIntent(ShellIntent.SelectBindControllerFromPicker(slotId, bindPicker.connectionId)) },
+            onDismiss = { onIntent(ShellIntent.DismissBindControllerPicker) },
         )
     }
     if (overlay.showDiscardNavDialog) {

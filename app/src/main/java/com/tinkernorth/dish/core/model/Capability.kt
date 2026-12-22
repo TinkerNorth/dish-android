@@ -142,9 +142,15 @@ data class HostFeatureSet(
     val protocolVersion: Int = 0,
     // Machine-readable mouse-control deny cause: "disabledByHost" (P17) vs "notSupported" (P25).
     val mouseControlDenyReason: String? = null,
-    // True when the host reported a virtual-controller backend that is currently unavailable.
-    val backendUnavailable: Boolean = false,
+    // Separate passive capabilities-probe and live controller-apply backend unavailability flags.
+    val backendStatus: HostBackendStatus = HostBackendStatus.HEALTHY,
 ) {
+    val backendUnavailable: Boolean get() = backendStatus.unavailable
+
+    val probedBackendUnavailable: Boolean get() = backendStatus.probedUnavailable
+
+    val applyBackendUnavailable: Boolean get() = backendStatus.applyUnavailable
+
     val extendedMouse: Boolean get() = mouseControl && protocolVersion >= DISH_PROTOCOL_EXTENDED_MOUSE
 
     val sessionScopedPointer: Boolean get() = mouseControl && protocolVersion >= DISH_PROTOCOL_SESSION_POINTER
@@ -214,7 +220,12 @@ internal fun hostFeaturesFromServerCapabilities(caps: ServerCapabilitiesDto): Ho
     val mouseDto = caps.host.mouseControl
     val mouseAllowed = mouseDto.supported
     val denyReason = resolveMouseDenyReason(mouseDto, hasHostBlock = caps.host.catalog.supported)
-    val backendDown = caps.backend.id.isNotBlank() && !caps.backend.available
+    val backendDown =
+        if (caps.backend.id.isNotBlank()) {
+            !caps.backend.available
+        } else {
+            caps.backends.any { it.id.isNotBlank() } && caps.backends.none { it.available }
+        }
     return HostFeatureSet(
         hasCatalog = caps.host.catalog.supported,
         mouseControl = mouseAllowed,
@@ -225,7 +236,7 @@ internal fun hostFeaturesFromServerCapabilities(caps: ServerCapabilitiesDto): Ho
         controllerHapticAudio = block?.let { it.enabled && it.hapticAudio } ?: false,
         protocolVersion = caps.protocolVersion,
         mouseControlDenyReason = denyReason,
-        backendUnavailable = backendDown,
+        backendStatus = HostBackendStatus(probedUnavailable = backendDown),
     )
 }
 

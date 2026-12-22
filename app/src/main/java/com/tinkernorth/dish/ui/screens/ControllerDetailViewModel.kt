@@ -5,6 +5,7 @@ package com.tinkernorth.dish.ui.screens
 
 import android.content.Context
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Stable
 import androidx.lifecycle.ViewModel
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.CONTROLLER_TYPE_XBOX
@@ -14,6 +15,7 @@ import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.effectiveTrackpadPick
 import com.tinkernorth.dish.composer.trackpadPickChoices
 import com.tinkernorth.dish.core.model.Feature
+import com.tinkernorth.dish.core.model.GamepadSkin
 import com.tinkernorth.dish.core.model.SlotCapabilities
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
@@ -22,8 +24,12 @@ import com.tinkernorth.dish.repository.TrackpadPick
 import com.tinkernorth.dish.source.store.ButtonRemapStore
 import com.tinkernorth.dish.source.store.ControllerDeadzoneStore
 import com.tinkernorth.dish.source.store.GlobalFeatureSettings
+import com.tinkernorth.dish.source.store.LastPadSkinStore
+import com.tinkernorth.dish.source.store.LightBarEnabledStore
 import com.tinkernorth.dish.source.store.MicEnabledStore
 import com.tinkernorth.dish.source.store.MotionEnabledStore
+import com.tinkernorth.dish.source.store.PadSkinPreferenceStore
+import com.tinkernorth.dish.source.store.PadTitleBarStore
 import com.tinkernorth.dish.source.store.RemapButton
 import com.tinkernorth.dish.source.store.RumbleEnabledStore
 import com.tinkernorth.dish.source.store.SlotToggleStores
@@ -33,9 +39,11 @@ import com.tinkernorth.dish.source.system.MicPermissionGate
 import com.tinkernorth.dish.source.usb.PathChoice
 import com.tinkernorth.dish.source.usb.PhysicalPadSources
 import com.tinkernorth.dish.ui.main.ControllerRow
+import com.tinkernorth.dish.ui.main.EmulateAsDisplay
 import com.tinkernorth.dish.ui.main.InputPathMode
 import com.tinkernorth.dish.ui.main.LogicalControllerIdentity
 import com.tinkernorth.dish.ui.main.SlotInputType
+import com.tinkernorth.dish.ui.main.controllerEmulateAsDisplay
 import com.tinkernorth.dish.ui.main.hasLiveUsbModel
 import com.tinkernorth.dish.ui.main.identityForDevice
 import com.tinkernorth.dish.ui.main.inlineDirectUsbTwinFor
@@ -47,6 +55,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
+import javax.inject.Singleton
 
 data class UnboundUndoToken(
     val slotId: String,
@@ -54,10 +63,19 @@ data class UnboundUndoToken(
     val emulatedType: Int,
 )
 
-@HiltViewModel
-class ControllerDetailViewModel
+@Stable
+@Singleton
+class OnScreenPadStores
     @Inject
     constructor(
+        val skinPreference: PadSkinPreferenceStore,
+        val titleBar: PadTitleBarStore,
+        val lastSkin: LastPadSkinStore,
+    )
+
+@HiltViewModel
+class ControllerDetailViewModel
+    internal constructor(
         @ApplicationContext private val context: Context,
         private val hub: ConnectionCoordinator,
         private val pads: PhysicalPadSources,
@@ -65,16 +83,48 @@ class ControllerDetailViewModel
         private val deadzones: ControllerDeadzoneStore,
         private val remaps: ButtonRemapStore,
         private val capabilityComposer: CapabilityComposer,
+        private val onScreenPad: OnScreenPadStores?,
         private val micPermission: MicPermissionGate,
     ) : ViewModel() {
+        @Inject
+        constructor(
+            @ApplicationContext context: Context,
+            hub: ConnectionCoordinator,
+            pads: PhysicalPadSources,
+            toggles: SlotToggleStores,
+            deadzones: ControllerDeadzoneStore,
+            remaps: ButtonRemapStore,
+            capabilityComposer: CapabilityComposer,
+            micPermission: MicPermissionGate,
+            onScreenPad: OnScreenPadStores,
+        ) : this(context, hub, pads, toggles, deadzones, remaps, capabilityComposer, onScreenPad, micPermission)
+
+        internal constructor(
+            context: Context,
+            hub: ConnectionCoordinator,
+            pads: PhysicalPadSources,
+            toggles: SlotToggleStores,
+            deadzones: ControllerDeadzoneStore,
+            remaps: ButtonRemapStore,
+            capabilityComposer: CapabilityComposer,
+            micPermission: MicPermissionGate,
+        ) : this(context, hub, pads, toggles, deadzones, remaps, capabilityComposer, null, micPermission)
+
+        private val fallbackSkinOverride = PadSkinPreferenceStore(null)
+
         val globalFeatures: StateFlow<GlobalFeatureSettings> get() = toggles.global.state
         val deadzoneMap: StateFlow<Map<String, StickDeadzones>> get() = deadzones.state
         val remapMap: StateFlow<Map<String, Map<RemapButton, RemapButton>>> get() = remaps.state
         val motionState: StateFlow<Map<String, Boolean>> get() = toggles.motion.state
         val rumbleState: StateFlow<Map<String, Boolean>> get() = toggles.rumble.state
+        val lightBarState: StateFlow<Map<String, Boolean>> get() = toggles.lightBar.state
         val micState: StateFlow<Map<String, Boolean>> get() = toggles.mic.state
         val speakerState: StateFlow<Map<String, Boolean>> get() = toggles.speaker.state
         val trackpadState: StateFlow<Map<String, TrackpadPick>> get() = toggles.trackpadPick.state
+        val padSkinOverride: StateFlow<GamepadSkin?> get() = onScreenPad?.skinPreference?.state ?: fallbackSkinOverride.state
+        val padTitleBarShown: StateFlow<Boolean>
+            get() = onScreenPad?.titleBar?.state ?: fallbackTitleBarState
+        val micPermissionGranted: StateFlow<Boolean> get() = micPermission.state
         val devices: StateFlow<Map<Int, PhysicalGamepadRegistry.Device>> get() = pads.registry.devices
 
         /** Slot-scoped deadzone projection so detail leaves ignore edits to other slots. */
@@ -93,6 +143,12 @@ class ControllerDetailViewModel
         fun rumbleFor(slotId: String): Flow<Boolean> =
             toggles.rumble.state
                 .map { it[slotId] ?: RumbleEnabledStore.DEFAULT_ENABLED }
+                .distinctUntilChanged()
+
+        /** Slot-scoped per-controller light bar follow-game projection. */
+        fun lightBarFor(slotId: String): Flow<Boolean> =
+            toggles.lightBar.state
+                .map { it[slotId] ?: LightBarEnabledStore.DEFAULT_ENABLED }
                 .distinctUntilChanged()
 
         /** Slot-scoped microphone toggle projection. */
@@ -143,54 +199,96 @@ class ControllerDetailViewModel
         fun detailFor(row: ControllerRow): ControllerDetailUi {
             val card = controllerCardUiFrom(context, row)
             val slot = row.slot
-            val caps = row.motionCap
+            val env = resolveDetailEnvironment(row)
+            val controllerCaps = row.motionCap.controller
             val global = toggles.global.state.value
             val dz = deadzones.deadzonesFor(slot.id)
-            val trackpadModel = capabilityComposer.steamTrackpadsFor(slot.id)
-            val trackpadChoices = trackpadPickChoices(trackpadModel)
-            val effectivePick =
-                effectiveTrackpadPick(
-                    stored = toggles.trackpadPick.pickFor(slot.id),
-                    model = trackpadModel,
-                    typeHasPad = caps.typeOk(Feature.TOUCHPAD),
-                    hostMouse = caps.destinationOk(Feature.MOUSE),
-                )
-            val isPhysical = slot.inputType == SlotInputType.PHYSICAL
-            val isUsb = row.pathCard?.transport == Transport.Usb || hasInlineUsbTwinFor(slot.id)
-            val isBound = slot.boundConnectionId != null
-            val streaming = !slot.isDisconnecting && isSlotStreaming(slot.boundStatus, row.slotAssignment)
+            val path = row.pathCard
             return ControllerDetailUi(
                 slotId = slot.id,
                 name = slot.name,
                 transportLabel = card.transportLabel,
                 status = card.status,
-                isBound = isBound,
-                isStreaming = streaming,
+                isOnScreen = env.isOnScreen,
+                isBound = env.isBound,
+                isStreaming = env.isStreaming,
                 boundHostLabel = slot.boundStatus?.label,
-                emulateLabel = card.emulateAs.value.takeIf { isBound },
-                motionAvailable = caps.isAvailable(Feature.MOTION),
+                emulateLabel = resolveDetailEmulateLabel(context, slot, env.isBound),
+                bindingFact = card.bindingFact,
+                supportsLabel = card.supportsLabel,
+                capabilityGlyphs = card.capabilityGlyphs,
+                supportsFallbackText = card.supportsFallbackText,
+                motionSupported = Feature.MOTION in controllerCaps,
                 motionEnabled = toggles.motion.isEnabled(slot.id),
                 motionOffInSettings = !global.motionEnabled,
-                rumbleAvailable = caps.isAvailable(Feature.RUMBLE),
+                rumbleSupported = Feature.RUMBLE in controllerCaps,
                 rumbleEnabled = toggles.rumble.isEnabled(slot.id),
                 rumbleOffInSettings = !global.rumbleEnabled,
-                trackpadChoices = trackpadChoices,
-                trackpadPick = effectivePick,
+                lightBarSupported = Feature.LIGHTBAR in controllerCaps,
+                lightBarFollowsGame = toggles.lightBar.isEnabled(slot.id),
+                lightBarOffInSettings = !global.lightBarFollowsGame,
+                trackpadChoices = env.trackpadChoices,
+                trackpadPick = env.effectivePick,
                 touchpadOffInSettings = !global.touchpadEnabled,
-                micAvailable = caps.isAvailable(Feature.MIC),
-                micEnabled = toggles.mic.isEnabled(slot.id),
-                micNeedsPermission = toggles.mic.isEnabled(slot.id) && !micPermission.granted,
-                speakerAvailable = caps.isAvailable(Feature.SPEAKER),
+                micSupported = env.micSupported,
+                micEnabled = env.micEnabled,
+                micNeedsPermission = env.micSupported && env.micEnabled && !micPermission.granted,
+                micMuteHintVisible = env.micSupported && env.micEnabled && micPermission.granted,
+                speakerSupported = env.speakerSupported,
                 speakerEnabled = toggles.speaker.isEnabled(slot.id),
-                usbDirectCapable = isPhysical && isUsb,
-                usbDirectEnabled = row.pathCard?.currentMode == InputPathMode.Direct,
-                showDeadzonesAndRemap = isPhysical && slot.id != VIRTUAL_SLOT_ID,
+                usbDirectCapable = env.usbDirectCapable,
+                usbDirectEnabled = path?.currentMode == InputPathMode.Direct,
+                directVerified = path?.recognized == true,
+                directPollHz = path?.directPollHz ?: 0,
+                directNeedsReplug = path?.needsReplug == true,
+                padSkinOverride = padSkinOverride.value,
+                padTitleBarShown = padTitleBarShown.value,
+                showDeadzonesAndRemap = env.isPhysical && !env.isOnScreen,
                 leftDeadzone = dz.left,
                 rightDeadzone = dz.right,
                 remapOverrideCount = remaps.mapFor(slot.id).size,
-                features = featureMatrixChips(context, caps),
             )
         }
+
+        private fun resolveDetailEnvironment(row: ControllerRow): DetailEnvironment {
+            val slot = row.slot
+            val caps = row.motionCap
+            val trackpadModel = capabilityComposer.steamTrackpadsFor(slot.id)
+            val isPhysical = slot.inputType == SlotInputType.PHYSICAL
+            val isUsb = row.pathCard?.transport == Transport.Usb || hasInlineUsbTwinFor(slot.id)
+            val allowAudio = !(isPhysical && !isUsb)
+            return DetailEnvironment(
+                isPhysical = isPhysical,
+                isOnScreen = slot.id == VIRTUAL_SLOT_ID || slot.inputType == SlotInputType.VIRTUAL,
+                isBound = slot.boundConnectionId != null,
+                isStreaming = !slot.isDisconnecting && isSlotStreaming(slot.boundStatus, row.slotAssignment),
+                trackpadChoices = trackpadPickChoices(trackpadModel),
+                effectivePick =
+                    effectiveTrackpadPick(
+                        stored = toggles.trackpadPick.pickFor(slot.id),
+                        model = trackpadModel,
+                        typeHasPad = caps.typeOk(Feature.TOUCHPAD),
+                        hostMouse = caps.destinationOk(Feature.MOUSE),
+                    ),
+                micSupported = allowAudio && Feature.MIC in caps.controller,
+                micEnabled = toggles.mic.isEnabled(slot.id),
+                speakerSupported = allowAudio && Feature.SPEAKER in caps.controller,
+                usbDirectCapable = isPhysical && isUsb && (row.pathCard?.directAvailable == true || hasInlineUsbTwinFor(slot.id)),
+            )
+        }
+
+        private data class DetailEnvironment(
+            val isPhysical: Boolean,
+            val isOnScreen: Boolean,
+            val isBound: Boolean,
+            val isStreaming: Boolean,
+            val trackpadChoices: List<TrackpadPick>,
+            val effectivePick: TrackpadPick,
+            val micSupported: Boolean,
+            val micEnabled: Boolean,
+            val speakerSupported: Boolean,
+            val usbDirectCapable: Boolean,
+        )
 
         fun setMotion(
             slotId: String,
@@ -201,6 +299,11 @@ class ControllerDetailViewModel
             slotId: String,
             enabled: Boolean,
         ) = toggles.rumble.setEnabled(slotId, enabled)
+
+        fun setLightBar(
+            slotId: String,
+            followGame: Boolean,
+        ) = toggles.lightBar.setEnabled(slotId, followGame)
 
         fun setTrackpadPick(
             slotId: String,
@@ -219,6 +322,18 @@ class ControllerDetailViewModel
             slotId: String,
             enabled: Boolean,
         ) = toggles.speaker.setEnabled(slotId, enabled)
+
+        fun setPadSkinOverride(skin: GamepadSkin?) {
+            val target = onScreenPad?.skinPreference ?: fallbackSkinOverride
+            target.setPreferredSkin(skin)
+            if (skin != null) onScreenPad?.lastSkin?.played(skin)
+        }
+
+        fun setPadTitleBar(shown: Boolean) {
+            onScreenPad?.titleBar?.setShown(shown)
+        }
+
+        fun padArrangeSkin(): GamepadSkin? = padSkinOverride.value ?: onScreenPad?.lastSkin?.state?.value
 
         fun setUsbDirect(
             slotId: String,
@@ -277,6 +392,10 @@ class ControllerDetailViewModel
         }
 
         fun refreshMicPermission() = micPermission.refresh()
+
+        private companion object {
+            val fallbackTitleBarState = kotlinx.coroutines.flow.MutableStateFlow(false)
+        }
     }
 
 internal fun featureMatrixChips(
@@ -290,8 +409,21 @@ internal fun featureMatrixChips(
         )
     }
 
+private fun resolveDetailEmulateLabel(
+    context: Context,
+    slot: com.tinkernorth.dish.ui.main.ControllerSlot,
+    isBound: Boolean,
+): String? {
+    if (!isBound) return null
+    return when (val em = controllerEmulateAsDisplay(slot)) {
+        EmulateAsDisplay.NotSet -> null
+        is EmulateAsDisplay.ResourceLabel -> context.getString(em.resId)
+        is EmulateAsDisplay.RawLabel -> em.text
+    }
+}
+
 private data class CanonicalFeature(
-    @StringRes val labelRes: Int,
+    @param:StringRes val labelRes: Int,
     val feature: Feature,
 )
 

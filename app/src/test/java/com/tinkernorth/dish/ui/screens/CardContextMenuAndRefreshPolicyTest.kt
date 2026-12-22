@@ -48,18 +48,11 @@ class CardContextMenuAndRefreshPolicyTest {
 
     @Test
     fun `Home pull-to-refresh binds strictly to manualScanningConnections and disables when local network or connectivity is blocked`() {
-        val fgOnly =
-            HomeScreenUi(
-                controllers = emptyList(),
-                connections = emptyList(),
-                showNoControllersEmpty = true,
-                scanningConnections = true,
-                manualScanningConnections = false,
-            )
-        assertTrue(homeCanPullToRefresh(fgOnly))
-        assertFalse(homePullRefreshIndicatorActive(fgOnly))
+        val idle = HomeScreenUi(manualScanningConnections = false)
+        assertTrue(homeCanPullToRefresh(idle))
+        assertFalse(homePullRefreshIndicatorActive(idle))
 
-        val manual = fgOnly.copy(manualScanningConnections = true)
+        val manual = idle.copy(manualScanningConnections = true)
         assertTrue(homePullRefreshIndicatorActive(manual))
 
         val blocked = manual.copy(localNetworkNeedsPermission = true)
@@ -76,13 +69,48 @@ class CardContextMenuAndRefreshPolicyTest {
     }
 
     @Test
-    fun `controller context menu enforces D-49 and D-85_4 3-group invariants across covering states`() {
+    fun `binding context menu enforces D-49 and D-88 3-group invariants across covering states`() {
+        val streamingWithFixAndTouchpad =
+            bindingContextMenuSpecs(
+                BindingMenuInput(
+                    fixActionLabelRes = R.string.dish_allow,
+                    primaryActionLabelRes = R.string.dish_open_touchpad,
+                    primaryOpensEditor = false,
+                ),
+            )
+        assertEquals(
+            listOf(MENU_BINDING_OPEN, MENU_BINDING_FIX, MENU_BINDING_PRIMARY, MENU_BINDING_EDIT, MENU_BINDING_UNBIND),
+            streamingWithFixAndTouchpad.map { it.id },
+        )
+        assertEquals(listOf(0, 1, 1, 1, 2), streamingWithFixAndTouchpad.map { it.group })
+        assertEquals(R.string.dish_open, streamingWithFixAndTouchpad.first().labelRes)
+        assertTrue(streamingWithFixAndTouchpad.last().destructive)
+        assertTrue(streamingWithFixAndTouchpad.size <= 5)
+
+        val pcFull =
+            bindingContextMenuSpecs(
+                BindingMenuInput(
+                    fixActionLabelRes = null,
+                    primaryActionLabelRes = R.string.dish_bind_elsewhere,
+                    primaryOpensEditor = true,
+                ),
+            )
+        assertEquals(listOf(MENU_BINDING_OPEN, MENU_BINDING_PRIMARY, MENU_BINDING_UNBIND), pcFull.map { it.id })
+        assertEquals(listOf(0, 1, 2), pcFull.map { it.group })
+
+        val plainStreaming = bindingContextMenuSpecs(BindingMenuInput())
+        assertEquals(listOf(MENU_BINDING_OPEN, MENU_BINDING_EDIT, MENU_BINDING_UNBIND), plainStreaming.map { it.id })
+        assertEquals(listOf(0, 1, 2), plainStreaming.map { it.group })
+    }
+
+    @Test
+    fun `controller context menu enforces D-49 and D-88 3-group invariants across covering states`() {
         val unboundWithFix =
             controllerContextMenuSpecs(
                 ControllerMenuInput(
                     isBound = false,
-                    fixActionLabelRes = R.string.card_fix_use_direct,
-                    primaryActionLabelRes = R.string.card_action_bind,
+                    fixActionLabelRes = R.string.dish_switch,
+                    primaryActionLabelRes = R.string.dish_bind,
                     primaryOpensConfig = true,
                 ),
             )
@@ -92,36 +120,36 @@ class CardContextMenuAndRefreshPolicyTest {
         assertTrue(unboundWithFix.none { it.destructive })
         assertTrue(unboundWithFix.size <= 5)
 
-        val boundStreamingWithFixAndTouchpad =
+        val boundWithFix =
             controllerContextMenuSpecs(
                 ControllerMenuInput(
                     isBound = true,
-                    fixActionLabelRes = R.string.card_fix_use_direct,
-                    primaryActionLabelRes = R.string.card_action_open_touchpad,
-                    primaryOpensConfig = false,
+                    fixActionLabelRes = R.string.dish_switch,
+                    primaryActionLabelRes = R.string.dish_open_binding,
+                    primaryOpensConfig = true,
                 ),
             )
         assertEquals(
-            listOf(MENU_CTRL_OPEN, MENU_CTRL_FIX, MENU_CTRL_PRIMARY, MENU_CTRL_CONFIGURE, MENU_CTRL_UNBIND),
-            boundStreamingWithFixAndTouchpad.map { it.id },
+            listOf(MENU_CTRL_OPEN, MENU_CTRL_FIX, MENU_CTRL_PRIMARY, MENU_CTRL_UNBIND),
+            boundWithFix.map { it.id },
         )
-        assertEquals(listOf(0, 1, 1, 1, 2), boundStreamingWithFixAndTouchpad.map { it.group })
-        assertEquals(1, boundStreamingWithFixAndTouchpad.count { it.group == 0 })
-        assertEquals(1, boundStreamingWithFixAndTouchpad.count { it.group == 2 })
-        assertTrue(boundStreamingWithFixAndTouchpad.last().destructive)
-        assertTrue(boundStreamingWithFixAndTouchpad.size <= 5)
+        assertEquals(listOf(0, 1, 1, 2), boundWithFix.map { it.group })
+        assertEquals(1, boundWithFix.count { it.group == 0 })
+        assertEquals(1, boundWithFix.count { it.group == 2 })
+        assertTrue(boundWithFix.last().destructive)
+        assertTrue(boundWithFix.size <= 5)
 
-        val boundStandardPhysical =
+        val offlineRememberedBound =
             controllerContextMenuSpecs(
                 ControllerMenuInput(
                     isBound = true,
                     fixActionLabelRes = null,
-                    primaryActionLabelRes = R.string.binding_action_configure,
-                    primaryOpensConfig = true,
+                    primaryActionLabelRes = null,
+                    primaryOpensConfig = false,
                 ),
             )
-        assertEquals(listOf(MENU_CTRL_OPEN, MENU_CTRL_PRIMARY, MENU_CTRL_UNBIND), boundStandardPhysical.map { it.id })
-        assertEquals(listOf(0, 1, 2), boundStandardPhysical.map { it.group })
+        assertEquals(listOf(MENU_CTRL_OPEN, MENU_CTRL_CONFIGURE, MENU_CTRL_UNBIND), offlineRememberedBound.map { it.id })
+        assertEquals(listOf(0, 1, 2), offlineRememberedBound.map { it.group })
     }
 
     @Test

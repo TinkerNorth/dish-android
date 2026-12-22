@@ -43,6 +43,7 @@ class HostTelemetryStoreTest {
     private class Harness(
         val satState: MutableStateFlow<SatelliteSessionState>,
         val satOccupancy: MutableStateFlow<SatelliteLiveOccupancy?>,
+        val satSlots: MutableStateFlow<Map<String, SatelliteConnection.SlotBinding>>,
         val moonState: MutableStateFlow<MoonlightSessionState>,
         val moonPads: MutableStateFlow<Map<String, MoonlightPad>>,
         val controllerRepo: ControllerRepository,
@@ -99,6 +100,7 @@ class HostTelemetryStoreTest {
             Harness(
                 satState = satState,
                 satOccupancy = satOccupancy,
+                satSlots = satSlots,
                 moonState = moonState,
                 moonPads = moonPads,
                 controllerRepo = controllerRepo,
@@ -107,6 +109,27 @@ class HostTelemetryStoreTest {
         every { moonConn.controlRoundTripMs() } answers { harness.moonlightRtt }
         return harness
     }
+
+    @Test
+    fun `a refused binding leaves the PC slots to peers until its registration succeeds`() =
+        runTest(StandardTestDispatcher()) {
+            val h = buildHarness(backgroundScope, StandardTestDispatcher(testScheduler))
+            val observed = mutableListOf<HostLiveTelemetry?>()
+            backgroundScope.launch { h.store.telemetryFor("sat:1").collect(observed::add) }
+            h.satState.value = SatelliteSessionState.Live
+            h.satOccupancy.value = SatelliteLiveOccupancy(2, 0, true, false)
+            val refused = SatelliteConnection.SlotBinding(0, 0, registered = false, lastApplyResult = "noSlots")
+            h.satSlots.value = mapOf("phone" to refused)
+            runCurrent()
+            assertEquals(0, observed.last()?.ownSlots)
+            assertEquals(2, observed.last()?.otherSlots)
+
+            h.satSlots.value = mapOf("phone" to refused.copy(registered = true, lastApplyResult = "ok"))
+            h.satOccupancy.value = SatelliteLiveOccupancy(3, 1, true, false)
+            runCurrent()
+            assertEquals(1, observed.last()?.ownSlots)
+            assertEquals(2, observed.last()?.otherSlots)
+        }
 
     @Test
     fun `publishes satellite and moonlight RTT, peer slots, maxSlots, and retryAtMs on demand and stops 5 s after unsubscribe`() =
@@ -181,5 +204,38 @@ class HostTelemetryStoreTest {
             advanceTimeBy(10_000L)
             runCurrent()
             verify(exactly = 0) { h.controllerRepo.sessionStatsJson(any()) }
+        }
+
+    @Test
+    fun `publishes satellite ackBackendAvailable and ackActiveControllers across active, idle, and bus crash states`() =
+        runTest(StandardTestDispatcher()) {
+            val h = buildHarness(backgroundScope, StandardTestDispatcher(testScheduler))
+            val sub = backgroundScope.launch { h.store.telemetryFor("sat:1").collect {} }
+            h.satState.value = SatelliteSessionState.Live
+            runCurrent()
+
+            val preAck = h.store.telemetry.value["sat:1"]
+            assertNull(preAck?.ackBackendAvailable)
+            assertEquals(0, preAck?.ackActiveControllers)
+
+            h.satOccupancy.value = SatelliteLiveOccupancy(3, 0b01, vigemAvailable = true, pointerRefused = false)
+            runCurrent()
+            val active = h.store.telemetry.value["sat:1"]
+            assertEquals(true, active?.ackBackendAvailable)
+            assertEquals(3, active?.ackActiveControllers)
+
+            h.satOccupancy.value = SatelliteLiveOccupancy(0, 0, vigemAvailable = false, pointerRefused = false)
+            runCurrent()
+            val idle = h.store.telemetry.value["sat:1"]
+            assertEquals(false, idle?.ackBackendAvailable)
+            assertEquals(0, idle?.ackActiveControllers)
+
+            h.satOccupancy.value = SatelliteLiveOccupancy(1, 0b01, vigemAvailable = false, pointerRefused = false)
+            runCurrent()
+            val busCrash = h.store.telemetry.value["sat:1"]
+            assertEquals(false, busCrash?.ackBackendAvailable)
+            assertEquals(1, busCrash?.ackActiveControllers)
+
+            sub.cancel()
         }
 }

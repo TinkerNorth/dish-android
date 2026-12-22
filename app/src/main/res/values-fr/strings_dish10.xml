@@ -43,7 +43,6 @@
     </plurals>
     <string name="controller_remap_pick_title">Réaffecter %1$s sur</string>
     <string name="controller_remap_title">Réaffectation des boutons</string>
-    <string name="controller_section_this_controller">Cette manette</string>
     <string name="controller_toggles_eyebrow">Commandes de la manette</string>
     <string name="controller_tuning_eyebrow">Sticks et boutons</string>
     <string name="detail_select_item_placeholder">Sélectionnez un élément pour afficher ses détails.</string>
@@ -171,4 +170,52 @@
         <item quantity="many">%1$s · %2$d manettes</item>
         <item quantity="other">%1$s · %2$d manettes</item>
     </plurals>
+    <string name="home_section_bindings">Liaisons</string>
+    <string name="home_ready_single">Prêt · %1$s</string>
+    <plurals name="home_pcs_ready">
+        <item quantity="one">%1$d PC prêt</item>
+        <item quantity="many">%1$d PC prêts</item>
+        <item quantity="other">%1$d PC prêts</item>
+    </plurals>
+    <plurals name="home_connections_ready">
+        <item quantity="one">%1$d connexion prête</item>
+        <item quantity="many">%1$d connexions prêtes</item>
+        <item quantity="other">%1$d connexions prêtes</item>
+    </plurals>
+    <plurals name="home_controllers_ready_to_bind">
+        <item quantity="one">%1$d manette prête à lier</item>
+        <item quantity="many">%1$d manettes prêtes à lier</item>
+        <item quantity="other">%1$d manettes prêtes à lier</item>
+    </plurals>
+    <string name="edit_binding_title">Modifier la liaison</string>
+    <string name="edit_binding_new_title">Lier une manette</string>
+    <string name="edit_binding_controller_settings">Paramètres de la manette</string>
+    <string name="edit_binding_live_telemetry">Lien actif</string>
+    <string name="edit_binding_switch_to_direct">Basculer vers Direct</string>
+    <string name="controller_detail_binding_eyebrow">Liaison</string>
+    <string name="controller_detail_capabilities_eyebrow">Capacités</string>
+    <string name="controller_detail_onscreen_eyebrow">Manette à l\'écran</string>
+    <string name="controller_detail_pad_skin_title">Apparence de la manette</string>
+    <string name="controller_detail_pad_skin_auto">Automatique</string>
+    <string name="controller_detail_pad_skin_body">Suit la manette émulée lorsque l\'option Automatique est choisie.</string>
+    <string name="controller_detail_light_bar_title">Barre lumineuse</string>
+    <string name="controller_detail_hardware_telemetry">Entrée en direct</string>
+    <string name="controller_detail_tools_eyebrow">Outils matériels</string>
+    <string name="pc_detail_active_bindings">Liaisons actives</string>
+    <string name="pc_detail_bind_controller">Lier une manette</string>
+    <string name="pc_detail_bind_controller_title">Lier une manette à %1$s</string>
+    <string name="pc_detail_edit_address">Modifier l\'adresse</string>
+    <string name="pc_detail_telemetry_eyebrow">Télémétrie de connexion</string>
+    <string name="pc_detail_telemetry_rtt">Latence</string>
+    <string name="pc_detail_telemetry_protocol">Protocole</string>
+    <string name="pc_detail_telemetry_backend">Pilote</string>
+    <string name="pc_detail_telemetry_slots">Emplacements actifs</string>
+    <string name="pc_detail_telemetry_protocol_v">v%1$d</string>
+    <string name="pc_detail_telemetry_backend_ok">Prêt</string>
+    <string name="pc_detail_telemetry_backend_unavailable">Indisponible</string>
+    <string name="edit_address_title">Modifier l\'adresse</string>
+    <string name="edit_address_save">Enregistrer l\'adresse</string>
+    <string name="deep_link_binding_missing">Cette liaison n\'est pas disponible.</string>
+    <string name="pc_detail_copy_address">Copier l\'adresse</string>
+    <string name="pc_detail_address_copied">Adresse copiée</string>
 </resources>

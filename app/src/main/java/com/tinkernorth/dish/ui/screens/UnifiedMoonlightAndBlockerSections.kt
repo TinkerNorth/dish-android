@@ -46,7 +46,7 @@ import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
 
 @Composable
-internal fun ControllerGoneBannerCard(ui: ControllerDetailUi) {
+internal fun EditBindingGoneBannerCard(ui: EditBindingUi) {
     DishCard {
         DishText(
             text = stringResource(id = R.string.binding_gone_message),
@@ -79,7 +79,7 @@ internal fun ControllerGoneBannerCard(ui: ControllerDetailUi) {
 internal fun LazyListScope.unifiedMoonlightSessionItems(
     session: MoonlightSessionUi,
     hostLabel: String,
-    onIntent: (ControllerDetailIntent) -> Unit,
+    onIntent: (EditBindingIntent) -> Unit,
 ) {
     if (session is MoonlightSessionUi.NewSession) {
         item(key = "moonlight_session_hdr", contentType = "moonlight_session_header") {
@@ -126,11 +126,11 @@ internal fun LazyListScope.unifiedMoonlightSessionItems(
 private fun MoonlightAppRow(
     app: MoonlightAppUi,
     selected: Boolean,
-    onIntent: (ControllerDetailIntent) -> Unit,
+    onIntent: (EditBindingIntent) -> Unit,
 ) {
     DishSelectableRadioRow(
         selected = selected,
-        onSelect = { onIntent(ControllerDetailIntent.SelectMoonlightApp(app)) },
+        onSelect = { onIntent(EditBindingIntent.SelectMoonlightApp(app)) },
     ) {
         DishText(text = app.title, style = DishType.detail, color = DishTheme.colors.onSurface)
     }
@@ -141,7 +141,7 @@ private fun UnifiedMoonlightSessionCard(
     session: MoonlightSessionUi,
     hostLabel: String,
     includeActions: Boolean,
-    onIntent: (ControllerDetailIntent) -> Unit,
+    onIntent: (EditBindingIntent) -> Unit,
 ) {
     val context = LocalContext.current
     val strings = remember(context) { ContextStringLookup(context) }
@@ -166,7 +166,7 @@ private fun UnifiedMoonlightSessionCard(
                 session = session,
                 hostLabel = hostLabel,
                 strings = strings,
-                onAction = { onIntent(ControllerDetailIntent.OnMoonlightAction(it)) },
+                onAction = { onIntent(EditBindingIntent.OnMoonlightAction(it)) },
             )
         }
     }
@@ -176,7 +176,7 @@ private fun UnifiedMoonlightSessionCard(
 private fun MoonlightSessionStandaloneActions(
     session: MoonlightSessionUi,
     hostLabel: String,
-    onIntent: (ControllerDetailIntent) -> Unit,
+    onIntent: (EditBindingIntent) -> Unit,
 ) {
     val context = LocalContext.current
     val strings = remember(context) { ContextStringLookup(context) }
@@ -185,7 +185,7 @@ private fun MoonlightSessionStandaloneActions(
         hostLabel = hostLabel,
         strings = strings,
         topPadding = false,
-        onAction = { onIntent(ControllerDetailIntent.OnMoonlightAction(it)) },
+        onAction = { onIntent(EditBindingIntent.OnMoonlightAction(it)) },
     )
 }
 
@@ -241,11 +241,11 @@ private fun MoonlightActionsRow(
 @Composable
 internal fun UnifiedBlockerBanner(
     blocker: UnifiedBlockerUi,
-    onIntent: (ControllerDetailIntent) -> Unit,
+    onIntent: (EditBindingIntent) -> Unit,
 ) {
     val action = blocker.actionLabel
     val targetIntent =
-        if (blocker.isUnsteady) ControllerDetailIntent.DismissUnsteadyHost else ControllerDetailIntent.ReconnectLostHost
+        if (blocker.isUnsteady) EditBindingIntent.DismissUnsteadyHost else EditBindingIntent.ReconnectLostHost
     if (action != null) {
         DishBlockerCard(
             title = blocker.title,

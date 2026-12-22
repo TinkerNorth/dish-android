@@ -9,6 +9,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.tinkernorth.dish.composer.CapabilityComposer
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.PlayComposer
+import com.tinkernorth.dish.composer.SlotBindingStores
 import com.tinkernorth.dish.composer.StreamingLifecycle
 import com.tinkernorth.dish.composer.StreamingServiceLiveness
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
@@ -105,8 +106,9 @@ object AppSingletons {
         leaveBehavior = play.fieldValue("leaveBehavior") as LeaveBehaviorStore
         serviceLiveness = streaming.fieldValue("serviceLiveness") as StreamingServiceLiveness
         store = satellite.fieldValue("store") as ConnectionStore
-        bindingStore = hub.fieldValue("bindingStore") as SlotBindingStore
-        typeStore = hub.fieldValue("typeStore") as ControllerTypeStore
+        val slots = hub.testSlotStores()
+        bindingStore = slots.bindings
+        typeStore = slots.types
         capabilityComposer =
             satellite.fieldValue("capabilityProvider").let { provider ->
                 provider.javaClass
@@ -186,6 +188,8 @@ internal fun shell(command: String): String {
     val output = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
     return ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes().decodeToString().trim() }
 }
+
+internal fun ConnectionCoordinator.testSlotStores(): SlotBindingStores = fieldValue("slotStores") as SlotBindingStores
 
 internal fun Any.fieldValue(name: String): Any {
     var cls: Class<*>? = javaClass

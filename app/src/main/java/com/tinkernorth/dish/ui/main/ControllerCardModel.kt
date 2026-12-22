@@ -26,14 +26,11 @@ internal enum class CardButtonEmphasis {
 internal enum class ControllerFixTarget {
     USE_DIRECT,
     CHECK_BUTTONS,
-    OPEN_CONFIG,
+    OPEN_BINDING,
 }
 
 internal enum class ControllerPrimaryTarget {
-    OPEN_CONFIG,
-    RETRY_BIND,
-    OPEN_GAMEPAD,
-    OPEN_TOUCHPAD,
+    OPEN_BINDING,
 }
 
 internal sealed interface CardTextSpec {
@@ -45,7 +42,7 @@ internal sealed interface CardTextSpec {
     val stringArg: String?
 
     data class Text(
-        @StringRes override val resId: Int,
+        @param:StringRes override val resId: Int,
         override val intArg1: Int? = null,
         override val intArg2: Int? = null,
         override val intArg3: Int? = null,
@@ -54,7 +51,7 @@ internal sealed interface CardTextSpec {
     ) : CardTextSpec
 
     data class Plural(
-        @PluralsRes override val resId: Int,
+        @param:PluralsRes override val resId: Int,
         val quantity: Int,
         override val intArg1: Int = quantity,
         override val intArg2: Int? = null,
@@ -110,12 +107,12 @@ private fun resolvePluralSpec(
     }
 
 internal data class ControllerBatteryDisplay(
-    @DrawableRes val iconRes: Int,
+    @param:DrawableRes val iconRes: Int,
     val percent: Int?,
     val showFullText: Boolean,
     val isLow: Boolean,
     val charging: Boolean,
-    @StringRes val spokenStateRes: Int,
+    @param:StringRes val spokenStateRes: Int,
 )
 
 internal data class ControllerStatusDisplay(
@@ -127,14 +124,15 @@ internal data class ControllerStatusDisplay(
 )
 
 internal data class ControllerFixDisplay(
-    @StringRes val labelRes: Int,
+    @param:StringRes val labelRes: Int,
     val target: ControllerFixTarget,
 )
 
-internal data class SendsToDisplay(
-    val mark: StatusMarkKind,
-    val tone: StatusTone,
-    val prefix: CardTextSpec?,
+internal data class ControllerBindingFactDisplay(
+    val mark: StatusMarkKind?,
+    val markTone: StatusTone,
+    val textTone: StatusTone,
+    @param:StringRes val prefixRes: Int,
     val hostName: String?,
     val muted: Boolean,
 )
@@ -143,7 +141,7 @@ internal sealed interface EmulateAsDisplay {
     data object NotSet : EmulateAsDisplay
 
     data class ResourceLabel(
-        @StringRes val resId: Int,
+        @param:StringRes val resId: Int,
     ) : EmulateAsDisplay
 
     data class RawLabel(
@@ -165,7 +163,7 @@ internal sealed interface RateValueDisplay {
 
 internal sealed interface RatesDisplay {
     data class Empty(
-        @StringRes val labelRes: Int,
+        @param:StringRes val labelRes: Int,
     ) : RatesDisplay
 
     data class Active(
@@ -175,28 +173,31 @@ internal sealed interface RatesDisplay {
 }
 
 internal data class ControllerActionBarDisplay(
-    @StringRes val primaryLabelRes: Int,
+    @param:StringRes val primaryLabelRes: Int,
     val emphasis: CardButtonEmphasis,
-    @DrawableRes val primaryIconRes: Int?,
+    @param:DrawableRes val primaryIconRes: Int?,
     val primaryTarget: ControllerPrimaryTarget,
-    val showConfigureIcon: Boolean,
 )
 
 internal data class ControllerCardDisplay(
     val slotId: String,
-    @DrawableRes val tileIconRes: Int,
+    @param:DrawableRes val tileIconRes: Int,
     val name: String,
-    @StringRes val connectionRes: Int,
+    @param:StringRes val connectionRes: Int,
     val battery: ControllerBatteryDisplay?,
     val status: ControllerStatusDisplay,
-    val sendsTo: SendsToDisplay,
-    val emulateAs: EmulateAsDisplay,
-    val rates: RatesDisplay,
-    val actionBar: ControllerActionBarDisplay,
+    val supportedGlyphs: List<ControllerCapabilityGlyphSpec>,
+    val bindingFact: ControllerBindingFactDisplay,
+    val actionBar: ControllerActionBarDisplay?,
 )
 
 private const val BATTERY_FULL_PERCENT = 100
 
+/**
+ * Pure D-88 mapper for Place 2 hardware [DishControllerCard]: hardware status only, monochrome
+ * capability glyphs, finite-first `Binding` summary, and `Bind` / `Open binding` / collapsed
+ * action bar (zero play buttons).
+ */
 internal fun mapControllerCard(row: ControllerRow): ControllerCardDisplay {
     val slot = row.slot
     return ControllerCardDisplay(
@@ -206,26 +207,25 @@ internal fun mapControllerCard(row: ControllerRow): ControllerCardDisplay {
         connectionRes = controllerConnectionRes(slot.inputType, row.pathCard),
         battery = controllerBatteryDisplay(slot),
         status = controllerStatusDisplay(row),
-        sendsTo = controllerSendsToDisplay(row),
-        emulateAs = controllerEmulateAsDisplay(slot),
-        rates = controllerRatesDisplayFor(row, row.inputRates, row.screenPeakHz, row.pathCard?.directPollHz),
+        supportedGlyphs = controllerSupportedGlyphs(row),
+        bindingFact = controllerBindingFactDisplay(row),
         actionBar = controllerActionBarDisplay(row),
     )
 }
 
 @StringRes
-private fun controllerConnectionRes(
+internal fun controllerConnectionRes(
     inputType: SlotInputType,
     pathCard: PathCard?,
 ): Int =
     when {
-        inputType == SlotInputType.VIRTUAL -> R.string.card_conn_this_phone
-        pathCard?.transport == Transport.Usb && pathCard.currentMode == InputPathMode.Direct -> R.string.card_conn_usb_direct
-        pathCard?.transport == Transport.Usb -> R.string.card_conn_usb_standard
-        else -> R.string.card_conn_bluetooth
+        inputType == SlotInputType.VIRTUAL -> R.string.dish_this_phone
+        pathCard?.transport == Transport.Usb && pathCard.currentMode == InputPathMode.Direct -> R.string.dish_usb_direct
+        pathCard?.transport == Transport.Usb -> R.string.dish_usb_standard
+        else -> R.string.dish_bluetooth
     }
 
-private fun controllerBatteryDisplay(slot: ControllerSlot): ControllerBatteryDisplay? {
+internal fun controllerBatteryDisplay(slot: ControllerSlot): ControllerBatteryDisplay? {
     if (slot.inputType == SlotInputType.VIRTUAL || slot.isDisconnecting) return null
     val battery = slot.battery ?: return null
     val showFull = battery.charging && battery.level == BATTERY_FULL_PERCENT
@@ -239,7 +239,7 @@ private fun controllerBatteryDisplay(slot: ControllerSlot): ControllerBatteryDis
     )
 }
 
-private fun controllerEmulateAsDisplay(slot: ControllerSlot): EmulateAsDisplay {
+internal fun controllerEmulateAsDisplay(slot: ControllerSlot): EmulateAsDisplay {
     val bound = slot.boundStatus ?: return EmulateAsDisplay.NotSet
     return when (bound.kind) {
         ConnectionKind.BLUETOOTH -> {
@@ -268,10 +268,10 @@ internal fun controllerRatesDisplayFor(
     val slot = row.slot
     val bound = slot.boundStatus
     if (bound?.kind == ConnectionKind.BLUETOOTH) {
-        return RatesDisplay.Empty(R.string.card_value_not_available)
+        return RatesDisplay.Empty(R.string.dish_direct_link)
     }
     if (slot.isDisconnecting || !isSlotStreaming(bound, row.slotAssignment)) {
-        return RatesDisplay.Empty(R.string.card_value_not_streaming)
+        return RatesDisplay.Empty(R.string.dish_paused)
     }
     val inputRate = primaryRateDisplayFor(row, inputRates, screenPeakHz, directPollHz)
     val motionRate =
@@ -284,7 +284,7 @@ internal fun controllerRatesDisplayFor(
     return RatesDisplay.Active(input = inputRate, motion = motionRate)
 }
 
-private fun primaryRateDisplayFor(
+internal fun primaryRateDisplayFor(
     row: ControllerRow,
     inputRates: SlotInputRates?,
     screenPeakHz: Int,
@@ -303,65 +303,23 @@ private fun primaryRateDisplayFor(
     return if (peakHz > 0) RateValueDisplay.Peak(peakHz) else RateValueDisplay.Pending
 }
 
-private fun controllerActionBarDisplay(row: ControllerRow): ControllerActionBarDisplay {
+private fun controllerActionBarDisplay(row: ControllerRow): ControllerActionBarDisplay? {
     val slot = row.slot
+    if (slot.isDisconnecting || isPathUnreadable(row.pathCard)) return null
     val bound = slot.boundStatus
-    val error = row.slotAssignment?.applyError?.takeIf { it != APPLY_ERROR_OK }
-    val live = !slot.isDisconnecting && isSlotStreaming(bound, row.slotAssignment)
-
-    return when {
-        bound == null ->
-            ControllerActionBarDisplay(
-                primaryLabelRes = R.string.card_action_bind,
-                emphasis = CardButtonEmphasis.FILLED,
-                primaryIconRes = null,
-                primaryTarget = ControllerPrimaryTarget.OPEN_CONFIG,
-                showConfigureIcon = false,
-            )
-
-        error == APPLY_ERROR_SLOTS_FULL ->
-            ControllerActionBarDisplay(
-                primaryLabelRes = R.string.card_action_bind_elsewhere,
-                emphasis = CardButtonEmphasis.FILLED,
-                primaryIconRes = null,
-                primaryTarget = ControllerPrimaryTarget.OPEN_CONFIG,
-                showConfigureIcon = true,
-            )
-
-        error != null ->
-            ControllerActionBarDisplay(
-                primaryLabelRes = R.string.card_action_try_again,
-                emphasis = CardButtonEmphasis.FILLED,
-                primaryIconRes = null,
-                primaryTarget = ControllerPrimaryTarget.RETRY_BIND,
-                showConfigureIcon = true,
-            )
-
-        live && slot.inputType == SlotInputType.VIRTUAL ->
-            ControllerActionBarDisplay(
-                primaryLabelRes = R.string.card_action_open_gamepad,
-                emphasis = CardButtonEmphasis.TONAL,
-                primaryIconRes = R.drawable.ic_open_gamepad,
-                primaryTarget = ControllerPrimaryTarget.OPEN_GAMEPAD,
-                showConfigureIcon = true,
-            )
-
-        live && slot.inputType == SlotInputType.PHYSICAL && row.pointer?.touchpadOpenable == true ->
-            ControllerActionBarDisplay(
-                primaryLabelRes = R.string.card_action_open_touchpad,
-                emphasis = CardButtonEmphasis.TONAL,
-                primaryIconRes = R.drawable.ic_open_touchpad,
-                primaryTarget = ControllerPrimaryTarget.OPEN_TOUCHPAD,
-                showConfigureIcon = true,
-            )
-
-        else ->
-            ControllerActionBarDisplay(
-                primaryLabelRes = R.string.binding_action_configure,
-                emphasis = CardButtonEmphasis.TONAL,
-                primaryIconRes = R.drawable.ic_tune,
-                primaryTarget = ControllerPrimaryTarget.OPEN_CONFIG,
-                showConfigureIcon = false,
-            )
+    return if (bound == null) {
+        ControllerActionBarDisplay(
+            primaryLabelRes = R.string.dish_bind,
+            emphasis = CardButtonEmphasis.FILLED,
+            primaryIconRes = null,
+            primaryTarget = ControllerPrimaryTarget.OPEN_BINDING,
+        )
+    } else {
+        ControllerActionBarDisplay(
+            primaryLabelRes = R.string.dish_open_binding,
+            emphasis = CardButtonEmphasis.TONAL,
+            primaryIconRes = R.drawable.ic_overlay_link,
+            primaryTarget = ControllerPrimaryTarget.OPEN_BINDING,
+        )
     }
 }

@@ -347,6 +347,8 @@
     <string name="conn_error_title_pairing_failed">Couldn\'t pair with %1$s</string>
     <string name="conn_error_title_session_failed">Couldn\'t connect to %1$s</string>
     <string name="conn_error_title_apply_failed">Controller not set up on %1$s</string>
+    <string name="conn_error_title_address_already_in_use">%1$s address is already added</string>
+    <string name="conn_error_address_already_in_use">Another saved connection already uses this address.</string>
     <string name="ml_error_no_host_answered">No Moonlight host answered at %1$s.</string>
     <string name="ml_error_no_apps">No apps available on %1$s.</string>
     <string name="ml_error_app_removed">%1$s is no longer on %2$s. Pick another app.</string>
@@ -554,6 +556,7 @@
     <string name="diagnostics_offline">Offline</string>
     <string name="diagnostics_vigem">Virtual controllers</string>
     <string name="diagnostics_available">Available</string>
+    <string name="diagnostics_idle">Idle</string>
     <string name="diagnostics_unavailable">Unavailable</string>
     <string name="diagnostics_active_controllers">Active controllers</string>
     <string name="diagnostics_server_epoch">Host epoch</string>
@@ -951,9 +954,9 @@
 
     <string name="binding_card_not_bound">Not bound</string>
 
-    <string name="binding_action_configure">Configure binding</string>
+    <string name="binding_action_configure">Edit binding</string>
 
-    <string name="binding_activity_title">Configure bindings</string>
+    <string name="binding_activity_title">Edit binding</string>
     <string name="binding_activity_apply">Apply</string>
 
 

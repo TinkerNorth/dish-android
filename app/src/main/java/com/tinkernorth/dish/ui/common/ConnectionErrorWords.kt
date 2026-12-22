@@ -32,6 +32,11 @@ internal fun connectionErrorWords(
             ConnectionErrorWords(R.string.conn_error_title_wire_failed, strings.format(R.string.conn_error_wire_failed))
         ConnectionError.Ipv6Unsupported ->
             ConnectionErrorWords(R.string.conn_error_title_ipv6_unsupported, strings.format(R.string.conn_error_ipv6_unsupported))
+        ConnectionError.AddressAlreadyInUse ->
+            ConnectionErrorWords(
+                R.string.conn_error_title_address_already_in_use,
+                strings.format(R.string.conn_error_address_already_in_use),
+            )
         ConnectionError.SatelliteUpdateRequired ->
             ConnectionErrorWords(
                 R.string.conn_error_title_satellite_update_required,
@@ -71,6 +76,7 @@ internal fun moonlightErrorText(
     when (error) {
         is MoonlightError.NoHostAnswered ->
             strings.format(R.string.ml_error_no_host_answered, moonlightEndpoint(error.address, error.httpPort))
+        is MoonlightError.AddressAlreadyInUse -> strings.format(R.string.conn_error_address_already_in_use)
         is MoonlightError.NoAppsAvailable -> strings.format(R.string.ml_error_no_apps, error.hostName)
         is MoonlightError.AppRemoved -> strings.format(R.string.ml_error_app_removed, error.appName, error.hostName)
     }

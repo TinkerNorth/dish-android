@@ -85,19 +85,47 @@ TEST_F(ReceivePath, AnEnrichedAckRevivesTheLinkAndRecordsTheSatellitesState) {
         deliver(fromSatellite(1, dish_wire::MSG_HEARTBEAT_ACK, {1, 3, 0x01, 0x02, 0x00, 0x05})), 1);
     EXPECT_EQ(session->missedAcks.load(), 0);
     EXPECT_TRUE(session->connectionAlive.load());
-    EXPECT_EQ(session->vigemAvailable.load(), 1);
-    EXPECT_EQ(session->activeControllerCount.load(), 3);
-    EXPECT_EQ(session->serverEpoch.load(), 0x0102);
-    EXPECT_EQ(session->activeBitmap.load(), 0x0005);
+    const uint64_t packed = session->heartbeatAck.load();
+    constexpr uint64_t kJniSnapshot = 0x8000010301020005ULL;
+    EXPECT_EQ(packed, kJniSnapshot);
+    EXPECT_TRUE(dish_session::heartbeatAckPresent(packed));
+    EXPECT_EQ(dish_session::heartbeatAckVigemAvailable(packed), 1);
+    EXPECT_EQ(dish_session::heartbeatAckActiveControllers(packed), 3);
+    EXPECT_EQ(dish_session::heartbeatAckServerEpoch(packed), 0x0102);
+    EXPECT_EQ(dish_session::heartbeatAckActiveBitmap(packed), 0x0005);
     EXPECT_EQ(session->rtt.acks.load(), 1u);
     EXPECT_EQ(session->lastRxCounter.load(), 1u);
 }
 
 TEST_F(ReceivePath, APlainAckLeavesTheEnrichedStateUnseen) {
     EXPECT_EQ(deliver(fromSatellite(1, dish_wire::MSG_HEARTBEAT_ACK, {})), 1);
-    EXPECT_EQ(session->serverEpoch.load(), -1);
-    EXPECT_EQ(session->activeBitmap.load(), -1);
-    EXPECT_EQ(session->vigemAvailable.load(), -1);
+    const uint64_t packed = session->heartbeatAck.load();
+    EXPECT_EQ(packed, 0u);
+    EXPECT_FALSE(dish_session::heartbeatAckPresent(packed));
+    EXPECT_EQ(dish_session::heartbeatAckServerEpoch(packed), -1);
+    EXPECT_EQ(dish_session::heartbeatAckActiveBitmap(packed), -1);
+    EXPECT_EQ(dish_session::heartbeatAckVigemAvailable(packed), -1);
+    EXPECT_EQ(dish_session::heartbeatAckActiveControllers(packed), -1);
+}
+
+TEST_F(ReceivePath, EnrichedAckAtomicallyPacksActiveToIdleTransitionWithoutTornFields) {
+    ASSERT_EQ(
+        deliver(fromSatellite(1, dish_wire::MSG_HEARTBEAT_ACK, {1, 1, 0x00, 0x0A, 0x00, 0x01})), 1);
+    const uint64_t active = session->heartbeatAck.load();
+    EXPECT_EQ(active, dish_session::packHeartbeatAck(true, 1, 10, 1));
+    EXPECT_EQ(dish_session::heartbeatAckVigemAvailable(active), 1);
+    EXPECT_EQ(dish_session::heartbeatAckActiveControllers(active), 1);
+    EXPECT_EQ(dish_session::heartbeatAckServerEpoch(active), 10);
+    EXPECT_EQ(dish_session::heartbeatAckActiveBitmap(active), 1);
+
+    ASSERT_EQ(
+        deliver(fromSatellite(2, dish_wire::MSG_HEARTBEAT_ACK, {0, 0, 0x00, 0x0B, 0x00, 0x00})), 1);
+    const uint64_t idle = session->heartbeatAck.load();
+    EXPECT_EQ(idle, dish_session::packHeartbeatAck(false, 0, 11, 0));
+    EXPECT_EQ(dish_session::heartbeatAckVigemAvailable(idle), 0);
+    EXPECT_EQ(dish_session::heartbeatAckActiveControllers(idle), 0);
+    EXPECT_EQ(dish_session::heartbeatAckServerEpoch(idle), 11);
+    EXPECT_EQ(dish_session::heartbeatAckActiveBitmap(idle), 0);
 }
 
 TEST_F(ReceivePath, ACloseNotifyEndsTheSessionWithItsReason) {
@@ -309,8 +337,9 @@ TEST_F(ReceivePath, TheReceiveThreadHandsOnWhatArrivesAndEndsWithItsSession) {
     while (sink.calls() == 0 && std::chrono::steady_clock::now() < deadline) {
         std::this_thread::yield();
     }
-    EXPECT_EQ(s->serverEpoch.load(), 9);
-    EXPECT_EQ(s->activeBitmap.load(), 5);
+    const uint64_t packed = s->heartbeatAck.load();
+    EXPECT_EQ(dish_session::heartbeatAckServerEpoch(packed), 9);
+    EXPECT_EQ(dish_session::heartbeatAckActiveBitmap(packed), 5);
 
     const auto closing = std::chrono::steady_clock::now();
     table.close(s.handle);

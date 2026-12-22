@@ -338,4 +338,57 @@ class TofuTrustManagerTest {
         assertFalse(manager.accepted(bare))
         assertFalse(manager.accepted(null))
     }
+
+    @Test
+    fun `ReadOnlyProbe with expectedPin verifies match without mutating pins or drops`() {
+        val pins = pinRepo()
+        val expected = fingerprintOf(byteArrayOf(1, 2, 3))
+        pins.pin(sat, fingerprintOf(byteArrayOf(7, 7, 7)))
+        pins.forget(sat)
+        val dropsBefore = pins.drops(sat)
+        val manager = TofuTrustManager(sat, pins, PinPolicy.ReadOnlyProbe(expectedPin = expected))
+
+        manager.checkServerTrusted(chainWith(byteArrayOf(1, 2, 3)), "ECDHE_ECDSA")
+
+        assertTrue(manager.accepted(sessionWith(byteArrayOf(1, 2, 3))))
+        assertNull(pins.pinnedFingerprint(sat))
+        assertEquals(dropsBefore, pins.drops(sat))
+    }
+
+    @Test
+    fun `ReadOnlyProbe with expectedPin rejects mismatched cert and fires onMismatch without mutating pins`() {
+        val pins = pinRepo()
+        val mismatches = MismatchCounter()
+        val manager =
+            TofuTrustManager(
+                sat,
+                pins,
+                PinPolicy.ReadOnlyProbe(expectedPin = fingerprintOf(byteArrayOf(1, 2, 3))),
+                onMismatch = mismatches::record,
+            )
+
+        assertThrows(CertificateException::class.java) {
+            manager.checkServerTrusted(chainWith(byteArrayOf(9, 9, 9)), "ECDHE_ECDSA")
+        }
+
+        assertEquals(1, mismatches.count)
+        assertFalse(manager.accepted(sessionWith(byteArrayOf(9, 9, 9))))
+        assertNull(pins.pinnedFingerprint(sat))
+        assertEquals(0, pins.drops(sat))
+    }
+
+    @Test
+    fun `ReadOnlyProbe without expectedPin accepts valid leaf without writing to pins or drops`() {
+        val pins = pinRepo()
+        val manager = TofuTrustManager(sat, pins, PinPolicy.ReadOnlyProbe(expectedPin = null))
+
+        manager.checkServerTrusted(chainWith(byteArrayOf(4, 5, 6)), "ECDHE_ECDSA")
+
+        assertTrue(manager.accepted(sessionWith(byteArrayOf(4, 5, 6))))
+        assertNull(pins.pinnedFingerprint(sat))
+        assertEquals(0, pins.drops(sat))
+        assertThrows(CertificateException::class.java) {
+            TofuTrustManager(sat, pins, PinPolicy.ReadOnlyProbe(expectedPin = null)).checkServerTrusted(emptyArray(), "ECDHE_ECDSA")
+        }
+    }
 }

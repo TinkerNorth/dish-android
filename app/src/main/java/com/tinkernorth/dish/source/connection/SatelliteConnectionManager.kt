@@ -15,6 +15,7 @@ import com.tinkernorth.dish.core.net.isPrivateHostLiteral
 import com.tinkernorth.dish.di.IoDispatcher
 import com.tinkernorth.dish.repository.ConnectionStore
 import com.tinkernorth.dish.repository.RememberedSatellite
+import com.tinkernorth.dish.repository.SatelliteAddressUpdateResult
 import com.tinkernorth.dish.source.store.SatelliteHostFacts
 import com.tinkernorth.dish.source.system.isGranted
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -199,6 +200,7 @@ class SatelliteConnectionManager
                     ),
                 motionBackendStatusStore = hostFacts.motionBackend,
                 pointerRefusedStore = hostFacts.pointerRefused,
+                hostFeaturesStore = hostFacts.features,
             )
         }
 
@@ -280,6 +282,82 @@ class SatelliteConnectionManager
         }
 
         suspend fun connectManual(server: DiscoveredServer): ManualSatelliteConnectResult = manualConnector.connectManual(server)
+
+        /**
+         * Resolves, collision-checks, and probes [host] before updating a remembered satellite's
+         * address/ports, tearing down the prior live session before key/pin migration, clearing
+         * stale diagnostics, migrating legacy IDs/facts, and reconnecting cleanly.
+         */
+        suspend fun updateRememberedAddress(
+            connectionId: String,
+            host: String,
+            udpPort: Int,
+            httpPort: Int,
+            pairPort: Int,
+            beforeReconnect: (oldId: String, newId: String) -> Unit = { _, _ -> },
+        ): ManualSatelliteConnectResult =
+            withContext(ioDispatcher) {
+                when (
+                    val prepared =
+                        prepareRememberedAddressUpdate(
+                            connectionId,
+                            host,
+                            udpPort,
+                            httpPort,
+                            pairPort,
+                            discoveryRepo,
+                            store,
+                            json,
+                        )
+                ) {
+                    is ManualServerResolution.Failed -> ManualSatelliteConnectResult.Failed(prepared.error)
+                    is ManualServerResolution.Ready -> commitRememberedAddressUpdate(connectionId, prepared.server, beforeReconnect)
+                }
+            }
+
+        private fun commitRememberedAddressUpdate(
+            connectionId: String,
+            target: DiscoveredServer,
+            beforeReconnect: (oldId: String, newId: String) -> Unit,
+        ): ManualSatelliteConnectResult {
+            val precheckError = precheckSatelliteAddressUpdate(store, connectionId, target.ip)
+            if (precheckError != null) return ManualSatelliteConnectResult.Failed(precheckError)
+            synchronized(gate.lock) { disconnectAt(connectionId) }
+            val result =
+                store.updateSatelliteAddress(connectionId, target.ip, target.udpPort, target.httpPort, target.pairPort)
+            val updated =
+                (result as? SatelliteAddressUpdateResult.Updated)?.row
+                    ?: return ManualSatelliteConnectResult.Failed(satelliteAddressUpdateError(result))
+            return finishRememberedAddressUpdate(connectionId, updated, beforeReconnect)
+        }
+
+        private fun finishRememberedAddressUpdate(
+            connectionId: String,
+            updated: RememberedSatellite,
+            beforeReconnect: (oldId: String, newId: String) -> Unit,
+        ): ManualSatelliteConnectResult {
+            val finalId = updated.id
+            val discovered = updated.toDiscovered()
+            gate.forget(connectionId)
+            protocol.forget(connectionId)
+            hostFacts.features.clearRuntimeBackendState(connectionId)
+            if (finalId != connectionId) {
+                gate.forget(finalId)
+                protocol.forget(finalId)
+                hostFacts.migrateConnection(connectionId, finalId)
+                hostFacts.features.clearRuntimeBackendState(finalId)
+                _connections.update { it - connectionId }
+                beforeReconnect(connectionId, finalId)
+            } else {
+                _connections.value[connectionId]?.updateServer(discovered)
+            }
+            return if (store.satelliteSharedKey(finalId) == null) {
+                ManualSatelliteConnectResult.PairingRequired(discovered)
+            } else {
+                connect(discovered, ConnectIntent.USER_INITIATED)
+                ManualSatelliteConnectResult.Connected(finalId)
+            }
+        }
 
         override suspend fun openPairedSession(
             conn: SatelliteConnection,
@@ -659,6 +737,7 @@ class SatelliteConnectionManager
             synchronized(gate.lock) {
                 val generation = gate.advanceDisconnectGeneration(id)
                 gate.noteAwaitingApproval(id, false)
+                hostFacts.features.clearRuntimeBackendState(id)
                 val conn = _connections.value[id] ?: return generation
                 val srv = conn.server.value
                 val cid = conn.connectionId
@@ -696,11 +775,7 @@ private fun noteMouseControlGrant(
 ) {
     val denyReason = if (resp.hostFeatures.mouseControl.granted) null else resp.hostFeatures.mouseControl.reason
     if (denyReason == null) return
-    hostFacts.features.noteHostRuntime(
-        id,
-        mouseControlDenyReason = denyReason,
-        backendUnavailable = hostFacts.features.featuresFor(id)?.backendUnavailable == true,
-    )
+    hostFacts.features.noteHostRuntime(id, mouseControlDenyReason = denyReason)
 }
 
 private data class SatelliteHostProjection(

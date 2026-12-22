@@ -168,23 +168,20 @@ internal fun EmptyDetailPane() {
 
 internal fun mapHomeIntent(intent: HomeIntent): ShellIntent =
     when (intent) {
-        HomeIntent.AddController -> ShellIntent.AddController
-        HomeIntent.AddConnection -> ShellIntent.SelectPlace(DishPlace.CONNECTIONS)
-        HomeIntent.CustomConnection -> ShellIntent.OpenAddAddressSheet
+        HomeIntent.AddBinding -> ShellIntent.AddController
         HomeIntent.RefreshConnections -> ShellIntent.ScanConnections
-        HomeIntent.GrantLocalNetworkPermission -> ShellIntent.RequestLocalNetworkPermission
-        HomeIntent.OpenLocalNetworkSettings -> ShellIntent.OpenAppSettings
-        HomeIntent.SeeAllControllers -> ShellIntent.SelectPlace(DishPlace.CONTROLLERS)
-        HomeIntent.ManageConnections -> ShellIntent.SelectPlace(DishPlace.CONNECTIONS)
-        is HomeIntent.OpenController -> ShellIntent.SelectController(intent.slotId)
-        is HomeIntent.ControllerPrimary -> ShellIntent.ControllerPrimary(intent.slotId)
-        is HomeIntent.ControllerSecondary -> ShellIntent.ControllerSecondary(intent.slotId)
-        is HomeIntent.ControllerFix -> ShellIntent.ControllerFix(intent.slotId)
-        is HomeIntent.ControllerContextMenu -> ShellIntent.ControllerContextMenu(intent.slotId, intent.actionId)
-        is HomeIntent.OpenConnection -> ShellIntent.SelectConnection(intent.connectionId)
-        is HomeIntent.ConnectionPrimary -> ShellIntent.ConnectionPrimary(intent.connectionId)
-        is HomeIntent.ConnectionSecondary -> ShellIntent.ConnectionSecondary(intent.connectionId)
-        is HomeIntent.ConnectionContextMenu -> ShellIntent.PcContextMenu(intent.connectionId, intent.actionId)
+        HomeIntent.OpenReadyConnections -> ShellIntent.SelectPlace(DishPlace.CONNECTIONS)
+        is HomeIntent.OpenUnboundControllers ->
+            if (intent.singleSlotId != null) {
+                ShellIntent.OpenEditBinding(intent.singleSlotId)
+            } else {
+                ShellIntent.SelectPlace(DishPlace.CONTROLLERS)
+            }
+        is HomeIntent.OpenBinding -> ShellIntent.OpenEditBinding(intent.slotId)
+        is HomeIntent.BindingPrimary -> ShellIntent.BindingPrimary(intent.slotId)
+        is HomeIntent.BindingEdit -> ShellIntent.BindingEdit(intent.slotId)
+        is HomeIntent.BindingFix -> ShellIntent.BindingFix(intent.slotId)
+        is HomeIntent.BindingContextMenu -> ShellIntent.BindingContextMenu(intent.slotId, intent.actionId)
     }
 
 internal fun bookHingeBoundsFor(posture: Posture): DishHingeBounds =

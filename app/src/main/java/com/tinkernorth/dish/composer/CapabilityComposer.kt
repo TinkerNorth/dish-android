@@ -24,6 +24,7 @@ import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnection
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightPad
 import com.tinkernorth.dish.source.sensor.PhoneMotionAvailability
 import com.tinkernorth.dish.source.store.GlobalFeatureSettings
+import com.tinkernorth.dish.source.store.LightBarEnabledStore
 import com.tinkernorth.dish.source.store.MicEnabledStore
 import com.tinkernorth.dish.source.store.MotionEnabledStore
 import com.tinkernorth.dish.source.store.MouseSurfaceStore
@@ -62,6 +63,7 @@ private data class SlotToggles(
     val rumble: Map<String, Boolean>,
     val mic: Map<String, Boolean>,
     val speaker: Map<String, Boolean>,
+    val lightBar: Map<String, Boolean>,
     val global: GlobalFeatureSettings,
 )
 
@@ -159,13 +161,18 @@ class CapabilityComposer
 
         private val perSlotToggles: Flow<SlotToggles> =
             combine(
-                toggles.motion.state,
-                toggles.rumble.state,
-                toggles.mic.state,
-                toggles.speaker.state,
+                combine(
+                    toggles.motion.state,
+                    toggles.rumble.state,
+                    toggles.mic.state,
+                    toggles.speaker.state,
+                    toggles.lightBar.state,
+                ) { motion, rumble, mic, speaker, lightBar ->
+                    SlotToggles(motion, rumble, mic, speaker, lightBar, GlobalFeatureSettings())
+                },
                 toggles.global.state,
-                ::SlotToggles,
-            ).distinctUntilChanged()
+            ) { perSlot, global -> perSlot.copy(global = global) }
+                .distinctUntilChanged()
 
         private val slotToggles: Flow<SlotToggles> =
             combine(perSlotToggles, padAudio.routes.state) { t, _ -> t }
@@ -401,12 +408,14 @@ class CapabilityComposer
             val rumbleOn = userToggles.global.effectiveRumble(userToggles.rumble[slotId] ?: RumbleEnabledStore.DEFAULT_ENABLED)
             val micOn = userToggles.mic[slotId] ?: MicEnabledStore.DEFAULT_ENABLED
             val speakerOn = userToggles.speaker[slotId] ?: SpeakerEnabledStore.DEFAULT_ENABLED
+            val lightBarOn =
+                userToggles.global.effectiveLightBar(userToggles.lightBar[slotId] ?: LightBarEnabledStore.DEFAULT_ENABLED)
             return resolve(
                 controller = controller,
                 transport = transportLayer(summary),
                 type = typeLayer(slotId, summary, controller, bound.announcedPads),
                 host = hostLayer(connId, summary, hosts.features),
-                userEnabled = userEnabledCapabilities(motionOn, rumbleOn, micOn, speakerOn),
+                userEnabled = userEnabledCapabilities(motionOn, rumbleOn, micOn, speakerOn, lightBarOn),
                 runtimeDown =
                     withRefusedLanes(
                         runtimeDownLayer(connId, slotId, hosts.motionBackend),

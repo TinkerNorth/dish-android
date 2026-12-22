@@ -179,7 +179,7 @@ internal class SatelliteMutationCoordinator(
             discoveryRepo = discoveryRepo,
             json = json,
             deviceId = identity.deviceId,
-            reportApplyFailures = host::onApplyFailures,
+            host = host,
         )
     }
 

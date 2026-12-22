@@ -206,8 +206,7 @@ open class SatelliteConnectionManagerFixture {
         every { prefsEditor.remove(any()) } returns prefsEditor
         every { store.remembered() } returns emptyList()
         every { store.satelliteSharedKey(any()) } returns null
-        every { controllerRepo.getServerEpoch(any()) } returns -1
-        every { controllerRepo.getActiveBitmap(any()) } returns -1
+        every { controllerRepo.getPackedHeartbeatAck(any()) } returns 0L
         every { controllerRepo.getSessionCloseReason(any()) } returns -1
         every { controllerRepo.isConnectionAlive(any()) } returns true
     }

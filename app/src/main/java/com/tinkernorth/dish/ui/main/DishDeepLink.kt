@@ -20,6 +20,10 @@ import com.tinkernorth.dish.ui.screens.AddHostTargetKind
 sealed interface DishDeepLink {
     data object Home : DishDeepLink
 
+    data class BindingDetail(
+        val slotId: String,
+    ) : DishDeepLink
+
     data object Controllers : DishDeepLink
 
     data class ControllerDetail(
@@ -114,6 +118,8 @@ fun parseDishDeepLinkParts(
     if (pathSegments.any { !isSafeSegment(it) }) return null
     return when (normalizedHost) {
         "home" -> if (pathSegments.isEmpty()) DishDeepLink.Home else null
+        "bindings" -> parsePlaceOrDetail(pathSegments, DishDeepLink.Home, DishDeepLink::BindingDetail)
+        "binding" -> parseSingleId(pathSegments)?.let(DishDeepLink::BindingDetail)
         "controllers" -> parsePlaceOrDetail(pathSegments, DishDeepLink.Controllers, DishDeepLink::ControllerDetail)
         "controller" -> parseSingleId(pathSegments)?.let(DishDeepLink::ControllerDetail)
         "connections" -> parsePlaceOrDetail(pathSegments, DishDeepLink.Connections, DishDeepLink::PcDetail)

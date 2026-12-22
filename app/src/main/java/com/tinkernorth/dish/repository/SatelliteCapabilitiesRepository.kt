@@ -3,6 +3,7 @@
 package com.tinkernorth.dish.repository
 
 import com.tinkernorth.dish.core.model.DiscoveredServer
+import com.tinkernorth.dish.core.model.HostBackendStatus
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.ServerCapabilitiesDto
 import com.tinkernorth.dish.core.model.hostFeaturesFromServerCapabilities
@@ -46,25 +47,54 @@ class SatelliteCapabilitiesRepository
 
         fun lastFetched(satelliteId: String): ServerCapabilitiesDto? = lastFetched[satelliteId]
 
+        fun migrateConnection(
+            oldId: String,
+            newId: String,
+        ) {
+            if (oldId == newId) return
+            val prior = lastFetched.remove(oldId) ?: return
+            lastFetched.putIfAbsent(newId, prior)
+        }
+
         suspend fun refresh(
             server: DiscoveredServer,
             satelliteId: String,
         ): ServerCapabilitiesDto? {
+            val probe = hostFeaturesStore.beginProbe(satelliteId)
+            try {
+                val caps = fetch(server) ?: return null
+
+                fun publish(includeBackend: Boolean) = publishCapabilities(satelliteId, caps, includeBackend)
+
+                if (!hostFeaturesStore.publishIfCurrent(probe, ::publish)) return null
+                return caps
+            } finally {
+                hostFeaturesStore.endProbe(probe)
+            }
+        }
+
+        private suspend fun fetch(server: DiscoveredServer): ServerCapabilitiesDto? {
             val reply =
                 runCatching {
                     gateway.serverCapabilities(server.ip, server.httpPort)
                 }.getOrNull() ?: return null
             if (reply.status != HttpURLConnection.HTTP_OK || reply.body.isBlank()) return null
-            val caps =
-                runCatching { json.decodeFromString(ServerCapabilitiesDto.serializer(), reply.body) }
-                    .getOrNull() ?: return null
+            return runCatching { json.decodeFromString(ServerCapabilitiesDto.serializer(), reply.body) }.getOrNull()
+        }
+
+        private fun publishCapabilities(
+            satelliteId: String,
+            caps: ServerCapabilitiesDto,
+            includeBackend: Boolean,
+        ) {
             lastFetched[satelliteId] = caps
 
             val probed = hostFeaturesFromServerCapabilities(caps)
             // An older satellite omits the host block (catalog.supported stays false): leave
             // the optimistic default in place rather than reporting everything unsupported.
             if (caps.host.catalog.supported) {
-                hostFeaturesStore.setIfAbsent(satelliteId, probed)
+                val initial = if (includeBackend) probed else probed.copy(backendStatus = HostBackendStatus.HEALTHY)
+                hostFeaturesStore.setIfAbsent(satelliteId, initial)
             }
             // Audio merges on its own: only this document carries the host's verdict, so it lands
             // whether or not a catalog read or a host block got here first.
@@ -77,9 +107,8 @@ class SatelliteCapabilitiesRepository
             hostFeaturesStore.noteHostRuntime(
                 satelliteId,
                 mouseControlDenyReason = probed.mouseControlDenyReason,
-                backendUnavailable = probed.backendUnavailable,
+                backendUnavailable = if (includeBackend) probed.probedBackendUnavailable else null,
             )
             runtimeStore.setRuntime(satelliteId, SatelliteHostRuntime(motionBackendOk = caps.motion?.available != false))
-            return caps
         }
     }

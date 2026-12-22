@@ -11,6 +11,7 @@ import com.tinkernorth.dish.composer.CapabilityComposer
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
+import com.tinkernorth.dish.composer.HostTelemetryStore
 import com.tinkernorth.dish.composer.TouchpadSource
 import com.tinkernorth.dish.core.jni.PhysicalInputNative
 import com.tinkernorth.dish.core.model.Feature
@@ -40,6 +41,7 @@ import com.tinkernorth.dish.source.inputrate.stripInputRateTimestamps
 import com.tinkernorth.dish.source.sensor.BatteryValidator.BatterySample
 import com.tinkernorth.dish.source.store.BatteryStatusStore
 import com.tinkernorth.dish.source.store.MotionEnabledStore
+import com.tinkernorth.dish.source.store.PadSkinPreferenceStore
 import com.tinkernorth.dish.source.store.SatelliteHostFacts
 import com.tinkernorth.dish.source.usb.PathChoice
 import com.tinkernorth.dish.source.usb.PhysicalPadSources
@@ -77,12 +79,28 @@ import kotlin.coroutines.ContinuationInterceptor
 
 @Singleton
 class MainTelemetrySources
-    @Inject
-    constructor(
+    internal constructor(
         val batteryStatusStore: BatteryStatusStore,
         val inputRateStore: InputRateStore,
         val pollRateStore: PollRateStore,
-    )
+        val padSkinPreferenceStore: PadSkinPreferenceStore,
+        val hostTelemetryStore: HostTelemetryStore?,
+    ) {
+        @Inject
+        constructor(
+            batteryStatusStore: BatteryStatusStore,
+            inputRateStore: InputRateStore,
+            pollRateStore: PollRateStore,
+            hostTelemetryStore: HostTelemetryStore,
+            padSkinPreferenceStore: PadSkinPreferenceStore,
+        ) : this(batteryStatusStore, inputRateStore, pollRateStore, padSkinPreferenceStore, hostTelemetryStore)
+
+        internal constructor(
+            batteryStatusStore: BatteryStatusStore,
+            inputRateStore: InputRateStore,
+            pollRateStore: PollRateStore,
+        ) : this(batteryStatusStore, inputRateStore, pollRateStore, PadSkinPreferenceStore(null), null)
+    }
 
 @HiltViewModel
 class MainViewModel
@@ -194,6 +212,14 @@ class MainViewModel
             val deviceId = slotId.toIntOrNull() ?: return flowOf(null)
             return pollRateStore.rateFor(deviceId)
         }
+
+        /** O(visible) live host RTT leaf backed by [HostTelemetryStore], isolated to [connectionId]. */
+        fun hostRttFor(connectionId: String): Flow<Long?> =
+            telemetry.hostTelemetryStore
+                ?.telemetryFor(connectionId)
+                ?.map { it?.rttMs }
+                ?.distinctUntilChanged()
+                ?: flowOf(null)
 
         internal fun buildStructuralUiFlow(computeDispatcher: CoroutineDispatcher = effectiveComputeDispatcher): Flow<MainUiState> =
             combine(
@@ -475,6 +501,9 @@ class MainViewModel
         // resolved the way the session will resolve it), a satellite in the per-slot
         // catalog type.
         fun gamepadSkinFor(slotId: String): GamepadSkin {
+            if (slotId == VIRTUAL_SLOT_ID) {
+                telemetry.padSkinPreferenceStore.preferredSkin?.let { return it }
+            }
             val summary =
                 uiState.value.slots
                     .firstOrNull { it.id == slotId }

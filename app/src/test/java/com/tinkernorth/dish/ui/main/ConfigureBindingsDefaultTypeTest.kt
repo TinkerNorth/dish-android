@@ -124,6 +124,7 @@ class ConfigureBindingsDefaultTypeTest {
         every { hub.bindings } returns bindingsFlow
         every { hub.satTypes } returns satTypesFlow
         every { hub.connections } returns connectionsFlow
+        devicesFlow.value = mapOf(SLOT.toInt() to PhysicalGamepadRegistry.Device(id = SLOT.toInt(), name = "DualSense"))
         every { gamepadRegistry.devices } returns devicesFlow
         every { usbGamepadManager.controllers } returns MutableStateFlow(emptyMap())
         every { capabilityComposer.capabilityFor(any()) } returns SlotCapabilities.NONE

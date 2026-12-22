@@ -1,61 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="card_conn_this_phone">Este teléfono</string>
-    <string name="card_conn_bluetooth">Bluetooth</string>
-    <string name="card_conn_usb_direct">USB · Directo</string>
-    <string name="card_conn_usb_standard">USB · Estándar</string>
     <string name="card_battery_full">Completa</string>
 
-    <string name="card_status_streaming">Transmitiendo</string>
-    <string name="card_status_connected">Conectado</string>
-    <string name="card_status_not_connected">No conectado</string>
-    <string name="card_status_not_responding">No responde</string>
-    <string name="card_status_checking_pc">Comprobando el PC…</string>
-    <string name="card_status_layout_guessed">Distribución estimada</string>
     <string name="card_status_touchpad_needs_direct">El panel táctil necesita Directo</string>
     <string name="card_status_motion_needs_direct">El movimiento necesita Directo</string>
     <string name="card_status_rumble_needs_direct">La vibración necesita Directo</string>
-    <plurals name="card_status_n_features_need_direct">
-        <item quantity="one">%1$d función necesita Directo</item>
-        <item quantity="many">%1$d funciones necesitan Directo</item>
-        <item quantity="other">%1$d funciones necesitan Directo</item>
-    </plurals>
-    <string name="card_status_mic_needs_access">El micrófono necesita permiso</string>
-    <string name="card_status_motion_stopped">Movimiento detenido</string>
-    <string name="card_status_speaker_not_playing">El altavoz no suena</string>
     <string name="card_status_haptics_not_playing">El audio háptico no suena</string>
-    <plurals name="card_status_n_problems">
-        <item quantity="one">%1$d problema</item>
-        <item quantity="many">%1$d problemas</item>
-        <item quantity="other">%1$d problemas</item>
-    </plurals>
-
-    <string name="card_fix_use_direct">Usar Directo</string>
-    <string name="card_fix_check_buttons">Revisar botones</string>
-    <string name="card_fix_allow">Permitir</string>
-    <string name="card_fix_see_why">Ver por qué</string>
-    <string name="card_fix_see_all">Ver todo</string>
 
     <string name="card_label_sends_to">Envía a</string>
     <string name="card_label_emulate_as">Emular como</string>
     <string name="card_label_rates">Tasas</string>
     <string name="card_value_not_set">Sin definir</string>
-    <string name="card_value_not_streaming">Sin transmitir</string>
     <string name="card_value_not_available">No disponible</string>
 
-    <string name="card_sends_slot_of">Ranura %1$d de %2$d</string>
-    <string name="card_sends_slot_of_held">Ranura %1$d de %2$d, reservada</string>
-    <string name="card_sends_held">Reservada</string>
-    <string name="card_sends_applying">Aplicando…</string>
-    <string name="card_sends_waiting">Esperando</string>
-    <string name="card_sends_no_free_slot">Sin ranuras libres</string>
-    <string name="card_sends_couldnt_bind">No se pudo vincular</string>
-
-    <string name="card_action_bind">Vincular</string>
-    <string name="card_action_bind_elsewhere">Vincular en otro PC</string>
-    <string name="card_action_try_again">Reintentar</string>
-    <string name="card_action_open_gamepad">Abrir mando</string>
-    <string name="card_action_open_touchpad">Abrir panel táctil</string>
     <string name="card_action_open_mouse">Abrir ratón</string>
 
     <string name="pc_kind_satellite">Satellite</string>

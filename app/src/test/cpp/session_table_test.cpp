@@ -91,8 +91,7 @@ TEST_F(SessionTable, NewConnectionParamsRestartTheCountersTheGuardAndTheAudio) {
     s->lastRxCounter.store(55);
     s->missedAcks.store(3);
     s->connectionAlive.store(false);
-    s->serverEpoch.store(5);
-    s->activeBitmap.store(6);
+    s->heartbeatAck.store(dish_session::packHeartbeatAck(true, 2, 5, 6));
     s->closeReason.store(2);
     s->audio[1];
 
@@ -107,8 +106,12 @@ TEST_F(SessionTable, NewConnectionParamsRestartTheCountersTheGuardAndTheAudio) {
     EXPECT_EQ(s->lastRxCounter.load(), 0u);
     EXPECT_EQ(s->missedAcks.load(), 0);
     EXPECT_TRUE(s->connectionAlive.load());
-    EXPECT_EQ(s->serverEpoch.load(), -1);
-    EXPECT_EQ(s->activeBitmap.load(), -1);
+    const uint64_t packed = s->heartbeatAck.load();
+    EXPECT_EQ(packed, 0u);
+    EXPECT_EQ(dish_session::heartbeatAckServerEpoch(packed), -1);
+    EXPECT_EQ(dish_session::heartbeatAckActiveBitmap(packed), -1);
+    EXPECT_EQ(dish_session::heartbeatAckVigemAvailable(packed), -1);
+    EXPECT_EQ(dish_session::heartbeatAckActiveControllers(packed), -1);
     EXPECT_EQ(s->closeReason.load(), -1);
     EXPECT_EQ(s->protocolVersion.load(), 2);
     EXPECT_TRUE(s->audio.empty());

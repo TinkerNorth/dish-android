@@ -195,6 +195,7 @@ class ConfigureBindingsAudioTogglesTest {
     }
 
     private fun open() {
+        devicesFlow.value = mapOf(SLOT.toInt() to PhysicalGamepadRegistry.Device(id = SLOT.toInt(), name = "DualSense"))
         connectionsFlow.value =
             listOf(
                 ConnectionSummary(
@@ -277,11 +278,13 @@ class ConfigureBindingsAudioTogglesTest {
         runTest(dispatcher) {
             pathCaps = capsWith(Feature.SPEAKER)
             open()
+            vm.setMic(true)
+            vm.setSpeaker(false)
             vm.apply()
             dispatcher.scheduler.advanceUntilIdle()
 
             verify(exactly = 0) { micStore.setEnabled(any(), any()) }
-            verify { speakerStore.setEnabled(SLOT, true) }
+            verify { speakerStore.setEnabled(SLOT, false) }
         }
 
     @Test

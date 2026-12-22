@@ -193,8 +193,11 @@ TEST_F(ReceiveBoundaries, AnAckReadsItsEpochAndBitmapAsUnsignedBigEndianHalfWord
     for (const uint8_t high : kBoundaryBytes) {
         for (const uint8_t low : kBoundaryBytes) {
             ASSERT_EQ(deliver(counter++, dish_wire::MSG_HEARTBEAT_ACK, {1, 2, high, low, low, high}), 1);
-            EXPECT_EQ(session->serverEpoch.load(), (int32_t)(((uint32_t)high << 8) | low));
-            EXPECT_EQ(session->activeBitmap.load(), (int32_t)(((uint32_t)low << 8) | high));
+            const uint64_t packed = session->heartbeatAck.load();
+            EXPECT_EQ(dish_session::heartbeatAckServerEpoch(packed),
+                      (int32_t)(((uint32_t)high << 8) | low));
+            EXPECT_EQ(dish_session::heartbeatAckActiveBitmap(packed),
+                      (int32_t)(((uint32_t)low << 8) | high));
         }
     }
 }

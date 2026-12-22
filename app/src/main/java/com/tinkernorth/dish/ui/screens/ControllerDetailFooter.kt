@@ -28,11 +28,11 @@ import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 
 @Composable
-internal fun ControllerBindingFooter(
-    ui: ControllerDetailUi,
+internal fun EditBindingFooter(
+    ui: EditBindingUi,
     showBackButton: Boolean,
     onBack: () -> Unit,
-    onIntent: (ControllerDetailIntent) -> Unit,
+    onIntent: (EditBindingIntent) -> Unit,
     onRequestStreamingUnbind: () -> Unit,
 ) {
     Surface(
@@ -46,11 +46,12 @@ internal fun ControllerBindingFooter(
                     isBound = ui.isBound,
                     showBackButton = showBackButton,
                     onBack = onBack,
-                    onUnbind = { onIntent(ControllerDetailIntent.UnbindConfirmed) },
+                    onUnbind = { onIntent(EditBindingIntent.UnbindConfirmed) },
                 )
             } else {
                 ConnectedFooterActions(
                     ui = ui,
+                    onCancel = onBack,
                     onIntent = onIntent,
                     onRequestStreamingUnbind = onRequestStreamingUnbind,
                 )
@@ -89,8 +90,9 @@ private fun GoneFooterActions(
 
 @Composable
 private fun ConnectedFooterActions(
-    ui: ControllerDetailUi,
-    onIntent: (ControllerDetailIntent) -> Unit,
+    ui: EditBindingUi,
+    onCancel: () -> Unit,
+    onIntent: (EditBindingIntent) -> Unit,
     onRequestStreamingUnbind: () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -100,7 +102,7 @@ private fun ConnectedFooterActions(
         handleUnbindClick(
             isStreaming = ui.isStreaming,
             onPromptConfirm = onRequestStreamingUnbind,
-            onUnbindNow = { onIntent(ControllerDetailIntent.UnbindConfirmed) },
+            onUnbindNow = { onIntent(EditBindingIntent.UnbindConfirmed) },
         )
     }
     Column(
@@ -114,13 +116,19 @@ private fun ConnectedFooterActions(
             if (ui.isDirty) {
                 DishSecondaryButton(
                     text = stringResource(id = R.string.action_discard),
-                    onClick = { onIntent(ControllerDetailIntent.DiscardDraft) },
+                    onClick = { onIntent(EditBindingIntent.DiscardDraft) },
                     modifier = Modifier.weight(1f),
                 )
             } else if (ui.isBound) {
                 DishSecondaryButton(
                     text = stringResource(id = R.string.dish_unbind),
                     onClick = onUnbindClick,
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                DishSecondaryButton(
+                    text = stringResource(id = R.string.dish_cancel),
+                    onClick = onCancel,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -140,13 +148,13 @@ private fun ConnectedFooterActions(
 }
 
 @Composable
-internal fun ControllerDetailDialogs(
-    ui: ControllerDetailUi,
+internal fun EditBindingDialogs(
+    ui: EditBindingUi,
     confirmStreamingUnbind: Boolean,
     confirmDiscard: Boolean,
     onDismissStreamingUnbind: () -> Unit,
     onDismissDiscard: () -> Unit,
-    onIntent: (ControllerDetailIntent) -> Unit,
+    onIntent: (EditBindingIntent) -> Unit,
     onBack: () -> Unit,
 ) {
     if (confirmStreamingUnbind) {
@@ -157,7 +165,7 @@ internal fun ControllerDetailDialogs(
             onConfirm = {
                 confirmAndRun(
                     dismiss = onDismissStreamingUnbind,
-                    action = { onIntent(ControllerDetailIntent.UnbindConfirmed) },
+                    action = { onIntent(EditBindingIntent.UnbindConfirmed) },
                 )
             },
         )
@@ -239,16 +247,16 @@ private fun confirmAndRun(
 
 private fun confirmAndApplyBinding(
     haptics: HapticFeedback,
-    onIntent: (ControllerDetailIntent) -> Unit,
+    onIntent: (EditBindingIntent) -> Unit,
 ) {
     haptics.dishConfirm()
-    onIntent(ControllerDetailIntent.ApplyBinding)
+    onIntent(EditBindingIntent.ApplyBinding)
 }
 
 private fun discardDraftAndLeave(
-    onIntent: (ControllerDetailIntent) -> Unit,
+    onIntent: (EditBindingIntent) -> Unit,
     onLeave: () -> Unit,
 ) {
-    onIntent(ControllerDetailIntent.DiscardDraft)
+    onIntent(EditBindingIntent.DiscardDraft)
     onLeave()
 }

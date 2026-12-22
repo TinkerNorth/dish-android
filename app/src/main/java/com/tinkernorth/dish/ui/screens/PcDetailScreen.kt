@@ -49,6 +49,7 @@ import com.tinkernorth.dish.ui.kit.DishStatusMark
 import com.tinkernorth.dish.ui.kit.DishStatusUi
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTextButton
+import com.tinkernorth.dish.ui.kit.DishTonalButton
 import com.tinkernorth.dish.ui.kit.DishWrapRow
 import com.tinkernorth.dish.ui.kit.dishFocusRing
 import com.tinkernorth.dish.ui.kit.drawDishSurface
@@ -97,6 +98,9 @@ data class PcDetailUi(
     val disconnectLabelRes: Int = R.string.dish_disconnect,
     val canForget: Boolean = false,
     val canPinShortcut: Boolean = false,
+    val canBindController: Boolean = false,
+    val canEditAddress: Boolean = false,
+    val showLiveTelemetry: Boolean = false,
 )
 
 @Immutable
@@ -115,6 +119,12 @@ sealed interface PcDetailIntent {
 
     data object PinToHomeScreen : PcDetailIntent
 
+    data object BindController : PcDetailIntent
+
+    data object EditAddress : PcDetailIntent
+
+    data object CopyAddress : PcDetailIntent
+
     data class OpenController(
         val slotId: String,
     ) : PcDetailIntent
@@ -132,6 +142,7 @@ fun PcDetailScreen(
     onBack: () -> Unit,
     onIntent: (PcDetailIntent) -> Unit,
     modifier: Modifier = Modifier,
+    liveTelemetryCard: (@Composable () -> Unit)? = null,
 ) {
     var confirmForget by rememberSaveable { mutableStateOf(false) }
     val listState = remember(ui.id) { LazyListState() }
@@ -157,6 +168,7 @@ fun PcDetailScreen(
                     ui = ui,
                     listState = listState,
                     topBarPadding = topBarPadding,
+                    liveTelemetryCard = liveTelemetryCard,
                     onIntent = onIntent,
                     onRequestForget = { confirmForget = true },
                 )
@@ -185,6 +197,7 @@ private fun PcDetailBody(
     ui: PcDetailUi,
     listState: LazyListState,
     topBarPadding: Dp,
+    liveTelemetryCard: (@Composable () -> Unit)?,
     onIntent: (PcDetailIntent) -> Unit,
     onRequestForget: () -> Unit,
 ) {
@@ -213,6 +226,11 @@ private fun PcDetailBody(
         item(key = "status", contentType = "pc_status_slots_card") {
             PcStatusAndSlotsCard(ui = ui, onIntent = onIntent)
         }
+        if (ui.showLiveTelemetry && liveTelemetryCard != null) {
+            item(key = "live_telemetry", contentType = "pc_telemetry_card") {
+                liveTelemetryCard()
+            }
+        }
         item(key = "pointer", contentType = "pc_pointer_card") {
             PcPointerCard(ui = ui, onOpenMouse = { onIntent(PcDetailIntent.OpenMouse) })
         }
@@ -225,9 +243,13 @@ private fun PcDetailBody(
             PcManagementCard(
                 canDisconnect = ui.canDisconnect,
                 disconnectLabelRes = ui.disconnectLabelRes,
+                canEditAddress = ui.canEditAddress,
+                canCopyAddress = !ui.address.isNullOrBlank(),
                 canForget = ui.canForget,
                 canPinShortcut = ui.canPinShortcut,
                 onDisconnect = { onIntent(PcDetailIntent.Disconnect) },
+                onEditAddress = { onIntent(PcDetailIntent.EditAddress) },
+                onCopyAddress = { onIntent(PcDetailIntent.CopyAddress) },
                 onInspect = { onIntent(PcDetailIntent.InspectHost) },
                 onPinShortcut = { onIntent(PcDetailIntent.PinToHomeScreen) },
                 onRequestForget = onRequestForget,
@@ -257,17 +279,30 @@ private fun PcStatusAndSlotsCard(
             Spacer(modifier = Modifier.height(DishSpace.s4))
             DishSlotMeter(ownSlots = ui.ownSlots, otherSlots = ui.otherSlots, maxSlots = ui.maxSlots)
         }
-        if (ui.boundControllers.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(DishSpace.s4))
-            Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s2)) {
-                ui.boundControllers.forEach { controller ->
-                    key(controller.slotId) {
-                        PcBoundControllerRow(
-                            controller = controller,
-                            onOpen = { onIntent(PcDetailIntent.OpenController(controller.slotId)) },
-                        )
+        if (ui.boundControllers.isNotEmpty() || ui.canBindController) {
+            Spacer(modifier = Modifier.height(DishSpace.s5))
+            DishEyebrow(text = stringResource(id = R.string.pc_detail_active_bindings))
+            if (ui.boundControllers.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(DishSpace.s3))
+                Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s2)) {
+                    ui.boundControllers.forEach { controller ->
+                        key(controller.slotId) {
+                            PcBoundControllerRow(
+                                controller = controller,
+                                onOpen = { onIntent(PcDetailIntent.OpenController(controller.slotId)) },
+                            )
+                        }
                     }
                 }
+            }
+            if (ui.canBindController) {
+                Spacer(modifier = Modifier.height(DishSpace.s4))
+                DishTonalButton(
+                    text = stringResource(id = R.string.pc_detail_bind_controller),
+                    iconRes = R.drawable.ic_add,
+                    onClick = { onIntent(PcDetailIntent.BindController) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
         val primary = ui.primaryAction
@@ -356,9 +391,13 @@ private fun PcSecurityCard(fingerprint: String) {
 private fun PcManagementCard(
     canDisconnect: Boolean,
     disconnectLabelRes: Int,
+    canEditAddress: Boolean,
+    canCopyAddress: Boolean,
     canForget: Boolean,
     canPinShortcut: Boolean,
     onDisconnect: () -> Unit,
+    onEditAddress: () -> Unit,
+    onCopyAddress: () -> Unit,
     onInspect: () -> Unit,
     onPinShortcut: () -> Unit,
     onRequestForget: () -> Unit,
@@ -372,6 +411,18 @@ private fun PcManagementCard(
                 DishSecondaryButton(
                     text = stringResource(id = disconnectLabelRes),
                     onClick = onDisconnect,
+                )
+            }
+            if (canEditAddress) {
+                DishSecondaryButton(
+                    text = stringResource(id = R.string.pc_detail_edit_address),
+                    onClick = onEditAddress,
+                )
+            }
+            if (canCopyAddress) {
+                DishSecondaryButton(
+                    text = stringResource(id = R.string.pc_detail_copy_address),
+                    onClick = onCopyAddress,
                 )
             }
             DishSecondaryButton(
@@ -393,6 +444,41 @@ private fun PcManagementCard(
             }
         }
     }
+}
+
+@Composable
+internal fun BindControllerPickerDialog(
+    prompt: PendingBindControllerPicker,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            DishText(
+                text = stringResource(id = R.string.pc_detail_bind_controller_title, prompt.pcName),
+                style = DishType.heading,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s2)) {
+                prompt.options.forEach { option ->
+                    key(option.slotId) {
+                        PcBoundControllerRow(
+                            controller = PcBoundControllerUi(slotId = option.slotId, name = option.name, detail = option.detail),
+                            onOpen = { onSelect(option.slotId) },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            DishTextButton(
+                text = stringResource(id = R.string.dish_cancel),
+                onClick = onDismiss,
+            )
+        },
+    )
 }
 
 @Composable

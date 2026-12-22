@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.ui.screens
 
+import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -27,104 +28,147 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.composer.ConnectionKind
+import com.tinkernorth.dish.composer.ConnectionSummary
+import com.tinkernorth.dish.composer.LinkState
+import com.tinkernorth.dish.ui.kit.DishBindingCardUi
 import com.tinkernorth.dish.ui.kit.DishCardMenuItem
 import com.tinkernorth.dish.ui.kit.DishCollapsingExpandedTitle
-import com.tinkernorth.dish.ui.kit.DishControllerCardUi
 import com.tinkernorth.dish.ui.kit.DishList
+import com.tinkernorth.dish.ui.kit.DishMarkKind
 import com.tinkernorth.dish.ui.kit.DishMediumTopAppBarContainer
 import com.tinkernorth.dish.ui.kit.DishNavChromeKind
-import com.tinkernorth.dish.ui.kit.DishPcCardUi
 import com.tinkernorth.dish.ui.kit.DishText
+import com.tinkernorth.dish.ui.kit.DishTone
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
 import com.tinkernorth.dish.ui.kit.dishAnimateItem
 import com.tinkernorth.dish.ui.kit.dishGridColumnsFor
 import com.tinkernorth.dish.ui.kit.dishUsesMediumTopAppBar
+import com.tinkernorth.dish.ui.kit.emptyDishList
 import com.tinkernorth.dish.ui.kit.rememberDishClearedContentPadding
+import com.tinkernorth.dish.ui.main.MainUiState
+import com.tinkernorth.dish.ui.main.SlotInputType
+import com.tinkernorth.dish.ui.main.isSlotStreaming
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
 
+/**
+ * Calm interactive `N-1` readiness strip shown above `Bindings` on Place 1 Home (D-88).
+ */
+@Immutable
+data class HomeReadinessStripUi(
+    val label: String,
+    val mark: DishMarkKind = DishMarkKind.DOT,
+    val tone: DishTone = DishTone.PRIMARY,
+)
+
+/**
+ * Pure-Bindings Home UI snapshot (D-88): holds active bindings plus optional top calm readiness
+ * strips for ready connections (while idle) and connected unbound physical controllers.
+ */
 @Immutable
 data class HomeScreenUi(
-    val controllers: List<DishControllerCardUi>,
-    val connections: List<DishPcCardUi>,
-    val showNoControllersEmpty: Boolean,
-    val scanningConnections: Boolean = false,
+    val bindings: DishList<DishBindingCardUi> = emptyDishList(),
+    val readyConnectionsStrip: HomeReadinessStripUi? = null,
+    val unboundControllersStrip: HomeReadinessStripUi? = null,
+    val singleUnboundControllerSlotId: String? = null,
+    val isStreaming: Boolean = false,
     val manualScanningConnections: Boolean = false,
     val localNetworkNeedsPermission: Boolean = false,
     val localNetworkDenied: Boolean = false,
     val discoveryBlockedByNetwork: Boolean = false,
 )
 
-internal fun homeShowsSeeAllControllers(ui: HomeScreenUi): Boolean = !ui.showNoControllersEmpty && ui.controllers.isNotEmpty()
+internal fun homeShowsHeaderAddBinding(ui: HomeScreenUi): Boolean = ui.bindings.isNotEmpty()
 
-internal fun homeShowsManageConnections(ui: HomeScreenUi): Boolean = ui.connections.isNotEmpty()
+internal fun buildHomeReadinessStrips(
+    context: Context,
+    mainUi: MainUiState,
+    connections: List<ConnectionSummary>,
+): Triple<HomeReadinessStripUi?, HomeReadinessStripUi?, String?> {
+    val streaming =
+        mainUi.slots.any { slot ->
+            !slot.isDisconnecting && isSlotStreaming(slot.boundStatus, mainUi.slotAssignments[slot.id])
+        }
+    val readyConns = connections.filter { it.live == LinkState.Connected || it.live == LinkState.Ready }
+    val readyStrip =
+        if (!streaming && readyConns.isNotEmpty()) {
+            val hasBluetooth = readyConns.any { it.kind == ConnectionKind.BLUETOOTH }
+            val single = readyConns.singleOrNull()
+            val label =
+                when {
+                    single != null -> context.getString(R.string.home_ready_single, single.label)
+                    hasBluetooth ->
+                        context.resources.getQuantityString(R.plurals.home_connections_ready, readyConns.size, readyConns.size)
+                    else ->
+                        context.resources.getQuantityString(R.plurals.home_pcs_ready, readyConns.size, readyConns.size)
+                }
+            HomeReadinessStripUi(label = label, mark = DishMarkKind.DOT, tone = DishTone.SUCCESS)
+        } else {
+            null
+        }
+    val unboundPhysical =
+        mainUi.slots.filter { slot ->
+            slot.inputType == SlotInputType.PHYSICAL &&
+                !slot.isDisconnecting &&
+                slot.boundConnectionId == null
+        }
+    val unboundStrip =
+        if (unboundPhysical.isNotEmpty()) {
+            val label =
+                context.resources.getQuantityString(
+                    R.plurals.home_controllers_ready_to_bind,
+                    unboundPhysical.size,
+                    unboundPhysical.size,
+                )
+            HomeReadinessStripUi(label = label, mark = DishMarkKind.RING, tone = DishTone.PRIMARY)
+        } else {
+            null
+        }
+    val singleUnboundId = unboundPhysical.singleOrNull()?.id
+    return Triple(readyStrip, unboundStrip, singleUnboundId)
+}
 
 @Immutable
 sealed interface HomeIntent {
-    data object AddController : HomeIntent
-
-    data object AddConnection : HomeIntent
-
-    data object CustomConnection : HomeIntent
+    data object AddBinding : HomeIntent
 
     data object RefreshConnections : HomeIntent
 
-    data object GrantLocalNetworkPermission : HomeIntent
+    data object OpenReadyConnections : HomeIntent
 
-    data object OpenLocalNetworkSettings : HomeIntent
+    data class OpenUnboundControllers(
+        val singleSlotId: String?,
+    ) : HomeIntent
 
-    data object SeeAllControllers : HomeIntent
-
-    data object ManageConnections : HomeIntent
-
-    data class OpenController(
+    data class OpenBinding(
         val slotId: String,
     ) : HomeIntent
 
-    data class ControllerPrimary(
+    data class BindingPrimary(
         val slotId: String,
     ) : HomeIntent
 
-    data class ControllerSecondary(
+    data class BindingEdit(
         val slotId: String,
     ) : HomeIntent
 
-    data class ControllerFix(
+    data class BindingFix(
         val slotId: String,
     ) : HomeIntent
 
-    data class ControllerContextMenu(
+    data class BindingContextMenu(
         val slotId: String,
-        val actionId: String,
-    ) : HomeIntent
-
-    data class OpenConnection(
-        val connectionId: String,
-    ) : HomeIntent
-
-    data class ConnectionPrimary(
-        val connectionId: String,
-    ) : HomeIntent
-
-    data class ConnectionSecondary(
-        val connectionId: String,
-    ) : HomeIntent
-
-    data class ConnectionContextMenu(
-        val connectionId: String,
         val actionId: String,
     ) : HomeIntent
 }
 
 /**
- * Home place (D-62, D-80): derives 1-column vs 2-column layout strictly from measured available
- * content width (`>= 668 dp` via Law 1 `dishGridColumnsFor`), caps grids at `contentMaxGrid`
- * (`1440 dp`) and single-column reading width at `contentMaxReading` (`680 dp`), and keeps the
- * top `"Dish"` header + compact update pill inside scrolling content so `CompactHeight` preserves
- * full vertical reading room.
+ * Place 1 Home (D-88): pure Bindings view with top calm `N-1` readiness strips, `B0` empty state
+ * (`No active bindings` + filled `Add a binding`), and 1-column / 2-column `DishBindingCard` grid.
  */
 @Composable
 fun HomeScreen(
@@ -133,12 +177,9 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
     headerAccessory: (@Composable () -> Unit)? = null,
-    onResolveControllerMenuItems: ((String) -> DishList<DishCardMenuItem>)? = null,
-    onResolveConnectionMenuItems: ((String) -> DishList<DishCardMenuItem>)? = null,
-    controllerBatteryBadge: (@Composable (String) -> Unit)? = null,
-    controllerTelemetryFooter: (@Composable (String) -> Unit)? = null,
-    connectionStatusSuffix: (@Composable (String) -> Unit)? = null,
-    connectionSessionTelemetry: (@Composable (DishPcCardUi) -> Unit)? = null,
+    onResolveBindingMenuItems: ((String) -> DishList<DishCardMenuItem>)? = null,
+    bindingBatteryBadge: (@Composable (String) -> Unit)? = null,
+    bindingTelemetryFooter: (@Composable (String) -> Unit)? = null,
 ) {
     val metrics = currentDishWindowMetrics()
     val useMediumTopBar = dishUsesMediumTopAppBar(metrics = metrics)
@@ -156,12 +197,9 @@ fun HomeScreen(
                 listState = listState,
                 useMediumTopBar = true,
                 headerAccessory = headerAccessory,
-                onResolveControllerMenuItems = onResolveControllerMenuItems,
-                onResolveConnectionMenuItems = onResolveConnectionMenuItems,
-                controllerBatteryBadge = controllerBatteryBadge,
-                controllerTelemetryFooter = controllerTelemetryFooter,
-                connectionStatusSuffix = connectionStatusSuffix,
-                connectionSessionTelemetry = connectionSessionTelemetry,
+                onResolveBindingMenuItems = onResolveBindingMenuItems,
+                bindingBatteryBadge = bindingBatteryBadge,
+                bindingTelemetryFooter = bindingTelemetryFooter,
                 onIntent = onIntent,
             )
         }
@@ -173,12 +211,9 @@ fun HomeScreen(
                 listState = listState,
                 useMediumTopBar = false,
                 headerAccessory = headerAccessory,
-                onResolveControllerMenuItems = onResolveControllerMenuItems,
-                onResolveConnectionMenuItems = onResolveConnectionMenuItems,
-                controllerBatteryBadge = controllerBatteryBadge,
-                controllerTelemetryFooter = controllerTelemetryFooter,
-                connectionStatusSuffix = connectionStatusSuffix,
-                connectionSessionTelemetry = connectionSessionTelemetry,
+                onResolveBindingMenuItems = onResolveBindingMenuItems,
+                bindingBatteryBadge = bindingBatteryBadge,
+                bindingTelemetryFooter = bindingTelemetryFooter,
                 onIntent = onIntent,
             )
         }
@@ -192,12 +227,9 @@ private fun HomeScreenBody(
     listState: LazyListState,
     useMediumTopBar: Boolean,
     headerAccessory: (@Composable () -> Unit)?,
-    onResolveControllerMenuItems: ((String) -> DishList<DishCardMenuItem>)?,
-    onResolveConnectionMenuItems: ((String) -> DishList<DishCardMenuItem>)?,
-    controllerBatteryBadge: (@Composable (String) -> Unit)?,
-    controllerTelemetryFooter: (@Composable (String) -> Unit)?,
-    connectionStatusSuffix: (@Composable (String) -> Unit)?,
-    connectionSessionTelemetry: (@Composable (DishPcCardUi) -> Unit)?,
+    onResolveBindingMenuItems: ((String) -> DishList<DishCardMenuItem>)?,
+    bindingBatteryBadge: (@Composable (String) -> Unit)?,
+    bindingTelemetryFooter: (@Composable (String) -> Unit)?,
     onIntent: (HomeIntent) -> Unit,
 ) {
     HomePullToRefreshContainer(
@@ -211,12 +243,9 @@ private fun HomeScreenBody(
             listState = listState,
             useMediumTopBar = useMediumTopBar,
             headerAccessory = headerAccessory,
-            onResolveControllerMenuItems = onResolveControllerMenuItems,
-            onResolveConnectionMenuItems = onResolveConnectionMenuItems,
-            controllerBatteryBadge = controllerBatteryBadge,
-            controllerTelemetryFooter = controllerTelemetryFooter,
-            connectionStatusSuffix = connectionStatusSuffix,
-            connectionSessionTelemetry = connectionSessionTelemetry,
+            onResolveBindingMenuItems = onResolveBindingMenuItems,
+            bindingBatteryBadge = bindingBatteryBadge,
+            bindingTelemetryFooter = bindingTelemetryFooter,
             onIntent = onIntent,
         )
     }
@@ -229,12 +258,9 @@ private fun HomeAdaptiveColumns(
     listState: LazyListState,
     useMediumTopBar: Boolean,
     headerAccessory: (@Composable () -> Unit)?,
-    onResolveControllerMenuItems: ((String) -> DishList<DishCardMenuItem>)?,
-    onResolveConnectionMenuItems: ((String) -> DishList<DishCardMenuItem>)?,
-    controllerBatteryBadge: (@Composable (String) -> Unit)?,
-    controllerTelemetryFooter: (@Composable (String) -> Unit)?,
-    connectionStatusSuffix: (@Composable (String) -> Unit)?,
-    connectionSessionTelemetry: (@Composable (DishPcCardUi) -> Unit)?,
+    onResolveBindingMenuItems: ((String) -> DishList<DishCardMenuItem>)?,
+    bindingBatteryBadge: (@Composable (String) -> Unit)?,
+    bindingTelemetryFooter: (@Composable (String) -> Unit)?,
     onIntent: (HomeIntent) -> Unit,
 ) {
     val metrics = currentDishWindowMetrics()
@@ -257,12 +283,9 @@ private fun HomeAdaptiveColumns(
             compactHeight = metrics.isCompactHeight,
             useMediumTopBar = useMediumTopBar,
             headerAccessory = headerAccessory,
-            onResolveControllerMenuItems = onResolveControllerMenuItems,
-            onResolveConnectionMenuItems = onResolveConnectionMenuItems,
-            controllerBatteryBadge = controllerBatteryBadge,
-            controllerTelemetryFooter = controllerTelemetryFooter,
-            connectionStatusSuffix = connectionStatusSuffix,
-            connectionSessionTelemetry = connectionSessionTelemetry,
+            onResolveBindingMenuItems = onResolveBindingMenuItems,
+            bindingBatteryBadge = bindingBatteryBadge,
+            bindingTelemetryFooter = bindingTelemetryFooter,
             onIntent = onIntent,
             modifier = Modifier.fillMaxSize(),
         )
@@ -276,12 +299,9 @@ private fun HomeAdaptiveColumns(
             compactHeight = metrics.isCompactHeight,
             useMediumTopBar = useMediumTopBar,
             headerAccessory = headerAccessory,
-            onResolveControllerMenuItems = onResolveControllerMenuItems,
-            onResolveConnectionMenuItems = onResolveConnectionMenuItems,
-            controllerBatteryBadge = controllerBatteryBadge,
-            controllerTelemetryFooter = controllerTelemetryFooter,
-            connectionStatusSuffix = connectionStatusSuffix,
-            connectionSessionTelemetry = connectionSessionTelemetry,
+            onResolveBindingMenuItems = onResolveBindingMenuItems,
+            bindingBatteryBadge = bindingBatteryBadge,
+            bindingTelemetryFooter = bindingTelemetryFooter,
             onIntent = onIntent,
             modifier = Modifier.fillMaxSize(),
         )
@@ -328,12 +348,9 @@ private fun HomeSingleColumnLayout(
     compactHeight: Boolean,
     useMediumTopBar: Boolean,
     headerAccessory: (@Composable () -> Unit)?,
-    onResolveControllerMenuItems: ((String) -> DishList<DishCardMenuItem>)?,
-    onResolveConnectionMenuItems: ((String) -> DishList<DishCardMenuItem>)?,
-    controllerBatteryBadge: (@Composable (String) -> Unit)?,
-    controllerTelemetryFooter: (@Composable (String) -> Unit)?,
-    connectionStatusSuffix: (@Composable (String) -> Unit)?,
-    connectionSessionTelemetry: (@Composable (DishPcCardUi) -> Unit)?,
+    onResolveBindingMenuItems: ((String) -> DishList<DishCardMenuItem>)?,
+    bindingBatteryBadge: (@Composable (String) -> Unit)?,
+    bindingTelemetryFooter: (@Composable (String) -> Unit)?,
     onIntent: (HomeIntent) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -364,95 +381,73 @@ private fun HomeSingleColumnLayout(
                     HomeTopHeaderRow(compactHeight = compactHeight, headerAccessory = headerAccessory)
                 }
             }
-            homeControllerItems(
-                controllers = ui.controllers,
-                showNoControllersEmpty = ui.showNoControllersEmpty,
-                showSeeAll = homeShowsSeeAllControllers(ui),
+            homeReadinessStripItems(ui = ui, onIntent = onIntent)
+            homeBindingItems(
+                bindings = ui.bindings,
+                showAddAction = homeShowsHeaderAddBinding(ui),
                 reduceMotion = reduceMotion,
-                onResolveMenuItems = onResolveControllerMenuItems,
-                batteryBadge = controllerBatteryBadge,
-                telemetryFooter = controllerTelemetryFooter,
-                onIntent = onIntent,
-            )
-            homeConnectionItems(
-                ui = ui,
-                reduceMotion = reduceMotion,
-                onResolveMenuItems = onResolveConnectionMenuItems,
-                statusSuffix = connectionStatusSuffix,
-                sessionTelemetry = connectionSessionTelemetry,
+                onResolveMenuItems = onResolveBindingMenuItems,
+                batteryBadge = bindingBatteryBadge,
+                telemetryFooter = bindingTelemetryFooter,
                 onIntent = onIntent,
             )
         }
     }
 }
 
-private fun LazyListScope.homeControllerItems(
-    controllers: List<DishControllerCardUi>,
-    showNoControllersEmpty: Boolean,
-    showSeeAll: Boolean,
+internal fun LazyListScope.homeReadinessStripItems(
+    ui: HomeScreenUi,
+    onIntent: (HomeIntent) -> Unit,
+) {
+    val readyStrip = ui.readyConnectionsStrip
+    if (readyStrip != null) {
+        item(key = "strip_ready_connections", contentType = "readiness_strip") {
+            HomeReadinessStripRow(
+                strip = readyStrip,
+                intent = HomeIntent.OpenReadyConnections,
+                onIntent = onIntent,
+            )
+        }
+    }
+    val unboundStrip = ui.unboundControllersStrip
+    if (unboundStrip != null) {
+        item(key = "strip_unbound_controllers", contentType = "readiness_strip") {
+            HomeReadinessStripRow(
+                strip = unboundStrip,
+                intent = HomeIntent.OpenUnboundControllers(ui.singleUnboundControllerSlotId),
+                onIntent = onIntent,
+            )
+        }
+    }
+}
+
+private fun LazyListScope.homeBindingItems(
+    bindings: DishList<DishBindingCardUi>,
+    showAddAction: Boolean,
     reduceMotion: Boolean,
     onResolveMenuItems: ((String) -> DishList<DishCardMenuItem>)?,
     batteryBadge: (@Composable (String) -> Unit)?,
     telemetryFooter: (@Composable (String) -> Unit)?,
     onIntent: (HomeIntent) -> Unit,
 ) {
-    item(key = "controllers_hdr", contentType = "section_header") {
-        HomeControllersHeader(showAction = showSeeAll, onIntent = onIntent)
+    item(key = "bindings_hdr", contentType = "section_header") {
+        HomeBindingsHeader(showAction = showAddAction, onIntent = onIntent)
     }
-    if (showNoControllersEmpty || controllers.isEmpty()) {
-        item(key = "controllers_empty", contentType = "controllers_empty_card") {
-            HomeEmptyControllersCard(onIntent = onIntent)
+    if (bindings.isEmpty()) {
+        item(key = "bindings_empty", contentType = "bindings_empty_card") {
+            HomeEmptyBindingsCard(onIntent = onIntent)
         }
     } else {
         items(
-            items = controllers,
-            key = { "ctrl:${it.id}" },
-            contentType = { "controller_card" },
+            items = bindings,
+            key = { "bind:${it.id}" },
+            contentType = { "binding_card" },
         ) { card ->
-            HomeControllerCardItem(
+            HomeBindingCardItem(
                 card = card,
                 onResolveMenuItems = onResolveMenuItems,
                 batteryBadge = batteryBadge,
                 telemetryFooter = telemetryFooter,
-                onIntent = onIntent,
-                modifier = Modifier.dishAnimateItem(this, reduceMotion),
-            )
-        }
-    }
-}
-
-private fun LazyListScope.homeConnectionItems(
-    ui: HomeScreenUi,
-    reduceMotion: Boolean,
-    onResolveMenuItems: ((String) -> DishList<DishCardMenuItem>)?,
-    statusSuffix: (@Composable (String) -> Unit)?,
-    sessionTelemetry: (@Composable (DishPcCardUi) -> Unit)?,
-    onIntent: (HomeIntent) -> Unit,
-) {
-    item(key = "connections_hdr", contentType = "section_header") {
-        HomeConnectionsHeader(showAction = homeShowsManageConnections(ui), onIntent = onIntent)
-    }
-    if (ui.connections.isEmpty()) {
-        val emptyType = if (ui.localNetworkNeedsPermission) "connections_primer_card" else "connections_empty_card"
-        item(key = "connections_empty", contentType = emptyType) {
-            HomeEmptyConnectionsCard(
-                scanningConnections = ui.scanningConnections,
-                localNetworkNeedsPermission = ui.localNetworkNeedsPermission,
-                localNetworkDenied = ui.localNetworkDenied,
-                onIntent = onIntent,
-            )
-        }
-    } else {
-        items(
-            items = ui.connections,
-            key = { "conn:${it.id}" },
-            contentType = { "pc_card" },
-        ) { card ->
-            HomeConnectionCardItem(
-                card = card,
-                onResolveMenuItems = onResolveMenuItems,
-                statusSuffix = statusSuffix,
-                sessionTelemetry = sessionTelemetry,
                 onIntent = onIntent,
                 modifier = Modifier.dishAnimateItem(this, reduceMotion),
             )

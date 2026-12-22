@@ -148,6 +148,11 @@ private fun satelliteDetailUi(
     val card = satelliteKnownCardUi(context, row)
     val display = mapSatelliteKnownCard(row)
     val online = row.summary.live == LinkState.Connected
+    val liveTelemetry = online || row.summary.live == LinkState.Unstable
+    val known = row.summary.live != LinkState.Found
+    val registered = row.summary.registeredSlotIds
+    val hasFreeSlot = row.maxSlots <= 0 || registered.size + row.otherSlots < row.maxSlots
+    val controllers = boundControllerItems(context, row.summary.boundSlotIds, row.boundPadNames, padNames, row.maxSlots)
     val mouseAction = display.action?.takeIf { it.kind == PcActionKind.OPEN_MOUSE }
     val canMouse = online && row.mouseControlSupported && (row.sessionScopedPointer || row.summary.boundSlotIds.isNotEmpty())
     val disabledReason = mouseAction?.takeIf { !it.enabled }?.disabledReasonRes?.let(context::getString)
@@ -159,12 +164,19 @@ private fun satelliteDetailUi(
         status = card.status,
         sessionSummary = card.sessionFact.value,
         pointerSummary = card.pointerFact.value,
-        ownSlots = row.summary.boundSlotIds.size,
+        ownSlots = registered.size,
         otherSlots = row.otherSlots,
         maxSlots = row.maxSlots,
         showSlotMeter = online && row.maxSlots > 0,
         boundControllerNames = row.boundPadNames,
-        boundControllers = boundControllerItems(context, row.summary.boundSlotIds, row.boundPadNames, padNames, row.maxSlots),
+        boundControllers =
+            if (registered.size == controllers.size) {
+                controllers
+            } else {
+                controllers.map { item ->
+                    if (item.slotId in registered) item else item.copy(detail = context.getString(R.string.dish_waiting))
+                }
+            },
         tofuFingerprint = fingerprint,
         identityChanged = row.identityChanged,
         canOpenMouse = canMouse,
@@ -173,6 +185,9 @@ private fun satelliteDetailUi(
         canDisconnect = online || row.summary.live == LinkState.Unstable || row.summary.live == LinkState.Connecting,
         canForget = true,
         canPinShortcut = canPinShortcut,
+        canBindController = known && hasFreeSlot,
+        canEditAddress = known,
+        showLiveTelemetry = liveTelemetry,
     )
 }
 
@@ -184,6 +199,9 @@ private fun moonlightDetailUi(
 ): PcDetailUi {
     val card = moonlightKnownCardUi(context, row)
     val online = row.summary.live == LinkState.Connected
+    val liveTelemetry = online || row.summary.live == LinkState.Unstable
+    val usedSlots = maxOf(row.controllerCount, row.summary.boundSlotIds.size)
+    val hasFreeSlot = row.maxSlots <= 0 || usedSlots < row.maxSlots
     return PcDetailUi(
         id = row.summary.id,
         name = card.name,
@@ -192,7 +210,7 @@ private fun moonlightDetailUi(
         status = card.status,
         sessionSummary = card.sessionFact.value,
         pointerSummary = card.pointerFact.value,
-        ownSlots = maxOf(row.controllerCount, row.summary.boundSlotIds.size),
+        ownSlots = usedSlots,
         otherSlots = 0,
         maxSlots = row.maxSlots,
         showSlotMeter = online && row.maxSlots > 0,
@@ -202,6 +220,9 @@ private fun moonlightDetailUi(
         canDisconnect = online,
         canForget = true,
         canPinShortcut = canPinShortcut,
+        canBindController = row.trust.holdsPairing() && hasFreeSlot,
+        canEditAddress = true,
+        showLiveTelemetry = liveTelemetry,
     )
 }
 
@@ -243,6 +264,9 @@ private fun bluetoothDetailUi(
             },
         canForget = ui.secondaryIsForget,
         canPinShortcut = ui.secondaryIsForget && canPinShortcut,
+        canBindController = (ui.secondaryIsForget || ui.summary.live == LinkState.Connected) && ui.summary.boundSlotIds.isEmpty(),
+        canEditAddress = false,
+        showLiveTelemetry = false,
     )
 }
 

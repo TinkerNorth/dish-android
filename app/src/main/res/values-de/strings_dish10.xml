@@ -42,7 +42,6 @@
     </plurals>
     <string name="controller_remap_pick_title">%1$s neu belegen als</string>
     <string name="controller_remap_title">Tastenbelegung</string>
-    <string name="controller_section_this_controller">Dieser Controller</string>
     <string name="controller_toggles_eyebrow">Controller-Steuerung</string>
     <string name="controller_tuning_eyebrow">Sticks und Tasten</string>
     <string name="detail_select_item_placeholder">Wähle einen Eintrag aus, um Details anzuzeigen.</string>
@@ -167,4 +166,49 @@
         <item quantity="one">%1$s · %2$d Controller</item>
         <item quantity="other">%1$s · %2$d Controller</item>
     </plurals>
+    <string name="home_section_bindings">Zuordnungen</string>
+    <string name="home_ready_single">Bereit · %1$s</string>
+    <plurals name="home_pcs_ready">
+        <item quantity="one">%1$d PC bereit</item>
+        <item quantity="other">%1$d PCs bereit</item>
+    </plurals>
+    <plurals name="home_connections_ready">
+        <item quantity="one">%1$d Verbindung bereit</item>
+        <item quantity="other">%1$d Verbindungen bereit</item>
+    </plurals>
+    <plurals name="home_controllers_ready_to_bind">
+        <item quantity="one">%1$d Controller bereit zum Zuweisen</item>
+        <item quantity="other">%1$d Controller bereit zum Zuweisen</item>
+    </plurals>
+    <string name="edit_binding_title">Zuordnung bearbeiten</string>
+    <string name="edit_binding_new_title">Controller zuweisen</string>
+    <string name="edit_binding_controller_settings">Controller-Einstellungen</string>
+    <string name="edit_binding_live_telemetry">Aktive Verbindung</string>
+    <string name="edit_binding_switch_to_direct">Zu Direct wechseln</string>
+    <string name="controller_detail_binding_eyebrow">Zuordnung</string>
+    <string name="controller_detail_capabilities_eyebrow">Funktionen</string>
+    <string name="controller_detail_onscreen_eyebrow">Bildschirm-Controller</string>
+    <string name="controller_detail_pad_skin_title">Controller-Design</string>
+    <string name="controller_detail_pad_skin_auto">Automatisch</string>
+    <string name="controller_detail_pad_skin_body">Folgt dem emulierten Controller bei Auswahl von Automatisch.</string>
+    <string name="controller_detail_light_bar_title">Leuchtleiste</string>
+    <string name="controller_detail_hardware_telemetry">Live-Eingabe</string>
+    <string name="controller_detail_tools_eyebrow">Hardware-Werkzeuge</string>
+    <string name="pc_detail_active_bindings">Aktive Zuordnungen</string>
+    <string name="pc_detail_bind_controller">Controller zuweisen</string>
+    <string name="pc_detail_bind_controller_title">Controller an %1$s zuweisen</string>
+    <string name="pc_detail_edit_address">Adresse bearbeiten</string>
+    <string name="pc_detail_telemetry_eyebrow">Verbindungstelemetrie</string>
+    <string name="pc_detail_telemetry_rtt">Latenz</string>
+    <string name="pc_detail_telemetry_protocol">Protokoll</string>
+    <string name="pc_detail_telemetry_backend">Treiber</string>
+    <string name="pc_detail_telemetry_slots">Aktive Plätze</string>
+    <string name="pc_detail_telemetry_protocol_v">v%1$d</string>
+    <string name="pc_detail_telemetry_backend_ok">Bereit</string>
+    <string name="pc_detail_telemetry_backend_unavailable">Nicht verfügbar</string>
+    <string name="edit_address_title">Adresse bearbeiten</string>
+    <string name="edit_address_save">Adresse speichern</string>
+    <string name="deep_link_binding_missing">Diese Zuordnung ist nicht verfügbar.</string>
+    <string name="pc_detail_copy_address">Adresse kopieren</string>
+    <string name="pc_detail_address_copied">Adresse kopiert</string>
 </resources>

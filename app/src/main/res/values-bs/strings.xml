@@ -295,6 +295,8 @@
     <string name="conn_error_title_pairing_failed">Uparivanje sa %1$s nije uspjelo</string>
     <string name="conn_error_title_session_failed">Povezivanje sa %1$s nije uspjelo</string>
     <string name="conn_error_title_apply_failed">Kontroler nije postavljen na %1$s</string>
+    <string name="conn_error_title_address_already_in_use">Adresa za %1$s je već dodana</string>
+    <string name="conn_error_address_already_in_use">Druga sačuvana veza već koristi ovu adresu.</string>
     <string name="ml_error_no_host_answered">Nijedan Moonlight host nije odgovorio na %1$s.</string>
     <string name="ml_error_no_apps">Nema dostupnih aplikacija na %1$s.</string>
     <string name="ml_error_app_removed">%1$s više nije na %2$s. Odaberite drugu aplikaciju.</string>
@@ -507,8 +509,8 @@
     <string name="binding_rate_hz_peak">~%1$d Hz</string>
     <string name="binding_rate_pending">…</string>
     <string name="binding_card_not_bound">Nije povezano</string>
-    <string name="binding_action_configure">Podesi povezivanje</string>
-    <string name="binding_activity_title">Podesi povezivanje</string>
+    <string name="binding_action_configure">Uredi povezivanje</string>
+    <string name="binding_activity_title">Uredi povezivanje</string>
     <string name="binding_activity_apply">Primijeni</string>
     <string name="binding_apply_success_title">Povezivanje primijenjeno</string>
     <string name="binding_apply_success_detail">%1$s je aktivan na %2$s.</string>
@@ -548,6 +550,7 @@
     <string name="diagnostics_offline">Van mreže</string>
     <string name="diagnostics_vigem">Virtualni kontroleri</string>
     <string name="diagnostics_available">Dostupno</string>
+    <string name="diagnostics_idle">Neaktivno</string>
     <string name="diagnostics_unavailable">Nedostupno</string>
     <string name="diagnostics_active_controllers">Aktivni kontroleri</string>
     <string name="diagnostics_server_epoch">Epoha hosta</string>

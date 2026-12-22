@@ -20,6 +20,8 @@ sealed interface ConnectionError {
     // The address is IPv6; the satellite and the dish's UDP socket speak IPv4 only.
     data object Ipv6Unsupported : ConnectionError
 
+    data object AddressAlreadyInUse : ConnectionError
+
     data object SatelliteUpdateRequired : ConnectionError
 
     data object AppUpdateRequired : ConnectionError

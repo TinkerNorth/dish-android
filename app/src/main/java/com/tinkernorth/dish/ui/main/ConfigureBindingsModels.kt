@@ -2,8 +2,11 @@
 
 package com.tinkernorth.dish.ui.main
 
+import android.content.Context
 import androidx.compose.runtime.Immutable
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.composer.CONTROLLER_TYPE_XBOX
+import com.tinkernorth.dish.composer.CapabilityComposer
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.InputFunctions
@@ -115,6 +118,14 @@ sealed interface TypeLoad {
     data object Error : TypeLoad
 }
 
+enum class DraftHardwareField {
+    MOTION,
+    RUMBLE,
+    MIC,
+    SPEAKER,
+    TRACKPAD,
+}
+
 @Immutable
 data class ConfigUiState(
     val loaded: Boolean = false,
@@ -153,6 +164,9 @@ data class ConfigUiState(
     val committedType: Int? = null,
     val committedDirectOn: Boolean = false,
     val hasUserEditedBinding: Boolean = false,
+    val hasUserEditedDirect: Boolean = false,
+    val editedHardwareFields: Set<DraftHardwareField> = emptySet(),
+    val liveMicEnabled: Boolean? = null,
 ) {
     val selectedHost: BindingHost? get() = hosts.firstOrNull { it.id == draft?.hostId }
     val noHosts: Boolean get() = hosts.isEmpty()
@@ -188,7 +202,7 @@ data class ConfigUiState(
         get() {
             val typeResolved = isBluetoothHost || draft?.type != null
             val hostChosenAndTyped = hostChosen && typeResolved
-            return hostChosenAndTyped && !moonlightBlocked
+            return controllerPresent && hostChosenAndTyped && !moonlightBlocked
         }
 
     // Rendered by the Moonlight session section; every state it can be in is in MoonlightSessionUi.
@@ -245,13 +259,21 @@ data class ConfigUiState(
 
     val speakerAvailable: Boolean get() = capabilities.isAvailable(Feature.SPEAKER)
 
+    private val effectiveMicEnabled: Boolean
+        get() =
+            when {
+                DraftHardwareField.MIC in editedHardwareFields -> draft?.micOn == true
+                liveMicEnabled != null -> liveMicEnabled
+                else -> draft?.micOn == true
+            }
+
     // A mic switched on with no grant behind it is a switch that would silently do
     // nothing, so the row says so instead and offers the ask.
-    val micNeedsPermission: Boolean get() = micAvailable && draft?.micOn == true && !micPermissionGranted
+    val micNeedsPermission: Boolean get() = micAvailable && effectiveMicEnabled && !micPermissionGranted
 
     // Shown only once the microphone is really armed: at that point where the mute controls live
     // is the one thing worth saying, and before it the note would be noise.
-    val micMuteHintVisible: Boolean get() = micAvailable && draft?.micOn == true && micPermissionGranted
+    val micMuteHintVisible: Boolean get() = micAvailable && effectiveMicEnabled && micPermissionGranted
 
     val isBluetoothHost: Boolean get() = selectedHost?.kind == ConnectionKind.BLUETOOTH
 
@@ -336,3 +358,55 @@ internal fun ConfigUiState.recordMoonlightEvent(event: MoonlightConnectionEvent)
         is MoonlightConnectionEvent.HostReplaced, is MoonlightConnectionEvent.EndedByHost -> this
         is MoonlightConnectionEvent.Error, is MoonlightConnectionEvent.AppCloseRequested -> this
     }
+
+internal fun reduceDraftHardwareEdit(
+    state: ConfigUiState,
+    field: DraftHardwareField,
+    slotId: String?,
+    capabilityComposer: CapabilityComposer,
+    transform: (BindingDraft) -> BindingDraft,
+): ConfigUiState =
+    resolveStateCapabilities(
+        state =
+            state.copy(
+                draft = state.draft?.let(transform),
+                editedHardwareFields = state.editedHardwareFields + field,
+            ),
+        slotId = slotId,
+        capabilityComposer = capabilityComposer,
+    )
+
+internal fun bluetoothTypeOptionsState(
+    context: Context,
+    state: ConfigUiState,
+    slotId: String?,
+    capabilityComposer: CapabilityComposer,
+): ConfigUiState =
+    resolveStateCapabilities(
+        state =
+            state.copy(
+                typeOptions = listOf(TypeOption(CONTROLLER_TYPE_XBOX, context.getString(R.string.picker_type_xbox))),
+                typeFetchFailed = false,
+                draft = state.draft?.copy(type = CONTROLLER_TYPE_XBOX),
+            ),
+        slotId = slotId,
+        capabilityComposer = capabilityComposer,
+    )
+
+internal fun moonlightTypeOptionsState(
+    context: Context,
+    state: ConfigUiState,
+    seededType: Int,
+    slotId: String?,
+    capabilityComposer: CapabilityComposer,
+): ConfigUiState =
+    resolveStateCapabilities(
+        state =
+            state.copy(
+                typeOptions = buildMoonlightTypeOptions(context),
+                typeFetchFailed = false,
+                draft = state.draft?.copy(type = state.draft.type ?: seededType),
+            ),
+        slotId = slotId,
+        capabilityComposer = capabilityComposer,
+    )

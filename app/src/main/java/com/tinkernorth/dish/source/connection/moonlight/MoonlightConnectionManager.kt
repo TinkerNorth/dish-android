@@ -241,6 +241,127 @@ class MoonlightConnectionManager
                 MoonlightManualAddResult.Added(host = host, alreadyPaired = alreadyPaired)
             }
 
+        /**
+         * Probes `/serverinfo` at [address]:[httpPort], rejects collisions with sibling records
+         * without touching any pin, refreshes `httpsPort` and identity checks, retargets bindings
+         * before dropping [oldHostId], and folds pins safely without preserving stale trust.
+         */
+        suspend fun updateRememberedAddress(
+            oldHostId: String,
+            address: String,
+            httpPort: Int,
+            beforeRemoveOld: (oldId: String, newId: String) -> Unit = { _, _ -> },
+        ): MoonlightManualAddResult =
+            withContext(ioDispatcher) {
+                val normalized = address.trim()
+                if (store.get(oldHostId) == null) {
+                    return@withContext MoonlightManualAddResult.Failed(MoonlightError.NoHostAnswered(normalized, httpPort))
+                }
+                val newId = moonlightHostIdFor(normalized, httpPort)
+                if (newId != oldHostId && store.get(newId) != null) {
+                    return@withContext MoonlightManualAddResult.Failed(MoonlightError.AddressAlreadyInUse(normalized, httpPort))
+                }
+                val info =
+                    pairingCoordinator.probeServerInfo(normalized, httpPort)
+                        ?: return@withContext MoonlightManualAddResult.Failed(MoonlightError.NoHostAnswered(normalized, httpPort))
+                commitRememberedAddressUpdate(oldHostId, normalized, httpPort, newId, info, beforeRemoveOld)
+            }
+
+        private suspend fun commitRememberedAddressUpdate(
+            oldHostId: String,
+            address: String,
+            httpPort: Int,
+            newId: String,
+            info: ServerInfo,
+            beforeRemoveOld: (oldId: String, newId: String) -> Unit,
+        ): MoonlightManualAddResult =
+            convergeLock.withLock {
+                val existing =
+                    store.get(oldHostId)
+                        ?: return@withLock MoonlightManualAddResult.Failed(MoonlightError.NoHostAnswered(address, httpPort))
+                if (newId != oldHostId && store.get(newId) != null) {
+                    return@withLock MoonlightManualAddResult.Failed(MoonlightError.AddressAlreadyInUse(address, httpPort))
+                }
+                val uniqueIdChanged =
+                    existing.uniqueId.isNotEmpty() && info.uniqueId.isNotEmpty() && info.uniqueId != existing.uniqueId
+                val nextHttpsPort = info.httpsPort?.takeIf { it > 0 } ?: existing.httpsPort
+                val idChanged = newId != oldHostId
+                val sessionInvalidated = idChanged || uniqueIdChanged || nextHttpsPort != existing.httpsPort
+                if (sessionInvalidated) {
+                    val oldHost = if (idChanged) hostFor(oldHostId) else existing.toHost()
+                    epochs.bump(oldHostId)
+                    releaseSessionFor(oldHostId, oldHost)
+                }
+                val pinsAgree = foldPinsForAddressEdit(oldHostId, newId, uniqueIdChanged)
+                val refiled =
+                    existing.copy(
+                        id = newId,
+                        address = address,
+                        httpPort = httpPort,
+                        httpsPort = nextHttpsPort,
+                        uniqueId = info.uniqueId.ifEmpty { if (uniqueIdChanged) "" else existing.uniqueId },
+                        paired = existing.paired && !uniqueIdChanged,
+                    )
+                val merged = foldedRecords(filed = null, refiled = refiled, pinsAgree = pinsAgree)
+                val host = merged.toHost()
+                store.put(merged)
+                if (idChanged) {
+                    migrateMoonlightHostBindingsAndCleanup(oldHostId, newId, beforeRemoveOld)
+                } else {
+                    cleanupSameIdAddressEdit(oldHostId, sessionInvalidated, uniqueIdChanged)
+                }
+                hostFacts.note(newId, info)
+                _discovered.mergeHost(host)
+                publishSessionHosts()
+                MoonlightManualAddResult.Added(host = host, alreadyPaired = merged.paired)
+            }
+
+        private fun cleanupSameIdAddressEdit(
+            hostId: String,
+            sessionInvalidated: Boolean,
+            uniqueIdChanged: Boolean,
+        ) {
+            if (sessionInvalidated) {
+                _connections.updateAndGet { it - hostId }
+            }
+            if (uniqueIdChanged) {
+                _verifiedHostIds.value = _verifiedHostIds.value - hostId
+                _takenOverHostIds.value = _takenOverHostIds.value - hostId
+            }
+        }
+
+        private fun foldPinsForAddressEdit(
+            oldHostId: String,
+            newId: String,
+            uniqueIdChanged: Boolean,
+        ): Boolean =
+            when {
+                uniqueIdChanged -> {
+                    gateway.forgetPin(oldHostId)
+                    if (newId != oldHostId) gateway.forgetPin(newId)
+                    false
+                }
+                newId != oldHostId -> gateway.foldPins(oldHostId, newId, trustedHostId = oldHostId)
+                else -> true
+            }
+
+        private fun migrateMoonlightHostBindingsAndCleanup(
+            oldHostId: String,
+            newId: String,
+            beforeRemoveOld: (oldId: String, newId: String) -> Unit,
+        ) {
+            bindings.forHost(oldHostId).forEach { binding ->
+                bindings.put(binding.copy(hostId = newId))
+            }
+            beforeRemoveOld(oldHostId, newId)
+            store.remove(oldHostId)
+            hostFacts.forget(oldHostId)
+            _connections.updateAndGet { it - oldHostId }
+            _discovered.value = _discovered.value.filterNot { it.id == oldHostId }
+            _verifiedHostIds.value = _verifiedHostIds.value - oldHostId
+            _takenOverHostIds.value = _takenOverHostIds.value - oldHostId
+        }
+
         /** Probe a manually typed address and add it if it answers /serverinfo. */
         fun addManualHost(
             address: String,

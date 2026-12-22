@@ -6,13 +6,16 @@ package com.tinkernorth.dish.ui.screens
 import android.content.Context
 import androidx.compose.runtime.Immutable
 import com.tinkernorth.dish.composer.LinkState
+import com.tinkernorth.dish.source.usb.PathChoice
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
 import com.tinkernorth.dish.ui.kit.DishCardMenuItem
 import com.tinkernorth.dish.ui.kit.DishList
 import com.tinkernorth.dish.ui.kit.toDishList
-import com.tinkernorth.dish.ui.main.ControllerRow
+import com.tinkernorth.dish.ui.main.ControllerFixTarget
+import com.tinkernorth.dish.ui.main.ControllerPrimaryTarget
 import com.tinkernorth.dish.ui.main.DishDeepLink
 import com.tinkernorth.dish.ui.main.MainUiState
+import com.tinkernorth.dish.ui.main.mapControllerCard
 
 @Immutable
 internal data class PendingDeepLink(
@@ -25,6 +28,7 @@ internal data class AddAddressPrefill(
     val kind: AddHostTargetKind = AddHostTargetKind.SATELLITE,
     val host: String = "",
     val udpPort: String = "",
+    val editingConnectionId: String? = null,
 )
 
 @Immutable
@@ -41,20 +45,115 @@ internal data class PendingForgetPrompt(
     val boundControllerNames: List<String>,
 )
 
+@Immutable
+internal data class BindControllerOptionUi(
+    val slotId: String,
+    val name: String,
+    val detail: String,
+)
+
+@Immutable
+internal data class PendingBindControllerPicker(
+    val connectionId: String,
+    val pcName: String,
+    val options: DishList<BindControllerOptionUi>,
+)
+
+internal fun MainShellController.handleControllerAndBindingIntent(
+    intent: ShellIntent,
+    mainUi: MainUiState,
+): Boolean {
+    when (intent) {
+        is ShellIntent.OpenEditBinding -> requestOpenEditBinding(intent.slotId, intent.preselectedHostId)
+        ShellIntent.CloseEditBinding -> requestCloseEditBinding()
+        ShellIntent.CloseControllerSettingsFromBinding -> closeControllerSettingsFromBinding()
+        is ShellIntent.EditBinding -> handleEditBindingIntent(intent.slotId, intent.intent)
+        is ShellIntent.BindingPrimary -> handleBindingPrimary(intent.slotId, mainUi)
+        is ShellIntent.BindingEdit -> requestOpenEditBinding(intent.slotId)
+        is ShellIntent.BindingFix -> handleBindingFix(intent.slotId, mainUi)
+        is ShellIntent.BindingContextMenu -> handleBindingContextMenu(intent.slotId, intent.actionId, mainUi)
+        is ShellIntent.SelectController -> requestSelectController(intent.slotId)
+        is ShellIntent.ControllerPrimary -> handleControllerPrimary(intent.slotId, mainUi)
+        is ShellIntent.ControllerFix -> handleControllerFix(intent.slotId, mainUi)
+        is ShellIntent.ControllerContextMenu -> handleControllerContextMenu(intent.slotId, intent.actionId, mainUi)
+        is ShellIntent.ConfirmContextUnbind -> {
+            navViewModel.update { it.copy(pendingContextUnbind = null) }
+            performUnbind(intent.slotId, mainUi)
+        }
+        ShellIntent.DismissContextUnbind -> navViewModel.update { it.copy(pendingContextUnbind = null) }
+        ShellIntent.AddController -> deps.nav.toSetupInput()
+        is ShellIntent.Detail -> handleDetailIntent(intent.slotId, intent.intent, mainUi)
+        is ShellIntent.SetRemap -> deps.detailViewModel.setRemap(intent.slotId, intent.source, intent.target)
+        is ShellIntent.ResetRemaps -> deps.detailViewModel.resetRemaps(intent.slotId)
+        ShellIntent.CloseRemap -> navViewModel.update { it.copy(showingRemapForSlotId = null) }
+        else -> return false
+    }
+    return true
+}
+
+internal fun MainShellController.handleControllerPrimary(
+    slotId: String,
+    mainUi: MainUiState,
+) {
+    val row = findRow(slotId, mainUi) ?: return
+    when (mapControllerCard(row).actionBar?.primaryTarget) {
+        ControllerPrimaryTarget.OPEN_BINDING -> requestOpenEditBinding(slotId)
+        null -> Unit
+    }
+}
+
+internal fun MainShellController.handleControllerFix(
+    slotId: String,
+    mainUi: MainUiState,
+) {
+    val row = findRow(slotId, mainUi) ?: return
+    val fix = mapControllerCard(row).status.fix ?: return
+    when (fix.target) {
+        ControllerFixTarget.USE_DIRECT -> deps.mainViewModel.setInputPath(slotId, PathChoice.Direct)
+        ControllerFixTarget.CHECK_BUTTONS -> deps.nav.toInputInspector(slotId, row.slot.name)
+        ControllerFixTarget.OPEN_BINDING -> requestOpenEditBinding(slotId)
+    }
+}
+
 internal fun MainShellController.handleControllerContextMenu(
     slotId: String,
     actionId: String,
     mainUi: MainUiState,
 ) {
     when (actionId) {
-        MENU_CTRL_OPEN, MENU_CTRL_CONFIGURE -> requestSelectController(slotId)
+        MENU_CTRL_OPEN -> requestSelectController(slotId)
+        MENU_CTRL_CONFIGURE -> requestOpenEditBinding(slotId)
         MENU_CTRL_FIX -> handleControllerFix(slotId, mainUi)
         MENU_CTRL_PRIMARY -> handleControllerPrimary(slotId, mainUi)
         MENU_CTRL_UNBIND -> requestContextUnbind(slotId, mainUi)
     }
 }
 
-private fun MainShellController.requestContextUnbind(
+internal fun MainShellController.handleDetailIntent(
+    slotId: String,
+    intent: ControllerDetailIntent,
+    mainUi: MainUiState,
+) {
+    val name = findRow(slotId, mainUi)?.slot?.name.orEmpty()
+    val callbacks =
+        ControllerDetailCallbacks(
+            onOpenBinding = ::openEditBindingFor,
+            onOpenButtonRemap = ::openButtonRemapFor,
+            onCheckButtons = deps.nav::toInputInspector,
+            onOpenSettings = ::openSettingsFromDetail,
+            onRequestMicPermission = hooks::requestMicPermission,
+            onOpenPadArrange = ::openPadArrangeFromDetail,
+        )
+    dispatchControllerDetailIntent(
+        slotId = slotId,
+        controllerName = name,
+        intent = intent,
+        detailViewModel = deps.detailViewModel,
+        callbacks = callbacks,
+    )
+}
+
+internal fun MainShellController.requestContextUnbind(
     slotId: String,
     mainUi: MainUiState,
 ) {
@@ -82,7 +181,7 @@ internal fun MainShellController.handlePcContextMenu(
     connectionsUi: ConnectionsUiState,
 ) {
     when (actionId) {
-        MENU_PC_OPEN -> selectConnection(connectionId)
+        MENU_PC_OPEN -> requestSelectConnection(connectionId)
         MENU_PC_PRIMARY -> handleConnectionPrimary(connectionId, connectionsUi)
         MENU_PC_OPEN_MOUSE -> openMouseForConnection(connectionId, connectionsUi)
         MENU_PC_DISCONNECT -> disconnectOrCancelConnection(connectionId, connectionsUi)
@@ -124,12 +223,6 @@ internal fun MainShellController.confirmForgetConnection(connectionId: String) {
         )
     }
 }
-
-internal fun resolveControllerCardMenuItems(
-    context: Context,
-    row: ControllerRow,
-): DishList<DishCardMenuItem> =
-    resolveCardMenuItems(controllerContextMenuSpecs(controllerMenuInputFor(row)), context::getString).toDishList()
 
 internal fun resolvePcCardMenuItems(
     context: Context,

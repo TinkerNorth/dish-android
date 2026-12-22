@@ -33,6 +33,8 @@ data class GlobalFeatureSettings(
 
     fun effectiveTouchpad(perController: Boolean): Boolean = touchpadEnabled && perController
 
+    fun effectiveLightBar(perController: Boolean): Boolean = lightBarFollowsGame && perController
+
     val lightBarFollowsGame: Boolean get() = lightBarMode == GlobalLightBarMode.FOLLOW_GAME
 }
 

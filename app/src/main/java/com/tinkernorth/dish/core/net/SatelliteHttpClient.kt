@@ -47,6 +47,7 @@ data class RequestOptions(
     // certificate it had then, so the Forget's own unpair, a session released on the way out and
     // a read already on its way reach that computer and no other, and pin nothing.
     val unpinned: Unpinned = Unpinned.LAST_PIN,
+    val pinPolicy: PinPolicy = PinPolicy.Standard(unpinned),
 )
 
 // One budget the connect and the read draw from. remainingMs never reaches zero, because a zero
@@ -243,6 +244,48 @@ class SatelliteHttpClient
                 body = null,
             )
 
+        // Read-only address-edit probe for GET /api/server/capabilities: verifies [expectedPin]
+        // when provided and NEVER writes to [SatellitePinRepository] or `DroppedPins`.
+        fun probeServerCapabilities(
+            ip: String,
+            port: Int,
+            expectedPin: String? = null,
+        ): HttpReply =
+            requestWithMeta(
+                method = "GET",
+                ip = ip,
+                port = port,
+                path = "/api/server/capabilities",
+                deviceId = null,
+                hmacProof = null,
+                body = null,
+                options = RequestOptions(pinPolicy = PinPolicy.ReadOnlyProbe(expectedPin)),
+            )
+
+        // Read-only address-edit probe for GET /api/catalog: verifies [expectedPin] when provided
+        // and NEVER writes to [SatellitePinRepository] or `DroppedPins`.
+        fun probeCatalog(
+            ip: String,
+            port: Int,
+            acceptLanguage: String,
+            etag: String? = null,
+            expectedPin: String? = null,
+        ): HttpReply =
+            requestWithMeta(
+                method = "GET",
+                ip = ip,
+                port = port,
+                path = "/api/catalog",
+                deviceId = null,
+                hmacProof = null,
+                body = null,
+                options =
+                    RequestOptions(
+                        headers = catalogHeaders(acceptLanguage, etag),
+                        pinPolicy = PinPolicy.ReadOnlyProbe(expectedPin),
+                    ),
+            )
+
         // GET /api/connections/{id}/diagnostics (Satellite 2.3.0): this connection's snapshot, asked
         // for while a support report is prepared and given up on after timeoutMs.
         fun getConnectionDiagnostics(
@@ -338,7 +381,7 @@ class SatelliteHttpClient
                         url,
                         method,
                         ip,
-                        options.unpinned,
+                        options.pinPolicy,
                         onMismatch = pinMismatch::record,
                         timeoutMs = options.timeoutMs,
                     )
@@ -350,8 +393,8 @@ class SatelliteHttpClient
                 val stream = if (succeeded) conn.inputStream else conn.errorStream
                 val text = stream?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
                 Log.i(TAG, "$method $path -> HTTP $status (${text.length} bytes)")
-                // Fully drained: leave the socket in the keep-alive pool so the approval poll reuses the TLS session.
-                pooled = true
+                // Fully drained: leave normal sockets in the keep-alive pool; never pool read-only probes.
+                pooled = options.pinPolicy !is PinPolicy.ReadOnlyProbe
                 HttpReply(status, text, conn.getHeaderField(HEADER_ETAG))
             } catch (e: IOException) {
                 val timedOut = isTimeoutCause(e)
@@ -385,8 +428,25 @@ class SatelliteHttpClient
             unpinned: Unpinned,
             onMismatch: () -> Unit,
             timeoutMs: Int = READ_TIMEOUT_MS,
+        ): HttpsURLConnection =
+            openConnection(
+                url = url,
+                method = method,
+                address = address,
+                pinPolicy = PinPolicy.Standard(unpinned),
+                onMismatch = onMismatch,
+                timeoutMs = timeoutMs,
+            )
+
+        internal fun openConnection(
+            url: URL,
+            method: String,
+            address: String,
+            pinPolicy: PinPolicy,
+            onMismatch: () -> Unit,
+            timeoutMs: Int = READ_TIMEOUT_MS,
         ): HttpsURLConnection {
-            val trust = TofuTrustManager(address, pins, unpinned, onMismatch)
+            val trust = TofuTrustManager(address, pins, pinPolicy, onMismatch)
             return (url.openConnection() as HttpsURLConnection).apply {
                 sslSocketFactory = socketFactoryOver(trust)
                 hostnameVerifier = sessionVerifierOver(trust)

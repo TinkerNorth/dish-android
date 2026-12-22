@@ -21,6 +21,7 @@ import javax.net.ssl.SSLSocket
 internal class LoopbackSatellite(
     held: HeldCertificate,
     private val body: String = OK_BODY,
+    private val statusLine: String = "HTTP/1.1 200 OK",
 ) : Closeable {
     private val server: SSLServerSocket =
         HandshakeCertificates
@@ -56,7 +57,7 @@ internal class LoopbackSatellite(
                 requestLines += head.substringBefore(CRLF)
                 val payload = body.toByteArray(Charsets.UTF_8)
                 val response =
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n" +
+                    "$statusLine\r\nContent-Type: application/json\r\n" +
                         "Content-Length: ${payload.size}\r\nConnection: close\r\n\r\n"
                 socket.outputStream.apply {
                     write(response.toByteArray(Charsets.ISO_8859_1))

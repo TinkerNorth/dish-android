@@ -10,6 +10,7 @@ import com.tinkernorth.dish.source.lights.LightSource
 import com.tinkernorth.dish.source.store.FeedbackActivityStore
 import com.tinkernorth.dish.source.store.FeedbackKind
 import com.tinkernorth.dish.source.store.GlobalFeatureSettingsStore
+import com.tinkernorth.dish.source.store.LightBarEnabledStore
 import com.tinkernorth.dish.source.store.NO_FEEDBACK_VALUE
 import com.tinkernorth.dish.source.store.PointerRefusedStore
 import com.tinkernorth.dish.source.store.RumbleEnabledStore
@@ -49,6 +50,15 @@ import javax.inject.Singleton
  * (session, controller index) pair is bound to is the same one for every feedback kind.
  */
 @Singleton
+class FeedbackFeatureStores
+    @Inject
+    constructor(
+        val rumbleEnabled: RumbleEnabledStore,
+        val globalFeatures: GlobalFeatureSettingsStore,
+        val lightBarEnabled: LightBarEnabledStore,
+    )
+
+@Singleton
 class FeedbackRouter
     @Inject
     constructor(
@@ -58,10 +68,13 @@ class FeedbackRouter
         private val rumble: RumbleRouter,
         private val feedbackActivity: FeedbackActivityStore,
         private val frameworkLights: FrameworkLightGateway,
-        private val rumbleEnabled: RumbleEnabledStore,
         private val pointerRefused: PointerRefusedStore,
-        private val globalFeatures: GlobalFeatureSettingsStore,
+        private val featureStores: FeedbackFeatureStores,
     ) {
+        private val rumbleEnabled: RumbleEnabledStore get() = featureStores.rumbleEnabled
+        private val globalFeatures: GlobalFeatureSettingsStore get() = featureStores.globalFeatures
+        private val lightBarEnabled: LightBarEnabledStore get() = featureStores.lightBarEnabled
+
         internal constructor(
             satellite: SatelliteConnectionManager,
             native: PhysicalInputNative,
@@ -70,6 +83,8 @@ class FeedbackRouter
             feedbackActivity: FeedbackActivityStore,
             frameworkLights: FrameworkLightGateway,
             rumbleEnabled: RumbleEnabledStore,
+            globalFeatures: GlobalFeatureSettingsStore = GlobalFeatureSettingsStore(null),
+            lightBarEnabled: LightBarEnabledStore = LightBarEnabledStore(null),
         ) : this(
             satellite = satellite,
             native = native,
@@ -77,9 +92,8 @@ class FeedbackRouter
             rumble = rumble,
             feedbackActivity = feedbackActivity,
             frameworkLights = frameworkLights,
-            rumbleEnabled = rumbleEnabled,
             pointerRefused = PointerRefusedStore(),
-            globalFeatures = GlobalFeatureSettingsStore(null),
+            featureStores = FeedbackFeatureStores(rumbleEnabled, globalFeatures, lightBarEnabled),
         )
 
         private val routes = FeedbackRouteCache(satellite)
@@ -290,7 +304,7 @@ class FeedbackRouter
             g: Int,
             b: Int,
         ) {
-            val followGame = globalFeatures.lightBarFollowsGame
+            val followGame = globalFeatures.lightBarFollowsGame && lightBarEnabled.isEnabled(slotId)
             val outR = if (followGame) r else 0
             val outG = if (followGame) g else 0
             val outB = if (followGame) b else 0

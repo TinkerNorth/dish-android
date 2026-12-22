@@ -59,7 +59,6 @@ fun ControllersScreen(
     showNoControllersEmpty: Boolean,
     onSelectSlot: (String) -> Unit,
     onPrimaryAction: (String) -> Unit,
-    onSecondaryAction: (String) -> Unit,
     onFixAction: (String) -> Unit,
     onAddController: () -> Unit,
     detailPane: @Composable (showBackButton: Boolean, slotId: String?) -> Unit,
@@ -69,20 +68,17 @@ fun ControllersScreen(
     onResolveMenuItems: ((String) -> DishList<DishCardMenuItem>)? = null,
     onCardMenuAction: (String, String) -> Unit = { _, _ -> },
     batteryBadge: (@Composable (String) -> Unit)? = null,
-    telemetryFooter: (@Composable (String) -> Unit)? = null,
 ) {
     val twoPane = currentDishWindowMetrics().supportsTwoPane
     val callbacks =
         ControllersListCallbacks(
             onSelectSlot = onSelectSlot,
             onPrimaryAction = onPrimaryAction,
-            onSecondaryAction = onSecondaryAction,
             onFixAction = onFixAction,
             onAddController = onAddController,
             onResolveMenuItems = onResolveMenuItems,
             onCardMenuAction = onCardMenuAction,
             batteryBadge = batteryBadge,
-            telemetryFooter = telemetryFooter,
         )
     Box(contentAlignment = Alignment.TopCenter, modifier = modifier.fillMaxSize()) {
         if (twoPane) {
@@ -119,13 +115,11 @@ fun ControllersScreen(
 private data class ControllersListCallbacks(
     val onSelectSlot: (String) -> Unit,
     val onPrimaryAction: (String) -> Unit,
-    val onSecondaryAction: (String) -> Unit,
     val onFixAction: (String) -> Unit,
     val onAddController: () -> Unit,
     val onResolveMenuItems: ((String) -> DishList<DishCardMenuItem>)?,
     val onCardMenuAction: (String, String) -> Unit,
     val batteryBadge: (@Composable (String) -> Unit)?,
-    val telemetryFooter: (@Composable (String) -> Unit)?,
 )
 
 @Composable
@@ -297,14 +291,12 @@ private fun ControllerCardListItem(
         ui = displayCard,
         onOpenDetail = { callbacks.onSelectSlot(card.id) },
         onPrimaryAction = { callbacks.onPrimaryAction(card.id) },
-        onSecondaryAction = { callbacks.onSecondaryAction(card.id) },
         onFixAction = { callbacks.onFixAction(card.id) },
         hasContextMenu = resolveMenu != null,
         onResolveMenuItems = resolveMenu,
         menuActionLabel = stringResource(id = R.string.card_menu_more_actions),
         onMenuItemClick = { callbacks.onCardMenuAction(card.id, it) },
         batteryBadge = callbacks.batteryBadge?.let { leaf -> { leaf(card.id) } },
-        telemetryFooter = callbacks.telemetryFooter?.let { leaf -> { leaf(card.id) } },
         modifier = modifier,
     )
 }

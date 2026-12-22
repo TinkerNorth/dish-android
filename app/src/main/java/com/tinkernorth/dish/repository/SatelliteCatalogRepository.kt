@@ -77,4 +77,13 @@ class SatelliteCatalogRepository
         }
 
         fun cached(satelliteId: String): CatalogDto? = cache[satelliteId]?.catalog
+
+        fun migrateConnection(
+            oldId: String,
+            newId: String,
+        ) {
+            if (oldId == newId) return
+            val prior = cache.remove(oldId) ?: return
+            cache.putIfAbsent(newId, prior)
+        }
     }

@@ -390,6 +390,28 @@ specific visibility-gone defaults.
 
 ---
 
+## Four places and their controls (D-88)
+
+- **Home** shows one binding card for each controller with a destination.
+  The card names the controller and destination, reports the most pressing
+  problem, and shows the emulated type, slot and rates. The play actions
+  belong here. A readiness count opens Controllers or Connections.
+- **Controllers** shows hardware status and supported features, followed
+  by binding status and the destination name. A bound controller offers
+  *Open binding*. The on-screen controller owns its style and layout.
+- **Connections** shows PCs and Bluetooth connections. The PC owns mouse
+  control, live session details and the list of bindings using its slots.
+  Starting a binding here preselects that PC.
+- **Settings** holds device-wide preferences. Motion, rumble, touchpad
+  and light bar each require both the global and per-controller settings.
+  Microphone and controller sound are per controller.
+
+*Edit binding* stages changes until *Bind* or *Apply*. Ask before dropping
+a changed draft. Opening *Controller settings* preserves the draft under
+the controller screen. Controller and connection settings take effect
+when changed. Cards size to their content, reflow with larger text and
+collapse empty action rows.
+
 ## Navigation
 
 The chrome + overlay activities are wired through a single

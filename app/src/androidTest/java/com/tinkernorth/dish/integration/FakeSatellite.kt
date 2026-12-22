@@ -70,7 +70,7 @@ class FakeSatellite(
 
     @Volatile private var sessionKey: ByteArray? = null
 
-    @Volatile private var downCounter = 0
+    private var downCounter = 0
 
     @Volatile private var lastClientAddress: SocketAddress? = null
 
@@ -423,6 +423,7 @@ class FakeSatellite(
         return "200 OK" to """{"ok":true}"""
     }
 
+    @Synchronized
     private fun putSession(
         headers: Map<String, String>,
         body: String,
@@ -584,7 +585,6 @@ class FakeSatellite(
         val inner = cipher.doFinal(data, 8, data.size - 8)
         if (inner.size < 4) return
         val opcode = ((inner[0].toInt() and 0xFF) shl 8) or (inner[1].toInt() and 0xFF)
-        udpOpcodes += opcode
         if (opcode == OP_TOUCHPAD && inner.size > 4) touchpadPayloads += inner.copyOfRange(4, inner.size)
         if (opcode == OP_GAMEPAD && inner.size >= GAMEPAD_BUTTONS_END) gamepadButtons += buttonsOf(inner)
         if (opcode == OP_MIC_AUDIO) acceptMicAudio(inner)
@@ -593,6 +593,8 @@ class FakeSatellite(
             heartbeatCount += 1
             sendHeartbeatAck()
         }
+        // A test can reply as soon as it sees the opcode. Publish it after the address and ack.
+        udpOpcodes += opcode
     }
 
     // MSG_GAMEPAD_DATA inner: the 4-byte header, ctrlIdx, then the XUSB report, which opens with
@@ -647,6 +649,8 @@ class FakeSatellite(
         sendDown(OP_HEARTBEAT_ACK, payload)
     }
 
+    // The test and the heartbeat worker share one outgoing sequence for this session.
+    @Synchronized
     private fun sendDown(
         opcode: Int,
         payload: ByteArray,

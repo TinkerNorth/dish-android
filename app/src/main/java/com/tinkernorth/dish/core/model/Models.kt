@@ -82,6 +82,7 @@ data class ControllerApplyDto(
     companion object {
         const val APPLY_OK = "ok"
         const val APPLY_REPLUG_FAILED = "replugFailed"
+        const val APPLY_BACKEND_UNAVAILABLE = "backendUnavailable"
     }
 }
 
@@ -206,9 +207,7 @@ data class CatalogDto(
 // the real receiver instead of an optimistic default. `host` enumerates the receiver's
 // own capabilities (presence) and their runtime availability.
 
-// The input-injection backend (the virtual-pad driver). Parsed from the contract for
-// completeness; the client gates runtime on motion.available and does not consume this
-// yet. A "host cannot inject controllers" surface would read it here.
+// The capabilities probe reports driver availability independently of bus activity.
 @Serializable
 data class ServerBackendDto(
     val id: String = "",
