@@ -10,13 +10,17 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tinkernorth.dish.DishApplication
+import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.CONTROLLER_TYPE_PLAYSTATION
-import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.di.InputLifecycleObserversInitializer
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.input.Transport
+import com.tinkernorth.dish.integration.activeWindowRoot
+import com.tinkernorth.dish.integration.await
 import com.tinkernorth.dish.integration.fieldValue
+import com.tinkernorth.dish.integration.hasVisibleText
+import com.tinkernorth.dish.integration.testSlotStores
 import com.tinkernorth.dish.repository.ConnectionStore
 import com.tinkernorth.dish.repository.RememberedBt
 import com.tinkernorth.dish.source.connection.SatelliteConnection
@@ -29,6 +33,7 @@ import com.tinkernorth.dish.source.store.ControllerTypeStore
 import com.tinkernorth.dish.source.store.SlotBindingStore
 import com.tinkernorth.dish.ui.connections.ConnectionsActivity
 import com.tinkernorth.dish.ui.main.BatteryUi
+import com.tinkernorth.dish.ui.main.ConfigureBindingsActivity
 import com.tinkernorth.dish.ui.main.GamepadOverlayActivity
 import com.tinkernorth.dish.ui.main.MainActivity
 import com.tinkernorth.dish.ui.main.MainTelemetrySources
@@ -43,12 +48,17 @@ import com.tinkernorth.dish.ui.setup.SetupInputActivity
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.FixMethodOrder
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.MethodSorters
 import java.io.File
+
+private const val WIRED_DEVICE_ID = 1001
+private const val WIRED_SLOT = "$WIRED_DEVICE_ID"
+private const val WIRED_NAME = "Wired Controller"
 
 @RunWith(AndroidJUnit4::class)
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
@@ -60,7 +70,6 @@ class DishScreenshots {
         InstrumentationRegistry.getArguments().getString("testLocale") ?: "en-US"
 
     private lateinit var satellite: SatelliteConnectionManager
-    private lateinit var hub: ConnectionCoordinator
     private lateinit var store: ConnectionStore
     private lateinit var bindingStore: SlotBindingStore
     private lateinit var typeStore: ControllerTypeStore
@@ -78,8 +87,6 @@ class DishScreenshots {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity(::captureMainActivitySingletons)
         }
-        bindingStore = hub.fieldValue("bindingStore") as SlotBindingStore
-        typeStore = hub.fieldValue("typeStore") as ControllerTypeStore
         store = satellite.fieldValue("store") as ConnectionStore
         resetAll()
     }
@@ -96,7 +103,7 @@ class DishScreenshots {
             .forEach { typeStore.clear(it.first, it.second) }
         pushFlow(registry, "_devices", emptyMap<Int, PhysicalGamepadRegistry.Device>())
         batteryClear("virtual")
-        batteryClear("1001")
+        batteryClear(WIRED_SLOT)
         pushFlow(wakeStateController(), "_streamingSlotCount", 0)
         settle()
     }
@@ -133,16 +140,16 @@ class DishScreenshots {
         store.rememberSatellite(officeServer)
         pushFlow(satellite, "_connections", mapOf(gamingId to liveSession(gamingServer)))
         bindingStore.bind("virtual", gamingId)
-        bindingStore.bind("1001", gamingId)
-        typeStore.setType(gamingId, "1001", CONTROLLER_TYPE_PLAYSTATION)
+        bindingStore.bind(WIRED_SLOT, gamingId)
+        typeStore.setType(gamingId, WIRED_SLOT, CONTROLLER_TYPE_PLAYSTATION)
         pushFlow(
             registry,
             "_devices",
             mapOf(
-                1001 to
+                WIRED_DEVICE_ID to
                     PhysicalGamepadRegistry.Device(
-                        id = 1001,
-                        name = "Wired Controller",
+                        id = WIRED_DEVICE_ID,
+                        name = WIRED_NAME,
                         hasGyro = true,
                         hasRumble = true,
                         isUsbSynthetic = true,
@@ -154,7 +161,7 @@ class DishScreenshots {
             ),
         )
         batteryPut("virtual", 91, BatteryValidator.STATUS_DISCHARGING)
-        batteryPut("1001", 78, BatteryValidator.STATUS_DISCHARGING)
+        batteryPut(WIRED_SLOT, 78, BatteryValidator.STATUS_DISCHARGING)
         pushFlow(wakeStateController(), "_streamingSlotCount", 2)
     }
 
@@ -190,7 +197,9 @@ class DishScreenshots {
 
     private fun captureMainActivitySingletons(activity: MainActivity) {
         satellite = activity.satellite
-        hub = activity.hub
+        val slots = activity.hub.testSlotStores()
+        bindingStore = slots.bindings
+        typeStore = slots.types
         registry = activity.gamepadRegistry
         val vm = androidx.lifecycle.ViewModelProvider(activity)[MainViewModel::class.java]
         batteryStore = (vm.fieldValue("telemetry") as MainTelemetrySources).batteryStatusStore
@@ -226,7 +235,7 @@ class DishScreenshots {
                     battery =
                         when (slot.id) {
                             "virtual" -> BatteryUi(level = 91, charging = false)
-                            "1001" -> BatteryUi(level = 78, charging = false)
+                            WIRED_SLOT -> BatteryUi(level = 78, charging = false)
                             else -> slot.battery
                         },
                 )
@@ -269,21 +278,22 @@ class DishScreenshots {
     @Test
     fun shot05_slot_detail() {
         seedBasicHero()
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            settle(1500)
-            freezeHeroUi(scenario)
-            scenario.onActivity(::scrollControllersToSecondSlot)
-            settle(800)
+        val intent =
+            Intent(targetContext, ConfigureBindingsActivity::class.java)
+                .putExtra(ConfigureBindingsActivity.EXTRA_SLOT_ID, WIRED_SLOT)
+        ActivityScenario.launch<ConfigureBindingsActivity>(intent).use {
+            waitForScanToFinish()
+            assertTrue("The wired binding editor should show Gaming PC", await(condition = ::isWiredEditorReady))
+            settle()
             shoot("05_slot_detail")
         }
     }
 
-    private fun scrollControllersToSecondSlot(activity: MainActivity) {
-        val rv =
-            activity.findViewById<androidx.recyclerview.widget.RecyclerView>(
-                targetContext.resources.getIdentifier("rvControllers", "id", targetContext.packageName),
-            )
-        rv?.scrollToPosition(1)
+    private fun isWiredEditorReady(): Boolean {
+        val root = activeWindowRoot(targetContext.packageName) ?: return false
+        return hasVisibleText(root, targetContext.getString(R.string.edit_binding_title)) &&
+            hasVisibleText(root, WIRED_NAME) &&
+            hasVisibleText(root, gamingServer.name)
     }
 
     @Test

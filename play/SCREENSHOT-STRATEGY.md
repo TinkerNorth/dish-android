@@ -29,7 +29,7 @@ Aspect ratios are Play Console compliant: 9:16 for portrait phone shots, 16:9 fo
 | 2 | `02_setup_input.png` | `SetupInputActivity` | `FirstRun` | Guided setup, "How do you want to play?": wired, Bluetooth, or on-screen. |
 | 3 | `03_setup_connection.png` | `SetupConnectionActivity` | `FirstRun` | Guided setup, "How does input reach your PC?": a satellite over Wi-Fi vs a Bluetooth host. |
 | 4 | `04_connections.png` | `ConnectionsActivity` | `MixedConnections` | Two satellites and two Bluetooth hosts, mixed live/saved. |
-| 5 | `05_slot_detail.png` | `MainActivity` | `BasicHero` | Dashboard scrolled to expanded Wired Controller picker. |
+| 5 | `05_slot_detail.png` | `ConfigureBindingsActivity` | `BasicHero` | Edit binding for Wired Controller and Gaming PC. |
 | 6 | `06_settings.png` | `SettingsActivity` | `BasicHero` | Settings sections (Setup, Appearance, Diagnostics, About). |
 | 8 | `08_gamepad.png` | `GamepadOverlayActivity` | `InGame` | On-screen gamepad, landscape, connected to Gaming PC. |
 | 9 | `09_touchpad.png` | `TouchpadOverlayActivity` | `InGame` | Touchpad overlay, landscape, connected to Gaming PC. |
