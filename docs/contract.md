@@ -34,7 +34,7 @@ What each protocol version added, as this client meets it:
 | Wire DTOs (SessionResponse, apply results, catalog) | `core/model/Models.kt` |
 | Session lifecycle, desired vs applied slots, epoch reference | `source/connection/SatelliteConnection.kt` |
 | Connect flow, terminal 401, exponential backoff, reconcile, self-unpair | `source/connection/SatelliteConnectionManager.kt` |
-| UDP streams + enriched heartbeat ack + close-notify (socket/crypto only) | `app/src/main/cpp/satellite_jni.cpp` |
+| UDP streams, enriched heartbeat ack and close-notify | `app/src/main/cpp/receive_path.cpp`, `session_table.h`, `satellite_jni.cpp` and `core/model/HostBackendState.kt` |
 | Catalog cache (ETag, per-satellite) | `repository/SatelliteCatalogRepository.kt` |
 | Host capabilities (`GET /api/server/capabilities`) pre-bind read | `repository/SatelliteCapabilitiesRepository.kt` → host layer + `source/store/SatelliteHostRuntimeStore.kt` |
 | Feedback return paths (RUMBLE 0x0009, LIGHTBAR 0x000D, TRIGGER_EFFECTS 0x0010, PLAYER_LEDS 0x0011) | native decode in `satellite_jni.cpp` → `hotpath/input/RumbleBridge.kt` + `hotpath/input/FeedbackBridge.kt` → `RumbleRouter` / `FeedbackRouter` |
@@ -94,7 +94,15 @@ older satellite, and the client falls back to what it already read from
 - **Terminal 401.** `code: NOT_PAIRED | BAD_PROOF` drops the stored pairing
   key, marks the satellite row "needs pairing", and STOPS retrying. Only a
   re-pair recovers.
-- **Reconcile loop.** Every heartbeat ack carries the session epoch and the
+- **Virtual controller bus.** In an enriched `HEARTBEAT_ACK` (0x0003),
+  byte 0 says whether the bus is open. A closed bus and zero active
+  controllers across the PC means idle. A closed bus with a positive
+  count means a live failure. Before an enriched ack, bus state is
+  unknown. Driver availability comes from `GET /api/server/capabilities`
+  and the controller results in the session and controller PUT responses.
+  An explicit `backendUnavailable` outranks an idle bus. The diagnostics
+  bundle records the original ack fields even when a probe disagrees.
+- **Reconcile loop.** Each enriched heartbeat ack carries the session epoch and the
   active-controller bitmap. On mismatch with the last applied state the
   client GETs the session; if applied ≠ desired it re-PUTs (free, the server
   converges).

@@ -31,13 +31,9 @@ object SessionNative {
 
     external fun isConnectionAlive(handle: Int): Boolean
 
-    // Session epoch from the latest enriched heartbeat ack; -1 until one lands.
-    // Compared against the applied epoch from the last PUT/GET: mismatch means
-    // the server's topology moved involuntarily and a REST reconcile is due.
-    external fun getServerEpoch(handle: Int): Int
-
-    // Active-controller bitmap (bit i = ctrlIdx i live) from the latest ack; -1 until one lands.
-    external fun getActiveBitmap(handle: Int): Int
+    // Packed enriched heartbeat ack snapshot (bit 63 = present, bit 40 = backendAvailable,
+    // bits 32..39 = activeControllers, bits 16..31 = epoch, bits 0..15 = activeBitmap); 0 until one lands.
+    external fun getPackedHeartbeatAck(handle: Int): Long
 
     // CLOSE_REASON_* from an authenticated session-close notify (0x000F); -1 = none.
     // Terminal: the session is gone server-side the moment this is non-negative.
@@ -46,10 +42,6 @@ object SessionNative {
     // Send counter for the proactive re-key poll. Clamped at 0xFFFFFFFF past
     // exhaustion so it can never read below the re-PUT threshold again.
     external fun getSendCounter(handle: Int): Long
-
-    external fun getVigemAvailable(handle: Int): Int
-
-    external fun getActiveControllerCount(handle: Int): Int
 
     // Protocol 5 MSG_POINTER_REFUSED state for this session (true while UIPI refusal is active).
     external fun isPointerRefused(handle: Int): Boolean

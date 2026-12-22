@@ -33,6 +33,54 @@ inline constexpr uint32_t controllerSlot(const int32_t index) {
 // The sessions the app holds at once: one per satellite it streams to.
 inline constexpr size_t MAX_SESSIONS = 8;
 
+// Bit layout of Session::heartbeatAck (0 = no enriched ack seen this session):
+//   bit 63      : present (1 once an enriched ack has landed)
+//   bit 40      : backendAvailable (0 or 1)
+//   bits 32..39 : totalActiveControllers (u8)
+//   bits 16..31 : serverEpoch (u16)
+//   bits 0..15  : activeBitmap (u16)
+inline constexpr uint64_t HEARTBEAT_ACK_PRESENT_BIT = uint64_t{1} << 63U;
+inline constexpr uint32_t HEARTBEAT_ACK_BACKEND_SHIFT = 40;
+inline constexpr uint32_t HEARTBEAT_ACK_ACTIVE_SHIFT = 32;
+inline constexpr uint32_t HEARTBEAT_ACK_EPOCH_SHIFT = 16;
+inline constexpr uint64_t HEARTBEAT_ACK_BACKEND_MASK = 1U;
+inline constexpr uint64_t HEARTBEAT_ACK_ACTIVE_MASK = 0xFFU;
+inline constexpr uint64_t HEARTBEAT_ACK_U16_MASK = 0xFFFFU;
+
+inline constexpr uint64_t packHeartbeatAck(const bool backendAvailable, const uint8_t totalActive,
+                                           const uint16_t epoch, const uint16_t activeBitmap) {
+    return HEARTBEAT_ACK_PRESENT_BIT |
+           (static_cast<uint64_t>(backendAvailable ? 1U : 0U) << HEARTBEAT_ACK_BACKEND_SHIFT) |
+           (static_cast<uint64_t>(totalActive) << HEARTBEAT_ACK_ACTIVE_SHIFT) |
+           (static_cast<uint64_t>(epoch) << HEARTBEAT_ACK_EPOCH_SHIFT) |
+           static_cast<uint64_t>(activeBitmap);
+}
+
+inline constexpr bool heartbeatAckPresent(const uint64_t packed) {
+    return (packed & HEARTBEAT_ACK_PRESENT_BIT) != 0U;
+}
+
+inline constexpr int32_t heartbeatAckVigemAvailable(const uint64_t packed) {
+    if (!heartbeatAckPresent(packed)) return -1;
+    return static_cast<int32_t>((packed >> HEARTBEAT_ACK_BACKEND_SHIFT) &
+                                HEARTBEAT_ACK_BACKEND_MASK);
+}
+
+inline constexpr int32_t heartbeatAckActiveControllers(const uint64_t packed) {
+    if (!heartbeatAckPresent(packed)) return -1;
+    return static_cast<int32_t>((packed >> HEARTBEAT_ACK_ACTIVE_SHIFT) & HEARTBEAT_ACK_ACTIVE_MASK);
+}
+
+inline constexpr int32_t heartbeatAckServerEpoch(const uint64_t packed) {
+    if (!heartbeatAckPresent(packed)) return -1;
+    return static_cast<int32_t>((packed >> HEARTBEAT_ACK_EPOCH_SHIFT) & HEARTBEAT_ACK_U16_MASK);
+}
+
+inline constexpr int32_t heartbeatAckActiveBitmap(const uint64_t packed) {
+    if (!heartbeatAckPresent(packed)) return -1;
+    return static_cast<int32_t>(packed & HEARTBEAT_ACK_U16_MASK);
+}
+
 // One bound controller's audio working set: the outbound mic encoder with its
 // wrapping wire sequence, and the inbound speaker pair (reorder window feeding
 // the decoder whose gaps it declares). Allocated lazily on the slot's first
@@ -107,17 +155,13 @@ struct Session {
     // Written by the receive thread alone, once per datagram that opened.
     std::atomic<uint32_t> receivedByKind[dish_tally::RECEIVED_KINDS] = {};
 
-    // Latest enriched heartbeat-ack material (-1 = none seen this session). The
-    // Kotlin alive-poll compares epoch/bitmap against its applied state and
-    // reconciles via REST on mismatch.
-    std::atomic<int32_t> serverEpoch{-1};
-    std::atomic<int32_t> activeBitmap{-1};
+    // Latest enriched heartbeat-ack material packed into one 64-bit word (0 = none seen this
+    // session) so pollOccupancy and diagnostics read all four fields tear-free in a single load.
+    std::atomic<uint64_t> heartbeatAck{0};
 
     // CLOSE_REASON_* from MSG_SESSION_CLOSE; -1 = none. Terminal for the session.
     std::atomic<int32_t> closeReason{-1};
 
-    std::atomic<int8_t> vigemAvailable{-1};
-    std::atomic<int8_t> activeControllerCount{-1};
     // Protocol 5 MSG_POINTER_REFUSED: 1 = UIPI refused active, 0 = clear.
     std::atomic<int8_t> pointerRefused{0};
 

@@ -38,7 +38,6 @@ internal class SatelliteLiveSession(
                 listOf(descriptor),
                 onApplyFailures = ::onApplyFailures,
             )
-            host.onApplyResults(conn.id, applied)
         }
     }
 

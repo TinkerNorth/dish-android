@@ -14,6 +14,7 @@ import com.tinkernorth.dish.core.controllerdb.stringsLocaleForList
 import com.tinkernorth.dish.core.jni.ControllerRepository
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.SlotCapabilities
+import com.tinkernorth.dish.core.model.unpackHeartbeatAck
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.source.connection.SatelliteConnection
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
@@ -256,13 +257,13 @@ class SatelliteSnapshotSources
             if (handle < 0) {
                 return SatelliteSnapshot(live = state == SatelliteSessionState.Live, slots = slots, telemetry = null, facts = facts)
             }
-            val epoch = controllerRepo.getServerEpoch(handle)
+            val ack = unpackHeartbeatAck(controllerRepo.getPackedHeartbeatAck(handle))
             val telemetry =
                 SatelliteTelemetry(
-                    vigemAvailable = controllerRepo.getVigemAvailable(handle) > 0,
-                    activeControllers = controllerRepo.getActiveControllerCount(handle),
-                    epoch = epoch,
-                    activeBitmap = controllerRepo.getActiveBitmap(handle),
+                    vigemAvailable = ack?.backendAvailable == true,
+                    activeControllers = ack?.activeControllers ?: -1,
+                    epoch = ack?.epoch ?: -1,
+                    activeBitmap = ack?.activeBitmap ?: -1,
                 )
             val indices = slots.values.map { it.controllerIndex }.distinct()
             return SatelliteSnapshot(

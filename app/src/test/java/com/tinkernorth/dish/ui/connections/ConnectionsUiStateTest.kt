@@ -6,6 +6,7 @@ import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.DiscoveredServer
+import com.tinkernorth.dish.core.model.HostBackendStatus
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.ServerBackendDto
 import com.tinkernorth.dish.core.model.ServerCapabilitiesDto
@@ -135,8 +136,8 @@ class ConnectionsUiStateTest {
 
     @Test
     fun `satelliteRows backendUnavailable follows the idle-bus truth table across every state`() {
-        val healthy = HostFeatureSet.SATELLITE_DEFAULT.copy(backendUnavailable = false)
-        val missingDriver = HostFeatureSet.SATELLITE_DEFAULT.copy(backendUnavailable = true)
+        val healthy = HostFeatureSet.SATELLITE_DEFAULT.copy(backendStatus = HostBackendStatus.HEALTHY)
+        val missingDriver = HostFeatureSet.SATELLITE_DEFAULT.copy(backendStatus = HostBackendStatus(probedUnavailable = true))
         val macOsStub =
             hostFeaturesFromServerCapabilities(
                 ServerCapabilitiesDto(backend = ServerBackendDto(id = "none", supported = false, available = false)),

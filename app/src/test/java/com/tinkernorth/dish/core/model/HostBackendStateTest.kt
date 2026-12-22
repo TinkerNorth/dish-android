@@ -5,10 +5,22 @@ package com.tinkernorth.dish.core.model
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HostBackendStateTest {
+    @Test
+    fun `a capabilities list alone distinguishes a missing driver from an available fallback`() {
+        val missing = ServerBackendDto(id = "vigem", available = false)
+        val available = ServerBackendDto(id = "hidmaestro", available = true)
+        val caps = ServerCapabilitiesDto(backends = listOf(missing))
+        assertTrue(hostFeaturesFromServerCapabilities(caps).backendUnavailable)
+        assertFalse(hostFeaturesFromServerCapabilities(caps.copy(backends = listOf(missing, available))).backendUnavailable)
+        assertFalse(hostFeaturesFromServerCapabilities(ServerCapabilitiesDto()).backendUnavailable)
+        assertFalse(hostFeaturesFromServerCapabilities(caps.copy(backend = available)).backendUnavailable)
+    }
+
     @Test
     fun `healthy idle host reports IDLE and not backend unavailable`() {
         assertEquals(
@@ -187,4 +199,84 @@ class HostBackendStateTest {
             ),
         )
     }
+
+    @Test
+    fun `unpackHeartbeatAck returns null for pre-ack zero and round-trips every packed field`() {
+        assertNull(unpackHeartbeatAck(0L))
+        assertNull(unpackHeartbeatAck(0x00FF_FFFF_FFFF_FFFFL))
+
+        val active =
+            packHeartbeatAck(
+                backendAvailable = true,
+                activeControllers = 3,
+                epoch = 0x0102,
+                activeBitmap = 0x0005,
+            )
+        assertEquals(0x8000_0103_0102_0005UL.toLong(), active)
+        assertEquals(
+            HeartbeatAckSnapshot(
+                backendAvailable = true,
+                activeControllers = 3,
+                epoch = 0x0102,
+                activeBitmap = 0x0005,
+            ),
+            unpackHeartbeatAck(active),
+        )
+
+        val idle =
+            packHeartbeatAck(
+                backendAvailable = false,
+                activeControllers = 0,
+                epoch = 0,
+                activeBitmap = 0,
+            )
+        assertTrue(idle < 0L)
+        assertEquals(
+            HeartbeatAckSnapshot(
+                backendAvailable = false,
+                activeControllers = 0,
+                epoch = 0,
+                activeBitmap = 0,
+            ),
+            unpackHeartbeatAck(idle),
+        )
+
+        val maxBounds =
+            packHeartbeatAck(
+                backendAvailable = true,
+                activeControllers = 0xFF,
+                epoch = 0xFFFF,
+                activeBitmap = 0xFFFF,
+            )
+        assertEquals(
+            HeartbeatAckSnapshot(
+                backendAvailable = true,
+                activeControllers = 0xFF,
+                epoch = 0xFFFF,
+                activeBitmap = 0xFFFF,
+            ),
+            unpackHeartbeatAck(maxBounds),
+        )
+    }
+
+    @Test
+    fun `HostBackendStatus unavailable is the union of probed and apply verdicts`() {
+        assertFalse(HostBackendStatus.HEALTHY.unavailable)
+        assertTrue(HostBackendStatus(probedUnavailable = true, applyUnavailable = false).unavailable)
+        assertTrue(HostBackendStatus(probedUnavailable = false, applyUnavailable = true).unavailable)
+        assertTrue(HostBackendStatus(probedUnavailable = true, applyUnavailable = true).unavailable)
+    }
 }
+
+// Mirrors the local JNI bridge encoding for tests that stub the native boundary.
+internal fun packHeartbeatAck(
+    backendAvailable: Boolean,
+    activeControllers: Int,
+    epoch: Int,
+    activeBitmap: Int,
+): Long =
+    Long.MIN_VALUE or
+        ((if (backendAvailable) 1L else 0L) shl 40) or
+        ((activeControllers.toLong() and 0xFFL) shl 32) or
+        ((epoch.toLong() and 0xFFFFL) shl 16) or
+        (activeBitmap.toLong() and 0xFFFFL)

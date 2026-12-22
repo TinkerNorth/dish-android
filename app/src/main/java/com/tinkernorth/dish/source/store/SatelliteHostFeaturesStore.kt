@@ -3,6 +3,7 @@
 package com.tinkernorth.dish.source.store
 
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
+import com.tinkernorth.dish.core.model.HostBackendStatus
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -11,6 +12,38 @@ import javax.inject.Singleton
 class SatelliteHostFeaturesStore
     @Inject
     constructor() : AbstractStateSource<Map<String, HostFeatureSet>>(emptyMap()) {
+        internal class Probe(
+            val connectionId: String,
+        ) {
+            var backendSuperseded = false
+        }
+
+        private val pending = mutableMapOf<String, Probe>()
+
+        @Synchronized
+        internal fun beginProbe(connectionId: String): Probe {
+            val probe = Probe(connectionId)
+            pending[connectionId] = probe
+            return probe
+        }
+
+        @Synchronized
+        internal fun endProbe(probe: Probe) {
+            if (pending[probe.connectionId] === probe) pending.remove(probe.connectionId)
+        }
+
+        // Only local publication takes the monitor. A controller apply supersedes the driver
+        // verdict alone because the capabilities document is our only source for audio.
+        @Synchronized
+        internal fun publishIfCurrent(
+            probe: Probe,
+            publish: (includeBackend: Boolean) -> Unit,
+        ): Boolean {
+            if (pending[probe.connectionId] !== probe) return false
+            publish(!probe.backendSuperseded)
+            return true
+        }
+
         fun featuresFor(connectionId: String): HostFeatureSet? = state.value[connectionId]
 
         // The catalog is the richer read and wins, except for the audio verdict it has no fields
@@ -57,27 +90,40 @@ class SatelliteHostFeaturesStore
         fun noteHostRuntime(
             connectionId: String,
             mouseControlDenyReason: String?,
-            backendUnavailable: Boolean,
+            backendUnavailable: Boolean? = null,
         ) {
             setState { withHostRuntime(it, connectionId, mouseControlDenyReason, backendUnavailable) }
         }
 
-        fun noteBackendUnavailable(
+        @Synchronized
+        fun noteApplyBackendAvailability(
             connectionId: String,
             backendUnavailable: Boolean,
         ) {
-            setState { withBackendUnavailable(it, connectionId, backendUnavailable) }
+            pending[connectionId]?.backendSuperseded = true
+            setState { withApplyBackendAvailability(it, connectionId, backendUnavailable) }
         }
 
+        @Synchronized
+        fun clearRuntimeBackendState(connectionId: String) {
+            pending.remove(connectionId)
+            setState { withoutRuntimeBackendState(it, connectionId) }
+        }
+
+        @Synchronized
         fun clearConnection(connectionId: String) {
+            pending.remove(connectionId)
             setState { if (connectionId in it) it - connectionId else it }
         }
 
+        @Synchronized
         fun migrateConnection(
             oldId: String,
             newId: String,
         ) {
             if (oldId == newId) return
+            pending.remove(oldId)
+            pending.remove(newId)
             setState { map ->
                 val prior = map[oldId] ?: return@setState map
                 val moved = if (newId in map) map else map + (newId to prior)
@@ -103,7 +149,7 @@ internal fun withCatalogFeatures(
                 controllerSpeaker = prior.controllerSpeaker,
                 controllerHapticAudio = prior.controllerHapticAudio,
                 mouseControlDenyReason = catalog.mouseControlDenyReason ?: prior.mouseControlDenyReason,
-                backendUnavailable = prior.backendUnavailable,
+                backendStatus = prior.backendStatus,
             )
         }
     return features + (connectionId to merged)
@@ -142,31 +188,47 @@ internal fun withHostRuntime(
     features: Map<String, HostFeatureSet>,
     connectionId: String,
     mouseControlDenyReason: String?,
-    backendUnavailable: Boolean,
+    backendUnavailable: Boolean?,
 ): Map<String, HostFeatureSet> {
     val base = features[connectionId] ?: HostFeatureSet.SATELLITE_DEFAULT
     val nextMouseControl =
         if (mouseControlDenyReason != null) false else base.mouseControl
+    val nextBackendStatus = base.backendStatus.copy(probedUnavailable = backendUnavailable ?: base.probedBackendUnavailable)
     val isUnchanged =
         base.mouseControl == nextMouseControl &&
             base.mouseControlDenyReason == mouseControlDenyReason &&
-            base.backendUnavailable == backendUnavailable
+            base.backendStatus == nextBackendStatus
     if (isUnchanged) return features
     val moved =
         base.copy(
             mouseControl = nextMouseControl,
             mouseControlDenyReason = mouseControlDenyReason,
-            backendUnavailable = backendUnavailable,
+            backendStatus = nextBackendStatus,
         )
     return features + (connectionId to moved)
 }
 
-internal fun withBackendUnavailable(
+internal fun withApplyBackendAvailability(
     features: Map<String, HostFeatureSet>,
     connectionId: String,
     backendUnavailable: Boolean,
 ): Map<String, HostFeatureSet> {
     val base = features[connectionId] ?: HostFeatureSet.SATELLITE_DEFAULT
-    if (base.backendUnavailable == backendUnavailable) return features
-    return features + (connectionId to base.copy(backendUnavailable = backendUnavailable))
+    val nextStatus =
+        if (backendUnavailable) {
+            base.backendStatus.copy(applyUnavailable = true)
+        } else {
+            HostBackendStatus.HEALTHY
+        }
+    if (base.backendStatus == nextStatus) return features
+    return features + (connectionId to base.copy(backendStatus = nextStatus))
+}
+
+internal fun withoutRuntimeBackendState(
+    features: Map<String, HostFeatureSet>,
+    connectionId: String,
+): Map<String, HostFeatureSet> {
+    val base = features[connectionId] ?: return features
+    if (base.backendStatus == HostBackendStatus.HEALTHY) return features
+    return features + (connectionId to base.copy(backendStatus = HostBackendStatus.HEALTHY))
 }

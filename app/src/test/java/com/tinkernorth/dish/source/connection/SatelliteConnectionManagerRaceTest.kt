@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.source.connection
 
+import com.tinkernorth.dish.core.model.packHeartbeatAck
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -741,7 +742,8 @@ class SatelliteConnectionManagerRaceTest : SatelliteConnectionManagerFixture() {
         disconnectDuringRestartKeepsItDown {
             coEvery { discoveryRepo.getSession(any(), any(), any(), any(), any()) } returns
                 ok(matchingViewBody(epoch = 9).replace("conn_1", "conn_other"))
-            every { controllerRepo.getServerEpoch(any()) } returns 9
+            every { controllerRepo.getPackedHeartbeatAck(any()) } returns
+                packHeartbeatAck(backendAvailable = false, activeControllers = 0, epoch = 9, activeBitmap = 0)
             scope.testScheduler.advanceTimeBy(ONE_TICK_MS)
             scope.testScheduler.runCurrent()
         }
@@ -757,7 +759,8 @@ class SatelliteConnectionManagerRaceTest : SatelliteConnectionManagerFixture() {
             }
             connectLive(mgr)
             val conn = mgr.get(serverId)!!
-            every { controllerRepo.getServerEpoch(any()) } returns 9
+            every { controllerRepo.getPackedHeartbeatAck(any()) } returns
+                packHeartbeatAck(backendAvailable = false, activeControllers = 0, epoch = 9, activeBitmap = 0)
             scope.testScheduler.advanceTimeBy(ONE_TICK_MS)
             scope.testScheduler.runCurrent()
 

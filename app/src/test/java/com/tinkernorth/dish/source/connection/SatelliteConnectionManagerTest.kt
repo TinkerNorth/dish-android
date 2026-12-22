@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.source.connection
 
+import com.tinkernorth.dish.core.model.packHeartbeatAck
 import com.tinkernorth.dish.core.net.DISH_PROTOCOL_CURRENT
 import com.tinkernorth.dish.core.net.deriveSessionKey
 import com.tinkernorth.dish.core.net.hmacProof
@@ -604,8 +605,8 @@ class SatelliteConnectionManagerTest : SatelliteConnectionManagerFixture() {
 
             // Ack says epoch 9 but the applied state still matches the desired
             // set. Adopt the epoch instead of churning token/keys with a re-PUT.
-            every { controllerRepo.getServerEpoch(any()) } returns 9
-            every { controllerRepo.getActiveBitmap(any()) } returns 0b1
+            every { controllerRepo.getPackedHeartbeatAck(any()) } returns
+                packHeartbeatAck(backendAvailable = true, activeControllers = 1, epoch = 9, activeBitmap = 1)
             scope.testScheduler.advanceTimeBy(1100)
             scope.testScheduler.runCurrent()
 

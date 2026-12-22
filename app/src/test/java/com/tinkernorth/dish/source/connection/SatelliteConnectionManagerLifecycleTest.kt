@@ -3,7 +3,9 @@
 
 package com.tinkernorth.dish.source.connection
 
+import com.tinkernorth.dish.core.model.HostBackendStatus
 import com.tinkernorth.dish.core.model.HostFeatureSet
+import com.tinkernorth.dish.core.model.packHeartbeatAck
 import com.tinkernorth.dish.core.net.DISH_PROTOCOL_CURRENT
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -276,7 +278,8 @@ class SatelliteConnectionManagerLifecycleTest : SatelliteConnectionManagerFixtur
                 ok(matchingViewBody(epoch = 9).replace("conn_1", "conn_other"))
             }
             connectLive(mgr)
-            every { controllerRepo.getServerEpoch(any()) } returns 9
+            every { controllerRepo.getPackedHeartbeatAck(any()) } returns
+                packHeartbeatAck(backendAvailable = false, activeControllers = 0, epoch = 9, activeBitmap = 0)
             scope.testScheduler.advanceTimeBy(CLOSE_NOTIFY_SEEN_MS)
             scope.testScheduler.runCurrent()
             coVerify(exactly = 1) { discoveryRepo.getSession(any(), any(), any(), any(), any()) }
@@ -597,8 +600,8 @@ class SatelliteConnectionManagerLifecycleTest : SatelliteConnectionManagerFixtur
             scope.testScheduler.runCurrent()
 
             // Two heartbeat ticks report the drift while the first GET is still out.
-            every { controllerRepo.getServerEpoch(any()) } returns 9
-            every { controllerRepo.getActiveBitmap(any()) } returns 0b1
+            every { controllerRepo.getPackedHeartbeatAck(any()) } returns
+                packHeartbeatAck(backendAvailable = true, activeControllers = 1, epoch = 9, activeBitmap = 1)
             scope.testScheduler.advanceTimeBy(2100)
             scope.testScheduler.runCurrent()
             coVerify(exactly = 1) { discoveryRepo.getSession(any(), any(), any(), any(), any()) }
@@ -617,7 +620,8 @@ class SatelliteConnectionManagerLifecycleTest : SatelliteConnectionManagerFixtur
                 reply(401, """{"error":"unauthorized","code":"BAD_PROOF"}""")
             connectLive(mgr)
 
-            every { controllerRepo.getServerEpoch(any()) } returns 9
+            every { controllerRepo.getPackedHeartbeatAck(any()) } returns
+                packHeartbeatAck(backendAvailable = false, activeControllers = 0, epoch = 9, activeBitmap = 0)
             scope.testScheduler.advanceTimeBy(1100)
             scope.testScheduler.runCurrent()
 
@@ -637,7 +641,8 @@ class SatelliteConnectionManagerLifecycleTest : SatelliteConnectionManagerFixtur
                 ok(matchingViewBody(epoch = 9).replace("conn_1", "conn_other"))
             connectLive(mgr)
 
-            every { controllerRepo.getServerEpoch(any()) } returns 9
+            every { controllerRepo.getPackedHeartbeatAck(any()) } returns
+                packHeartbeatAck(backendAvailable = false, activeControllers = 0, epoch = 9, activeBitmap = 0)
             scope.testScheduler.advanceTimeBy(1100)
             scope.testScheduler.runCurrent()
 
@@ -967,7 +972,7 @@ class SatelliteConnectionManagerLifecycleTest : SatelliteConnectionManagerFixtur
                 HostFeatureSet.SATELLITE_DEFAULT.copy(
                     mouseControl = false,
                     mouseControlDenyReason = HostFeatureSet.MOUSE_DENY_DISABLED_BY_HOST,
-                    backendUnavailable = false,
+                    backendStatus = HostBackendStatus.HEALTHY,
                 ),
             )
             coEvery {
@@ -1018,5 +1023,66 @@ class SatelliteConnectionManagerLifecycleTest : SatelliteConnectionManagerFixtur
                 )
             connectLive(mgr)
             assertEquals(true, hostFeaturesStore.featuresFor(serverId)?.backendUnavailable)
+            assertEquals(true, hostFeaturesStore.featuresFor(serverId)?.applyBackendUnavailable)
+
+            // Async HostCapabilitiesProbe reporting available=true cannot clobber apply denial.
+            hostFeaturesStore.noteHostRuntime(serverId, mouseControlDenyReason = null, backendUnavailable = false)
+            assertEquals(true, hostFeaturesStore.featuresFor(serverId)?.backendUnavailable)
+            assertEquals(true, hostFeaturesStore.featuresFor(serverId)?.applyBackendUnavailable)
+        }
+
+    @Test
+    fun `successful controller apply heals both probed and apply backend unavailability`() =
+        runMgrTest { mgr, _ ->
+            stubLiveSession()
+            hostFeaturesStore.setFeatures(
+                serverId,
+                HostFeatureSet.SATELLITE_DEFAULT.copy(
+                    backendStatus = HostBackendStatus(probedUnavailable = true, applyUnavailable = true),
+                ),
+            )
+            coEvery {
+                discoveryRepo.putController(any(), any(), any(), any(), any(), any(), any())
+            } returns ok("""{"epoch":2,"controller":{"ctrlIdx":0,"result":"ok","appliedType":1}}""")
+            connectLive(mgr)
+
+            mgr.get(serverId)!!.attachSlot("slot-1", controllerType = 1)
+            scope.testScheduler.runCurrent()
+
+            assertEquals(false, hostFeaturesStore.featuresFor(serverId)?.probedBackendUnavailable)
+            assertEquals(false, hostFeaturesStore.featuresFor(serverId)?.applyBackendUnavailable)
+            assertEquals(false, hostFeaturesStore.featuresFor(serverId)?.backendUnavailable)
+        }
+
+    @Test
+    fun `disconnect, heartbeat death, and server close clear stale backend unavailability`() =
+        runMgrTest { mgr, _ ->
+            stubLiveSession()
+            connectLive(mgr)
+
+            fun noteBackendFailure() {
+                hostFeaturesStore.noteHostRuntime(serverId, mouseControlDenyReason = null, backendUnavailable = true)
+                hostFeaturesStore.noteApplyBackendAvailability(serverId, backendUnavailable = true)
+                assertEquals(true, hostFeaturesStore.featuresFor(serverId)?.backendUnavailable)
+            }
+
+            noteBackendFailure()
+            mgr.disconnect(serverId)
+            assertEquals(false, hostFeaturesStore.featuresFor(serverId)?.backendUnavailable)
+
+            connectLive(mgr)
+            noteBackendFailure()
+            every { controllerRepo.getSessionCloseReason(any()) } returns SatelliteConnection.CLOSE_REASON_SHUTDOWN
+            scope.testScheduler.advanceTimeBy(CLOSE_NOTIFY_SEEN_MS)
+            scope.testScheduler.runCurrent()
+            assertEquals(false, hostFeaturesStore.featuresFor(serverId)?.backendUnavailable)
+
+            every { controllerRepo.getSessionCloseReason(any()) } returns -1
+            connectLive(mgr)
+            noteBackendFailure()
+            every { controllerRepo.isConnectionAlive(any()) } returns false
+            scope.testScheduler.advanceTimeBy(5_100L)
+            scope.testScheduler.runCurrent()
+            assertEquals(false, hostFeaturesStore.featuresFor(serverId)?.backendUnavailable)
         }
 }

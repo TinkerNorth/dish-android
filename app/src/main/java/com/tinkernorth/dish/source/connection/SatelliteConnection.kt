@@ -5,11 +5,14 @@ package com.tinkernorth.dish.source.connection
 import com.tinkernorth.dish.core.jni.ControllerRepository
 import com.tinkernorth.dish.core.model.ControllerApplyDto
 import com.tinkernorth.dish.core.model.DiscoveredServer
+import com.tinkernorth.dish.core.model.HeartbeatAckSnapshot
 import com.tinkernorth.dish.core.model.SessionViewDto
 import com.tinkernorth.dish.core.model.stableKey
+import com.tinkernorth.dish.core.model.unpackHeartbeatAck
 import com.tinkernorth.dish.core.net.ControllerDescriptor
 import com.tinkernorth.dish.core.net.DISH_PROTOCOL_SESSION_POINTER
 import com.tinkernorth.dish.source.store.PointerRefusedStore
+import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.store.SatelliteMotionBackendStatus
 import com.tinkernorth.dish.source.store.SatelliteMotionBackendStatusStore
 import kotlinx.coroutines.CoroutineScope
@@ -45,6 +48,7 @@ class SatelliteConnection(
     private val hooks: Hooks = Hooks(),
     private val motionBackendStatusStore: SatelliteMotionBackendStatusStore? = null,
     private val pointerRefusedStore: PointerRefusedStore? = null,
+    private val hostFeaturesStore: SatelliteHostFeaturesStore? = null,
 ) : TelemetrySink {
     /** What the owning manager lends a connection: descriptor-time lookups and REST sync hooks. */
     class Hooks(
@@ -190,7 +194,8 @@ class SatelliteConnection(
         val onReconcileNeeded = callbacks.onReconcileNeeded
         val onRekeyNeeded = callbacks.onRekeyNeeded
         // Publish tuple before state flip so concurrent sendReport never sees Live with null/-1.
-        live.set(LiveHandle(handle, grant.connectionId))
+        val session = LiveHandle(handle, grant.connectionId)
+        live.set(session)
         lastAppliedEpoch = grant.epoch
         this.mouseControlGranted = grant.mouseControlGranted
         applyResults(grant.applied, grant.descriptors, callbacks.onApplyFailures)
@@ -219,8 +224,9 @@ class SatelliteConnection(
                             _state.value = SatelliteSessionState.Live
                         }
                         consecutiveMisses = 0
-                        pollOccupancy(handle)
-                        checkReconcile(onReconcileNeeded)
+                        val ack = unpackHeartbeatAck(controllerRepo.getPackedHeartbeatAck(handle))
+                        if (!pollOccupancy(session, ack)) return@launch
+                        if (ack != null) checkReconcile(ack, onReconcileNeeded)
                         rekeyRequested = checkRekey(rekeyRequested, onRekeyNeeded)
                     } else {
                         consecutiveMisses += 1
@@ -238,36 +244,36 @@ class SatelliteConnection(
         return true
     }
 
-    private fun pollOccupancy(handle: Int) {
-        val total = controllerRepo.getActiveControllerCount(handle)
-        val bitmap = controllerRepo.getActiveBitmap(handle)
-        val vigemRaw = controllerRepo.getVigemAvailable(handle)
-        val pointerRefused = controllerRepo.isPointerRefused(handle)
-        val noTelemetry = total < 0 && bitmap < 0 && vigemRaw < 0
-        if (noTelemetry && !pointerRefused) return
-        val next =
-            SatelliteLiveOccupancy(
-                totalActiveControllers = total.coerceAtLeast(0),
-                activeBitmap = bitmap.coerceAtLeast(0),
-                vigemAvailable = if (vigemRaw < 0) null else vigemRaw != 0,
-                pointerRefused = pointerRefused,
-            )
-        if (_occupancy.value != next) _occupancy.value = next
+    private fun pollOccupancy(
+        session: LiveHandle,
+        ack: HeartbeatAckSnapshot?,
+    ): Boolean {
+        val pointerRefused = controllerRepo.isPointerRefused(session.handle)
+        // Cancellation cannot interrupt a JNI read. Publish only to its original session,
+        // even if a reconnect has already reused the same numeric handle.
+        synchronized(live) {
+            if (live.get() !== session) return false
+            if (ack == null && !pointerRefused) return true
+            _occupancy.value =
+                SatelliteLiveOccupancy(
+                    totalActiveControllers = ack?.activeControllers ?: 0,
+                    activeBitmap = ack?.activeBitmap ?: 0,
+                    vigemAvailable = ack?.backendAvailable,
+                    pointerRefused = pointerRefused,
+                )
+            return true
+        }
     }
 
     // Heartbeat acks carry the server's (epoch, active-bitmap). A mismatch with
     // our applied view means the server lost or mutated topology involuntarily
     // (failed replug, reap, sibling close). Self-heal via the reconcile
     // endpoint instead of streaming into a dead slot.
-    private fun checkReconcile(onReconcileNeeded: () -> Unit) {
-        val snap = live.get() ?: return
-        val serverEpoch = controllerRepo.getServerEpoch(snap.handle)
-        if (serverEpoch < 0) return // no enriched ack seen yet
-        val serverBitmap = controllerRepo.getActiveBitmap(snap.handle)
-        val expectedBitmap = registeredBitmap()
-        if (serverEpoch != lastAppliedEpoch || (serverBitmap >= 0 && serverBitmap != expectedBitmap)) {
-            onReconcileNeeded()
-        }
+    private fun checkReconcile(
+        ack: HeartbeatAckSnapshot,
+        onReconcileNeeded: () -> Unit,
+    ) {
+        if (ack.epoch != lastAppliedEpoch || ack.activeBitmap != registeredBitmap()) onReconcileNeeded()
     }
 
     // Proactive re-key before the send counter can exhaust (contract §Crypto:
@@ -300,13 +306,17 @@ class SatelliteConnection(
 
     internal fun markDisconnected() {
         // Null tuple before native teardown so concurrent sendReport bails instead of racing a half-closed handle.
-        val snap = live.getAndSet(null)
+        val snap =
+            synchronized(live) {
+                val previous = live.getAndSet(null)
+                _occupancy.value = null
+                previous
+            }
         if (_state.value == SatelliteSessionState.Idle && snap == null) return
         aliveJob?.cancel()
         aliveJob = null
         lastAppliedEpoch = -1
         mouseControlGranted = false
-        _occupancy.value = null
         if (snap != null) {
             pointerRefusedStore?.clearSession(snap.handle)
             controllerRepo.stopHeartbeat(snap.handle)
@@ -315,6 +325,7 @@ class SatelliteConnection(
         _slots.update { map -> map.mapValues { (_, v) -> v.copy(registered = false) } }
         // Avoid pill reading previous session's flags during Connected→Idle→Connected re-register window.
         motionBackendStatusStore?.clearConnection(id)
+        hostFeaturesStore?.clearRuntimeBackendState(id)
         _state.value = SatelliteSessionState.Idle
     }
 
@@ -484,6 +495,7 @@ class SatelliteConnection(
         onApplyFailures: (failures: List<ControllerApplyDto>) -> Unit = {},
     ) {
         if (results.isEmpty()) return
+        recordBackendAvailability(results)
         val byIdx = results.associateBy { it.ctrlIdx }
         val sentByIdx = sent.associateBy { it.ctrlIdx }
         _slots.update { map ->
@@ -518,6 +530,15 @@ class SatelliteConnection(
         }
         val failures = results.filter { !it.ok }
         if (failures.isNotEmpty()) onApplyFailures(failures)
+    }
+
+    private fun recordBackendAvailability(results: List<ControllerApplyDto>) {
+        val features = hostFeaturesStore ?: return
+        when {
+            results.any { it.result == ControllerApplyDto.APPLY_BACKEND_UNAVAILABLE } ->
+                features.noteApplyBackendAvailability(id, backendUnavailable = true)
+            results.any { it.ok } -> features.noteApplyBackendAvailability(id, backendUnavailable = false)
+        }
     }
 
     internal fun matchesAppliedView(view: SessionViewDto): Boolean {

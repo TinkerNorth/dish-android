@@ -12,6 +12,7 @@ import com.tinkernorth.dish.composer.ReportCategory
 import com.tinkernorth.dish.composer.SnapshotReply
 import com.tinkernorth.dish.composer.VoiceDevice
 import com.tinkernorth.dish.composer.VoiceState
+import com.tinkernorth.dish.core.model.HostBackendStatus
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.net.HttpReply
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
@@ -337,7 +338,7 @@ class BundleMappersTest {
     fun `a healthy idle satellite ack preserves raw wire backendAvailable false verbatim`() {
         val telemetry = SatelliteTelemetry(vigemAvailable = false, activeControllers = 0, epoch = 5, activeBitmap = 0)
         val snapshot = SatelliteSnapshot(live = true, slots = emptyMap(), telemetry = telemetry)
-        val healthyFeatures = HostFeatureSet.SATELLITE_DEFAULT.copy(backendUnavailable = false)
+        val healthyFeatures = HostFeatureSet.SATELLITE_DEFAULT.copy(backendStatus = HostBackendStatus.HEALTHY)
         val session =
             bundleSessionOf(
                 host(ConnectionKind.SATELLITE, satellite = snapshot).copy(features = healthyFeatures),

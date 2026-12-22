@@ -59,12 +59,17 @@ internal fun Context.satelliteHostLines(host: HostDiag): List<String> {
                 ackActiveControllers = telemetry.activeControllers,
             )
         lines += diagKv(R.string.diagnostics_vigem, getString(backendStateLabelRes(backendState)))
+        val count = telemetry.activeControllers
         val max = host.satellite?.facts?.maxControllers
         val active =
-            max?.let { getString(R.string.diagnostics_active_of_max, telemetry.activeControllers, it) }
-                ?: telemetry.activeControllers.toString()
+            when {
+                count < 0 -> getString(R.string.diagnostics_unknown)
+                max == null -> count.toString()
+                else -> getString(R.string.diagnostics_active_of_max, count, max)
+            }
+        val epoch = if (telemetry.epoch < 0) getString(R.string.diagnostics_unknown) else telemetry.epoch.toString()
         lines += diagKv(R.string.diagnostics_active_controllers, active)
-        lines += diagKv(R.string.diagnostics_server_epoch, telemetry.epoch.toString())
+        lines += diagKv(R.string.diagnostics_server_epoch, epoch)
     }
     host.serverVersion?.let { lines += diagKv(R.string.diagnostics_host_version, it) }
     host.features?.let { features ->

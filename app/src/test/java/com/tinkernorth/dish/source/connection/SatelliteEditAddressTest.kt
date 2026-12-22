@@ -7,6 +7,8 @@ import android.content.Context
 import com.tinkernorth.dish.composer.CapabilityComposer
 import com.tinkernorth.dish.core.jni.ControllerRepository
 import com.tinkernorth.dish.core.model.DiscoveredServer
+import com.tinkernorth.dish.core.model.HostBackendStatus
+import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.net.DiscoveryGateway
 import com.tinkernorth.dish.core.net.HttpReply
 import com.tinkernorth.dish.core.net.LoopbackSatellite
@@ -206,7 +208,13 @@ class SatelliteEditAddressTest {
                 HttpReply(0, "", null)
 
             val hostFacts = buildHostFacts()
-            hostFacts.features.noteProtocolVersion(oldId, 5)
+            hostFacts.features.setFeatures(
+                oldId,
+                HostFeatureSet.SATELLITE_DEFAULT.copy(
+                    protocolVersion = 5,
+                    backendStatus = HostBackendStatus(probedUnavailable = true, applyUnavailable = true),
+                ),
+            )
             val mgr = buildManager(this, h.store, discovery, hostFacts)
             val retargeted = mutableListOf<Pair<String, String>>()
 
@@ -233,7 +241,40 @@ class SatelliteEditAddressTest {
             assertNull(h.pins.pinnedFingerprint("192.168.1.10"))
             assertEquals(listOf(oldId to expectedNewId), retargeted)
             assertEquals(5, hostFacts.features.featuresFor(expectedNewId)?.protocolVersion)
+            assertFalse(hostFacts.features.featuresFor(expectedNewId)?.backendUnavailable == true)
             assertNull(hostFacts.features.featuresFor(oldId))
+        }
+
+    @Test
+    fun `updateRememberedAddress clears stale backend unavailability on same-id address edit`() =
+        runTest {
+            val h = RealPinStoreHarness()
+            val satId = satelliteConnectionIdFor(DiscoveredServer("Den PC", "192.168.1.10", 9876, 9443, 9443, machineId = "m1"))
+            h.satellites[satId] = RememberedSatellite(satId, "Den PC", "192.168.1.10", 9876, 9443, 9443, machineId = "m1")
+            h.keys[satId] = "cc".repeat(32)
+            h.pins.pin("192.168.1.10", "fp-m1")
+
+            val discovery = mockk<DiscoveryGateway>(relaxed = true)
+            coEvery { discovery.probeServerCapabilities("192.168.1.55", 9443, "fp-m1") } returns
+                HttpReply(200, VALID_CAPS_BODY, null)
+            coEvery { discovery.putSession(any(), any(), any(), any(), any(), any(), any(), any()) } returns
+                HttpReply(0, "", null)
+
+            val hostFacts = buildHostFacts()
+            hostFacts.features.setFeatures(
+                satId,
+                HostFeatureSet.SATELLITE_DEFAULT.copy(
+                    protocolVersion = 5,
+                    backendStatus = HostBackendStatus(probedUnavailable = true, applyUnavailable = true),
+                ),
+            )
+            val mgr = buildManager(this, h.store, discovery, hostFacts)
+
+            val result = mgr.updateRememberedAddress(satId, "192.168.1.55", 9876, 9443, 9443)
+
+            assertEquals(ManualSatelliteConnectResult.Connected(satId), result)
+            assertEquals(5, hostFacts.features.featuresFor(satId)?.protocolVersion)
+            assertFalse(hostFacts.features.featuresFor(satId)?.backendUnavailable == true)
         }
 
     // ── Real SatellitePinRepository + Real TofuTrustManager + Real TLS loopback handshakes ──

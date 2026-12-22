@@ -10,7 +10,9 @@ import com.tinkernorth.dish.core.model.HostFeaturesDto
 import com.tinkernorth.dish.core.model.SessionMotionDto
 import com.tinkernorth.dish.core.model.SessionViewControllerDto
 import com.tinkernorth.dish.core.model.SessionViewDto
+import com.tinkernorth.dish.core.model.packHeartbeatAck
 import com.tinkernorth.dish.core.net.ControllerDescriptor
+import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.store.SatelliteMotionBackendStatusStore
 import io.mockk.Runs
 import io.mockk.clearAllMocks
@@ -48,6 +50,7 @@ class SatelliteConnectionTest {
         )
     private lateinit var repo: ControllerRepository
     private lateinit var scope: TestScope
+    private val features = SatelliteHostFeaturesStore()
     private lateinit var conn: SatelliteConnection
     private val slotSyncs = mutableListOf<String>()
     private val slotRemovals = mutableListOf<Int>()
@@ -91,14 +94,14 @@ class SatelliteConnectionTest {
                     onSlotRemoved = slotRemovals::add,
                 ),
             motionBackendStatusStore = store,
+            hostFeaturesStore = features,
         )
 
     @Before
     fun setUp() {
         repo = mockk(relaxed = true)
         // No enriched ack / close-notify seen unless a test says otherwise.
-        every { repo.getServerEpoch(any()) } returns -1
-        every { repo.getActiveBitmap(any()) } returns -1
+        every { repo.getPackedHeartbeatAck(any()) } returns 0L
         every { repo.getSessionCloseReason(any()) } returns -1
         scope = TestScope(StandardTestDispatcher())
         slotSyncs.clear()
@@ -754,11 +757,91 @@ class SatelliteConnectionTest {
     }
 
     @Test
+    fun `a poll interrupted by disconnect cannot restore the old occupancy or request reconciliation`() =
+        connTest {
+            every { repo.isConnectionAlive(any()) } returns true
+            every { repo.getPackedHeartbeatAck(any()) } returns
+                packHeartbeatAck(backendAvailable = false, activeControllers = 1, epoch = 6, activeBitmap = 1)
+            every { repo.isPointerRefused(any()) } answers {
+                conn.markDisconnected()
+                false
+            }
+            val recorder = SessionCallbackRecorder()
+            connectLive(epoch = 5, callbacks = recorder.toCallbacks())
+
+            scope.advanceTimeBy(1100)
+            assertEquals(SatelliteSessionState.Idle, conn.state.value)
+            assertNull(conn.occupancy.value)
+            assertEquals(0, recorder.reconciles)
+        }
+
+    @Test
+    fun `a reused handle cannot inherit a poll from its previous session`() =
+        connTest {
+            every { repo.isConnectionAlive(any()) } returns true
+            every { repo.getPackedHeartbeatAck(any()) } returns
+                packHeartbeatAck(backendAvailable = false, activeControllers = 1, epoch = 6, activeBitmap = 1)
+            every { repo.isPointerRefused(any()) } answers {
+                conn.markDisconnected()
+                connectLive(handle = 7, epoch = 8)
+                false
+            }
+            val recorder = SessionCallbackRecorder()
+            connectLive(handle = 7, epoch = 5, callbacks = recorder.toCallbacks())
+
+            scope.advanceTimeBy(1100)
+            assertEquals(8, conn.lastAppliedEpoch)
+            assertNull(conn.occupancy.value)
+            assertEquals(0, recorder.reconciles)
+        }
+
+    @Test
+    fun `one poll reconciles against the same heartbeat that updates occupancy`() =
+        connTest {
+            every { repo.isConnectionAlive(any()) } returns true
+            val lost = packHeartbeatAck(backendAvailable = false, activeControllers = 0, epoch = 5, activeBitmap = 0)
+            val restored = packHeartbeatAck(backendAvailable = true, activeControllers = 1, epoch = 5, activeBitmap = 1)
+            every { repo.getPackedHeartbeatAck(any()) } returnsMany listOf(lost, restored)
+            val recorder = SessionCallbackRecorder()
+            conn.attachSlot("slot-1", controllerType = 0)
+            connectLive(epoch = 5, applied = listOf(okApply(0)), callbacks = recorder.toCallbacks())
+
+            scope.advanceTimeBy(1100)
+            assertEquals(0, conn.occupancy.value?.activeBitmap)
+            assertEquals(1, recorder.reconciles)
+            scope.advanceTimeBy(1000)
+            assertEquals(1, conn.occupancy.value?.activeBitmap)
+            assertEquals(1, recorder.reconciles)
+            verify(exactly = 2) { repo.getPackedHeartbeatAck(any()) }
+        }
+
+    @Test
+    fun `a mixed session records a backend failure before notifying observers and only a success clears it`() {
+        conn.attachSlot("a", controllerType = 0)
+        conn.attachSlot("b", controllerType = 1)
+        val mixed = listOf(okApply(0), failedApply(1))
+        val sent = conn.desiredDescriptors()
+        val recorder = SessionCallbackRecorder()
+
+        fun recordFailure(failures: List<ControllerApplyDto>) {
+            assertEquals(true, features.featuresFor(conn.id)?.backendUnavailable)
+            recorder.onApplyFailures(failures)
+        }
+
+        conn.applyResults(mixed, sent, ::recordFailure)
+        assertEquals(listOf(failedApply(1)), recorder.applyFailures)
+        conn.applyResults(listOf(failedApply(1, "noSlots")), sent)
+        assertEquals(true, features.featuresFor(conn.id)?.backendUnavailable)
+        conn.applyResults(listOf(okApply(1)), sent)
+        assertEquals(false, features.featuresFor(conn.id)?.backendUnavailable)
+    }
+
+    @Test
     fun `epoch mismatch in the heartbeat ack triggers a reconcile`() =
         connTest {
             every { repo.isConnectionAlive(any()) } returns true
-            every { repo.getServerEpoch(any()) } returns 9 // server moved past us
-            every { repo.getActiveBitmap(any()) } returns 0
+            every { repo.getPackedHeartbeatAck(any()) } returns
+                packHeartbeatAck(backendAvailable = false, activeControllers = 0, epoch = 9, activeBitmap = 0)
 
             val recorder = SessionCallbackRecorder()
             conn.attachSlot("slot-1", controllerType = 0)
@@ -772,9 +855,8 @@ class SatelliteConnectionTest {
     fun `bitmap mismatch triggers a reconcile even when the epoch matches`() =
         connTest {
             every { repo.isConnectionAlive(any()) } returns true
-            every { repo.getServerEpoch(any()) } returns 5
-            // Server says slot 0 is gone (failed replug / reap).
-            every { repo.getActiveBitmap(any()) } returns 0
+            every { repo.getPackedHeartbeatAck(any()) } returns
+                packHeartbeatAck(backendAvailable = false, activeControllers = 0, epoch = 5, activeBitmap = 0)
 
             val recorder = SessionCallbackRecorder()
             conn.attachSlot("slot-1", controllerType = 0)
@@ -788,8 +870,8 @@ class SatelliteConnectionTest {
     fun `matching epoch and bitmap stays quiet`() =
         connTest {
             every { repo.isConnectionAlive(any()) } returns true
-            every { repo.getServerEpoch(any()) } returns 5
-            every { repo.getActiveBitmap(any()) } returns 0b1
+            every { repo.getPackedHeartbeatAck(any()) } returns
+                packHeartbeatAck(backendAvailable = true, activeControllers = 1, epoch = 5, activeBitmap = 1)
 
             val recorder = SessionCallbackRecorder()
             conn.attachSlot("slot-1", controllerType = 0)
@@ -803,7 +885,7 @@ class SatelliteConnectionTest {
     fun `no enriched ack yet means no reconcile`() =
         connTest {
             every { repo.isConnectionAlive(any()) } returns true
-            every { repo.getServerEpoch(any()) } returns -1
+            every { repo.getPackedHeartbeatAck(any()) } returns 0L
 
             val recorder = SessionCallbackRecorder()
             conn.attachSlot("slot-1", controllerType = 0)
@@ -1299,6 +1381,44 @@ class SatelliteConnectionTest {
         assertTrue(store.slotStatusesFor(id, listOf("a", "b")).isEmpty())
         assertEquals(1, store.slotStatusesFor("satellite:other", listOf("a")).size)
     }
+
+    @Test
+    fun `pollOccupancy reads packed atomic heartbeat ack tear-free across pre-ack, active, and idle`() =
+        connTest {
+            every { repo.isConnectionAlive(any()) } returns true
+            every { repo.getPackedHeartbeatAck(any()) } returns 0L
+            every { repo.isPointerRefused(any()) } returns false
+            connectLive()
+
+            scope.advanceTimeBy(1100)
+            assertNull(conn.occupancy.value)
+
+            every { repo.getPackedHeartbeatAck(any()) } returns
+                packHeartbeatAck(backendAvailable = true, activeControllers = 1, epoch = 2, activeBitmap = 0b01)
+            scope.advanceTimeBy(1000)
+            assertEquals(
+                SatelliteLiveOccupancy(
+                    totalActiveControllers = 1,
+                    activeBitmap = 0b01,
+                    vigemAvailable = true,
+                    pointerRefused = false,
+                ),
+                conn.occupancy.value,
+            )
+
+            every { repo.getPackedHeartbeatAck(any()) } returns
+                packHeartbeatAck(backendAvailable = false, activeControllers = 0, epoch = 3, activeBitmap = 0)
+            scope.advanceTimeBy(1000)
+            assertEquals(
+                SatelliteLiveOccupancy(
+                    totalActiveControllers = 0,
+                    activeBitmap = 0,
+                    vigemAvailable = false,
+                    pointerRefused = false,
+                ),
+                conn.occupancy.value,
+            )
+        }
 
     @Test
     fun `lowestFreeIndex takes the first gap and zero for an empty set`() {

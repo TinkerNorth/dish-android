@@ -675,10 +675,27 @@ Every other JNI call that touches a session takes that handle, so
 multiple satellites can run side-by-side with independent sockets,
 tokens, counters, and heartbeat threads.
 
-The session table lives in `satellite_jni.cpp` under
-`g_sessions: std::unordered_map<int, std::shared_ptr<Session>>` with
-its own mutex; the hot-path lookup is `getSession(handle)` returning
-a shared pointer, after which the lock is released.
+The native session table (`session_table.cpp`) uses a fixed array and a
+handle per open session. The receive thread publishes all four fields of
+an enriched heartbeat ack in a single atomic word. Zero means no enriched
+ack yet, including after a session reset. The presence bit distinguishes
+that case from an idle PC at epoch zero. Each alive poll reads the word
+once for both occupancy and reconciliation. A poll publishes only while
+its session still owns the handle, even if a reconnect reuses the number.
+Diagnostics reads its own snapshot through the same JNI method.
+
+`HostBackendStatus` keeps the latest capabilities probe separate from
+an explicit controller refusal. The session and controller PUTs record
+their results while the transition gate still owns the session. A
+refusal survives a later passive probe and a catalog refresh. An explicit
+successful apply clears both flags unless the same response also reports
+a backend refusal. Earlier probes can still supply controller audio
+capabilities but cannot change that driver verdict. A newer probe for the
+same PC supersedes the entire earlier one. Teardown or a move to another
+address invalidates pending reads and clears runtime driver status while
+retaining static capabilities. See the
+[wire mapping](contract.md#client-behaviours-required-by-the-contract)
+for the difference between driver availability and bus activity.
 
 Slot bindings (physical Android `deviceId` → which session + which
 controller index) live in `g_slots`, also keyed by id, in
@@ -878,6 +895,16 @@ Canvas play surfaces (`GamepadTouchView`, `TouchpadSurfaceView`,
 input plumbing remain Views. Smooth 60/120 Hz scrolling and instant tab
 switching are enforced by construction across seven invariants rather
 than left to manual profiling.
+
+### Screen ownership
+
+[The four places](../DESIGN.md#four-places-and-their-controls-d-88)
+use separate binding and controller card mappers. The shell keeps the
+binding draft and its leave guard when Controller settings opens on top.
+Only binding changes need Apply. Controller settings write directly to
+their own stores. `LightBarEnabledStore` carries the controller's choice
+between Standard and Direct slots, and `PadSkinPreferenceStore` holds
+the optional on-screen style override.
 
 ### Upstream telemetry decoupling (`O(visible)` rule)
 

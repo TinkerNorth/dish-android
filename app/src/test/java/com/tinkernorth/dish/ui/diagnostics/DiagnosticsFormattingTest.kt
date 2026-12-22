@@ -9,6 +9,7 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.Feature
+import com.tinkernorth.dish.core.model.HostBackendStatus
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.ServerBackendDto
 import com.tinkernorth.dish.core.model.ServerCapabilitiesDto
@@ -240,6 +241,21 @@ class DiagnosticsFormattingTest {
         )
     }
 
+    @Test
+    fun `a live satellite shows no negative controller count or epoch before its first enriched ack`() {
+        val initial = SatelliteTelemetry(vigemAvailable = false, activeControllers = -1, epoch = -1, activeBitmap = -1)
+        val satellite = host(ConnectionKind.SATELLITE).copy(telemetry = initial)
+        val unknown = "s${R.string.diagnostics_unknown}"
+        val waiting = context.satelliteHostLines(satellite)
+        assertTrue("s${R.string.diagnostics_active_controllers}=$unknown" in waiting)
+        assertTrue("s${R.string.diagnostics_server_epoch}=$unknown" in waiting)
+
+        val idle = initial.copy(activeControllers = 0, epoch = 0, activeBitmap = 0)
+        val seen = context.satelliteHostLines(satellite.copy(telemetry = idle))
+        assertTrue("s${R.string.diagnostics_active_controllers}=0" in seen)
+        assertTrue("s${R.string.diagnostics_server_epoch}=0" in seen)
+    }
+
     private fun satelliteVigemLine(
         features: HostFeatureSet?,
         telemetry: SatelliteTelemetry,
@@ -250,8 +266,8 @@ class DiagnosticsFormattingTest {
 
     @Test
     fun `satelliteHostLines distinguishes Available, Idle, Unavailable, and Unknown across every backend state`() {
-        val healthy = HostFeatureSet.SATELLITE_DEFAULT.copy(backendUnavailable = false)
-        val missingDriver = HostFeatureSet.SATELLITE_DEFAULT.copy(backendUnavailable = true)
+        val healthy = HostFeatureSet.SATELLITE_DEFAULT.copy(backendStatus = HostBackendStatus.HEALTHY)
+        val missingDriver = HostFeatureSet.SATELLITE_DEFAULT.copy(backendStatus = HostBackendStatus(probedUnavailable = true))
         val macOsStub =
             hostFeaturesFromServerCapabilities(
                 ServerCapabilitiesDto(backend = ServerBackendDto(id = "none", supported = false, available = false)),

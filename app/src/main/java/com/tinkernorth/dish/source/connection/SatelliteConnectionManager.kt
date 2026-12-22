@@ -200,6 +200,7 @@ class SatelliteConnectionManager
                     ),
                 motionBackendStatusStore = hostFacts.motionBackend,
                 pointerRefusedStore = hostFacts.pointerRefused,
+                hostFeaturesStore = hostFacts.features,
             )
         }
 
@@ -339,10 +340,12 @@ class SatelliteConnectionManager
             val discovered = updated.toDiscovered()
             gate.forget(connectionId)
             protocol.forget(connectionId)
+            hostFacts.features.clearRuntimeBackendState(connectionId)
             if (finalId != connectionId) {
                 gate.forget(finalId)
                 protocol.forget(finalId)
                 hostFacts.migrateConnection(connectionId, finalId)
+                hostFacts.features.clearRuntimeBackendState(finalId)
                 _connections.update { it - connectionId }
                 beforeReconnect(connectionId, finalId)
             } else {
@@ -399,11 +402,6 @@ class SatelliteConnectionManager
                 serverName: String,
                 failures: List<ControllerApplyDto>,
             ) = reportApplyFailures(serverName, failures)
-
-            override fun onApplyResults(
-                connectionId: String,
-                results: List<ControllerApplyDto>,
-            ) = noteApplyBackendAvailability(hostFacts, connectionId, results)
         }
 
         private fun restartForSessionPut(
@@ -541,7 +539,6 @@ class SatelliteConnectionManager
                 mutations.releaseSession(attempt.server, connId, creds.proof)
                 return ConnectionError.ServerUnreachable
             }
-            noteApplyBackendAvailability(hostFacts, id, resp.controllers)
             return null
         }
 
@@ -740,6 +737,7 @@ class SatelliteConnectionManager
             synchronized(gate.lock) {
                 val generation = gate.advanceDisconnectGeneration(id)
                 gate.noteAwaitingApproval(id, false)
+                hostFacts.features.clearRuntimeBackendState(id)
                 val conn = _connections.value[id] ?: return generation
                 val srv = conn.server.value
                 val cid = conn.connectionId
@@ -777,24 +775,7 @@ private fun noteMouseControlGrant(
 ) {
     val denyReason = if (resp.hostFeatures.mouseControl.granted) null else resp.hostFeatures.mouseControl.reason
     if (denyReason == null) return
-    hostFacts.features.noteHostRuntime(
-        id,
-        mouseControlDenyReason = denyReason,
-        backendUnavailable = hostFacts.features.featuresFor(id)?.backendUnavailable == true,
-    )
-}
-
-private fun noteApplyBackendAvailability(
-    hostFacts: SatelliteHostFacts,
-    id: String,
-    results: List<ControllerApplyDto>,
-) {
-    when {
-        results.any { it.result == ControllerApplyDto.APPLY_BACKEND_UNAVAILABLE } ->
-            hostFacts.features.noteBackendUnavailable(id, backendUnavailable = true)
-        results.any { it.ok } ->
-            hostFacts.features.noteBackendUnavailable(id, backendUnavailable = false)
-    }
+    hostFacts.features.noteHostRuntime(id, mouseControlDenyReason = denyReason)
 }
 
 private data class SatelliteHostProjection(

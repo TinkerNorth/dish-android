@@ -8,7 +8,12 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.BundleDevice
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.ReportCategory
+import com.tinkernorth.dish.core.jni.ControllerRepository
+import com.tinkernorth.dish.core.model.packHeartbeatAck
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
+import com.tinkernorth.dish.source.connection.SatelliteConnection
+import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
+import com.tinkernorth.dish.source.connection.SatelliteSessionState
 import com.tinkernorth.dish.source.controllerdb.ControllerDbUpdater
 import com.tinkernorth.dish.source.inputrate.FrameworkInputTimingStore
 import com.tinkernorth.dish.source.store.ControllerCaptureStore
@@ -28,11 +33,14 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -91,6 +99,42 @@ class DiagnosticsSourcesTest {
                 ioDispatcher.close()
                 executor.shutdownNow()
             }
+        }
+
+    @Test
+    fun `SatelliteSnapshotSources decodes pre-ack zero and packed heartbeat ack atomically`() =
+        runTest {
+            val conn =
+                mockk<SatelliteConnection>(relaxed = true) {
+                    every { handle } returns 7
+                    every { state } returns MutableStateFlow(SatelliteSessionState.Live)
+                    every { slots } returns MutableStateFlow(emptyMap())
+                    every { sessionFacts } returns MutableStateFlow(null)
+                }
+            val satellite =
+                mockk<SatelliteConnectionManager> {
+                    every { connections } returns MutableStateFlow(mapOf("sat:1" to conn))
+                }
+            val controllerRepo =
+                mockk<ControllerRepository>(relaxed = true) {
+                    every { getPackedHeartbeatAck(7) } returns 0L
+                    every { getSessionCloseReason(7) } returns -1
+                }
+            val snapshots = SatelliteSnapshotSources(satellite, controllerRepo, Json { ignoreUnknownKeys = true })
+            val snapshotFlow = snapshots.flow(flowOf(Unit))
+
+            val preAck = snapshotFlow.first().getValue("sat:1").telemetry
+            assertEquals(SatelliteTelemetry(vigemAvailable = false, activeControllers = -1, epoch = -1, activeBitmap = -1), preAck)
+
+            every { controllerRepo.getPackedHeartbeatAck(7) } returns
+                packHeartbeatAck(backendAvailable = false, activeControllers = 0, epoch = 4, activeBitmap = 0)
+            val idle = snapshotFlow.first().getValue("sat:1").telemetry
+            assertEquals(SatelliteTelemetry(vigemAvailable = false, activeControllers = 0, epoch = 4, activeBitmap = 0), idle)
+
+            every { controllerRepo.getPackedHeartbeatAck(7) } returns
+                packHeartbeatAck(backendAvailable = true, activeControllers = 2, epoch = 5, activeBitmap = 0b11)
+            val active = snapshotFlow.first().getValue("sat:1").telemetry
+            assertEquals(SatelliteTelemetry(vigemAvailable = true, activeControllers = 2, epoch = 5, activeBitmap = 0b11), active)
         }
 
     private fun mockTiming(): FrameworkInputTimingStore =

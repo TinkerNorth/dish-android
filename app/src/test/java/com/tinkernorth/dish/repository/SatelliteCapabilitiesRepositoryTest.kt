@@ -30,14 +30,91 @@ class SatelliteCapabilitiesRepositoryTest {
     private fun body(
         motionAvailable: Boolean,
         rumbleSupported: Boolean,
+        backendAvailable: Boolean = true,
     ): String =
         """{"protocolVersion":1,"serverVersion":"1.6.0","maxControllers":16,""" +
-            """"backend":{"id":"vigem","supported":true,"available":true,"errorCode":null},""" +
+            """"backend":{"id":"vigem","supported":true,"available":$backendAvailable,"errorCode":null},""" +
             """"motion":{"available":$motionAvailable},""" +
             """"host":{"catalog":{"supported":true},""" +
             """"mouseControl":{"supported":true,"available":true},""" +
             """"keyboardControl":{"supported":false},""" +
             """"rumble":{"supported":$rumbleSupported,"available":$rumbleSupported}}}"""
+
+    private fun unavailableReply() = HttpReply(200, body(motionAvailable = true, rumbleSupported = true, backendAvailable = false), null)
+
+    @Test
+    fun `a late probe cannot seed a driver warning after disconnect even when the store was empty`() =
+        runTest {
+            coEvery { gateway.serverCapabilities(any(), any()) } coAnswers {
+                hostFeaturesStore.clearRuntimeBackendState("sat-1")
+                unavailableReply()
+            }
+
+            repo.refresh(server, "sat-1")
+            assertFalse(hostFeaturesStore.featuresFor("sat-1")?.backendUnavailable == true)
+        }
+
+    @Test
+    fun `a successful apply outranks an older probe even when the driver already looked healthy`() =
+        runTest {
+            hostFeaturesStore.setFeatures("sat-1", HostFeatureSet.SATELLITE_DEFAULT)
+            coEvery { gateway.serverCapabilities(any(), any()) } coAnswers {
+                hostFeaturesStore.noteApplyBackendAvailability("sat-1", backendUnavailable = false)
+                unavailableReply()
+            }
+
+            repo.refresh(server, "sat-1")
+            assertEquals(false, hostFeaturesStore.featuresFor("sat-1")?.backendUnavailable)
+            coEvery { gateway.serverCapabilities(any(), any()) } returns unavailableReply()
+            repo.refresh(server, "sat-1")
+            assertEquals(true, hostFeaturesStore.featuresFor("sat-1")?.backendUnavailable)
+        }
+
+    @Test
+    fun `a controller refusal supersedes only the driver verdict and preserves the probes audio`() =
+        runTest {
+            val audio = bodyWithControllerAudio(enabled = true, mic = true, speaker = true)
+            coEvery { gateway.serverCapabilities(any(), any()) } coAnswers {
+                hostFeaturesStore.noteApplyBackendAvailability("sat-1", backendUnavailable = true)
+                HttpReply(200, audio, null)
+            }
+
+            repo.refresh(server, "sat-1")
+            val host = hostFeaturesStore.featuresFor("sat-1")
+            assertEquals(true, host?.backendUnavailable)
+            assertEquals(true, host?.controllerMic)
+            assertEquals(true, host?.controllerSpeaker)
+        }
+
+    @Test
+    fun `a late probe cannot recreate the driver warning at a former address`() =
+        runTest {
+            hostFeaturesStore.setFeatures("sat-1", HostFeatureSet.SATELLITE_DEFAULT)
+            coEvery { gateway.serverCapabilities(any(), any()) } coAnswers {
+                hostFeaturesStore.migrateConnection("sat-1", "sat-2")
+                unavailableReply()
+            }
+
+            repo.refresh(server, "sat-1")
+            assertNull(hostFeaturesStore.featuresFor("sat-1"))
+            assertFalse(hostFeaturesStore.featuresFor("sat-2")?.backendUnavailable == true)
+        }
+
+    @Test
+    fun `the last probe started for this PC wins when the replies arrive in reverse order`() =
+        runTest {
+            val current = server.copy(ip = "10.0.0.6")
+            coEvery { gateway.serverCapabilities(current.ip, any()) } returns
+                HttpReply(200, body(motionAvailable = true, rumbleSupported = true), null)
+            coEvery { gateway.serverCapabilities(server.ip, any()) } coAnswers {
+                repo.refresh(current, "sat-1")
+                unavailableReply()
+            }
+
+            repo.refresh(server, "sat-1")
+            assertEquals(false, hostFeaturesStore.featuresFor("sat-1")?.backendUnavailable)
+            assertEquals(true, repo.lastFetched("sat-1")?.backend?.available)
+        }
 
     @Test
     fun `a host block seeds the host layer and the runtime store`() =

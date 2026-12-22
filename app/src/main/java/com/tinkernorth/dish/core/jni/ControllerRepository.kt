@@ -48,15 +48,9 @@ class ControllerRepository
             pcmMono: ShortArray,
         ): Boolean = SlotReportNative.sendMicFrame(handle, index, pcmMono)
 
-        fun getVigemAvailable(handle: Int): Int = SessionNative.getVigemAvailable(handle)
-
-        fun getActiveControllerCount(handle: Int): Int = SessionNative.getActiveControllerCount(handle)
+        fun getPackedHeartbeatAck(handle: Int): Long = SessionNative.getPackedHeartbeatAck(handle)
 
         fun isPointerRefused(handle: Int): Boolean = SessionNative.isPointerRefused(handle)
-
-        fun getServerEpoch(handle: Int): Int = SessionNative.getServerEpoch(handle)
-
-        fun getActiveBitmap(handle: Int): Int = SessionNative.getActiveBitmap(handle)
 
         fun getSessionCloseReason(handle: Int): Int = SessionNative.getSessionCloseReason(handle)
 

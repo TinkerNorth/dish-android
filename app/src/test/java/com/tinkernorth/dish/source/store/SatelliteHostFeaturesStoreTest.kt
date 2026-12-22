@@ -2,6 +2,7 @@
 
 package com.tinkernorth.dish.source.store
 
+import com.tinkernorth.dish.core.model.HostBackendStatus
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
@@ -284,22 +285,96 @@ class SatelliteHostFeaturesStoreTest {
     }
 
     @Test
-    fun `noteBackendUnavailable updates unavailability while preserving other runtime fields and avoids redundant writes`() {
-        val empty = emptyMap<String, HostFeatureSet>()
-        assertSame(empty, withBackendUnavailable(empty, "sat-A", backendUnavailable = false))
-
+    fun `async capabilities probe cannot clobber applyBackendUnavailable while catalog write preserves both`() {
         store.setFeatures("sat-A", features.copy(mouseControl = false, mouseControlDenyReason = HostFeatureSet.MOUSE_DENY_DISABLED_BY_HOST))
-        val beforeUnchanged = store.state.value
-        store.noteBackendUnavailable("sat-A", backendUnavailable = false)
-        assertSame(beforeUnchanged, store.state.value)
-
-        store.noteBackendUnavailable("sat-A", backendUnavailable = true)
+        store.noteApplyBackendAvailability("sat-A", backendUnavailable = true)
+        assertEquals(true, store.featuresFor("sat-A")?.applyBackendUnavailable)
         assertEquals(true, store.featuresFor("sat-A")?.backendUnavailable)
-        assertEquals(HostFeatureSet.MOUSE_DENY_DISABLED_BY_HOST, store.featuresFor("sat-A")?.mouseControlDenyReason)
-        assertEquals(false, store.featuresFor("sat-A")?.mouseControl)
 
-        store.noteBackendUnavailable("sat-A", backendUnavailable = false)
-        assertEquals(false, store.featuresFor("sat-A")?.backendUnavailable)
-        assertEquals(HostFeatureSet.MOUSE_DENY_DISABLED_BY_HOST, store.featuresFor("sat-A")?.mouseControlDenyReason)
+        // Capabilities probe lands asynchronously reporting available=true (probedUnavailable=false):
+        // applyBackendUnavailable MUST remain true so the UI does not drop the apply refusal.
+        store.noteHostRuntime(
+            "sat-A",
+            mouseControlDenyReason = HostFeatureSet.MOUSE_DENY_DISABLED_BY_HOST,
+            backendUnavailable = false,
+        )
+        val afterProbe = store.featuresFor("sat-A")
+        assertEquals(false, afterProbe?.probedBackendUnavailable)
+        assertEquals(true, afterProbe?.applyBackendUnavailable)
+        assertEquals(true, afterProbe?.backendUnavailable)
+
+        // Catalog write preserves both probed and apply backend flags.
+        store.noteHostRuntime("sat-A", mouseControlDenyReason = null, backendUnavailable = true)
+        store.setFeatures("sat-A", features.copy(protocolVersion = 5))
+        val afterCatalog = store.featuresFor("sat-A")
+        assertEquals(true, afterCatalog?.probedBackendUnavailable)
+        assertEquals(true, afterCatalog?.applyBackendUnavailable)
+        assertEquals(5, afterCatalog?.protocolVersion)
+    }
+
+    @Test
+    fun `successful apply heals both probed and apply unavailability while avoiding redundant writes`() {
+        val empty = emptyMap<String, HostFeatureSet>()
+        assertSame(empty, withApplyBackendAvailability(empty, "sat-A", backendUnavailable = false))
+
+        store.setFeatures(
+            "sat-A",
+            features.copy(
+                mouseControl = false,
+                mouseControlDenyReason = HostFeatureSet.MOUSE_DENY_DISABLED_BY_HOST,
+                backendStatus = HostBackendStatus(probedUnavailable = true, applyUnavailable = true),
+            ),
+        )
+        store.noteApplyBackendAvailability("sat-A", backendUnavailable = false)
+
+        val healed = store.featuresFor("sat-A")
+        assertEquals(HostBackendStatus.HEALTHY, healed?.backendStatus)
+        assertEquals(false, healed?.backendUnavailable)
+        assertEquals(HostFeatureSet.MOUSE_DENY_DISABLED_BY_HOST, healed?.mouseControlDenyReason)
+        assertEquals(false, healed?.mouseControl)
+
+        val snapshot = store.state.value
+        store.noteApplyBackendAvailability("sat-A", backendUnavailable = false)
+        assertSame(snapshot, store.state.value)
+    }
+
+    @Test
+    fun `a mouse control refusal keeps both independent driver verdicts`() {
+        store.noteHostRuntime("sat-A", mouseControlDenyReason = null, backendUnavailable = true)
+        store.noteApplyBackendAvailability("sat-A", backendUnavailable = true)
+        store.noteHostRuntime("sat-A", mouseControlDenyReason = HostFeatureSet.MOUSE_DENY_DISABLED_BY_HOST)
+        val current = store.featuresFor("sat-A")
+        assertEquals(false, current?.mouseControl)
+        assertEquals(true, current?.probedBackendUnavailable)
+        assertEquals(true, current?.applyBackendUnavailable)
+    }
+
+    @Test
+    fun `clearRuntimeBackendState resets both probed and apply flags while preserving static features`() {
+        val empty = emptyMap<String, HostFeatureSet>()
+        assertSame(empty, withoutRuntimeBackendState(empty, "sat-A"))
+
+        store.setFeatures(
+            "sat-A",
+            features.copy(
+                protocolVersion = 5,
+                controllerMic = true,
+                mouseControl = false,
+                mouseControlDenyReason = HostFeatureSet.MOUSE_DENY_DISABLED_BY_HOST,
+                backendStatus = HostBackendStatus(probedUnavailable = true, applyUnavailable = true),
+            ),
+        )
+        store.clearRuntimeBackendState("sat-A")
+
+        val cleared = store.featuresFor("sat-A")
+        assertEquals(HostBackendStatus.HEALTHY, cleared?.backendStatus)
+        assertEquals(false, cleared?.backendUnavailable)
+        assertEquals(5, cleared?.protocolVersion)
+        assertEquals(true, cleared?.controllerMic)
+        assertEquals(HostFeatureSet.MOUSE_DENY_DISABLED_BY_HOST, cleared?.mouseControlDenyReason)
+
+        val snapshot = store.state.value
+        store.clearRuntimeBackendState("sat-A")
+        assertSame(snapshot, store.state.value)
     }
 }

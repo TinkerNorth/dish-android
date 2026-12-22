@@ -15,6 +15,7 @@ import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.CapabilitySet
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.Feature
+import com.tinkernorth.dish.core.model.HostBackendStatus
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.SlotCapabilities
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
@@ -374,7 +375,10 @@ class ConnectionsViewModelOptimizationTest {
             assertFalse(details.last().backendAvailable ?: true)
 
             telemetryFlow.value = emptyMap()
-            hostFeaturesStore.setFeatures("sat:1", HostFeatureSet.SATELLITE_DEFAULT.copy(backendUnavailable = true))
+            hostFeaturesStore.setFeatures(
+                "sat:1",
+                HostFeatureSet.SATELLITE_DEFAULT.copy(backendStatus = HostBackendStatus(probedUnavailable = true)),
+            )
             dispatcher.scheduler.runCurrent()
             assertFalse(details.last().backendAvailable ?: true)
 

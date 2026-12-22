@@ -39,11 +39,6 @@ internal interface SatelliteMutationHost {
         serverName: String,
         failures: List<ControllerApplyDto>,
     )
-
-    fun onApplyResults(
-        connectionId: String,
-        results: List<ControllerApplyDto>,
-    )
 }
 
 /**

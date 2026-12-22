@@ -466,7 +466,7 @@ void runEveryRole(LawRun& run) {
     stop = true;
     for (std::thread& role : roles) role.join();
     session->heartbeat.stop();
-    run.serverEpoch = session->serverEpoch.load();
+    run.serverEpoch = dish_session::heartbeatAckServerEpoch(session->heartbeatAck.load());
     satelliteStop = true;
     satellite.join();
     bridge.stop();

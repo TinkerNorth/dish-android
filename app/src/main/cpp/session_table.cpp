@@ -43,11 +43,8 @@ void restartEntry(Session& s, const int32_t handle, const int sock, const sockad
     s.connectionAlive.store(true);
     s.lastPingNs.store(0);
     s.lastRxCounter.store(0);
-    s.serverEpoch.store(-1);
-    s.activeBitmap.store(-1);
+    s.heartbeatAck.store(0, std::memory_order_release);
     s.closeReason.store(-1);
-    s.vigemAvailable.store(-1);
-    s.activeControllerCount.store(-1);
     s.pointerRefused.store(0);
     hotpath::clearRtt(s.rtt);
     s.rtt.pings.store(0);
@@ -126,8 +123,7 @@ void setConnectionParams(const SessionRef& ref, const uint8_t token[4], const ui
         s.lastRxCounter.store(0);
         s.missedAcks.store(0);
         s.connectionAlive.store(true);
-        s.serverEpoch.store(-1);
-        s.activeBitmap.store(-1);
+        s.heartbeatAck.store(0, std::memory_order_release);
         s.closeReason.store(-1);
         s.pointerRefused.store(0);
     }
