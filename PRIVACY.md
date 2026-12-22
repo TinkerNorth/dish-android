@@ -90,7 +90,8 @@ The following data never leaves your phone except to your own
 | Per-slot Microphone / Controller sound switches | App-private SharedPreferences (`user_preferences.xml`) | Remembering which controllers you gave a microphone or a speaker. The microphone switch defaults to off. |
 | Per-slot Steam Controller trackpad pick (Right stick, Touchpad, Mouse or Off) | App-private SharedPreferences (`trackpad_pick_preferences.xml`) | Remembering what each Steam Controller's trackpads do. A slot with no pick takes its model's default. Included in cloud backup and device transfer. |
 | How you arranged the on-screen controller for each controller style: where each control sits, how big it is and whether it is hidden | App-private SharedPreferences (`pad_arrangements.xml`) | Drawing the on-screen controller the way you arranged it. A style you never arranged, or reset, keeps its own layout. Included in cloud backup and device transfer. |
-| Whether the on-screen controller shows its title bar, and the controller style it last played as | App-private SharedPreferences (`user_preferences.xml`) | Showing or hiding the bar above the on-screen controller, and opening *Arrange controls* from Settings on the style you last played with. Included in cloud backup. |
+| Whether a controller's light bar follows the game | App-private SharedPreferences (`user_preferences.xml`) | Applying your choice to that controller, including when you switch between Standard and Direct. Included in cloud backup. |
+| Whether the on-screen controller shows its title bar, the style you selected and the last style you used | App-private SharedPreferences (`user_preferences.xml`) | Opening the on-screen gamepad and *Arrange controls* with your preferred layout. Included in cloud backup. |
 | The names and device types of the Bluetooth devices paired with your phone, and the addresses of the Steam Controllers among them | In-memory only | Finding Steam Controllers paired over Bluetooth (below). Each name is checked and dropped; only a Steam Controller's address is kept, until the controller disconnects, Bluetooth goes off or the Bluetooth permission is withdrawn. |
 | Microphone audio, while the controller microphone is on and unmuted | In-memory only, one 20 ms window at a time | Encoded and forwarded over the same encrypted UDP session to the satellite you paired with. Never written to storage, never logged, never sent to TinkerNorth. |
 | Microphone level, during the controller inspector's microphone test | In-memory only, for up to eight seconds | Measured to draw a level meter, then dropped. Never encoded, never written to storage, never sent anywhere. |
@@ -430,7 +431,7 @@ We use what you send only to look into the problem you wrote to us about.
 | `BLUETOOTH`, `BLUETOOTH_ADMIN` (API ≤ 30 only) | Legacy Bluetooth equivalent for Android ≤ 11. Those versions report nearby devices only to an app holding a location permission, which Dish does not request, so there Dish lists paired devices only and you pair a new one in the system Bluetooth settings. | Install-time. |
 | `POST_NOTIFICATIONS` (API 33+) | Showing the ongoing-session notification while a controller is streaming, the short pop-up that says what your controllers are doing when Dish leaves the screen (only if Android did not show the brief message), plus actionable error banners. | Runtime, on Android 13 and later: once, the first time a controller in Direct mode plays while the notification is hidden, and only after you choose to turn notifications on in Dish's own explanation; and whenever you tap the button on Settings' *Notifications* card. Declining still lets the app run; the notification just isn't visible, and the card says so. |
 | `POST_PROMOTED_NOTIFICATIONS` (Android 16 and later) | Letting the ongoing-session notification be shown as a live notification, with Dish's icon and a timer in the status bar, while Dish streams in the background. It shows nothing the notification does not. | Install-time. You can switch live notifications off for Dish in Android's settings. |
-| `RECORD_AUDIO` | Acting as the emulated controller's own microphone, so voice chat on your PC hears you through the pad. | Runtime, only when you switch Microphone on for a controller or start the inspector's microphone test. Declining leaves everything else working; the row says it needs permission and never pretends to capture. |
+| `RECORD_AUDIO` | Acting as the emulated controller's own microphone, so voice chat on your PC hears you through the pad. | Runtime, when you switch Microphone on for a controller, choose *Allow* to restore access or start the inspector's microphone test. Declining leaves everything else working. |
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CONNECTED_DEVICE` | Showing the ongoing notification while a controller streams, keeping a controller claimed in Direct mode until it can be handed back, and keeping controllers in Direct mode streaming while Dish is not on screen: with *Background* under *Leaving Dish*, the default, or for the one time you leave by the streaming pill's *Background* button. With *Pause*, input stops when you leave the app. | Install-time. |
 | `FOREGROUND_SERVICE_MICROPHONE` | Telling Android that the streaming session carries a microphone while a controller's Microphone switch is on. Dish captures only while one of its screens is visible, the floating tile included, and stops when it is off screen. The microphone service type is claimed only while a controller with the Microphone switch on is streaming, never by default. | Install-time. |
 | `WAKE_LOCK` | Keeping the CPU awake while a controller is streaming, so input latency stays low. If you chose *Background*, that includes the time the screen is off. It is released when streaming stops, which in the background is at the latest 15 minutes after the last input. | Install-time. |
@@ -438,9 +439,8 @@ We use what you send only to look into the problem you wrote to us about.
 
 We do **not** request: location, contacts, camera, calendar, SMS, call log,
 photos, files, or device admin. The microphone is the one sensitive
-permission Dish asks for, it is asked for only when you turn the controller
-microphone on or start the inspector's microphone test, and it is never used
-for anything but those two.
+permission Dish asks for. Dish uses it only for your controller's microphone
+and the inspector's microphone test.
 
 ---
 
@@ -495,12 +495,12 @@ or comparable laws in other jurisdictions.
 - **Reporting a problem:** only ever sent by you, from your own mail app,
   after you have seen what the file holds.
 - **Controller microphone opt-out:** it is off until you switch it on, per
-  controller, on that controller's binding screen. Switching it off stops
+  controller, under *Controllers*. Switching it off stops
   capture and stops the client advertising a microphone to the host at all.
   Muting (the mute button on the on-screen controller, or the one on a
   connected DualSense) stops capture immediately without changing the
   switch. Revoking the microphone permission in system settings stops it
-  too, and the binding screen goes back to saying it needs permission.
+  too. The controller and its binding show when permission is needed.
 - **Forget a satellite or host:** *Connections → Forget* deletes the
   satellite's entry, its shared key and its pinned certificate (for a
   Moonlight host, its entry and pinned certificate) from

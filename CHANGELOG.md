@@ -23,13 +23,22 @@ lockstep, and do not share a version number.
 
 ### Changed
 
-- **Redesigned controller and PC cards.** Controller cards on the dashboard and
-  host cards under *Connections* now use a single five-part native layout per
-  card kind with tinted warning/error status bands, inline one-tap fix links for
-  issues like features that need Direct mode, clear *Sends to* / *Emulate as* /
-  *Rates* and *Session* / *Pointer* fact rows, unified tonal and filled action
-  bars that collapse when absent, and automatic reflow across large text scales
-  and narrow widths.
+- **Home shows bindings.** See where each controller plays, change its
+  destination or open the on-screen gamepad or touchpad. *Edit binding*
+  keeps changes in a draft until you tap *Bind* or *Apply*.
+- **Controllers shows your hardware and what it supports.** Choose whether
+  each light bar follows the game. Open the on-screen controller to change
+  its style, arrange the controls or hide its title bar.
+- **Connections shows each PC's live session and slots.** Open a binding
+  from the PC, bind another controller, copy an address or edit a custom
+  address. Dish checks the PC's identity before moving a paired connection.
+
+### Fixed
+
+- **An idle PC no longer reports a missing controller driver.** Satellite
+  closes its virtual controller bus when the last controller leaves.
+  Diagnostics now shows *Idle* then. Dish still warns when Satellite
+  reports a driver failure or the bus closes with controllers active.
 
 ## [2.10.0] - 2026-12-04
 
