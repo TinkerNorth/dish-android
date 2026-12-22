@@ -5,6 +5,7 @@ package com.tinkernorth.dish.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,12 +48,15 @@ import com.tinkernorth.dish.source.store.ThemeMode
 import com.tinkernorth.dish.source.store.UsbDefaultPath
 import com.tinkernorth.dish.source.store.UsbInputPreferences
 import com.tinkernorth.dish.ui.kit.DishActionUi
+import com.tinkernorth.dish.ui.kit.DishBindingCard
+import com.tinkernorth.dish.ui.kit.DishBindingCardUi
 import com.tinkernorth.dish.ui.kit.DishCardFactRow
 import com.tinkernorth.dish.ui.kit.DishCardMenuItem
 import com.tinkernorth.dish.ui.kit.DishCollapsingExpandedTitle
 import com.tinkernorth.dish.ui.kit.DishControllerCard
 import com.tinkernorth.dish.ui.kit.DishControllerCardUi
 import com.tinkernorth.dish.ui.kit.DishFactRowUi
+import com.tinkernorth.dish.ui.kit.DishList
 import com.tinkernorth.dish.ui.kit.DishMarkKind
 import com.tinkernorth.dish.ui.kit.DishMediumTopAppBarContainer
 import com.tinkernorth.dish.ui.kit.DishPcCard
@@ -64,6 +68,10 @@ import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
 import com.tinkernorth.dish.ui.kit.LocalDishWindowMetrics
 import com.tinkernorth.dish.ui.kit.dishListOf
 import com.tinkernorth.dish.ui.kit.dishWindowMetricsFor
+import com.tinkernorth.dish.ui.kit.toDishList
+import com.tinkernorth.dish.ui.screens.ConnectionsScreen
+import com.tinkernorth.dish.ui.screens.ConnectionsScreenUi
+import com.tinkernorth.dish.ui.screens.ControllersScreen
 import com.tinkernorth.dish.ui.screens.DishAppChrome
 import com.tinkernorth.dish.ui.screens.DishPlace
 import com.tinkernorth.dish.ui.screens.DishRetainedTabHost
@@ -98,48 +106,72 @@ class ComposePerformanceBudgetTest {
 
     @OptIn(InternalComposeTracingApi::class)
     @Test
-    fun homeControllerCardRecompositionStaysIsolatedToMutatedCard() {
+    fun homeRateTickAndBindingEditStayIsolatedToTheChangedBinding() {
         val tracer = ComposableInvocationTracer()
-        val initialControllers = List(ISOLATION_CARD_COUNT) { index -> sampleControllerCard(index) }
-        val initialPcs = List(ISOLATION_CARD_COUNT) { index -> samplePcCard(index) }
-        val uiState =
-            mutableStateOf(
-                HomeScreenUi(
-                    controllers = initialControllers,
-                    connections = initialPcs,
-                    showNoControllersEmpty = false,
-                ),
-            )
-        val telemetryBySlot = initialControllers.associate { card -> card.id to mutableStateOf("250 Hz") }
+        val bindings = List(ISOLATION_CARD_COUNT, ::sampleBindingCard)
+        val home = mutableStateOf(HomeScreenUi(bindings = bindings.toDishList()))
+        val rates = bindings.associate { card -> card.id to mutableStateOf("250 Hz") }
+        val counts = ConcurrentHashMap<String, AtomicInteger>()
+
+        Composer.setTracer(tracer)
+        try {
+            composeRule.setContent { HomeIsolationTestHost(home, rates, counts) }
+            composeRule.waitForIdle()
+            assertEquals(ISOLATION_CARD_COUNT, tracer.countOf(DISH_BINDING_CARD_FQN))
+            for (binding in bindings) {
+                assertEquals(binding.id, 1, counts[binding.id]?.get())
+            }
+
+            val first = bindings.first()
+            composeRule.runOnIdle { rates.getValue(first.id).value = "1000 Hz" }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("1000 Hz").assertExists()
+            assertEquals("Rate ticks must skip all binding cards", ISOLATION_CARD_COUNT, tracer.countOf(DISH_BINDING_CARD_FQN))
+            assertEquals("Only the first rate leaf changed", 2, counts[first.id]?.get())
+            assertSiblingBindingLeavesUnchanged(bindings, counts)
+
+            val edited = first.copy(destinationName = "Studio PC")
+            val updated = (listOf(edited) + bindings.drop(1)).toDishList()
+            composeRule.runOnIdle { home.value = home.value.copy(bindings = updated) }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("→ Studio PC").assertExists()
+            assertEquals("Only the edited binding should recompose", ISOLATION_CARD_COUNT + 1, tracer.countOf(DISH_BINDING_CARD_FQN))
+            assertSiblingBindingLeavesUnchanged(bindings, counts)
+        } finally {
+            Composer.setTracer(null)
+        }
+    }
+
+    @OptIn(InternalComposeTracingApi::class)
+    @Test
+    fun controllerBatteryTickAndEditSkipSiblingControllersAndPcs() {
+        val tracer = ComposableInvocationTracer()
+        val initialControllers = List(ISOLATION_CARD_COUNT, ::sampleControllerCard)
+        val controllers = mutableStateOf(initialControllers.toDishList())
+        val connections = ConnectionsScreenUi(pairedCards = List(ISOLATION_CARD_COUNT, ::samplePcCard))
+        val batteries = initialControllers.associate { card -> card.id to mutableStateOf("84%") }
         val controllerCounts = ConcurrentHashMap<String, AtomicInteger>()
         val pcCounts = ConcurrentHashMap<String, AtomicInteger>()
 
         Composer.setTracer(tracer)
         try {
             composeRule.setContent {
-                HomeIsolationTestHost(uiState, telemetryBySlot, controllerCounts, pcCounts)
+                ControllerAndPcIsolationTestHost(controllers, connections, batteries, controllerCounts, pcCounts)
             }
             composeRule.waitForIdle()
-            assertHomeInitialCounts(tracer, controllerCounts, pcCounts)
+            assertControllerAndPcInitialCounts(tracer, controllerCounts, pcCounts)
 
-            // (a) Pure telemetry-tick isolation: 0 outer card recompositions for ALL 10 controllers and 10 PCs.
-            composeRule.runOnIdle { telemetryBySlot.getValue("ctrl-0").value = "1000 Hz" }
+            composeRule.runOnIdle { batteries.getValue("ctrl-0").value = "81%" }
             composeRule.waitForIdle()
-            composeRule.onNodeWithText("1000 Hz").assertExists()
-            assertHomeTelemetryTickIsolated(tracer, controllerCounts, pcCounts)
+            composeRule.onNodeWithText("81%").assertExists()
+            assertControllerTelemetryTickIsolated(tracer, controllerCounts, pcCounts)
 
-            // (b) Single-card structural mutation: <= 1 recomposition for ctrl-0, 0 for all sibling cards.
-            composeRule.runOnIdle {
-                val updatedFirst =
-                    initialControllers[0].copy(
-                        name = "DualSense Edge #01",
-                        transportLabel = "USB Direct · 1000 Hz",
-                    )
-                uiState.value = uiState.value.copy(controllers = listOf(updatedFirst) + initialControllers.drop(1))
-            }
+            val updatedFirst = initialControllers.first().copy(name = "DualSense Edge #01", transportLabel = "USB Direct")
+            val updated = (listOf(updatedFirst) + initialControllers.drop(1)).toDishList()
+            composeRule.runOnIdle { controllers.value = updated }
             composeRule.waitForIdle()
             composeRule.onNodeWithText("DualSense Edge #01").assertExists()
-            assertHomeStructuralMutationIsolated(tracer, controllerCounts, pcCounts)
+            assertControllerStructuralMutationIsolated(tracer, controllerCounts, pcCounts)
         } finally {
             Composer.setTracer(null)
         }
@@ -196,11 +228,13 @@ class ComposePerformanceBudgetTest {
     @Test
     fun closedCardsComposeZeroPopupNodesAndStayWithinSemanticsBudget() {
         val menuResolveCalls = AtomicInteger(0)
+        val bindingCard = sampleBindingCard(0)
         val controllerCard = sampleControllerCard(0)
         val pcCard = samplePcCard(0)
 
         composeRule.setContent {
             ClosedCardsBudgetTestHost(
+                bindingCard = bindingCard,
                 controllerCard = controllerCard,
                 pcCard = pcCard,
                 menuResolveCalls = menuResolveCalls,
@@ -212,42 +246,32 @@ class ComposePerformanceBudgetTest {
         composeRule.onAllNodes(isPopup(), useUnmergedTree = true).assertCountEquals(0)
         composeRule.onAllNodesWithText(CLOSED_MENU_ITEM_LABEL, useUnmergedTree = true).assertCountEquals(0)
 
-        val controllerNodes =
-            countChildSemanticsNodes(
-                composeRule.onNodeWithTag(TAG_CONTROLLER_CARD, useUnmergedTree = true).fetchSemanticsNode(),
-            )
-        val pcNodes =
-            countChildSemanticsNodes(
-                composeRule.onNodeWithTag(TAG_PC_CARD, useUnmergedTree = true).fetchSemanticsNode(),
-            )
+        assertCardSemanticsBudget(TAG_BINDING_CARD)
+        assertCardSemanticsBudget(TAG_CONTROLLER_CARD)
+        assertCardSemanticsBudget(TAG_PC_CARD)
+    }
+
+    private fun assertCardSemanticsBudget(tag: String) {
+        val wrapper = composeRule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
+        val count = countChildSemanticsNodes(wrapper)
         assertTrue(
-            "DishControllerCard unmerged semantics nodes ($controllerNodes) exceeded budget ($MAX_SEMANTICS_PER_CARD)",
-            controllerNodes in 1..MAX_SEMANTICS_PER_CARD,
-        )
-        assertTrue(
-            "DishPcCard unmerged semantics nodes ($pcNodes) exceeded budget ($MAX_SEMANTICS_PER_CARD)",
-            pcNodes in 1..MAX_SEMANTICS_PER_CARD,
+            "$tag unmerged semantics nodes ($count) exceeded budget ($MAX_SEMANTICS_PER_CARD)",
+            count in 1..MAX_SEMANTICS_PER_CARD,
         )
     }
 
     @Test
     fun hundredCardHomeVirtualizesVisibleItemsOnly() {
-        val fiftyControllers = List(STRESS_PER_SECTION_COUNT) { index -> sampleControllerCard(index) }
-        val fiftyPcs = List(STRESS_PER_SECTION_COUNT) { index -> samplePcCard(index) }
-        val stressUi =
-            HomeScreenUi(
-                controllers = fiftyControllers,
-                connections = fiftyPcs,
-                showNoControllersEmpty = false,
-            )
+        val bindings = List(STRESS_BINDING_COUNT, ::sampleBindingCard)
+        val stressUi = HomeScreenUi(bindings = bindings.toDishList())
 
         composeRule.setContent {
             HundredCardHomeTestHost(stressUi = stressUi)
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("DualSense #01").assertExists()
-        composeRule.onAllNodesWithText("Gaming PC #50", useUnmergedTree = true).assertCountEquals(0)
+        composeRule.onNodeWithText(bindings.first().name).assertExists()
+        composeRule.onAllNodesWithText(bindings.last().name, useUnmergedTree = true).assertCountEquals(0)
 
         val totalUnmergedNodes = countSemanticsNodes(composeRule.onRoot(useUnmergedTree = true).fetchSemanticsNode())
         assertTrue(
@@ -372,12 +396,7 @@ class ComposePerformanceBudgetTest {
     fun dockHeightTransitionCausesZeroContentScreenRecompositions() {
         val tracer = ComposableInvocationTracer()
         val dockVisible = mutableStateOf(false)
-        val homeUi =
-            HomeScreenUi(
-                controllers = listOf(sampleControllerCard(0)),
-                connections = listOf(samplePcCard(0)),
-                showNoControllersEmpty = false,
-            )
+        val homeUi = HomeScreenUi(bindings = dishListOf(sampleBindingCard(0)))
 
         Composer.setTracer(tracer)
         try {
@@ -387,7 +406,7 @@ class ComposePerformanceBudgetTest {
             composeRule.waitForIdle()
 
             val initialHome = tracer.countOf(HOME_SCREEN_FQN)
-            val initialCard = tracer.countOf(DISH_CONTROLLER_CARD_FQN)
+            val initialCard = tracer.countOf(DISH_BINDING_CARD_FQN)
             val initialClearanceProvider = tracer.countOf(BOTTOM_CHROME_CLEARANCE_PROVIDER_FQN)
             assertEquals(1, initialHome)
             assertEquals(1, initialCard)
@@ -407,9 +426,9 @@ class ComposePerformanceBudgetTest {
                 tracer.countOf(HOME_SCREEN_FQN),
             )
             assertEquals(
-                "Dock appearance must trigger 0 DishControllerCard recompositions",
+                "Dock appearance must trigger 0 DishBindingCard recompositions",
                 initialCard,
-                tracer.countOf(DISH_CONTROLLER_CARD_FQN),
+                tracer.countOf(DISH_BINDING_CARD_FQN),
             )
 
             composeRule.runOnIdle { dockVisible.value = false }
@@ -426,7 +445,16 @@ class ComposePerformanceBudgetTest {
     }
 }
 
-private fun assertHomeInitialCounts(
+private fun assertSiblingBindingLeavesUnchanged(
+    bindings: List<DishBindingCardUi>,
+    counts: ConcurrentHashMap<String, AtomicInteger>,
+) {
+    for (binding in bindings.drop(1)) {
+        assertEquals("Unchanged binding ${binding.id} must not recompose", 1, counts[binding.id]?.get())
+    }
+}
+
+private fun assertControllerAndPcInitialCounts(
     tracer: ComposableInvocationTracer,
     controllerCounts: ConcurrentHashMap<String, AtomicInteger>,
     pcCounts: ConcurrentHashMap<String, AtomicInteger>,
@@ -439,7 +467,7 @@ private fun assertHomeInitialCounts(
     }
 }
 
-private fun assertHomeTelemetryTickIsolated(
+private fun assertControllerTelemetryTickIsolated(
     tracer: ComposableInvocationTracer,
     controllerCounts: ConcurrentHashMap<String, AtomicInteger>,
     pcCounts: ConcurrentHashMap<String, AtomicInteger>,
@@ -458,7 +486,7 @@ private fun assertHomeTelemetryTickIsolated(
     assertSiblingLeafCountsUnchanged(controllerCounts, pcCounts)
 }
 
-private fun assertHomeStructuralMutationIsolated(
+private fun assertControllerStructuralMutationIsolated(
     tracer: ComposableInvocationTracer,
     controllerCounts: ConcurrentHashMap<String, AtomicInteger>,
     pcCounts: ConcurrentHashMap<String, AtomicInteger>,
@@ -490,28 +518,17 @@ private fun assertSiblingLeafCountsUnchanged(
 
 @Composable
 private fun HomeIsolationTestHost(
-    uiState: MutableState<HomeScreenUi>,
-    telemetryBySlot: Map<String, MutableState<String>>,
-    controllerCounts: ConcurrentHashMap<String, AtomicInteger>,
-    pcCounts: ConcurrentHashMap<String, AtomicInteger>,
+    home: MutableState<HomeScreenUi>,
+    rates: Map<String, MutableState<String>>,
+    counts: ConcurrentHashMap<String, AtomicInteger>,
 ) {
-    val onIntent: (HomeIntent) -> Unit = remember { ::ignoreHomeIntent }
     DishTheme {
-        CompositionLocalProvider(LocalDishWindowMetrics provides dishWindowMetricsFor(900.dp, 4000.dp)) {
-            Box(modifier = Modifier.requiredSize(width = 900.dp, height = 4000.dp)) {
+        CompositionLocalProvider(LocalDishWindowMetrics provides dishWindowMetricsFor(412.dp, 4000.dp)) {
+            Box(modifier = Modifier.requiredSize(width = 412.dp, height = 4000.dp)) {
                 HomeScreen(
-                    ui = uiState.value,
-                    onIntent = onIntent,
-                    controllerTelemetryFooter = { slotId ->
-                        TrackedControllerTelemetryLeaf(
-                            slotId = slotId,
-                            rateState = telemetryBySlot.getValue(slotId),
-                            counts = controllerCounts,
-                        )
-                    },
-                    connectionStatusSuffix = { connId ->
-                        TrackedPcStatusLeaf(connId = connId, counts = pcCounts)
-                    },
+                    ui = home.value,
+                    onIntent = ::ignoreHomeIntent,
+                    bindingTelemetryFooter = { slotId -> TrackedBindingRateLeaf(slotId, rates.getValue(slotId), counts) },
                 )
             }
         }
@@ -519,7 +536,59 @@ private fun HomeIsolationTestHost(
 }
 
 @Composable
-private fun TrackedControllerTelemetryLeaf(
+private fun ControllerAndPcIsolationTestHost(
+    controllers: MutableState<DishList<DishControllerCardUi>>,
+    connections: ConnectionsScreenUi,
+    batteries: Map<String, MutableState<String>>,
+    controllerCounts: ConcurrentHashMap<String, AtomicInteger>,
+    pcCounts: ConcurrentHashMap<String, AtomicInteger>,
+) {
+    DishTheme {
+        CompositionLocalProvider(LocalDishWindowMetrics provides dishWindowMetricsFor(450.dp, 4000.dp)) {
+            Row(modifier = Modifier.requiredSize(width = 900.dp, height = 4000.dp)) {
+                ControllersScreen(
+                    controllers = controllers.value,
+                    selectedSlotId = null,
+                    showNoControllersEmpty = false,
+                    onSelectSlot = {},
+                    onPrimaryAction = {},
+                    onFixAction = {},
+                    onAddController = {},
+                    detailPane = { _, _ -> },
+                    batteryBadge = { slotId -> TrackedBatteryLeaf(slotId, batteries.getValue(slotId), controllerCounts) },
+                    modifier = Modifier.weight(1f),
+                )
+                ConnectionsScreen(
+                    ui = connections,
+                    onScan = {},
+                    onAddByAddress = {},
+                    onAddBluetooth = {},
+                    onBlockerAction = {},
+                    onSelectConnection = {},
+                    onPrimaryAction = {},
+                    onSecondaryAction = {},
+                    detailPane = { _, _ -> },
+                    statusSuffix = { connId -> TrackedPcStatusLeaf(connId, pcCounts) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackedBatteryLeaf(
+    slotId: String,
+    battery: MutableState<String>,
+    counts: ConcurrentHashMap<String, AtomicInteger>,
+) {
+    val level = battery.value
+    SideEffect { incrementCount(counts, slotId) }
+    DishText(text = level, style = DishType.caption)
+}
+
+@Composable
+private fun TrackedBindingRateLeaf(
     slotId: String,
     rateState: MutableState<String>,
     counts: ConcurrentHashMap<String, AtomicInteger>,
@@ -555,18 +624,30 @@ private fun SettingsIsolationTestHost(uiState: MutableState<SettingsScreenUi>) {
 
 @Composable
 private fun ClosedCardsBudgetTestHost(
+    bindingCard: DishBindingCardUi,
     controllerCard: DishControllerCardUi,
     pcCard: DishPcCardUi,
     menuResolveCalls: AtomicInteger,
 ) {
     DishTheme {
-        Column(modifier = Modifier.requiredSize(width = 412.dp, height = 900.dp)) {
+        Column(modifier = Modifier.requiredSize(width = 412.dp, height = 1300.dp)) {
+            Box(modifier = Modifier.testTag(TAG_BINDING_CARD)) {
+                DishBindingCard(
+                    ui = bindingCard,
+                    onOpenBinding = {},
+                    onPrimaryAction = {},
+                    onEditBinding = {},
+                    onFixAction = {},
+                    hasContextMenu = true,
+                    onResolveMenuItems = { resolveClosedBenchMenu(menuResolveCalls) },
+                    menuActionLabel = "More actions",
+                )
+            }
             Box(modifier = Modifier.testTag(TAG_CONTROLLER_CARD)) {
                 DishControllerCard(
                     ui = controllerCard,
                     onOpenDetail = {},
                     onPrimaryAction = {},
-                    onSecondaryAction = {},
                     onFixAction = {},
                     hasContextMenu = true,
                     onResolveMenuItems = { resolveClosedBenchMenu(menuResolveCalls) },
@@ -763,6 +844,25 @@ private fun countChildSemanticsNodes(wrapper: SemanticsNode): Int = wrapper.chil
 
 private fun countSemanticsNodes(node: SemanticsNode): Int = 1 + node.children.sumOf(::countSemanticsNodes)
 
+private fun sampleBindingCard(index: Int): DishBindingCardUi {
+    val displayNumber = (index + 1).toString().padStart(2, '0')
+    return DishBindingCardUi(
+        id = "binding-$index",
+        name = "DualSense #$displayNumber",
+        glyphRes = R.drawable.ic_ctrl_dualsense,
+        destinationName = "Gaming PC #$displayNumber",
+        batteryText = "84%",
+        batteryTone = DishTone.SUCCESS,
+        status = DishStatusUi(mark = DishMarkKind.DOT, tone = DishTone.SUCCESS, label = "Streaming"),
+        emulateAs = DishFactRowUi(label = "Emulate as", value = "DualSense"),
+        slot = DishFactRowUi(label = "Slot", value = "1 of 4"),
+        rates = DishFactRowUi(label = "Rates", value = "250 Hz"),
+        primaryAction = DishActionUi(label = "Open touchpad", iconRes = R.drawable.ic_open_touchpad),
+        editActionLabel = "Edit binding",
+        editIconRes = R.drawable.ic_tune,
+    )
+}
+
 private fun sampleControllerCard(index: Int): DishControllerCardUi {
     val displayNumber = (index + 1).toString().padStart(2, '0')
     return DishControllerCardUi(
@@ -773,11 +873,10 @@ private fun sampleControllerCard(index: Int): DishControllerCardUi {
         batteryText = "84%",
         batteryTone = DishTone.SUCCESS,
         status = DishStatusUi(mark = DishMarkKind.DOT, tone = DishTone.SUCCESS, label = "Ready"),
-        sendsTo = DishFactRowUi(label = "Sends to", value = "Gaming PC #$displayNumber"),
-        emulateAs = DishFactRowUi(label = "Emulate", value = "DualSense"),
-        rates = DishFactRowUi(label = "Rate", value = "250 Hz"),
-        primaryAction = DishActionUi(label = "Play", filled = true),
-        secondaryAction = DishActionUi(label = "Configure", filled = false),
+        supportsLabel = "Supports",
+        supportsFallbackText = "Sticks and buttons",
+        bindingFact = DishFactRowUi(label = "Binding", value = "Streaming · Gaming PC #$displayNumber", mark = DishMarkKind.DOT),
+        primaryAction = DishActionUi(label = "Open binding", iconRes = R.drawable.ic_overlay_link),
     )
 }
 
@@ -816,7 +915,6 @@ private fun sampleSettingsUi(deviceName: String): SettingsScreenUi =
         canFloatTile = true,
         leaveDetailText = "Pauses input when leaving Dish.",
         usbPreferences = UsbInputPreferences(defaultPath = UsbDefaultPath.DIRECT, autoClaim = true),
-        padTitleBarShown = true,
         appUpdatesSupported = true,
         appUpdateChecksEnabled = true,
         appUpdateTitle = "Check now",
@@ -835,16 +933,18 @@ private fun sampleSettingsUi(deviceName: String): SettingsScreenUi =
     )
 
 private const val ISOLATION_CARD_COUNT = 10
-private const val STRESS_PER_SECTION_COUNT = 50
+private const val STRESS_BINDING_COUNT = 100
 private const val MAX_SEMANTICS_PER_CARD = 25
 private const val MIN_VIRTUALIZED_HOME_NODES = 15
 private const val MAX_VIRTUALIZED_HOME_NODES = 250
 private const val HIDDEN_TAB_NEXT_VALUE = 42
 private const val SCROLL_ITEM_COUNT = 30
 private const val MIN_SCROLLED_INDEX = 6
+private const val TAG_BINDING_CARD = "budget_binding_card"
 private const val TAG_CONTROLLER_CARD = "budget_controller_card"
 private const val TAG_PC_CARD = "budget_pc_card"
 private const val CLOSED_MENU_ITEM_LABEL = "Bench Menu Action"
+private const val DISH_BINDING_CARD_FQN = "com.tinkernorth.dish.ui.kit.DishBindingCard"
 private const val DISH_CONTROLLER_CARD_FQN = "com.tinkernorth.dish.ui.kit.DishControllerCard"
 private const val DISH_PC_CARD_FQN = "com.tinkernorth.dish.ui.kit.DishPcCard"
 private const val HOME_SCREEN_FQN = "com.tinkernorth.dish.ui.screens.HomeScreen"
