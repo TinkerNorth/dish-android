@@ -35,6 +35,9 @@ lockstep, and do not share a version number.
 
 ### Fixed
 
+- **The PC card counts only controllers the PC accepted.** If Satellite
+  refuses a controller, its binding stays available for retry without
+  taking a slot or making an idle PC appear to be streaming.
 - **An idle PC no longer reports a missing controller driver.** Satellite
   closes its virtual controller bus when the last controller leaves.
   Diagnostics now shows *Idle* then. Dish still warns when Satellite

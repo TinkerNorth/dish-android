@@ -66,7 +66,7 @@ internal data class PcCardDisplay(
 internal fun mapSatelliteKnownCard(row: SatelliteRow.Known): PcCardDisplay {
     val summary = row.summary
     val online = summary.live == LinkState.Connected
-    val streaming = online && summary.boundSlotIds.isNotEmpty()
+    val streaming = online && summary.registeredSlotIds.isNotEmpty()
     val userStopped = summary.live == LinkState.Saved && summary.closedByThePerson
     val offline = (summary.live == LinkState.Saved && !userStopped) || summary.live == LinkState.Stale
     val glyph = if (offline) R.drawable.ic_satellite_off else R.drawable.ic_satellite
@@ -199,7 +199,7 @@ private fun satelliteSessionDisplay(
             )
 
         online ->
-            onlineSessionValue(row.boundPadNames, row.summary.boundSlotIds.size, row.maxSlots, row.otherSlots)
+            onlineSessionValue(row.registeredPadNames, row.summary.registeredSlotIds.size, row.maxSlots, row.otherSlots)
 
         userStopped ->
             PcFactValue(text = CardTextSpec.Text(R.string.pc_session_paired_not_connected), tone = StatusTone.MUTED)

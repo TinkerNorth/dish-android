@@ -44,7 +44,10 @@ data class ConnectionSummary(
     // again (a satellite by the person, a Bluetooth host by its next start), so no pad bound to it is
     // waiting for it.
     val closedByThePerson: Boolean = false,
-)
+    private val unregisteredSlotIds: Set<String> = emptySet(),
+) {
+    val registeredSlotIds: List<String> = if (unregisteredSlotIds.isEmpty()) boundSlotIds else boundSlotIds - unregisteredSlotIds
+}
 
 @Singleton
 class SlotBindingStores

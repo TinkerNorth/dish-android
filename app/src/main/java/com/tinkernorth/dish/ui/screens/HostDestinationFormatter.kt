@@ -63,7 +63,7 @@ internal fun destinationSlotSummary(
             context.getString(R.string.dish_n_of_n, used, max)
         }
         ConnectionKind.SATELLITE -> {
-            val used = meta?.usedSlots ?: (summary?.boundSlotIds?.size ?: 0)
+            val used = meta?.usedSlots ?: (summary?.registeredSlotIds?.size ?: 0)
             val max = meta?.maxSlots?.takeIf { it > 0 } ?: DEFAULT_SATELLITE_SLOTS
             context.getString(R.string.dish_n_of_n, used, max)
         }

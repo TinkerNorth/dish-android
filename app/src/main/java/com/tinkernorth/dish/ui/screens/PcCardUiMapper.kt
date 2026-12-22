@@ -42,7 +42,7 @@ internal fun satelliteKnownCardUi(
         context = context,
         id = row.summary.id,
         display = display,
-        ownSlots = row.summary.boundSlotIds.size,
+        ownSlots = row.summary.registeredSlotIds.size,
         otherSlots = row.otherSlots,
         maxSlots = row.maxSlots,
         showSlotMeter = online && row.maxSlots > 0,

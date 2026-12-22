@@ -104,7 +104,7 @@ class ConnectionsComposer
             if (satMap.isEmpty()) {
                 flowOf(satMap)
             } else {
-                combine(satMap.values.map { it.state }) { satMap }
+                combine(satMap.values.flatMap { listOf(it.state, it.slots) }) { satMap }
             }
 
         private fun moonlightWorldFor(connMap: Map<String, MoonlightConnection>): Flow<MoonlightWorld> {
@@ -211,6 +211,7 @@ class ConnectionsComposer
         ): ConnectionSummary? {
             val server = conn?.server?.value ?: remembered?.toDiscovered() ?: return null
             val live = satelliteLinkState(conn?.state?.value, isStale = isStale, isDiscovered = id in discoveredIds)
+            val slots = conn?.slots?.value.orEmpty()
             return ConnectionSummary(
                 id = id,
                 kind = ConnectionKind.SATELLITE,
@@ -220,6 +221,7 @@ class ConnectionsComposer
                 boundSlotIds = boundSlotIds,
                 satelliteControllerTypes = buildSlotTypes(id, boundSlotIds, types),
                 closedByThePerson = isClosedByThePerson,
+                unregisteredSlotIds = boundSlotIds.filterTo(mutableSetOf()) { slots[it]?.registered != true },
             )
         }
 

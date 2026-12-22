@@ -70,7 +70,7 @@ private fun buildSessionEntries(
         val connected = conn.live == LinkState.Connected || conn.live == LinkState.Unstable
         if (!connected) return@mapNotNull null
         val feat = features[conn.id]
-        val padCount = conn.boundSlotIds.size
+        val padCount = conn.registeredSlotIds.size
         val canMouse = canOpenSessionMouse(conn, feat, padCount)
         if (padCount == 0 && !canMouse) return@mapNotNull null
         val detail = if (padCount > 0) strings.padsCount(padCount) else strings.mouseReadyDetail

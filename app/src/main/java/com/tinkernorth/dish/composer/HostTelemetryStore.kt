@@ -176,7 +176,8 @@ class HostTelemetryStore
         ): HostLiveTelemetry {
             val isLive = conn?.state?.value == SatelliteSessionState.Live
             val occ = if (isLive) conn.occupancy.value else null
-            val ownSlots = conn?.slots?.value?.size ?: 0
+            val slots = conn?.slots?.value.orEmpty()
+            val ownSlots = slots.values.count { it.registered }
             val maxSlots =
                 conn
                     ?.sessionFacts

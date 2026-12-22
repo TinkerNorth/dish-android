@@ -349,7 +349,7 @@ class ConnectionsViewModel
         ): Int =
             when (kind) {
                 ConnectionKind.MOONLIGHT -> maxOf(live?.ownSlots ?: 0, summary?.boundSlotIds?.size ?: 0)
-                ConnectionKind.SATELLITE, ConnectionKind.BLUETOOTH -> summary?.boundSlotIds?.size ?: 0
+                ConnectionKind.SATELLITE, ConnectionKind.BLUETOOTH -> summary?.registeredSlotIds?.size ?: 0
                 null -> live?.ownSlots ?: 0
             }
 
@@ -373,7 +373,7 @@ class ConnectionsViewModel
             otherSlots: Int,
         ): String? {
             if (!online || summary == null || summary.kind == ConnectionKind.BLUETOOTH) return null
-            val boundPadNames = summary.boundSlotIds.mapNotNull { padNames[it] }
+            val boundPadNames = summary.registeredSlotIds.mapNotNull { padNames[it] }
             return onlineSessionValue(boundPadNames, ownSlots, maxSlots, otherSlots)
                 .text
                 ?.let { spec -> resolveCardText(context, spec) }

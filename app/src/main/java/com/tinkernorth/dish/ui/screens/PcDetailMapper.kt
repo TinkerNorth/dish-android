@@ -150,7 +150,9 @@ private fun satelliteDetailUi(
     val online = row.summary.live == LinkState.Connected
     val liveTelemetry = online || row.summary.live == LinkState.Unstable
     val known = row.summary.live != LinkState.Found
-    val hasFreeSlot = row.maxSlots <= 0 || row.summary.boundSlotIds.size + row.otherSlots < row.maxSlots
+    val registered = row.summary.registeredSlotIds
+    val hasFreeSlot = row.maxSlots <= 0 || registered.size + row.otherSlots < row.maxSlots
+    val controllers = boundControllerItems(context, row.summary.boundSlotIds, row.boundPadNames, padNames, row.maxSlots)
     val mouseAction = display.action?.takeIf { it.kind == PcActionKind.OPEN_MOUSE }
     val canMouse = online && row.mouseControlSupported && (row.sessionScopedPointer || row.summary.boundSlotIds.isNotEmpty())
     val disabledReason = mouseAction?.takeIf { !it.enabled }?.disabledReasonRes?.let(context::getString)
@@ -162,12 +164,19 @@ private fun satelliteDetailUi(
         status = card.status,
         sessionSummary = card.sessionFact.value,
         pointerSummary = card.pointerFact.value,
-        ownSlots = row.summary.boundSlotIds.size,
+        ownSlots = registered.size,
         otherSlots = row.otherSlots,
         maxSlots = row.maxSlots,
         showSlotMeter = online && row.maxSlots > 0,
         boundControllerNames = row.boundPadNames,
-        boundControllers = boundControllerItems(context, row.summary.boundSlotIds, row.boundPadNames, padNames, row.maxSlots),
+        boundControllers =
+            if (registered.size == controllers.size) {
+                controllers
+            } else {
+                controllers.map { item ->
+                    if (item.slotId in registered) item else item.copy(detail = context.getString(R.string.dish_waiting))
+                }
+            },
         tofuFingerprint = fingerprint,
         identityChanged = row.identityChanged,
         canOpenMouse = canMouse,

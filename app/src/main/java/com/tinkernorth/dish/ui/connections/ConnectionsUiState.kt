@@ -45,6 +45,7 @@ sealed interface SatelliteRow {
         val mouseControlDenyReason: String? = null,
         val protocolVersion: Int = 0,
         val boundPadNames: List<String> = emptyList(),
+        val registeredPadNames: List<String> = boundPadNames,
         val maxSlots: Int = DEFAULT_SATELLITE_SLOTS,
         val otherSlots: Int = 0,
         val pointerActiveOnPhone: Boolean = false,
@@ -182,7 +183,7 @@ fun satelliteRows(
             val mouseSupported = feat?.mouseControl ?: HostFeatureSet.SATELLITE_DEFAULT.mouseControl
             val occ = context.occupancyById[summary.id]
             val diag = context.diagnosticsById[summary.id]
-            val otherSlots = otherSlotsFor(occ, summary.boundSlotIds.size)
+            val otherSlots = otherSlotsFor(occ, summary.registeredSlotIds.size)
             val backendDown =
                 isSatelliteBackendUnavailable(
                     capabilitiesBackendUnavailable = feat?.backendUnavailable == true,
@@ -198,6 +199,7 @@ fun satelliteRows(
                     mouseControlDenyReason = feat?.mouseControlDenyReason,
                     protocolVersion = version ?: 0,
                     boundPadNames = summary.boundSlotIds.mapNotNull { context.padNames[it] },
+                    registeredPadNames = summary.registeredSlotIds.mapNotNull { context.padNames[it] },
                     maxSlots = context.maxSlotsById[summary.id] ?: DEFAULT_SATELLITE_SLOTS,
                     otherSlots = otherSlots,
                     pointerActiveOnPhone =

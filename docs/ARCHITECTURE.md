@@ -906,6 +906,13 @@ their own stores. `LightBarEnabledStore` carries the controller's choice
 between Standard and Direct slots, and `PadSkinPreferenceStore` holds
 the optional on-screen style override.
 
+`ConnectionsComposer` keeps two lists on each Satellite summary.
+`boundSlotIds` follows the binding store, so a controller waiting for a
+slot can still be edited or retried. `registeredSlotIds` includes only
+those bindings whose virtual pads Satellite has confirmed. The PC status,
+slot counts and session bar use this second list. A retry can change
+registration while the link and the binding stay the same.
+
 ### Upstream telemetry decoupling (`O(visible)` rule)
 
 Live ticking telemetry MUST NEVER enter structural `StateFlow` models

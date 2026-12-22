@@ -19,7 +19,7 @@ internal fun hostDestinationMetaMap(connUi: ConnectionsUiState): Map<String, Hos
                 row.summary.id,
                 HostDestinationMeta(
                     rttMs = row.rttMs,
-                    usedSlots = row.summary.boundSlotIds.size + row.otherSlots,
+                    usedSlots = row.summary.registeredSlotIds.size + row.otherSlots,
                     maxSlots = row.maxSlots,
                 ),
             )
