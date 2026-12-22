@@ -123,26 +123,34 @@ internal fun onScreen(view: View): Rect {
 
 internal fun <A : Activity> tapTheMiddleOf(scenario: ActivityScenario<A>) {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
-    check(
+    val target = Rect()
+    val ready =
         await(WINDOW_FOCUS_TIMEOUT_MS) {
-            scenario.readNow(::isAttachedAndLaidOut)
-        },
-    ) { "Activity window never attached and laid out before tapping" }
-    val window = scenario.readNow { onScreen(it.window.decorView) }
-    val x = window.exactCenterX()
-    val y = window.exactCenterY()
+            scenario.read { activity ->
+                val decor = activity.window.decorView
+                val dim = activity.findViewById<View>(R.id.flLowPowerOverlay)
+                if (!decor.hasWindowFocus() || !readyForTap(decor) || !readyForTap(dim)) return@read false
+                target.set(onScreen(dim))
+                true
+            }
+        }
+    check(ready) { "The focused activity never showed a laid-out dim surface to tap" }
+    val x = target.exactCenterX()
+    val y = target.exactCenterY()
     val downAt = SystemClock.uptimeMillis()
     val down = MotionEvent.obtain(downAt, downAt, MotionEvent.ACTION_DOWN, x, y, 0)
     val up = MotionEvent.obtain(downAt, downAt + TAP_MS, MotionEvent.ACTION_UP, x, y, 0)
-    instrumentation.sendPointerSync(down)
-    instrumentation.sendPointerSync(up)
-    down.recycle()
-    up.recycle()
+    // sendPointerSync synchronizes window input transactions before DOWN and after UP.
+    try {
+        instrumentation.sendPointerSync(down)
+        instrumentation.sendPointerSync(up)
+    } finally {
+        down.recycle()
+        up.recycle()
+    }
 }
 
-// ImmersiveModeConfirmation on fresh emulators steals window focus while remaining non-touch-modal,
-// so taps on the dimmed surface still reach the activity once the decor view is attached and sized.
-private fun isAttachedAndLaidOut(activity: Activity): Boolean {
-    val decor = activity.window.decorView
-    return decor.isAttachedToWindow && decor.width > 0 && decor.height > 0
+private fun readyForTap(view: View): Boolean {
+    if (!view.isAttachedToWindow || !view.isShown || !view.isLaidOut) return false
+    return !view.isLayoutRequested && view.width > 0 && view.height > 0
 }

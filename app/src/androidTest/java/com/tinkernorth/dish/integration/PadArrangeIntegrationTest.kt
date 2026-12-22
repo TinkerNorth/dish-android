@@ -132,7 +132,7 @@ class PadArrangeIntegrationTest {
             }
 
         ActivityScenario.launch<GamepadOverlayActivity>(overlayIntent(GamepadSkin.Xbox360)).use { scenario ->
-            ensureActivityOrientation(scenario, Configuration.ORIENTATION_LANDSCAPE, landscapeRotation)
+            ensureActivityOrientation(scenario, landscapeRotation, ::readLandscapeLayout)
             val placed =
                 await {
                     orientedLayout(scenario, ::readLandscapeLayout)?.leftStick.let {
@@ -158,7 +158,7 @@ class PadArrangeIntegrationTest {
         }
 
         ActivityScenario.launch<GamepadOverlayActivity>(overlayIntent(GamepadSkin.Xbox360)).use { scenario ->
-            ensureActivityOrientation(scenario, Configuration.ORIENTATION_LANDSCAPE, landscapeRotation)
+            ensureActivityOrientation(scenario, landscapeRotation, ::readLandscapeLayout)
             assertTrue(
                 "the pad should leave the d-pad off",
                 await { orientedLayout(scenario, ::readLandscapeLayout)?.shows(PadControl.DPAD) == false },
@@ -247,13 +247,11 @@ class PadArrangeIntegrationTest {
 
     @Test
     fun anUprightDragDoesNotMoveTheLandscapePad() {
-        freezeLandscape()
         val untouchedLandscape =
             ActivityScenario.launch<GamepadOverlayActivity>(overlayIntent(GamepadSkin.Xbox360)).use { scenario ->
                 settledLayout(scenario).leftStick
             }
 
-        freezePortrait()
         val movedUpright =
             ActivityScenario.launch<PadArrangeActivity>(arrangerIntent(GamepadSkin.Xbox360)).use { scenario ->
                 val stick = settledUprightLayout(scenario).leftStick
@@ -274,7 +272,7 @@ class PadArrangeIntegrationTest {
             }
 
         ActivityScenario.launch<GamepadOverlayActivity>(overlayIntent(GamepadSkin.Xbox360)).use { scenario ->
-            ensureActivityOrientation(scenario, Configuration.ORIENTATION_PORTRAIT, portraitRotation)
+            ensureActivityOrientation(scenario, portraitRotation, ::readUprightLayout)
             val placed =
                 await {
                     orientedLayout(scenario, ::readUprightLayout)?.leftStick.let {
@@ -284,7 +282,6 @@ class PadArrangeIntegrationTest {
             assertTrue("upright pad should apply the upright arrangement", placed)
         }
 
-        freezeLandscape()
         ActivityScenario.launch<GamepadOverlayActivity>(overlayIntent(GamepadSkin.Xbox360)).use { scenario ->
             val placed = settledLayout(scenario).leftStick
             assertEquals("landscape pad should keep its untouched layout", untouchedLandscape, placed)
@@ -384,37 +381,33 @@ class PadArrangeIntegrationTest {
             .centre != null
 
     private fun detectDisplayRotations(scenario: ActivityScenario<PadArrangeActivity>) {
-        // Pixel Launcher locks the display to portrait when no app activity is open, so apply and
-        // resolve landscape/portrait rotations while a FULL_USER PadArrangeActivity holds focus.
-        applyDisplayRotation(UiAutomation.ROTATION_FREEZE_90)
+        applyDisplayRotation(scenario, UiAutomation.ROTATION_FREEZE_90)
         val settled90 =
             await(ROTATION_PROBE_TIMEOUT_MS) {
-                scenario.read { it.resources.configuration.orientation } == Configuration.ORIENTATION_LANDSCAPE
+                scenario.read { hasFocus(it) && readLandscapeLayout(it) != null }
             }
         if (settled90) {
             landscapeRotation = UiAutomation.ROTATION_FREEZE_90
             portraitRotation = UiAutomation.ROTATION_FREEZE_0
             return
         }
-        applyDisplayRotation(UiAutomation.ROTATION_FREEZE_0)
+        applyDisplayRotation(scenario, UiAutomation.ROTATION_FREEZE_0)
         val settled0 =
             await(ROTATION_PROBE_TIMEOUT_MS) {
-                scenario.read { it.resources.configuration.orientation } == Configuration.ORIENTATION_LANDSCAPE
+                scenario.read { hasFocus(it) && readLandscapeLayout(it) != null }
             }
         assertTrue("device should reach landscape orientation", settled0)
         landscapeRotation = UiAutomation.ROTATION_FREEZE_0
         portraitRotation = UiAutomation.ROTATION_FREEZE_90
     }
 
-    private fun freezeLandscape() {
-        applyDisplayRotation(landscapeRotation)
-    }
-
-    private fun freezePortrait() {
-        applyDisplayRotation(portraitRotation)
-    }
-
-    private fun applyDisplayRotation(rotation: Int) {
+    private fun <A : Activity> applyDisplayRotation(
+        scenario: ActivityScenario<A>,
+        rotation: Int,
+    ) {
+        // Pixel Launcher locks the display to portrait between launches. A new activity can still
+        // report its previous orientation until the launcher hands it the window.
+        assertTrue("the pad should have focus before rotation", await(QUIET_TIMEOUT_MS) { scenario.read(::hasFocus) })
         val applied = instrumentation.uiAutomation.setRotation(rotation)
         assertTrue("uiAutomation should apply rotation $rotation", applied)
     }
@@ -434,7 +427,6 @@ class PadArrangeIntegrationTest {
     private fun <A : Activity> settledLayout(scenario: ActivityScenario<A>): GamepadLayout =
         settledOrientedLayout(
             scenario = scenario,
-            targetOrientation = Configuration.ORIENTATION_LANDSCAPE,
             rotation = landscapeRotation,
             message = "the pad should lay itself out in landscape",
             reader = ::readLandscapeLayout,
@@ -443,7 +435,6 @@ class PadArrangeIntegrationTest {
     private fun <A : Activity> settledUprightLayout(scenario: ActivityScenario<A>): GamepadLayout =
         settledOrientedLayout(
             scenario = scenario,
-            targetOrientation = Configuration.ORIENTATION_PORTRAIT,
             rotation = portraitRotation,
             message = "the pad should lay itself out in upright",
             reader = ::readUprightLayout,
@@ -451,12 +442,11 @@ class PadArrangeIntegrationTest {
 
     private fun <A : Activity> settledOrientedLayout(
         scenario: ActivityScenario<A>,
-        targetOrientation: Int,
         rotation: Int,
         message: String,
         reader: (Activity) -> GamepadLayout?,
     ): GamepadLayout {
-        ensureActivityOrientation(scenario, targetOrientation, rotation)
+        ensureActivityOrientation(scenario, rotation, reader)
         var last: GamepadLayout? = null
         val settled =
             await {
@@ -472,19 +462,15 @@ class PadArrangeIntegrationTest {
 
     private fun <A : Activity> ensureActivityOrientation(
         scenario: ActivityScenario<A>,
-        targetOrientation: Int,
         rotation: Int,
+        reader: (Activity) -> GamepadLayout?,
     ) {
-        val seen = AtomicReference(Configuration.ORIENTATION_UNDEFINED)
-        scenario.onActivity { seen.set(it.resources.configuration.orientation) }
-        if (seen.get() == targetOrientation) return
-        applyDisplayRotation(rotation)
+        applyDisplayRotation(scenario, rotation)
         val reached =
             await(QUIET_TIMEOUT_MS) {
-                scenario.onActivity { seen.set(it.resources.configuration.orientation) }
-                seen.get() == targetOrientation
+                scenario.read { hasFocus(it) && reader(it) != null }
             }
-        assertTrue("activity should reach orientation $targetOrientation (was ${seen.get()})", reached)
+        assertTrue("the focused pad should match display rotation $rotation", reached)
     }
 
     private fun <A : Activity> orientedLayout(

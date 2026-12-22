@@ -11,6 +11,7 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.common.DRIFT_STEP_MS
 import com.tinkernorth.dish.ui.settings.SettingsActivity
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -20,6 +21,8 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class DonatePillOutOfSightTest : DirectPadDeviceTest() {
+    @get:Rule val fullScreenNotice = FullScreenNoticeConfirmed()
+
     @Test
     fun settingsDimsCleanlyWithNoFloatingDonatePillAndWakesOnTap() {
         aDirectPadBoundToASatellite()
