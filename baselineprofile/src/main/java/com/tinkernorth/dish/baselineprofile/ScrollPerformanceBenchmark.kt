@@ -129,7 +129,7 @@ class ScrollPerformanceBenchmark {
             metrics = listOf(FrameTimingMetric()),
             compilationMode = compilationMode,
             iterations = BENCHMARK_ITERATIONS,
-            setupBlock = { launchToHome(REALISTIC_LAUNCH, waitForSelector = By.text(LABEL_SENDS_TO)) },
+            setupBlock = { launchToHome(REALISTIC_LAUNCH, waitForSelector = By.text(LABEL_EMULATE_AS)) },
             measureBlock = {
                 flingScrollable(passes = REALISTIC_FLING_PASSES)
                 navigateToTab(LABEL_CONTROLLERS, By.text(LABEL_ADD))
@@ -150,7 +150,7 @@ class ScrollPerformanceBenchmark {
         metrics = listOf(FrameTimingMetric()),
         compilationMode = compilationMode,
         iterations = BENCHMARK_ITERATIONS,
-        setupBlock = { launchToHome(launchConfig, waitForSelector = By.text(LABEL_SENDS_TO)) },
+        setupBlock = { launchToHome(launchConfig, waitForSelector = By.text(LABEL_EMULATE_AS)) },
         measureBlock = { flingScrollable(passes = STRESS_FLING_PASSES) },
     )
 }

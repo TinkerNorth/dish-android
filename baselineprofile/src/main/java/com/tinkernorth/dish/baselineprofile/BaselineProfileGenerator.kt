@@ -75,7 +75,7 @@ class BaselineProfileGenerator {
         pressHome()
         startWithBenchFixture(STARTUP_LAUNCH)
         waitForObject(By.text(LABEL_DISH), LABEL_DISH)
-        waitForObject(By.text(LABEL_NO_CONTROLLERS_YET), LABEL_NO_CONTROLLERS_YET)
+        waitForObject(By.text(LABEL_NO_ACTIVE_BINDINGS), LABEL_NO_ACTIVE_BINDINGS)
         flingScrollable(passes = 1)
         navigateToTab(LABEL_CONTROLLERS, By.text(LABEL_NO_CONTROLLERS_YET))
         flingScrollable(passes = 1)
@@ -85,10 +85,11 @@ class BaselineProfileGenerator {
 
     private fun MacrobenchmarkScope.exercisePopulatedHomeJourney() {
         waitForObject(By.text(LABEL_DISH), LABEL_DISH)
-        waitForObject(By.text(LABEL_SENDS_TO), LABEL_SENDS_TO)
+        waitForObject(By.text(LABEL_EMULATE_AS), LABEL_EMULATE_AS)
         flingScrollable(passes = REALISTIC_FLING_PASSES)
         performPullToRefreshAtTop()
         openAndDismissCardContextMenu()
+        openAndCloseDetail(BINDING_DETAIL_SPEC)
     }
 
     private fun MacrobenchmarkScope.exerciseLandscapeRailJourney() {
@@ -96,7 +97,7 @@ class BaselineProfileGenerator {
         try {
             device.setOrientationLeft()
             device.waitForIdle()
-            waitForObject(By.text(LABEL_SENDS_TO), LABEL_SENDS_TO)
+            waitForObject(By.text(LABEL_EMULATE_AS), LABEL_EMULATE_AS)
             flingScrollable(passes = 1)
         } finally {
             device.setOrientationNatural()
@@ -108,7 +109,7 @@ class BaselineProfileGenerator {
 
     private fun MacrobenchmarkScope.exerciseControllersJourney() {
         navigateToTab(LABEL_CONTROLLERS, By.text(LABEL_ADD))
-        waitForObject(By.text(LABEL_SENDS_TO), LABEL_SENDS_TO)
+        waitForObject(By.text(LABEL_BINDING), LABEL_BINDING)
         flingScrollable(passes = REALISTIC_FLING_PASSES)
         openAndCloseDetail(CONTROLLER_DETAIL_SPEC)
     }
@@ -136,15 +137,11 @@ class BaselineProfileGenerator {
     }
 
     private fun MacrobenchmarkScope.openAndDismissCardContextMenu() {
-        val target = device.findObject(By.text(LABEL_SENDS_TO)) ?: device.findObject(By.text(LABEL_SESSION)) ?: return
+        val target = checkNotNull(device.findObject(By.text(LABEL_EMULATE_AS))) { "Missing Home binding card" }
         target.longClick()
-        val opened = device.wait(Until.hasObject(By.text(LABEL_OPEN)), CONTEXT_MENU_SETTLE_MS)
-        if (opened) {
-            val dismissed = device.pressBack()
-            if (!dismissed) device.waitForIdle()
-            val gone = device.wait(Until.gone(By.text(LABEL_OPEN)), CONTEXT_MENU_SETTLE_MS)
-            if (!gone) device.waitForIdle()
-        }
+        check(device.wait(Until.hasObject(By.text(LABEL_OPEN)), CONTEXT_MENU_SETTLE_MS)) { "Binding menu did not open" }
+        check(device.pressBack()) { "Back failed to dismiss the binding menu" }
+        waitUntilGone(By.text(LABEL_OPEN), "Binding menu")
         device.waitForIdle()
     }
 

@@ -32,7 +32,9 @@ internal const val BENCH_FIXTURE_STRESS = "stress"
 
 internal const val REALISTIC_CONTROLLER_COUNT = 6
 internal const val REALISTIC_PC_COUNT = 6
-internal const val STRESS_CONTROLLER_COUNT = 50
+
+// The fixture binds the on-screen pad and skips every fifth physical pad. 1 + 123 - 24 = 100 Home cards.
+internal const val STRESS_CONTROLLER_COUNT = 124
 internal const val STRESS_PC_COUNT = 50
 internal const val LIVE_TELEMETRY_TICK_MS = 500L
 
@@ -42,7 +44,10 @@ internal const val LABEL_CONNECTIONS = "Connections"
 internal const val LABEL_SETTINGS = "Settings"
 internal const val LABEL_DISH = "DISH"
 internal const val LABEL_ADD = "Add"
-internal const val LABEL_SENDS_TO = "Sends to"
+internal const val LABEL_BINDING = "Binding"
+internal const val LABEL_EDIT_BINDING = "Edit binding"
+internal const val LABEL_CONTROLLER_SETTINGS = "Controller settings"
+internal const val LABEL_SLOT = "Slot"
 internal const val LABEL_EMULATE_AS = "Emulate as"
 internal const val LABEL_SESSION = "Session"
 internal const val LABEL_OPEN = "Open"
@@ -64,8 +69,8 @@ internal const val LABEL_BT_UNSUPPORTED = "Bluetooth HID requires Android 9+"
 internal const val LABEL_DEVICE_NAME = "Device name"
 internal const val LABEL_THEME_DARK = "Dark"
 internal const val LABEL_THEME_SYSTEM = "System"
-internal const val LABEL_WHAT_REACHES_GAME = "What reaches your game"
 internal const val LABEL_INSPECT_HOST = "Inspect host"
+internal const val LABEL_NO_ACTIVE_BINDINGS = "No active bindings"
 internal const val LABEL_NO_CONTROLLERS_YET = "No controllers yet"
 internal const val LABEL_BENCH_DUALSENSE = "DualSense Wireless"
 internal const val LABEL_BENCH_GAMING_PC = "Gaming PC"
@@ -130,13 +135,24 @@ internal val STRESS_LIVE_TELEMETRY_LAUNCH =
         tickMs = LIVE_TELEMETRY_TICK_MS,
     )
 
+internal val BINDING_DETAIL_SPEC =
+    DetailJourneySpec(
+        primaryLabel = LABEL_EMULATE_AS,
+        fallbackLabel = LABEL_SLOT,
+        detailReady = By.text(LABEL_CONTROLLER_SETTINGS),
+        fallbackDetailReady = By.desc(LABEL_BACK),
+        detailName = LABEL_EDIT_BINDING,
+        returnReady = By.text(LABEL_DISH),
+        returnName = LABEL_HOME,
+    )
+
 internal val CONTROLLER_DETAIL_SPEC =
     DetailJourneySpec(
         primaryLabel = LABEL_BENCH_DUALSENSE,
-        fallbackLabel = LABEL_SENDS_TO,
-        detailReady = By.text(Pattern.compile("$LABEL_WHAT_REACHES_GAME|$LABEL_EMULATE_AS")),
-        fallbackDetailReady = By.desc(LABEL_BACK),
-        detailName = LABEL_WHAT_REACHES_GAME,
+        fallbackLabel = LABEL_BINDING,
+        detailReady = By.desc(LABEL_BACK),
+        fallbackDetailReady = By.text(LABEL_BINDING.uppercase()),
+        detailName = LABEL_CONTROLLER_SETTINGS,
         returnReady = By.text(LABEL_ADD),
         returnName = LABEL_CONTROLLERS,
     )
@@ -202,7 +218,7 @@ internal fun MacrobenchmarkScope.openAndCloseDetail(spec: DetailJourneySpec) {
     val card =
         device.findObject(By.text(spec.primaryLabel))
             ?: device.findObject(By.text(spec.fallbackLabel))
-            ?: return
+            ?: error("No card found for ${spec.detailName}")
     card.click()
     val detailOpened =
         device.wait(Until.hasObject(spec.detailReady), TAB_CLICK_SETTLE_MS) ||
