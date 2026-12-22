@@ -49,7 +49,7 @@ internal fun buildEditBindingUi(
     val hostId = draft?.hostId
     val selectedHost = configState.selectedHost
     val lastUsed = hostId?.let(bindingViewModel::lastUsedTypeFor)
-    val live = isRowLiveForBinding(row)
+    val liveRow = row?.takeIf(::isRowLiveForBinding)
     return EditBindingUi(
         slotId = slotId,
         name = name,
@@ -57,7 +57,7 @@ internal fun buildEditBindingUi(
         status = resolveEditBindingStatus(context, row, configState, bindingDisplay),
         controllerPresent = if (configState.loaded) configState.controllerPresent else row != null,
         isBound = row?.slot?.boundConnectionId != null || snap?.bound == true,
-        isStreaming = live,
+        isStreaming = liveRow != null,
         boundHostLabel = row?.slot?.boundStatus?.label ?: hostId?.let { configState.knownHostLabels[it] },
         emulateLabel = draft?.type?.let(bindingViewModel::typeLabel),
         hosts = mapDestinationHosts(context, configState, hostMetaById).toDishList(),
@@ -74,8 +74,8 @@ internal fun buildEditBindingUi(
         features = previewFeatureChips(context, configState, row?.motionCap).toDishList(),
         canSwitchToDirect = canSwitchToDirectFor(row, configState),
         micNeedsPermission = configState.micNeedsPermission,
-        canOpenGamepad = live && row?.slot?.inputType == SlotInputType.VIRTUAL,
-        canOpenTouchpad = live && row?.slot?.inputType == SlotInputType.PHYSICAL && row.pointer?.touchpadOpenable == true,
+        canOpenGamepad = liveRow?.slot?.inputType == SlotInputType.VIRTUAL,
+        canOpenTouchpad = liveRow?.slot?.inputType == SlotInputType.PHYSICAL && liveRow.pointer?.touchpadOpenable == true,
         liveSlotFact = liveSlotFactFor(context, bindingDisplay),
         isDirty = configState.isDirty,
         canApply = configState.canApply,
@@ -84,9 +84,8 @@ internal fun buildEditBindingUi(
     )
 }
 
-private fun isRowLiveForBinding(row: ControllerRow?): Boolean =
-    row != null &&
-        !row.slot.isDisconnecting &&
+private fun isRowLiveForBinding(row: ControllerRow): Boolean =
+    !row.slot.isDisconnecting &&
         !isPathUnreadable(row.pathCard) &&
         isSlotStreaming(row.slot.boundStatus, row.slotAssignment)
 
