@@ -37,6 +37,8 @@ import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
 import com.tinkernorth.dish.ui.connections.MoonlightRow
 import com.tinkernorth.dish.ui.connections.SatelliteRow
 import com.tinkernorth.dish.ui.kit.DishTone
+import com.tinkernorth.dish.ui.kit.toDishList
+import com.tinkernorth.dish.ui.kit.visibleBindingGlyphs
 import com.tinkernorth.dish.ui.main.APPLY_ERROR_OK
 import com.tinkernorth.dish.ui.main.APPLY_ERROR_SLOTS_FULL
 import com.tinkernorth.dish.ui.main.BindingFixTarget
@@ -68,7 +70,6 @@ import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -114,7 +115,154 @@ class D88FourObjectIaTest {
         val ui = requireNotNull(bindingCardUiFrom(context, liveRow, rttMs = 4L))
         assertEquals("500 Hz · 4 ms", ui.rates.value)
         assertEquals(DishTone.ON_SURFACE, ui.rates.tone)
-        assertNull(ui.primaryAction)
+        assertEquals("res:${R.string.dish_edit_binding}", ui.editActionLabel)
+    }
+
+    @Test
+    fun `Home keeps play in the binding menu and shows motion input and round trip together`() {
+        val sat = connection("sat-1", "Den PC", ConnectionKind.SATELLITE, LinkState.Connected)
+        val capabilities = CapabilitySet(setOf(Feature.MOTION, Feature.GAMEPAD))
+        val row =
+            row(
+                slot = slot(VIRTUAL_SLOT_ID, "On-screen", SlotInputType.VIRTUAL, sat),
+                assignment = SlotAssignment(slotNumber = 1, registered = true),
+                inputRates = SlotInputRates(gyroHz = 250),
+                motionCap = SlotCapabilities(capabilities, capabilities, capabilities, capabilities, capabilities, CapabilitySet.EMPTY),
+            )
+        val ui = requireNotNull(bindingCardUiFrom(context, row, rttMs = 4L))
+        assertTrue(ui.rates.value.contains("250 Hz"))
+        assertTrue(ui.rates.value.contains("≤120 Hz"))
+        assertTrue(ui.rates.value.contains("4 ms"))
+        assertTrue(resolveBindingCardMenuItems(context, row).any { it.id == MENU_BINDING_PRIMARY })
+    }
+
+    @Test
+    fun `Home shares the other places' actual cards and has no readiness strips`() {
+        val source = File(sourceRoot, "ui/screens/HomeScreenSections.kt").readText()
+        assertFalse(source.contains("HomeReadinessStripRow"))
+        assertTrue(source.contains("ControllerCardListItem("))
+        assertTrue(source.contains("ConnectionsCardRow("))
+    }
+
+    @Test
+    fun `active directions exclude stopped or disabled features and paused routes exclude every live feature`() {
+        val sat = connection("sat", "Den PC", ConnectionKind.SATELLITE, LinkState.Connected)
+        val all = CapabilitySet(Feature.entries.toSet())
+        val enabled = CapabilitySet(all.features - Feature.MIC)
+        val stopped = CapabilitySet(setOf(Feature.SPEAKER, Feature.LIGHTBAR))
+        val row =
+            row(
+                slot = slot("1", bound = sat),
+                assignment = SlotAssignment(slotNumber = 1, registered = true),
+                motionCap = SlotCapabilities(all, all, all, all, enabled, stopped),
+                pointer = PointerSlotUi(mode = "ds4", touchpadOpenable = true, mouseOpenable = true),
+                inputRates = SlotInputRates(controllerHz = 200),
+            )
+        val ui = requireNotNull(bindingCardUiFrom(context, row))
+        assertEquals(
+            listOf(R.drawable.ic_gamepad, R.drawable.ic_motion, R.drawable.ic_touchpad, R.drawable.ic_gamepad_virtual),
+            ui.toDestination.glyphs.map { it.iconRes },
+        )
+        assertEquals(
+            listOf(
+                R.drawable.ic_rumble,
+                R.drawable.ic_trigger_rumble,
+                R.drawable.ic_trigger_effects,
+                R.drawable.ic_player_leds,
+                R.drawable.ic_rumble,
+            ),
+            ui.fromDestination.glyphs.map { it.iconRes },
+        )
+        assertTrue(ui.rates.value.contains("200 Hz"))
+        assertFalse(ui.rates.value.contains("· 0 Hz"))
+        val measured = row.copy(inputRates = SlotInputRates(controllerHz = 200, gyroHz = 90))
+        val measuredRates = requireNotNull(bindingCardUiFrom(context, measured)).rates.value
+        assertTrue(measuredRates.contains("200 Hz"))
+        assertTrue(measuredRates.contains("90 Hz"))
+        val paused = requireNotNull(bindingCardUiFrom(context, row.copy(slot = row.slot.copy(isDisconnecting = true))))
+        assertTrue(paused.paused)
+        assertTrue(paused.toDestination.glyphs.isEmpty())
+        assertTrue(paused.fromDestination.glyphs.isEmpty())
+        assertEquals("res:${R.string.dish_paused}", paused.rates.value)
+    }
+
+    @Test
+    fun `a mouse routed trackpad and a denied microphone are absent while hardware buttons remain live`() {
+        val sat = connection("sat", "Den PC", ConnectionKind.SATELLITE, LinkState.Connected)
+        val all = CapabilitySet(setOf(Feature.TOUCHPAD, Feature.MIC, Feature.EXTENDED_BUTTONS))
+        val switches = CapabilitySet(setOf(Feature.TOUCHPAD, Feature.MIC))
+        val row =
+            row(
+                slot = slot("1", bound = sat),
+                assignment = SlotAssignment(slotNumber = 1, registered = true),
+                motionCap = SlotCapabilities(all, all, all, all, switches, CapabilitySet.EMPTY),
+                pointer = PointerSlotUi(mode = "mouse", touchpadOpenable = true, mouseOpenable = true),
+            )
+        val card = requireNotNull(mapBindingCard(row))
+        assertEquals(setOf(Feature.EXTENDED_BUTTONS), card.liveFeatures.features)
+        val granted = requireNotNull(mapBindingCard(row, micPermissionGranted = true))
+        assertEquals(setOf(Feature.MIC, Feature.EXTENDED_BUTTONS), granted.liveFeatures.features)
+    }
+
+    @Test
+    fun `a connected PC pending registration has no measurements before its first assignment`() {
+        val sat =
+            connection("sat", "Den PC", ConnectionKind.SATELLITE, LinkState.Connected)
+                .copy(boundSlotIds = listOf("1"), unregisteredSlotIds = setOf("1"))
+        val card = requireNotNull(mapBindingCard(row(slot = slot("1", bound = sat))))
+        assertEquals(BindingRatesDisplay.Paused, card.rates)
+        assertEquals(CardTextSpec.Text(R.string.dish_checking), card.status.text)
+    }
+
+    @Test
+    fun `a binding stays on Home while its destination summary loads`() {
+        val pending = row(slot = slot("1").copy(boundConnectionId = "sat"))
+        val card = requireNotNull(bindingCardUiFrom(context, pending))
+        assertEquals("1", card.id)
+        assertTrue(card.paused)
+        assertEquals("res:${R.string.dish_checking}", card.status.label)
+        assertTrue(availableControllerRows(listOf(pending)).isEmpty())
+        assertTrue(card.toDestination.glyphs.isEmpty())
+        assertTrue(card.fromDestination.glyphs.isEmpty())
+    }
+
+    @Test
+    fun `mic feedback only appears on the on-screen pad and a Direct pad with a lamp`() {
+        val sat = connection("sat", "Den PC", ConnectionKind.SATELLITE, LinkState.Connected)
+        val mic = CapabilitySet(setOf(Feature.MIC))
+        val row =
+            row(
+                slot = slot("1", bound = sat),
+                assignment = SlotAssignment(slotNumber = 1, registered = true),
+                motionCap = SlotCapabilities(mic, mic, mic, mic, mic, CapabilitySet.EMPTY),
+            )
+        val virtual = row.copy(slot = slot(VIRTUAL_SLOT_ID, "On-screen", SlotInputType.VIRTUAL, sat))
+        val direct = row.copy(pathCard = usbDirectPath().copy(direct = PathCapabilities(true, true, micMuteLed = true)))
+        val standard = requireNotNull(bindingCardUiFrom(context, row, micPermissionGranted = true))
+        assertTrue(standard.fromDestination.glyphs.isEmpty())
+        listOf(virtual, direct).forEach { source ->
+            val card = requireNotNull(bindingCardUiFrom(context, source, micPermissionGranted = true))
+            assertTrue(card.fromDestination.description.contains("res:${R.string.feature_mic_mute_led}"))
+            val denied = requireNotNull(bindingCardUiFrom(context, source))
+            assertTrue(denied.fromDestination.glyphs.isEmpty())
+        }
+    }
+
+    @Test
+    fun `missing measurements do not repeat the live status or invent a measured rate`() {
+        val pc = connection("sat", "Den PC", ConnectionKind.SATELLITE, LinkState.Connected)
+        val pending = row(slot = slot("1", bound = pc), assignment = SlotAssignment(slotNumber = 1, registered = true))
+        val ui = requireNotNull(bindingCardUiFrom(context, pending))
+        assertEquals("res:${R.string.dish_streaming}", ui.status.label)
+        assertEquals("–", ui.rates.value)
+    }
+
+    @Test
+    fun `direction overflow keeps every complete glyph or reserves room for the ellipsis`() {
+        assertEquals(3, visibleBindingGlyphs(3, 60, 16, 6, 12))
+        assertEquals(2, visibleBindingGlyphs(3, 59, 16, 6, 12))
+        assertEquals(0, visibleBindingGlyphs(3, 9, 16, 6, 12))
+        assertEquals(0, visibleBindingGlyphs(0, 36, 16, 6, 12))
     }
 
     @Test
@@ -308,76 +456,104 @@ class D88FourObjectIaTest {
     }
 
     // -------------------------------------------------------------------------
-    // 3. Place 1 Home: Readiness Strips & Pure-Bindings Architecture Guard
-    // -------------------------------------------------------------------------
+    // 3. Shared inventories on Home
 
     @Test
-    fun `buildHomeReadinessStrips handles single PC, multi PC, Bluetooth connections, streaming suppression, and unbound pads`() {
-        val satA = connection("sat-1", "Den PC", ConnectionKind.SATELLITE, LinkState.Ready)
-        val satB = connection("sat-2", "Desk PC", ConnectionKind.SATELLITE, LinkState.Connected)
-        val bt = connection("bt-1", "Living Room TV", ConnectionKind.BLUETOOTH, LinkState.Ready)
-        val unboundPad = slot("pad-1", "DualSense", SlotInputType.PHYSICAL, bound = null)
-        val secondUnboundPad = slot("pad-2", "Xbox Pad", SlotInputType.PHYSICAL, bound = null)
-        val virtualSlot = slot(VIRTUAL_SLOT_ID, "On-screen", SlotInputType.VIRTUAL, bound = null)
-
-        val single =
-            buildHomeReadinessStrips(
-                context = context,
-                mainUi = MainUiState(slots = listOf(virtualSlot, unboundPad), connections = listOf(satA)),
-                connections = listOf(satA),
+    fun `Home shows only unbound physical controllers and moves disconnecting controllers behind connected ones`() {
+        val pc = connection("sat", "Den PC", ConnectionKind.SATELLITE, LinkState.Saved)
+        val rows =
+            listOf(
+                row(slot("absent", disconnecting = true)),
+                row(slot("bound", bound = pc)),
+                row(slot(VIRTUAL_SLOT_ID, inputType = SlotInputType.VIRTUAL)),
+                row(slot("live")),
+                row(slot("pending").copy(boundConnectionId = "delayed")),
+                row(slot("second")),
             )
-        assertEquals("res:${R.string.home_ready_single}:Den PC", single.first?.label)
-        assertEquals("plural:${R.plurals.home_controllers_ready_to_bind}:1", single.second?.label)
-        assertEquals("pad-1", single.third)
-
-        val multiPc =
-            buildHomeReadinessStrips(
-                context = context,
-                mainUi = MainUiState(slots = listOf(virtualSlot, unboundPad, secondUnboundPad), connections = listOf(satA, satB)),
-                connections = listOf(satA, satB),
-            )
-        assertEquals("plural:${R.plurals.home_pcs_ready}:2", multiPc.first?.label)
-        assertEquals("plural:${R.plurals.home_controllers_ready_to_bind}:2", multiPc.second?.label)
-        assertNull(multiPc.third)
-
-        val withBt =
-            buildHomeReadinessStrips(
-                context = context,
-                mainUi = MainUiState(slots = listOf(virtualSlot), connections = listOf(satA, bt)),
-                connections = listOf(satA, bt),
-            )
-        assertEquals("plural:${R.plurals.home_connections_ready}:2", withBt.first?.label)
-        assertNull(withBt.second)
-
-        val boundStreaming = slot("pad-3", "Pro Controller", SlotInputType.PHYSICAL, bound = satB)
-        val streaming =
-            buildHomeReadinessStrips(
-                context = context,
-                mainUi =
-                    MainUiState(
-                        slots = listOf(virtualSlot, boundStreaming, unboundPad),
-                        connections = listOf(satA, satB),
-                        slotAssignments = mapOf("pad-3" to SlotAssignment(1, 16, registered = true)),
-                    ),
-                connections = listOf(satA, satB),
-            )
-        assertNull(streaming.first)
-        assertNotNull(streaming.second)
-        assertEquals("pad-1", streaming.third)
+        val available = availableControllerRows(rows)
+        assertEquals(listOf("live", "second", "absent"), available.map { it.slot.id })
+        val cards = available.map { controllerCardUiFrom(context, it) }.toDishList()
+        assertTrue(homeShowsHeaderAddBinding(HomeScreenUi(controllers = cards)))
+        assertFalse(homeShowsHeaderAddBinding(HomeScreenUi()))
     }
 
     @Test
-    fun `Home screens are pure Bindings only and Settings removes PadArrange and PadTitleBar`() {
-        val homeSource = File(sourceRoot, "ui/screens/HomeScreen.kt").readText()
-        val homeSectionsSource = File(sourceRoot, "ui/screens/HomeScreenSections.kt").readText()
-        assertFalse(homeSource.contains("DishControllerCard"))
-        assertFalse(homeSource.contains("DishPcCard"))
-        assertFalse(homeSectionsSource.contains("DishControllerCard"))
-        assertFalse(homeSectionsSource.contains("DishPcCard"))
-        assertTrue(homeSectionsSource.contains("DishBindingCard"))
+    fun `Home ranks only confirmed live slots and excludes full online or newly found PCs`() {
+        val sat = connection("sat", "Den PC", ConnectionKind.SATELLITE, LinkState.Connected)
+        val saved = sat.copy(id = "saved", live = LinkState.Saved, boundSlotIds = listOf("stale"))
+        val ready = sat.copy(id = "ready", live = LinkState.Ready)
+        val waiting = sat.copy(id = "pending", boundSlotIds = listOf("3"), unregisteredSlotIds = setOf("3"))
+        val one = sat.copy(id = "one", boundSlotIds = listOf("1"))
+        val two = sat.copy(id = "two", boundSlotIds = listOf("2", "4"))
+        val rows =
+            listOf(
+                SatelliteRow.Known(saved, maxSlots = 1),
+                SatelliteRow.Known(ready),
+                SatelliteRow.Known(sat.copy(live = LinkState.Found)),
+                SatelliteRow.Known(one, otherSlots = 8),
+                SatelliteRow.Known(waiting),
+                SatelliteRow.Known(two),
+                SatelliteRow.Known(one.copy(id = "full"), otherSlots = 1, maxSlots = 2),
+            )
+        val state = ConnectionsUiState.Empty.copy(satelliteRows = rows)
+        val controllers =
+            listOf(
+                row(slot("1", bound = one), SlotAssignment(slotNumber = 1, registered = true)),
+                row(slot("2", bound = two), SlotAssignment(slotNumber = 1, registered = true)),
+                row(slot("3", bound = waiting)),
+                row(slot("4", bound = two), SlotAssignment(slotNumber = 2, registered = true)),
+            ).associateBy { it.slot.id }
+        val cards = availableConnectionCards(context, state, controllers)
+        assertEquals(listOf("two", "one", "ready", "pending", "saved"), cards.map { it.id })
+        assertTrue(homeShowsHeaderAddBinding(HomeScreenUi(connections = cards)))
+        assertEquals(6, partitionedPcCardsFrom(context, state).paired.size)
+    }
 
-        assertFalse(homeShowsHeaderAddBinding(HomeScreenUi()))
+    @Test
+    fun `Home counts only live local Moonlight assignments and skips disconnecting or moved pads`() {
+        val pc = connection("sat", "Den PC", ConnectionKind.SATELLITE, LinkState.Connected)
+        val moon = pc.copy(id = "moon", kind = ConnectionKind.MOONLIGHT, boundSlotIds = listOf("1", "2", "3"))
+        val state =
+            ConnectionsUiState.Empty.copy(
+                satelliteRows = listOf(SatelliteRow.Known(pc)),
+                moonlightRows = listOf(MoonlightRow.Known(moon, MoonlightTrustState.PAIRED, controllerCount = 3)),
+            )
+        val active = SlotAssignment(slotNumber = 1, registered = true)
+        val rows =
+            mapOf(
+                "1" to row(slot("1", bound = moon)),
+                "2" to row(slot("2", bound = moon, disconnecting = true), active),
+                "3" to row(slot("3", bound = pc), active),
+            )
+        assertEquals(listOf("sat", "moon"), availableConnectionCards(context, state, rows).map { it.id })
+        val playing = rows + ("1" to row(slot("1", bound = moon), active))
+        assertEquals(listOf("moon", "sat"), availableConnectionCards(context, state, playing).map { it.id })
+    }
 
+    @Test
+    fun `Home respects one pad Bluetooth capacity and Moonlight pairing`() {
+        val bt = connection("bt", "Living Room TV", ConnectionKind.BLUETOOTH, LinkState.Connected)
+        val moon = bt.copy(id = "moon", kind = ConnectionKind.MOONLIGHT)
+        val state =
+            ConnectionsUiState.Empty.copy(
+                bluetoothSummaries =
+                    listOf(
+                        bt,
+                        bt.copy(id = "full", boundSlotIds = listOf("1")),
+                        bt.copy(id = "found", live = LinkState.Found),
+                    ),
+                moonlightRows =
+                    listOf(
+                        MoonlightRow.Known(moon, MoonlightTrustState.PAIRED, controllerCount = 0),
+                        MoonlightRow.Known(moon.copy(id = "busy"), MoonlightTrustState.PAIRED, controllerCount = 4),
+                    ),
+            )
+        val cards = availableConnectionCards(context, state, emptyMap())
+        assertEquals(listOf("moon", "bt"), cards.map { it.id })
+    }
+
+    @Test
+    fun `Settings removes PadArrange and PadTitleBar`() {
         val settingsSource = File(sourceRoot, "ui/screens/SettingsScreen.kt").readText()
         val settingsSectionsSource = File(sourceRoot, "ui/screens/SettingsSections.kt").readText()
         assertFalse(settingsSource.contains("PadArrange"))

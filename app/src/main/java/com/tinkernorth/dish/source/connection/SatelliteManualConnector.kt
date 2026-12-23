@@ -127,8 +127,8 @@ private val SATELLITE_CAPABILITY_KEYS =
         "controllerAudio",
     )
 
-private fun HttpReply?.isOkSatelliteReply(): Boolean {
-    val trusted = this != null && !unreachable && !pinMismatch
+private fun HttpReply.isOkSatelliteReply(): Boolean {
+    val trusted = !unreachable && !pinMismatch
     return trusted && status == HttpURLConnection.HTTP_OK
 }
 
@@ -147,8 +147,7 @@ internal fun isValidSatelliteCatalogReply(
     reply: HttpReply?,
     json: Json,
 ): Boolean {
-    if (!reply.isOkSatelliteReply()) return false
-    val body = reply?.body ?: return false
+    val body = reply?.takeIf { it.isOkSatelliteReply() }?.body ?: return false
     val decoded = runCatching { json.decodeFromString(CatalogDto.serializer(), body) }.getOrNull()
     return decoded != null && decoded.controllerTypes.isNotEmpty()
 }

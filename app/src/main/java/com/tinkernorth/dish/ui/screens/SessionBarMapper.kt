@@ -46,14 +46,14 @@ fun mapSessionBar(
             single != null -> strings.connectedMouseReady(single.pcName)
             else -> strings.streamingToMultiple(entries.size, totalPads)
         }
-    val detail = single?.detail ?: entries.joinToString(separator = " · ", transform = DishSessionEntryUi::pcName)
+    val detail = single?.detail.orEmpty()
     return DishSessionBarUi(
         visible = true,
         summaryText = summary,
         detailText = detail,
         micLive = micState != MicIndicatorState.HIDDEN,
         micMuted = micState == MicIndicatorState.MUTED,
-        canOpenMouse = entries.any(DishSessionEntryUi::canOpenMouse),
+        canOpenMouse = single?.canOpenMouse == true,
         canDim = playState.playing.isNotEmpty() || totalPads > 0,
         canFloatTile = canFloatTile && hasDirectPad,
         canKeepInBackground = hasDirectPad,

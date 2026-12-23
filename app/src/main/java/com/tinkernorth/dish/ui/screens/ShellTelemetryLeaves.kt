@@ -45,6 +45,7 @@ import com.tinkernorth.dish.ui.main.RatesDisplay
 import com.tinkernorth.dish.ui.main.SlotInputType
 import com.tinkernorth.dish.ui.main.bindingRatesDisplayFor
 import com.tinkernorth.dish.ui.main.controllerRatesDisplayFor
+import com.tinkernorth.dish.ui.main.isBindingStreaming
 import com.tinkernorth.dish.ui.main.isPathUnreadable
 import com.tinkernorth.dish.ui.main.isSlotStreaming
 import com.tinkernorth.dish.ui.theme.DishSpace
@@ -105,13 +106,14 @@ internal fun BindingRateLeaf(
     main: MainViewModel,
 ) {
     val currentRow = row ?: return
-    val bound = currentRow.slot.boundStatus ?: return
+    val bound = currentRow.slot.boundStatus
     val context = LocalContext.current
     val rates =
         when {
-            isPathUnreadable(currentRow.pathCard) ||
+            bound == null ||
+                isPathUnreadable(currentRow.pathCard) ||
                 currentRow.slot.isDisconnecting ||
-                !isSlotStreaming(bound, currentRow.slotAssignment) ->
+                !isBindingStreaming(currentRow.slot, bound, currentRow.slotAssignment) ->
                 BindingRatesDisplay.Paused
             bound.kind == ConnectionKind.BLUETOOTH -> BindingRatesDisplay.DirectLink
             else -> collectLiveBindingRates(slotId = slotId, row = currentRow, bound = bound, main = main)

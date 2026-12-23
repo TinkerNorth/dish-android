@@ -382,24 +382,24 @@ class LeavingDishIntegrationTest : DirectPadDeviceTest() {
     // bottom navigation chrome inside window bounds.
     @Test
     fun withADirectPadPlayingTheStreamingPillFitsTheRoomScreensLeaveForIt() {
-        aDirectPadBoundToASatellite()
+        val pcName = aDirectPadBoundToASatellite().server().name
         ActivityScenario.launch(MainActivity::class.java).use {
             assertTrue(await(condition = ::isPlaying))
             assertTrue(
                 "the session bar should show its buttons within chrome bounds",
-                await(condition = ::sessionBarShowsButtonsAboveNav),
+                await { sessionBarShowsButtonsAboveNav(pcName) },
             )
         }
     }
 
-    private fun sessionBarShowsButtonsAboveNav(): Boolean {
+    private fun sessionBarShowsButtonsAboveNav(pcName: String): Boolean {
         val root = activeWindowRoot(context.packageName) ?: return false
         val rootBounds = visibleBounds(root)
         val requiredLabels =
             buildList {
                 add(context.getString(R.string.settings_leave_background))
                 add(context.getString(R.string.session_bar_dim))
-                add(context.getString(R.string.dish_open_mouse))
+                add(context.getString(R.string.session_bar_open_mouse_on, pcName))
                 if (canFloat()) add(context.getString(R.string.streaming_notification_float))
             }
         val buttons =

@@ -3,13 +3,11 @@
 
 package com.tinkernorth.dish.ui.kit
 
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -24,13 +22,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
@@ -42,12 +44,6 @@ import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
 import com.tinkernorth.dish.ui.theme.dishFloatingShadow
 
-/**
- * Docked live session bar (S0-S9, D-62, D-75, D-80): surfaces active streaming status,
- * live microphone chip, quick Open mouse, OLED Dim, Float tile, and Background actions.
- * Compacts to a single-row 44–48 dp strip in `CompactHeight` and bounds any expanded multi-PC
- * list inside a scrollable container.
- */
 @Composable
 fun DishSessionBar(
     ui: DishSessionBarUi,
@@ -66,278 +62,189 @@ fun DishSessionBar(
 ) {
     if (!ui.visible) return
     var expanded by rememberSaveable { mutableStateOf(false) }
-    val multiPc = ui.entries.size > 1
-    val outerPadding = if (compact) CompactBarPadding else RegularBarPadding
-    val colors = DishTheme.colors
-    val floatingShadow = dishFloatingShadow(colors)
-    Column(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .shadow(
-                    elevation = floatingShadow.offsetY,
-                    shape = DishShape.floating,
-                    clip = false,
-                    ambientColor = floatingShadow.color,
-                    spotColor = floatingShadow.color,
-                ).drawDishSurface(
-                    shape = DishShape.floating,
-                    fillColor = colors.surfaceFloating,
-                    borderColor = colors.outlineStrong,
-                ).padding(outerPadding),
-    ) {
-        SessionBarHeaderRow(
-            ui = ui,
-            compact = compact,
-            micLiveLabel = micLiveLabel,
-            openMouseLabel = openMouseLabel,
-            dimLabel = dimLabel,
-            floatLabel = floatLabel,
-            backgroundLabel = backgroundLabel,
-            multiPc = multiPc,
-            expanded = expanded,
-            onExpandToggle = { expanded = !expanded },
-            onOpenMouse = { onOpenMouse(ui.entries.firstOrNull()?.connectionId) },
-            onDimNow = onDimNow,
-            onFloatTile = onFloatTile,
-            onKeepInBackground = onKeepInBackground,
-            onToggleMicMute = onToggleMicMute,
-        )
-        if (multiPc && expanded) {
-            DishDivider(
-                color = colors.outlineSubtle,
-                modifier = Modifier.padding(top = if (compact) DishSpace.s2 else DishSpace.s4, bottom = DishSpace.s2),
-            )
-            SessionEntriesList(
-                entries = ui.entries,
+    val singleMouse = ui.entries.singleOrNull()?.takeIf { it.canOpenMouse }
+    val outerPadding = if (compact || !expanded) CompactBarPadding else RegularBarPadding
+    Column(modifier = modifier.sessionSurface(outerPadding)) {
+        val onMouse: () -> Unit = { singleMouse?.let { onOpenMouse(it.connectionId) } }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (expanded) {
+                SessionBarSummaryLabel(ui, modifier = Modifier.weight(1f))
+            } else {
+                CompactSessionActions(
+                    ui = ui,
+                    mouseLabel = singleMouse?.let { stringResource(R.string.session_bar_open_mouse_on, it.pcName) },
+                    dimLabel = dimLabel,
+                    floatLabel = floatLabel,
+                    backgroundLabel = backgroundLabel,
+                    onOpenMouse = onMouse,
+                    onDimNow = onDimNow,
+                    onFloatTile = onFloatTile,
+                    onKeepInBackground = onKeepInBackground,
+                    onToggleMicMute = onToggleMicMute,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+            }
+            SessionDisclosure(ui, expanded, onToggle = { expanded = !expanded })
+        }
+        if (expanded) {
+            ExpandedSessionActions(
+                ui = ui,
+                micLiveLabel = micLiveLabel,
                 openMouseLabel = openMouseLabel,
+                dimLabel = dimLabel,
+                floatLabel = floatLabel,
+                backgroundLabel = backgroundLabel,
                 compact = compact,
                 onOpenMouse = onOpenMouse,
+                onSingleMouse = onMouse,
+                onDimNow = onDimNow,
+                onFloatTile = onFloatTile,
+                onKeepInBackground = onKeepInBackground,
+                onToggleMicMute = onToggleMicMute,
             )
         }
     }
 }
 
 @Composable
-private fun SessionBarHeaderRow(
-    ui: DishSessionBarUi,
-    compact: Boolean,
-    micLiveLabel: String,
-    openMouseLabel: String,
-    dimLabel: String,
-    floatLabel: String,
-    backgroundLabel: String,
-    multiPc: Boolean,
-    expanded: Boolean,
-    onExpandToggle: () -> Unit,
-    onOpenMouse: () -> Unit,
-    onDimNow: () -> Unit,
-    onFloatTile: () -> Unit,
-    onKeepInBackground: () -> Unit,
-    onToggleMicMute: () -> Unit,
-) {
-    if (compact) {
-        CompactSessionBarRow(
-            ui = ui,
-            micLiveLabel = micLiveLabel,
-            openMouseLabel = openMouseLabel,
-            dimLabel = dimLabel,
-            floatLabel = floatLabel,
-            multiPc = multiPc,
-            expanded = expanded,
-            onExpandToggle = onExpandToggle,
-            onOpenMouse = onOpenMouse,
-            onDimNow = onDimNow,
-            onFloatTile = onFloatTile,
-            onToggleMicMute = onToggleMicMute,
-        )
-    } else {
-        SessionBarPrimaryRow(
-            ui = ui,
-            micLiveLabel = micLiveLabel,
-            openMouseLabel = openMouseLabel,
-            dimLabel = dimLabel,
-            floatLabel = floatLabel,
-            backgroundLabel = backgroundLabel,
-            multiPc = multiPc,
-            expanded = expanded,
-            onExpandToggle = onExpandToggle,
-            onOpenMouse = onOpenMouse,
-            onDimNow = onDimNow,
-            onFloatTile = onFloatTile,
-            onKeepInBackground = onKeepInBackground,
-            onToggleMicMute = onToggleMicMute,
-        )
-    }
+private fun Modifier.sessionSurface(padding: PaddingValues): Modifier {
+    val colors = DishTheme.colors
+    val floatingShadow = dishFloatingShadow(colors)
+    return this
+        .shadow(
+            elevation = floatingShadow.offsetY,
+            shape = DishShape.floating,
+            clip = false,
+            ambientColor = floatingShadow.color,
+            spotColor = floatingShadow.color,
+        ).drawDishSurface(
+            shape = DishShape.floating,
+            fillColor = colors.surfaceFloating,
+            borderColor = colors.outlineStrong,
+        ).padding(padding)
 }
 
 @Composable
-private fun CompactSessionBarRow(
+private fun SessionDisclosure(
     ui: DishSessionBarUi,
-    micLiveLabel: String,
-    openMouseLabel: String,
-    dimLabel: String,
-    floatLabel: String,
-    multiPc: Boolean,
     expanded: Boolean,
-    onExpandToggle: () -> Unit,
-    onOpenMouse: () -> Unit,
-    onDimNow: () -> Unit,
-    onFloatTile: () -> Unit,
-    onToggleMicMute: () -> Unit,
+    onToggle: () -> Unit,
 ) {
-    val colors = DishTheme.colors
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
-        modifier = Modifier.fillMaxWidth().heightIn(min = COMPACT_ROW_MIN_HEIGHT),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
-            modifier = Modifier.weight(1f).sessionBarExpandToggle(multiPc, expanded, onExpandToggle),
-        ) {
-            DishStatusDot(tone = DishTone.SUCCESS)
-            DishText(
-                text = ui.summaryText,
-                style = DishType.caption,
-                color = colors.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (ui.micLive) MicLivePill(label = micLiveLabel, muted = ui.micMuted, onClick = onToggleMicMute)
-        if (ui.canOpenMouse) {
-            CompactSessionPillAction(label = openMouseLabel, iconRes = R.drawable.ic_mouse, filled = true, onClick = onOpenMouse)
-        }
-        if (ui.canFloatTile && floatLabel.isNotBlank()) {
-            CompactSessionPillAction(label = floatLabel, iconRes = R.drawable.ic_float_tile, filled = false, onClick = onFloatTile)
-        }
-        if (ui.canDim) CompactSessionPillAction(label = dimLabel, iconRes = null, filled = false, onClick = onDimNow)
-    }
-}
-
-@Composable
-private fun CompactSessionPillAction(
-    label: String,
-    iconRes: Int?,
-    filled: Boolean,
-    onClick: () -> Unit,
-) {
-    val colors = DishTheme.colors
-    val fill = if (filled) colors.primaryFill else colors.surfaceDim
-    val tint = if (filled) colors.onPrimaryFill else colors.primary
-    val ripple = remember(tint) { DishColorRipple(color = tint) }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(DishSpace.s2),
+    val label = stringResource(if (expanded) R.string.session_bar_collapse else R.string.session_bar_expand)
+    val state = stringResource(if (expanded) R.string.session_bar_state_expanded else R.string.session_bar_state_collapsed)
+    DishIconButton(
+        iconRes = R.drawable.ic_chevron_down,
+        contentDescription = if (expanded) label else "${ui.summaryText} · $label",
+        onClick = onToggle,
         modifier =
             Modifier
-                .dishMinTouchTarget()
-                .dishFocusRing(shape = DishShape.pill, color = colors.primary)
-                .clip(DishShape.pill)
-                .drawDishSurface(shape = DishShape.pill, fillColor = fill)
-                .clickable(
-                    interactionSource = null,
-                    indication = ripple,
-                    role = Role.Button,
-                    onClick = onClick,
-                ).padding(horizontal = DishSpace.s4, vertical = DishSpace.s2),
-    ) {
-        if (iconRes != null) {
-            DishIcon(
-                iconRes = iconRes,
-                tint = tint,
-                size = DishSize.glyphSm,
+                .semantics { stateDescription = state }
+                .rotate(if (expanded) 0f else 180f),
+    )
+}
+
+@Composable
+private fun CompactSessionActions(
+    ui: DishSessionBarUi,
+    mouseLabel: String?,
+    dimLabel: String,
+    floatLabel: String,
+    backgroundLabel: String,
+    onOpenMouse: () -> Unit,
+    onDimNow: () -> Unit,
+    onFloatTile: () -> Unit,
+    onKeepInBackground: () -> Unit,
+    onToggleMicMute: () -> Unit,
+    modifier: Modifier,
+) {
+    val colors = DishTheme.colors
+    DishWrapRow(horizontalSpacing = DishSpace.s0, modifier = modifier) {
+        if (ui.micLive) {
+            DishIconButton(
+                iconRes = if (ui.micMuted) R.drawable.ic_mic_off else R.drawable.ic_mic,
+                contentDescription = stringResource(if (ui.micMuted) R.string.mic_action_unmute else R.string.mic_action_mute),
+                tint = if (ui.micMuted) colors.muted else colors.micChipLive,
+                onClick = onToggleMicMute,
+                modifier = Modifier.semantics { toggleableState = ToggleableState(!ui.micMuted) },
             )
         }
-        DishText(
-            text = label,
-            style = DishType.caption,
-            color = tint,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        if (mouseLabel != null) DishIconButton(R.drawable.ic_mouse, mouseLabel, onOpenMouse, tint = colors.primary)
+        if (ui.canFloatTile && floatLabel.isNotBlank()) DishIconButton(R.drawable.ic_float_tile, floatLabel, onFloatTile)
+        if (ui.canKeepInBackground && backgroundLabel.isNotBlank()) {
+            DishIconButton(R.drawable.ic_background, backgroundLabel, onKeepInBackground)
+        }
+        if (ui.canDim) DishIconButton(R.drawable.ic_dim, dimLabel, onDimNow)
     }
 }
 
 @Composable
-private fun SessionBarPrimaryRow(
+private fun ExpandedSessionActions(
     ui: DishSessionBarUi,
     micLiveLabel: String,
     openMouseLabel: String,
     dimLabel: String,
     floatLabel: String,
     backgroundLabel: String,
-    multiPc: Boolean,
-    expanded: Boolean,
-    onExpandToggle: () -> Unit,
-    onOpenMouse: () -> Unit,
+    compact: Boolean,
+    onOpenMouse: (String) -> Unit,
+    onSingleMouse: () -> Unit,
     onDimNow: () -> Unit,
     onFloatTile: () -> Unit,
     onKeepInBackground: () -> Unit,
     onToggleMicMute: () -> Unit,
 ) {
-    DishWrapRow(
-        horizontalSpacing = DishSpace.s4,
-        verticalSpacing = DishSpace.s3,
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        SessionBarSummaryLabel(
-            summaryText = ui.summaryText,
-            detailText = ui.detailText,
-            multiPc = multiPc,
-            expanded = expanded,
-            onExpandToggle = onExpandToggle,
-        )
-        if (ui.micLive) {
-            MicLivePill(
-                label = micLiveLabel,
-                muted = ui.micMuted,
-                onClick = onToggleMicMute,
+    val maxHeight = if (compact) COMPACT_EXPANDED_LIST_MAX_HEIGHT else REGULAR_EXPANDED_LIST_MAX_HEIGHT
+    Column(modifier = Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState())) {
+        DishWrapRow(horizontalSpacing = DishSpace.s4, verticalSpacing = DishSpace.s3) {
+            if (ui.micLive) {
+                MicLivePill(
+                    label = if (ui.micMuted) stringResource(R.string.session_bar_mic_muted) else micLiveLabel,
+                    muted = ui.micMuted,
+                    onClick = onToggleMicMute,
+                )
+            }
+            SessionBarActionButtons(
+                ui = ui,
+                openMouseLabel = openMouseLabel,
+                dimLabel = dimLabel,
+                floatLabel = floatLabel,
+                backgroundLabel = backgroundLabel,
+                onOpenMouse = onSingleMouse,
+                onDimNow = onDimNow,
+                onFloatTile = onFloatTile,
+                onKeepInBackground = onKeepInBackground,
             )
         }
-        SessionBarActionButtons(
-            ui = ui,
-            openMouseLabel = openMouseLabel,
-            dimLabel = dimLabel,
-            floatLabel = floatLabel,
-            backgroundLabel = backgroundLabel,
-            onOpenMouse = onOpenMouse,
-            onDimNow = onDimNow,
-            onFloatTile = onFloatTile,
-            onKeepInBackground = onKeepInBackground,
-        )
+        if (ui.entries.size > 1) {
+            DishDivider(modifier = Modifier.padding(vertical = DishSpace.s2))
+            SessionEntriesList(ui.entries, openMouseLabel, onOpenMouse)
+        }
     }
 }
 
 @Composable
 private fun SessionBarSummaryLabel(
-    summaryText: String,
-    detailText: String,
-    multiPc: Boolean,
-    expanded: Boolean,
-    onExpandToggle: () -> Unit,
+    ui: DishSessionBarUi,
+    modifier: Modifier,
 ) {
     val colors = DishTheme.colors
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
-        modifier = Modifier.sessionBarExpandToggle(multiPc, expanded, onExpandToggle),
+        modifier = modifier,
     ) {
         DishStatusDot(tone = DishTone.SUCCESS)
         Column {
             DishText(
-                text = summaryText,
+                text = ui.summaryText,
                 style = DishType.detail,
                 color = colors.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (detailText.isNotBlank()) {
+            if (ui.detailText.isNotBlank()) {
                 DishText(
-                    text = detailText,
+                    text = ui.detailText,
                     style = DishType.caption,
                     color = colors.muted,
                     maxLines = 1,
@@ -360,7 +267,7 @@ private fun SessionBarActionButtons(
     onFloatTile: () -> Unit,
     onKeepInBackground: () -> Unit,
 ) {
-    if (ui.canOpenMouse) {
+    if (ui.canOpenMouse && ui.entries.size == 1) {
         DishTonalButton(
             text = openMouseLabel,
             onClick = onOpenMouse,
@@ -408,6 +315,7 @@ private fun MicLivePill(
             modifier =
                 Modifier
                     .dishMinTouchTarget()
+                    .semantics { toggleableState = ToggleableState(!muted) }
                     .dishFocusRing(shape = DishShape.pill, color = colors.primary)
                     .clip(DishShape.pill)
                     .drawDishSurface(shape = DishShape.pill, fillColor = fill)
@@ -432,19 +340,10 @@ private fun MicLivePill(
 private fun SessionEntriesList(
     entries: DishList<DishSessionEntryUi>,
     openMouseLabel: String,
-    compact: Boolean,
     onOpenMouse: (String) -> Unit,
 ) {
     val colors = DishTheme.colors
-    val maxHeight = if (compact) COMPACT_EXPANDED_LIST_MAX_HEIGHT else REGULAR_EXPANDED_LIST_MAX_HEIGHT
-    Column(
-        verticalArrangement = Arrangement.spacedBy(DishSpace.s3),
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .heightIn(max = maxHeight)
-                .verticalScroll(rememberScrollState()),
-    ) {
+    Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s3), modifier = Modifier.fillMaxWidth()) {
         for (entry in entries) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -468,8 +367,10 @@ private fun SessionEntriesList(
                     )
                 }
                 if (entry.canOpenMouse) {
+                    val spoken = stringResource(R.string.session_bar_open_mouse_on, entry.pcName)
                     DishTextButton(
                         text = openMouseLabel,
+                        modifier = Modifier.semantics { contentDescription = spoken },
                         onClick = { onOpenMouse(entry.connectionId) },
                     )
                 }
@@ -478,32 +379,7 @@ private fun SessionEntriesList(
     }
 }
 
-@Composable
-private fun Modifier.sessionBarExpandToggle(
-    multiPc: Boolean,
-    expanded: Boolean,
-    onExpandToggle: () -> Unit,
-): Modifier {
-    if (!multiPc) return this
-    val stateDesc =
-        stringResource(
-            id = if (expanded) R.string.session_bar_state_expanded else R.string.session_bar_state_collapsed,
-        )
-    return this
-        .defaultMinSize(minHeight = DishSize.target)
-        .dishFocusRing(shape = DishShape.control, color = DishTheme.colors.primary)
-        .clip(DishShape.control)
-        .semantics { stateDescription = stateDesc }
-        .clickable(
-            interactionSource = null,
-            indication = LocalIndication.current,
-            role = Role.Button,
-            onClick = onExpandToggle,
-        )
-}
-
 private val CompactBarPadding = PaddingValues(horizontal = DishSpace.s5, vertical = DishSpace.s2)
 private val RegularBarPadding = PaddingValues(DishSpace.cardInsetDense)
-private val COMPACT_ROW_MIN_HEIGHT = 36.dp
 private val COMPACT_EXPANDED_LIST_MAX_HEIGHT = 120.dp
 private val REGULAR_EXPANDED_LIST_MAX_HEIGHT = 220.dp

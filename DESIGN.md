@@ -392,16 +392,39 @@ specific visibility-gone defaults.
 
 ## Four places and their controls (D-88)
 
-- **Home** shows one binding card for each controller with a destination.
-  The card names the controller and destination, reports the most pressing
-  problem, and shows the emulated type, slot and rates. The play actions
-  belong here. A readiness count opens Controllers or Connections.
+- **Home** follows D-89. In one scrolling list, show Active bindings,
+  Available controllers and Available connections, omitting empty sections.
+  Use the same cards, menus and detail destinations as the other places.
+  Keep *Add a binding* beside the large DISH heading from the first
+  frame through scrolling (D-90). Use a labelled plus with a tooltip
+  when space is tight. Only an empty Home uses the large setup action.
+- **Active bindings** includes paused routes with their reason and muted
+  details. Keep the battery and route, show the slot alongside *Emulate as*,
+  then one row each for features going to and from the destination. Reserve
+  space for a whole ellipsis when icons overflow. Speak the complete feature
+  names and show them in *Edit binding*. Keep the input or touch rate,
+  motion when active and latency together. Bluetooth keeps *Direct link*.
+  The card and its only visible action both open *Edit binding*. Play and
+  recovery commands remain available in the editor or the context menu.
+- **Session controls** float above the list while a session is live. The
+  chevron switches between actionable icons and the expanded summary with
+  labels. When several destinations are active, only the named rows offer
+  mouse control. The microphone appears only while armed.
 - **Controllers** shows hardware status and supported features, followed
   by binding status and the destination name. A bound controller offers
   *Open binding*. The on-screen controller owns its style and layout.
 - **Connections** shows PCs and Bluetooth connections. The PC owns mouse
   control, live session details and the list of bindings using its slots.
-  Starting a binding here preselects that PC.
+  Starting a binding here preselects that PC. Keep one labelled progress
+  bar under the title while searching. In short windows, move it
+  beside the heading when both fit.
+  The Bluetooth sheet keeps its own progress above the devices. A named
+  connection and its Cancel action take priority over discovery. Keep
+  card, field and button waits with their owners (D-90).
+- **Update notice** in a short window. On Home and Connections, fit the
+  notice beside the heading only when the label and each touch target
+  have room. Otherwise put it first in the scrolling list. Give search
+  priority in the Connections heading.
 - **Settings** holds device-wide preferences. Motion, rumble, touchpad
   and light bar each require both the global and per-controller settings.
   Microphone and controller sound are per controller.

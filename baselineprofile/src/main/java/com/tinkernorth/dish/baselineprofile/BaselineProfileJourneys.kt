@@ -33,7 +33,7 @@ internal const val BENCH_FIXTURE_STRESS = "stress"
 internal const val REALISTIC_CONTROLLER_COUNT = 6
 internal const val REALISTIC_PC_COUNT = 6
 
-// The fixture binds the on-screen pad and skips every fifth physical pad. 1 + 123 - 24 = 100 Home cards.
+// The fixture binds the on-screen pad and skips every fifth physical pad. 1 + 123 - 24 = 100 binding cards on Home.
 internal const val STRESS_CONTROLLER_COUNT = 124
 internal const val STRESS_PC_COUNT = 50
 internal const val LIVE_TELEMETRY_TICK_MS = 500L
@@ -47,7 +47,6 @@ internal const val LABEL_ADD = "Add"
 internal const val LABEL_BINDING = "Binding"
 internal const val LABEL_EDIT_BINDING = "Edit binding"
 internal const val LABEL_CONTROLLER_SETTINGS = "Controller settings"
-internal const val LABEL_SLOT = "Slot"
 internal const val LABEL_EMULATE_AS = "Emulate as"
 internal const val LABEL_SESSION = "Session"
 internal const val LABEL_OPEN = "Open"
@@ -138,9 +137,9 @@ internal val STRESS_LIVE_TELEMETRY_LAUNCH =
 internal val BINDING_DETAIL_SPEC =
     DetailJourneySpec(
         primaryLabel = LABEL_EMULATE_AS,
-        fallbackLabel = LABEL_SLOT,
+        fallbackLabel = LABEL_EDIT_BINDING,
         detailReady = By.text(LABEL_CONTROLLER_SETTINGS),
-        fallbackDetailReady = By.desc(LABEL_BACK),
+        fallbackDetailReady = By.pkg(PACKAGE_NAME).desc(LABEL_BACK),
         detailName = LABEL_EDIT_BINDING,
         returnReady = By.text(LABEL_DISH),
         returnName = LABEL_HOME,
@@ -150,7 +149,7 @@ internal val CONTROLLER_DETAIL_SPEC =
     DetailJourneySpec(
         primaryLabel = LABEL_BENCH_DUALSENSE,
         fallbackLabel = LABEL_BINDING,
-        detailReady = By.desc(LABEL_BACK),
+        detailReady = By.pkg(PACKAGE_NAME).desc(LABEL_BACK),
         fallbackDetailReady = By.text(LABEL_BINDING.uppercase()),
         detailName = LABEL_CONTROLLER_SETTINGS,
         returnReady = By.text(LABEL_ADD),
@@ -161,7 +160,7 @@ internal val PC_DETAIL_SPEC =
     DetailJourneySpec(
         primaryLabel = LABEL_BENCH_GAMING_PC,
         fallbackLabel = LABEL_SESSION,
-        detailReady = By.desc(LABEL_BACK),
+        detailReady = By.pkg(PACKAGE_NAME).desc(LABEL_BACK),
         fallbackDetailReady = By.text(LABEL_INSPECT_HOST),
         detailName = LABEL_INSPECT_HOST,
         returnReady = By.text(Pattern.compile("$LABEL_PAIR_BLUETOOTH|$LABEL_SESSION")),
@@ -226,12 +225,12 @@ internal fun MacrobenchmarkScope.openAndCloseDetail(spec: DetailJourneySpec) {
     check(detailOpened) { "Timed out waiting for ${spec.detailName}" }
     device.waitForIdle()
     flingScrollable(passes = 1)
-    if (device.findObject(By.desc(LABEL_BACK)) != null) {
+    if (device.findObject(By.pkg(PACKAGE_NAME).desc(LABEL_BACK)) != null) {
         val backedOut = device.pressBack()
-        val returned = backedOut && device.wait(Until.hasObject(spec.returnReady), TAB_CLICK_SETTLE_MS)
-        if (!returned && device.findObject(spec.returnReady) == null) {
+        val returned = device.wait(Until.hasObject(spec.returnReady), TAB_CLICK_SETTLE_MS)
+        if (!backedOut && !returned) {
             try {
-                device.findObject(By.desc(LABEL_BACK))?.click()
+                device.findObject(By.pkg(PACKAGE_NAME).desc(LABEL_BACK))?.click()
             } catch (e: StaleObjectException) {
                 Log.d(LOG_TAG, "Back button exited during transition back to ${spec.returnName}", e)
             }

@@ -899,8 +899,16 @@ than left to manual profiling.
 ### Screen ownership
 
 [The four places](../DESIGN.md#four-places-and-their-controls-d-88)
-use separate binding and controller card mappers. The shell keeps the
-binding draft and its leave guard when Controller settings opens on top.
+use separate binding and controller card mappers. Home (D-89) reuses the
+controller and PC row renderers. It selects unbound physical controllers
+from the registry, retaining disconnecting entries for their existing
+grace period. It ranks known connections by live registered slots, with
+ready and idle destinations ahead of saved offline ones. A full online
+destination drops out of Home but remains in Connections. These projections
+preserve inventory order for ties and never reorder the other tabs.
+
+The shell keeps the binding draft and its leave guard when Controller
+settings opens on top.
 Only binding changes need Apply. Controller settings write directly to
 their own stores. `LightBarEnabledStore` carries the controller's choice
 between Standard and Direct slots, and `PadSkinPreferenceStore` holds
@@ -1010,12 +1018,23 @@ heavy Material 3 components inside `LazyColumn` items:
 
 ### Zero-resize scrolling and retained tab host
 
+- **Pinned page titles** (D-90). Populated Home and the Connections
+  list pane use `DishPinnedPageTitle` outside the list. Home measures
+  the localized Add action in the space after DISH. The Connections
+  scan label shares the heading row in short windows when both fit.
+  When a GitHub update is available, `dishCompactUpdateFits` measures
+  the heading at the user's text scale and reserves space for the
+  update, dismissal and any page action. In tight widths the notice
+  scrolls with the inventory, keeping the pinned row short.
+  The bar and Bluetooth sheet status stay above their own results and
+  expose the label and indeterminate state together. Native pull
+  feedback follows manual refresh only.
 - **Zero-resize collapsing top bar**: `DishMediumTopAppBarContainer`
   (`ui/kit/DishTopAppBar.kt`) renders a constant `64 dp`
   `DishPinnedMediumTopBar` above `Box(Modifier.weight(1f))`, paired with
-  a `48 dp` `DishCollapsingExpandedTitle` as Item 0 of each screen's
-  `LazyColumn`. Surface tint, bottom hairline, and title cross-fade read
-  `LazyListState` strictly inside `drawBehind` and `graphicsLayer`, so
+  a `48 dp` `DishCollapsingExpandedTitle` as Item 0 on
+  empty Home, Controllers and Settings. Surface tint, bottom hairline,
+  and title cross-fade read `LazyListState` strictly inside `drawBehind` and `graphicsLayer`, so
   scroll frames trigger 0 recompositions, 0 `LazyColumn` viewport
   constraint resizes, and 0 nested-scroll conflicts with `pullToRefresh`
   on `Home` and `Connections`. `dishUsesMediumTopAppBar` gates the bar

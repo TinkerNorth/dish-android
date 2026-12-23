@@ -216,6 +216,7 @@ data class EditBindingUi(
     val micNeedsPermission: Boolean = false,
     val canOpenGamepad: Boolean = false,
     val canOpenTouchpad: Boolean = false,
+    val liveDirections: DishList<String> = emptyDishList(),
     val liveSlotFact: DishFactRowUi? = null,
     val isDirty: Boolean = false,
     val canApply: Boolean = false,

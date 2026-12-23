@@ -139,10 +139,12 @@ class MainViewModel
         private val _events = MutableSharedFlow<MainEvent>(extraBufferCapacity = EVENT_BUFFER)
         val events: SharedFlow<MainEvent> = _events.asSharedFlow()
 
+        // Opening the mouse overlay or switching a pad's trackpad mode can change what
+        // the binding sends without changing the slot's available surfaces.
         private val pointerSlotsFlow: Flow<Map<String, PointerSlotUi>> =
-            capabilityComposer.state
-                .map(::pointerSlotsForCaps)
-                .distinctUntilChanged()
+            combine(capabilityComposer.state, capabilityComposer.wireProjection) { caps, _ ->
+                pointerSlotsForCaps(caps)
+            }.distinctUntilChanged()
 
         private val hostCompatFlow: Flow<Map<String, DishProtocolCompat>> =
             hostFacts.features.state
@@ -580,6 +582,7 @@ class MainViewModel
                             PathCapabilities(
                                 rumble = native.modelHasRumble(vid, pid),
                                 motion = native.modelHasImu(vid, pid),
+                                micMuteLed = native.modelHasMicMuteLed(vid, pid),
                             ),
                         padHasTouchpad = native.modelHasTouchpad(vid, pid),
                     ),

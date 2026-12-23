@@ -9,10 +9,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -26,9 +30,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
@@ -39,6 +47,28 @@ import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
 import com.tinkernorth.dish.ui.theme.dishFloatingShadow
+
+/** Reserve a readable headline, its dismiss target and any page action before pinning the update. */
+@Composable
+internal fun dishCompactUpdateFits(
+    title: String,
+    style: TextStyle,
+    hasPageAction: Boolean = false,
+): Boolean {
+    val metrics = currentDishWindowMetrics()
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    val safe = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+    val horizontalBars = safe.getLeft(density, direction) + safe.getRight(density, direction)
+    val titleWidth = rememberTextMeasurer().measure(title, style = style, maxLines = 1).size.width
+    val content = dishDetailPaneMaxWidth(metrics) - metrics.pageInset * 2
+    val headline = DishSize.target * 2
+    val actions = if (hasPageAction) DishSize.target * 2 else DishSize.target
+    return with(density) {
+        val available = content.roundToPx() - horizontalBars - titleWidth - DishSpace.s4.roundToPx()
+        available >= (headline + actions).roundToPx()
+    }
+}
 
 /**
  * Update notice chip (GitHub flavor only; store flavors never supply a visible [DishUpdateChipUi]).

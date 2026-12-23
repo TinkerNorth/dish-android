@@ -170,23 +170,18 @@
         <item quantity="many">%1$s · %2$d mandos</item>
         <item quantity="other">%1$s · %2$d mandos</item>
     </plurals>
-    <string name="home_section_bindings">Vinculaciones</string>
-    <string name="home_ready_single">Listo · %1$s</string>
-    <plurals name="home_pcs_ready">
-        <item quantity="one">%1$d PC listo</item>
-        <item quantity="many">%1$d PCs listos</item>
-        <item quantity="other">%1$d PCs listos</item>
-    </plurals>
-    <plurals name="home_connections_ready">
-        <item quantity="one">%1$d conexión lista</item>
-        <item quantity="many">%1$d conexiones listas</item>
-        <item quantity="other">%1$d conexiones listas</item>
-    </plurals>
-    <plurals name="home_controllers_ready_to_bind">
-        <item quantity="one">%1$d mando listo para vincular</item>
-        <item quantity="many">%1$d mandos listos para vincular</item>
-        <item quantity="other">%1$d mandos listos para vincular</item>
-    </plurals>
+    <string name="home_section_bindings">Vinculaciones activas</string>
+    <string name="home_section_controllers">Mandos disponibles</string>
+    <string name="home_section_connections">Conexiones disponibles</string>
+    <string name="binding_to_pc">Al PC</string>
+    <string name="binding_from_pc">Del PC</string>
+    <string name="binding_to_device">Al dispositivo</string>
+    <string name="binding_from_device">Del dispositivo</string>
+    <string name="binding_rate_input">Entrada %1$s</string>
+    <string name="session_bar_expand">Expandir controles de sesión</string>
+    <string name="session_bar_collapse">Contraer controles de sesión</string>
+    <string name="session_bar_open_mouse_on">Abrir ratón en %1$s</string>
+    <string name="session_bar_mic_muted">Micrófono silenciado</string>
     <string name="edit_binding_title">Editar vinculación</string>
     <string name="edit_binding_new_title">Vincular mando</string>
     <string name="edit_binding_controller_settings">Ajustes del mando</string>

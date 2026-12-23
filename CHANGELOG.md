@@ -23,9 +23,13 @@ lockstep, and do not share a version number.
 
 ### Changed
 
-- **Home shows bindings.** See where each controller plays, change its
-  destination or open the on-screen gamepad or touchpad. *Edit binding*
-  keeps changes in a draft until you tap *Bind* or *Apply*.
+- **Home shows your bindings, available controllers and connections.**
+  See what each controller sends and receives, both input rates when
+  available and why a binding is paused. Tap a card to edit the binding.
+  Open the gamepad or touchpad from the editor. Changes stay in a draft
+  until you tap *Bind* or *Apply*.
+- **Collapse session controls to icons.** Expand them to see details
+  and choose which PC to control with the mouse.
 - **Controllers shows your hardware and what it supports.** Choose whether
   each light bar follows the game. Open the on-screen controller to change
   its style, arrange the controls or hide its title bar.
@@ -35,6 +39,12 @@ lockstep, and do not share a version number.
 
 ### Fixed
 
+- **Add a binding stays beside DISH** as soon as Home has equipment or
+  bindings. When the label needs more room, use the plus button. In a
+  narrow split screen, the update notice moves into the list so each
+  button has room.
+- **Search progress stays in view** as you scroll through Connections
+  and the list of nearby Bluetooth devices.
 - **The PC card counts only controllers the PC accepted.** If Satellite
   refuses a controller, its binding stays available for retry without
   taking a slot or making an idle PC appear to be streaming.

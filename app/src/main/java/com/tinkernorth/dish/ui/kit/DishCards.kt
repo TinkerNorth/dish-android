@@ -30,7 +30,7 @@ import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
 
 /**
- * Route-first Binding card (D-88) built directly on Foundation [DishCard], [DishText],
+ * Route-first Binding card (D-89) built directly on Foundation [DishCard], [DishText],
  * [DishWrapRow], [DishTonalIconButton], and Canvas-native marks. Supports lazy on-demand context
  * menus (`onResolveMenuItems` invoked strictly on long-press / right-click) and `O(visible)` leaf
  * telemetry slots ([batteryBadge], [telemetryFooter]).
@@ -38,10 +38,7 @@ import com.tinkernorth.dish.ui.theme.DishType
 @Composable
 fun DishBindingCard(
     ui: DishBindingCardUi,
-    onOpenBinding: () -> Unit,
-    onPrimaryAction: () -> Unit,
     onEditBinding: () -> Unit,
-    onFixAction: () -> Unit,
     modifier: Modifier = Modifier,
     hasContextMenu: Boolean = false,
     onResolveMenuItems: (() -> DishList<DishCardMenuItem>)? = null,
@@ -61,16 +58,14 @@ fun DishBindingCard(
     DishCard(
         selected = ui.selected,
         bandTone = if (ui.status.banded) ui.status.tone else null,
-        onClick = onOpenBinding,
+        onClick = onEditBinding,
         onLongClick = openMenu,
         onLongClickLabel = menuActionLabel,
         modifier = modifier.semantics { isTraversalGroup = true },
     ) {
         BindingCardContent(
             ui = ui,
-            onPrimaryAction = onPrimaryAction,
             onEditBinding = onEditBinding,
-            onFixAction = onFixAction,
             batteryBadge = batteryBadge,
             telemetryFooter = telemetryFooter,
         )
@@ -89,9 +84,7 @@ fun DishBindingCard(
 @Composable
 private fun BindingCardContent(
     ui: DishBindingCardUi,
-    onPrimaryAction: () -> Unit,
     onEditBinding: () -> Unit,
-    onFixAction: () -> Unit,
     batteryBadge: (@Composable () -> Unit)?,
     telemetryFooter: (@Composable () -> Unit)?,
 ) {
@@ -99,6 +92,7 @@ private fun BindingCardContent(
     CardHeaderRow(
         glyphRes = ui.glyphRes,
         title = ui.name,
+        muted = ui.paused,
         subtitle = routeSubtitle,
         trailingBadge = ui.batteryText,
         trailingTone = ui.batteryTone,
@@ -108,18 +102,11 @@ private fun BindingCardContent(
     )
     CardStatusSummary(
         status = ui.status,
-        fixActionLabel = ui.fixActionLabel,
-        onFixAction = onFixAction,
         modifier = Modifier.padding(top = DishSpace.s4).semantics { traversalIndex = CARD_TRAVERSAL_SUMMARY },
     )
-    DishCardFactRow(
-        fact = ui.emulateAs,
-        modifier = Modifier.padding(top = DishSpace.s4).semantics { traversalIndex = CARD_TRAVERSAL_SUMMARY },
-    )
-    DishCardFactRow(
-        fact = ui.slot,
-        modifier = Modifier.padding(top = DishSpace.rowGap).semantics { traversalIndex = CARD_TRAVERSAL_SUMMARY },
-    )
+    BindingTypeAndSlot(ui)
+    BindingDirectionRow(ui.toDestination)
+    BindingDirectionRow(ui.fromDestination)
     if (telemetryFooter != null) {
         telemetryFooter()
     } else {
@@ -128,12 +115,15 @@ private fun BindingCardContent(
             modifier = Modifier.padding(top = DishSpace.rowGap).semantics { traversalIndex = CARD_TRAVERSAL_SUMMARY },
         )
     }
-    BindingCardActionBar(
-        primary = ui.primaryAction,
-        editLabel = ui.editActionLabel,
-        editIconRes = ui.editIconRes,
-        onPrimary = onPrimaryAction,
-        onEditBinding = onEditBinding,
+    DishTonalButton(
+        text = ui.editActionLabel,
+        iconRes = ui.editIconRes,
+        onClick = onEditBinding,
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(top = DishSpace.s6)
+                .semantics { traversalIndex = CARD_TRAVERSAL_PRIMARY },
     )
 }
 

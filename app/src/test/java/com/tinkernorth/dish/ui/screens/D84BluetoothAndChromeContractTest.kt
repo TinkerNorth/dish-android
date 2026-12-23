@@ -29,10 +29,12 @@ import com.tinkernorth.dish.ui.connections.ConnectionsUiState
 import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
 import com.tinkernorth.dish.ui.connections.mapBluetoothHostCard
 import com.tinkernorth.dish.ui.kit.DishBindingCardUi
+import com.tinkernorth.dish.ui.kit.DishDirectionUi
 import com.tinkernorth.dish.ui.kit.DishFactRowUi
 import com.tinkernorth.dish.ui.kit.DishMarkKind
 import com.tinkernorth.dish.ui.kit.DishStatusUi
 import com.tinkernorth.dish.ui.kit.DishTone
+import com.tinkernorth.dish.ui.kit.emptyDishList
 import com.tinkernorth.dish.ui.kit.toDishList
 import com.tinkernorth.dish.ui.main.ConfigureBindingsViewModel
 import com.tinkernorth.dish.ui.main.MainUiState
@@ -341,6 +343,8 @@ class D84BluetoothAndChromeContractTest {
             emulateAs = DishFactRowUi(label = "Emulate as", value = "Xbox", tone = DishTone.ON_SURFACE),
             slot = DishFactRowUi(label = "Slot", value = "1 of 16", tone = DishTone.ON_SURFACE),
             rates = DishFactRowUi(label = "Rates", value = "500 Hz · 4 ms", tone = DishTone.ON_SURFACE),
+            toDestination = DishDirectionUi("To PC", emptyDishList(), "To PC"),
+            fromDestination = DishDirectionUi("From PC", emptyDishList(), "From PC"),
             editActionLabel = "Edit binding",
             editIconRes = R.drawable.ic_tune,
         )

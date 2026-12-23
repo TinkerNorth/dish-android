@@ -29,46 +29,6 @@ import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
 
 @Composable
-internal fun BindingCardActionBar(
-    primary: DishActionUi?,
-    editLabel: String,
-    @DrawableRes editIconRes: Int,
-    onPrimary: () -> Unit,
-    onEditBinding: () -> Unit,
-) {
-    if (primary != null) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(DishSpace.clusterGap),
-            modifier = Modifier.fillMaxWidth().padding(top = DishSpace.s6),
-        ) {
-            DishActionButton(
-                action = primary,
-                onClick = onPrimary,
-                modifier = Modifier.weight(1f).semantics { traversalIndex = CARD_TRAVERSAL_PRIMARY },
-            )
-            DishTonalIconButton(
-                iconRes = editIconRes,
-                contentDescription = editLabel,
-                onClick = onEditBinding,
-                modifier = Modifier.semantics { traversalIndex = CARD_TRAVERSAL_SECONDARY },
-            )
-        }
-    } else {
-        DishTonalButton(
-            text = editLabel,
-            iconRes = editIconRes,
-            onClick = onEditBinding,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = DishSpace.s6)
-                    .semantics { traversalIndex = CARD_TRAVERSAL_PRIMARY },
-        )
-    }
-}
-
-@Composable
 internal fun DishCardSupportsRow(
     label: String,
     glyphs: DishList<DishCapabilityGlyphUi>,
@@ -131,6 +91,7 @@ internal fun CardHeaderRow(
     trailingTone: DishTone = DishTone.MUTED,
     trailingContent: (@Composable () -> Unit)? = null,
     showChevron: Boolean = false,
+    muted: Boolean = false,
 ) {
     val colors = DishTheme.colors
     Row(
@@ -143,11 +104,11 @@ internal fun CardHeaderRow(
             modifier =
                 Modifier
                     .size(DishSize.glyphXl)
-                    .drawDishSurface(shape = DishShape.tile, fillColor = colors.primaryFill),
+                    .drawDishSurface(shape = DishShape.tile, fillColor = if (muted) colors.surfaceDim else colors.primaryFill),
         ) {
             DishIcon(
                 iconRes = glyphRes,
-                tint = colors.primary,
+                tint = if (muted) colors.muted else colors.primary,
                 size = DishSize.glyphMd,
             )
         }
@@ -155,7 +116,7 @@ internal fun CardHeaderRow(
             DishText(
                 text = title,
                 style = DishType.heading,
-                color = colors.onSurface,
+                color = if (muted) colors.muted else colors.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -305,7 +266,7 @@ internal fun DishActionButton(
 }
 
 internal val CARD_FACT_LABEL_WIDTH = 74.dp
-private val CAPABILITY_GLYPH_SIZE = 16.dp
+internal val CAPABILITY_GLYPH_SIZE = 16.dp
 internal const val CARD_TRAVERSAL_SUMMARY = 0f
 internal const val CARD_TRAVERSAL_FIX = 1f
 internal const val CARD_TRAVERSAL_PRIMARY = 2f
