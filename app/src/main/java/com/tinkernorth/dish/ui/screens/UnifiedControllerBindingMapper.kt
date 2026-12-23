@@ -23,8 +23,8 @@ import com.tinkernorth.dish.ui.main.HostDestinationMeta
 import com.tinkernorth.dish.ui.main.InputPathMode
 import com.tinkernorth.dish.ui.main.SlotInputType
 import com.tinkernorth.dish.ui.main.directUnlockedFeaturesForTarget
+import com.tinkernorth.dish.ui.main.isBindingStreaming
 import com.tinkernorth.dish.ui.main.isPathUnreadable
-import com.tinkernorth.dish.ui.main.isSlotStreaming
 import com.tinkernorth.dish.ui.main.mapBindingCard
 import com.tinkernorth.dish.ui.main.resolveCardText
 
@@ -44,7 +44,14 @@ internal fun buildEditBindingUi(
     val snap = configState.snapshot.takeIf { configState.loaded }
     val slotId = row?.slot?.id ?: snap?.slotId ?: return null
     val name = row?.slot?.name ?: snap?.name?.ifBlank { context.getString(R.string.dish_controller) } ?: return null
-    val bindingDisplay = row?.let { mapBindingCard(it, hostFeatures = hostFeatures) }
+    val bindingDisplay =
+        row?.let {
+            mapBindingCard(
+                it,
+                hostFeatures = hostFeatures,
+                micPermissionGranted = configState.micPermissionGranted,
+            )
+        }
     val draft = configState.draft
     val hostId = draft?.hostId
     val selectedHost = configState.selectedHost
@@ -76,6 +83,14 @@ internal fun buildEditBindingUi(
         micNeedsPermission = configState.micNeedsPermission,
         canOpenGamepad = liveRow?.slot?.inputType == SlotInputType.VIRTUAL,
         canOpenTouchpad = liveRow?.slot?.inputType == SlotInputType.PHYSICAL && liveRow.pointer?.touchpadOpenable == true,
+        liveDirections =
+            bindingDisplay
+                ?.let {
+                    bindingDirections(context, it).toList().map { fact ->
+                        fact.description
+                    }
+                }.orEmpty()
+                .toDishList(),
         liveSlotFact = liveSlotFactFor(context, bindingDisplay),
         isDirty = configState.isDirty,
         canApply = configState.canApply,
@@ -87,7 +102,7 @@ internal fun buildEditBindingUi(
 private fun isRowLiveForBinding(row: ControllerRow): Boolean =
     !row.slot.isDisconnecting &&
         !isPathUnreadable(row.pathCard) &&
-        isSlotStreaming(row.slot.boundStatus, row.slotAssignment)
+        isBindingStreaming(row.slot, row.slot.boundStatus, row.slotAssignment)
 
 private fun resolveEditTransportLabel(
     context: Context,

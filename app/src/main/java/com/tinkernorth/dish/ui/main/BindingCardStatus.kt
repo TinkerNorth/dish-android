@@ -184,7 +184,7 @@ private fun bindingHealthyStatusDisplay(
     bound: ConnectionSummary,
     assignment: SlotAssignment?,
 ): BindingStatusDisplay {
-    val awaitingReg = bound.live == LinkState.Connected && assignment != null && !assignment.registered
+    val awaitingReg = bound.live == LinkState.Connected && !isBindingStreaming(slot, bound, assignment)
     return when {
         path?.restoring == true || bound.live == LinkState.Connecting || awaitingReg ->
             BindingStatusDisplay(
@@ -202,7 +202,7 @@ private fun bindingHealthyStatusDisplay(
                 banded = false,
             )
 
-        isSlotStreaming(bound, assignment) ->
+        isBindingStreaming(slot, bound, assignment) ->
             BindingStatusDisplay(
                 mark = StatusMarkKind.DOT,
                 tone = StatusTone.SUCCESS,

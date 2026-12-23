@@ -72,13 +72,16 @@ fun ControllersScreen(
     val twoPane = currentDishWindowMetrics().supportsTwoPane
     val callbacks =
         ControllersListCallbacks(
-            onSelectSlot = onSelectSlot,
-            onPrimaryAction = onPrimaryAction,
-            onFixAction = onFixAction,
             onAddController = onAddController,
-            onResolveMenuItems = onResolveMenuItems,
-            onCardMenuAction = onCardMenuAction,
-            batteryBadge = batteryBadge,
+            card =
+                ControllerCardCallbacks(
+                    onSelectSlot = onSelectSlot,
+                    onPrimaryAction = onPrimaryAction,
+                    onFixAction = onFixAction,
+                    onResolveMenuItems = onResolveMenuItems,
+                    onCardMenuAction = onCardMenuAction,
+                    batteryBadge = batteryBadge,
+                ),
         )
     Box(contentAlignment = Alignment.TopCenter, modifier = modifier.fillMaxSize()) {
         if (twoPane) {
@@ -113,10 +116,15 @@ fun ControllersScreen(
 
 @Stable
 private data class ControllersListCallbacks(
+    val onAddController: () -> Unit,
+    val card: ControllerCardCallbacks,
+)
+
+@Stable
+internal data class ControllerCardCallbacks(
     val onSelectSlot: (String) -> Unit,
     val onPrimaryAction: (String) -> Unit,
     val onFixAction: (String) -> Unit,
-    val onAddController: () -> Unit,
     val onResolveMenuItems: ((String) -> DishList<DishCardMenuItem>)?,
     val onCardMenuAction: (String, String) -> Unit,
     val batteryBadge: (@Composable (String) -> Unit)?,
@@ -268,7 +276,7 @@ private fun ControllersListContent(
                 ControllerCardListItem(
                     card = card,
                     selected = card.id == selectedSlotId,
-                    callbacks = callbacks,
+                    callbacks = callbacks.card,
                     modifier = Modifier.dishAnimateItem(this, reduceMotion),
                 )
             }
@@ -277,10 +285,10 @@ private fun ControllersListContent(
 }
 
 @Composable
-private fun ControllerCardListItem(
+internal fun ControllerCardListItem(
     card: DishControllerCardUi,
     selected: Boolean,
-    callbacks: ControllersListCallbacks,
+    callbacks: ControllerCardCallbacks,
     modifier: Modifier = Modifier,
 ) {
     val displayCard = if (card.selected == selected) card else card.copy(selected = selected)

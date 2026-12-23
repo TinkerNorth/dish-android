@@ -170,17 +170,7 @@ internal fun mapHomeIntent(intent: HomeIntent): ShellIntent =
     when (intent) {
         HomeIntent.AddBinding -> ShellIntent.AddController
         HomeIntent.RefreshConnections -> ShellIntent.ScanConnections
-        HomeIntent.OpenReadyConnections -> ShellIntent.SelectPlace(DishPlace.CONNECTIONS)
-        is HomeIntent.OpenUnboundControllers ->
-            if (intent.singleSlotId != null) {
-                ShellIntent.OpenEditBinding(intent.singleSlotId)
-            } else {
-                ShellIntent.SelectPlace(DishPlace.CONTROLLERS)
-            }
         is HomeIntent.OpenBinding -> ShellIntent.OpenEditBinding(intent.slotId)
-        is HomeIntent.BindingPrimary -> ShellIntent.BindingPrimary(intent.slotId)
-        is HomeIntent.BindingEdit -> ShellIntent.BindingEdit(intent.slotId)
-        is HomeIntent.BindingFix -> ShellIntent.BindingFix(intent.slotId)
         is HomeIntent.BindingContextMenu -> ShellIntent.BindingContextMenu(intent.slotId, intent.actionId)
     }
 

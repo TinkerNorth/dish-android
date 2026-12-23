@@ -311,6 +311,9 @@ private fun EditBindingLiveCard(
         ui.liveSlotFact?.let { slotFact ->
             DishCardFactRow(fact = slotFact)
         }
+        ui.liveDirections.forEach { description ->
+            DishText(text = description, style = DishType.detail, color = DishTheme.colors.onSurface)
+        }
         telemetryFooter?.invoke()
         if (ui.canOpenGamepad || ui.canOpenTouchpad) {
             Spacer(modifier = Modifier.height(DishSpace.s4))

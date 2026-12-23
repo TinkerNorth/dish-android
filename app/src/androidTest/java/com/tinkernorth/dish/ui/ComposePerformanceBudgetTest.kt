@@ -55,6 +55,7 @@ import com.tinkernorth.dish.ui.kit.DishCardMenuItem
 import com.tinkernorth.dish.ui.kit.DishCollapsingExpandedTitle
 import com.tinkernorth.dish.ui.kit.DishControllerCard
 import com.tinkernorth.dish.ui.kit.DishControllerCardUi
+import com.tinkernorth.dish.ui.kit.DishDirectionUi
 import com.tinkernorth.dish.ui.kit.DishFactRowUi
 import com.tinkernorth.dish.ui.kit.DishList
 import com.tinkernorth.dish.ui.kit.DishMarkKind
@@ -68,13 +69,17 @@ import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
 import com.tinkernorth.dish.ui.kit.LocalDishWindowMetrics
 import com.tinkernorth.dish.ui.kit.dishListOf
 import com.tinkernorth.dish.ui.kit.dishWindowMetricsFor
+import com.tinkernorth.dish.ui.kit.emptyDishList
 import com.tinkernorth.dish.ui.kit.toDishList
+import com.tinkernorth.dish.ui.screens.ConnectionCardCallbacks
 import com.tinkernorth.dish.ui.screens.ConnectionsScreen
 import com.tinkernorth.dish.ui.screens.ConnectionsScreenUi
+import com.tinkernorth.dish.ui.screens.ControllerCardCallbacks
 import com.tinkernorth.dish.ui.screens.ControllersScreen
 import com.tinkernorth.dish.ui.screens.DishAppChrome
 import com.tinkernorth.dish.ui.screens.DishPlace
 import com.tinkernorth.dish.ui.screens.DishRetainedTabHost
+import com.tinkernorth.dish.ui.screens.HomeCardCallbacks
 import com.tinkernorth.dish.ui.screens.HomeIntent
 import com.tinkernorth.dish.ui.screens.HomeScreen
 import com.tinkernorth.dish.ui.screens.HomeScreenUi
@@ -528,7 +533,7 @@ private fun HomeIsolationTestHost(
                 HomeScreen(
                     ui = home.value,
                     onIntent = ::ignoreHomeIntent,
-                    bindingTelemetryFooter = { slotId -> TrackedBindingRateLeaf(slotId, rates.getValue(slotId), counts) },
+                    cards = homeTestCallbacks { id -> TrackedBindingRateLeaf(id, rates.getValue(id), counts) },
                 )
             }
         }
@@ -634,10 +639,7 @@ private fun ClosedCardsBudgetTestHost(
             Box(modifier = Modifier.testTag(TAG_BINDING_CARD)) {
                 DishBindingCard(
                     ui = bindingCard,
-                    onOpenBinding = {},
-                    onPrimaryAction = {},
                     onEditBinding = {},
-                    onFixAction = {},
                     hasContextMenu = true,
                     onResolveMenuItems = { resolveClosedBenchMenu(menuResolveCalls) },
                     menuActionLabel = "More actions",
@@ -676,6 +678,7 @@ private fun HundredCardHomeTestHost(stressUi: HomeScreenUi) {
             Box(modifier = Modifier.requiredSize(width = 412.dp, height = 800.dp)) {
                 HomeScreen(
                     ui = stressUi,
+                    cards = homeTestCallbacks(),
                     onIntent = ::ignoreHomeIntent,
                 )
             }
@@ -777,7 +780,7 @@ private fun DockClearanceTransitionTestHost(
                         }
                     },
                     content = {
-                        HomeScreen(ui = homeUi, onIntent = onIntent)
+                        HomeScreen(ui = homeUi, onIntent = onIntent, cards = homeTestCallbacks())
                     },
                 )
             }
@@ -826,6 +829,13 @@ private fun incrementCount(
     check(ignored > 0)
 }
 
+private fun homeTestCallbacks(footer: (@Composable (String) -> Unit)? = null): HomeCardCallbacks =
+    HomeCardCallbacks(
+        controllers = ControllerCardCallbacks({}, {}, {}, null, { _, _ -> }, null),
+        connections = ConnectionCardCallbacks({}, {}, {}, null, { _, _ -> }, null, null),
+        bindingTelemetryFooter = footer,
+    )
+
 private fun ignoreHomeIntent(intent: HomeIntent) {
     check(intent.toString().isNotEmpty())
 }
@@ -857,7 +867,8 @@ private fun sampleBindingCard(index: Int): DishBindingCardUi {
         emulateAs = DishFactRowUi(label = "Emulate as", value = "DualSense"),
         slot = DishFactRowUi(label = "Slot", value = "1 of 4"),
         rates = DishFactRowUi(label = "Rates", value = "250 Hz"),
-        primaryAction = DishActionUi(label = "Open touchpad", iconRes = R.drawable.ic_open_touchpad),
+        toDestination = DishDirectionUi("To PC", emptyDishList(), "To PC"),
+        fromDestination = DishDirectionUi("From PC", emptyDishList(), "From PC"),
         editActionLabel = "Edit binding",
         editIconRes = R.drawable.ic_tune,
     )

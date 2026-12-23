@@ -38,10 +38,10 @@ class D82ScrollAndChromeContractTest {
     private val sourceRoot = File(mainDir, "java/com/tinkernorth/dish")
 
     @Test
-    fun `homeTwoColumnBindingRowKey derives stable unique keys from binding IDs`() {
-        val keyA = homeTwoColumnBindingRowKey(leftId = "12", rightId = "14")
-        val keyB = homeTwoColumnBindingRowKey(leftId = "12", rightId = "15")
-        val singleKey = homeTwoColumnBindingRowKey(leftId = "12", rightId = null)
+    fun `homeCardRowKey derives stable unique keys from binding IDs`() {
+        val keyA = homeCardRowKey("bind", leftId = "12", rightId = "14")
+        val keyB = homeCardRowKey("bind", leftId = "12", rightId = "15")
+        val singleKey = homeCardRowKey("bind", leftId = "12", rightId = null)
 
         assertEquals("row:bind:12:bind:14", keyA)
         assertNotEquals(keyA, keyB)
@@ -144,7 +144,7 @@ class D82ScrollAndChromeContractTest {
         assertTrue(settings.contains("contentType = \"settings_switch_card\""))
         assertFalse(settingsSections.contains("ui: SettingsScreenUi"))
 
-        assertTrue(homeTwoCol.contains("homeTwoColumnBindingRowKey"))
+        assertTrue(homeTwoCol.contains("homeCardRowKey"))
         assertFalse(pairing.contains("IntrinsicSize.Min"))
         assertTrue(licenses.contains("@IoDispatcher"))
         assertTrue(licenses.contains("withContext(io)"))

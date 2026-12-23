@@ -17,6 +17,7 @@ enum class PathRisk {
 data class PathCapabilities(
     val rumble: Boolean,
     val motion: Boolean,
+    val micMuteLed: Boolean = false,
 )
 
 // Everything the controller row needs to render the path comparison and toggle for one device. The

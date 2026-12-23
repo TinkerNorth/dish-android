@@ -1,0 +1,9 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="@dimen/dish_glyph_md"
+    android:height="@dimen/dish_glyph_md"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="@color/dish_on_surface"
+        android:pathData="M20.9,14.3A9.1,9.1 0,0 1,9.7 3.1A9.2,9.2 0,1 0,20.9 14.3Z"/>
+</vector>

@@ -60,16 +60,14 @@ class D83CtaAndLoaderContractTest {
         }
 
     @Test
-    fun `HomeIntent enforces unambiguous D-88 pure-bindings routing`() {
+    fun `HomeIntent enforces unambiguous D-89 binding and menu routing`() {
         assertEquals(ShellIntent.AddController, mapHomeIntent(HomeIntent.AddBinding))
         assertEquals(ShellIntent.ScanConnections, mapHomeIntent(HomeIntent.RefreshConnections))
-        assertEquals(ShellIntent.SelectPlace(DishPlace.CONNECTIONS), mapHomeIntent(HomeIntent.OpenReadyConnections))
-        assertEquals(ShellIntent.OpenEditBinding("pad-1"), mapHomeIntent(HomeIntent.OpenUnboundControllers("pad-1")))
-        assertEquals(ShellIntent.SelectPlace(DishPlace.CONTROLLERS), mapHomeIntent(HomeIntent.OpenUnboundControllers(null)))
         assertEquals(ShellIntent.OpenEditBinding("pad-1"), mapHomeIntent(HomeIntent.OpenBinding("pad-1")))
-        assertEquals(ShellIntent.BindingPrimary("pad-1"), mapHomeIntent(HomeIntent.BindingPrimary("pad-1")))
-        assertEquals(ShellIntent.BindingEdit("pad-1"), mapHomeIntent(HomeIntent.BindingEdit("pad-1")))
-        assertEquals(ShellIntent.BindingFix("pad-1"), mapHomeIntent(HomeIntent.BindingFix("pad-1")))
+        assertEquals(
+            ShellIntent.BindingContextMenu("pad-1", MENU_BINDING_PRIMARY),
+            mapHomeIntent(HomeIntent.BindingContextMenu("pad-1", MENU_BINDING_PRIMARY)),
+        )
     }
 
     @Test
@@ -414,7 +412,9 @@ class D83CtaAndLoaderContractTest {
         assertTrue(homeSections.contains("R.string.home_section_bindings"))
         assertTrue(homeSections.contains("R.string.dish_no_active_bindings"))
         assertTrue(homeSections.contains("R.string.dish_add_a_binding"))
-        assertTrue(homeSections.contains("HomeReadinessStripRow"))
+        assertTrue(homeSections.contains("R.string.home_section_controllers"))
+        assertTrue(homeSections.contains("R.string.home_section_connections"))
+        assertFalse(homeSections.contains("HomeReadinessStripRow"))
 
         val connectionsScreen = File(mainDir, "java/com/tinkernorth/dish/ui/screens/ConnectionsScreen.kt").readText()
         assertTrue(connectionsScreen.contains("DishLinearIndeterminateBar"))

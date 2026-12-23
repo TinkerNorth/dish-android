@@ -166,20 +166,18 @@
         <item quantity="one">%1$s · %2$d pad</item>
         <item quantity="other">%1$s · %2$d pads</item>
     </plurals>
-    <string name="home_section_bindings">Bindings</string>
-    <string name="home_ready_single">Ready · %1$s</string>
-    <plurals name="home_pcs_ready">
-        <item quantity="one">%1$d PC ready</item>
-        <item quantity="other">%1$d PCs ready</item>
-    </plurals>
-    <plurals name="home_connections_ready">
-        <item quantity="one">%1$d connection ready</item>
-        <item quantity="other">%1$d connections ready</item>
-    </plurals>
-    <plurals name="home_controllers_ready_to_bind">
-        <item quantity="one">%1$d controller ready to bind</item>
-        <item quantity="other">%1$d controllers ready to bind</item>
-    </plurals>
+    <string name="home_section_bindings">Active bindings</string>
+    <string name="home_section_controllers">Available controllers</string>
+    <string name="home_section_connections">Available connections</string>
+    <string name="binding_to_pc">To PC</string>
+    <string name="binding_from_pc">From PC</string>
+    <string name="binding_to_device">To device</string>
+    <string name="binding_from_device">From device</string>
+    <string name="binding_rate_input">Input %1$s</string>
+    <string name="session_bar_expand">Expand session controls</string>
+    <string name="session_bar_collapse">Collapse session controls</string>
+    <string name="session_bar_open_mouse_on">Open mouse on %1$s</string>
+    <string name="session_bar_mic_muted">Mic muted</string>
     <string name="edit_binding_title">Edit binding</string>
     <string name="edit_binding_new_title">Bind controller</string>
     <string name="edit_binding_controller_settings">Controller settings</string>

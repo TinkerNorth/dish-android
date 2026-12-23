@@ -102,8 +102,40 @@ class SessionBarMapperTest {
         assertTrue(ui.micLive)
         assertFalse(ui.micMuted)
         assertTrue(ui.canDim)
-        assertTrue(ui.canOpenMouse)
+        assertFalse(ui.canOpenMouse)
+        assertTrue(ui.entries.first().canOpenMouse)
+        assertFalse(ui.entries.last().canOpenMouse)
         assertEquals(2, ui.entries.size)
         assertEquals("2 PCs (3 pads)", ui.summaryText)
+    }
+
+    @Test
+    fun `saved ready or unregistered PCs cannot start a session`() {
+        val pc =
+            ConnectionSummary(
+                "id",
+                ConnectionKind.SATELLITE,
+                "Desk",
+                "",
+                LinkState.Connected,
+                listOf("1"),
+                unregisteredSlotIds = setOf("1"),
+            )
+        val connections = listOf(pc, pc.copy(id = "saved", live = LinkState.Saved), pc.copy(id = "ready", live = LinkState.Ready))
+        val bar = mapSessionBar(connections, emptyMap(), MicIndicatorState.HIDDEN, PlayState.Idle, strings)
+        assertFalse(bar.visible)
+    }
+
+    @Test
+    fun `an interrupted session never offers the mouse and retains a muted mic and its background actions`() {
+        val pc = ConnectionSummary("id", ConnectionKind.SATELLITE, "Desk", "", LinkState.Unstable, listOf("1"))
+        val play = PlayState(playing = setOf("-1"))
+        val bar = mapSessionBar(listOf(pc), emptyMap(), MicIndicatorState.MUTED, play, strings, canFloatTile = true)
+        assertTrue(bar.visible)
+        assertFalse(bar.canOpenMouse)
+        assertTrue(bar.micMuted)
+        assertTrue(bar.canDim)
+        assertTrue(bar.canFloatTile)
+        assertTrue(bar.canKeepInBackground)
     }
 }

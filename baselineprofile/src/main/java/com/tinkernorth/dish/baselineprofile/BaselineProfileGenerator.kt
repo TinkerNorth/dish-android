@@ -86,10 +86,10 @@ class BaselineProfileGenerator {
     private fun MacrobenchmarkScope.exercisePopulatedHomeJourney() {
         waitForObject(By.text(LABEL_DISH), LABEL_DISH)
         waitForObject(By.text(LABEL_EMULATE_AS), LABEL_EMULATE_AS)
-        flingScrollable(passes = REALISTIC_FLING_PASSES)
-        performPullToRefreshAtTop()
         openAndDismissCardContextMenu()
         openAndCloseDetail(BINDING_DETAIL_SPEC)
+        flingScrollable(passes = REALISTIC_FLING_PASSES)
+        performPullToRefreshAtTop()
     }
 
     private fun MacrobenchmarkScope.exerciseLandscapeRailJourney() {
@@ -137,11 +137,15 @@ class BaselineProfileGenerator {
     }
 
     private fun MacrobenchmarkScope.openAndDismissCardContextMenu() {
-        val target = checkNotNull(device.findObject(By.text(LABEL_EMULATE_AS))) { "Missing Home binding card" }
-        target.longClick()
+        val card = By.pkg(PACKAGE_NAME).longClickable(true).hasDescendant(By.text(LABEL_EMULATE_AS))
+        waitForObject(card, "Home binding card")
+        checkNotNull(device.findObject(card)) { "Missing Home binding card" }.longClick()
         check(device.wait(Until.hasObject(By.text(LABEL_OPEN)), CONTEXT_MENU_SETTLE_MS)) { "Binding menu did not open" }
-        check(device.pressBack()) { "Back failed to dismiss the binding menu" }
+        // A Compose popup can disappear without UiAutomator receiving a window-change event.
+        val backReported = device.pressBack()
+        check(backReported || !device.hasObject(By.text(LABEL_OPEN))) { "Back failed to dismiss the binding menu" }
         waitUntilGone(By.text(LABEL_OPEN), "Binding menu")
+        waitForObject(card, "Home binding card")
         device.waitForIdle()
     }
 

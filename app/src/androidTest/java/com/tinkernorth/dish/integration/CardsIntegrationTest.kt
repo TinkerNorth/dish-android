@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.view.ContextThemeWrapper
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -95,7 +96,7 @@ class CardsIntegrationTest {
     }
 
     @Test
-    fun unboundPad_showsReadinessOnHomeAndHardwareFactsWithBindInControllers() {
+    fun unboundPad_showsHardwareCardAndBindOnHomeAndControllers() {
         ActivityScenario.launch(MainActivity::class.java).use {
             assertTrue("Home should offer Add a binding", await(condition = ::isHomeEmptyStateReady))
             AppSingletons.registry.addUsbSynthetic(
@@ -106,7 +107,7 @@ class CardsIntegrationTest {
                 vendorId = TEST_USB_VENDOR,
                 productId = TEST_USB_PRODUCT,
             )
-            assertTrue("Home should count only the unbound physical pad", await(condition = ::isOnePadReadyToBind))
+            assertTrue("Home should show the unbound hardware card and Bind", await(condition = ::isOnePadReadyToBind))
             assertTrue("Controllers should open", await { clickComposeButton(R.string.nav_controllers) })
             assertTrue(
                 "The on-screen controller should show supported features, Not bound and Bind",
@@ -135,9 +136,10 @@ class CardsIntegrationTest {
 
     private fun isOnePadReadyToBind(): Boolean {
         val root = activeWindowRoot(context.packageName) ?: return false
-        val ready = context.resources.getQuantityString(R.plurals.home_controllers_ready_to_bind, 1, 1)
-        return findClickableButton(root, ready)?.isEnabled == true &&
-            hasVisibleText(root, context.getString(R.string.dish_no_active_bindings)) &&
+        val card = findClickableButton(root, "Test USB Pad") ?: return false
+        return findClickableButton(card, context.getString(R.string.dish_bind))?.isEnabled == true &&
+            findClickableButton(root, context.getString(R.string.dish_add_a_binding))?.isEnabled == true &&
+            !hasVisibleText(root, context.getString(R.string.dish_no_active_bindings)) &&
             !hasVisibleText(root, context.getString(R.string.default_virtual_controller_name))
     }
 
@@ -171,9 +173,10 @@ class CardsIntegrationTest {
 
         ActivityScenario.launch(MainActivity::class.java).use {
             assertTrue(
-                "The binding card should show streaming facts, Open gamepad and Edit binding",
+                "The binding card should show streaming facts and only Edit binding",
                 await(condition = ::isBindingCardStreaming),
             )
+            checkBindingCardBodyActions()
             assertTrue(
                 "Edit binding should open the binding editor",
                 await { clickComposeButton(R.string.dish_edit_binding) },
@@ -195,6 +198,26 @@ class CardsIntegrationTest {
         }
     }
 
+    private fun checkBindingCardBodyActions() {
+        val root = requireNotNull(activeWindowRoot(context.packageName))
+        val card = requireNotNull(findClickableButton(root, context.getString(R.string.default_virtual_controller_name)))
+        assertTrue(card.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))
+        assertTrue("The context menu retains play and unbind", await(condition = ::bindingMenuVisible))
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        assertTrue(await(condition = ::isBindingCardStreaming))
+        assertTrue("The binding body opens the editor", clickComposeButton(R.string.default_virtual_controller_name))
+        assertTrue(await { isBindingEditorShowingHost("Living Room PC") })
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        assertTrue(await(condition = ::isBindingCardStreaming))
+    }
+
+    private fun bindingMenuVisible(): Boolean {
+        val root = activeWindowRoot(context.packageName) ?: return false
+        return hasVisibleText(root, context.getString(R.string.dish_open_gamepad)) &&
+            hasVisibleText(root, context.getString(R.string.dish_unbind))
+    }
+
     private fun isBindingCardStreaming(): Boolean {
         val root = activeWindowRoot(context.packageName) ?: return false
         val card = findClickableButton(root, context.getString(R.string.default_virtual_controller_name)) ?: return false
@@ -202,8 +225,10 @@ class CardsIntegrationTest {
             hasVisibleText(card, "Living Room PC") &&
             hasVisibleText(card, context.getString(R.string.dish_emulate_as)) &&
             hasVisibleText(card, context.getString(R.string.dish_slot)) &&
+            hasVisibleText(card, context.getString(R.string.binding_to_pc)) &&
+            hasVisibleText(card, context.getString(R.string.binding_from_pc)) &&
             hasVisibleText(card, context.getString(R.string.dish_rates)) &&
-            findClickableButton(card, context.getString(R.string.dish_open_gamepad))?.isEnabled == true &&
+            findClickableButton(card, context.getString(R.string.dish_open_gamepad)) == null &&
             findClickableButton(card, context.getString(R.string.dish_edit_binding))?.isEnabled == true
     }
 

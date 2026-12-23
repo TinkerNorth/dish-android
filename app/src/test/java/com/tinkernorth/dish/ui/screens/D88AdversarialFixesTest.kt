@@ -76,6 +76,7 @@ import com.tinkernorth.dish.ui.main.MainViewModel
 import com.tinkernorth.dish.ui.main.PathCapabilities
 import com.tinkernorth.dish.ui.main.PathCard
 import com.tinkernorth.dish.ui.main.PathRisk
+import com.tinkernorth.dish.ui.main.SlotAssignment
 import com.tinkernorth.dish.ui.main.SlotInputType
 import com.tinkernorth.dish.ui.main.directUnlockedFeaturesForTarget
 import com.tinkernorth.dish.ui.main.identityForDevice
@@ -442,6 +443,7 @@ class D88AdversarialFixesTest {
                     ControllerRow(
                         slot = slot.copy(boundConnectionId = "ml:1", boundStatus = mlSummary),
                         connections = listOf(mlSummary),
+                        slotAssignment = SlotAssignment(slotNumber = 1, registered = true),
                         pathCard = standardNoMotion,
                         motionCap = SlotCapabilities(motionSet, CapabilitySet.EMPTY, motionSet, motionSet, motionSet, CapabilitySet.EMPTY),
                     ),

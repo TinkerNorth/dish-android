@@ -170,23 +170,18 @@
         <item quantity="many">%1$s · %2$d manettes</item>
         <item quantity="other">%1$s · %2$d manettes</item>
     </plurals>
-    <string name="home_section_bindings">Liaisons</string>
-    <string name="home_ready_single">Prêt · %1$s</string>
-    <plurals name="home_pcs_ready">
-        <item quantity="one">%1$d PC prêt</item>
-        <item quantity="many">%1$d PC prêts</item>
-        <item quantity="other">%1$d PC prêts</item>
-    </plurals>
-    <plurals name="home_connections_ready">
-        <item quantity="one">%1$d connexion prête</item>
-        <item quantity="many">%1$d connexions prêtes</item>
-        <item quantity="other">%1$d connexions prêtes</item>
-    </plurals>
-    <plurals name="home_controllers_ready_to_bind">
-        <item quantity="one">%1$d manette prête à lier</item>
-        <item quantity="many">%1$d manettes prêtes à lier</item>
-        <item quantity="other">%1$d manettes prêtes à lier</item>
-    </plurals>
+    <string name="home_section_bindings">Liaisons actives</string>
+    <string name="home_section_controllers">Manettes disponibles</string>
+    <string name="home_section_connections">Connexions disponibles</string>
+    <string name="binding_to_pc">Vers le PC</string>
+    <string name="binding_from_pc">Du PC</string>
+    <string name="binding_to_device">Vers l’appareil</string>
+    <string name="binding_from_device">De l’appareil</string>
+    <string name="binding_rate_input">Entrée %1$s</string>
+    <string name="session_bar_expand">Développer les commandes de session</string>
+    <string name="session_bar_collapse">Réduire les commandes de session</string>
+    <string name="session_bar_open_mouse_on">Ouvrir la souris sur %1$s</string>
+    <string name="session_bar_mic_muted">Micro coupé</string>
     <string name="edit_binding_title">Modifier la liaison</string>
     <string name="edit_binding_new_title">Lier une manette</string>
     <string name="edit_binding_controller_settings">Paramètres de la manette</string>

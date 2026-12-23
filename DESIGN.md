@@ -392,10 +392,23 @@ specific visibility-gone defaults.
 
 ## Four places and their controls (D-88)
 
-- **Home** shows one binding card for each controller with a destination.
-  The card names the controller and destination, reports the most pressing
-  problem, and shows the emulated type, slot and rates. The play actions
-  belong here. A readiness count opens Controllers or Connections.
+- **Home** follows D-89. In one scrolling list, show Active bindings,
+  Available controllers and Available connections, omitting empty sections.
+  Use the same cards, menus and detail destinations as the other places.
+  Pin *Add a binding* at the top, replacing it with the large setup action
+  only when all three sections are empty.
+- **Active bindings** includes paused routes with their reason and muted
+  details. Keep the battery and route, show the slot alongside *Emulate as*,
+  then one row each for features going to and from the destination. Reserve
+  space for a whole ellipsis when icons overflow. Speak the complete feature
+  names and show them in *Edit binding*. Keep the input or touch rate,
+  motion when active and latency together. Bluetooth keeps *Direct link*.
+  The card and its only visible action both open *Edit binding*. Play and
+  recovery commands remain available in the editor or the context menu.
+- **Session controls** float above the list while a session is live. The
+  chevron switches between actionable icons and the expanded summary with
+  labels. When several destinations are active, only the named rows offer
+  mouse control. The microphone appears only while armed.
 - **Controllers** shows hardware status and supported features, followed
   by binding status and the destination name. A bound controller offers
   *Open binding*. The on-screen controller owns its style and layout.

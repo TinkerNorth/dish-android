@@ -9,6 +9,7 @@ import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.LinkState
+import com.tinkernorth.dish.composer.WireProjection
 import com.tinkernorth.dish.core.jni.PhysicalInputNative
 import com.tinkernorth.dish.core.model.CapabilitySet
 import com.tinkernorth.dish.core.model.DiscoveredServer
@@ -98,6 +99,7 @@ class MainViewModelTest {
     private val bindingsFlow = MutableStateFlow<Map<String, String>>(emptyMap())
     private val devicesFlow = MutableStateFlow<Map<Int, PhysicalGamepadRegistry.Device>>(emptyMap())
     private val usbControllersFlow = MutableStateFlow<Map<Int, UsbController>>(emptyMap())
+    private val wireFlow = MutableStateFlow<Map<String, WireProjection>>(emptyMap())
     private val capabilityStateFlow = MutableStateFlow<Map<String, SlotCapabilities>>(emptyMap())
     private val satelliteEvents = MutableSharedFlow<ConnectionEvent>(extraBufferCapacity = 8)
     private val moonlightSessions = MutableStateFlow<Map<String, MoonlightConnection>>(emptyMap())
@@ -117,6 +119,7 @@ class MainViewModelTest {
         capabilityComposer =
             mockk(relaxed = true) {
                 every { state } returns capabilityStateFlow
+                every { wireProjection } returns wireFlow
             }
         native = mockk(relaxed = true)
         pathPrefs = mockk(relaxed = true)
@@ -362,6 +365,25 @@ class MainViewModelTest {
             assertEquals(false, ui.touchpadOpenable)
             assertEquals(false, ui.mouseOpenable)
             assertEquals(false, ui.anyOpenable)
+        }
+
+    @Test
+    fun `a mouse overlay changes the live touchpad mode even when capabilities stay fixed`() =
+        runTest(dispatcher) {
+            every { capabilityComposer.touchpadWireMode("9") } returns "ds4"
+            every { capabilityComposer.touchpadSource("9") } returns
+                com.tinkernorth.dish.composer.TouchpadSource.PHONE
+            capabilityStateFlow.value = mapOf("9" to capsAvailable(Feature.TOUCHPAD, Feature.MOUSE))
+            wireFlow.value = mapOf("9" to WireProjection(0, "ds4"))
+            dispatcher.scheduler.runCurrent()
+            val before = vm.uiState.value.pointerBySlot
+            assertEquals("ds4", before.getValue("9").mode)
+
+            every { capabilityComposer.touchpadWireMode("9") } returns "mouse"
+            wireFlow.value = mapOf("9" to WireProjection(0, "mouse"))
+            dispatcher.scheduler.runCurrent()
+            val after = vm.uiState.value.pointerBySlot
+            assertEquals("mouse", after.getValue("9").mode)
         }
 
     @Test
@@ -1164,6 +1186,7 @@ class MainViewModelTest {
             verify(exactly = 0) { native.modelHasRumble(any(), any()) }
             verify(exactly = 0) { native.modelHasImu(any(), any()) }
             verify(exactly = 0) { native.modelHasTouchpad(any(), any()) }
+            verify(exactly = 0) { native.modelHasMicMuteLed(any(), any()) }
             job.cancel()
         }
 
@@ -1223,6 +1246,7 @@ class MainViewModelTest {
             verify(exactly = 1) { native.modelHasRumble(0x054C, 0x0CE6) }
             verify(exactly = 1) { native.modelHasImu(0x054C, 0x0CE6) }
             verify(exactly = 1) { native.modelHasTouchpad(0x054C, 0x0CE6) }
+            verify(exactly = 1) { native.modelHasMicMuteLed(0x054C, 0x0CE6) }
 
             // Subscribe and unsubscribe, then advance well past 5s to confirm structural rows never go stale.
             val sub = backgroundScope.launch { vm.structuralUiState.collect {} }

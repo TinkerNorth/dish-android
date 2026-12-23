@@ -40,7 +40,7 @@ All files and older versions are on the [releases page](https://github.com/Tinke
 2. Install Dish on your device. It has to be on the same local network as the PC. The first time it opens, Set up Dish asks how you want to play (Wired controller, Bluetooth controller or On-screen gamepad) and how input reaches your PC (Satellite over Wi-Fi, Moonlight hosts or Bluetooth host), and walks you through the rest.
 3. Pair them. Open Connections. Dish looks for PCs running Satellite or a Moonlight host on your network. Tap your PC and type the PIN Satellite shows. If you'd rather, Dish can show its own PIN instead (Accept on satellite), and you accept the request on the dashboard only if the two PINs match. A Moonlight host works the other way round: Dish shows a PIN and you type it into the host's Moonlight or Sunshine page. Either way you only pair once.
 4. On Home, tap Add a binding. Choose a controller and its destination. Under Emulate as, pick the controller your games will see from the types that PC offers. Tap Bind.
-5. Play from Home. Tap a binding to edit it, or tap Open gamepad to play on screen. Under Controllers, open the on-screen controller to choose a style, arrange the controls or hide the title bar.
+5. To play on screen, tap a binding on Home and choose Open gamepad in Edit binding. Under Controllers, open the on-screen controller to choose a style, arrange the controls or hide the title bar.
 
 ## What it does
 

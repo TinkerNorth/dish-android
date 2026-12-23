@@ -65,6 +65,13 @@ data class DishActionUi(
 )
 
 @Immutable
+data class DishDirectionUi(
+    val label: String,
+    val glyphs: DishList<DishCapabilityGlyphUi>,
+    val description: String,
+)
+
+@Immutable
 data class DishBindingCardUi(
     val id: String,
     val name: String,
@@ -76,10 +83,11 @@ data class DishBindingCardUi(
     val emulateAs: DishFactRowUi,
     val slot: DishFactRowUi,
     val rates: DishFactRowUi,
-    val primaryAction: DishActionUi? = null,
+    val toDestination: DishDirectionUi,
+    val fromDestination: DishDirectionUi,
+    val paused: Boolean = false,
     val editActionLabel: String,
     @param:DrawableRes val editIconRes: Int,
-    val fixActionLabel: String? = null,
     val selected: Boolean = false,
 )
 

@@ -170,23 +170,18 @@
         <item quantity="few">%1$s · %2$d kontrolera</item>
         <item quantity="other">%1$s · %2$d kontrolera</item>
     </plurals>
-    <string name="home_section_bindings">Povezivanja</string>
-    <string name="home_ready_single">Spremno · %1$s</string>
-    <plurals name="home_pcs_ready">
-        <item quantity="one">%1$d računar spreman</item>
-        <item quantity="few">%1$d računara spremna</item>
-        <item quantity="other">%1$d računara spremno</item>
-    </plurals>
-    <plurals name="home_connections_ready">
-        <item quantity="one">%1$d veza spremna</item>
-        <item quantity="few">%1$d veze spremne</item>
-        <item quantity="other">%1$d veza spremno</item>
-    </plurals>
-    <plurals name="home_controllers_ready_to_bind">
-        <item quantity="one">%1$d kontroler spreman za povezivanje</item>
-        <item quantity="few">%1$d kontrolera spremna za povezivanje</item>
-        <item quantity="other">%1$d kontrolera spremno za povezivanje</item>
-    </plurals>
+    <string name="home_section_bindings">Aktivna povezivanja</string>
+    <string name="home_section_controllers">Dostupni kontroleri</string>
+    <string name="home_section_connections">Dostupne veze</string>
+    <string name="binding_to_pc">Na računar</string>
+    <string name="binding_from_pc">S računara</string>
+    <string name="binding_to_device">Na uređaj</string>
+    <string name="binding_from_device">S uređaja</string>
+    <string name="binding_rate_input">Ulaz %1$s</string>
+    <string name="session_bar_expand">Proširi kontrole sesije</string>
+    <string name="session_bar_collapse">Sažmi kontrole sesije</string>
+    <string name="session_bar_open_mouse_on">Otvori miš na %1$s</string>
+    <string name="session_bar_mic_muted">Mikrofon utišan</string>
     <string name="edit_binding_title">Uredi povezivanje</string>
     <string name="edit_binding_new_title">Poveži kontroler</string>
     <string name="edit_binding_controller_settings">Postavke kontrolera</string>

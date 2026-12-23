@@ -103,13 +103,16 @@ fun ConnectionsScreen(
             onGrantLocalNetwork = onGrantLocalNetwork,
             onOpenLocalNetworkSettings = onOpenLocalNetworkSettings,
             onBlockerAction = onBlockerAction,
-            onSelectConnection = onSelectConnection,
-            onPrimaryAction = onPrimaryAction,
-            onSecondaryAction = onSecondaryAction,
-            onResolveMenuItems = onResolveMenuItems,
-            onCardMenuAction = onCardMenuAction,
-            statusSuffix = statusSuffix,
-            sessionTelemetry = sessionTelemetry,
+            card =
+                ConnectionCardCallbacks(
+                    onSelectConnection = onSelectConnection,
+                    onPrimaryAction = onPrimaryAction,
+                    onSecondaryAction = onSecondaryAction,
+                    onResolveMenuItems = onResolveMenuItems,
+                    onCardMenuAction = onCardMenuAction,
+                    statusSuffix = statusSuffix,
+                    sessionTelemetry = sessionTelemetry,
+                ),
         )
     Box(contentAlignment = Alignment.TopCenter, modifier = modifier.fillMaxSize()) {
         if (twoPane) {
@@ -304,6 +307,11 @@ private data class ConnectionsListCallbacks(
     val onGrantLocalNetwork: () -> Unit,
     val onOpenLocalNetworkSettings: () -> Unit,
     val onBlockerAction: (String) -> Unit,
+    val card: ConnectionCardCallbacks,
+)
+
+@Stable
+internal data class ConnectionCardCallbacks(
     val onSelectConnection: (String) -> Unit,
     val onPrimaryAction: (String) -> Unit,
     val onSecondaryAction: (String) -> Unit,
@@ -341,7 +349,7 @@ private fun LazyListScope.connectionsListBodyItems(
                     ConnectionsCardRow(
                         card = card,
                         selected = card.id == ui.selectedConnectionId,
-                        callbacks = callbacks,
+                        callbacks = callbacks.card,
                         modifier = Modifier.dishAnimateItem(this, reduceMotion),
                     )
                 }
@@ -358,7 +366,7 @@ private fun LazyListScope.connectionsListBodyItems(
                     ConnectionsCardRow(
                         card = card,
                         selected = card.id == ui.selectedConnectionId,
-                        callbacks = callbacks,
+                        callbacks = callbacks.card,
                         modifier = Modifier.dishAnimateItem(this, reduceMotion),
                     )
                 }
@@ -367,10 +375,10 @@ private fun LazyListScope.connectionsListBodyItems(
 }
 
 @Composable
-private fun ConnectionsCardRow(
+internal fun ConnectionsCardRow(
     card: DishPcCardUi,
     selected: Boolean,
-    callbacks: ConnectionsListCallbacks,
+    callbacks: ConnectionCardCallbacks,
     modifier: Modifier = Modifier,
 ) {
     val displayCard = if (card.selected == selected) card else card.copy(selected = selected)

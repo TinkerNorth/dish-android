@@ -24,7 +24,6 @@ import com.tinkernorth.dish.ui.kit.emptyDishList
 import com.tinkernorth.dish.ui.kit.toDishList
 import com.tinkernorth.dish.ui.main.ControllerRow
 import com.tinkernorth.dish.ui.main.MainViewModel
-import com.tinkernorth.dish.ui.main.isSlotStreaming
 import com.tinkernorth.dish.ui.main.resolveCurrentSlotId
 
 @Composable
@@ -137,36 +136,31 @@ private fun HomePlaceHost(
     val mainUi by mainVm.structuralUiState.collectAsStateWithLifecycle()
     val connUi by connVm.ui.collectAsStateWithLifecycle()
     val hostFeatures by sources.hostFeatures.state.collectAsStateWithLifecycle()
+    val micPermissionGranted by sources.viewModels.detail.micPermissionGranted
+        .collectAsStateWithLifecycle()
     val needsLocalNetwork by sources.foregroundDiscovery.localNetworkNeedsPermission.collectAsStateWithLifecycle()
     val deniedLocalNetwork by sources.foregroundDiscovery.localNetworkDenied.collectAsStateWithLifecycle()
     val networkBlocked by sources.blockerFeed.isNetworkBlocked.collectAsStateWithLifecycle()
     val rows = remember(mainUi) { controllerRowsFrom(mainUi) }
     val rowsById = remember(rows) { rows.associateBy { it.slot.id } }
     val bindingCards =
-        remember(context, rows, hostFeatures) {
+        remember(context, rows, hostFeatures, micPermissionGranted) {
             rows
                 .mapNotNull { row ->
                     val features = row.slot.boundConnectionId?.let { hostFeatures[it] }
-                    bindingCardUiFrom(context, row, hostFeatures = features)
+                    bindingCardUiFrom(context, row, hostFeatures = features, micPermissionGranted = micPermissionGranted)
                 }.toDishList()
         }
-    val readiness =
-        remember(context, mainUi) {
-            buildHomeReadinessStrips(context = context, mainUi = mainUi, connections = mainUi.connections)
+    val availableControllers =
+        remember(context, rows) {
+            availableControllerRows(rows).map { controllerCardUiFrom(context, it) }.toDishList()
         }
-    val streaming =
-        remember(mainUi) {
-            mainUi.slots.any { slot ->
-                !slot.isDisconnecting && isSlotStreaming(slot.boundStatus, mainUi.slotAssignments[slot.id])
-            }
-        }
+    val availableConnections = remember(context, connUi, rowsById) { availableConnectionCards(context, connUi, rowsById) }
     val homeUi =
         HomeScreenUi(
             bindings = bindingCards,
-            readyConnectionsStrip = readiness.first,
-            unboundControllersStrip = readiness.second,
-            singleUnboundControllerSlotId = readiness.third,
-            isStreaming = streaming,
+            controllers = availableControllers,
+            connections = availableConnections,
             manualScanningConnections = connUi.scanning || connUi.moonlightScanning,
             localNetworkNeedsPermission = needsLocalNetwork,
             localNetworkDenied = deniedLocalNetwork,
@@ -181,9 +175,14 @@ private fun HomePlaceHost(
         listState = listState,
         onIntent = { home -> onIntent(mapHomeIntent(home)) },
         headerAccessory = compactUpdateSlot,
-        onResolveBindingMenuItems = resolveBindingMenu,
-        bindingBatteryBadge = { slotId -> ControllerBatteryLeaf(slotId = slotId, row = rowsById[slotId], main = mainVm) },
-        bindingTelemetryFooter = { slotId -> BindingRateLeaf(slotId = slotId, row = rowsById[slotId], main = mainVm) },
+        cards =
+            HomeCardCallbacks(
+                controllers = controllerCardActions(mainVm, rowsById, onIntent),
+                connections = connectionCardActions(connVm, onIntent),
+                onResolveBindingMenuItems = resolveBindingMenu,
+                bindingBatteryBadge = { id -> ControllerBatteryLeaf(id, rowsById[id], mainVm) },
+                bindingTelemetryFooter = { id -> BindingRateLeaf(id, rowsById[id], mainVm) },
+            ),
     )
 }
 
@@ -218,23 +217,20 @@ private fun ControllersPlaceHost(
         remember(context, rows, effectiveSlotId) {
             rows.map { controllerCardUiFrom(context, it, it.slot.id == effectiveSlotId) }.toDishList()
         }
-    val resolveControllerMenu =
-        remember(context, mainVm) {
-            { slotId: String -> mainVm.rowFor(slotId)?.let { resolveControllerCardMenuItems(context, it) } ?: emptyDishList() }
-        }
+    val actions = controllerCardActions(mainVm, rowsById, onIntent)
     ControllersScreen(
         controllers = controllerCards,
         selectedSlotId = effectiveSlotId,
         showNoControllersEmpty = showNoControllersEmptyFor(mainUi),
         listState = listState,
-        onSelectSlot = { onIntent(ShellIntent.SelectController(it)) },
-        onPrimaryAction = { onIntent(ShellIntent.ControllerPrimary(it)) },
-        onFixAction = { onIntent(ShellIntent.ControllerFix(it)) },
+        onSelectSlot = actions.onSelectSlot,
+        onPrimaryAction = actions.onPrimaryAction,
+        onFixAction = actions.onFixAction,
         onAddController = { onIntent(ShellIntent.AddController) },
         headerAccessory = compactUpdateSlot,
-        onResolveMenuItems = resolveControllerMenu,
-        onCardMenuAction = { slotId, actionId -> onIntent(ShellIntent.ControllerContextMenu(slotId, actionId)) },
-        batteryBadge = { slotId -> ControllerBatteryLeaf(slotId = slotId, row = rowsById[slotId], main = mainVm) },
+        onResolveMenuItems = actions.onResolveMenuItems,
+        onCardMenuAction = actions.onCardMenuAction,
+        batteryBadge = actions.batteryBadge,
         detailPane = { showBack, animatedSlotId ->
             ControllersDetailPane(
                 sources = sources,
@@ -338,8 +334,7 @@ private fun ConnectionsPlaceHost(
                 selectedConnectionId = selectedConnectionId,
             )
         }
-    val resolveConnectionMenu =
-        remember(context, connVm) { { connectionId: String -> resolvePcCardMenuItems(context, connectionId, connVm.ui.value) } }
+    val actions = connectionCardActions(connVm, onIntent)
     ConnectionsScreen(
         ui = screenUi,
         listState = listState,
@@ -350,14 +345,14 @@ private fun ConnectionsPlaceHost(
         onGrantLocalNetwork = { onIntent(ShellIntent.RequestLocalNetworkPermission) },
         onOpenLocalNetworkSettings = { onIntent(ShellIntent.OpenAppSettings) },
         onBlockerAction = { onIntent(ShellIntent.BlockerAction(it)) },
-        onSelectConnection = { onIntent(ShellIntent.SelectConnection(it)) },
-        onPrimaryAction = { onIntent(ShellIntent.ConnectionPrimary(it)) },
-        onSecondaryAction = { onIntent(ShellIntent.ConnectionSecondary(it)) },
+        onSelectConnection = actions.onSelectConnection,
+        onPrimaryAction = actions.onPrimaryAction,
+        onSecondaryAction = actions.onSecondaryAction,
         headerAccessory = compactUpdateSlot,
-        onResolveMenuItems = resolveConnectionMenu,
-        onCardMenuAction = { connectionId, actionId -> onIntent(ShellIntent.PcContextMenu(connectionId, actionId)) },
-        statusSuffix = { connectionId -> PcStatusTelemetryLeaf(connectionId = connectionId, connections = connVm) },
-        sessionTelemetry = { card -> PcSessionTelemetryLeaf(card = card, connections = connVm) },
+        onResolveMenuItems = actions.onResolveMenuItems,
+        onCardMenuAction = actions.onCardMenuAction,
+        statusSuffix = actions.statusSuffix,
+        sessionTelemetry = actions.sessionTelemetry,
         detailPane = { showBack, animatedConnectionId ->
             ConnectionsDetailPaneLeaf(connVm, connUi, animatedConnectionId, canPinShortcut, showBack, onIntent)
         },

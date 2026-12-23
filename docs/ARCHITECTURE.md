@@ -899,8 +899,16 @@ than left to manual profiling.
 ### Screen ownership
 
 [The four places](../DESIGN.md#four-places-and-their-controls-d-88)
-use separate binding and controller card mappers. The shell keeps the
-binding draft and its leave guard when Controller settings opens on top.
+use separate binding and controller card mappers. Home (D-89) reuses the
+controller and PC row renderers. It selects unbound physical controllers
+from the registry, retaining disconnecting entries for their existing
+grace period. It ranks known connections by live registered slots, with
+ready and idle destinations ahead of saved offline ones. A full online
+destination drops out of Home but remains in Connections. These projections
+preserve inventory order for ties and never reorder the other tabs.
+
+The shell keeps the binding draft and its leave guard when Controller
+settings opens on top.
 Only binding changes need Apply. Controller settings write directly to
 their own stores. `LightBarEnabledStore` carries the controller's choice
 between Standard and Direct slots, and `PadSkinPreferenceStore` holds
