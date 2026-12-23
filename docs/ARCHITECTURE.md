@@ -1022,6 +1022,10 @@ heavy Material 3 components inside `LazyColumn` items:
   list pane use `DishPinnedPageTitle` outside the list. Home measures
   the localized Add action in the space after DISH. The Connections
   scan label shares the heading row in short windows when both fit.
+  When a GitHub update is available, `dishCompactUpdateFits` measures
+  the heading at the user's text scale and reserves space for the
+  update, dismissal and any page action. In tight widths the notice
+  scrolls with the inventory, keeping the pinned row short.
   The bar and Bluetooth sheet status stay above their own results and
   expose the label and indeterminate state together. Native pull
   feedback follows manual refresh only.

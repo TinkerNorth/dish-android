@@ -9,11 +9,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -47,6 +49,7 @@ import com.tinkernorth.dish.ui.screens.HomeIntent
 import com.tinkernorth.dish.ui.screens.HomeScreen
 import com.tinkernorth.dish.ui.screens.HomeScreenUi
 import com.tinkernorth.dish.ui.screens.HostPairingContent
+import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
 import org.junit.Assert.assertEquals
@@ -66,6 +69,8 @@ class PageActionAndProgressTest {
     private val heading = hasText(context.getString(R.string.brand_name)) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
     private val progress = SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo.Indeterminate)
     private val pcs = List(16, ::samplePcCard)
+    private val update = DishUpdateChipUi(visible = true, headline = "Update available")
+    private val headerTaps = mutableListOf<String>()
 
     @Test
     fun homeKeepsOneLargeTitleAndOneAddOnTheSameRowWhileScrolling() {
@@ -126,23 +131,13 @@ class PageActionAndProgressTest {
     @Test
     fun shortHomeKeepsTheUpdateAndAddButtonsReachable() {
         val ui = HomeScreenUi(connections = pcs.toDishList())
-        val update = DishUpdateChipUi(visible = true, headline = "Update available")
-        val actions = mutableListOf<String>()
         compose.setContent {
             TestWindow(height = 400.dp) {
                 HomeScreen(
                     ui = ui,
-                    onIntent = { actions += add },
+                    onIntent = ::recordAdd,
                     cards = homeTestCallbacks(),
-                    headerAccessory = {
-                        DishUpdateChip(
-                            ui = update,
-                            dismissDescription = "Dismiss",
-                            onOpenUpdate = { actions += "Open" },
-                            onDismiss = { actions += "Dismiss" },
-                            compact = true,
-                        )
-                    },
+                    headerAccessory = { CompactUpdate() },
                 )
             }
         }
@@ -151,7 +146,91 @@ class PageActionAndProgressTest {
         compose.onNodeWithText(update.headline).assertIsDisplayed().performClick()
         compose.onNodeWithContentDescription("Dismiss").assertIsDisplayed().performClick()
         compose.onNodeWithContentDescription(add).assertIsDisplayed().performClick()
-        assertEquals(listOf("Open", "Dismiss", add), actions)
+        assertEquals(listOf("Open", "Dismiss", add), headerTaps)
+    }
+
+    @Test
+    fun narrowShortHomeKeepsAddBesideTheTitleAndScrollsTheUpdate() {
+        val ui = HomeScreenUi(connections = pcs.toDishList())
+        compose.setContent {
+            TestWindow(width = 232.dp, height = 400.dp, fontScale = 2f) {
+                HomeScreen(
+                    ui = ui,
+                    onIntent = ::recordAdd,
+                    cards = homeTestCallbacks(),
+                    headerAccessory = { CompactUpdate() },
+                )
+            }
+        }
+        val title =
+            compose
+                .onNode(heading)
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+                .boundsInRoot
+        val plus = compose.onNodeWithContentDescription(add)
+        val button = touchTarget(plus)
+        assertTrue(title.right <= button.left)
+        assertEquals(title.center.y, button.center.y, 1f)
+        assertScrollingUpdateBelow(button)
+        assertEquals(button, touchTarget(plus))
+        plus.performClick()
+        assertEquals(listOf("Open", "Dismiss", add), headerTaps)
+    }
+
+    @Test
+    fun narrowShortConnectionsScrollsTheUpdateWhenIdleAndDuringDiscovery() {
+        val ui = mutableStateOf(ConnectionsScreenUi(pairedCards = pcs))
+        compose.setContent {
+            TestWindow(width = 232.dp, height = 400.dp, fontScale = 2f) {
+                TestConnections(ui.value) { CompactUpdate() }
+            }
+        }
+        val title = compose.onNodeWithText(context.getString(R.string.nav_connections))
+        assertScrollingUpdateBelow(title.assertIsDisplayed().fetchSemanticsNode().boundsInRoot)
+        compose.runOnIdle { ui.value = ui.value.copy(scanning = true) }
+        scrollTo(0)
+        val status = compose.onNode(progress and hasText(context.getString(R.string.connections_searching)))
+        assertScrollingUpdateBelow(status.assertIsDisplayed().fetchSemanticsNode().boundsInRoot)
+        status.assertIsDisplayed()
+        assertEquals(listOf("Open", "Dismiss", "Open", "Dismiss"), headerTaps)
+    }
+
+    @Composable
+    private fun CompactUpdate() {
+        DishUpdateChip(
+            ui = update,
+            dismissDescription = "Dismiss",
+            onOpenUpdate = { headerTaps += "Open" },
+            onDismiss = { headerTaps += "Dismiss" },
+            compact = true,
+        )
+    }
+
+    private fun recordAdd(intent: HomeIntent) {
+        assertEquals(HomeIntent.AddBinding, intent)
+        headerTaps += add
+    }
+
+    private fun assertScrollingUpdateBelow(header: Rect) {
+        val open = compose.onNodeWithText(update.headline)
+        val dismiss = compose.onNodeWithContentDescription("Dismiss")
+        val openBounds = touchTarget(open)
+        val dismissBounds = touchTarget(dismiss)
+        assertTrue("Update targets overlap: $openBounds and $dismissBounds", openBounds.right <= dismissBounds.left + 1f)
+        assertTrue("Update should sit below $header, was $openBounds", openBounds.top >= header.bottom)
+        open.performClick()
+        dismiss.performClick()
+        scrollToMiddle()
+        open.assertDoesNotExist()
+        dismiss.assertDoesNotExist()
+    }
+
+    private fun touchTarget(button: SemanticsNodeInteraction): Rect {
+        val bounds = button.assertIsDisplayed().fetchSemanticsNode().touchBoundsInRoot
+        val minimum = with(compose.density) { DishSize.target.roundToPx() }
+        assertTrue("Expected $minimum px target, was $bounds", bounds.width >= minimum - 1f && bounds.height >= minimum - 1f)
+        return bounds
     }
 
     @Test
@@ -246,8 +325,10 @@ class PageActionAndProgressTest {
         assertTrue("DISH line exceeds $bounds", title.getLineBottom(0) <= bounds.height + 1f)
     }
 
-    private fun scrollToMiddle() {
-        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)).performScrollToIndex(9)
+    private fun scrollToMiddle() = scrollTo(9)
+
+    private fun scrollTo(index: Int) {
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)).performScrollToIndex(index)
     }
 }
 
@@ -270,7 +351,10 @@ private fun TestWindow(
 }
 
 @Composable
-private fun TestConnections(ui: ConnectionsScreenUi) {
+private fun TestConnections(
+    ui: ConnectionsScreenUi,
+    headerAccessory: (@Composable () -> Unit)? = null,
+) {
     ConnectionsScreen(
         ui = ui,
         onScan = {},
@@ -281,6 +365,7 @@ private fun TestConnections(ui: ConnectionsScreenUi) {
         onPrimaryAction = {},
         onSecondaryAction = {},
         detailPane = { _, _ -> },
+        headerAccessory = headerAccessory,
     )
 }
 

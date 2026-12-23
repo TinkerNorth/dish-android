@@ -49,6 +49,7 @@ import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
 import com.tinkernorth.dish.ui.kit.classifyListDetailTransition
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
 import com.tinkernorth.dish.ui.kit.dishAnimateItem
+import com.tinkernorth.dish.ui.kit.dishCompactUpdateFits
 import com.tinkernorth.dish.ui.kit.dishContentTransform
 import com.tinkernorth.dish.ui.kit.rememberDishClearedContentPadding
 import com.tinkernorth.dish.ui.theme.DishLayout
@@ -195,19 +196,21 @@ private fun ConnectionsListPane(
     val label = if (shortLabel) R.string.connections_searching else R.string.connections_looking_for_network
     val scanLabel = if (connectionsScanActive(ui)) stringResource(id = label) else null
     val inlineScan = compact && showTitle && scanLabel != null
+    val title = stringResource(id = R.string.nav_connections)
+    val pinUpdate = showTitle && !inlineScan && headerAccessory != null && dishCompactUpdateFits(title, DishType.heading)
     Column(modifier = modifier.fillMaxSize()) {
         if (showTitle) {
             DishPinnedPageTitle(
-                title = stringResource(id = R.string.nav_connections),
+                title = title,
                 compactHeight = compact,
                 compactStyle = DishType.heading,
                 wrapTrailingLabel = inlineScan,
                 modifier = Modifier.padding(horizontal = metrics.listPanePageInset),
             ) {
-                if (compact && scanLabel != null) {
+                if (inlineScan) {
                     DishLinearIndeterminateBar(label = scanLabel)
-                } else {
-                    headerAccessory?.invoke()
+                } else if (pinUpdate) {
+                    headerAccessory()
                 }
             }
         }
@@ -216,8 +219,8 @@ private fun ConnectionsListPane(
             scanLabel = scanLabel,
             listState = listState,
             compactHeight = compact,
-            showTitle = showTitle,
-            headerAccessory = headerAccessory,
+            showScanBelowTitle = !inlineScan,
+            headerAccessory = if (pinUpdate) null else headerAccessory,
             extraBottomPadding = extraBottomPadding,
             callbacks = callbacks,
         )
@@ -230,7 +233,7 @@ private fun ConnectionsListContent(
     scanLabel: String?,
     listState: LazyListState,
     compactHeight: Boolean,
-    showTitle: Boolean,
+    showScanBelowTitle: Boolean,
     headerAccessory: (@Composable () -> Unit)?,
     extraBottomPadding: Dp,
     callbacks: ConnectionsListCallbacks,
@@ -241,14 +244,9 @@ private fun ConnectionsListContent(
     val contentPadding = rememberDishClearedContentPadding(inset, verticalPad, inset, verticalPad + extraBottomPadding)
     val canRefresh = connectionsCanPullToRefresh(ui)
     val refreshing = connectionsPullRefreshIndicatorActive(ui)
-    val activeScan = scanLabel != null
-    val inlineScan = compactHeight && showTitle && activeScan
     val pullState = rememberPullToRefreshState()
-    if (scanLabel != null && !inlineScan) {
-        DishLinearIndeterminateBar(
-            label = scanLabel,
-            modifier = Modifier.padding(horizontal = inset, vertical = DishSpace.s2),
-        )
+    if (showScanBelowTitle && scanLabel != null) {
+        DishLinearIndeterminateBar(label = scanLabel, modifier = Modifier.padding(horizontal = inset, vertical = DishSpace.s2))
     }
     Box(
         modifier = Modifier.fillMaxSize().pullToRefresh(refreshing, pullState, enabled = canRefresh, onRefresh = callbacks.onScan),
@@ -261,14 +259,23 @@ private fun ConnectionsListContent(
         ) {
             item(key = "hdr", contentType = "connections_header") {
                 ConnectionsHeaderBar(
-                    showInlineAccessory = !showTitle || inlineScan,
+                    showInlineAccessory = headerAccessory != null,
                     compactHeight = compactHeight,
                     headerActions = connectionsHeaderActionsFor(ui),
                     headerAccessory = headerAccessory,
                     callbacks = callbacks,
                 )
             }
-            connectionsListBodyItems(ui = ui, activeScan = activeScan, reduceMotion = reduceMotion, callbacks = callbacks)
+            items(items = ui.blockers, key = { "blk:${it.id}" }, contentType = { "blocker_card" }) { blocker ->
+                DishBlockerCard(
+                    title = blocker.title,
+                    body = blocker.body,
+                    actionLabel = blocker.actionLabel,
+                    onAction = { callbacks.onBlockerAction(blocker.id) },
+                    tone = blocker.tone,
+                )
+            }
+            connectionsListBodyItems(ui = ui, activeScan = scanLabel != null, reduceMotion = reduceMotion, callbacks = callbacks)
         }
         if (canRefresh) {
             PullToRefreshDefaults.Indicator(
@@ -309,15 +316,6 @@ private fun LazyListScope.connectionsListBodyItems(
     reduceMotion: Boolean,
     callbacks: ConnectionsListCallbacks,
 ) {
-    items(items = ui.blockers, key = { "blk:${it.id}" }, contentType = { "blocker_card" }) { blocker ->
-        DishBlockerCard(
-            title = blocker.title,
-            body = blocker.body,
-            actionLabel = blocker.actionLabel,
-            onAction = { callbacks.onBlockerAction(blocker.id) },
-            tone = blocker.tone,
-        )
-    }
     if (ui.localNetworkNeedsPermission) {
         item(key = "local_network_primer", contentType = "primer_card") {
             ConnectionsLocalNetworkPrimerCard(localNetworkDenied = ui.localNetworkDenied, callbacks = callbacks)

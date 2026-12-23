@@ -421,6 +421,10 @@ specific visibility-gone defaults.
   The Bluetooth sheet keeps its own progress above the devices. A named
   connection and its Cancel action take priority over discovery. Keep
   card, field and button waits with their owners (D-90).
+- **Update notice** in a short window. On Home and Connections, fit the
+  notice beside the heading only when the label and each touch target
+  have room. Otherwise put it first in the scrolling list. Give search
+  priority in the Connections heading.
 - **Settings** holds device-wide preferences. Motion, rumble, touchpad
   and light bar each require both the global and per-controller settings.
   Microphone and controller sound are per controller.

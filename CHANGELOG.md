@@ -40,7 +40,9 @@ lockstep, and do not share a version number.
 ### Fixed
 
 - **Add a binding stays beside DISH** as soon as Home has equipment or
-  bindings. When the label needs more room, use the plus button.
+  bindings. When the label needs more room, use the plus button. In a
+  narrow split screen, the update notice moves into the list so each
+  button has room.
 - **Search progress stays in view** as you scroll through Connections
   and the list of nearby Bluetooth devices.
 - **The PC card counts only controllers the PC accepted.** If Satellite

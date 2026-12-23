@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
@@ -34,12 +35,14 @@ import com.tinkernorth.dish.ui.kit.DishPcCardUi
 import com.tinkernorth.dish.ui.kit.DishPinnedPageTitle
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
+import com.tinkernorth.dish.ui.kit.dishCompactUpdateFits
 import com.tinkernorth.dish.ui.kit.dishGridColumnsFor
 import com.tinkernorth.dish.ui.kit.dishUsesMediumTopAppBar
 import com.tinkernorth.dish.ui.kit.emptyDishList
 import com.tinkernorth.dish.ui.kit.rememberDishClearedContentPadding
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
+import com.tinkernorth.dish.ui.theme.DishType
 
 @Immutable
 data class HomeScreenUi(
@@ -102,17 +105,23 @@ internal fun HomeScreen(
             HomeScreenBody(ui, cards, listState, title, onIntent)
         }
     } else {
+        val pinUpdate = headerAccessory != null && dishCompactUpdateFits(title, DishType.title, hasPageAction = showAdd)
+        val update = if (pinUpdate) headerAccessory else null
         Column(modifier = modifier.fillMaxSize()) {
             Box(modifier = Modifier.padding(horizontal = metrics.pageInset)) {
                 HomeTopHeaderRow(compactHeight = metrics.isCompactHeight) {
                     if (showAdd) {
-                        HomeHeaderActions(headerAccessory, onIntent)
+                        HomeHeaderActions(update, onIntent)
                     } else {
-                        headerAccessory?.invoke()
+                        update?.invoke()
                     }
                 }
             }
-            HomeScreenBody(ui, cards, listState, null, onIntent)
+            HomeInventoryList(ui, cards, listState, onIntent, collapsingTitle = false) {
+                if (!pinUpdate && headerAccessory != null) {
+                    item(key = "update", contentType = "update") { headerAccessory() }
+                }
+            }
         }
     }
 }
@@ -122,8 +131,24 @@ private fun HomeScreenBody(
     ui: HomeScreenUi,
     cards: HomeCardCallbacks,
     listState: LazyListState,
-    expandedTitle: String?,
+    expandedTitle: String,
     onIntent: (HomeIntent) -> Unit,
+) {
+    HomeInventoryList(ui, cards, listState, onIntent, collapsingTitle = true) {
+        item(key = "expanded_title", contentType = "expanded_title") {
+            DishCollapsingExpandedTitle(title = expandedTitle, listState = listState)
+        }
+    }
+}
+
+@Composable
+private fun HomeInventoryList(
+    ui: HomeScreenUi,
+    cards: HomeCardCallbacks,
+    listState: LazyListState,
+    onIntent: (HomeIntent) -> Unit,
+    collapsingTitle: Boolean,
+    header: LazyListScope.() -> Unit,
 ) {
     val metrics = currentDishWindowMetrics()
     val rail = if (metrics.navChromeKind == DishNavChromeKind.NAVIGATION_RAIL) NAVIGATION_RAIL_WIDTH else 0.dp
@@ -135,7 +160,7 @@ private fun HomeScreenBody(
     val contentPadding =
         rememberDishClearedContentPadding(
             start = metrics.pageInset,
-            top = if (expandedTitle == null) verticalPad else DishSpace.s0,
+            top = if (collapsingTitle) DishSpace.s0 else verticalPad,
             end = metrics.pageInset,
             baseBottom = verticalPad,
         )
@@ -151,11 +176,7 @@ private fun HomeScreenBody(
                 verticalArrangement = Arrangement.spacedBy(DishSpace.cardGap),
                 modifier = Modifier.widthIn(max = maxWidth).fillMaxSize(),
             ) {
-                if (expandedTitle != null) {
-                    item(key = "expanded_title", contentType = "expanded_title") {
-                        DishCollapsingExpandedTitle(title = expandedTitle, listState = listState)
-                    }
-                }
+                header()
                 homeSections(ui, cards, columns, reduceMotion, onIntent)
             }
         }
