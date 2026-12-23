@@ -47,6 +47,7 @@ import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTonalButton
 import com.tinkernorth.dish.ui.kit.DishTone
+import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
 import com.tinkernorth.dish.ui.kit.dishFocusRing
 import com.tinkernorth.dish.ui.kit.dishIsolateSheetScroll
 import com.tinkernorth.dish.ui.kit.drawDishSurface
@@ -78,11 +79,16 @@ internal fun HostPairingContent(
             }
         }
     val listState = rememberLazyListState()
+    val connecting = ui.gate == BluetoothHostGate.READY && ui.connectingHostName != null
+    val dismissLabel = if (connecting) R.string.action_close else R.string.action_cancel
 
     Column(modifier = Modifier.fillMaxWidth()) {
         // Pinned header stays outside the scroll barrier so dragging the drag handle or title
         // cleanly dismisses the sheet without colliding with list scrolling.
         HostPairingHeader(profileTitle = profileTitle)
+        if (ui.gate == BluetoothHostGate.READY) {
+            HostPairingProgress(ui, actions)
+        }
         Box(
             modifier =
                 Modifier
@@ -102,7 +108,7 @@ internal fun HostPairingContent(
         PinnedBluetoothSheetFooter(
             leftLabel = stringResource(id = R.string.action_back),
             onLeftClick = actions::onBackStep,
-            rightLabel = stringResource(id = R.string.action_cancel),
+            rightLabel = stringResource(id = dismissLabel),
             onRightClick = actions::onDismiss,
             useSecondaryRight = true,
         )
@@ -124,11 +130,13 @@ private fun HostPairingHeader(profileTitle: String) {
             style = DishType.heading,
             color = DishTheme.colors.onSurface,
         )
-        DishText(
-            text = stringResource(id = R.string.bt_sheet_host_subtitle, profileTitle),
-            style = DishType.detail,
-            color = DishTheme.colors.muted,
-        )
+        if (!currentDishWindowMetrics().isCompactHeight) {
+            DishText(
+                text = stringResource(id = R.string.bt_sheet_host_subtitle, profileTitle),
+                style = DishType.detail,
+                color = DishTheme.colors.muted,
+            )
+        }
     }
 }
 
@@ -154,12 +162,10 @@ private fun HostPairingLazyBody(
             item(key = "gate_${ui.gate.name}", contentType = "gate") { HostGateBlock(ui = ui, actions = actions) }
             return@LazyColumn
         }
-        item(key = "discoverability_banner", contentType = "discoverability_banner") {
-            DiscoverabilityOrConnectBanner(
-                ui = ui,
-                onMakeDiscoverable = actions::onMakeDiscoverable,
-                onCancelConnect = { actions.onRecovery(BluetoothHostRecoveryAction.CANCEL_CONNECT) },
-            )
+        if (ui.connectingHostName == null) {
+            item(key = "discoverability_banner", contentType = "discoverability_banner") {
+                DiscoverabilityBanner(ui, actions::onMakeDiscoverable)
+            }
         }
         if (bonded.isNotEmpty()) {
             item(key = "paired_header", contentType = "section_header") {
@@ -169,9 +175,6 @@ private fun HostPairingLazyBody(
                 BluetoothDeviceRow(device = device, onClick = { actions.onSelectDevice(device) })
             }
         }
-        if (ui.scanning) {
-            item(key = "scanning_indicator", contentType = "scanning_indicator") { HostScanningIndicator() }
-        }
         if (nearby.isNotEmpty()) {
             item(key = "nearby_header", contentType = "section_header") {
                 DishEyebrow(text = stringResource(id = R.string.bt_sheet_nearby_devices))
@@ -180,7 +183,7 @@ private fun HostPairingLazyBody(
                 BluetoothDeviceRow(device = device, onClick = { actions.onSelectDevice(device) })
             }
         }
-        if (bonded.isEmpty() && nearby.isEmpty() && !ui.scanning) {
+        if (ui.devices.isEmpty() && !ui.scanning && ui.connectingHostName == null) {
             item(key = "empty_devices", contentType = "empty_devices") {
                 DishText(text = stringResource(id = R.string.bt_device_empty), style = DishType.detail, color = DishTheme.colors.muted)
             }
@@ -194,14 +197,43 @@ private fun HostPairingLazyBody(
 }
 
 @Composable
-private fun HostScanningIndicator() {
-    Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s2)) {
-        DishLinearIndeterminateBar(modifier = Modifier.fillMaxWidth())
-        DishText(
-            text = stringResource(id = R.string.bt_sheet_scanning_devices),
-            style = DishType.caption,
-            color = DishTheme.colors.muted,
+private fun HostPairingProgress(
+    ui: BluetoothHostSheetUi,
+    actions: BluetoothHostSheetActions,
+) {
+    val host = ui.connectingHostName
+    if (host == null && !ui.scanning) return
+    val compact = currentDishWindowMetrics().isCompactHeight
+    val label =
+        when {
+            host != null -> stringResource(id = R.string.bt_sheet_connecting_host, host)
+            compact -> stringResource(id = R.string.action_scanning)
+            else -> stringResource(id = R.string.bt_sheet_scanning_devices)
+        }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = DishSpace.s10).padding(bottom = DishSpace.s4),
+    ) {
+        DishLinearIndeterminateBar(
+            label = label,
+            modifier = Modifier.weight(1f),
+            maxLines =
+                if (host == null) {
+                    Int.MAX_VALUE
+                } else if (compact) {
+                    1
+                } else {
+                    2
+                },
         )
+        if (host != null) {
+            DishSecondaryButton(
+                text = stringResource(id = R.string.dish_cancel),
+                onClick = { actions.onRecovery(BluetoothHostRecoveryAction.CANCEL_CONNECT) },
+                maxLines = 2,
+            )
+        }
     }
 }
 
@@ -300,33 +332,11 @@ private fun GateBlock(
 }
 
 @Composable
-private fun DiscoverabilityOrConnectBanner(
+private fun DiscoverabilityBanner(
     ui: BluetoothHostSheetUi,
     onMakeDiscoverable: () -> Unit,
-    onCancelConnect: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s4), modifier = Modifier.fillMaxWidth()) {
-        if (ui.connectingHostName != null) {
-            DishLinearIndeterminateBar(modifier = Modifier.fillMaxWidth())
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                DishText(
-                    text = stringResource(id = R.string.bt_sheet_connecting_host, ui.connectingHostName),
-                    style = DishType.detail,
-                    color = DishTheme.colors.primary,
-                    modifier = Modifier.weight(1f),
-                )
-                DishSecondaryButton(
-                    text = stringResource(id = R.string.dish_cancel),
-                    onClick = onCancelConnect,
-                    maxLines = 2,
-                )
-            }
-            return@Column
-        }
         val discoverableUntil = ui.discoverableUntilElapsedMs
         if (discoverableUntil != null) {
             DiscoverableActiveCard(untilElapsedMs = discoverableUntil)

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.progressSemantics
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -31,6 +32,7 @@ import androidx.compose.ui.semantics.dialog
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.theme.DishShape
@@ -39,6 +41,27 @@ import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
 import com.tinkernorth.dish.ui.theme.dishFloatingShadow
+
+@Composable
+internal fun DishLinearIndeterminateBar(
+    label: String,
+    modifier: Modifier = Modifier,
+    maxLines: Int = Int.MAX_VALUE,
+) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(DishSpace.s2),
+        modifier = modifier.progressSemantics(),
+    ) {
+        DishText(
+            text = label,
+            style = DishType.caption,
+            color = DishTheme.colors.mutedStrong,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+        )
+        DishLinearIndeterminateBar()
+    }
+}
 
 @Composable
 fun DishApplyOverlay(

@@ -829,7 +829,7 @@ private fun incrementCount(
     check(ignored > 0)
 }
 
-private fun homeTestCallbacks(footer: (@Composable (String) -> Unit)? = null): HomeCardCallbacks =
+internal fun homeTestCallbacks(footer: (@Composable (String) -> Unit)? = null): HomeCardCallbacks =
     HomeCardCallbacks(
         controllers = ControllerCardCallbacks({}, {}, {}, null, { _, _ -> }, null),
         connections = ConnectionCardCallbacks({}, {}, {}, null, { _, _ -> }, null, null),
@@ -891,7 +891,7 @@ private fun sampleControllerCard(index: Int): DishControllerCardUi {
     )
 }
 
-private fun samplePcCard(index: Int): DishPcCardUi {
+internal fun samplePcCard(index: Int): DishPcCardUi {
     val displayNumber = (index + 1).toString().padStart(2, '0')
     return DishPcCardUi(
         id = "pc-$index",

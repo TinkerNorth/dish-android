@@ -164,6 +164,10 @@ class D83CtaAndLoaderContractTest {
                 ConnectionsScreenUi(pairedCards = listOf(samplePaired), foundCards = emptyList(), scanning = false),
             ),
         )
+        val pairedOnly = ConnectionsScreenUi(pairedCards = listOf(samplePaired))
+        val pairedSections = listOf(ConnectionsBodySectionKind.PAIRED_HEADER, ConnectionsBodySectionKind.PAIRED_CARDS)
+        assertEquals(pairedSections, connectionsBodySectionOrder(pairedOnly.copy(scanning = true)))
+        assertEquals(pairedSections, connectionsBodySectionOrder(pairedOnly.copy(manualScanning = true)))
         val pairedWithNetworkBlocker =
             ConnectionsScreenUi(
                 pairedCards = listOf(samplePaired),

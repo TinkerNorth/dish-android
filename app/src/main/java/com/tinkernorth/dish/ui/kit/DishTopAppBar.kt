@@ -32,14 +32,19 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
@@ -78,6 +83,48 @@ fun dishCollapsedTitleAlpha(collapseFraction: Float): Float =
  * Pure expanded-title alpha (`1f..0f`) for [DishCollapsingExpandedTitle].
  */
 fun dishExpandedTitleAlpha(collapseFraction: Float): Float = (1f - collapseFraction / EXPANDED_TITLE_FADE_END).coerceIn(0f, 1f)
+
+@Composable
+internal fun DishPinnedPageTitle(
+    title: String,
+    compactHeight: Boolean,
+    modifier: Modifier = Modifier,
+    compactStyle: TextStyle = DishType.title,
+    wrapTrailingLabel: Boolean = false,
+    trailing: @Composable () -> Unit,
+) {
+    Layout(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = if (compactHeight) DishSize.target else DISH_TOP_BAR_HEIGHT),
+        content = {
+            DishText(
+                text = title,
+                style = if (compactHeight) compactStyle else DishType.display,
+                color = DishTheme.colors.onSurface,
+                modifier = Modifier.semantics { heading() },
+            )
+            Box { trailing() }
+        },
+    ) { (heading, end), constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val text = heading.measure(loose)
+        val remaining = constraints.maxWidth - text.width - DishSpace.s4.roundToPx()
+        val needed = if (wrapTrailingLabel) end.maxIntrinsicWidth(Constraints.Infinity) else DishSize.target.roundToPx()
+        val stacked = remaining < needed
+        val action = end.measure(if (stacked) loose else loose.copy(maxWidth = remaining))
+        val gap = DishSpace.s2.roundToPx()
+        val height = if (stacked) text.height + gap + action.height else maxOf(text.height, action.height)
+        val rowHeight = constraints.constrainHeight(height)
+        layout(constraints.maxWidth, rowHeight) {
+            val titleY = if (stacked) 0 else (rowHeight - text.height) / 2
+            val actionY = if (stacked) text.height + gap else (rowHeight - action.height) / 2
+            text.placeRelative(0, titleY)
+            action.placeRelative(constraints.maxWidth - action.width, actionY)
+        }
+    }
+}
 
 /**
  * Zero-resize collapsing medium top bar container:

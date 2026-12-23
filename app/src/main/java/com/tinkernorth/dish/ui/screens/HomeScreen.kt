@@ -6,9 +6,7 @@ package com.tinkernorth.dish.ui.screens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -23,8 +21,6 @@ import androidx.compose.runtime.Stable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishBindingCardUi
@@ -35,7 +31,7 @@ import com.tinkernorth.dish.ui.kit.DishList
 import com.tinkernorth.dish.ui.kit.DishMediumTopAppBarContainer
 import com.tinkernorth.dish.ui.kit.DishNavChromeKind
 import com.tinkernorth.dish.ui.kit.DishPcCardUi
-import com.tinkernorth.dish.ui.kit.DishText
+import com.tinkernorth.dish.ui.kit.DishPinnedPageTitle
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
 import com.tinkernorth.dish.ui.kit.dishGridColumnsFor
@@ -44,8 +40,6 @@ import com.tinkernorth.dish.ui.kit.emptyDishList
 import com.tinkernorth.dish.ui.kit.rememberDishClearedContentPadding
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
-import com.tinkernorth.dish.ui.theme.DishTheme
-import com.tinkernorth.dish.ui.theme.DishType
 
 @Immutable
 data class HomeScreenUi(
@@ -97,16 +91,12 @@ internal fun HomeScreen(
 ) {
     val metrics = currentDishWindowMetrics()
     val title = stringResource(id = R.string.brand_name)
-    val useMediumTopBar = dishUsesMediumTopAppBar(metrics = metrics)
-    val actions: @Composable () -> Unit = {
-        headerAccessory?.invoke()
-        if (homeShowsHeaderAddBinding(ui)) HomeAddBinding(onIntent)
-    }
-    if (useMediumTopBar) {
+    val showAdd = homeShowsHeaderAddBinding(ui)
+    if (!showAdd && dishUsesMediumTopAppBar(metrics = metrics)) {
         DishMediumTopAppBarContainer(
             title = title,
             listState = listState,
-            actions = { actions() },
+            actions = { headerAccessory?.invoke() },
             modifier = modifier,
         ) {
             HomeScreenBody(ui, cards, listState, title, onIntent)
@@ -114,7 +104,13 @@ internal fun HomeScreen(
     } else {
         Column(modifier = modifier.fillMaxSize()) {
             Box(modifier = Modifier.padding(horizontal = metrics.pageInset)) {
-                HomeTopHeaderRow(compactHeight = metrics.isCompactHeight, headerAccessory = actions)
+                HomeTopHeaderRow(compactHeight = metrics.isCompactHeight) {
+                    if (showAdd) {
+                        HomeHeaderActions(headerAccessory, onIntent)
+                    } else {
+                        headerAccessory?.invoke()
+                    }
+                }
             }
             HomeScreenBody(ui, cards, listState, null, onIntent)
         }
@@ -203,17 +199,10 @@ internal fun HomeTopHeaderRow(
     compactHeight: Boolean,
     headerAccessory: (@Composable () -> Unit)?,
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(DishSpace.s4),
-        modifier = Modifier.fillMaxWidth(),
+    DishPinnedPageTitle(
+        title = stringResource(id = R.string.brand_name),
+        compactHeight = compactHeight,
     ) {
-        DishText(
-            text = stringResource(id = R.string.brand_name),
-            style = if (compactHeight) DishType.title else DishType.display,
-            color = DishTheme.colors.onSurface,
-            modifier = Modifier.weight(1f).semantics { heading() },
-        )
         headerAccessory?.invoke()
     }
 }

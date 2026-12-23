@@ -51,22 +51,26 @@ internal data class ConnectionsHeaderActionsUi(
     val scanningInProgress: Boolean,
 )
 
-internal fun connectionsHeaderActionsFor(ui: ConnectionsScreenUi): ConnectionsHeaderActionsUi =
-    ConnectionsHeaderActionsUi(
+internal fun connectionsHeaderActionsFor(ui: ConnectionsScreenUi): ConnectionsHeaderActionsUi {
+    val refreshing = connectionsPullRefreshIndicatorActive(ui)
+    return ConnectionsHeaderActionsUi(
         showCustomConnection = true,
         showPairBluetooth = ui.supportsBluetoothHost,
         showScanAgain = true,
-        scanEnabled = !ui.manualScanning,
-        scanningInProgress = ui.manualScanning,
+        scanEnabled = !refreshing,
+        scanningInProgress = refreshing,
     )
+}
 
 internal fun connectionsCanPullToRefresh(ui: ConnectionsScreenUi): Boolean = !isDiscoveryBlocked(ui)
 
 internal fun connectionsPullRefreshIndicatorActive(ui: ConnectionsScreenUi): Boolean = connectionsCanPullToRefresh(ui) && ui.manualScanning
 
+internal fun connectionsScanActive(ui: ConnectionsScreenUi): Boolean = (ui.scanning || ui.manualScanning) && !isDiscoveryBlocked(ui)
+
 internal fun connectionsBodySectionOrder(ui: ConnectionsScreenUi): List<ConnectionsBodySectionKind> {
     val discoveryBlocked = isDiscoveryBlocked(ui)
-    val activeScan = (ui.scanning || ui.manualScanning) && !discoveryBlocked
+    val activeScan = connectionsScanActive(ui)
     if (!ui.hasAnyCards) {
         return if (ui.localNetworkNeedsPermission) emptyList() else listOf(ConnectionsBodySectionKind.EMPTY)
     }
@@ -92,7 +96,7 @@ private fun buildPopulatedBodySections(
             add(ConnectionsBodySectionKind.PAIRED_CARDS)
         }
         val showIdleFoundLine = ui.pairedCards.isNotEmpty() && ui.foundCards.isEmpty() && !activeScan && !discoveryBlocked
-        if (activeScan || ui.foundCards.isNotEmpty() || showIdleFoundLine) {
+        if (ui.foundCards.isNotEmpty() || showIdleFoundLine) {
             add(ConnectionsBodySectionKind.FOUND_HEADER)
         }
         if (ui.foundCards.isNotEmpty()) add(ConnectionsBodySectionKind.FOUND_CARDS)

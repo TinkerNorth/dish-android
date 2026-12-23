@@ -395,8 +395,9 @@ specific visibility-gone defaults.
 - **Home** follows D-89. In one scrolling list, show Active bindings,
   Available controllers and Available connections, omitting empty sections.
   Use the same cards, menus and detail destinations as the other places.
-  Pin *Add a binding* at the top, replacing it with the large setup action
-  only when all three sections are empty.
+  Keep *Add a binding* beside the large DISH heading from the first
+  frame through scrolling (D-90). Use a labelled plus with a tooltip
+  when space is tight. Only an empty Home uses the large setup action.
 - **Active bindings** includes paused routes with their reason and muted
   details. Keep the battery and route, show the slot alongside *Emulate as*,
   then one row each for features going to and from the destination. Reserve
@@ -414,7 +415,12 @@ specific visibility-gone defaults.
   *Open binding*. The on-screen controller owns its style and layout.
 - **Connections** shows PCs and Bluetooth connections. The PC owns mouse
   control, live session details and the list of bindings using its slots.
-  Starting a binding here preselects that PC.
+  Starting a binding here preselects that PC. Keep one labelled progress
+  bar under the title while searching. In short windows, move it
+  beside the heading when both fit.
+  The Bluetooth sheet keeps its own progress above the devices. A named
+  connection and its Cancel action take priority over discovery. Keep
+  card, field and button waits with their owners (D-90).
 - **Settings** holds device-wide preferences. Motion, rumble, touchpad
   and light bar each require both the global and per-controller settings.
   Microphone and controller sound are per controller.

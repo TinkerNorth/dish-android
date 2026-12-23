@@ -1018,12 +1018,19 @@ heavy Material 3 components inside `LazyColumn` items:
 
 ### Zero-resize scrolling and retained tab host
 
+- **Pinned page titles** (D-90). Populated Home and the Connections
+  list pane use `DishPinnedPageTitle` outside the list. Home measures
+  the localized Add action in the space after DISH. The Connections
+  scan label shares the heading row in short windows when both fit.
+  The bar and Bluetooth sheet status stay above their own results and
+  expose the label and indeterminate state together. Native pull
+  feedback follows manual refresh only.
 - **Zero-resize collapsing top bar**: `DishMediumTopAppBarContainer`
   (`ui/kit/DishTopAppBar.kt`) renders a constant `64 dp`
   `DishPinnedMediumTopBar` above `Box(Modifier.weight(1f))`, paired with
-  a `48 dp` `DishCollapsingExpandedTitle` as Item 0 of each screen's
-  `LazyColumn`. Surface tint, bottom hairline, and title cross-fade read
-  `LazyListState` strictly inside `drawBehind` and `graphicsLayer`, so
+  a `48 dp` `DishCollapsingExpandedTitle` as Item 0 on
+  empty Home, Controllers and Settings. Surface tint, bottom hairline,
+  and title cross-fade read `LazyListState` strictly inside `drawBehind` and `graphicsLayer`, so
   scroll frames trigger 0 recompositions, 0 `LazyColumn` viewport
   constraint resizes, and 0 nested-scroll conflicts with `pullToRefresh`
   on `Home` and `Connections`. `dishUsesMediumTopAppBar` gates the bar

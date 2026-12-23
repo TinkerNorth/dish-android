@@ -3,28 +3,73 @@
 
 package com.tinkernorth.dish.ui.screens
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Constraints
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishBindingCard
 import com.tinkernorth.dish.ui.kit.DishBindingCardUi
 import com.tinkernorth.dish.ui.kit.DishCardMenuItem
 import com.tinkernorth.dish.ui.kit.DishControllerCardUi
 import com.tinkernorth.dish.ui.kit.DishEmptyCard
+import com.tinkernorth.dish.ui.kit.DishIconButton
 import com.tinkernorth.dish.ui.kit.DishList
 import com.tinkernorth.dish.ui.kit.DishPcCardUi
 import com.tinkernorth.dish.ui.kit.DishTextButton
+import com.tinkernorth.dish.ui.kit.DishTooltip
+import com.tinkernorth.dish.ui.theme.DishTheme
+
+@Composable
+internal fun HomeHeaderActions(
+    update: (@Composable () -> Unit)?,
+    onIntent: (HomeIntent) -> Unit,
+) {
+    if (update == null) {
+        HomeAddBinding(onIntent)
+    } else {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(modifier = Modifier.weight(1f, fill = false)) { update() }
+            HomeAddIcon(onIntent)
+        }
+    }
+}
 
 @Composable
 internal fun HomeAddBinding(onIntent: (HomeIntent) -> Unit) {
-    DishTextButton(
-        text = stringResource(id = R.string.dish_add_a_binding),
-        iconRes = R.drawable.ic_add,
-        onClick = { onIntent(HomeIntent.AddBinding) },
-    )
+    Layout(
+        content = {
+            DishTextButton(
+                text = stringResource(id = R.string.dish_add_a_binding),
+                iconRes = R.drawable.ic_add,
+                onClick = { onIntent(HomeIntent.AddBinding) },
+            )
+            Box { HomeAddIcon(onIntent) }
+        },
+    ) { (label, icon), constraints ->
+        val fits = label.maxIntrinsicWidth(Constraints.Infinity) <= constraints.maxWidth
+        val button = if (fits) label.measure(constraints) else icon.measure(constraints)
+        layout(button.width, button.height) { button.placeRelative(0, 0) }
+    }
+}
+
+@Composable
+private fun HomeAddIcon(onIntent: (HomeIntent) -> Unit) {
+    val label = stringResource(id = R.string.dish_add_a_binding)
+    DishTooltip(text = label) {
+        DishIconButton(
+            iconRes = R.drawable.ic_add,
+            tint = DishTheme.colors.primary,
+            contentDescription = label,
+            onClick = { onIntent(HomeIntent.AddBinding) },
+        )
+    }
 }
 
 internal fun LazyListScope.homeSections(

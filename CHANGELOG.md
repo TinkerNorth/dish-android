@@ -39,6 +39,10 @@ lockstep, and do not share a version number.
 
 ### Fixed
 
+- **Add a binding stays beside DISH** as soon as Home has equipment or
+  bindings. When the label needs more room, use the plus button.
+- **Search progress stays in view** as you scroll through Connections
+  and the list of nearby Bluetooth devices.
 - **The PC card counts only controllers the PC accepted.** If Satellite
   refuses a controller, its binding stays available for retry without
   taking a slot or making an idle PC appear to be streaming.

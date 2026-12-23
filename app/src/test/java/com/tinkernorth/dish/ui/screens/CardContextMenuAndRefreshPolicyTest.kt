@@ -17,6 +17,9 @@ class CardContextMenuAndRefreshPolicyTest {
         val fgOnly = ConnectionsScreenUi(scanning = true, manualScanning = false)
         assertTrue(connectionsCanPullToRefresh(fgOnly))
         assertFalse(connectionsPullRefreshIndicatorActive(fgOnly))
+        assertTrue(connectionsScanActive(fgOnly))
+        assertFalse(connectionsScanActive(ConnectionsScreenUi()))
+        assertTrue(connectionsScanActive(ConnectionsScreenUi(manualScanning = true)))
 
         val manual = ConnectionsScreenUi(scanning = true, manualScanning = true)
         assertTrue(connectionsCanPullToRefresh(manual))
@@ -44,6 +47,12 @@ class CardContextMenuAndRefreshPolicyTest {
                 blockers = listOf(ConnectionBlockerUi(BLOCKER_NETWORK_CELLULAR, "Cellular", "Switch to Wi-Fi", "Open")),
             )
         assertFalse(connectionsCanPullToRefresh(cellular))
+
+        for (blocked in listOf(needsPermission, deniedPermission, offline, cellular)) {
+            val stale = blocked.copy(scanning = true, manualScanning = true)
+            assertFalse(connectionsScanActive(stale))
+            assertFalse(connectionsHeaderActionsFor(stale).scanningInProgress)
+        }
     }
 
     @Test
