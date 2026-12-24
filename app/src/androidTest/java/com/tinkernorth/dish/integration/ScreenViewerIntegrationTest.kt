@@ -38,6 +38,10 @@ import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.IOException
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -57,6 +61,7 @@ class ScreenViewerIntegrationTest {
     @Before
     fun setUp() {
         assumeTrue("the screen needs Android 9", deviceShowsAScreen(Build.VERSION.SDK_INT))
+        assertTrue("the network never opened", eventually(::isTheNetworkOpen))
         viewer = checkNotNull(viewers.bind()) { "no socket for a viewer" }
     }
 
@@ -229,6 +234,18 @@ class ScreenViewerIntegrationTest {
         val audio = InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         return audio.activePlaybackConfigurations.count { it.audioAttributes.usage in SOUND_USAGES }
     }
+
+    // Android 15 refuses a process its network until it has noticed that the app is in use, which the
+    // first test of a fresh process can outrun.
+    private fun isTheNetworkOpen(): Boolean =
+        DatagramSocket(0, InetAddress.getByName("127.0.0.1")).use { socket ->
+            try {
+                socket.send(DatagramPacket(ByteArray(1), 1, socket.localSocketAddress))
+                true
+            } catch (_: IOException) {
+                false
+            }
+        }
 
     private fun eventually(holds: () -> Boolean): Boolean {
         val until = SystemClock.uptimeMillis() + 5_000
