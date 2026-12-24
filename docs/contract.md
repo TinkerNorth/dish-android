@@ -23,6 +23,10 @@ What each protocol version added, as this client meets it:
   through `wire_encoders.h`, `send_path.cpp`, `receive_path.cpp`,
   `bridge_queue.cpp`, `FeedbackBridge`, `PointerRefusedStore`, and
   `MouseOverlayActivity`.
+- **6** added the PC's screen, sound and apps: the host feature `screen`,
+  `/api/screen`, `MSG_SCREEN_STATE` (`0x0018`), the screen epoch in the
+  heartbeat and its ack, and the media lane, a sealed UDP stream of its own.
+  See "The PC's screen, sound and apps" below.
 
 ## Where the contract lands in this app
 
@@ -42,6 +46,13 @@ What each protocol version added, as this client meets it:
 | Extended buttons (INPUT 0x0001, 17 B on a session settled at protocol 4) | the word is sourced per pad in `app/src/main/cpp/gamepad_input.cpp` and `usb_parsers.cpp`, held in `slot_table.cpp`, and framed by `send_path.cpp` from the session's settled version; the cap `extendedButtons` is written by `core/net/ControllerDescriptor.kt` |
 | Controller database (`https://dish.tinkernorth.com/controllers/v1/`) | the fleet's contract is `dish-website/docs/controller-db.md`; the bundled copy is `app/src/main/assets/controllers/v1/`, read through `core/controllerdb/`, fetched by `source/controllerdb/HttpsControllerDbGateway.kt` and `ControllerDbUpdater.kt`, and turned into the native tables at build time by `scripts/gen_controller_tables.py` |
 | Connection diagnostics (`GET /api/connections/{id}/diagnostics`, Satellite 2.3.0) | `core/net/SatelliteHttpClient.getConnectionDiagnostics`, asked for while a support report is prepared; the answer becomes the host's `snapshot` in `composer/BundleHostJson.kt` |
+| Host feature `screen`: the ask and the grant | `core/model/ScreenGrant.kt` (`deviceShowsAScreen` is the one gate, Android 9), `source/connection/SatelliteScreenSession.kt`, `source/store/ScreenGrantStore.kt` |
+| Screen epoch (HEARTBEAT, HEARTBEAT_ACK, SCREEN_STATE 0x0018) | `send_path.cpp` and `receive_path.cpp` → `source/store/ScreenNoticeStore.kt` |
+| `/api/screen` (GET, PUT, DELETE) and `/api/screen/targets` | `core/net/ScreenRoutes.kt`, `core/model/ScreenState.kt` and `ScreenWire.kt`, `source/connection/SatelliteScreenApi.kt` |
+| What a write asks for, and what a state does to the viewer | `composer/ScreenDecisions.kt`, `source/screen/PcScreenSession.kt` behind `ScreenController.kt` |
+| Media lane: messages, keys, replay window | `app/src/main/cpp/screen_wire.h`, `media_crypto.cpp`, `replay_window.h` |
+| Media lane: shards, parity, the five frame rules, reports | `gf256.cpp`, `shard_rebuild.cpp`, `frame_store.cpp`, `lane_receiver.cpp` |
+| Media lane: socket, decoder, sound | `media_receiver.cpp`, `picture_thread.cpp` and `codec_decoder.cpp`, `sound_thread.cpp` and `aaudio_output.cpp`, held together by `screen_viewer.cpp` |
 | Outbound telemetry destinations (satellite UDP vs Moonlight control stream) | `source/connection/TelemetrySink.kt`, resolved per slot by `composer/PhysicalReachabilityComposer.kt` |
 
 ## Extended buttons and the Steam Controller's extras
@@ -61,6 +72,30 @@ the pad with the most extras. Each trackpad has a per-slot pick, Right stick,
 Touchpad, Mouse or Off (`ui/common/TrackpadPickLabels.kt`); a click rides
 `extButtons` as `leftPadClick` or `rightPadClick` only when the pick does not
 consume it. The desktop clients never offer the Mouse pick.
+
+## The PC's screen, sound and apps
+
+`docs/ARCHITECTURE.md` ("Watching a PC") says how the viewer is built. What this
+client does where the contract leaves the choice to it:
+
+- Below Android 9 it never asks for `screen`. From there on it asks with every session.
+- A frame counts as decoded, for `refFrame`, once it was handed to the decoder;
+  `ackFrame` and `ackMask` name the frames that left it.
+- `echoSendTimeUs` and `holdUs` speak of the newest datagram that carries a
+  `sendTimeUs` (VIDEO, AUDIO, IDLE).
+- With no surface to draw on, the viewer holds nothing to predict from, so its
+  reports go on asking for a keyframe until there is one.
+- It sends `keep` with every write that leaves it viewing, but for one: a picture
+  that joins a stream made for the sound alone gets a stream of its own, because
+  the first one was described and opened without a decoder.
+- A stream is opened once. One offered to an earlier process of the app is left
+  for the PC to end.
+- 422 `nothingPlayable` is an answer of its own (`ScreenAnswer.NothingPlayable`)
+  and ends nothing: the next ask may be served.
+
+The test vectors in `app/src/test/cpp/screen-vectors/` are the satellite's, byte
+for byte. `tools/screen-reference/screen_reference.py` writes them again from the
+contract's words, and CI holds the two equal.
 
 ## Controller database
 

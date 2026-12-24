@@ -17,9 +17,11 @@
 
 #include "counted_heap.h"
 #include "screen_host.h"
+#include "screen_viewer.h"
 #include "screen_viewer_rig.h"
 #include "sound_thread.h"
 #include "tracked_mutex.h"
+#include "viewer_stand_ins.h"
 
 #ifndef DISH_LOCK_STATS
 #error "viewer_laws_test reads thread roles: link it against dish_screen_lockstats"
@@ -145,5 +147,47 @@ TEST_F(ViewerLaws, TheViewersThreadsAllocateNothingOnceTheStreamIsOpen) {
     for (const ThreadRole role : {ThreadRole::MediaReceive, ThreadRole::PictureDecode,
                                   ThreadRole::SoundDecode, ThreadRole::SoundPlay}) {
         EXPECT_EQ(run->allocated[static_cast<size_t>(role)], 0u) << threadRoleName(role);
+    }
+}
+
+// The same laws over a whole viewer: the picture thread itself, its window coming, moving and going
+// while the stream runs, and the interface reading the numbers.
+TEST(WholeViewerLaws, ItsThreadsTakeNoLockAndAllocateNothing) {
+    ASSERT_GE(sodium_init(), 0);
+    stand_ins::Seen seen;
+    const screen_rig::Stream stream;
+    const screen_sender::Lane lane = stream.lane();
+    const auto viewer = ScreenViewer::bind([](ANativeWindow*) {});
+    ASSERT_TRUE(viewer);
+    screen_host::Host host(lane, viewer->port(), screen_host::Path{0.05, 0}, 2);
+    viewer->setWindow(stand_ins::windowAt(1));
+    viewer->setSound(true);
+    const std::array<ThreadRole, 3> roles = {ThreadRole::MediaReceive, ThreadRole::PictureDecode,
+                                             ThreadRole::SoundDecode};
+    std::array<uint64_t, 3> before{};
+    for (size_t i = 0; i < roles.size(); ++i) before[i] = counted_heap::takenBy(roles[i]);
+    lockstats::reset();
+    ASSERT_TRUE(viewer->open(stream.offer(400000, 1), host.address(),
+                             {std::make_unique<stand_ins::InstantDecoder>(seen),
+                              std::make_unique<stand_ins::NoSound>(seen)}));
+    ASSERT_TRUE(host.waitForViewer());
+    for (uint32_t n = 1; n <= 90; ++n) {
+        host.sound(n, {0xE4, 0xFF, 0xFE});
+        host.frame(20000, 8ms);
+        if (n == 30) viewer->setWindow(stand_ins::windowAt(2));
+        if (n == 50) viewer->setWindow(nullptr);
+        if (n == 60) viewer->setWindow(stand_ins::windowAt(3));
+        viewer->read();
+    }
+    EXPECT_GT(viewer->read().framesShown, 40u);
+    EXPECT_EQ(seen.decoders.load(), 2);
+    viewer->close();
+    const lockstats::Snapshot locks = lockstats::snapshot();
+    for (size_t i = 0; i < roles.size(); ++i) {
+        for (const lockstats::LockStats& lock : locks.locks) {
+            EXPECT_FALSE(lock.role(roles[i]).touched())
+                << threadRoleName(roles[i]) << " took " << lock.name;
+        }
+        EXPECT_EQ(counted_heap::takenBy(roles[i]), before[i]) << threadRoleName(roles[i]);
     }
 }

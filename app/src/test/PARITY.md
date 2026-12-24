@@ -17,6 +17,7 @@
 |---|---|
 | Satellite protocol | 6 (`DISH_PROTOCOL_CURRENT`); offers 6, downgrades once inside 1 to 6 on a 409. `docs/contract.md` names the number and a test holds the two equal |
 | Extended buttons (INPUT 17 bytes) | works on a session settled at 4; the cap is claimed only for a pad that sources the word |
+| The PC's screen and sound (protocol 6) | the data layer and the native viewer work on Android 9 and later, on emulators only (API 35, and API 28 with a software decoder); not verified on real hardware, and no screen of the app offers it yet |
 | Controller database | bundled copy, fetched update from `dish.tinkernorth.com/controllers/v1/` after launch and every six hours, size and SHA-256 checked, opt-out in Settings |
 | Diagnostics bundle | works; the host `snapshot` is the Satellite's own view from `GET /api/connections/{id}/diagnostics` (Satellite 2.3.0), with the capabilities fallback for older ones |
 | Steam Controllers (USB and Bluetooth LE) | shipped, not verified on hardware (`docs/usb-direct-mode-followups.md`, items 8 to 10) |
@@ -28,6 +29,10 @@
 
 | Item | Why it waits |
 |---|---|
+| Interface for the PC's screen | the viewer and `ScreenController` are in; the screens, strings, notification body, foreground service type for sound in the background, privacy text and store documents come with the interface |
+| Vendor low-latency decoder keys on real chips | `codec_keys.h` holds keys that other projects report, not the chip makers' own documentation; no phone has run them here. A decoder that refuses them is started without them |
+| A moving picture on the Android 9 emulator | its H.264 encoder makes black from every input, so `ScreenViewerIntegrationTest` checks there that every frame arrives, is repaired and is shown, and on newer versions also that the picture moves |
+| AV1, HDR and surround for the PC's screen | the first version is SDR, 8 bits, H.264 or HEVC, stereo |
 | Baseline-profile generation on pull requests | `:baselineprofile:assembleBenchmarkRelease` compiles and assembles on every pull request in `android-ci.yml` so the generator module cannot bitrot, and `BaselineProfileFreshnessTest` (in `:app:checkArchitecture` / JVM unit tests) verifies BOTH `baseline-prof.txt` and `startup-prof.txt` on every PR (HRF `[HSP]+L` prefixes, exact JVM descriptors for required hot composables and core cold-startup symbols, zero stale non-synthetic `com/tinkernorth/dish/ui/` method or class rules, zero `ActiveBenchFixtureSeeder` rules, and zero `SetupInputActivity` startup leaks); Compose regressions are further gated on every PR by `:app:verifyComposeMetrics`, `ComposePerformanceRulesTest`, and `ComposePerformanceBudgetTest` (in `instrumented`). Full emulator profile generation runs on demand (`./gradlew :app:generateBaselineProfile`) and at tag-time in `release.yml` because it needs a dedicated ~15-minute KVM emulator lane |
 | The 32-bit ARM qemu lane on a laptop | the pacing-sensitive tests (`LockLaws.TheRunReachedEveryRoleAndEveryPath`, `send_path_bench_smoke`) miss their deadlines under qemu on a Mac; `ci-local.sh --with-armv7` runs it in a container on a machine you can leave alone, CI runs it on a runner |
 | Vulnerability scanning of the fetched C sources | libsodium and Opus are fetched by CMake at configure time and pinned by version and SHA-256. OSV-Scanner reads no manifest for them, and CodeQL skips them (`.github/codeql/codeql-config.yml`). `.github/workflows/native-advisories.yml` now builds the components SBOM (`scripts/sbom.py`) and scans them by CPE with SHA-256-pinned Grype both weekly (between releases) and on every PR/push touching `CMakeLists.txt`, `app/gradle.lockfile`, or `scripts/sbom.py`, alongside the release hardening dry run |

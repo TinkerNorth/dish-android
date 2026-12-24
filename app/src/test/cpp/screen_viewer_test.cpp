@@ -15,6 +15,7 @@
 
 #include "screen_host.h"
 #include "screen_viewer_rig.h"
+#include "viewer_stand_ins.h"
 
 using namespace dish_screen;
 using namespace std::chrono_literals;
@@ -22,62 +23,14 @@ using screen_host::Host;
 using screen_host::Path;
 using screen_rig::eventually;
 using screen_rig::Stream;
+using stand_ins::InstantDecoder;
+using stand_ins::NoSound;
+using stand_ins::Seen;
+using stand_ins::windowAt;
 
 namespace {
 
 constexpr uint32_t MAX_FRAME = 100000;
-
-ANativeWindow* windowAt(const uintptr_t n) { return reinterpret_cast<ANativeWindow*>(n * 16); }
-
-struct Seen {
-    std::atomic<ANativeWindow*> window{nullptr};
-    std::atomic<int> decoders{0};
-    std::atomic<int> soundStarts{0};
-};
-
-// Decodes at once: every frame that goes in comes out.
-class InstantDecoder : public PictureDecoder {
-  public:
-    explicit InstantDecoder(Seen& seen) : seen_(seen) {}
-    ~InstantDecoder() override { stop(); }
-    bool start(ANativeWindow* window, DecoderEvents& events) override {
-        events_ = &events;
-        ++seen_.decoders;
-        seen_.window = window;
-        events.inputFree(0);
-        return true;
-    }
-    bool moveTo(ANativeWindow* window) override {
-        seen_.window = window;
-        return true;
-    }
-    bool decode(const int32_t input, const ReadyFrame& frame) override {
-        events_->outputReady(DecoderOutput{0, frame.frame, true});
-        events_->inputFree(input);
-        return true;
-    }
-    bool release(int32_t, bool) override { return true; }
-    void stop() override { seen_.window = nullptr; }
-
-  private:
-    Seen& seen_;
-    DecoderEvents* events_ = nullptr;
-};
-
-class NoSound : public SoundOutput {
-  public:
-    explicit NoSound(Seen& seen) : seen_(seen) {}
-    bool start(PlaybackBuffer&, dish_hot::WorkerWake&) override {
-        ++seen_.soundStarts;
-        return true;
-    }
-    void stop() override {}
-    bool isLost() const override { return false; }
-    uint32_t burstFrames() const override { return 96; }
-
-  private:
-    Seen& seen_;
-};
 
 class WholeViewer : public ::testing::Test {
   protected:

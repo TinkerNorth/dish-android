@@ -364,6 +364,53 @@ Anything that wants to ride the hot path lives in `hotpath/` (e.g.
 package is forbidden from making JNI calls from the input thread
 besides `sendReport`.
 
+## Watching a PC
+
+`ScreenController` (`source/screen/`) is what the interface calls. It keeps one
+`PcScreenSession` for each PC that grants its screen: every read and write of
+that PC's state in order, and the one viewer whose life follows the stream the
+state offers. `ScreenViewer` is the seam to native code, and `ScreenNative` its
+JNI holder: a viewer is a number there, safe to use after it is closed.
+
+A native viewer (`screen_viewer.h`) is one bound socket and at most one stream on
+it. A stream has three threads and the audio device's callback:
+
+| Thread | Does | Hands on through |
+|---|---|---|
+| receive (`media_receiver`) | takes datagrams in batches, opens them, puts frames together, repairs them from parity, answers with reports | rings of frame slots and sound packets |
+| picture (`picture_thread`) | feeds the decoder in frame order; shows the newest picture ready and gives any older one back unshown | the platform's surface |
+| sound (`sound_thread`) | decodes Opus into a 15 to 25 ms buffer | `playback_buffer` |
+| AAudio's callback | copies | the device |
+
+None of them takes a lock, allocates once the stream is open, or waits for
+another: they share single-producer rings (`spsc_ring.h`), atomics and wakes.
+`viewer_laws_test` runs a whole stream with loss, a failing decoder and a window
+that comes and goes, and holds each thread to an empty list of locks and to no
+allocation. The locks in `ScreenViewer` and the handle table belong to the
+interface's side.
+
+The codec's own callbacks run on the thread the codec works on, so they only note
+which buffer is free and wake the picture thread, which makes every call. A
+decoder error or a lost surface raises the decoder's *life*: frames of the old
+life are left out, the reports ask for a keyframe, and the stream goes on. A new
+surface is taken over without a new decoder where the platform can.
+
+`AMediaCodec`'s asynchronous mode (Android 9) and AAudio (Android 8) are newer
+than the oldest Android the app runs on, so both are looked up when a stream
+opens. The decoder is asked for its lowest latency in three steps, each tried when
+the one before will not start: the vendor's keys as well, Android's own keys
+(`priority`, `operating-rate`, and `low-latency` from Android 11), and none. The
+[platform documentation](https://source.android.com/docs/core/media/low-latency-media)
+covers `low-latency`. The vendor keys are not documented by their makers; each
+comes from a project that reports using it:
+
+| Decoders | Key | Reported by |
+|---|---|---|
+| `c2.qti.*`, `OMX.qcom.*` | `vendor.qti-ext-dec-low-latency.enable` | [ALVR's settings](https://raw.githubusercontent.com/alvr-org/ALVR/master/alvr/session/src/settings.rs) |
+| `c2.qti.*`, `OMX.qcom.*` | `vendor.qti-ext-dec-picture-order.enable` | [oxrsys #50](https://github.com/demonixis/oxrsys/pull/50) |
+| `c2.exynos.*`, `OMX.Exynos.*` | `vendor.rtc-ext-dec-low-latency.enable` | [nightjar's device list](https://github.com/RamazanKara/nightjar/blob/main/docs/devices.md) |
+| `OMX.MTK.*` | `vdec-lowlatency` | [SideScreen #124](https://github.com/tranvuongquocdat/SideScreen/pull/124) |
+
 ## Base classes: what lives where
 
 The `architecture/` package fixes three contracts. Subclassing the
@@ -875,6 +922,14 @@ can't reach are still unit-testable from a host build:
   count each lock's acquisitions, waits and holds per role, which
   `lock_laws_test` holds to lists that only shrink and `bench_send_path_lockstats`
   reports (`tools/bench/README.md`, "Host bench").
+- `screen_wire.h`, `media_crypto`, `replay_window.h`, `gf256`, `shard_rebuild`,
+  `frame_store`, `lane_receiver`, `sound_decoder`, `playback_buffer.h`: the media
+  lane without a socket or a clock of its own, held to the contract's vectors.
+  `media_receiver`, `picture_thread`, `sound_thread` and `screen_viewer` add the
+  threads and run on Linux against a PC on loopback (`screen_host.h`), with
+  stand-ins only for the platform's decoder and its sound (`codec_decoder`,
+  `aaudio_output`), which an instrumented test runs for real.
+- `screen_jni.cpp`: `ScreenNative`'s exports, as thin as the next file.
 - `satellite_jni.cpp`: the Android-only glue. Argument marshalling, the
   Kotlin upcalls, the JVM attach of the bridge and speaker-audio dispatch
   threads that make them, the GameActivity filters and the JNI registration. This file does

@@ -21,6 +21,13 @@ lockstep, and do not share a version number.
 
 ## [Unreleased]
 
+### Added
+
+- **The groundwork for watching your PC on this device.** Dish can now ask
+  a PC for its screen, receive the picture and the sound over your network
+  and play them, on Android 9 and later. No screen in the app offers it
+  yet. Update Satellite too. `[wire-coordinated]`
+
 ### Changed
 
 - **Home shows your bindings, available controllers and connections.**
