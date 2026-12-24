@@ -47,6 +47,9 @@ lockstep, and do not share a version number.
 
 ### Fixed
 
+- **A faulty USB controller can no longer freeze Dish while it connects.**
+  A controller that described its reports as impossibly long kept Dish
+  busy for many seconds. Dish now ignores the part that cannot be true.
 - **Add a binding stays beside DISH** as soon as Home has equipment or
   bindings. When the label needs more room, use the plus button. In a
   narrow split screen, the update notice moves into the list so each

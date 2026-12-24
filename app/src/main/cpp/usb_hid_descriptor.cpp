@@ -24,6 +24,13 @@ constexpr uint8_t kBitsPerU32 = 32;
 constexpr uint8_t kBytesPerU32 = 4;
 // Report ID is a one-byte item, so every id has a slot; 0 is the device that sends no id at all.
 constexpr size_t kReportIdCount = 256;
+// Get_Report and Set_Report name a report's length in the 16 bits of wLength (HID 1.11 §7.2.1), so
+// no report is longer. A descriptor's Inputs for one report id together are held to it, which also
+// bounds the whole parse: only the locked report's fields are looked at one by one.
+constexpr uint64_t kLongestReportBits = uint64_t{0xFFFF} * kBitsPerByte;
+// The layout names a field by a 16-bit offset. One that begins farther in is not mapped, so no
+// parse looks at more fields than this, whatever the descriptor's length.
+constexpr uint32_t kFarthestField = 0xFFFF;
 
 // The usage pages and usages this parser maps (USB HID Usage Tables 1.12 §4, §5, §12).
 constexpr uint32_t kUsagePageGenericDesktop = 0x01;
@@ -461,7 +468,7 @@ void applyLocalItem(const HidItem& item, HidParseState& st) {
 
 void takeButtonField(const HidParseState& st, const uint32_t startBit, HidLayout& out) {
     const bool alreadyTaken = out.buttonCount != 0;
-    if (alreadyTaken) return;
+    if (alreadyTaken || startBit > kFarthestField) return;
     out.buttonBitOffset = (uint16_t)startBit;
     const uint32_t count = std::min<uint32_t>(st.globals.reportCount, kMaxButtons);
     out.buttonCount = (uint8_t)count;
@@ -503,22 +510,26 @@ void takeAxisFields(const HidParseState& st, const uint32_t startBit, HidLayout&
     const HidGlobals& g = st.globals;
     const int64_t logMax = fieldLogicalMax(g);
     for (uint32_t f = 0; f < g.reportCount; f++) {
+        const uint32_t bit = startBit + f * g.reportSize;
+        if (bit > kFarthestField) return;
         const Usage usage = fieldUsage(st, f);
-        assignUsage(out, usage.page, usage.id, startBit + f * g.reportSize, g.reportSize, g.logMin,
-                    logMax);
+        assignUsage(out, usage.page, usage.id, bit, g.reportSize, g.logMin, logMax);
     }
 }
 
-// The first non-constant Input item locks the report id this layout describes.
-void applyInputItem(const HidItem& item, HidParseState& st, HidLayout& out) {
+// The first non-constant Input item locks the report id this layout describes. False when the
+// report would be longer than any can be.
+bool applyInputItem(const HidItem& item, HidParseState& st, HidLayout& out) {
     const HidGlobals& g = st.globals;
     uint32_t& bitCursor = st.bitCursorByReportId[g.currentReportId];
     const uint32_t startBit = bitCursor;
-    bitCursor += g.reportSize * g.reportCount;
+    const uint64_t bits = uint64_t{g.reportSize} * g.reportCount;
+    if (bits > kLongestReportBits - startBit) return false;
+    bitCursor += static_cast<uint32_t>(bits);
 
     const bool isConstantPadding = (item.data & kInputConstantBit) != 0;
     const bool carriesFields = g.reportSize > 0 && g.reportCount > 0;
-    if (isConstantPadding || !carriesFields) return;
+    if (isConstantPadding || !carriesFields) return true;
 
     if (!st.locked) {
         st.locked = true;
@@ -526,14 +537,15 @@ void applyInputItem(const HidItem& item, HidParseState& st, HidLayout& out) {
         out.reportId = g.currentReportId;
     }
     const bool isTheLockedReport = g.currentReportId == st.lockedReportId;
-    if (!isTheLockedReport) return;
+    if (!isTheLockedReport) return true;
 
     const bool isButtonPage = firstFieldPage(st) == kUsagePageButton;
     if (isButtonPage) {
         takeButtonField(st, startBit, out);
-        return;
+        return true;
     }
     takeAxisFields(st, startBit, out);
+    return true;
 }
 
 void clearLocalItems(HidParseState& st) {
@@ -549,9 +561,9 @@ bool applyItem(const HidItem& item, HidParseState& st, HidLayout& out) {
     const bool isMainItem = item.type == kItemTypeMain;
     if (isMainItem) {
         const bool isInputItem = item.tag == kMainInput;
-        if (isInputItem) applyInputItem(item, st, out);
+        const bool isFine = !isInputItem || applyInputItem(item, st, out);
         clearLocalItems(st);
-        return true;
+        return isFine;
     }
     const bool isGlobalItem = item.type == kItemTypeGlobal;
     if (isGlobalItem) return applyGlobalItem(item, st);
