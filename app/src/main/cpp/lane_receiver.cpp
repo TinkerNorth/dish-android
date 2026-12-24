@@ -99,6 +99,7 @@ void LaneReceiver::onAudio(const uint8_t* inner, const size_t len, const uint64_
     echo(audio.sendTimeUs, nowUs);
     SoundPacket packet;
     packet.seq = audio.seq;
+    packet.sendTimeUs = audio.sendTimeUs;
     packet.primaryBytes = static_cast<uint16_t>(audio.primaryBytes);
     packet.previousBytes = static_cast<uint16_t>(audio.previousBytes);
     std::memcpy(packet.bytes.data(), audio.primary, audio.primaryBytes + audio.previousBytes);

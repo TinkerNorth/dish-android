@@ -36,6 +36,7 @@ struct DecoderLink {
 
 struct SoundPacket {
     uint32_t seq = 0;
+    uint32_t sendTimeUs = 0;
     uint16_t primaryBytes = 0;
     uint16_t previousBytes = 0;
     // The packet, then the copy of the one before it.

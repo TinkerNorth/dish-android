@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+// The laws of the viewer's threads, over a real stream with loss, sound and a broken decoder: which
+// named locks they take, and what they take from the heap once the stream is open. Both lists are
+// empty and are to stay so.
+
+#include <gtest/gtest.h>
+#include <sodium.h>
+
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <memory>
+#include <set>
+#include <string>
+
+#include "counted_heap.h"
+#include "screen_host.h"
+#include "screen_viewer_rig.h"
+#include "sound_thread.h"
+#include "tracked_mutex.h"
+
+#ifndef DISH_LOCK_STATS
+#error "viewer_laws_test reads thread roles: link it against dish_screen_lockstats"
+#endif
+
+namespace {
+
+using namespace dish_screen;
+using namespace std::chrono_literals;
+
+const std::set<std::string> MEDIA_RECEIVE_MAY_ACQUIRE = {};
+const std::set<std::string> PICTURE_DECODE_MAY_ACQUIRE = {};
+const std::set<std::string> SOUND_DECODE_MAY_ACQUIRE = {};
+const std::set<std::string> SOUND_PLAY_MAY_ACQUIRE = {};
+
+// Plays the buffer from a thread of its own, as the device's callback does.
+class PlayingOutput : public SoundOutput {
+  public:
+    explicit PlayingOutput(std::atomic<uint64_t>& bursts) : bursts_(bursts) {}
+    ~PlayingOutput() override { halt(); }
+    bool start(PlaybackBuffer& buffer, dish_hot::WorkerWake&) override {
+        const ScopedThreadRole setup(ThreadRole::Other);
+        stopping_ = false;
+        thread_ = std::thread([this, &buffer] {
+            setThreadRole(ThreadRole::SoundPlay);
+            std::array<int16_t, 192> out{};
+            while (!stopping_.load()) {
+                buffer.play(out.data(), out.size() / SOUND_CHANNELS);
+                bursts_.fetch_add(1);
+                std::this_thread::sleep_for(2ms);
+            }
+        });
+        return true;
+    }
+    void stop() override { halt(); }
+    bool isLost() const override { return false; }
+    uint32_t burstFrames() const override { return 96; }
+
+  private:
+    void halt() {
+        stopping_ = true;
+        if (thread_.joinable()) thread_.join();
+    }
+    std::atomic<uint64_t>& bursts_;
+    std::atomic<bool> stopping_{false};
+    std::thread thread_;
+};
+
+class ViewerLaws : public ::testing::Test {
+  protected:
+    struct Run {
+        lockstats::Snapshot locks;
+        std::array<uint64_t, THREAD_ROLE_COUNT> allocated{};
+        size_t framesTaken = 0;
+        uint64_t repaired = 0;
+        uint64_t bursts = 0;
+    };
+
+    static void SetUpTestSuite() {
+        ASSERT_GE(sodium_init(), 0);
+        run = std::make_unique<Run>();
+        const screen_rig::Stream stream;
+        const screen_sender::Lane lane = stream.lane();
+        const auto viewer = std::make_unique<screen_rig::Viewer>();
+        std::atomic<uint64_t> bursts{0};
+        screen_host::Host host(lane, viewer->port(), screen_host::Path{0.05, 0.05}, 2);
+        SoundThread sound(viewer->sound, std::make_unique<PlayingOutput>(bursts));
+        ASSERT_TRUE(sound.start(true));
+        lockstats::reset();
+        ASSERT_TRUE(viewer->open(stream.offer(400000, 1), host.address()));
+        ASSERT_TRUE(host.waitForViewer());
+        // Two bytes of Opus silence, a whole 5 ms frame of it.
+        const screen_sender::Bytes silence = {0xE4, 0xFF, 0xFE};
+        for (uint32_t n = 1; n <= 150; ++n) {
+            host.sound(n, silence);
+            sound.wake();
+            host.frame(n == 1 ? 300000 : 20000, 8ms);
+            if (n == 75) viewer->breakTheDecoder();
+        }
+        viewer->stop();
+        sound.stop();
+        run->locks = lockstats::snapshot();
+        for (size_t r = 0; r < THREAD_ROLE_COUNT; ++r) {
+            run->allocated[r] = counted_heap::takenBy(static_cast<ThreadRole>(r));
+        }
+        run->framesTaken = viewer->takenCount();
+        run->repaired = viewer->counters.framesRepaired.load();
+        run->bursts = bursts.load();
+    }
+    static void TearDownTestSuite() { run.reset(); }
+
+    static std::set<std::string> locksTakenBy(const ThreadRole role) {
+        std::set<std::string> names;
+        for (const lockstats::LockStats& lock : run->locks.locks) {
+            if (lock.role(role).touched()) names.insert(lock.name);
+        }
+        return names;
+    }
+
+    static std::unique_ptr<Run> run;
+};
+
+std::unique_ptr<ViewerLaws::Run> ViewerLaws::run;
+
+} // namespace
+
+TEST_F(ViewerLaws, TheRunReachedEveryThreadAndPath) {
+    EXPECT_GT(run->framesTaken, 100u);
+    EXPECT_GT(run->repaired, 0u);
+    EXPECT_GT(run->bursts, 10u);
+    // The counter itself works: this thread allocates.
+    EXPECT_GT(counted_heap::takenBy(ThreadRole::Other), 0u);
+}
+
+TEST_F(ViewerLaws, TheViewersThreadsTakeOnlyTheLocksOnTheirLists) {
+    EXPECT_EQ(locksTakenBy(ThreadRole::MediaReceive), MEDIA_RECEIVE_MAY_ACQUIRE);
+    EXPECT_EQ(locksTakenBy(ThreadRole::PictureDecode), PICTURE_DECODE_MAY_ACQUIRE);
+    EXPECT_EQ(locksTakenBy(ThreadRole::SoundDecode), SOUND_DECODE_MAY_ACQUIRE);
+    EXPECT_EQ(locksTakenBy(ThreadRole::SoundPlay), SOUND_PLAY_MAY_ACQUIRE);
+}
+
+TEST_F(ViewerLaws, TheViewersThreadsAllocateNothingOnceTheStreamIsOpen) {
+    for (const ThreadRole role : {ThreadRole::MediaReceive, ThreadRole::PictureDecode,
+                                  ThreadRole::SoundDecode, ThreadRole::SoundPlay}) {
+        EXPECT_EQ(run->allocated[static_cast<size_t>(role)], 0u) << threadRoleName(role);
+    }
+}

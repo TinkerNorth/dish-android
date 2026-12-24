@@ -13,8 +13,12 @@
 #include "audio_jitter.h"
 #include "fake_satellite.h"
 #include "gamepad_input.h"
+#include "lane_receiver.h"
+#include "media_crypto.h"
 #include "receive_path.h"
+#include "screen_sender.h"
 #include "session_table.h"
+#include "sound_decoder.h"
 #include "usb_hid_descriptor.h"
 #include "usb_parsers.h"
 #include "wire_encoders.h"
@@ -207,6 +211,69 @@ inline void fuzzReceiveDatagram(const uint8_t* data, const size_t size) {
     }
 
     table.close(handle);
+}
+
+// Exercises the media lane's receiving end, a stream at a time: the bytes as one raw datagram, then
+// as a run of messages the PC sealed (each behind its two length bytes, cut to what a datagram
+// holds), so every decoder of the lane, the frame store with its rebuilding, the reports and the
+// sound decoder all see malformed lengths, sizes and orders.
+inline void fuzzMediaLane(const uint8_t* data, const size_t size) {
+    using namespace dish_screen;
+    static const bool kSodiumReady = (sodium_init() >= 0);
+    if (!kSodiumReady) return;
+    static const screen_sender::Bytes kPairing = screen_sender::pattern(32, 1);
+    static const screen_sender::Bytes kSalt = screen_sender::pattern(16, 2);
+    constexpr uint32_t kStream = 7;
+    static const screen_sender::Lane kLane(kPairing, kSalt, kStream, false);
+
+    LaneOffer offer;
+    offer.streamId = kStream;
+    offer.upKey = deriveMediaKey(kPairing.data(), kPairing.size(), kSalt.data(), Direction::Up,
+                                 kStream);
+    offer.downKey = deriveMediaKey(kPairing.data(), kPairing.size(), kSalt.data(), Direction::Down,
+                                   kStream);
+    offer.maxFrameBytes = 20000;
+    DecoderLink decoder;
+    SoundLink sound;
+    ViewerCounters counters;
+    LanePort port;
+    port.send = [](void*, const uint8_t*, size_t) {};
+    port.frameReady = [](void*) {};
+    port.soundReady = [](void*) {};
+    LaneReceiver receiver(offer, decoder, sound, counters, port);
+    PlaybackBuffer buffer;
+    SoundDecoder soundDecoder(buffer);
+
+    uint64_t nowUs = 0;
+    uint64_t number = 0;
+    std::vector<uint8_t> raw(data, data + size);
+    receiver.onDatagram(raw.data(), raw.size(), nowUs);
+
+    size_t at = 0;
+    while (at + 2 < size) {
+        const size_t wanted = dish_bits::loadBe16(data + at);
+        at += 2;
+        const size_t len = std::min({wanted, size - at, MAX_INNER_BYTES});
+        if (len == 0) continue;
+        std::vector<uint8_t> sealed =
+            kLane.sealDown(number++, screen_sender::Bytes(data + at, data + at + len));
+        at += len;
+        nowUs += 700;
+        receiver.onDatagram(sealed.data(), sealed.size(), nowUs);
+        receiver.settle(nowUs);
+        ReadyFrame ready;
+        while (decoder.ready.tryPop(ready)) {
+            // Every byte handed to a decoder is readable.
+            volatile uint8_t last = ready.bytes[ready.len - 1];
+            (void)last;
+            decoder.givenBack.tryPush(ready.slot);
+            decoder.decoded.tryPush(DecodedFrame{ready.frame, (ready.frame & 1U) != 0, nowUs});
+            if (ready.frame % 5 == 0) decoder.life.fetch_add(1);
+        }
+        SoundPacket packet;
+        while (sound.packets.tryPop(packet)) soundDecoder.take(packet);
+    }
+    receiver.settle(nowUs + 2'000'000);
 }
 
 } // namespace dish_fuzz
