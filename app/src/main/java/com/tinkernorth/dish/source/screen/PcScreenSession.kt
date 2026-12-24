@@ -214,14 +214,13 @@ internal class PcScreenSession(
         links.watch(this, stream.id)
     }
 
-    // Seen again on every read until this device views once more; a person who read it is not told
-    // twice, and one that ended before this process ever viewed is old news.
+    // The PC names only endings this device did not ask for, and lets go of an old one itself, so what
+    // it says is shown as it stands. A person who read it is not told twice.
     private fun noteTheEnd(ended: EndedViewing?) {
         val isViewing = openStream != null
         val isRead = ended != null && ended.epoch == acknowledgedEnd
-        val isNews = spentStreamId != null && !isViewing && !isRead
         links.screens.update(id, access?.grant ?: ScreenGrant.NotAsked) { seen ->
-            seen.copy(ended = if (isNews) ended ?: seen.ended else null)
+            seen.copy(ended = if (isViewing || isRead) null else ended)
         }
     }
 

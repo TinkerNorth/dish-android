@@ -90,6 +90,8 @@ client does where the contract leaves the choice to it:
   the first one was described and opened without a decoder.
 - A stream is opened once. One offered to an earlier process of the app is left
   for the PC to end.
+- `ended` is shown as it is read, and once a person has read it, not again: the PC
+  leaves out what this device asked for and lets an old ending lapse.
 - 422 `nothingPlayable` is an answer of its own (`ScreenAnswer.NothingPlayable`)
   and ends nothing: the next ask may be served.
 

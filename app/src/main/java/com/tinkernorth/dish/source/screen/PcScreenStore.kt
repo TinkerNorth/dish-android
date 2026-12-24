@@ -27,7 +27,8 @@ data class PcScreen(
     // As last read; null before the first read and without the grant.
     val state: ScreenState? = null,
     val viewing: Viewing? = null,
-    // How the last viewing ended, until this device views again or the person has read it.
+    // How the last viewing ended when this device did not end it itself, for as long as the PC says so
+    // and the person has not read it.
     val ended: EndedViewing? = null,
 )
 

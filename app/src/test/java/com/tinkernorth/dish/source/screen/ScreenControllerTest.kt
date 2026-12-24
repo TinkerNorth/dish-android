@@ -330,10 +330,14 @@ class ScreenControllerTest {
         }
 
     @Test
-    fun `an end from before this device ever viewed is not shown`() =
+    fun `an ending is shown as the PC says it and goes when the PC lets go of it`() =
         run {
-            hostSays(idle(3).copy(ended = EndedViewing(EndReason.APP_EXITED, "playnite", 2)))
+            val ended = EndedViewing(EndReason.APP_EXITED, "playnite", 2)
+            hostSays(idle(3).copy(ended = ended))
             grantAccess()
+            assertEquals(ended, screens.screenOf(PC)?.ended)
+            hostSays(idle(4))
+            controller.refresh(PC)
             assertNull(screens.screenOf(PC)?.ended)
         }
 

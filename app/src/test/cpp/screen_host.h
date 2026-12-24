@@ -102,8 +102,11 @@ class Host {
                                                        : kept.cut.parity(s - kept.cut.dataShards);
             say(video(fieldsOf(n, ref, 0), kept.cut, kept.parity, s, body), true);
         }
-        while (Clock::now() < until) {
-            listen(std::chrono::duration_cast<std::chrono::milliseconds>(until - Clock::now()));
+        // What already waits is heard even by a PC too slow for its own interval.
+        bool heard = true;
+        while (heard || Clock::now() < until) {
+            heard =
+                listen(std::chrono::duration_cast<std::chrono::milliseconds>(until - Clock::now()));
         }
     }
 
@@ -140,20 +143,23 @@ class Host {
         return it->second;
     }
 
-    void listen(const std::chrono::milliseconds wait) {
+    // Whether something came.
+    bool listen(const std::chrono::milliseconds wait) {
         pollfd p{sock_, POLLIN, 0};
-        if (poll(&p, 1, static_cast<int>(std::max<int64_t>(wait.count(), 1))) <= 0) return;
+        if (poll(&p, 1, static_cast<int>(std::max<int64_t>(wait.count(), 1))) <= 0) return false;
         Bytes datagram(2000);
         const ssize_t got = recv(sock_, datagram.data(), datagram.size(), MSG_DONTWAIT);
-        if (got <= 0) return;
+        if (got <= 0) return false;
         datagram.resize(static_cast<size_t>(got));
         const auto inner = lane_.openUp(datagram);
-        ASSERT_TRUE(inner.has_value());
+        EXPECT_TRUE(inner.has_value());
+        if (!inner) return true;
         numbers.push_back(screen_sender::getBe(datagram, 4, 8));
         heard_ = true;
         if (inner->at(0) == 0x81) answerPing(*inner);
         if (inner->at(0) == 0x82) onReport(*screen_sender::readReport(*inner));
         if (inner->at(0) == 0x83) ++probesAnswered;
+        return true;
     }
 
     const std::vector<screen_sender::ReadReport>& reports() const { return reports_; }
