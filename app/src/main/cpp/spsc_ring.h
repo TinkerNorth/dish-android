@@ -42,7 +42,7 @@ template <typename T, size_t Capacity> class SpscRing {
         const uint64_t tail = popped_.load(std::memory_order_acquire);
         const size_t room = Capacity - static_cast<size_t>(head - tail);
         const size_t n = std::min(count, room);
-        const size_t at = static_cast<size_t>(head & MASK);
+        const auto at = static_cast<size_t>(head & MASK);
         const size_t first = std::min(n, Capacity - at);
         std::copy_n(items, first, cells_.data() + at);
         std::copy_n(items + first, n - first, cells_.data());
@@ -63,7 +63,7 @@ template <typename T, size_t Capacity> class SpscRing {
         const uint64_t tail = popped_.load(std::memory_order_relaxed);
         const uint64_t head = pushed_.load(std::memory_order_acquire);
         const size_t n = std::min(count, static_cast<size_t>(head - tail));
-        const size_t at = static_cast<size_t>(tail & MASK);
+        const auto at = static_cast<size_t>(tail & MASK);
         const size_t first = std::min(n, Capacity - at);
         std::copy_n(cells_.data() + at, first, out);
         std::copy_n(cells_.data(), n - first, out + first);

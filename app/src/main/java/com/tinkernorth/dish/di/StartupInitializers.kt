@@ -42,6 +42,7 @@ import com.tinkernorth.dish.source.notification.LeaveAnnouncer
 import com.tinkernorth.dish.source.notification.NotificationAccessSource
 import com.tinkernorth.dish.source.notification.NotificationChannels
 import com.tinkernorth.dish.source.notification.StoppedNotice
+import com.tinkernorth.dish.source.screen.ScreenController
 import com.tinkernorth.dish.source.sensor.PhysicalBatterySource
 import com.tinkernorth.dish.source.sensor.PhysicalMotionSource
 import com.tinkernorth.dish.source.sensor.VirtualBatterySource
@@ -163,6 +164,7 @@ class SessionObserversInitializer
         private val slotTopologyController: SlotTopologyController,
         private val moonlightSessionController: MoonlightSessionController,
         private val moonlightBindingRestoreController: MoonlightBindingRestoreController,
+        private val screenController: ScreenController,
     ) : NativeStartupInitializer {
         override val order: Int = ORDER_SESSION_OBSERVERS
 
@@ -172,6 +174,8 @@ class SessionObserversInitializer
             context.streaming.addObserver(slotTopologyController)
             context.screens.addObserver(moonlightSessionController)
             context.screens.addObserver(moonlightBindingRestoreController)
+            // Follows each PC that grants its screen; does nothing below the version it needs.
+            screenController.start()
         }
     }
 

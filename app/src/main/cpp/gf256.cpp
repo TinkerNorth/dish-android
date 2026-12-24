@@ -105,7 +105,8 @@ void addScaledBytes(uint8_t* target, const uint8_t* source, const NibbleProducts
                     const size_t from, const size_t len) noexcept {
     for (size_t i = from; i < len; ++i) {
         const uint8_t in = source[i];
-        target[i] = static_cast<uint8_t>(target[i] ^ p.low[in & 0x0FU] ^ p.high[in >> 4U]);
+        target[i] = static_cast<uint8_t>(uint32_t{target[i]} ^ p.low[in & 0x0FU] ^
+                                         p.high[uint32_t{in} >> 4U]);
     }
 }
 

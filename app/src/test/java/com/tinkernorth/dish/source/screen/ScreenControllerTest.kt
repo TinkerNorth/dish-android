@@ -255,6 +255,40 @@ class ScreenControllerTest {
         }
 
     @Test
+    fun `a picture that joins a stream of sound alone gets a stream of its own`() =
+        run {
+            hostSays(idle(1))
+            grantAccess()
+            val soundOnly = viewingState(2, stream(7).copy(video = null)).copy(video = ScreenPlace.Nowhere)
+            writesAnswer(ScreenAnswer.Ok(soundOnly))
+            assertEquals(ScreenResult.DONE, controller.takeTheSoundHere(PC))
+            writesAnswer(ScreenAnswer.Ok(viewingState(3, stream(8))))
+            assertEquals(ScreenResult.DONE, controller.playHere(PC, "desktop"))
+            assertNull(puts.last().keep)
+            assertEquals(listOf(7L, 8L), bound.single().opened.map { it.stream.id })
+            assertEquals(
+                1280,
+                screens
+                    .screenOf(PC)
+                    ?.viewing
+                    ?.picture
+                    ?.width,
+            )
+        }
+
+    @Test
+    fun `a PC that can serve nothing this device plays says so and may be asked again`() =
+        run {
+            hostSays(idle(1))
+            grantAccess()
+            writesAnswer(ScreenAnswer.NothingPlayable)
+            assertEquals(ScreenResult.NOTHING_PLAYABLE, controller.playHere(PC, "desktop"))
+            assertEquals(true, bound.single().closed)
+            writesAnswer(ScreenAnswer.Ok(viewingState(2, stream(7))))
+            assertEquals(ScreenResult.DONE, controller.playHere(PC, "desktop"))
+        }
+
+    @Test
     fun `stopping the picture closes the viewer and names no viewer`() =
         run {
             val viewer = playStream(7)

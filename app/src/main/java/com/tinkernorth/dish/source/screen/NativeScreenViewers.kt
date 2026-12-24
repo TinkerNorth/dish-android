@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+package com.tinkernorth.dish.source.screen
+
+import android.view.Surface
+import com.tinkernorth.dish.core.jni.ScreenNative
+import com.tinkernorth.dish.core.model.MediaCipher
+import com.tinkernorth.dish.core.model.ScreenStream
+import com.tinkernorth.dish.core.model.VideoCodec
+import com.tinkernorth.dish.core.model.endReasonOf
+import com.tinkernorth.dish.core.net.hexToBytes
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** The viewers of the native media lane (app/src/main/cpp/screen_viewer.h). */
+@Singleton
+class NativeScreenViewers
+    @Inject
+    constructor() : ScreenViewers {
+        override val hasHardwareAes: Boolean by lazy { ScreenNative.hasHardwareAes() }
+
+        override fun bind(): ScreenViewer? = ScreenNative.bindViewer().takeIf { it != 0 }?.let(::NativeScreenViewer)
+    }
+
+private class NativeScreenViewer(
+    private val handle: Int,
+) : ScreenViewer {
+    @Volatile
+    private var decoderName: String = ""
+
+    override val port: Int = ScreenNative.viewerPort(handle)
+
+    override fun open(offer: ViewerOffer): Boolean {
+        val stream = offer.stream
+        decoderName = offer.decoderName
+        return ScreenNative.openStream(
+            handle = handle,
+            hostIp = offer.hostIp,
+            hostPort = stream.port,
+            streamId = stream.id,
+            pairingKey = offer.pairingKey,
+            streamSalt = hexToBytes(stream.saltHex),
+            aes = stream.cipher == MediaCipher.AES_256_GCM,
+            decoderName = offer.decoderName,
+            numbers = openingNumbersOf(stream),
+        )
+    }
+
+    override fun setSound(on: Boolean) = ScreenNative.setSound(handle, on)
+
+    override fun setSurface(surface: Surface?) = ScreenNative.setSurface(handle, surface)
+
+    override fun status(): ViewerStatus {
+        val reading = LongArray(ScreenNative.SLOT_COUNT)
+        ScreenNative.readViewer(handle, reading)
+        return viewerStatusOf(reading, decoderName)
+    }
+
+    override fun close() = ScreenNative.closeViewer(handle)
+}
+
+internal fun openingNumbersOf(stream: ScreenStream): IntArray {
+    val numbers = IntArray(ScreenNative.OPEN_COUNT)
+    numbers[ScreenNative.OPEN_REPORT_EVERY_FRAMES] = stream.reportEveryFrames
+    val video = stream.video ?: return numbers
+    numbers[ScreenNative.OPEN_MAX_FRAME_BYTES] = stream.maxFrameBytes
+    numbers[ScreenNative.OPEN_IS_HEVC] = if (video.codec == VideoCodec.HEVC) 1 else 0
+    numbers[ScreenNative.OPEN_WIDTH] = video.width
+    numbers[ScreenNative.OPEN_HEIGHT] = video.height
+    numbers[ScreenNative.OPEN_FPS] = video.fps
+    return numbers
+}
+
+// What the native side read off its counters. The decoder is named only while it runs.
+internal fun viewerStatusOf(
+    reading: LongArray,
+    decoderName: String,
+): ViewerStatus {
+    val phase = ViewerPhase.entries[reading[ScreenNative.SLOT_PHASE].toInt()]
+    return ViewerStatus(
+        phase = phase,
+        endReason = if (phase == ViewerPhase.ENDED) endReasonOf(reading[ScreenNative.SLOT_END_REASON].toInt()) else null,
+        hostHidesItsScreen = reading[ScreenNative.SLOT_CANNOT_CAPTURE] != 0L,
+        decoderName = decoderName.takeIf { reading[ScreenNative.SLOT_DECODER_RUNNING] != 0L },
+        numbers =
+            ViewerNumbers(
+                framesShown = reading[ScreenNative.SLOT_FRAMES_SHOWN],
+                framesLost = reading[ScreenNative.SLOT_FRAMES_LOST],
+                framesRepaired = reading[ScreenNative.SLOT_FRAMES_REPAIRED],
+                roundTripUs = measured(reading[ScreenNative.SLOT_ROUND_TRIP_US]),
+                latencyUs = measured(reading[ScreenNative.SLOT_LATENCY_US]),
+                bitsPerSecond = reading[ScreenNative.SLOT_BITS_PER_SECOND],
+            ),
+    )
+}
+
+private fun measured(us: Long): Long? = us.takeIf { it >= 0 }

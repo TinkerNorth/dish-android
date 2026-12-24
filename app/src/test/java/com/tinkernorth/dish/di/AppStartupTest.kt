@@ -13,12 +13,14 @@ import com.tinkernorth.dish.source.audio.SpeakerEngine
 import com.tinkernorth.dish.source.notification.NotificationAccessSource
 import com.tinkernorth.dish.source.notification.NotificationChannels
 import com.tinkernorth.dish.source.notification.StoppedNotice
+import com.tinkernorth.dish.source.screen.ScreenController
 import com.tinkernorth.dish.source.store.ThemePreferenceStore
 import com.tinkernorth.dish.source.system.BackgroundPlayLedger
 import com.tinkernorth.dish.source.system.MicPermissionGate
 import com.tinkernorth.dish.source.system.PresenceSource
 import com.tinkernorth.dish.source.update.UpdateNotices
 import io.mockk.mockk
+import io.mockk.verify
 import io.mockk.verifyOrder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -181,9 +183,32 @@ class AppStartupTest {
     }
 
     @Test
+    fun `session observers start following the PCs that grant their screens`() {
+        val screen = mockk<ScreenController>(relaxed = true)
+        val context =
+            NativeStartupContext(
+                application = mockk<Application>(relaxed = true),
+                screens = mockk<Lifecycle>(relaxed = true),
+                streaming = mockk<Lifecycle>(relaxed = true),
+                processScope = CoroutineScope(SupervisorJob()),
+            )
+
+        SessionObserversInitializer(
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            screen,
+        ).install(context)
+
+        verify(exactly = 1) { screen.start() }
+    }
+
+    @Test
     fun `real initializers declare strictly ordered phases`() {
         val streamingCore = StreamingCoreInitializer(mockk(), mockk(), mockk(), mockk())
-        val sessions = SessionObserversInitializer(mockk(), mockk(), mockk(), mockk(), mockk())
+        val sessions = SessionObserversInitializer(mockk(), mockk(), mockk(), mockk(), mockk(), mockk())
         val hardware = HardwareInputInitializer(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk())
         val inputLifecycle = InputLifecycleObserversInitializer(mockk(), mockk(), mockk(), mockk(), mockk())
         val bluetooth = BluetoothObserversInitializer(mockk(), mockk(), mockk())

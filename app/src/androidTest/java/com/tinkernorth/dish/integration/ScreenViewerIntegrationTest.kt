@@ -1,0 +1,290 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+package com.tinkernorth.dish.integration
+
+import android.content.Context
+import android.graphics.ImageFormat
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.Image
+import android.media.ImageReader
+import android.media.MediaCodecList
+import android.media.MediaFormat
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.SystemClock
+import android.util.Log
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.tinkernorth.dish.core.model.EndReason
+import com.tinkernorth.dish.core.model.MediaCipher
+import com.tinkernorth.dish.core.model.ScreenStream
+import com.tinkernorth.dish.core.model.StreamVideo
+import com.tinkernorth.dish.core.model.VideoCodec
+import com.tinkernorth.dish.core.model.deviceShowsAScreen
+import com.tinkernorth.dish.core.net.bytesToHex
+import com.tinkernorth.dish.source.screen.NativeScreenViewers
+import com.tinkernorth.dish.source.screen.ScreenViewer
+import com.tinkernorth.dish.source.screen.ViewerOffer
+import com.tinkernorth.dish.source.screen.ViewerPhase
+import com.tinkernorth.dish.source.screen.namesASoftwareCodec
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * The whole native viewer on a device: a picture the platform encodes, sent over loopback through
+ * the real media lane, decoded by the platform's decoder and read back off the surface it was shown
+ * on. Only the PC is a stand-in.
+ */
+@RunWith(AndroidJUnit4::class)
+class ScreenViewerIntegrationTest {
+    private val pairingKey = ByteArray(32) { it.toByte() }
+    private val salt = ByteArray(16) { (it * 7).toByte() }
+    private val viewers = NativeScreenViewers()
+    private lateinit var viewer: ScreenViewer
+    private var host: FakeScreenHost? = null
+
+    @Before
+    fun setUp() {
+        assumeTrue("the screen needs Android 9", deviceShowsAScreen(Build.VERSION.SDK_INT))
+        viewer = checkNotNull(viewers.bind()) { "no socket for a viewer" }
+    }
+
+    @After
+    fun tearDown() {
+        if (::viewer.isInitialized) viewer.close()
+        host?.close()
+    }
+
+    @Test
+    fun aMovingPictureArrivesWholeOverALossyPath() {
+        val host = openPicture(loss = 0.05, id = 41)
+        ShownPictures().use { shown ->
+            MovingPicture().use { picture ->
+                viewer.setSurface(shown.surface)
+                stream(host, picture, FRAMES)
+                settle(host)
+            }
+            val status = viewer.status()
+            val told = "$status, ${host.datagramsLost} datagrams lost, ${host.reports.size} reports, ${shown.count} images"
+            Log.i("ScreenViewerTest", told)
+            assertTrue("the path lost nothing: $told", host.datagramsLost > 0)
+            assertEquals(told, ViewerPhase.STREAMING, status.phase)
+            assertEquals("a frame was given up: $told", 0L, status.numbers.framesLost)
+            val held = host.newestFrame - host.reports.last().ackFrame
+            assertTrue("$held frames never left the decoder: $told", held <= heldBack(status.decoderName))
+            assertTrue("most frames were shown: $told", status.numbers.framesShown >= host.newestFrame * 9 / 10)
+            assertTrue("parity or repair filled no gap: $told", status.numbers.framesRepaired > 0)
+            assertNotNull(told, status.numbers.roundTripUs)
+            assertNotNull(told, status.numbers.latencyUs)
+            assertNotNull(told, status.decoderName)
+            val last = host.reports.last()
+            assertTrue("the reports hide the loss: $told", last.receivedPackets < last.highestPacket + 1)
+            assertTrue("the surface saw too few pictures: $told", shown.count >= host.newestFrame / 2)
+            // The Android 9 emulator's encoder makes black of whatever it is given, so nothing can move there.
+            if (Build.VERSION.SDK_INT > Build.VERSION_CODES.P) {
+                assertTrue("the picture on the surface did not move: ${shown.bars()}", shown.bars().distinct().size > FRAMES / 4)
+            }
+        }
+    }
+
+    @Test
+    fun aSurfaceThatGoesAndAnotherThatComesLoseOnlyThePictureBetween() {
+        val host = openPicture(loss = 0.0, id = 42)
+        MovingPicture().use { picture ->
+            ShownPictures().use { first ->
+                viewer.setSurface(first.surface)
+                stream(host, picture, 30)
+                assertTrue("nothing on the first surface", first.count > 0)
+                viewer.setSurface(null)
+            }
+            stream(host, picture, 10)
+            assertTrue("a viewer with no surface asks for a keyframe", host.reports.last().needsKeyframe)
+            ShownPictures().use { second ->
+                viewer.setSurface(second.surface)
+                stream(host, picture, 60)
+                settle(host)
+                assertTrue("nothing on the second surface: ${viewer.status()}", second.count > 0)
+                assertEquals(ViewerPhase.STREAMING, viewer.status().phase)
+                assertTrue("a decoder that shows asks for nothing", !host.reports.last().needsKeyframe)
+
+                ShownPictures().use { third ->
+                    viewer.setSurface(third.surface)
+                    stream(host, picture, 30)
+                    settle(host)
+                    assertTrue("nothing on the third surface: ${viewer.status()}", third.count > 0)
+                    viewer.setSurface(null)
+                }
+            }
+        }
+        host.end(EndReason.TAKEN_OVER.wire)
+        assertTrue(eventually { viewer.status().phase == ViewerPhase.ENDED })
+        assertEquals(EndReason.TAKEN_OVER, viewer.status().endReason)
+    }
+
+    @Test
+    fun soundPlaysOnlyWhileItIsOnAndStopsWithTheViewer() {
+        val before = soundPlayers()
+        val cipher = MediaCipher.CHACHA20_POLY1305
+        val host = hostFor(43, cipher, loss = 0.0)
+        val stream = ScreenStream(43, host.port, bytesToHex(salt), cipher, null, hasSound = true, reportEveryFrames = 1, maxFrameBytes = 0)
+        assertTrue(viewer.open(ViewerOffer("127.0.0.1", pairingKey, stream, "")))
+        assertTrue(host.waitForViewer())
+        viewer.setSound(true)
+        assertTrue("no player started", playSilenceUntil(host) { soundPlayers() > before })
+        viewer.setSound(false)
+        assertTrue("the player outlived the sound", playSilenceUntil(host) { soundPlayers() == before })
+        viewer.setSound(true)
+        assertTrue("no player started again", playSilenceUntil(host) { soundPlayers() > before })
+        viewer.close()
+        assertTrue("the player outlived the viewer", eventually { soundPlayers() == before })
+    }
+
+    private fun openPicture(
+        loss: Double,
+        id: Long,
+    ): FakeScreenHost {
+        // The faster cipher where the CPU has it, as the PC would choose.
+        val cipher = if (viewers.hasHardwareAes) MediaCipher.AES_256_GCM else MediaCipher.CHACHA20_POLY1305
+        val host = hostFor(id, cipher, loss)
+        val video = StreamVideo(VideoCodec.H264, MovingPicture.WIDTH, MovingPicture.HEIGHT, MovingPicture.FPS)
+        val stream =
+            ScreenStream(id, host.port, bytesToHex(salt), cipher, video, hasSound = false, reportEveryFrames = 1, maxFrameBytes = 1_000_000)
+        assertTrue(viewer.open(ViewerOffer("127.0.0.1", pairingKey, stream, h264Decoder())))
+        assertTrue("the viewer never spoke", host.waitForViewer())
+        return host
+    }
+
+    // Android 9's software decoder keeps its last pictures until more come, whatever it is asked. The
+    // app never picks a software decoder; an emulator may have no other.
+    private fun heldBack(decoder: String?): Int = if (namesASoftwareCodec(decoder.orEmpty())) SOFTWARE_HOLDS else 0
+
+    private fun hostFor(
+        id: Long,
+        cipher: MediaCipher,
+        loss: Double,
+    ): FakeScreenHost {
+        val aes = cipher == MediaCipher.AES_256_GCM
+        return FakeScreenHost(pairingKey, salt, id.toInt(), aes, viewer.port, loss).also { host = it }
+    }
+
+    private fun h264Decoder(): String {
+        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, MovingPicture.WIDTH, MovingPicture.HEIGHT)
+        return checkNotNull(MediaCodecList(MediaCodecList.REGULAR_CODECS).findDecoderForFormat(format))
+    }
+
+    private fun stream(
+        host: FakeScreenHost,
+        picture: MovingPicture,
+        frames: Int,
+    ) {
+        var askedAt = 0L
+        repeat(frames) {
+            val due = SystemClock.uptimeMillis() + 1000 / MovingPicture.FPS
+            val wantsKeyframe = host.reports.lastOrNull()?.needsKeyframe == true
+            if (wantsKeyframe && SystemClock.uptimeMillis() - askedAt >= KEYFRAME_APART_MS) {
+                askedAt = SystemClock.uptimeMillis()
+                picture.startAgain()
+            }
+            picture.next().forEach { host.frame(it.bytes, it.isKeyframe) }
+            host.listenFor(maxOf(due - SystemClock.uptimeMillis(), 1))
+        }
+    }
+
+    // The PC's screen stands still: it says so until the viewer has caught up.
+    private fun settle(host: FakeScreenHost) {
+        repeat(20) {
+            if (host.reports.last().ackFrame == host.newestFrame && it >= 3) return
+            host.idle()
+            host.listenFor(100)
+        }
+    }
+
+    private fun playSilenceUntil(
+        host: FakeScreenHost,
+        holds: () -> Boolean,
+    ): Boolean {
+        repeat(1000) {
+            if (holds()) return true
+            host.sound(++soundSeq, OPUS_SILENCE)
+            host.listenFor(5)
+        }
+        return false
+    }
+
+    private var soundSeq = 0
+
+    // Android 9 lists every AAudio player as media, whatever its stream was opened for.
+    private fun soundPlayers(): Int {
+        val audio = InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        return audio.activePlaybackConfigurations.count { it.audioAttributes.usage in SOUND_USAGES }
+    }
+
+    private fun eventually(holds: () -> Boolean): Boolean {
+        val until = SystemClock.uptimeMillis() + 5_000
+        while (SystemClock.uptimeMillis() < until) {
+            if (holds()) return true
+            SystemClock.sleep(10)
+        }
+        return false
+    }
+
+    private companion object {
+        const val FRAMES = 240
+        const val KEYFRAME_APART_MS = 250
+        const val SOFTWARE_HOLDS = 4
+        val SOUND_USAGES = setOf(AudioAttributes.USAGE_GAME, AudioAttributes.USAGE_MEDIA)
+        val OPUS_SILENCE = byteArrayOf(0xE4.toByte(), 0xFF.toByte(), 0xFE.toByte())
+    }
+}
+
+/** A surface that remembers where the bar stood in every picture shown on it. */
+private class ShownPictures : AutoCloseable {
+    private val thread = HandlerThread("shown-pictures").apply { start() }
+    private val reader = ImageReader.newInstance(MovingPicture.WIDTH, MovingPicture.HEIGHT, ImageFormat.YUV_420_888, 4)
+    private val seen = ConcurrentLinkedQueue<Int>()
+    private val images = AtomicInteger()
+
+    val surface get() = reader.surface
+    val count get() = images.get()
+
+    init {
+        reader.setOnImageAvailableListener(::look, Handler(thread.looper))
+    }
+
+    fun bars(): List<Int> = seen.toList()
+
+    private fun look(from: ImageReader) {
+        from.acquireLatestImage()?.use { image ->
+            images.incrementAndGet()
+            seen += barIn(image)
+        }
+    }
+
+    // Where the middle row turns bright.
+    private fun barIn(image: Image): Int {
+        val luma = image.planes[0]
+        val row = MovingPicture.HEIGHT / 2 * luma.rowStride
+        return (0 until MovingPicture.WIDTH).firstOrNull { luma.buffer.get(row + it * luma.pixelStride).toInt() and 0xFF > MIDDLE_GREY }
+            ?: -1
+    }
+
+    override fun close() {
+        reader.close()
+        thread.quitSafely()
+    }
+
+    private companion object {
+        const val MIDDLE_GREY = 125
+    }
+}

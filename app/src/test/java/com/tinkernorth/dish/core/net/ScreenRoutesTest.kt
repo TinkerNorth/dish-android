@@ -54,12 +54,14 @@ class ScreenRoutesTest {
         assertEquals(ScreenAnswer.NotGranted, answer(403, """{"error":"forbidden","code":"SCREEN_NOT_GRANTED"}"""))
         assertEquals(ScreenAnswer.UnknownApp, answer(404, """{"error":"unknownApp"}"""))
         assertEquals(ScreenAnswer.UnknownTarget, answer(404, """{"error":"unknownTarget"}"""))
+        assertEquals(ScreenAnswer.NothingPlayable, answer(422, """{"error":"nothingPlayable"}"""))
     }
 
     @Test
     fun `everything else is told apart by its status`() {
         assertEquals(ScreenAnswer.Refused(403), answer(403, """{"error":"forbidden"}"""))
         assertEquals(ScreenAnswer.Refused(404), answer(404, "not found"))
+        assertEquals(ScreenAnswer.Refused(422), answer(422, "{}"))
         assertEquals(ScreenAnswer.Refused(401), answer(401, """{"error":"unauthorized","code":"BAD_PROOF"}"""))
         assertEquals(ScreenAnswer.Refused(400), answer(400, """{"error":"unknownApp"}"""))
         assertEquals(ScreenAnswer.Refused(200), answer(200, "<html>"))

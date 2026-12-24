@@ -79,7 +79,7 @@ template <size_t N> bool bytesOf(JNIEnv* env, jbyteArray value, std::array<uint8
 }
 
 // The slots of the array `read` fills. ScreenNative.kt names them the same.
-enum ReadingSlot : size_t {
+enum ReadingSlot : uint8_t {
     SLOT_PHASE,
     SLOT_END_REASON,
     SLOT_CANNOT_CAPTURE,
@@ -91,6 +91,17 @@ enum ReadingSlot : size_t {
     SLOT_LATENCY_US,
     SLOT_BITS_PER_SECOND,
     SLOT_COUNT,
+};
+
+// The numbers `openStream` is given. ScreenNative.kt names them the same.
+enum OpenSlot : uint8_t {
+    OPEN_REPORT_EVERY_FRAMES,
+    OPEN_MAX_FRAME_BYTES,
+    OPEN_IS_HEVC,
+    OPEN_WIDTH,
+    OPEN_HEIGHT,
+    OPEN_FPS,
+    OPEN_COUNT,
 };
 
 // UNKNOWN_US reads as -1.
@@ -120,16 +131,19 @@ JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_viewerPor
 
 JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_openStream(
     JNIEnv* env, jobject, jint handle, jstring hostIp, jint hostPort, jlong streamId,
-    jbyteArray pairingKey, jbyteArray streamSalt, jboolean aes, jint maxFrameBytes,
-    jint reportEveryFrames, jstring decoderName, jstring mime, jint width, jint height, jint fps) {
+    jbyteArray pairingKey, jbyteArray streamSalt, jboolean aes, jstring decoderName,
+    jintArray numbers) {
     const auto viewer = viewers().find(handle);
     sockaddr_in host{};
     MediaKey pairing{};
     std::array<uint8_t, STREAM_SALT_BYTES> salt{};
     if (!viewer || !dish_net::ipv4Destination(textOf(env, hostIp).c_str(), hostPort, host) ||
-        !bytesOf(env, pairingKey, pairing) || !bytesOf(env, streamSalt, salt)) {
+        !bytesOf(env, pairingKey, pairing) || !bytesOf(env, streamSalt, salt) ||
+        env->GetArrayLength(numbers) != static_cast<jsize>(OPEN_COUNT)) {
         return JNI_FALSE;
     }
+    std::array<jint, OPEN_COUNT> in{};
+    env->GetIntArrayRegion(numbers, 0, static_cast<jsize>(OPEN_COUNT), in.data());
     LaneOffer offer;
     offer.streamId = static_cast<uint32_t>(streamId);
     offer.cipher = aes != JNI_FALSE ? MediaCipher::Aes256Gcm : MediaCipher::ChaCha20Poly1305;
@@ -138,14 +152,15 @@ JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_openS
     offer.downKey = deriveMediaKey(pairing.data(), pairing.size(), salt.data(), Direction::Down,
                                    offer.streamId);
     sodium_memzero(pairing.data(), pairing.size());
-    offer.maxFrameBytes = static_cast<uint32_t>(maxFrameBytes);
-    offer.reportEveryFrames = static_cast<uint32_t>(reportEveryFrames);
+    offer.maxFrameBytes = static_cast<uint32_t>(in[OPEN_MAX_FRAME_BYTES]);
+    offer.reportEveryFrames = static_cast<uint32_t>(in[OPEN_REPORT_EVERY_FRAMES]);
 
     ViewerParts parts;
     parts.output = makeAAudioOutput();
-    if (maxFrameBytes > 0) {
-        parts.decoder = makeCodecDecoder(PictureFormat{textOf(env, decoderName), textOf(env, mime),
-                                                       width, height, fps, offer.maxFrameBytes});
+    if (offer.maxFrameBytes > 0) {
+        parts.decoder = makeCodecDecoder(PictureFormat{
+            textOf(env, decoderName), in[OPEN_IS_HEVC] != 0 ? "video/hevc" : "video/avc",
+            in[OPEN_WIDTH], in[OPEN_HEIGHT], in[OPEN_FPS], offer.maxFrameBytes});
         if (!parts.decoder) return JNI_FALSE;
     }
     return viewer->open(offer, host, std::move(parts)) ? JNI_TRUE : JNI_FALSE;

@@ -29,7 +29,7 @@ inline constexpr std::array<VendorKey, 7> VENDOR_KEYS = {{
     {"OMX.MTK.", "vdec-lowlatency", 1},
 }};
 
-constexpr bool isKnownTo(const VendorKey& key, const std::string_view decoderName) noexcept {
+constexpr bool isKnownTo(const VendorKey& key, const std::string_view decoderName) {
     return decoderName.substr(0, key.decoder.size()) == key.decoder;
 }
 

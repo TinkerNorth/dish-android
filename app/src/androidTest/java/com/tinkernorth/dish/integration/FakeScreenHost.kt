@@ -1,0 +1,287 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+package com.tinkernorth.dish.integration
+
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.SocketTimeoutException
+import java.nio.ByteBuffer
+import java.security.spec.AlgorithmParameterSpec
+import java.util.Random
+import javax.crypto.Cipher
+import javax.crypto.Mac
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.IvParameterSpec
+import javax.crypto.spec.SecretKeySpec
+
+private const val HEADER_BYTES = 12
+private const val TAG_BITS = 128
+private const val SHARD_BYTES = 1140
+private const val SHARDS_PER_BLOCK = 128
+private const val PARITY_SHARDS = 1
+private const val KEYFRAME = 1
+private const val REPAIR = 2
+private const val FRAMES_KEPT = 64
+private const val LARGEST_DATAGRAM = 1472
+private const val LOSS_SEED = 7L
+private const val NS_PER_MS = 1_000_000L
+
+/** What a report said, as far as these tests ask. */
+class ScreenReport(
+    inner: ByteBuffer,
+) {
+    val hasGap = inner[1].toInt() and 1 != 0
+    val needsKeyframe = inner[1].toInt() and 2 != 0
+    val ackFrame = inner.getInt(4)
+    val highestPacket = inner.getInt(16)
+    val receivedPackets = inner.getInt(20)
+    val gapFrame: Int
+    val needed: List<Int>
+
+    init {
+        val gapAt = 36 + inner[2] * 12
+        gapFrame = if (hasGap) inner.getInt(gapAt) else 0
+        needed = if (hasGap) List(inner[3].toInt()) { inner[gapAt + 4 + it].toInt() and 0xFF } else emptyList()
+    }
+}
+
+/**
+ * The PC's end of the media lane on loopback, written from the contract with the platform's own
+ * ciphers, so it shares nothing with the viewer it serves. It loses [loss] of the picture's
+ * datagrams, and answers a reported gap once with fresh parity.
+ */
+class FakeScreenHost(
+    pairingKey: ByteArray,
+    salt: ByteArray,
+    private val streamId: Int,
+    private val aes: Boolean,
+    private val viewerPort: Int,
+    private val loss: Double,
+) : AutoCloseable {
+    private class Sent(
+        val bytes: ByteArray,
+        val refFrame: Int,
+    ) {
+        val dataShards = (bytes.size + SHARD_BYTES - 1) / SHARD_BYTES
+        val shardBytes = (bytes.size + dataShards - 1) / dataShards
+        val blocks = (dataShards + SHARDS_PER_BLOCK - 1) / SHARDS_PER_BLOCK
+        var isRepaired = false
+
+        fun data(shard: Int): ByteArray = bytes.copyOfRange(shard * shardBytes, minOf((shard + 1) * shardBytes, bytes.size))
+    }
+
+    private val loopback = InetAddress.getByName("127.0.0.1")
+    private val socket = DatagramSocket(0, loopback)
+    private val up = mediaKey(pairingKey, salt, 0)
+    private val down = mediaKey(pairingKey, salt, 1)
+    private val began = System.nanoTime()
+    private val chance = Random(LOSS_SEED)
+    private val kept = HashMap<Int, Sent>()
+    private var packets = 0L
+
+    val port: Int get() = socket.localPort
+    val reports = mutableListOf<ScreenReport>()
+    var newestFrame = 0
+        private set
+    var datagramsLost = 0
+        private set
+    var isHeard = false
+        private set
+
+    private fun nowUs(): Long = (System.nanoTime() - began) / 1000
+
+    fun waitForViewer(): Boolean {
+        repeat(100) {
+            if (isHeard) return true
+            say(ByteBuffer.allocate(4).put(0x03))
+            listenFor(20)
+        }
+        return isHeard
+    }
+
+    fun frame(
+        bytes: ByteArray,
+        isKeyframe: Boolean,
+    ) {
+        val frame = ++newestFrame
+        val sent = Sent(bytes, if (isKeyframe) 0 else frame - 1)
+        kept[frame] = sent
+        kept.remove(frame - FRAMES_KEPT)
+        for (shard in 0 until sent.dataShards) sayShard(frame, sent, shard, sent.data(shard), 0)
+        for (parity in 0 until PARITY_SHARDS * sent.blocks) sayParity(frame, sent, parity, 0)
+    }
+
+    fun idle() =
+        say(
+            ByteBuffer
+                .allocate(12)
+                .put(0x05)
+                .putInt(4, newestFrame)
+                .putInt(8, nowUs().toInt()),
+        )
+
+    fun sound(
+        seq: Int,
+        packet: ByteArray,
+    ) {
+        val inner = ByteBuffer.allocate(16 + packet.size)
+        inner.put(0x02).put(0).putShort(packet.size.toShort())
+        inner
+            .putInt(seq)
+            .putInt(nowUs().toInt())
+            .putInt(0)
+            .put(packet)
+        say(inner)
+    }
+
+    fun end(reason: Int) = repeat(3) { say(ByteBuffer.allocate(4).put(0x06).put(reason.toByte())) }
+
+    /** Answers the viewer for that long, and whatever already waits even when there is no time left. */
+    fun listenFor(ms: Long) {
+        val until = System.nanoTime() + ms * NS_PER_MS
+        do {
+            val left = maxOf((until - System.nanoTime()) / NS_PER_MS, 1)
+        } while (hearOne(left))
+    }
+
+    private fun hearOne(waitMs: Long): Boolean {
+        socket.soTimeout = waitMs.toInt()
+        val datagram = DatagramPacket(ByteArray(LARGEST_DATAGRAM), LARGEST_DATAGRAM)
+        try {
+            socket.receive(datagram)
+        } catch (_: SocketTimeoutException) {
+            return false
+        }
+        hear(datagram)
+        return true
+    }
+
+    override fun close() = socket.close()
+
+    private fun hear(datagram: DatagramPacket) {
+        val header = ByteBuffer.wrap(datagram.data, 0, HEADER_BYTES)
+        check(header.getInt(0) == streamId) { "a datagram of stream ${header.getInt(0)}" }
+        val cipher = cipherFor(Cipher.DECRYPT_MODE, up, header.getLong(4))
+        cipher.updateAAD(datagram.data, 0, HEADER_BYTES)
+        val inner = ByteBuffer.wrap(cipher.doFinal(datagram.data, HEADER_BYTES, datagram.length - HEADER_BYTES))
+        isHeard = true
+        when (inner[0].toInt() and 0xFF) {
+            0x81 -> answerPing(inner)
+            0x82 -> hearReport(ScreenReport(inner))
+        }
+    }
+
+    private fun answerPing(ping: ByteBuffer) {
+        val now = nowUs()
+        val pong = ByteBuffer.allocate(32).put(0, 0x04).putInt(4, ping.getInt(4))
+        say(pong.putLong(8, ping.getLong(8)).putLong(16, now).putLong(24, now))
+    }
+
+    private fun hearReport(report: ScreenReport) {
+        reports += report
+        val sent = kept[report.gapFrame] ?: return
+        if (sent.isRepaired) return
+        sent.isRepaired = true
+        for (block in 0 until sent.blocks) {
+            val held = (sent.dataShards + sent.blocks - 1 - block) / sent.blocks
+            val wanted = report.needed.getOrElse(block) { held }
+            for (row in PARITY_SHARDS until PARITY_SHARDS + wanted) sayParity(report.gapFrame, sent, block + row * sent.blocks, REPAIR)
+        }
+    }
+
+    private fun sayParity(
+        frame: Int,
+        sent: Sent,
+        parity: Int,
+        flags: Int,
+    ) {
+        val out = ByteArray(sent.shardBytes)
+        val row = parity / sent.blocks
+        for ((position, shard) in (parity % sent.blocks until sent.dataShards step sent.blocks).withIndex()) {
+            val weight = inverse((255 - row) xor position)
+            sent.data(shard).forEachIndexed { x, byte -> out[x] = (out[x].toInt() xor times(byte.toInt() and 0xFF, weight)).toByte() }
+        }
+        sayShard(frame, sent, sent.dataShards + parity, out, flags)
+    }
+
+    private fun sayShard(
+        frame: Int,
+        sent: Sent,
+        shard: Int,
+        body: ByteArray,
+        flags: Int,
+    ) {
+        val isKeyframe = if (sent.refFrame == 0) KEYFRAME else 0
+        val inner = ByteBuffer.allocate(32 + body.size)
+        inner.put(0x01).put((flags or isKeyframe).toByte()).putShort(0)
+        inner.putInt(frame).putInt(sent.refFrame).putInt(sent.bytes.size)
+        inner.putShort(sent.dataShards.toShort()).putShort((PARITY_SHARDS * sent.blocks).toShort())
+        inner.putShort(shard.toShort()).putShort(0)
+        inner.putInt(nowUs().toInt()).putInt(0).put(body)
+        say(inner, mayBeLost = true)
+    }
+
+    private fun say(
+        inner: ByteBuffer,
+        mayBeLost: Boolean = false,
+    ) {
+        val number = packets++
+        val header =
+            ByteBuffer
+                .allocate(HEADER_BYTES)
+                .putInt(streamId)
+                .putLong(number)
+                .array()
+        val cipher = cipherFor(Cipher.ENCRYPT_MODE, down, number)
+        cipher.updateAAD(header)
+        val datagram = header + cipher.doFinal(inner.array())
+        if (mayBeLost && chance.nextDouble() < loss) {
+            datagramsLost++
+            return
+        }
+        socket.send(DatagramPacket(datagram, datagram.size, loopback, viewerPort))
+    }
+
+    private fun cipherFor(
+        mode: Int,
+        key: ByteArray,
+        number: Long,
+    ): Cipher {
+        val nonce = ByteBuffer.allocate(12).putLong(4, number).array()
+        val transformation = if (aes) "AES/GCM/NoPadding" else "ChaCha20/Poly1305/NoPadding"
+        val spec: AlgorithmParameterSpec = if (aes) GCMParameterSpec(TAG_BITS, nonce) else IvParameterSpec(nonce)
+        return Cipher.getInstance(transformation).apply { init(mode, SecretKeySpec(key, if (aes) "AES" else "ChaCha20"), spec) }
+    }
+
+    private fun mediaKey(
+        pairingKey: ByteArray,
+        salt: ByteArray,
+        direction: Int,
+    ): ByteArray {
+        val id = ByteBuffer.allocate(4).putInt(streamId).array()
+        return hmac(hmac(salt, pairingKey), "satellite-media-v1".toByteArray() + direction.toByte() + id + 1)
+    }
+
+    private fun hmac(
+        key: ByteArray,
+        message: ByteArray,
+    ): ByteArray = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key, "HmacSHA256")) }.doFinal(message)
+
+    // GF(2^8) over 0x11D, the slow way.
+    private fun times(
+        a: Int,
+        b: Int,
+    ): Int {
+        var product = 0
+        for (bit in 7 downTo 0) {
+            product = product shl 1
+            if (product and 0x100 != 0) product = product xor 0x11D
+            if (b shr bit and 1 != 0) product = product xor a
+        }
+        return product
+    }
+
+    private fun inverse(a: Int): Int = (1..255).first { times(a, it) == 1 }
+}

@@ -251,6 +251,36 @@ TEST_F(Receiver, ReportsAGapOnceAFrameIsLateAndUntilItIsFilled) {
     EXPECT_EQ(reports.back().echoSendTimeUs, 140500u);
 }
 
+// The last frame before a still picture: nothing newer ever comes, only the IDLE that names it.
+TEST_F(Receiver, ReportsTheLostTailOfTheLastFrameOnceAnIdleNamesIt) {
+    frame(1, 0, 1000);
+    frame(2, 1, 17000, {2});
+    pass(33000);
+    for (const ReadReport& r : takeReports()) EXPECT_FALSE(r.gap);
+    deliver(screen_sender::idle(0, 2, 34000), 34000);
+    EXPECT_TRUE(takeReports().empty());
+    receiver->settle(34999);
+    EXPECT_TRUE(takeReports().empty());
+    EXPECT_EQ(receiver->deadlineUs(), 35000u);
+    receiver->settle(35000);
+    const std::vector<ReadReport> reports = takeReports();
+    ASSERT_EQ(reports.size(), 1u);
+    ASSERT_TRUE(reports[0].gap);
+    EXPECT_EQ(reports[0].gapFrame, 2u);
+    EXPECT_EQ(reports[0].needed, Bytes{1});
+}
+
+// One data shard travels with two parity shards, and either rebuilds it.
+TEST_F(Receiver, RebuildsAFrameOfOneShardFromEitherOfItsParityShards) {
+    for (uint32_t row = 0; row < 2; ++row) {
+        const uint32_t n = row + 1;
+        const screen_sender::CutFrame cut = screen_sender::cut(pattern(700, n), 1140);
+        ASSERT_EQ(cut.dataShards, 1u);
+        deliver(video({1, n, 0, 0, 0}, cut, 2, 1 + row, cut.parity(row)), 1000 + row);
+        EXPECT_EQ(decode(2000), n);
+    }
+}
+
 TEST_F(Receiver, AsksForAKeyframeAtOnceWhenTheDecoderStartsOver) {
     frame(1, 0, 1000);
     EXPECT_EQ(decode(1500), 1u);
@@ -308,6 +338,47 @@ TEST_F(Receiver, PassesSoundOnWithItsCopy) {
     ASSERT_EQ(packet.previousBytes, 90);
     EXPECT_EQ(Bytes(packet.bytes.begin(), packet.bytes.begin() + 96), pattern(96, 1));
     EXPECT_EQ(Bytes(packet.bytes.begin() + 96, packet.bytes.begin() + 186), pattern(90, 3));
+}
+
+TEST_F(Receiver, PlaysThePrimaryWhateverFollowsIt) {
+    Bytes unflagged = screen_sender::audio(1, 7, 8, pattern(96, 1), pattern(90, 3));
+    unflagged[1] = 0;
+    Bytes flaggedAlone = screen_sender::audio(2, 7, 8, pattern(96, 1));
+    flaggedAlone[1] = 1;
+    Bytes unknownFlags = screen_sender::audio(3, 7, 8, pattern(96, 1));
+    unknownFlags[1] = 0xFE;
+    uint32_t seq = 0;
+    for (const Bytes& inner : {unflagged, flaggedAlone, unknownFlags}) {
+        deliver(inner, 10);
+        SoundPacket packet;
+        ASSERT_TRUE(sound.packets.tryPop(packet));
+        EXPECT_EQ(packet.seq, ++seq);
+        EXPECT_EQ(packet.primaryBytes, 96);
+        EXPECT_EQ(packet.previousBytes, 0);
+        EXPECT_EQ(Bytes(packet.bytes.begin(), packet.bytes.begin() + 96), pattern(96, 1));
+    }
+}
+
+TEST_F(Receiver, TakesVideoWithFlagsItDoesNotKnow) {
+    const screen_sender::CutFrame cut = screen_sender::cut(pattern(500, 1), 1140);
+    deliver(video({0xFD, 1, 0, 0, 0}, cut, 0, 0, cut.data[0]), 1000);
+    EXPECT_EQ(decode(1100), 1u);
+}
+
+TEST_F(Receiver, AnIdleKeepsAStreamOfSoundAliveAndSaysNothingOfFrames) {
+    open(1, 0);
+    for (uint64_t at = 100'000; at <= 2'000'000; at += 100'000) {
+        deliver(screen_sender::idle(0, 0, static_cast<uint32_t>(at)), at);
+        EXPECT_EQ(counters.heardUs.load(), at);
+    }
+    // Not even one that names a frame.
+    deliver(screen_sender::idle(0, 9, 1), 2'010'000);
+    pass(2'200'000);
+    for (const ReadReport& r : takeReports()) {
+        EXPECT_EQ(r.highestFrame, 0u);
+        EXPECT_FALSE(r.gap);
+        EXPECT_FALSE(r.needKeyframe);
+    }
 }
 
 TEST_F(Receiver, ASoundOnlyStreamAsksForNoPicture) {

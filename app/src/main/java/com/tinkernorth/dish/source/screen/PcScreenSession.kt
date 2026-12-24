@@ -5,10 +5,12 @@ package com.tinkernorth.dish.source.screen
 
 import android.view.Surface
 import com.tinkernorth.dish.composer.ScreenAsk
+import com.tinkernorth.dish.composer.ScreenWish
 import com.tinkernorth.dish.composer.ViewerStep
 import com.tinkernorth.dish.composer.screenWishFor
 import com.tinkernorth.dish.composer.viewerStepFor
 import com.tinkernorth.dish.core.model.EndedViewing
+import com.tinkernorth.dish.core.model.PLACE_SELF
 import com.tinkernorth.dish.core.model.ScreenGrant
 import com.tinkernorth.dish.core.model.ScreenPutDto
 import com.tinkernorth.dish.core.model.ScreenState
@@ -34,6 +36,9 @@ enum class ScreenResult {
 
     // This device has no hardware decoder for either codec, so no picture can land here.
     NO_DECODER,
+
+    // The PC can make no picture or sound that this device can play.
+    NOTHING_PLAYABLE,
 
     // The viewer's socket could not be bound, or its stream could not be opened.
     NO_VIEWER,
@@ -129,11 +134,19 @@ internal class PcScreenSession(
             releaseUnopened()
             return ScreenResult.NO_DECODER
         }
-        val keep = if (wish.landsHere) openStream?.id else null
+        val keep = if (wish.landsHere) streamToKeep(wish) else null
         val result = settle(links.api.write(id, ScreenPutDto(wish.app, wish.video, wish.audio, keep, description)))
         val wasOffered = openStream != null
         if (!wasOffered) releaseUnopened()
         return if (result == ScreenResult.DONE && wish.landsHere && !wasOffered) ScreenResult.NO_VIEWER else result
+    }
+
+    // A stream made for the sound alone has no decoder behind it and no say in the picture's size, so
+    // a picture that comes to it takes a stream of its own.
+    private fun streamToKeep(wish: ScreenWish): Long? {
+        val open = openStream ?: return null
+        val gainsAPicture = open.video == null && wish.video == PLACE_SELF
+        return if (gainsAPicture) null else open.id
     }
 
     // The PC answers a write with the port already bound, so the socket comes before the ask.
@@ -153,6 +166,7 @@ internal class PcScreenSession(
             ScreenAnswer.NotGranted -> ScreenResult.NOT_GRANTED
             ScreenAnswer.UnknownApp -> rereadAfter(ScreenResult.UNKNOWN_APP)
             ScreenAnswer.UnknownTarget -> rereadAfter(ScreenResult.UNKNOWN_TARGET)
+            ScreenAnswer.NothingPlayable -> ScreenResult.NOTHING_PLAYABLE
             ScreenAnswer.Unreachable -> ScreenResult.UNREACHABLE
             is ScreenAnswer.Refused -> ScreenResult.REFUSED
         }
@@ -185,7 +199,7 @@ internal class PcScreenSession(
     private fun keep(stream: ScreenStream) {
         if (stream.hasSound != openStream?.hasSound) viewer?.setSound(stream.hasSound)
         openStream = stream
-        publish { it?.copy(sound = stream.hasSound) }
+        publish { it?.copy(picture = stream.video, sound = stream.hasSound) }
     }
 
     private fun open(stream: ScreenStream) {

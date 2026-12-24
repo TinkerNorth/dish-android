@@ -112,7 +112,8 @@ void LaneReceiver::onIdle(const uint8_t* inner, const size_t len, const uint64_t
     if (!decodeIdle(inner, len, idle)) return;
     echo(idle.sendTimeUs, nowUs);
     counters_.cannotCapture.store(idle.cannotCapture, RELAXED);
-    frames_.sawIdle(idle.newestFrame, nowUs);
+    // On a stream of sound alone it says only that the stream is alive.
+    if (hasPicture_) frames_.sawIdle(idle.newestFrame, nowUs);
 }
 
 void LaneReceiver::onProbe(const uint8_t* inner, const size_t len,

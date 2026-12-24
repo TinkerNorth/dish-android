@@ -84,7 +84,7 @@ sealed interface ViewerStep {
         val stream: ScreenStream,
     ) : ViewerStep
 
-    // The same stream: only its sound can have come or gone.
+    // The same stream: its sound can have come or gone, or its picture gone.
     data class Keep(
         val stream: ScreenStream,
     ) : ViewerStep

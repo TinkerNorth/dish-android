@@ -17,6 +17,7 @@ import java.net.HttpURLConnection
 
 private const val SCREEN_PATH = "/api/screen"
 private const val READ_TIMEOUT_MS = 5_000
+private const val HTTP_UNPROCESSABLE = 422
 
 // A write converges before it answers: the PC opens its capture and its encoder, or ends an app's.
 private const val WRITE_TIMEOUT_MS = 15_000
@@ -44,6 +45,9 @@ sealed interface ScreenAnswer<out T> {
     data object UnknownApp : ScreenAnswer<Nothing>
 
     data object UnknownTarget : ScreenAnswer<Nothing>
+
+    /** The PC can serve nothing this device's description can play. Another description may do. */
+    data object NothingPlayable : ScreenAnswer<Nothing>
 
     data object Unreachable : ScreenAnswer<Nothing>
 
@@ -96,5 +100,6 @@ private fun refusalOf(
         status == HttpURLConnection.HTTP_FORBIDDEN && body?.code == "SCREEN_NOT_GRANTED" -> ScreenAnswer.NotGranted
         status == HttpURLConnection.HTTP_NOT_FOUND && body?.error == "unknownApp" -> ScreenAnswer.UnknownApp
         status == HttpURLConnection.HTTP_NOT_FOUND && body?.error == "unknownTarget" -> ScreenAnswer.UnknownTarget
+        status == HTTP_UNPROCESSABLE && body?.error == "nothingPlayable" -> ScreenAnswer.NothingPlayable
         else -> ScreenAnswer.Refused(status)
     }

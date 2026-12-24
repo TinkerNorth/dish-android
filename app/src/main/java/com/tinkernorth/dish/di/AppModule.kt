@@ -17,6 +17,8 @@ import com.tinkernorth.dish.source.bluetooth.AndroidHidProxyClient
 import com.tinkernorth.dish.source.bluetooth.BluetoothDeviceScanner
 import com.tinkernorth.dish.source.bluetooth.BluetoothHidSession
 import com.tinkernorth.dish.source.bluetooth.HidProxyClient
+import com.tinkernorth.dish.source.screen.NativeScreenViewers
+import com.tinkernorth.dish.source.screen.ScreenViewers
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -107,6 +109,10 @@ object AppModule {
     @Provides
     @Singleton
     fun provideScreenGate(): ScreenGate = ScreenGate { deviceShowsAScreen(Build.VERSION.SDK_INT) }
+
+    @Provides
+    @Singleton
+    fun provideScreenViewers(viewers: NativeScreenViewers): ScreenViewers = viewers
 
     // The pad-audio route lookup the capture and playback engines depend on, bound to the real
     // registry-backed one. An interface because a device with no pad endpoints is a legitimate
