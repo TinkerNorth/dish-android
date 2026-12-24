@@ -36,16 +36,19 @@ class SatelliteScreenApi
         private val gateway: DiscoveryGateway,
         private val json: Json,
     ) {
-        suspend fun read(id: String): ScreenAnswer<ScreenState> = screenStateAnswer(json, ask(id, ScreenRoute.READ))
+        suspend fun read(id: String): ScreenAnswer<ScreenState> = screenStateAnswer(json, ask(id, ScreenRoute.Read))
 
         suspend fun write(
             id: String,
             put: ScreenPutDto,
-        ): ScreenAnswer<ScreenState> = screenStateAnswer(json, ask(id, ScreenRoute.WRITE, screenPutBody(put)))
+        ): ScreenAnswer<ScreenState> = screenStateAnswer(json, ask(id, ScreenRoute.Write, screenPutBody(put)))
 
-        suspend fun closeApp(id: String): ScreenAnswer<ScreenState> = screenStateAnswer(json, ask(id, ScreenRoute.CLOSE))
+        suspend fun closeApp(
+            id: String,
+            app: String,
+        ): ScreenAnswer<ScreenState> = screenStateAnswer(json, ask(id, ScreenRoute.CloseApp(app)))
 
-        suspend fun castTargets(id: String): ScreenAnswer<CastTargets> = castTargetsAnswer(json, ask(id, ScreenRoute.TARGETS))
+        suspend fun castTargets(id: String): ScreenAnswer<CastTargets> = castTargetsAnswer(json, ask(id, ScreenRoute.Targets))
 
         private suspend fun ask(
             id: String,

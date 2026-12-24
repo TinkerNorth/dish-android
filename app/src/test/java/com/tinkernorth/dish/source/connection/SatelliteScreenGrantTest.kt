@@ -6,6 +6,7 @@ package com.tinkernorth.dish.source.connection
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.ScreenGrant
 import com.tinkernorth.dish.core.model.packHeartbeatAck
+import com.tinkernorth.dish.repository.RememberedScreenGrant
 import com.tinkernorth.dish.source.store.ScreenAccess
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -164,5 +165,28 @@ class SatelliteScreenGrantTest : SatelliteConnectionManagerFixture() {
             mgr.disconnect(serverId)
             assertNull(screenFacts.grants.accessFor(serverId))
             assertEquals(emptyMap<Int, Long>(), screenFacts.notices.state.value)
+        }
+
+    @Test
+    fun `the last answer outlives the session, and a PC that was not asked leaves none`() =
+        runMgrTest { mgr, _ ->
+            stubPuts(grantBody(null))
+            connectLive(mgr)
+            assertEquals(emptyMap<String, RememberedScreenGrant>(), rememberedScreens.entries.value)
+            mgr.disconnect(serverId)
+
+            deviceShowsAScreen = true
+            hostCan(true)
+            stubPuts(grantBody("""{"granted":false,"reason":"disabledByHost"}"""))
+            connectLive(mgr)
+            val denied = RememberedScreenGrant(serverId, granted = false, denyReason = "disabledByHost")
+            assertEquals(mapOf(serverId to denied), rememberedScreens.entries.value)
+
+            every { controllerRepo.getPackedHeartbeatAck(HANDLE) } returns packHeartbeatAck(true, 0, epoch = 2, activeBitmap = 0)
+            coEvery { discoveryRepo.getSession(any(), any(), any(), any(), any()) } returns
+                ok(viewBody("""{"granted":true}""", epoch = 2))
+            scope.testScheduler.advanceTimeBy(1_100)
+            mgr.disconnect(serverId)
+            assertEquals(mapOf(serverId to RememberedScreenGrant(serverId, granted = true)), rememberedScreens.entries.value)
         }
 }

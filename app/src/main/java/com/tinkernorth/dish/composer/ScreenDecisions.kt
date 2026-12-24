@@ -29,6 +29,12 @@ data class ScreenWish(
 
 // One thing a person asked of a PC's screen.
 sealed interface ScreenAsk {
+    // The app becomes the current one and the picture stays where it is; a picture that is nowhere
+    // comes to this device.
+    data class Play(
+        val app: String,
+    ) : ScreenAsk
+
     data class PlayHere(
         val app: String,
     ) : ScreenAsk
@@ -53,6 +59,7 @@ internal fun screenWishFor(
     val video = placeAsRead(state.video)
     val audio = soundAsRead(state)
     return when (ask) {
+        is ScreenAsk.Play -> ScreenWish(ask.app, if (state.video == ScreenPlace.Nowhere) PLACE_SELF else video, audio)
         is ScreenAsk.PlayHere -> ScreenWish(ask.app, PLACE_SELF, audio)
         is ScreenAsk.PlayOnCast -> ScreenWish(ask.app, ask.target, audio)
         ScreenAsk.StopThePicture -> ScreenWish(app, PLACE_NONE, audio)

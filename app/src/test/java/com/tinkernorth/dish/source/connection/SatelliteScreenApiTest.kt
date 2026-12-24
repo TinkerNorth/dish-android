@@ -46,14 +46,16 @@ class SatelliteScreenApiTest {
         runTest {
             assertEquals(ScreenAnswer.Ok(ScreenState(epoch = 9)), api.read(PC))
             assertEquals(ScreenAnswer.Ok(ScreenState(epoch = 9)), api.write(PC, ScreenPutDto("desktop", "none", "none")))
-            assertEquals(ScreenAnswer.Ok(ScreenState(epoch = 9)), api.closeApp(PC))
+            assertEquals(ScreenAnswer.Ok(ScreenState(epoch = 9)), api.closeApp(PC, "steamBigPicture"))
+            assertEquals(ScreenAnswer.Ok(ScreenState(epoch = 9)), api.closeApp(PC, "a b/../c?d"))
             assertTrue(api.castTargets(PC) is ScreenAnswer.Ok)
 
             assertEquals(
                 listOf(
                     "GET /api/screen HTTP/1.1",
                     "PUT /api/screen HTTP/1.1",
-                    "DELETE /api/screen HTTP/1.1",
+                    "DELETE /api/screen/apps/steamBigPicture HTTP/1.1",
+                    "DELETE /api/screen/apps/a%20b%2F..%2Fc%3Fd HTTP/1.1",
                     "GET /api/screen/targets HTTP/1.1",
                 ),
                 satellite.requestLines,

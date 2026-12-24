@@ -75,6 +75,17 @@ class ScreenStateTest {
     }
 
     @Test
+    fun `an app says it is closing for as long as the PC waits for it, and nothing otherwise`() {
+        val apps =
+            read(
+                """{"apps":[{"id":"playnite","kind":"playnite","name":"Playnite","running":true,"closing":true},
+                            {"id":"desktop","kind":"desktop","name":"Desktop","running":true}]}""",
+            ).apps
+        assertEquals(listOf(true, false), apps.map { it.closing })
+        assertEquals(listOf(true, true), apps.map { it.running })
+    }
+
+    @Test
     fun `every place reads, and one this version does not know is nowhere`() {
         val state = read("""{"video":{"on":"cast","target":"cast:8f3a","name":"Living room TV"},"audio":{"on":"other"}}""")
         assertEquals(ScreenPlace.Cast("cast:8f3a", "Living room TV"), state.video)
@@ -89,9 +100,10 @@ class ScreenStateTest {
             assertEquals(reason, endReasonOf(reason.word))
             assertEquals(reason, endReasonOf(reason.wire))
         }
-        assertEquals((1..12).toList(), EndReason.entries.map { it.wire })
+        assertEquals((1..13).toList(), EndReason.entries.map { it.wire })
         assertEquals(EndReason.STOPPED, endReasonOf("abducted"))
         assertEquals(EndReason.STOPPED, endReasonOf(99))
+        assertEquals(13, endReasonOf("viewerFailed").wire)
         val ended = read("""{"ended":{"reason":"appExited","app":"playnite","epoch":40}}""").ended
         assertEquals(EndedViewing(EndReason.APP_EXITED, "playnite", 40), ended)
     }

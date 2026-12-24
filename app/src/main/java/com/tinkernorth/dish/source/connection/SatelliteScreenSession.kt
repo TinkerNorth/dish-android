@@ -7,6 +7,8 @@ import com.tinkernorth.dish.core.jni.ControllerRepository
 import com.tinkernorth.dish.core.model.HostFeatureGrantDto
 import com.tinkernorth.dish.core.model.ScreenGrant
 import com.tinkernorth.dish.core.model.screenGrantOf
+import com.tinkernorth.dish.repository.RememberedScreenGrant
+import com.tinkernorth.dish.repository.RememberedScreenGrantRepository
 import com.tinkernorth.dish.source.store.SatelliteScreenFacts
 import com.tinkernorth.dish.source.store.ScreenAccess
 
@@ -19,6 +21,7 @@ class SatelliteScreenSession(
     private val connectionId: String,
     private val controllerRepo: ControllerRepository,
     private val facts: SatelliteScreenFacts,
+    private val remembered: RememberedScreenGrantRepository,
 ) {
     val grant: ScreenGrant get() = facts.grants.accessFor(connectionId)?.grant ?: ScreenGrant.NotAsked
 
@@ -48,7 +51,10 @@ class SatelliteScreenSession(
         handle: Int,
         grant: ScreenGrant,
     ) {
-        if (grant.asked) controllerRepo.setScreenEpoch(handle, grant.granted, NEVER_READ)
+        if (grant.asked) {
+            controllerRepo.setScreenEpoch(handle, grant.granted, NEVER_READ)
+            remembered.put(RememberedScreenGrant(connectionId, grant.granted, grant.denyReason))
+        }
         facts.grants.setAccess(connectionId, ScreenAccess(handle, grant))
     }
 

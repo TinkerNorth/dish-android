@@ -109,7 +109,7 @@ internal class PcScreenSession(
 
     suspend fun read(): ScreenResult = turn.withLock { settle(links.api.read(id)) }
 
-    suspend fun closeApp(): ScreenResult = turn.withLock { settle(links.api.closeApp(id)) }
+    suspend fun closeApp(app: String): ScreenResult = turn.withLock { settle(links.api.closeApp(id, app)) }
 
     suspend fun perform(ask: ScreenAsk): ScreenResult =
         turn.withLock {
@@ -128,9 +128,8 @@ internal class PcScreenSession(
     ): ScreenResult {
         val wish = screenWishFor(state, ask)
         val description = if (wish.landsHere) describeThisViewer() else null
-        val showsHere = ask is ScreenAsk.PlayHere
         if (wish.landsHere && description == null) return ScreenResult.NO_VIEWER
-        if (showsHere && description?.video?.isEmpty() == true) {
+        if (wish.video == PLACE_SELF && description?.video?.isEmpty() == true) {
             releaseUnopened()
             return ScreenResult.NO_DECODER
         }

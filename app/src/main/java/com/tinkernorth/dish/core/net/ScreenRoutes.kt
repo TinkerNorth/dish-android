@@ -14,23 +14,32 @@ import com.tinkernorth.dish.core.model.screenStateOf
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.json.Json
 import java.net.HttpURLConnection
+import java.net.URLEncoder
 
 private const val SCREEN_PATH = "/api/screen"
 private const val READ_TIMEOUT_MS = 5_000
 private const val HTTP_UNPROCESSABLE = 422
 
-// A write converges before it answers: the PC opens its capture and its encoder, or ends an app's.
+// A write converges before it answers: the PC opens its capture and its encoder, or ends them.
 private const val WRITE_TIMEOUT_MS = 15_000
 
-enum class ScreenRoute(
+// An app's id is the PC's own and opaque: whatever it holds, it stays one segment of the path.
+private fun asPathSegment(id: String): String = URLEncoder.encode(id, Charsets.UTF_8.name()).replace("+", "%20")
+
+sealed class ScreenRoute(
     val method: String,
     val path: String,
     val timeoutMs: Int,
 ) {
-    READ("GET", SCREEN_PATH, READ_TIMEOUT_MS),
-    WRITE("PUT", SCREEN_PATH, WRITE_TIMEOUT_MS),
-    CLOSE("DELETE", SCREEN_PATH, WRITE_TIMEOUT_MS),
-    TARGETS("GET", "$SCREEN_PATH/targets", READ_TIMEOUT_MS),
+    data object Read : ScreenRoute("GET", SCREEN_PATH, READ_TIMEOUT_MS)
+
+    data object Write : ScreenRoute("PUT", SCREEN_PATH, WRITE_TIMEOUT_MS)
+
+    data class CloseApp(
+        val app: String,
+    ) : ScreenRoute("DELETE", "$SCREEN_PATH/apps/${asPathSegment(app)}", WRITE_TIMEOUT_MS)
+
+    data object Targets : ScreenRoute("GET", "$SCREEN_PATH/targets", READ_TIMEOUT_MS)
 }
 
 /** What a /api/screen route answered. */

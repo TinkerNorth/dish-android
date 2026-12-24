@@ -10,6 +10,8 @@ import com.tinkernorth.dish.core.model.CastTargets
 import com.tinkernorth.dish.core.model.ScreenStream
 import com.tinkernorth.dish.core.model.ViewerDto
 import com.tinkernorth.dish.core.net.ScreenAnswer
+import com.tinkernorth.dish.repository.RememberedScreenGrant
+import com.tinkernorth.dish.repository.RememberedScreenGrantRepository
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.SatelliteScreenApi
 import com.tinkernorth.dish.source.store.SatelliteScreenFacts
@@ -19,6 +21,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
@@ -78,7 +81,12 @@ class ScreenController
         private val native: ControllerRepository,
         private val scope: CoroutineScope,
         val screens: PcScreenStore,
+        remembered: RememberedScreenGrantRepository,
     ) {
+        // What each PC last answered when it was asked for its screen, from before any of them answers
+        // in this run. The live answer is [PcScreen.grant].
+        val rememberedGrants: StateFlow<Map<String, RememberedScreenGrant>> = remembered.entries
+
         private val sessions = ConcurrentHashMap<String, PcScreenSession>()
         private var job: Job? = null
 
@@ -113,6 +121,13 @@ class ScreenController
                 .collectLatest(session::follow)
         }
 
+        // What a tile does: the app becomes the current one and the picture stays where it is. Only a
+        // picture that is nowhere comes to this device.
+        suspend fun play(
+            id: String,
+            app: String,
+        ): ScreenResult = perform(id, ScreenAsk.Play(app))
+
         suspend fun playHere(
             id: String,
             app: String,
@@ -130,7 +145,12 @@ class ScreenController
 
         suspend fun giveTheSoundBack(id: String): ScreenResult = perform(id, ScreenAsk.GiveTheSoundBack)
 
-        suspend fun closeTheApp(id: String): ScreenResult = onSession(id, PcScreenSession::closeApp)
+        // Asks the app to close and nothing more: the picture stays until the PC says otherwise, so a
+        // person can answer what the app asks before it goes.
+        suspend fun closeApp(
+            id: String,
+            app: String,
+        ): ScreenResult = onSession(id) { it.closeApp(app) }
 
         suspend fun refresh(id: String): ScreenResult = onSession(id, PcScreenSession::read)
 

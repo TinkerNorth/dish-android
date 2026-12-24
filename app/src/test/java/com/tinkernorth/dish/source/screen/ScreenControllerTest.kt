@@ -11,6 +11,8 @@ import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.EndReason
 import com.tinkernorth.dish.core.model.EndedViewing
 import com.tinkernorth.dish.core.model.MediaCipher
+import com.tinkernorth.dish.core.model.ScreenApp
+import com.tinkernorth.dish.core.model.ScreenAppKind
 import com.tinkernorth.dish.core.model.ScreenGrant
 import com.tinkernorth.dish.core.model.ScreenPlace
 import com.tinkernorth.dish.core.model.ScreenPutDto
@@ -19,6 +21,9 @@ import com.tinkernorth.dish.core.model.ScreenStream
 import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.core.model.VideoCodec
 import com.tinkernorth.dish.core.net.ScreenAnswer
+import com.tinkernorth.dish.repository.RememberedScreenGrant
+import com.tinkernorth.dish.repository.RememberedScreenGrantRepository
+import com.tinkernorth.dish.repository.mapBackedPrefs
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.SatellitePeer
 import com.tinkernorth.dish.source.connection.SatelliteScreenApi
@@ -39,6 +44,7 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -106,8 +112,10 @@ class ScreenControllerTest {
     private val peer = SatellitePeer(DiscoveredServer("Pc", "10.0.0.5", 9876), "dev", "proof", ByteArray(32))
     private val satellites = mockk<SatelliteConnectionManager> { every { peerFor(PC) } returns peer }
     private val screens = PcScreenStore()
+    private val remembered = RememberedScreenGrantRepository(mapBackedPrefs().first, Json)
+    private val facts = SatelliteScreenFacts({ gateOpen }, grants, notices)
     private val controller =
-        ScreenController(api, SatelliteScreenFacts({ gateOpen }, grants, notices), viewers, device, satellites, native, scope, screens)
+        ScreenController(api, facts, viewers, device, satellites, native, scope, screens, remembered)
 
     private val puts = mutableListOf<ScreenPutDto>()
 
@@ -417,12 +425,58 @@ class ScreenControllerTest {
         }
 
     @Test
-    fun `closing the app is its own call`() =
+    fun `closing an app leaves the picture until the PC says otherwise`() =
         run {
             val viewer = playStream(7)
-            coEvery { api.closeApp(PC) } returns ScreenAnswer.Ok(idle(3))
-            assertEquals(ScreenResult.DONE, controller.closeTheApp(PC))
+            val closing = listOf(ScreenApp("playnite", ScreenAppKind.PLAYNITE, "Playnite", running = true, closing = true))
+            coEvery { api.closeApp(PC, "playnite") } returns ScreenAnswer.Ok(viewingState(3, stream(7)).copy(apps = closing))
+            assertEquals(ScreenResult.DONE, controller.closeApp(PC, "playnite"))
+            assertEquals(closing, screens.screenOf(PC)?.state?.apps)
+            assertEquals(false, viewer.closed)
+
+            hostSays(idle(4))
+            notices.note(HANDLE, 4)
             assertEquals(true, viewer.closed)
+        }
+
+    @Test
+    fun `closing an app the PC no longer lists says so, and the desktop is refused`() =
+        run {
+            hostSays(idle(1))
+            grantAccess()
+            coEvery { api.closeApp(PC, "gone") } returns ScreenAnswer.UnknownApp
+            coEvery { api.closeApp(PC, "desktop") } returns ScreenAnswer.Refused(400)
+            assertEquals(ScreenResult.UNKNOWN_APP, controller.closeApp(PC, "gone"))
+            assertEquals(ScreenResult.REFUSED, controller.closeApp(PC, "desktop"))
+        }
+
+    @Test
+    fun `a tile leaves another device's picture where it is, and binds nothing here`() =
+        run {
+            hostSays(ScreenState(1, video = ScreenPlace.AnotherDevice, audio = ScreenPlace.AnotherDevice))
+            grantAccess()
+            writesAnswer(ScreenAnswer.Ok(idle(2)))
+            assertEquals(ScreenResult.DONE, controller.play(PC, "playnite"))
+            assertEquals(listOf(ScreenPutDto("playnite", "other", "picture")), puts)
+            assertEquals(emptyList<FakeViewer>(), bound)
+        }
+
+    @Test
+    fun `a tile that would bring the picture here needs a decoder`() =
+        run {
+            decoders = emptyList()
+            hostSays(idle(1))
+            grantAccess()
+            assertEquals(ScreenResult.NO_DECODER, controller.play(PC, "desktop"))
+            coVerify(exactly = 0) { api.write(any(), any()) }
+        }
+
+    @Test
+    fun `what each PC last answered is there before any of them does`() =
+        run {
+            remembered.put(RememberedScreenGrant(PC, granted = true))
+            assertEquals(mapOf(PC to RememberedScreenGrant(PC, granted = true)), controller.rememberedGrants.value)
+            assertNull(screens.screenOf(PC))
         }
 
     @Test

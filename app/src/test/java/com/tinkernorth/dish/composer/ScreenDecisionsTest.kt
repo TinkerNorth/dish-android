@@ -36,6 +36,49 @@ class ScreenDecisionsTest {
         assertEquals("picture", screenWishFor(takenOver, ScreenAsk.PlayHere("playnite")).audio)
     }
 
+    // Every place the picture can be, by every place the sound can be, and what a tile then writes.
+    @Test
+    fun `a tile changes the app and leaves the picture and the sound where they are`() {
+        val nowhere = ScreenPlace.Nowhere
+        val here = ScreenPlace.Here
+        val other = ScreenPlace.AnotherDevice
+        val asked =
+            mapOf(
+                (nowhere to nowhere) to ("self" to "picture"),
+                (nowhere to here) to ("self" to "self"),
+                (nowhere to other) to ("self" to "other"),
+                (nowhere to tv) to ("self" to "picture"),
+                (here to nowhere) to ("self" to "none"),
+                (here to here) to ("self" to "picture"),
+                (here to other) to ("self" to "other"),
+                (here to tv) to ("self" to "picture"),
+                (other to nowhere) to ("other" to "none"),
+                (other to here) to ("other" to "self"),
+                (other to other) to ("other" to "picture"),
+                (other to tv) to ("other" to "picture"),
+                (tv to nowhere) to ("cast:8f3a" to "none"),
+                (tv to here) to ("cast:8f3a" to "self"),
+                (tv to other) to ("cast:8f3a" to "other"),
+                (tv to tv) to ("cast:8f3a" to "picture"),
+            )
+        for ((places, wish) in asked) {
+            val (picture, sound) = places
+            val (video, audio) = wish
+            assertEquals(
+                "$places",
+                ScreenWish("steamBigPicture", video, audio),
+                screenWishFor(state(picture, sound), ScreenAsk.Play("steamBigPicture")),
+            )
+        }
+    }
+
+    @Test
+    fun `playing here takes the picture from wherever it is`() {
+        for (place in listOf(ScreenPlace.Nowhere, ScreenPlace.Here, ScreenPlace.AnotherDevice, tv)) {
+            assertEquals("self", screenWishFor(state(place, place), ScreenAsk.PlayHere("desktop")).video)
+        }
+    }
+
     @Test
     fun `a sound someone put elsewhere stays where it was read`() {
         assertEquals("none", screenWishFor(state(ScreenPlace.Here, ScreenPlace.Nowhere), ScreenAsk.PlayHere("desktop")).audio)

@@ -205,7 +205,7 @@ class SatelliteConnectionManager
                 motionBackendStatusStore = hostFacts.motionBackend,
                 pointerRefusedStore = hostFacts.pointerRefused,
                 hostFeaturesStore = hostFacts.features,
-                screenSession = SatelliteScreenSession(id, controllerRepo, hostFacts.screen),
+                screenSession = SatelliteScreenSession(id, controllerRepo, hostFacts.screen, store.screenGrants),
             )
         }
 

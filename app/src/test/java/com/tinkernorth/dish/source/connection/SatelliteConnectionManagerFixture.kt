@@ -11,6 +11,8 @@ import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.net.DiscoveryGateway
 import com.tinkernorth.dish.core.net.HttpReply
 import com.tinkernorth.dish.repository.ConnectionStore
+import com.tinkernorth.dish.repository.RememberedScreenGrantRepository
+import com.tinkernorth.dish.repository.mapBackedPrefs
 import com.tinkernorth.dish.source.store.SatelliteHostFacts
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.store.SatelliteMotionBackendStatusStore
@@ -209,6 +211,7 @@ open class SatelliteConnectionManagerFixture {
         every { prefsEditor.remove(any()) } returns prefsEditor
         every { store.remembered() } returns emptyList()
         every { store.satelliteSharedKey(any()) } returns null
+        every { store.screenGrants } returns rememberedScreens
         every { controllerRepo.getPackedHeartbeatAck(any()) } returns 0L
         every { controllerRepo.getSessionCloseReason(any()) } returns -1
         every { controllerRepo.isConnectionAlive(any()) } returns true
@@ -238,6 +241,8 @@ open class SatelliteConnectionManagerFixture {
     protected val motionBackendStatusStore = SatelliteMotionBackendStatusStore()
 
     protected val hostFeaturesStore = SatelliteHostFeaturesStore()
+
+    protected val rememberedScreens = RememberedScreenGrantRepository(mapBackedPrefs().first, json)
 
     protected var deviceShowsAScreen = false
     protected val screenFacts = SatelliteScreenFacts({ deviceShowsAScreen }, ScreenGrantStore(), ScreenNoticeStore())

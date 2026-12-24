@@ -25,6 +25,8 @@ data class ScreenApp(
     val kind: ScreenAppKind,
     val name: String,
     val running: Boolean,
+    // The PC has asked it to close and waits for it to exit.
+    val closing: Boolean = false,
 )
 
 data class CurrentApp(
@@ -102,6 +104,7 @@ enum class EndReason(
     SESSION_CLOSED(10, "sessionClosed"),
     SHUTDOWN(11, "shutdown"),
     RESTARTED(12, "restarted"),
+    VIEWER_FAILED(13, "viewerFailed"),
 }
 
 // A reason this version has not heard of reads as a plain stop, in either form.

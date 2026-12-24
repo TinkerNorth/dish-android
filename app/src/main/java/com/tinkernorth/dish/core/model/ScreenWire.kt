@@ -14,6 +14,7 @@ data class ScreenAppDto(
     val kind: String = "",
     val name: String = "",
     val running: Boolean = false,
+    val closing: Boolean = false,
 )
 
 @Serializable
@@ -197,10 +198,12 @@ internal fun screenStreamOf(dto: ScreenStreamDto): ScreenStream? {
     )
 }
 
+private fun screenAppOf(dto: ScreenAppDto) = ScreenApp(dto.id, screenAppKindOf(dto.kind), dto.name, dto.running, dto.closing)
+
 internal fun screenStateOf(dto: ScreenStateDto): ScreenState =
     ScreenState(
         epoch = dto.epoch,
-        apps = dto.apps.filter { it.id.isNotEmpty() }.map { ScreenApp(it.id, screenAppKindOf(it.kind), it.name, it.running) },
+        apps = dto.apps.filter { it.id.isNotEmpty() }.map(::screenAppOf),
         app = dto.app?.takeIf { it.id.isNotEmpty() }?.let { CurrentApp(it.id, starting = it.state == STARTING) },
         video = placeOf(dto.video),
         audio = placeOf(dto.audio),
