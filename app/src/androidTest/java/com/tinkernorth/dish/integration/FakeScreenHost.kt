@@ -27,6 +27,7 @@ private const val FRAMES_KEPT = 64
 private const val LARGEST_DATAGRAM = 1472
 private const val LOSS_SEED = 7L
 private const val NS_PER_MS = 1_000_000L
+private const val REPAIR_ARRIVES_WITHIN_US = 100_000L
 
 /** What a report said, as far as these tests ask. */
 class ScreenReport(
@@ -50,7 +51,8 @@ class ScreenReport(
 /**
  * The PC's end of the media lane on loopback, written from the contract with the platform's own
  * ciphers, so it shares nothing with the viewer it serves. It loses [loss] of the picture's
- * datagrams, and answers a reported gap once with fresh parity.
+ * datagrams, and answers a reported gap once with fresh parity. A gap that outlives its answer needs
+ * a keyframe, which [isChainBroken] says.
  */
 class FakeScreenHost(
     pairingKey: ByteArray,
@@ -67,7 +69,7 @@ class FakeScreenHost(
         val dataShards = (bytes.size + SHARD_BYTES - 1) / SHARD_BYTES
         val shardBytes = (bytes.size + dataShards - 1) / dataShards
         val blocks = (dataShards + SHARDS_PER_BLOCK - 1) / SHARDS_PER_BLOCK
-        var isRepaired = false
+        var repairedAtUs: Long? = null
 
         fun data(shard: Int): ByteArray = bytes.copyOfRange(shard * shardBytes, minOf((shard + 1) * shardBytes, bytes.size))
     }
@@ -80,6 +82,8 @@ class FakeScreenHost(
     private val chance = Random(LOSS_SEED)
     private val kept = HashMap<Int, Sent>()
     private var packets = 0L
+    private var newestKeyframe = 0
+    private var frameThatNeverArrives = 0
 
     val port: Int get() = socket.localPort
     val reports = mutableListOf<ScreenReport>()
@@ -89,6 +93,19 @@ class FakeScreenHost(
         private set
     var isHeard = false
         private set
+
+    val isChainBroken: Boolean
+        get() {
+            val report = reports.lastOrNull() ?: return false
+            if (!report.hasGap || report.gapFrame <= newestKeyframe) return false
+            val sent = kept[report.gapFrame] ?: return true
+            return sent.repairedAtUs?.let { nowUs() - it > REPAIR_ARRIVES_WITHIN_US } == true
+        }
+
+    /** Neither the next frame nor its repair gets through. */
+    fun loseTheNextFrame() {
+        frameThatNeverArrives = newestFrame + 1
+    }
 
     private fun nowUs(): Long = (System.nanoTime() - began) / 1000
 
@@ -107,6 +124,7 @@ class FakeScreenHost(
     ) {
         val frame = ++newestFrame
         val sent = Sent(bytes, if (isKeyframe) 0 else frame - 1)
+        if (isKeyframe) newestKeyframe = frame
         kept[frame] = sent
         kept.remove(frame - FRAMES_KEPT)
         for (shard in 0 until sent.dataShards) sayShard(frame, sent, shard, sent.data(shard), 0)
@@ -182,8 +200,8 @@ class FakeScreenHost(
     private fun hearReport(report: ScreenReport) {
         reports += report
         val sent = kept[report.gapFrame] ?: return
-        if (sent.isRepaired) return
-        sent.isRepaired = true
+        if (sent.repairedAtUs != null) return
+        sent.repairedAtUs = nowUs()
         for (block in 0 until sent.blocks) {
             val held = (sent.dataShards + sent.blocks - 1 - block) / sent.blocks
             val wanted = report.needed.getOrElse(block) { held }
@@ -220,7 +238,7 @@ class FakeScreenHost(
         inner.putShort(sent.dataShards.toShort()).putShort((PARITY_SHARDS * sent.blocks).toShort())
         inner.putShort(shard.toShort()).putShort(0)
         inner.putInt(nowUs().toInt()).putInt(0).put(body)
-        say(inner, mayBeLost = true)
+        if (frame == frameThatNeverArrives) datagramsLost++ else say(inner, mayBeLost = true)
     }
 
     private fun say(

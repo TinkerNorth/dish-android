@@ -340,6 +340,33 @@ TEST_F(Frames, NoSlotIsReusedWhileTheDecoderReadsIt) {
     EXPECT_EQ(take(&next), FrameStore::SLOTS + 1);
 }
 
+// A decoder that is slower than the stream ends up with every slot. What comes then is refused, its
+// repair too, and the gap stays reported until the PC starts again with a keyframe.
+TEST_F(Frames, AFrameRefusedForWantOfASlotStaysAGapUntilAKeyframe) {
+    std::vector<uint8_t> held;
+    for (uint32_t n = 1; n <= FrameStore::SLOTS; ++n) {
+        giveAll(Sent(n, n - 1, 3000, 0), n);
+        ReadyFrame ready;
+        ASSERT_TRUE(store.nextReady(ready));
+        held.push_back(ready.slot);
+    }
+    const uint32_t refused = FrameStore::SLOTS + 1;
+    giveAll(Sent(refused, refused - 1, 3000, 0), 100);
+    giveAll(Sent(refused, refused - 1, 3000, 0), 200);
+    store.sawIdle(refused, 300);
+    EXPECT_TRUE(lateAt(5000));
+    for (const uint8_t slot : held) store.giveBack(slot);
+    giveAll(Sent(refused + 1, refused, 3000, 0), 6000);
+    EXPECT_EQ(take(), 0u);
+    EXPECT_EQ(gap().frame, refused);
+    EXPECT_EQ(gap().neededCount, 0);
+    EXPECT_FALSE(store.needsKeyframe());
+    const Sent key(refused + 2, 0, 3000, 0);
+    giveAll(key, 7000);
+    EXPECT_EQ(take(&key), refused + 2);
+    EXPECT_FALSE(hasGap());
+}
+
 TEST_F(Frames, RemembersTheLastFourCompletedNewestFirst) {
     EXPECT_EQ(store.recent(0), nullptr);
     giveAll(Sent(1, 0, 3000, 0), 1);
