@@ -47,8 +47,9 @@ What each protocol version added, as this client meets it:
 | Controller database (`https://dish.tinkernorth.com/controllers/v1/`) | the fleet's contract is `dish-website/docs/controller-db.md`; the bundled copy is `app/src/main/assets/controllers/v1/`, read through `core/controllerdb/`, fetched by `source/controllerdb/HttpsControllerDbGateway.kt` and `ControllerDbUpdater.kt`, and turned into the native tables at build time by `scripts/gen_controller_tables.py` |
 | Connection diagnostics (`GET /api/connections/{id}/diagnostics`, Satellite 2.3.0) | `core/net/SatelliteHttpClient.getConnectionDiagnostics`, asked for while a support report is prepared; the answer becomes the host's `snapshot` in `composer/BundleHostJson.kt` |
 | Host feature `screen`: the ask and the grant | `core/model/ScreenGrant.kt` (`deviceShowsAScreen` is the one gate, Android 9), `source/connection/SatelliteScreenSession.kt`, `source/store/ScreenGrantStore.kt` |
+| What a PC last answered about its screen, across starts | `repository/RememberedScreenGrantRepository.kt`, kept and dropped with the pairing by `ConnectionStore.kt`, offered as `ScreenController.rememberedGrants` |
 | Screen epoch (HEARTBEAT, HEARTBEAT_ACK, SCREEN_STATE 0x0018) | `send_path.cpp` and `receive_path.cpp` → `source/store/ScreenNoticeStore.kt` |
-| `/api/screen` (GET, PUT, DELETE) and `/api/screen/targets` | `core/net/ScreenRoutes.kt`, `core/model/ScreenState.kt` and `ScreenWire.kt`, `source/connection/SatelliteScreenApi.kt` |
+| `/api/screen` (GET, PUT), `/api/screen/apps/{id}` (DELETE) and `/api/screen/targets` | `core/net/ScreenRoutes.kt`, `core/model/ScreenState.kt` and `ScreenWire.kt`, `source/connection/SatelliteScreenApi.kt` |
 | What a write asks for, and what a state does to the viewer | `composer/ScreenDecisions.kt`, `source/screen/PcScreenSession.kt` behind `ScreenController.kt` |
 | Media lane: messages, keys, replay window | `app/src/main/cpp/screen_wire.h`, `media_crypto.cpp`, `replay_window.h` |
 | Media lane: shards, parity, the five frame rules, reports | `gf256.cpp`, `shard_rebuild.cpp`, `frame_store.cpp`, `lane_receiver.cpp` |
@@ -83,15 +84,25 @@ client does where the contract leaves the choice to it:
   `ackFrame` and `ackMask` name the frames that left it.
 - `echoSendTimeUs` and `holdUs` speak of the newest datagram that carries a
   `sendTimeUs` (VIDEO, AUDIO, IDLE).
-- With no surface to draw on, the viewer holds nothing to predict from, so its
-  reports go on asking for a keyframe until there is one.
+- With no surface to draw on, no keyframe could be shown, so none is asked for:
+  frames are dropped as they come, and the reports leave NEED_KEYFRAME out until
+  there is a surface, then set it at once. A decoder that failed and is being made
+  anew still asks.
+- A tile (`ScreenAsk.Play`) changes the app and sends the picture and the sound back
+  as they were read, `self`, `other` or the Cast device. Only a picture that is
+  nowhere is asked for here. `PlayHere` brings it here from wherever it is.
+- Closing an app asks for that and changes nothing here: the viewer runs until the
+  PC says the picture has gone.
+- Whether a PC granted its screen, or why it did not, is remembered across starts of
+  the app, and nothing else of its screen is. It goes with the pairing.
 - It sends `keep` with every write that leaves it viewing, but for one: a picture
   that joins a stream made for the sound alone gets a stream of its own, because
   the first one was described and opened without a decoder.
 - A stream is opened once. One offered to an earlier process of the app is left
   for the PC to end.
 - `ended` is shown as it is read, and once a person has read it, not again: the PC
-  leaves out what this device asked for and lets an old ending lapse.
+  leaves out what this device asked for and lets an old ending lapse. A reason this
+  version does not know reads as `stopped`.
 - 422 `nothingPlayable` is an answer of its own (`ScreenAnswer.NothingPlayable`)
   and ends nothing: the next ask may be served.
 
