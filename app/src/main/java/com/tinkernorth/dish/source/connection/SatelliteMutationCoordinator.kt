@@ -70,6 +70,11 @@ internal class SatelliteMutationCoordinator(
         return SatelliteCredentials(key, hmacProof(key, identity.deviceId))
     }
 
+    fun peerFor(conn: SatelliteConnection?): SatellitePeer? {
+        if (conn?.connectionId == null) return null
+        return credentialsFor(conn.id)?.let { SatellitePeer(conn.server.value, identity.deviceId, it.proof, it.pairingKey) }
+    }
+
     suspend fun connectionDiagnostics(
         conn: SatelliteConnection?,
         timeoutMs: Int,

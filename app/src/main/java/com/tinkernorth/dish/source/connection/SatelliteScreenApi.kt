@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+package com.tinkernorth.dish.source.connection
+
+import com.tinkernorth.dish.core.model.CastTargets
+import com.tinkernorth.dish.core.model.DiscoveredServer
+import com.tinkernorth.dish.core.model.ScreenPutDto
+import com.tinkernorth.dish.core.model.ScreenState
+import com.tinkernorth.dish.core.net.DiscoveryGateway
+import com.tinkernorth.dish.core.net.HttpReply
+import com.tinkernorth.dish.core.net.ScreenAnswer
+import com.tinkernorth.dish.core.net.ScreenRoute
+import com.tinkernorth.dish.core.net.castTargetsAnswer
+import com.tinkernorth.dish.core.net.screenPutBody
+import com.tinkernorth.dish.core.net.screenStateAnswer
+import kotlinx.serialization.json.Json
+import java.util.Locale
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** A live satellite: where it answers, what proves this device to it, and the key both ends hold. */
+class SatellitePeer(
+    val server: DiscoveredServer,
+    val deviceId: String,
+    val proof: String,
+    val pairingKey: ByteArray,
+)
+
+/** The /api/screen routes of one satellite, over the live session's own proof. */
+@Singleton
+class SatelliteScreenApi
+    @Inject
+    constructor(
+        private val satellites: SatelliteConnectionManager,
+        private val gateway: DiscoveryGateway,
+        private val json: Json,
+    ) {
+        suspend fun read(id: String): ScreenAnswer<ScreenState> = screenStateAnswer(json, ask(id, ScreenRoute.READ))
+
+        suspend fun write(
+            id: String,
+            put: ScreenPutDto,
+        ): ScreenAnswer<ScreenState> = screenStateAnswer(json, ask(id, ScreenRoute.WRITE, screenPutBody(put)))
+
+        suspend fun closeApp(id: String): ScreenAnswer<ScreenState> = screenStateAnswer(json, ask(id, ScreenRoute.CLOSE))
+
+        suspend fun castTargets(id: String): ScreenAnswer<CastTargets> = castTargetsAnswer(json, ask(id, ScreenRoute.TARGETS))
+
+        private suspend fun ask(
+            id: String,
+            route: ScreenRoute,
+            body: String? = null,
+        ): HttpReply {
+            val peer = satellites.peerFor(id) ?: return HttpReply(0, "", null)
+            val language = Locale.getDefault().toLanguageTag()
+            val reply =
+                replyOrNull {
+                    gateway.screen(peer.server.ip, peer.server.httpPort, route, peer.deviceId, peer.proof, language, body)
+                }
+            return reply ?: HttpReply(0, "", null)
+        }
+    }

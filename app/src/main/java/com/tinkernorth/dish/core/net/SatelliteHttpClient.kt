@@ -308,6 +308,27 @@ class SatelliteHttpClient
                 options = RequestOptions(timeoutMs = timeoutMs, singleDeadline = true),
             )
 
+        // The /api/screen routes. The host localizes the names of its apps by Accept-Language.
+        fun screen(
+            ip: String,
+            port: Int,
+            route: ScreenRoute,
+            deviceId: String,
+            hmacProof: String,
+            acceptLanguage: String,
+            body: String?,
+        ): HttpReply =
+            requestWithMeta(
+                method = route.method,
+                ip = ip,
+                port = port,
+                path = route.path,
+                deviceId = deviceId,
+                hmacProof = hmacProof,
+                body = body,
+                options = RequestOptions(headers = mapOf(HEADER_ACCEPT_LANGUAGE to acceptLanguage), timeoutMs = route.timeoutMs),
+            )
+
         // No X-Device-Id: /api/pair is the only client route that bypasses clientAuthorized.
         // Pairing is trust on first use: it pins the satellite at the address.
         fun pair(

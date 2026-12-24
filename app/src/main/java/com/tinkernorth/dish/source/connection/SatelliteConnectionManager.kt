@@ -126,6 +126,9 @@ class SatelliteConnectionManager
             timeoutMs: Int,
         ): DiagnosticsAnswer = mutations.connectionDiagnostics(get(id), timeoutMs)
 
+        // Where a live satellite answers and what proves this device to it; null without a session.
+        fun peerFor(id: String): SatellitePeer? = mutations.peerFor(get(id))
+
         fun remembered(): List<RememberedSatellite> = store.remembered()
 
         fun startDiscovery() {

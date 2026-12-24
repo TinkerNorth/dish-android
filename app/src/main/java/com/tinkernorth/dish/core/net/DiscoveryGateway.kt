@@ -297,6 +297,19 @@ class DiscoveryGateway
                 http.getConnectionDiagnostics(ip, port, connectionId, deviceId, hmacProof, timeoutMs)
             }
 
+        suspend fun screen(
+            ip: String,
+            port: Int,
+            route: ScreenRoute,
+            deviceId: String,
+            hmacProof: String,
+            acceptLanguage: String,
+            body: String? = null,
+        ): HttpReply =
+            withContext(ioDispatcher) {
+                http.screen(ip, port, route, deviceId, hmacProof, acceptLanguage, body)
+            }
+
         private companion object {
             const val TAG = "DiscoveryGateway"
         }
