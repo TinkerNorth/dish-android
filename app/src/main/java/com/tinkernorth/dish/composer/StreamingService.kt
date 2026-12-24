@@ -132,6 +132,7 @@ class StreamingService : Service() {
         away = awayPlayFor(run, state),
         waitingHost = hostLabelOf(state.waitingForTheLink, hub.bindings.value, conns),
         waitingSlots = waitingSlotsFor(run, state),
+        viewing = run.running && state.isViewing,
     )
 
     private fun snapshotNow(): StreamingSnapshot =

@@ -18,6 +18,8 @@ internal data class StreamingSnapshot(
     val away: AwayPlay = AwayPlay.NONE,
     val waitingHost: String? = null,
     val waitingSlots: Int = 0,
+    // A PC's picture or sound on this device, with or without a pad.
+    val viewing: Boolean = false,
 )
 
 // What background play is doing while Dish is off screen: nothing of its own (Dish is visible, or
@@ -43,7 +45,7 @@ internal fun awayPlayFor(
         !isAway -> AwayPlay.NONE
         run.idle -> AwayPlay.IDLE_STOPPED
         !run.running -> AwayPlay.NONE
-        play.playing.isNotEmpty() -> AwayPlay.STREAMING
+        play.playing.isNotEmpty() || play.isViewing -> AwayPlay.STREAMING
         else -> AwayPlay.RECONNECTING
     }
 }
@@ -71,8 +73,8 @@ internal fun refreshActionFor(
     snapshot: StreamingSnapshot,
     micTypeHeld: Boolean,
 ): RefreshAction {
-    val hasPadsAtWork = snapshot.streamingSlots > 0 || snapshot.waitingSlots > 0
-    val hasWork = hasPadsAtWork || snapshot.directClaims > 0 || snapshot.away.carriesOn
+    val hasPadsAtWork = snapshot.streamingSlots > 0 || snapshot.waitingSlots > 0 || snapshot.directClaims > 0
+    val hasWork = hasPadsAtWork || snapshot.viewing || snapshot.away.carriesOn
     if (!hasWork) return RefreshAction.STOP
     val micTypeMoved = snapshot.micArmed != micTypeHeld
     return if (micTypeMoved) RefreshAction.REDECLARE else RefreshAction.NOTIFY

@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+package com.tinkernorth.dish.composer
+
+import com.tinkernorth.dish.core.model.ScreenGrant
+import com.tinkernorth.dish.core.model.StreamVideo
+import com.tinkernorth.dish.core.model.VideoCodec
+import com.tinkernorth.dish.source.audio.MicIndicatorState
+import com.tinkernorth.dish.source.screen.PcScreen
+import com.tinkernorth.dish.source.screen.Viewing
+import com.tinkernorth.dish.source.store.LeaveBehavior
+import com.tinkernorth.dish.source.system.DishPresence
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+// A PC's picture or sound holds what a playing pad holds, on a device that has no pad: a TV.
+@OptIn(ExperimentalCoroutinesApi::class)
+class ViewingHoldsTheDeviceTest {
+    private val granted = ScreenGrant(asked = true, granted = true)
+    private val picture = Viewing(1, StreamVideo(VideoCodec.HEVC, 1920, 1080, 60), sound = true)
+    private val soundOnly = Viewing(2, picture = null, sound = true)
+
+    private fun viewing(
+        what: ViewingHere,
+        presence: DishPresence = DishPresence.ON_SCREEN,
+        leave: LeaveBehavior = LeaveBehavior.BACKGROUND,
+    ) = PlayState(presence = presence, leaveBehavior = leave, viewing = what)
+
+    private fun snapshot(viewing: Boolean) =
+        StreamingSnapshot(0, emptyList(), directClaims = 0, micArmed = false, micState = MicIndicatorState.HIDDEN, viewing = viewing)
+
+    @Test
+    fun `one picture anywhere is a picture, and a PC only read is nothing`() {
+        assertEquals(ViewingHere.NOTHING, viewingHereOf(listOf(PcScreen(granted))))
+        assertEquals(ViewingHere.SOUND, viewingHereOf(listOf(PcScreen(granted, viewing = soundOnly))))
+        val both = listOf(PcScreen(granted, viewing = soundOnly), PcScreen(granted, viewing = picture))
+        assertEquals(ViewingHere.PICTURE, viewingHereOf(both))
+    }
+
+    @Test
+    fun `a picture lights the screen where Dish is seen, a sound only keeps the device awake`() {
+        assertEquals(
+            WakeState(0, shouldKeepScreenOn = true, keepsAwake = true, isViewing = true),
+            wakeStateFor(viewing(ViewingHere.PICTURE)),
+        )
+        assertEquals(
+            WakeState(0, shouldKeepScreenOn = false, keepsAwake = true, isViewing = true),
+            wakeStateFor(viewing(ViewingHere.SOUND)),
+        )
+        assertFalse(holdsTheScreenOn(viewing(ViewingHere.PICTURE, DishPresence.OFF_SCREEN)))
+        assertEquals(WakeState.Idle, wakeStateFor(viewing(ViewingHere.NOTHING)))
+    }
+
+    @Test
+    fun `the composer follows the store with no pad bound`() =
+        runTest {
+            val play = PlayComposerHarness(backgroundScope)
+            play.comeOnScreen()
+            val state = play.composer.state
+            testScheduler.runCurrent()
+            assertEquals(ViewingHere.NOTHING, state.value.viewing)
+            play.pcScreens.update("pc", granted) { it.copy(viewing = picture) }
+            testScheduler.runCurrent()
+            assertEquals(ViewingHere.PICTURE, state.value.viewing)
+            assertEquals(emptySet<String>(), state.value.playing)
+        }
+
+    @Test
+    fun `background play carries a stream on past leaving, and pausing does not`() {
+        val before = StreamingRun(running = true, presence = DishPresence.ON_SCREEN)
+        val away = viewing(ViewingHere.SOUND, DishPresence.OFF_SCREEN)
+        val carried = streamingRunAfter(before, away, serviceKeepsDishAlive = true)
+        assertTrue(carried.isAway)
+        assertEquals(AwayPlay.STREAMING, awayPlayFor(carried, away))
+        val paused = viewing(ViewingHere.SOUND, DishPresence.OFF_SCREEN, LeaveBehavior.PAUSE)
+        assertFalse(streamingRunAfter(before, paused, serviceKeepsDishAlive = true).running)
+    }
+
+    @Test
+    fun `the service stays up for a stream and goes with it`() {
+        assertEquals(RefreshAction.NOTIFY, refreshActionFor(snapshot(viewing = true), micTypeHeld = false))
+        assertEquals(RefreshAction.STOP, refreshActionFor(snapshot(viewing = false), micTypeHeld = false))
+    }
+
+    @Test
+    fun `a person listening is not idle, however long the pads lie still`() {
+        val started = idleWatchStartedAt(mapOf("p" to 5L), nowMs = 0)
+        val listening = idleWatchAfter(started, mapOf("p" to 5L), nowMs = IDLE_STOP_MS, isViewing = true)
+        assertFalse(hasIdledOut(listening, IDLE_STOP_MS + 1))
+        assertTrue(hasIdledOut(idleWatchAfter(started, mapOf("p" to 5L), IDLE_STOP_MS), IDLE_STOP_MS))
+    }
+}

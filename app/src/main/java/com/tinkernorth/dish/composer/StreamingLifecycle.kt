@@ -66,7 +66,7 @@ private fun runsWhere(
 // Streaming never starts off screen: Android refuses a foreground service started from there, so
 // it can only carry on, and only for as long as that service is up or on its way, since without
 // it Android may stop Dish at any moment and nothing would say so. It carries on past the moment of leaving for
-// a pad that is playing, and from then on also for one whose link dropped and may come back.
+// a pad that is playing or a PC's stream on this device, and from then on also for one whose link dropped and may come back.
 private fun keepsRunningOffScreen(
     before: StreamingRun,
     play: PlayState,
@@ -75,7 +75,7 @@ private fun keepsRunningOffScreen(
     val mayPlayOffScreen = before.running && play.leaveBehavior == LeaveBehavior.BACKGROUND && serviceKeepsDishAlive
     if (!mayPlayOffScreen) return false
     val hasJustLeft = before.presence != DishPresence.OFF_SCREEN
-    val isPlaying = play.playing.isNotEmpty()
+    val isPlaying = play.playing.isNotEmpty() || play.isViewing
     val isWaitingForALink = play.waitingForTheLink.isNotEmpty()
     return if (hasJustLeft) isPlaying else isPlaying || isWaitingForALink
 }

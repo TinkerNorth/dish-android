@@ -36,8 +36,13 @@ class StreamingServiceController
         private var startPending = false
 
         override fun upstream(): Flow<Input> =
-            combine(wakeState.streamingSlotCount, usbGamepadManager.controllersByUnit, liveness.state) { slots, controllers, life ->
-                Input(slots + controllers.directClaimCount(), life)
+            combine(
+                wakeState.streamingSlotCount,
+                wakeState.isViewing,
+                usbGamepadManager.controllersByUnit,
+                liveness.state,
+            ) { slots, isViewing, controllers, life ->
+                Input(slots + controllers.directClaimCount() + (if (isViewing) 1 else 0), life)
             }
 
         override fun onStarting() {
