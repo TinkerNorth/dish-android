@@ -115,7 +115,9 @@ struct CutFrame {
         for (uint32_t i = b; i < dataShards; i += blocks) out.push_back(data[i]);
         return out;
     }
-    Bytes parity(const uint32_t p) const { return parityRow(block(p % blocks), shardBytes, p / blocks); }
+    Bytes parity(const uint32_t p) const {
+        return parityRow(block(p % blocks), shardBytes, p / blocks);
+    }
 };
 
 inline CutFrame cut(const Bytes& frame, const uint32_t shardLimit) {
@@ -275,8 +277,12 @@ class Lane {
         return hmac(extracted, info);
     }
 
-    Bytes sealDown(const uint64_t number, const Bytes& inner) const { return seal(down_, number, inner); }
-    Bytes sealUp(const uint64_t number, const Bytes& inner) const { return seal(up_, number, inner); }
+    Bytes sealDown(const uint64_t number, const Bytes& inner) const {
+        return seal(down_, number, inner);
+    }
+    Bytes sealUp(const uint64_t number, const Bytes& inner) const {
+        return seal(up_, number, inner);
+    }
 
     std::optional<Bytes> openUp(const Bytes& datagram) const {
         if (datagram.size() < 29 || getBe(datagram, 0, 4) != streamId_) return std::nullopt;

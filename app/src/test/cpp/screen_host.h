@@ -253,7 +253,9 @@ class Host {
         }
     }
 
-    bool chance(const double p) { return std::uniform_real_distribution<double>(0, 1)(random_) < p; }
+    bool chance(const double p) {
+        return std::uniform_real_distribution<double>(0, 1)(random_) < p;
+    }
 
     void put(const Bytes& datagram) {
         sendto(sock_, datagram.data(), datagram.size(), 0,

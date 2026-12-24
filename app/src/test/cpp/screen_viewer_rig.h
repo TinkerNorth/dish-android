@@ -135,8 +135,8 @@ class Viewer {
         if (frame.life == life) {
             const size_t at = takenCount_.load(std::memory_order_relaxed);
             if (at < MOST_TAKEN) {
-                taken_[at] = Taken{frame.frame, frame.keyframe, frame.life,
-                                   sumOf(frame.bytes, frame.len)};
+                taken_[at] =
+                    Taken{frame.frame, frame.keyframe, frame.life, sumOf(frame.bytes, frame.len)};
                 takenCount_.store(at + 1, std::memory_order_release);
             }
             link.decoded.tryPush(DecodedFrame{frame.frame, true, clock.nowUs()});

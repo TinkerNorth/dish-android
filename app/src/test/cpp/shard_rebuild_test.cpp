@@ -48,8 +48,8 @@ struct HeldBlock {
     }
 
     void rebuild() {
-        const BlockShards block{data.data(),   shardBytes,  dataShards, parity.data(),
-                                shardBytes, rows.data(), shardBytes};
+        const BlockShards block{data.data(), shardBytes,  dataShards, parity.data(),
+                                shardBytes,  rows.data(), shardBytes};
         dish_screen::rebuildBlock(block, missing);
     }
 };

@@ -51,9 +51,7 @@ class Loopback : public ::testing::Test {
             if (t.keyframe || t.life != life) held.clear();
             life = t.life;
             EXPECT_EQ(t.keyframe, sent->refFrame == 0);
-            if (!t.keyframe) {
-                EXPECT_EQ(held.count(sent->refFrame), 1u) << t.frame;
-            }
+            if (!t.keyframe) { EXPECT_EQ(held.count(sent->refFrame), 1u) << t.frame; }
             held.insert(t.frame);
         }
     }
@@ -93,7 +91,8 @@ TEST_F(Loopback, ALossyReorderingPathKeepsEveryRuleAndNearlyEveryFrame) {
     EXPECT_GT(host.repairsSent(), 0u);
     EXPECT_GT(viewer.counters.framesRepaired.load(), 20u);
     EXPECT_GT(viewer.takenCount(), 360u);
-    EXPECT_EQ(viewer.counters.framesLost.load() + viewer.takenCount(), viewer.taken(viewer.takenCount() - 1).frame);
+    EXPECT_EQ(viewer.counters.framesLost.load() + viewer.takenCount(),
+              viewer.taken(viewer.takenCount() - 1).frame);
     const screen_sender::ReadReport& last = host.reports().back();
     EXPECT_GT(last.receivedPackets, 0u);
     EXPECT_LT(last.receivedPackets, last.highestPacket + 1);

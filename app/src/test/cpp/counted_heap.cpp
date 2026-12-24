@@ -31,12 +31,8 @@ uint64_t counted_heap::takenBy(const ThreadRole role) {
 
 void* operator new(const size_t size) { return take(size); }
 void* operator new[](const size_t size) { return take(size); }
-void* operator new(const size_t size, const std::nothrow_t&) noexcept {
-    return allocate(size);
-}
-void* operator new[](const size_t size, const std::nothrow_t&) noexcept {
-    return allocate(size);
-}
+void* operator new(const size_t size, const std::nothrow_t&) noexcept { return allocate(size); }
+void* operator new[](const size_t size, const std::nothrow_t&) noexcept { return allocate(size); }
 void operator delete(void* at) noexcept { std::free(at); }
 void operator delete[](void* at) noexcept { std::free(at); }
 void operator delete(void* at, size_t) noexcept { std::free(at); }

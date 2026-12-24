@@ -44,8 +44,8 @@ TEST(ReplayWindow, AgreesWithASetOfEveryNumberItTook) {
         const uint64_t back = random() % 20000;
         const uint64_t number = back > top ? 0 : top - back;
         const uint64_t highest = taken.empty() ? 0 : *taken.rbegin();
-        const bool isNew = taken.count(number) == 0 &&
-                           (taken.empty() || number + ReplayWindow::SPAN >= highest);
+        const bool isNew =
+            taken.count(number) == 0 && (taken.empty() || number + ReplayWindow::SPAN >= highest);
         ASSERT_EQ(window.mayAccept(number), isNew) << number << " under " << highest;
         if (!isNew) continue;
         window.accept(number);

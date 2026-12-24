@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+#include "aaudio_output.h"
+
+#include <atomic>
+
+#include <aaudio/AAudio.h>
+#include <dlfcn.h>
+
+#include "log_port.h"
+#include "tracked_mutex.h"
+
+namespace dish_screen {
+
+namespace {
+
+// AAudio is newer than the oldest Android the app runs on, so it is opened rather than linked.
+struct AAudio {
+    aaudio_result_t (*createStreamBuilder)(AAudioStreamBuilder**) = nullptr;
+    void (*setFormat)(AAudioStreamBuilder*, aaudio_format_t) = nullptr;
+    void (*setChannelCount)(AAudioStreamBuilder*, int32_t) = nullptr;
+    void (*setSampleRate)(AAudioStreamBuilder*, int32_t) = nullptr;
+    void (*setPerformanceMode)(AAudioStreamBuilder*, aaudio_performance_mode_t) = nullptr;
+    void (*setSharingMode)(AAudioStreamBuilder*, aaudio_sharing_mode_t) = nullptr;
+    void (*setUsage)(AAudioStreamBuilder*, aaudio_usage_t) = nullptr;
+    void (*setDataCallback)(AAudioStreamBuilder*, AAudioStream_dataCallback, void*) = nullptr;
+    void (*setErrorCallback)(AAudioStreamBuilder*, AAudioStream_errorCallback, void*) = nullptr;
+    aaudio_result_t (*openStream)(AAudioStreamBuilder*, AAudioStream**) = nullptr;
+    aaudio_result_t (*deleteBuilder)(AAudioStreamBuilder*) = nullptr;
+    aaudio_result_t (*requestStart)(AAudioStream*) = nullptr;
+    aaudio_result_t (*requestStop)(AAudioStream*) = nullptr;
+    aaudio_result_t (*waitForStateChange)(AAudioStream*, aaudio_stream_state_t,
+                                          aaudio_stream_state_t*, int64_t) = nullptr;
+    aaudio_result_t (*close)(AAudioStream*) = nullptr;
+    int32_t (*getFramesPerBurst)(AAudioStream*) = nullptr;
+    aaudio_result_t (*setBufferSizeInFrames)(AAudioStream*, int32_t) = nullptr;
+    bool isWhole = true;
+};
+
+template <typename F> void find(void* library, const char* name, F& into, bool& isWhole) {
+    into = library == nullptr ? nullptr : reinterpret_cast<F>(dlsym(library, name));
+    isWhole = isWhole && into != nullptr;
+}
+
+AAudio load() {
+    void* const library = dlopen("libaaudio.so", RTLD_NOW | RTLD_LOCAL);
+    AAudio a;
+    find(library, "AAudio_createStreamBuilder", a.createStreamBuilder, a.isWhole);
+    find(library, "AAudioStreamBuilder_setFormat", a.setFormat, a.isWhole);
+    find(library, "AAudioStreamBuilder_setChannelCount", a.setChannelCount, a.isWhole);
+    find(library, "AAudioStreamBuilder_setSampleRate", a.setSampleRate, a.isWhole);
+    find(library, "AAudioStreamBuilder_setPerformanceMode", a.setPerformanceMode, a.isWhole);
+    find(library, "AAudioStreamBuilder_setSharingMode", a.setSharingMode, a.isWhole);
+    find(library, "AAudioStreamBuilder_setUsage", a.setUsage, a.isWhole);
+    find(library, "AAudioStreamBuilder_setDataCallback", a.setDataCallback, a.isWhole);
+    find(library, "AAudioStreamBuilder_setErrorCallback", a.setErrorCallback, a.isWhole);
+    find(library, "AAudioStreamBuilder_openStream", a.openStream, a.isWhole);
+    find(library, "AAudioStreamBuilder_delete", a.deleteBuilder, a.isWhole);
+    find(library, "AAudioStream_requestStart", a.requestStart, a.isWhole);
+    find(library, "AAudioStream_requestStop", a.requestStop, a.isWhole);
+    find(library, "AAudioStream_waitForStateChange", a.waitForStateChange, a.isWhole);
+    find(library, "AAudioStream_close", a.close, a.isWhole);
+    find(library, "AAudioStream_getFramesPerBurst", a.getFramesPerBurst, a.isWhole);
+    find(library, "AAudioStream_setBufferSizeInFrames", a.setBufferSizeInFrames, a.isWhole);
+    return a;
+}
+
+const AAudio& aaudio() {
+    static const AAudio loaded = load();
+    return loaded;
+}
+
+constexpr int64_t STOP_WAIT_NS = 200'000'000;
+constexpr int32_t DEVICE_BURSTS = 2;
+
+class AAudioOutput final : public SoundOutput {
+  public:
+    ~AAudioOutput() override { stop(); }
+
+    bool start(PlaybackBuffer& buffer, dish_hot::WorkerWake& onLost) override {
+        buffer_ = &buffer;
+        onLost_ = &onLost;
+        lost_.store(false, std::memory_order_seq_cst);
+        const AAudio& a = aaudio();
+        AAudioStreamBuilder* builder = nullptr;
+        if (a.createStreamBuilder(&builder) != AAUDIO_OK) return false;
+        a.setFormat(builder, AAUDIO_FORMAT_PCM_I16);
+        a.setChannelCount(builder, static_cast<int32_t>(SOUND_CHANNELS));
+        a.setSampleRate(builder, static_cast<int32_t>(SOUND_RATE_HZ));
+        a.setPerformanceMode(builder, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
+        a.setSharingMode(builder, AAUDIO_SHARING_MODE_EXCLUSIVE);
+        a.setUsage(builder, AAUDIO_USAGE_GAME);
+        a.setDataCallback(builder, &AAudioOutput::onData, this);
+        a.setErrorCallback(builder, &AAudioOutput::onError, this);
+        const aaudio_result_t opened = a.openStream(builder, &stream_);
+        a.deleteBuilder(builder);
+        if (opened != AAUDIO_OK) {
+            dish_log::error("sound output: open failed: %d", static_cast<int>(opened));
+            stream_ = nullptr;
+            return false;
+        }
+        const int32_t burst = a.getFramesPerBurst(stream_);
+        burstFrames_ = burst > 0 ? static_cast<uint32_t>(burst) : 0;
+        if (burst > 0) a.setBufferSizeInFrames(stream_, burst * DEVICE_BURSTS);
+        if (a.requestStart(stream_) == AAUDIO_OK) return true;
+        stop();
+        return false;
+    }
+
+    void stop() override {
+        if (stream_ == nullptr) return;
+        const AAudio& a = aaudio();
+        if (a.requestStop(stream_) == AAUDIO_OK) {
+            // The callback is not called again once the stream has stopped.
+            aaudio_stream_state_t next = AAUDIO_STREAM_STATE_UNINITIALIZED;
+            a.waitForStateChange(stream_, AAUDIO_STREAM_STATE_STOPPING, &next, STOP_WAIT_NS);
+        }
+        a.close(stream_);
+        stream_ = nullptr;
+    }
+
+    bool isLost() const override { return lost_.load(std::memory_order_seq_cst); }
+    uint32_t burstFrames() const override { return burstFrames_; }
+
+  private:
+    static aaudio_data_callback_result_t onData(AAudioStream*, void* self, void* samples,
+                                                const int32_t frames) {
+        setThreadRole(ThreadRole::SoundPlay);
+        static_cast<AAudioOutput*>(self)->buffer_->play(static_cast<int16_t*>(samples),
+                                                        static_cast<size_t>(frames));
+        return AAUDIO_CALLBACK_RESULT_CONTINUE;
+    }
+
+    // The device went away: headphones pulled out, Bluetooth gone. A stream may not be closed from
+    // here, so the sound thread is told and opens one on the device that is left.
+    static void onError(AAudioStream*, void* self, aaudio_result_t) {
+        auto* const output = static_cast<AAudioOutput*>(self);
+        output->lost_.store(true, std::memory_order_seq_cst);
+        output->onLost_->notify();
+    }
+
+    AAudioStream* stream_ = nullptr;
+    PlaybackBuffer* buffer_ = nullptr;
+    dish_hot::WorkerWake* onLost_ = nullptr;
+    std::atomic<bool> lost_{false};
+    uint32_t burstFrames_ = 0;
+};
+
+} // namespace
+
+std::unique_ptr<SoundOutput> makeAAudioOutput() {
+    if (!aaudio().isWhole) return nullptr;
+    return std::make_unique<AAudioOutput>();
+}
+
+} // namespace dish_screen

@@ -49,8 +49,9 @@ class Frames : public ::testing::Test {
         h.shard = static_cast<uint16_t>(shard);
         h.sendTimeUs = 9000;
         h.captureAgeUs = 1000;
-        const Bytes body = shard < sent.cut.dataShards ? sent.cut.data[shard]
-                                                       : sent.cut.parity(shard - sent.cut.dataShards);
+        const Bytes body = shard < sent.cut.dataShards
+                               ? sent.cut.data[shard]
+                               : sent.cut.parity(shard - sent.cut.dataShards);
         return store.place(h, body.data(), body.size(), nowUs);
     }
 

@@ -219,16 +219,12 @@ TEST(ScreenWire, ReadsEveryShardOfEveryVectorFlight) {
             const screen_sender::VideoFields fields{v.flags, v.frame, v.refFrame,
                                                     v.sendTimeUsBase + n * v.sendTimeUsStep,
                                                     v.captureAgeUs};
-            Bytes datagram = lane.sealDown(v.firstPacketNumber + n,
-                                           video(fields, cut, v.parityShards, n, body));
+            Bytes datagram =
+                lane.sealDown(v.firstPacketNumber + n, video(fields, cut, v.parityShards, n, body));
             shards.insert(shards.end(), body.begin(), body.end());
             datagrams.insert(datagrams.end(), datagram.begin(), datagram.end());
-            if (n == 0) {
-                EXPECT_EQ(toHex(datagram), v.firstDatagram);
-            }
-            if (n + 1 == total) {
-                EXPECT_EQ(toHex(datagram), v.lastDatagram);
-            }
+            if (n == 0) { EXPECT_EQ(toHex(datagram), v.firstDatagram); }
+            if (n + 1 == total) { EXPECT_EQ(toHex(datagram), v.lastDatagram); }
 
             const uint8_t* opened = nullptr;
             size_t openedLen = 0;

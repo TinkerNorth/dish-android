@@ -371,12 +371,14 @@ set(SCREEN_SOURCES
     "${SATELLITE_CPP}/lane_receiver.cpp"
     "${SATELLITE_CPP}/sound_decoder.cpp"
     "${SATELLITE_CPP}/sound_thread.cpp"
+    "${SATELLITE_CPP}/picture_thread.cpp"
 )
 # The socket and its thread sleep on ppoll and an eventfd and read with recvmmsg, as Android can.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     list(APPEND SCREEN_SOURCES
         "${SATELLITE_CPP}/media_socket.cpp"
-        "${SATELLITE_CPP}/media_receiver.cpp")
+        "${SATELLITE_CPP}/media_receiver.cpp"
+        "${SATELLITE_CPP}/screen_viewer.cpp")
 endif()
 add_library(dish_screen STATIC ${SCREEN_SOURCES})
 add_library(dish_screen_lockstats STATIC ${SCREEN_SOURCES})
@@ -392,9 +394,9 @@ foreach(screen dish_screen dish_screen_lockstats)
 endforeach()
 set(SCREEN_UNIT_TESTS replay_window_test media_crypto_test screen_wire_test shard_rebuild_test
     spsc_ring_test stream_clock_test frame_store_test lane_receiver_test
-    sound_playback_test)
+    sound_playback_test picture_thread_test)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    list(APPEND SCREEN_UNIT_TESTS media_loopback_test)
+    list(APPEND SCREEN_UNIT_TESTS media_loopback_test screen_viewer_test)
 endif()
 foreach(unit_test ${SCREEN_UNIT_TESTS})
     add_executable(${unit_test} ${unit_test}.cpp)
