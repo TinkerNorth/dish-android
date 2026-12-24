@@ -1,0 +1,352 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+#include "frame_store.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <random>
+#include <set>
+
+#include "screen_sender.h"
+
+using namespace dish_screen;
+using screen_sender::Bytes;
+using screen_sender::pattern;
+
+namespace {
+
+constexpr uint32_t SHARD_LIMIT = 1140;
+
+struct Sent {
+    uint32_t frame = 0;
+    uint32_t refFrame = 0;
+    Bytes bytes;
+    screen_sender::CutFrame cut;
+    uint32_t parity = 0;
+
+    Sent(const uint32_t frameNumber, const uint32_t ref, const size_t size,
+         const uint32_t parityShards)
+        : frame(frameNumber), refFrame(ref), bytes(pattern(size, frameNumber)),
+          cut(screen_sender::cut(bytes, SHARD_LIMIT)), parity(parityShards) {}
+
+    uint32_t total() const { return cut.dataShards + parity; }
+};
+
+class Frames : public ::testing::Test {
+  protected:
+    FrameStore store{300000};
+
+    Placed give(const Sent& sent, const uint32_t shard, const uint64_t nowUs) {
+        VideoHeader h;
+        h.keyframe = sent.refFrame == 0;
+        h.frame = sent.frame;
+        h.refFrame = sent.refFrame;
+        h.frameBytes = sent.cut.frameBytes;
+        h.dataShards = static_cast<uint16_t>(sent.cut.dataShards);
+        h.parityShards = static_cast<uint16_t>(sent.parity);
+        h.shard = static_cast<uint16_t>(shard);
+        h.sendTimeUs = 9000;
+        h.captureAgeUs = 1000;
+        const Bytes body = shard < sent.cut.dataShards ? sent.cut.data[shard]
+                                                       : sent.cut.parity(shard - sent.cut.dataShards);
+        return store.place(h, body.data(), body.size(), nowUs);
+    }
+
+    void giveAll(const Sent& sent, const uint64_t nowUs, const std::set<uint32_t>& lost = {}) {
+        for (uint32_t s = 0; s < sent.total(); ++s) {
+            if (lost.count(s) == 0) give(sent, s, nowUs);
+        }
+    }
+
+    // Takes the next frame, checks its bytes and gives the slot back. 0 when none is ready.
+    uint32_t take(const Sent* expected = nullptr) {
+        ReadyFrame ready;
+        if (!store.nextReady(ready)) return 0;
+        if (expected != nullptr) {
+            EXPECT_EQ(Bytes(ready.bytes, ready.bytes + ready.len), expected->bytes);
+        }
+        store.giveBack(ready.slot);
+        return ready.frame;
+    }
+
+    bool lateAt(const uint64_t nowUs) { return store.advanceLate(nowUs); }
+
+    Gap gap() {
+        Gap g;
+        EXPECT_TRUE(store.oldestGap(g));
+        return g;
+    }
+
+    bool hasGap() {
+        Gap g;
+        return store.oldestGap(g);
+    }
+};
+
+} // namespace
+
+TEST_F(Frames, AWholeKeyframeIsReadyAtItsLastShard) {
+    const Sent key(1, 0, 5000, 0);
+    EXPECT_TRUE(store.needsKeyframe());
+    for (uint32_t s = 0; s + 1 < key.cut.dataShards; ++s) {
+        EXPECT_EQ(give(key, s, 10 + s), Placed::Kept);
+        EXPECT_EQ(take(), 0u);
+    }
+    EXPECT_EQ(give(key, key.cut.dataShards - 1, 50), Placed::Completed);
+    EXPECT_EQ(take(&key), 1u);
+    EXPECT_FALSE(store.needsKeyframe());
+    ASSERT_NE(store.recordOf(1), nullptr);
+    EXPECT_EQ(store.recordOf(1)->firstArrivalUs, 10u);
+    EXPECT_EQ(store.recordOf(1)->completeUs, 50u);
+    EXPECT_EQ(store.recordOf(1)->packets, key.cut.dataShards);
+    EXPECT_EQ(store.recordOf(1)->captureUs, 8000u);
+}
+
+TEST_F(Frames, LostShardsComeBackFromParityInEveryBlock) {
+    const Sent key(1, 0, 300000, 30);
+    ASSERT_EQ(key.cut.blocks, 3u);
+    std::set<uint32_t> lost;
+    for (uint32_t s = 100; s < 130; ++s) lost.insert(s);
+    giveAll(key, 1, lost);
+    EXPECT_EQ(take(&key), 1u);
+    EXPECT_EQ(store.repaired(), 1u);
+}
+
+TEST_F(Frames, AnyOrderAndAnyRepeatGiveTheSameFrame) {
+    std::mt19937 random(3);
+    for (uint32_t n = 1; n <= 40; ++n) {
+        const Sent key(n, 0, 1 + random() % 299999, 40);
+        std::vector<uint32_t> order;
+        for (uint32_t s = 0; s < key.total(); ++s) {
+            order.push_back(s);
+            if (random() % 5 == 0) order.push_back(s);
+        }
+        std::shuffle(order.begin(), order.end(), random);
+        for (const uint32_t s : order) give(key, s, n);
+        ASSERT_EQ(take(&key), n);
+    }
+}
+
+TEST_F(Frames, AShortLastShardIsRebuiltToItsOwnLength) {
+    const Sent key(1, 0, 2281, 1);
+    ASSERT_NE(key.cut.data.back().size(), key.cut.shardBytes);
+    giveAll(key, 1, {key.cut.dataShards - 1});
+    EXPECT_EQ(take(&key), 1u);
+}
+
+TEST_F(Frames, AShardThatDoesNotFitItsFrameIsDropped) {
+    VideoHeader h;
+    h.keyframe = true;
+    h.frame = 1;
+    h.frameBytes = 5000;
+    h.dataShards = 5;
+    const Bytes body = pattern(1001, 0);
+    EXPECT_EQ(store.place(h, body.data(), 999, 0), Placed::Ignored);
+    EXPECT_EQ(store.place(h, body.data(), 1001, 0), Placed::Ignored);
+    // Row 251 of a block of 5 does not exist.
+    h.shard = 5 + 251;
+    EXPECT_EQ(store.place(h, body.data(), 1000, 0), Placed::Ignored);
+    h.shard = 5 + 250;
+    EXPECT_EQ(store.place(h, body.data(), 1000, 0), Placed::Kept);
+    h.frameBytes = 300001;
+    h.dataShards = 264;
+    EXPECT_EQ(store.place(h, body.data(), 1137, 0), Placed::Ignored);
+    h.frameBytes = 5000;
+    h.dataShards = 5;
+    h.keyframe = false;
+    h.refFrame = 1;
+    EXPECT_EQ(store.place(h, body.data(), 1000, 0), Placed::Ignored);
+}
+
+TEST_F(Frames, AFrameWaitsOnlyForTheOneItNeeds) {
+    const Sent key(1, 0, 3000, 0);
+    const Sent second(2, 1, 3000, 0);
+    const Sent third(3, 2, 3000, 0);
+    giveAll(third, 1);
+    EXPECT_EQ(take(), 0u);
+    giveAll(second, 2);
+    EXPECT_EQ(take(), 0u);
+    giveAll(key, 3);
+    EXPECT_EQ(take(&key), 1u);
+    EXPECT_EQ(take(&second), 2u);
+    EXPECT_EQ(take(&third), 3u);
+    EXPECT_EQ(take(), 0u);
+    EXPECT_EQ(store.lost(), 0u);
+}
+
+TEST_F(Frames, ARepairFrameDropsEveryOlderOne) {
+    giveAll(Sent(1, 0, 3000, 0), 1);
+    EXPECT_EQ(take(), 1u);
+    const Sent broken(2, 1, 3000, 0);
+    giveAll(broken, 2, {1});
+    giveAll(Sent(3, 2, 3000, 0), 3);
+    EXPECT_EQ(take(), 0u);
+    const Sent repair(4, 1, 3000, 0);
+    giveAll(repair, 4);
+    EXPECT_EQ(take(&repair), 4u);
+    EXPECT_EQ(give(broken, 1, 5), Placed::Ignored);
+    EXPECT_EQ(take(), 0u);
+    EXPECT_EQ(store.lost(), 2u);
+    EXPECT_FALSE(hasGap());
+}
+
+TEST_F(Frames, AKeyframeEndsTheOldChain) {
+    giveAll(Sent(1, 0, 3000, 0), 1);
+    EXPECT_EQ(take(), 1u);
+    giveAll(Sent(2, 0, 3000, 0), 2);
+    EXPECT_EQ(take(), 2u);
+    // Frame 1 went out of the decoder with the keyframe.
+    giveAll(Sent(3, 1, 3000, 0), 3);
+    EXPECT_EQ(take(), 0u);
+}
+
+TEST_F(Frames, AnOlderDecodedFrameStaysGoodAsAReference) {
+    giveAll(Sent(1, 0, 3000, 0), 1);
+    EXPECT_EQ(take(), 1u);
+    for (uint32_t n = 2; n <= 33; ++n) {
+        giveAll(Sent(n, n - 1, 100, 0), n);
+        ASSERT_EQ(take(), n);
+    }
+    giveAll(Sent(60, 2, 100, 0), 90);
+    EXPECT_EQ(take(), 60u);
+    giveAll(Sent(61, 50, 100, 0), 91);
+    EXPECT_EQ(take(), 0u);
+}
+
+TEST_F(Frames, AFrameTurnsLateAThousandMicrosecondsAfterANewerOneBegan) {
+    giveAll(Sent(1, 0, 3000, 0), 1);
+    EXPECT_EQ(take(), 1u);
+    const Sent broken(2, 1, 3000, 1);
+    giveAll(broken, 5000, {0, 1});
+    EXPECT_EQ(store.nextLateUs(), UINT64_MAX);
+    give(Sent(3, 2, 3000, 0), 0, 6000);
+    EXPECT_EQ(store.nextLateUs(), 7000u);
+    EXPECT_FALSE(lateAt(6999));
+    EXPECT_FALSE(hasGap());
+    EXPECT_TRUE(lateAt(7000));
+    const Gap g = gap();
+    EXPECT_EQ(g.frame, 2u);
+    ASSERT_EQ(g.neededCount, 1);
+    EXPECT_EQ(g.needed[0], 1);
+    // Fresh parity fills it.
+    EXPECT_EQ(give(broken, broken.cut.dataShards + 7, 7500), Placed::Completed);
+    EXPECT_EQ(take(&broken), 2u);
+    EXPECT_FALSE(hasGap());
+}
+
+TEST_F(Frames, AGapNamesWhatEachBlockNeeds) {
+    const Sent key(1, 0, 300000, 0);
+    giveAll(key, 1, {0, 3, 4, 263});
+    give(Sent(2, 1, 100, 0), 0, 10);
+    EXPECT_TRUE(lateAt(1010));
+    const Gap g = gap();
+    EXPECT_EQ(g.frame, 1u);
+    ASSERT_EQ(g.neededCount, 3);
+    EXPECT_EQ(g.needed[0], 2);
+    EXPECT_EQ(g.needed[1], 1);
+    EXPECT_EQ(g.needed[2], 1);
+}
+
+TEST_F(Frames, AFrameNothingWasSeenOfIsAGapWithoutBlocks) {
+    giveAll(Sent(1, 0, 3000, 0), 1);
+    EXPECT_EQ(take(), 1u);
+    giveAll(Sent(3, 2, 3000, 0), 100);
+    EXPECT_TRUE(lateAt(1100));
+    EXPECT_EQ(gap().frame, 2u);
+    EXPECT_EQ(gap().neededCount, 0);
+}
+
+TEST_F(Frames, AnIdleFindsALostTail) {
+    giveAll(Sent(1, 0, 3000, 0), 1);
+    EXPECT_EQ(take(), 1u);
+    store.sawIdle(1, 50);
+    EXPECT_FALSE(lateAt(2000));
+    store.sawIdle(2, 5000);
+    EXPECT_EQ(store.highestFrame(), 2u);
+    EXPECT_FALSE(lateAt(5999));
+    EXPECT_TRUE(lateAt(6000));
+    EXPECT_EQ(gap().frame, 2u);
+    // Said once, then only repeated.
+    store.sawIdle(2, 9000);
+    EXPECT_FALSE(lateAt(20000));
+    EXPECT_TRUE(hasGap());
+}
+
+TEST_F(Frames, AFrameThatFinishesInTimeIsNeverLate) {
+    const Sent key(1, 0, 3000, 0);
+    giveAll(key, 1, {1});
+    giveAll(Sent(2, 1, 3000, 0), 10);
+    give(key, 1, 1000);
+    EXPECT_FALSE(lateAt(1010));
+    EXPECT_FALSE(hasGap());
+}
+
+TEST_F(Frames, StartingOverWaitsForAKeyframeAndReportsNoGapInADeadChain) {
+    giveAll(Sent(1, 0, 3000, 0), 1);
+    EXPECT_EQ(take(), 1u);
+    store.startOver(1);
+    EXPECT_TRUE(store.needsKeyframe());
+    giveAll(Sent(2, 1, 3000, 0), 2, {0});
+    giveAll(Sent(3, 2, 3000, 0), 3);
+    EXPECT_FALSE(lateAt(2000));
+    EXPECT_FALSE(hasGap());
+    EXPECT_EQ(take(), 0u);
+    const Sent key(4, 0, 3000, 0);
+    giveAll(key, 4);
+    ReadyFrame ready;
+    ASSERT_TRUE(store.nextReady(ready));
+    EXPECT_EQ(ready.frame, 4u);
+    EXPECT_EQ(ready.life, 1u);
+    EXPECT_TRUE(ready.keyframe);
+    EXPECT_FALSE(store.needsKeyframe());
+}
+
+TEST_F(Frames, ALongGapGivesItsSlotsToNewerFramesAndStaysReported) {
+    giveAll(Sent(1, 0, 3000, 0), 1);
+    EXPECT_EQ(take(), 1u);
+    giveAll(Sent(2, 1, 3000, 0), 2, {0});
+    for (uint32_t n = 3; n < 60; ++n) giveAll(Sent(n, n - 1, 3000, 0), n);
+    lateAt(5000);
+    EXPECT_EQ(gap().frame, 2u);
+    EXPECT_EQ(gap().neededCount, 0);
+    const Sent repair(60, 1, 3000, 0);
+    giveAll(repair, 6000);
+    EXPECT_EQ(take(&repair), 60u);
+    EXPECT_FALSE(hasGap());
+    EXPECT_EQ(store.lost(), 58u);
+}
+
+TEST_F(Frames, NoSlotIsReusedWhileTheDecoderReadsIt) {
+    std::vector<ReadyFrame> held;
+    std::vector<Sent> sent;
+    for (uint32_t n = 1; n <= FrameStore::SLOTS; ++n) {
+        sent.emplace_back(n, n - 1, 3000, 0);
+        giveAll(sent.back(), n);
+        ReadyFrame ready;
+        ASSERT_TRUE(store.nextReady(ready));
+        held.push_back(ready);
+    }
+    const Sent next(FrameStore::SLOTS + 1, FrameStore::SLOTS, 3000, 0);
+    giveAll(next, 100);
+    EXPECT_EQ(take(), 0u);
+    for (size_t i = 0; i < held.size(); ++i) {
+        EXPECT_EQ(Bytes(held[i].bytes, held[i].bytes + held[i].len), sent[i].bytes);
+    }
+    store.giveBack(held[0].slot);
+    giveAll(next, 101);
+    EXPECT_EQ(take(&next), FrameStore::SLOTS + 1);
+}
+
+TEST_F(Frames, RemembersTheLastFourCompletedNewestFirst) {
+    EXPECT_EQ(store.recent(0), nullptr);
+    giveAll(Sent(1, 0, 3000, 0), 1);
+    giveAll(Sent(3, 2, 3000, 0), 3);
+    giveAll(Sent(2, 1, 3000, 0), 4);
+    ASSERT_NE(store.recent(0), nullptr);
+    EXPECT_EQ(store.recent(0)->frame, 2u);
+    EXPECT_EQ(store.recent(1)->frame, 3u);
+    EXPECT_EQ(store.recent(2)->frame, 1u);
+    EXPECT_EQ(store.recent(3), nullptr);
+}

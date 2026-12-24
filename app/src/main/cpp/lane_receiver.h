@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+
+#include "frame_store.h"
+#include "media_crypto.h"
+#include "replay_window.h"
+#include "screen_wire.h"
+#include "stream_clock.h"
+#include "viewer_link.h"
+
+namespace dish_screen {
+
+// Where the receiver's own datagrams go, and whom it wakes.
+struct LanePort {
+    void* context = nullptr;
+    void (*send)(void* context, const uint8_t* datagram, size_t len) = nullptr;
+    void (*frameReady)(void* context) = nullptr;
+    void (*soundReady)(void* context) = nullptr;
+};
+
+struct LaneOffer {
+    uint32_t streamId = 0;
+    MediaCipher cipher = MediaCipher::ChaCha20Poly1305;
+    MediaKey upKey{};
+    MediaKey downKey{};
+    // 0 for a stream of sound alone.
+    uint32_t maxFrameBytes = 0;
+    uint32_t reportEveryFrames = 1;
+};
+
+// The receiving end of one stream: opens each datagram, puts it where it belongs, hands frames and
+// sound on, and answers with PING, PROBE_ACK and REPORT when the contract says to. It is given the
+// time and never asks for it, so every rule can be shown without a socket or a thread. One thread
+// owns it.
+class LaneReceiver {
+  public:
+    static constexpr uint64_t OPENING_PING_US = 50'000;
+    static constexpr uint64_t PING_US = 1'000'000;
+    static constexpr uint64_t REPORT_FLOOR_US = 100'000;
+
+    LaneReceiver(const LaneOffer& offer, DecoderLink& decoder, SoundLink& sound,
+                 ViewerCounters& counters, const LanePort& port);
+    LaneReceiver(const LaneReceiver&) = delete;
+    LaneReceiver& operator=(const LaneReceiver&) = delete;
+
+    // False when the cipher offered cannot run here: the stream is then never opened.
+    bool isArmed() const noexcept { return armed_; }
+
+    // Opens the datagram in place and acts on it.
+    void onDatagram(uint8_t* datagram, size_t len, uint64_t nowUs) noexcept;
+
+    // After each batch of datagrams, and whenever deadlineUs has passed: takes what the decoder
+    // gave back and sends whatever is due.
+    void settle(uint64_t nowUs) noexcept;
+
+    // When settle is next wanted, if nothing arrives first.
+    uint64_t deadlineUs() const noexcept;
+
+  private:
+    static constexpr uint64_t BUCKET_US = 100'000;
+    static constexpr size_t BUCKETS = 10;
+
+    void onVideo(const uint8_t* inner, size_t len, uint64_t nowUs) noexcept;
+    void onAudio(const uint8_t* inner, size_t len, uint64_t nowUs) noexcept;
+    void onIdle(const uint8_t* inner, size_t len, uint64_t nowUs) noexcept;
+    void onProbe(const uint8_t* inner, size_t len, size_t datagramBytes) noexcept;
+    void onPong(const uint8_t* inner, size_t len, uint64_t nowUs) noexcept;
+    void onEnd(const uint8_t* inner, size_t len) noexcept;
+    void echo(uint32_t sendTimeUs, uint64_t nowUs) noexcept;
+    void handOverReady() noexcept;
+    void takeFromDecoder() noexcept;
+    void noteDecoded(const DecodedFrame& decoded) noexcept;
+    void rollBuckets(uint64_t nowUs) noexcept;
+    void sendPing(uint64_t nowUs) noexcept;
+    void sendReport(uint64_t nowUs) noexcept;
+    void fillTimings(Report& report) const noexcept;
+    void send(const uint8_t* inner, size_t len) noexcept;
+
+    DecoderLink& decoder_;
+    SoundLink& sound_;
+    ViewerCounters& counters_;
+    LanePort port_;
+    MediaSeal up_;
+    MediaSeal down_;
+    bool armed_ = false;
+    FrameStore frames_;
+    bool hasPicture_;
+    uint32_t reportEveryFrames_;
+    ReplayWindow window_;
+    ClockOffset offset_;
+
+    uint64_t nextPacket_ = 0;
+    uint32_t nextPing_ = 1;
+    uint64_t nextPingUs_ = 0;
+    uint64_t nextReportUs_ = REPORT_FLOOR_US;
+    uint64_t completedAtReport_ = 0;
+    bool reportNow_ = false;
+    bool ended_ = false;
+
+    uint32_t received_ = 0;
+    uint32_t echoSendTimeUs_ = 0;
+    uint64_t echoAcceptedUs_ = 0;
+    bool hasEcho_ = false;
+
+    uint32_t ackFrame_ = 0;
+    uint32_t ackMask_ = 0;
+    uint16_t pipelineUs_ = 0;
+
+    // Per tenth of a second, over the last one: the bytes that came, and the highest packet number
+    // when it began.
+    std::array<uint64_t, BUCKETS> bucketBytes_{};
+    std::array<uint64_t, BUCKETS> bucketHighest_{};
+    size_t bucket_ = 0;
+    uint64_t nextBucketUs_ = BUCKET_US;
+
+    std::array<uint8_t, MAX_REPORT_BYTES> inner_{};
+    std::array<uint8_t, MAX_REPORT_BYTES + CLEAR_HEADER_BYTES + TAG_BYTES> outgoing_{};
+};
+
+} // namespace dish_screen

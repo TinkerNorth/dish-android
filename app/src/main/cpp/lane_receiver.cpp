@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+#include "lane_receiver.h"
+
+#include <algorithm>
+#include <cstring>
+
+namespace dish_screen {
+
+namespace {
+
+constexpr auto RELAXED = std::memory_order_relaxed;
+constexpr uint64_t BITS_PER_BYTE = 8;
+constexpr uint32_t ACK_MASK_BITS = 32;
+
+} // namespace
+
+LaneReceiver::LaneReceiver(const LaneOffer& offer, DecoderLink& decoder, SoundLink& sound,
+                           ViewerCounters& counters, const LanePort& port)
+    : decoder_(decoder), sound_(sound), counters_(counters), port_(port),
+      frames_(offer.maxFrameBytes), hasPicture_(offer.maxFrameBytes != 0),
+      reportEveryFrames_(std::max(offer.reportEveryFrames, 1U)) {
+    armed_ = up_.arm(offer.cipher, offer.upKey, offer.streamId) &&
+             down_.arm(offer.cipher, offer.downKey, offer.streamId);
+}
+
+void LaneReceiver::onDatagram(uint8_t* datagram, const size_t len, const uint64_t nowUs) noexcept {
+    uint64_t number = 0;
+    if (ended_ || !down_.readHeader(datagram, len, number) || !window_.mayAccept(number)) return;
+    const uint8_t* inner = nullptr;
+    size_t innerLen = 0;
+    if (!down_.open(datagram, len, inner, innerLen)) return;
+    if (!window_.any()) {
+        // The stream is open: the PC hears at once what the viewer can show.
+        reportNow_ = true;
+        nextPingUs_ = std::max(nextPingUs_, nowUs + PING_US);
+        bucketHighest_.fill(number);
+    }
+    window_.accept(number);
+    ++received_;
+    bucketBytes_[bucket_] += len;
+    counters_.heardUs.store(nowUs, RELAXED);
+    switch (inner[0]) {
+    case KIND_VIDEO:
+        onVideo(inner, innerLen, nowUs);
+        break;
+    case KIND_AUDIO:
+        onAudio(inner, innerLen, nowUs);
+        break;
+    case KIND_PROBE:
+        onProbe(inner, innerLen, len);
+        break;
+    case KIND_PONG:
+        onPong(inner, innerLen, nowUs);
+        break;
+    case KIND_IDLE:
+        onIdle(inner, innerLen, nowUs);
+        break;
+    case KIND_END:
+        onEnd(inner, innerLen);
+        break;
+    default:
+        break;
+    }
+}
+
+void LaneReceiver::echo(const uint32_t sendTimeUs, const uint64_t nowUs) noexcept {
+    echoSendTimeUs_ = sendTimeUs;
+    echoAcceptedUs_ = nowUs;
+    hasEcho_ = true;
+}
+
+void LaneReceiver::onVideo(const uint8_t* inner, const size_t len, const uint64_t nowUs) noexcept {
+    VideoHeader header;
+    const uint8_t* shard = nullptr;
+    size_t shardLen = 0;
+    if (!decodeVideo(inner, len, header, shard, shardLen)) return;
+    echo(header.sendTimeUs, nowUs);
+    counters_.cannotCapture.store(false, RELAXED);
+    if (frames_.place(header, shard, shardLen, nowUs) != Placed::Completed) return;
+    handOverReady();
+    if (frames_.completed() - completedAtReport_ >= reportEveryFrames_) reportNow_ = true;
+}
+
+void LaneReceiver::handOverReady() noexcept {
+    ReadyFrame ready;
+    bool any = false;
+    while (frames_.nextReady(ready)) {
+        // There is a place for every slot, twice over.
+        any = decoder_.ready.tryPush(ready) || any;
+    }
+    if (any) port_.frameReady(port_.context);
+}
+
+void LaneReceiver::onAudio(const uint8_t* inner, const size_t len, const uint64_t nowUs) noexcept {
+    AudioHeader audio;
+    if (!decodeAudio(inner, len, audio)) return;
+    echo(audio.sendTimeUs, nowUs);
+    SoundPacket packet;
+    packet.seq = audio.seq;
+    packet.primaryBytes = static_cast<uint16_t>(audio.primaryBytes);
+    packet.previousBytes = static_cast<uint16_t>(audio.previousBytes);
+    std::memcpy(packet.bytes.data(), audio.primary, audio.primaryBytes + audio.previousBytes);
+    // A sound thread that far behind has nothing to gain from one more.
+    if (sound_.packets.tryPush(packet)) port_.soundReady(port_.context);
+}
+
+void LaneReceiver::onIdle(const uint8_t* inner, const size_t len, const uint64_t nowUs) noexcept {
+    Idle idle;
+    if (!decodeIdle(inner, len, idle)) return;
+    echo(idle.sendTimeUs, nowUs);
+    counters_.cannotCapture.store(idle.cannotCapture, RELAXED);
+    frames_.sawIdle(idle.newestFrame, nowUs);
+}
+
+void LaneReceiver::onProbe(const uint8_t* inner, const size_t len,
+                           const size_t datagramBytes) noexcept {
+    uint16_t probeId = 0;
+    if (!decodeProbe(inner, len, probeId)) return;
+    send(inner_.data(),
+         encodeProbeAck(inner_.data(), probeId, static_cast<uint16_t>(datagramBytes)));
+}
+
+void LaneReceiver::onPong(const uint8_t* inner, const size_t len, const uint64_t nowUs) noexcept {
+    Pong pong;
+    if (!decodePong(inner, len, pong)) return;
+    offset_.take(pong, nowUs);
+    if (offset_.isKnown()) counters_.roundTripUs.store(offset_.latestRoundTripUs(), RELAXED);
+}
+
+void LaneReceiver::onEnd(const uint8_t* inner, const size_t len) noexcept {
+    uint8_t reason = 0;
+    if (!decodeEnd(inner, len, reason)) return;
+    ended_ = true;
+    counters_.endReason.store(reason, RELAXED);
+    counters_.ended.store(true, std::memory_order_release);
+}
+
+void LaneReceiver::takeFromDecoder() noexcept {
+    uint8_t slot = 0;
+    while (decoder_.givenBack.tryPop(slot)) frames_.giveBack(slot);
+    DecodedFrame decoded;
+    while (decoder_.decoded.tryPop(decoded)) noteDecoded(decoded);
+    const uint32_t life = decoder_.life.load(std::memory_order_acquire);
+    if (life == frames_.life()) return;
+    const bool wasHolding = !frames_.needsKeyframe();
+    frames_.startOver(life);
+    if (wasHolding) reportNow_ = true;
+}
+
+void LaneReceiver::noteDecoded(const DecodedFrame& decoded) noexcept {
+    if (isNewer32(decoded.frame, ackFrame_)) {
+        const uint32_t step = decoded.frame - ackFrame_;
+        ackMask_ = step < ACK_MASK_BITS ? ackMask_ << step : 0U;
+        if (ackFrame_ != 0 && step <= ACK_MASK_BITS) ackMask_ |= 1U << (step - 1U);
+        ackFrame_ = decoded.frame;
+    }
+    if (!decoded.shown) return;
+    counters_.framesShown.fetch_add(1, RELAXED);
+    const FrameRecord* record = frames_.recordOf(decoded.frame);
+    if (record == nullptr || decoded.atUs < record->completeUs) return;
+    pipelineUs_ = saturate16(decoded.atUs - record->completeUs);
+    if (!offset_.isKnown()) return;
+    const uint32_t latency = offset_.onHost(decoded.atUs) - record->captureUs;
+    // The offset is off by up to half a round trip, so a very short way can come out negative.
+    const bool isNegative = latency >= 0x80000000U;
+    counters_.latencyUs.store(isNegative ? 0 : latency, RELAXED);
+}
+
+void LaneReceiver::settle(const uint64_t nowUs) noexcept {
+    rollBuckets(nowUs);
+    takeFromDecoder();
+    counters_.framesLost.store(frames_.lost(), RELAXED);
+    counters_.framesRepaired.store(frames_.repaired(), RELAXED);
+    if (ended_) return;
+    if (frames_.advanceLate(nowUs)) reportNow_ = true;
+    if (nowUs >= nextPingUs_) sendPing(nowUs);
+    if (window_.any() && (reportNow_ || nowUs >= nextReportUs_)) sendReport(nowUs);
+}
+
+uint64_t LaneReceiver::deadlineUs() const noexcept {
+    if (ended_) return UINT64_MAX;
+    uint64_t next = std::min(nextPingUs_, frames_.nextLateUs());
+    if (window_.any()) next = std::min({next, nextReportUs_, nextBucketUs_});
+    return next;
+}
+
+void LaneReceiver::rollBuckets(const uint64_t nowUs) noexcept {
+    if (nowUs < nextBucketUs_) return;
+    uint64_t total = 0;
+    for (const uint64_t bytes : bucketBytes_) total += bytes;
+    counters_.bitsPerSecond.store(total * BITS_PER_BYTE, RELAXED);
+    for (size_t rolled = 0; nowUs >= nextBucketUs_; ++rolled) {
+        if (rolled == BUCKETS) {
+            nextBucketUs_ = nowUs + BUCKET_US;
+            return;
+        }
+        bucket_ = (bucket_ + 1) % BUCKETS;
+        bucketBytes_[bucket_] = 0;
+        bucketHighest_[bucket_] = window_.highest();
+        nextBucketUs_ += BUCKET_US;
+    }
+}
+
+void LaneReceiver::sendPing(const uint64_t nowUs) noexcept {
+    nextPingUs_ = nowUs + (window_.any() ? PING_US : OPENING_PING_US);
+    send(inner_.data(), encodePing(inner_.data(), nextPing_, nowUs));
+    ++nextPing_;
+}
+
+void LaneReceiver::fillTimings(Report& report) const noexcept {
+    for (size_t back = 0; back < MAX_TIMINGS; ++back) {
+        const FrameRecord* record = frames_.recent(back);
+        if (record == nullptr) return;
+        report.timings[report.timingCount++] = FrameTiming{
+            record->frame, dish_bits::low32(record->firstArrivalUs),
+            saturate16(record->completeUs - record->firstArrivalUs), saturate16(record->packets)};
+    }
+}
+
+void LaneReceiver::sendReport(const uint64_t nowUs) noexcept {
+    Report report;
+    report.needKeyframe = hasPicture_ && frames_.needsKeyframe();
+    report.ackFrame = ackFrame_;
+    report.ackMask = ackMask_;
+    report.highestFrame = frames_.highestFrame();
+    report.highestPacket = dish_bits::low32(window_.highest());
+    report.receivedPackets = received_;
+    report.echoSendTimeUs = echoSendTimeUs_;
+    report.holdUs = hasEcho_ ? saturate16(nowUs - echoAcceptedUs_) : uint16_t{0};
+    // The oldest bucket began a second ago, or when the stream did.
+    report.maxLossRun =
+        saturate16(window_.longestGapSince(bucketHighest_[(bucket_ + 1) % BUCKETS]));
+    report.pipelineUs = pipelineUs_;
+    fillTimings(report);
+    Gap gap;
+    if (frames_.oldestGap(gap)) {
+        report.gapFrame = gap.frame;
+        report.neededCount = gap.neededCount;
+        report.needed = gap.needed;
+    }
+    reportNow_ = false;
+    nextReportUs_ = nowUs + REPORT_FLOOR_US;
+    completedAtReport_ = frames_.completed();
+    send(inner_.data(), encodeReport(inner_.data(), report));
+}
+
+void LaneReceiver::send(const uint8_t* inner, const size_t len) noexcept {
+    const size_t sealed = up_.seal(nextPacket_, inner, len, outgoing_.data());
+    // Counted before it leaves, so a failed send never frees its number for another.
+    ++nextPacket_;
+    port_.send(port_.context, outgoing_.data(), sealed);
+}
+
+} // namespace dish_screen

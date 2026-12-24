@@ -141,6 +141,8 @@ if(SODIUM_HOST_HAVE_TI_MODE)
     target_compile_definitions(sodium_host PRIVATE HAVE_TI_MODE=1)
 endif()
 target_compile_options(sodium_host PRIVATE -O3)
+include("${SATELLITE_CPP}/sodium_aes.cmake")
+dish_enable_sodium_aes(sodium_host)
 
 add_executable(gamepad_input_test
     gamepad_input_test.cpp
@@ -391,6 +393,39 @@ if(DISH_FUZZ)
     endforeach()
 endif()
 
+# The media lane (satellite docs/contract.md, "The media lane"), every unit held to the vectors the
+# reference in tools/screen-reference writes. screen_vectors.h reads its arrays through std::span,
+# so these targets alone are C++20. screen_sender.h is the PC's end, written from the contract
+# rather than from the units it feeds.
+set(SCREEN_SOURCES
+    "${SATELLITE_CPP}/media_crypto.cpp"
+    "${SATELLITE_CPP}/gf256.cpp"
+    "${SATELLITE_CPP}/shard_rebuild.cpp"
+    "${SATELLITE_CPP}/frame_store.cpp"
+    "${SATELLITE_CPP}/lane_receiver.cpp"
+)
+add_library(dish_screen STATIC ${SCREEN_SOURCES})
+add_library(dish_screen_lockstats STATIC ${SCREEN_SOURCES})
+target_compile_definitions(dish_screen_lockstats PUBLIC DISH_LOCK_STATS)
+foreach(screen dish_screen dish_screen_lockstats)
+    target_include_directories(${screen} PUBLIC "${SATELLITE_CPP}")
+    target_compile_options(${screen} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    # Android's x86_64 ABI has SSSE3; a host x86-64 compiler has to be told.
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$" AND NOT MSVC)
+        target_compile_options(${screen} PRIVATE -mssse3)
+    endif()
+    target_link_libraries(${screen} PUBLIC sodium_host opus Threads::Threads)
+endforeach()
+set(SCREEN_UNIT_TESTS replay_window_test media_crypto_test screen_wire_test shard_rebuild_test
+    spsc_ring_test stream_clock_test frame_store_test lane_receiver_test)
+foreach(unit_test ${SCREEN_UNIT_TESTS})
+    add_executable(${unit_test} ${unit_test}.cpp)
+    set_target_properties(${unit_test} PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+    target_include_directories(${unit_test} PRIVATE "${CMAKE_SOURCE_DIR}")
+    target_compile_options(${unit_test} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    target_link_libraries(${unit_test} PRIVATE GTest::gtest_main dish_screen)
+endforeach()
+
 # Which locks each thread role takes on the hot path, held to lists that only shrink.
 add_executable(lock_laws_test lock_laws_test.cpp)
 target_compile_options(lock_laws_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
@@ -450,6 +485,9 @@ set(DISH_ALL_FIRST_PARTY_TARGETS
     byte_boundaries_test
     fuzz_corpus_test
     lock_laws_test
+    dish_screen
+    dish_screen_lockstats
+    ${SCREEN_UNIT_TESTS}
 )
 foreach(t ${DISH_ALL_FIRST_PARTY_TARGETS})
     dish_apply_sanitizers(${t})
@@ -498,3 +536,6 @@ gtest_discover_tests(audio_codec_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(bridge_connection_ids_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(byte_boundaries_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(fuzz_corpus_test DISCOVERY_MODE PRE_TEST)
+foreach(unit_test ${SCREEN_UNIT_TESTS})
+    gtest_discover_tests(${unit_test} DISCOVERY_MODE PRE_TEST)
+endforeach()

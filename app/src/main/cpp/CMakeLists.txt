@@ -103,6 +103,8 @@ target_compile_definitions(sodium_static PRIVATE
 target_compile_options(sodium_static PRIVATE
     $<IF:$<CONFIG:Debug>,-O0,-O3>
     -fvisibility=hidden -Wno-unused-function -Wno-unused-variable)
+include(sodium_aes.cmake)
+dish_enable_sodium_aes(sodium_static)
 
 # ── libopus (built from source via FetchContent) ────────────────────────────
 # Controller audio: one 20 ms Opus packet per wire message in both directions
