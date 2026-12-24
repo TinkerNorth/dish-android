@@ -430,9 +430,24 @@ target_link_libraries(fuzz_corpus_test PRIVATE GTest::gtest_main fake_satellite 
 dish_use_controller_tables(fuzz_corpus_test)
 
 # Optional Clang libFuzzer harnesses for long-running local fuzzing campaigns:
-#   cmake -S app/src/test/cpp -B build/fuzz -DCMAKE_CXX_COMPILER=clang++ -DDISH_FUZZ=ON
+#   CC=clang CXX=clang++ cmake -S app/src/test/cpp -B build/fuzz -DDISH_FUZZ=ON
+#   cmake --build build/fuzz --target fuzz_media_lane fuzz_seeds
+#   build/fuzz/fuzz_media_lane -max_total_time=300 -timeout=5 found build/fuzz/seeds/media
+# The corpus is kept as hex, which means nothing to a target until fuzz_seeds has written its bytes.
 option(DISH_FUZZ "Build Clang libFuzzer targets for HID, USB, and wire parsers" OFF)
 if(DISH_FUZZ)
+    # The code under test is instrumented like the harness: without it the fuzzer sees no coverage
+    # in the libraries, and neither sanitizer looks at them.
+    foreach(fuzzed dish_core dish_screen fake_satellite)
+        target_compile_options(${fuzzed} PRIVATE
+            -fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=all
+            -fno-omit-frame-pointer -g)
+    endforeach()
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_custom_target(fuzz_seeds
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/fuzz/write_seeds.py"
+                "${CMAKE_SOURCE_DIR}/fuzz/corpus" "${CMAKE_BINARY_DIR}/seeds"
+        VERBATIM)
     foreach(fuzz_target fuzz_hid_descriptor fuzz_usb_parsers fuzz_receive_datagram fuzz_media_lane)
         add_executable(${fuzz_target}
             "fuzz/${fuzz_target}.cpp"
@@ -441,7 +456,8 @@ if(DISH_FUZZ)
         )
         target_include_directories(${fuzz_target} PRIVATE "${SATELLITE_CPP}" "${CMAKE_SOURCE_DIR}")
         target_compile_options(${fuzz_target} PRIVATE
-            -Wall -Wextra -Wpedantic -Werror -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer -g)
+            -Wall -Wextra -Wpedantic -Werror
+            -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g)
         target_link_options(${fuzz_target} PRIVATE -fsanitize=fuzzer,address,undefined)
         target_link_libraries(${fuzz_target} PRIVATE fake_satellite dish_core dish_screen)
         dish_use_controller_tables(${fuzz_target})
