@@ -12,6 +12,7 @@
 #include "replay_window.h"
 #include "screen_wire.h"
 #include "stream_clock.h"
+#include "viewer_identity.h"
 #include "viewer_link.h"
 
 namespace dish_screen {
@@ -24,16 +25,6 @@ struct LanePort {
     void (*soundReady)(void* context) = nullptr;
 };
 
-struct LaneOffer {
-    uint32_t streamId = 0;
-    MediaCipher cipher = MediaCipher::ChaCha20Poly1305;
-    MediaKey upKey{};
-    MediaKey downKey{};
-    // 0 for a stream of sound alone.
-    uint32_t maxFrameBytes = 0;
-    uint32_t reportEveryFrames = 1;
-};
-
 // The receiving end of one stream: opens each datagram, puts it where it belongs, hands frames and
 // sound on, and answers with PING, PROBE_ACK and REPORT when the contract says to. It is given the
 // time and never asks for it, so every rule can be shown without a socket or a thread. One thread
@@ -44,8 +35,9 @@ class LaneReceiver {
     static constexpr uint64_t PING_US = 1'000'000;
     static constexpr uint64_t REPORT_FLOOR_US = 100'000;
 
-    LaneReceiver(const LaneOffer& offer, DecoderLink& decoder, SoundLink& sound,
-                 ViewerCounters& counters, const LanePort& port);
+    // Throws when there is not enough memory for the stream's frames.
+    LaneReceiver(const StreamOffer& offer, const StreamKeys& keys, DecoderLink& decoder,
+                 SoundLink& sound, ViewerCounters& counters, const LanePort& port);
     LaneReceiver(const LaneReceiver&) = delete;
     LaneReceiver& operator=(const LaneReceiver&) = delete;
 
@@ -75,7 +67,8 @@ class LaneReceiver {
     void echo(uint32_t sendTimeUs, uint64_t nowUs) noexcept;
     void handOverReady() noexcept;
     void takeFromDecoder() noexcept;
-    void noteTheWindow() noexcept;
+    void noteTheDecoder() noexcept;
+    bool mayReportGaps() const noexcept;
     bool wantsKeyframe() const noexcept;
     void noteDecoded(const DecodedFrame& decoded) noexcept;
     void rollBuckets(uint64_t nowUs) noexcept;
@@ -103,7 +96,8 @@ class LaneReceiver {
     uint64_t nextReportUs_ = REPORT_FLOOR_US;
     uint64_t completedAtReport_ = 0;
     bool reportNow_ = false;
-    bool hasWindow_ = false;
+    bool takesKeyframe_ = false;
+    bool behind_ = false;
     bool ended_ = false;
 
     uint32_t received_ = 0;
@@ -115,9 +109,10 @@ class LaneReceiver {
     uint32_t ackMask_ = 0;
     uint16_t pipelineUs_ = 0;
 
-    // Per tenth of a second, over the last one: the bytes that came, and the highest packet number
-    // when it began.
+    // Per tenth of a second, over the last one: the bytes that came, the pictures shown, and the
+    // highest packet number when it began.
     std::array<uint64_t, BUCKETS> bucketBytes_{};
+    std::array<uint64_t, BUCKETS> bucketShown_{};
     std::array<uint64_t, BUCKETS> bucketHighest_{};
     size_t bucket_ = 0;
     uint64_t nextBucketUs_ = BUCKET_US;

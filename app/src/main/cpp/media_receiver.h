@@ -28,9 +28,10 @@ class MediaReceiver {
         void (*soundReady)(void* context) = nullptr;
     };
 
-    MediaReceiver(int sock, const sockaddr_in& host, const LaneOffer& offer,
-                  const StreamClock& clock, DecoderLink& decoder, SoundLink& sound,
-                  ViewerCounters& counters, const Wakes& wakes);
+    // Throws when there is not enough memory, and so does start when there is no thread left.
+    MediaReceiver(int sock, const sockaddr_in& host, const StreamOffer& offer,
+                  const StreamKeys& keys, const StreamClock& clock, DecoderLink& decoder,
+                  SoundLink& sound, ViewerCounters& counters, const Wakes& wakes);
     ~MediaReceiver();
     MediaReceiver(const MediaReceiver&) = delete;
     MediaReceiver& operator=(const MediaReceiver&) = delete;
@@ -51,8 +52,9 @@ class MediaReceiver {
     sockaddr_in host_;
     const StreamClock& clock_;
     Wakes wakes_;
-    int wake_;
     LaneReceiver lane_;
+    // After the lane, which may throw: nothing would close it then.
+    int wake_;
     DatagramBatch batch_;
     std::atomic<bool> stopping_{false};
     std::thread thread_;

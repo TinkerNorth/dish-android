@@ -9,11 +9,11 @@
 
 namespace dish_screen {
 
-MediaReceiver::MediaReceiver(const int sock, const sockaddr_in& host, const LaneOffer& offer,
-                             const StreamClock& clock, DecoderLink& decoder, SoundLink& sound,
-                             ViewerCounters& counters, const Wakes& wakes)
-    : sock_(sock), host_(host), clock_(clock), wakes_(wakes), wake_(openWake()),
-      lane_(offer, decoder, sound, counters, lanePort()) {}
+MediaReceiver::MediaReceiver(const int sock, const sockaddr_in& host, const StreamOffer& offer,
+                             const StreamKeys& keys, const StreamClock& clock, DecoderLink& decoder,
+                             SoundLink& sound, ViewerCounters& counters, const Wakes& wakes)
+    : sock_(sock), host_(host), clock_(clock), wakes_(wakes),
+      lane_(offer, keys, decoder, sound, counters, lanePort()), wake_(openWake()) {}
 
 MediaReceiver::~MediaReceiver() {
     stop();

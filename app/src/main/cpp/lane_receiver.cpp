@@ -16,13 +16,13 @@ constexpr uint32_t ACK_MASK_BITS = 32;
 
 } // namespace
 
-LaneReceiver::LaneReceiver(const LaneOffer& offer, DecoderLink& decoder, SoundLink& sound,
-                           ViewerCounters& counters, const LanePort& port)
+LaneReceiver::LaneReceiver(const StreamOffer& offer, const StreamKeys& keys, DecoderLink& decoder,
+                           SoundLink& sound, ViewerCounters& counters, const LanePort& port)
     : decoder_(decoder), sound_(sound), counters_(counters), port_(port),
       frames_(offer.maxFrameBytes), hasPicture_(offer.maxFrameBytes != 0),
       reportEveryFrames_(std::max(offer.reportEveryFrames, 1U)) {
-    armed_ = up_.arm(offer.cipher, offer.upKey, offer.streamId) &&
-             down_.arm(offer.cipher, offer.downKey, offer.streamId);
+    armed_ = up_.arm(offer.cipher, keys.up, offer.streamId) &&
+             down_.arm(offer.cipher, keys.down, offer.streamId);
 }
 
 void LaneReceiver::onDatagram(uint8_t* datagram, const size_t len, const uint64_t nowUs) noexcept {
@@ -118,10 +118,9 @@ void LaneReceiver::onIdle(const uint8_t* inner, const size_t len, const uint64_t
 
 void LaneReceiver::onProbe(const uint8_t* inner, const size_t len,
                            const size_t datagramBytes) noexcept {
-    uint16_t probeId = 0;
-    if (!decodeProbe(inner, len, probeId)) return;
-    send(inner_.data(),
-         encodeProbeAck(inner_.data(), probeId, static_cast<uint16_t>(datagramBytes)));
+    Probe probe;
+    if (!decodeProbe(inner, len, probe)) return;
+    send(inner_.data(), encodeProbeAck(inner_.data(), probe, static_cast<uint16_t>(datagramBytes)));
 }
 
 void LaneReceiver::onPong(const uint8_t* inner, const size_t len, const uint64_t nowUs) noexcept {
@@ -143,7 +142,16 @@ void LaneReceiver::takeFromDecoder() noexcept {
     uint8_t slot = 0;
     while (decoder_.givenBack.tryPop(slot)) frames_.giveBack(slot);
     DecodedFrame decoded;
-    while (decoder_.decoded.tryPop(decoded)) noteDecoded(decoded);
+    bool hasLeft = false;
+    while (decoder_.decoded.tryPop(decoded)) {
+        noteDecoded(decoded);
+        hasLeft = true;
+    }
+    // Read after the pictures, so what is said is never older than the picture that decided it.
+    const bool wasBehind = behind_;
+    behind_ = decoder_.behind.load(std::memory_order_acquire);
+    counters_.behind.store(behind_, RELAXED);
+    if (behind_ != wasBehind || (behind_ && hasLeft)) reportNow_ = true;
     const uint32_t life = decoder_.life.load(std::memory_order_acquire);
     if (life == frames_.life()) return;
     const bool wasHolding = !frames_.needsKeyframe();
@@ -152,15 +160,20 @@ void LaneReceiver::takeFromDecoder() noexcept {
 }
 
 // A keyframe costs the PC and the network many frames' worth, so one is asked for only where it can
-// be shown: not while there is no window, and at once when there is one again.
-void LaneReceiver::noteTheWindow() noexcept {
-    const bool had = hasWindow_;
-    hasWindow_ = decoder_.hasWindow.load(std::memory_order_acquire);
-    if (hasWindow_ && !had && wantsKeyframe()) reportNow_ = true;
+// be shown: not while there is no window or no decoder, and at once when there is one again.
+void LaneReceiver::noteTheDecoder() noexcept {
+    const bool took = takesKeyframe_;
+    takesKeyframe_ = decoder_.takesKeyframe.load(std::memory_order_acquire);
+    if (takesKeyframe_ && !took && wantsKeyframe()) reportNow_ = true;
 }
 
 bool LaneReceiver::wantsKeyframe() const noexcept {
-    return hasPicture_ && hasWindow_ && frames_.needsKeyframe();
+    return hasPicture_ && takesKeyframe_ && frames_.needsKeyframe();
+}
+
+// What is missing is asked for only where it could be shown, too.
+bool LaneReceiver::mayReportGaps() const noexcept {
+    return takesKeyframe_ || !frames_.needsKeyframe();
 }
 
 void LaneReceiver::noteDecoded(const DecodedFrame& decoded) noexcept {
@@ -172,6 +185,7 @@ void LaneReceiver::noteDecoded(const DecodedFrame& decoded) noexcept {
     }
     if (!decoded.shown) return;
     counters_.framesShown.fetch_add(1, RELAXED);
+    ++bucketShown_[bucket_];
     const FrameRecord* record = frames_.recordOf(decoded.frame);
     if (record == nullptr || decoded.atUs < record->completeUs) return;
     pipelineUs_ = saturate16(decoded.atUs - record->completeUs);
@@ -185,11 +199,11 @@ void LaneReceiver::noteDecoded(const DecodedFrame& decoded) noexcept {
 void LaneReceiver::settle(const uint64_t nowUs) noexcept {
     rollBuckets(nowUs);
     takeFromDecoder();
-    noteTheWindow();
+    noteTheDecoder();
     counters_.framesLost.store(frames_.lost(), RELAXED);
     counters_.framesRepaired.store(frames_.repaired(), RELAXED);
     if (ended_) return;
-    if (frames_.advanceLate(nowUs)) reportNow_ = true;
+    if (frames_.advanceLate(nowUs) && mayReportGaps()) reportNow_ = true;
     if (nowUs >= nextPingUs_) sendPing(nowUs);
     if (window_.any() && (reportNow_ || nowUs >= nextReportUs_)) sendReport(nowUs);
 }
@@ -206,6 +220,9 @@ void LaneReceiver::rollBuckets(const uint64_t nowUs) noexcept {
     uint64_t total = 0;
     for (const uint64_t bytes : bucketBytes_) total += bytes;
     counters_.bitsPerSecond.store(total * BITS_PER_BYTE, RELAXED);
+    uint64_t shown = 0;
+    for (const uint64_t pictures : bucketShown_) shown += pictures;
+    counters_.shownPerSecond.store(shown, RELAXED);
     for (size_t rolled = 0; nowUs >= nextBucketUs_; ++rolled) {
         if (rolled == BUCKETS) {
             nextBucketUs_ = nowUs + BUCKET_US;
@@ -213,6 +230,7 @@ void LaneReceiver::rollBuckets(const uint64_t nowUs) noexcept {
         }
         bucket_ = (bucket_ + 1) % BUCKETS;
         bucketBytes_[bucket_] = 0;
+        bucketShown_[bucket_] = 0;
         bucketHighest_[bucket_] = window_.highest();
         nextBucketUs_ += BUCKET_US;
     }
@@ -237,20 +255,21 @@ void LaneReceiver::fillTimings(Report& report) const noexcept {
 void LaneReceiver::sendReport(const uint64_t nowUs) noexcept {
     Report report;
     report.needKeyframe = wantsKeyframe();
+    report.behind = behind_;
     report.ackFrame = ackFrame_;
     report.ackMask = ackMask_;
     report.highestFrame = frames_.highestFrame();
     report.highestPacket = dish_bits::low32(window_.highest());
     report.receivedPackets = received_;
     report.echoSendTimeUs = echoSendTimeUs_;
-    report.holdUs = hasEcho_ ? saturate16(nowUs - echoAcceptedUs_) : uint16_t{0};
+    if (hasEcho_) report.holdUs = saturate16(nowUs - echoAcceptedUs_);
     // The oldest bucket began a second ago, or when the stream did.
     report.maxLossRun =
         saturate16(window_.longestGapSince(bucketHighest_[(bucket_ + 1) % BUCKETS]));
     report.pipelineUs = pipelineUs_;
     fillTimings(report);
     Gap gap;
-    if (frames_.oldestGap(gap)) {
+    if (mayReportGaps() && frames_.oldestGap(gap)) {
         report.gapFrame = gap.frame;
         report.neededCount = gap.neededCount;
         report.needed = gap.needed;

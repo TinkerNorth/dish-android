@@ -77,26 +77,20 @@ void onError(AMediaCodec*, void* userdata, const media_status_t error, const int
     eventsOf(userdata).failed();
 }
 
-// How much is asked of the decoder: everything first, and less when it will not start so.
-enum class Eagerness : uint8_t { Vendor, Platform, Plain };
-
 class CodecDecoder final : public PictureDecoder {
   public:
     explicit CodecDecoder(PictureFormat format) : format_(std::move(format)) {}
     ~CodecDecoder() override { stop(); }
 
-    bool start(ANativeWindow* window, DecoderEvents& events) override {
-        for (const Eagerness eagerness :
-             {Eagerness::Vendor, Eagerness::Platform, Eagerness::Plain}) {
-            if (startAs(eagerness, window, events)) {
-                dish_log::info("picture decoder: %s started, eagerness %d",
-                               format_.decoderName.c_str(), static_cast<int>(eagerness));
-                return true;
-            }
-            stop();
-        }
-        dish_log::error("picture decoder: %s would not start", format_.decoderName.c_str());
-        return false;
+    const std::string& name() const override { return format_.decoderName; }
+    uint32_t steps() const override { return startsOf(format_.decoderName); }
+
+    bool start(const uint32_t step, ANativeWindow* window, DecoderEvents& events) override {
+        const Eagerness eagerness = eagernessAt(format_.decoderName, step);
+        const bool isFine = startAs(eagerness, window, events);
+        dish_log::info("picture decoder: %s %s, eagerness %d", format_.decoderName.c_str(),
+                       isFine ? "started" : "would not start", static_cast<int>(eagerness));
+        return isFine;
     }
 
     bool moveTo(ANativeWindow* window) override {

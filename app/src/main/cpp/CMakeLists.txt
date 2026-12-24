@@ -159,6 +159,7 @@ add_library(satellite SHARED
     hotpath_latency.cpp
     screen_jni.cpp
     media_crypto.cpp
+    viewer_identity.cpp
     gf256.cpp
     shard_rebuild.cpp
     frame_store.cpp

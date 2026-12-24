@@ -304,6 +304,27 @@ TEST_F(Frames, StartingOverWaitsForAKeyframeAndReportsNoGapInADeadChain) {
     EXPECT_FALSE(store.needsKeyframe());
 }
 
+TEST_F(Frames, AFrameNothingWasSeenOfIsNoGapWhileThereIsNothingToPredictFrom) {
+    giveAll(Sent(2, 1, 3000, 0), 1);
+    store.sawIdle(9, 2);
+    EXPECT_FALSE(lateAt(5000));
+    EXPECT_FALSE(hasGap());
+}
+
+TEST_F(Frames, StartingOverForgetsWhatWasGivenUp) {
+    giveAll(Sent(1, 0, 3000, 0), 1);
+    EXPECT_EQ(take(), 1u);
+    giveAll(Sent(2, 1, 3000, 0), 2, {0});
+    for (uint32_t n = 3; n < 60; ++n) giveAll(Sent(n, n - 1, 3000, 0), n);
+    ASSERT_TRUE(hasGap());
+    store.startOver(1);
+    EXPECT_FALSE(hasGap());
+    // Slots taken from frames of the dead chain are no gap either.
+    for (uint32_t n = 60; n < 100; ++n) giveAll(Sent(n, n - 1, 3000, 0), n, {1});
+    lateAt(9000);
+    EXPECT_FALSE(hasGap());
+}
+
 TEST_F(Frames, ALongGapGivesItsSlotsToNewerFramesAndStaysReported) {
     giveAll(Sent(1, 0, 3000, 0), 1);
     EXPECT_EQ(take(), 1u);

@@ -145,6 +145,50 @@ TEST(PlaybackBuffer, WaitsForItsDepthThenPlaysAndWaitsAgainAfterRunningDry) {
     EXPECT_EQ(buffer.timesDry(), 1u);
 }
 
+TEST(PlaybackBuffer, ASoundShorterThanTheDepthIsPlayedOnceItHasWaitedThatLong) {
+    PlaybackBuffer buffer;
+    const std::vector<int16_t> packet(SAMPLES, 5);
+    buffer.add(packet.data(), SOUND_PACKET_FRAMES);
+    for (int i = 0; i < 3; ++i) EXPECT_TRUE(isSilent(play(buffer)));
+    EXPECT_EQ(play(buffer), packet);
+    EXPECT_TRUE(isSilent(play(buffer)));
+}
+
+TEST(SoundDecoder, KeepsMoreThanTheMostTheDeviceEverAskedForAtOnce) {
+    PlaybackBuffer buffer;
+    SoundDecoder decoder(buffer);
+    Tone tone;
+    decoder.take(packetOf(1, tone.next()));
+    EXPECT_EQ(buffer.wantedFrames(), PlaybackBuffer::MIN_DEPTH_FRAMES);
+    play(buffer, 1500);
+    play(buffer, 96);
+    decoder.take(packetOf(2, tone.next()));
+    EXPECT_GE(buffer.wantedFrames(), 1500u);
+}
+
+// What the decoder heard before a pause is not heard after it.
+TEST(SoundDecoder, AfterAPauseItDecodesAsANewOneWould) {
+    Tone tone;
+    std::vector<SoundPacket> packets;
+    for (uint32_t seq = 1; seq <= 8; ++seq) packets.push_back(packetOf(seq, tone.next()));
+    PlaybackBuffer buffer;
+    SoundDecoder decoder(buffer);
+    for (int i = 0; i < 5; ++i) decoder.take(packets[static_cast<size_t>(i)]);
+    decoder.forget();
+    buffer.clear();
+    PlaybackBuffer anewBuffer;
+    SoundDecoder anew(anewBuffer);
+    for (size_t i = 5; i < packets.size(); ++i) {
+        decoder.take(packets[i]);
+        anew.take(packets[i]);
+    }
+    for (int i = 0; i < 3; ++i) {
+        const std::vector<int16_t> heard = play(buffer);
+        EXPECT_FALSE(isSilent(heard));
+        EXPECT_EQ(heard, play(anewBuffer));
+    }
+}
+
 TEST(SoundDecoder, PlaysEveryPacketInOrder) {
     PlaybackBuffer buffer;
     SoundDecoder decoder(buffer);

@@ -33,6 +33,7 @@ HEADER_NAME = "screen_vectors.h"
 DIR_UP = 0x00
 DIR_DOWN = 0x01
 MEDIA_INFO = b"satellite-media-v1"
+VIEWER_TAG_LABEL = b"satellite-viewer-tag"
 
 KIND_VIDEO = 0x01
 KIND_AUDIO = 0x02
@@ -49,8 +50,11 @@ VIDEO_REPAIR = 0x02
 AUDIO_REDUNDANT = 0x01
 REPORT_GAP = 0x01
 REPORT_NEED_KEYFRAME = 0x02
+REPORT_BEHIND = 0x04
+NOTHING_TO_ECHO = 0xFFFF
 
 CLEAR_HEADER_BYTES = 12
+PROBE_TOKEN_BYTES = 8
 TAG_BYTES = 16
 VIDEO_HEADER_BYTES = 32
 VIDEO_OVERHEAD_BYTES = CLEAR_HEADER_BYTES + VIDEO_HEADER_BYTES + TAG_BYTES
@@ -68,9 +72,13 @@ def hkdf_sha256_32(ikm, salt, info):
     return hmac.new(prk, info + b"\x01", hashlib.sha256).digest()
 
 
-def media_key(pairing_key, stream_salt, stream_id, direction):
+def media_key(pairing_key, stream_salt, viewer_salt, stream_id, direction):
     info = MEDIA_INFO + bytes([direction]) + struct.pack(">I", stream_id)
-    return hkdf_sha256_32(pairing_key, stream_salt, info)
+    return hkdf_sha256_32(pairing_key, stream_salt + viewer_salt, info)
+
+
+def viewer_tag(viewer_salt):
+    return hashlib.sha256(VIEWER_TAG_LABEL + viewer_salt).digest()[:8]
 
 
 # ------------------------------------------------- ChaCha20-Poly1305 (RFC 8439)
@@ -252,14 +260,16 @@ def pong(seq, client_time_us, host_receive_us, host_send_us):
     return struct.pack(">B3xIQQQ", KIND_PONG, seq, client_time_us, host_receive_us, host_send_us)
 
 
-def probe(probe_id, datagram_bytes):
-    inner = struct.pack(">BxH", KIND_PROBE, probe_id)
+def probe(probe_id, token, datagram_bytes):
+    assert len(token) == PROBE_TOKEN_BYTES
+    inner = struct.pack(">BxH", KIND_PROBE, probe_id) + token
     padding = datagram_bytes - CLEAR_HEADER_BYTES - TAG_BYTES - len(inner)
     return inner + bytes(max(padding, 0))
 
 
-def probe_ack(probe_id, datagram_bytes):
-    return struct.pack(">BxHH", KIND_PROBE_ACK, probe_id, datagram_bytes)
+def probe_ack(probe_id, datagram_bytes, token):
+    assert len(token) == PROBE_TOKEN_BYTES
+    return struct.pack(">BxHH", KIND_PROBE_ACK, probe_id, datagram_bytes) + token
 
 
 def idle(state, newest_frame, send_time_us):
@@ -409,6 +419,22 @@ def flight_shards(frame, shard_limit, parity_shards):
     return plan, data + parity
 
 
+def repair_shards(frame, plan, parity_shards, needed):
+    """(shard number, block, row, bytes) for what a report asks for, block by block: rows the
+    first flight did not carry. An empty `needed` means the viewer saw nothing of the frame."""
+    blocks = plan["blocks"]
+    data = cut_frame(frame, plan)
+    counts = needed or plan["blockData"]
+    out = []
+    for block in range(blocks):
+        shards = [data[i] for i in range(block, plan["dataShards"], blocks)]
+        carried = len(range(block, parity_shards, blocks))
+        for row in range(carried, carried + counts[block]):
+            number = plan["dataShards"] + row * blocks + block
+            out.append((number, block, row, parity_row(shards, plan["shardSize"], row)))
+    return out
+
+
 # ----------------------------------------------------------------- self-test
 
 def _selftest():
@@ -459,9 +485,10 @@ def _sha256(data):
 def build_vectors():
     pairing_key = bytes(range(0x10, 0x30))
     stream_salt = bytes(range(0xA0, 0xB0))
+    viewer_salt = bytes(range(0xC0, 0xD0))
     stream_id = 0xADC0FFEB
-    keys = {"up": media_key(pairing_key, stream_salt, stream_id, DIR_UP),
-            "down": media_key(pairing_key, stream_salt, stream_id, DIR_DOWN)}
+    keys = {"up": media_key(pairing_key, stream_salt, viewer_salt, stream_id, DIR_UP),
+            "down": media_key(pairing_key, stream_salt, viewer_salt, stream_id, DIR_DOWN)}
 
     vectors = {
         "format": 1,
@@ -470,18 +497,24 @@ def build_vectors():
         "rebuildsData": "data shard at position p = pattern(shardSize, seed + p)",
         "flightsData": "the frame = pattern(frameBytes, seed); shard n is sent at sendTimeUsBase + n*sendTimeUsStep "
                        "in packet firstPacketNumber + n",
-        "keys": {"pairingKey": pairing_key.hex(), "streamSalt": stream_salt.hex(), "streamId": stream_id,
+        "repairsData": "the frame of the flight named, asked for by the report; shard n of the list is sent at "
+                       "sendTimeUsBase + n*sendTimeUsStep in packet firstPacketNumber + n",
+        "keys": {"pairingKey": pairing_key.hex(), "streamSalt": stream_salt.hex(),
+                 "viewerSalt": viewer_salt.hex(), "viewerTag": viewer_tag(viewer_salt).hex(), "streamId": stream_id,
                  "up": keys["up"].hex(), "down": keys["down"].hex()},
     }
 
     timing = [{"frame": 1200, "firstArrivalUs": 20000123, "spanUs": 480, "packets": 34},
               {"frame": 1199, "firstArrivalUs": 19983456, "spanUs": 70000, "packets": 31}]
+    small_token = bytes(range(0xD0, 0xD8))
+    large_token = bytes(range(0xE0, 0xE8))
     messages = [
         ("ping", "up", 0, ping(1, 0x0000000102030405)),
         ("pong", "down", 0, pong(1, 0x0000000102030405, 2000001, 2000042)),
-        ("probe-small", "down", 1, probe(0, 0)),
-        ("probe-1472", "down", 2, probe(7, 1472)),
-        ("probe-ack", "up", 1, probe_ack(7, 1472)),
+        ("probe-small", "down", 1, probe(0, small_token, 0)),
+        ("probe-1472", "down", 2, probe(7, large_token, 1472)),
+        ("probe-ack-small", "up", 5, probe_ack(0, 40, small_token)),
+        ("probe-ack", "up", 1, probe_ack(7, 1472, large_token)),
         ("idle", "down", 3, idle(0, 1200, 0xFFFFFF00)),
         ("idle-blocked", "down", 4, idle(1, 1200, 12)),
         ("end-app-exited", "down", 5, end(1)),
@@ -493,6 +526,10 @@ def build_vectors():
                                                    5016000, 70000, 3, 5100, timing[:1], 1199, (2, 0, 1))),
         ("report-gap-unseen", "up", 4, report(REPORT_GAP | REPORT_NEED_KEYFRAME, 0, 0, 2, 9, 7,
                                               40000, 20, 2, 0, [], 1, ())),
+        ("report-nothing-to-echo", "up", 6, report(REPORT_NEED_KEYFRAME, 0, 0, 0, 1, 2,
+                                                   0, NOTHING_TO_ECHO, 0, 0, [])),
+        ("report-behind", "up", 7, report(REPORT_BEHIND, 1196, 0xFFFFFFFF, 1200, 71000, 70990,
+                                          5033000, 900, 0, 41000, timing)),
     ]
     vectors["datagrams"] = []
     for name, direction, packet_number, inner in messages:
@@ -565,6 +602,35 @@ def build_vectors():
             "datagramsSha256": _sha256(b"".join(datagrams)),
             "firstDatagram": datagrams[0].hex(),
             "lastDatagram": datagrams[-1].hex(),
+        })
+
+    vectors["repairs"] = []
+    for name, flight_name, flags, needed, highest, received, first_packet, report_packet in (
+            ("two-blocks-of-three", "keyframe-three-blocks", VIDEO_KEYFRAME, (2, 0, 1), 393, 271, 394, 40),
+            ("one-block", "p-frame", 0, (1,), 56, 35, 57, 41),
+            ("nothing-seen", "one-shard", VIDEO_KEYFRAME, (), 13, 1, 14, 42)):
+        flight = next(entry for entry in vectors["flights"] if entry["name"] == flight_name)
+        aead = "chacha20poly1305"
+        frame_data = pattern(flight["frameBytes"], flight["seed"])
+        asked = report(REPORT_GAP, max(flight["frame"] - 1, 0), 0, flight["frame"],
+                       highest, received, 1000000, 400, 1, 4200, [],
+                       flight["frame"], needed)
+        shards = []
+        for index, (number, block, row, shard) in enumerate(
+                repair_shards(frame_data, flight, flight["parityShards"], needed)):
+            header = video_header(flags | VIDEO_REPAIR, flight["frame"], flight["refFrame"], flight["frameBytes"],
+                                  flight["dataShards"], flight["parityShards"], number, 1010000 + index * 7, 14321)
+            shards.append({
+                "shard": number, "block": block, "row": row,
+                "datagram": seal_datagram(aead, keys["down"], stream_id, first_packet + index, header + shard).hex(),
+            })
+        vectors["repairs"].append({
+            "name": name, "flight": flight_name, "aead": aead,
+            "reportPacketNumber": report_packet, "report": asked.hex(),
+            "reportDatagram": seal_datagram(aead, keys["up"], stream_id, report_packet, asked).hex(),
+            "flags": flags | VIDEO_REPAIR, "firstPacketNumber": first_packet,
+            "sendTimeUsBase": 1010000, "sendTimeUsStep": 7, "captureAgeUs": 14321,
+            "shards": shards,
         })
     return vectors
 
@@ -654,9 +720,31 @@ def render_header(vectors):
         "    const char* lastDatagram;",
         "};",
         "",
+        "struct RepairShard {",
+        "    std::uint32_t shard;",
+        "    std::uint32_t block;",
+        "    std::uint32_t row;",
+        "    const char* datagram;",
+        "};",
+        "",
+        "struct Repair {",
+        "    const char* name;",
+        "    const char* flight;",
+        "    const char* aead;",
+        "    std::uint64_t reportPacketNumber;",
+        "    const char* report;",
+        "    const char* reportDatagram;",
+        "    std::uint8_t flags;",
+        "    std::uint64_t firstPacketNumber;",
+        "    std::uint32_t sendTimeUsBase;",
+        "    std::uint32_t sendTimeUsStep;",
+        "    std::uint32_t captureAgeUs;",
+        "    std::span<const RepairShard> shards;",
+        "};",
+        "",
     ]
     keys = vectors["keys"]
-    for name in ("pairingKey", "streamSalt", "up", "down"):
+    for name in ("pairingKey", "streamSalt", "viewerSalt", "viewerTag", "up", "down"):
         constant = "k" + name[0].upper() + name[1:] + ("Key" if name in ("up", "down") else "")
         lines.append(f'inline constexpr const char* {constant} = "{keys[name]}";')
     lines.append(f'inline constexpr std::uint32_t kStreamId = 0x{keys["streamId"]:08X}U;')
@@ -720,6 +808,23 @@ def render_header(vectors):
         lines.append(f'        "{entry["datagramsSha256"]}",')
         lines.append(f'        {_cpp_string(entry["firstDatagram"])},')
         lines.append(f'        {_cpp_string(entry["lastDatagram"])}}},')
+    lines.append("};")
+    lines.append("")
+
+    for index, entry in enumerate(vectors["repairs"]):
+        lines.append(f"inline constexpr RepairShard kRepair{index}Shards[] = {{")
+        for shard in entry["shards"]:
+            lines.append(f'    {{{shard["shard"]}U, {shard["block"]}U, {shard["row"]}U,')
+            lines.append(f'        {_cpp_string(shard["datagram"])}}},')
+        lines.append("};")
+    lines.append("inline constexpr Repair kRepairs[] = {")
+    for index, entry in enumerate(vectors["repairs"]):
+        lines.append(f'    {{"{entry["name"]}", "{entry["flight"]}", "{entry["aead"]}", '
+                     f'{entry["reportPacketNumber"]}ULL,')
+        lines.append(f'        {_cpp_string(entry["report"])},')
+        lines.append(f'        {_cpp_string(entry["reportDatagram"])},')
+        lines.append(f'        {entry["flags"]}U, {entry["firstPacketNumber"]}ULL, {entry["sendTimeUsBase"]}U, '
+                     f'{entry["sendTimeUsStep"]}U, {entry["captureAgeUs"]}U, kRepair{index}Shards}},')
     lines.append("};")
     lines.append("")
     lines.append("}  // namespace screen_vectors")

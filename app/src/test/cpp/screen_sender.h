@@ -171,9 +171,10 @@ inline Bytes audio(const uint32_t seq, const uint32_t sendTimeUs, const uint32_t
     return out;
 }
 
-inline Bytes probe(const uint16_t id, const size_t datagramBytes = 0) {
+inline Bytes probe(const uint16_t id, const size_t datagramBytes = 0, const uint64_t token = 0) {
     Bytes out{0x03, 0};
     putBe(out, id, 2);
+    putBe(out, token, 8);
     if (datagramBytes > out.size() + 28) out.resize(datagramBytes - 28, 0);
     return out;
 }
@@ -200,6 +201,7 @@ inline Bytes end(const uint8_t reason) { return Bytes{0x06, reason, 0, 0}; }
 struct ReadReport {
     bool gap = false;
     bool needKeyframe = false;
+    bool behind = false;
     uint32_t ackFrame = 0;
     uint32_t ackMask = 0;
     uint32_t highestFrame = 0;
@@ -232,6 +234,7 @@ inline std::optional<ReadReport> readReport(const Bytes& in) {
     ReadReport r;
     r.gap = (in[1] & 1U) != 0;
     r.needKeyframe = (in[1] & 2U) != 0;
+    r.behind = (in[1] & 4U) != 0;
     r.ackFrame = static_cast<uint32_t>(getBe(in, 4, 4));
     r.ackMask = static_cast<uint32_t>(getBe(in, 8, 4));
     r.highestFrame = static_cast<uint32_t>(getBe(in, 12, 4));
@@ -260,11 +263,14 @@ inline std::optional<ReadReport> readReport(const Bytes& in) {
 // Seals what the host sends and opens what the viewer sends.
 class Lane {
   public:
-    Lane(const Bytes& pairingKey, const Bytes& salt, const uint32_t streamId, const bool aes)
-        : streamId_(streamId), aes_(aes), up_(deriveKey(pairingKey, salt, streamId, 0)),
-          down_(deriveKey(pairingKey, salt, streamId, 1)) {}
+    Lane(const Bytes& pairingKey, const Bytes& streamSalt, const Bytes& viewerSalt,
+         const uint32_t streamId, const bool aes)
+        : streamId_(streamId), aes_(aes),
+          up_(deriveKey(pairingKey, streamSalt, viewerSalt, streamId, 0)),
+          down_(deriveKey(pairingKey, streamSalt, viewerSalt, streamId, 1)) {}
 
-    static Bytes deriveKey(const Bytes& pairingKey, const Bytes& salt, const uint32_t streamId,
+    static Bytes deriveKey(const Bytes& pairingKey, const Bytes& streamSalt,
+                           const Bytes& viewerSalt, const uint32_t streamId,
                            const uint8_t direction) {
         Bytes info;
         for (const char c : std::string("satellite-media-v1")) {
@@ -273,6 +279,8 @@ class Lane {
         info.push_back(direction);
         putBe(info, streamId, 4);
         info.push_back(1);
+        Bytes salt = streamSalt;
+        salt.insert(salt.end(), viewerSalt.begin(), viewerSalt.end());
         const Bytes extracted = hmac(salt, pairingKey);
         return hmac(extracted, info);
     }

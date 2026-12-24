@@ -30,7 +30,7 @@ class SoundDecoder {
     SoundDecoder(const SoundDecoder&) = delete;
     SoundDecoder& operator=(const SoundDecoder&) = delete;
 
-    bool isReady() const noexcept { return decoder_ != nullptr; }
+    bool isReady() const noexcept { return decoder_ != nullptr && fresh_ != nullptr; }
 
     void take(const SoundPacket& packet) noexcept;
 
@@ -53,12 +53,16 @@ class SoundDecoder {
     using Samples = std::array<int16_t, SOUND_PACKET_FRAMES * SOUND_CHANNELS>;
 
     void decode(const uint8_t* packet, size_t len) noexcept;
+    void startOver() noexcept;
     void add(Samples& samples) noexcept;
     void adapt(const SoundPacket& packet) noexcept;
     void setDepth(uint32_t frames) noexcept;
 
     PlaybackBuffer& buffer_;
     std::unique_ptr<::OpusDecoder, OpusDecoderFree> decoder_;
+    // The decoder as it was made. Opus's own reset reads /proc/cpuinfo on ARM, which takes from the
+    // heap and may wait.
+    std::unique_ptr<::OpusDecoder, OpusDecoderFree> fresh_;
     Samples samples_{};
     // The packet left out last, whose beginning leads into the next one played.
     Samples skippedSamples_{};

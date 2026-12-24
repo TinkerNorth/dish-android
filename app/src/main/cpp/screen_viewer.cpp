@@ -4,19 +4,21 @@
 #include "screen_viewer.h"
 
 #include <chrono>
+#include <exception>
 #include <mutex>
 #include <thread>
 #include <utility>
 
 #include <unistd.h>
 
+#include "log_port.h"
 #include "media_socket.h"
 
 namespace dish_screen {
 
 using Lock = std::lock_guard<TrackedMutex>;
 
-void ScreenViewer::Stream::halt() {
+void ScreenViewer::Stream::halt() noexcept {
     // The one that hands work on stops first.
     if (receiver) receiver->stop();
     if (picture) picture->stop();
@@ -58,10 +60,33 @@ void ScreenViewer::replaceWith(std::shared_ptr<Stream> next) {
     if (next) next->halt();
 }
 
-bool ScreenViewer::open(const LaneOffer& offer, const sockaddr_in& host, ViewerParts parts) {
+bool ScreenViewer::open(const StreamOffer& offer, const sockaddr_in& host,
+                        ViewerParts parts) noexcept {
     const Lock turn(turn_);
+    StreamKeys keys;
+    if (isClosed_ || !identity_.deriveOnce(offer, keys)) return false;
     // Its threads are gone before the next ones read the socket or the window.
     replaceWith(nullptr);
+    try {
+        std::shared_ptr<Stream> stream = make(offer, keys, host, std::move(parts));
+        if (!stream) return false;
+        PictureThread* const picture = stream->picture.get();
+        replaceWith(std::move(stream));
+        // A window that came before this found no stream to wake.
+        if (picture != nullptr) picture->wake();
+        return true;
+    } catch (const std::exception& e) {
+        dish_log::error("viewer: a stream could not be opened: %s", e.what());
+        return false;
+    }
+}
+
+// Null when the stream's cipher cannot run here or the system has no descriptor left. Throws when
+// it has no memory or no thread left; what was made by then is ended.
+std::shared_ptr<ScreenViewer::Stream> ScreenViewer::make(const StreamOffer& offer,
+                                                         const StreamKeys& keys,
+                                                         const sockaddr_in& host,
+                                                         ViewerParts parts) {
     auto stream = std::make_shared<Stream>();
     Stream* const s = stream.get();
     MediaReceiver::Wakes wakes;
@@ -74,11 +99,12 @@ bool ScreenViewer::open(const LaneOffer& offer, const sockaddr_in& host, ViewerP
         const auto* to = static_cast<Stream*>(self);
         if (to->sound) to->sound->wake();
     };
-    s->receiver = std::make_unique<MediaReceiver>(sock_, host, offer, s->clock, s->frames,
+    s->receiver = std::make_unique<MediaReceiver>(sock_, host, offer, keys, s->clock, s->frames,
                                                   s->packets, s->counters, wakes);
     if (parts.decoder) {
+        DecoderLadder& ladder = ladders_[parts.decoder->name()];
         s->picture = std::make_unique<PictureThread>(s->frames, s->counters, s->clock, windows_,
-                                                     std::move(parts.decoder));
+                                                     std::move(parts.decoder), ladder);
         s->picture->start(s->receiver.get(),
                           [](void* receiver) { static_cast<MediaReceiver*>(receiver)->wake(); });
     }
@@ -86,16 +112,13 @@ bool ScreenViewer::open(const LaneOffer& offer, const sockaddr_in& host, ViewerP
         s->sound = std::make_unique<SoundThread>(s->packets, std::move(parts.output));
         if (!s->sound->start(false)) s->sound.reset();
     }
-    if (!s->receiver->start()) {
-        s->halt();
-        return false;
-    }
-    replaceWith(std::move(stream));
-    return true;
+    if (!s->receiver->start()) return nullptr;
+    return stream;
 }
 
 void ScreenViewer::close() {
     const Lock turn(turn_);
+    isClosed_ = true;
     replaceWith(nullptr);
 }
 
@@ -108,8 +131,7 @@ void ScreenViewer::setSound(const bool isOn) {
 void ScreenViewer::setWindow(ANativeWindow* window) {
     const uint32_t ticket = windows_.post(window);
     const std::shared_ptr<Stream> stream = current();
-    if (!stream || !stream->picture) return;
-    stream->picture->wake();
+    if (stream && stream->picture) stream->picture->wake();
     if (window != nullptr) return;
     for (int waited = 0; waited < WINDOW_WAIT_MS && !windows_.isServed(ticket); ++waited) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -138,12 +160,15 @@ ViewerReading ScreenViewer::read() {
     reading.endReason = c.endReason.load(RELAXED);
     reading.cannotCapture = c.cannotCapture.load(RELAXED);
     reading.decoderRunning = c.decoderRunning.load(RELAXED);
+    reading.decoderSpent = c.decoderSpent.load(std::memory_order_acquire);
+    reading.behind = c.behind.load(RELAXED);
     reading.framesShown = c.framesShown.load(RELAXED);
     reading.framesLost = c.framesLost.load(RELAXED);
     reading.framesRepaired = c.framesRepaired.load(RELAXED);
     reading.roundTripUs = c.roundTripUs.load(RELAXED);
     reading.latencyUs = c.latencyUs.load(RELAXED);
     reading.bitsPerSecond = c.bitsPerSecond.load(RELAXED);
+    reading.shownPerSecond = c.shownPerSecond.load(RELAXED);
     return reading;
 }
 

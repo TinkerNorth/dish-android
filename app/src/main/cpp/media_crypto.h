@@ -9,6 +9,8 @@
 
 #include <sodium.h>
 
+#include "secret.h"
+
 namespace dish_screen {
 
 // The two sealings a stream may be offered under, as `stream.aead` names them.
@@ -16,17 +18,27 @@ enum class MediaCipher : uint8_t { ChaCha20Poly1305 = 0, Aes256Gcm = 1 };
 
 enum class Direction : uint8_t { Up = 0x00, Down = 0x01 };
 
-inline constexpr size_t MEDIA_KEY_BYTES = 32;
 inline constexpr size_t STREAM_SALT_BYTES = 16;
+inline constexpr size_t VIEWER_TAG_BYTES = 8;
 
-using MediaKey = std::array<uint8_t, MEDIA_KEY_BYTES>;
+using PairingKey = Secret<32>;
+using MediaKey = Secret<32>;
+// Minted by the PC for each stream, and by the viewer for itself. The first is in the offer for any
+// client to read; the second leaves this device only in the request for a stream.
+using StreamSalt = std::array<uint8_t, STREAM_SALT_BYTES>;
+using ViewerSalt = Secret<16>;
+// What an offer names its viewer by.
+using ViewerTag = std::array<uint8_t, VIEWER_TAG_BYTES>;
 
 // Whether this processor runs AES-256-GCM in hardware, the only way libsodium runs it. sodium_init
 // must have run.
 bool hasHardwareAes() noexcept;
 
-MediaKey deriveMediaKey(const uint8_t* pairingKey, size_t pairingKeyLen, const uint8_t* streamSalt,
-                        Direction direction, uint32_t streamId) noexcept;
+MediaKey deriveMediaKey(const PairingKey& pairingKey, const StreamSalt& streamSalt,
+                        const ViewerSalt& viewerSalt, Direction direction,
+                        uint32_t streamId) noexcept;
+
+ViewerTag viewerTagOf(const ViewerSalt& salt) noexcept;
 
 // One direction of one stream: its key ready for use, and the bytes around every datagram. Holds no
 // packet number of its own.
@@ -54,7 +66,7 @@ class MediaSeal {
   private:
     // Built once by arm, so AES-GCM expands its key and its table once for a stream.
     crypto_aead_aes256gcm_state aes_{};
-    MediaKey key_{};
+    MediaKey key_;
     uint32_t streamId_ = 0;
     MediaCipher cipher_ = MediaCipher::ChaCha20Poly1305;
 };

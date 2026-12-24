@@ -9,6 +9,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -20,6 +21,7 @@
 
 #include "aaudio_output.h"
 #include "codec_decoder.h"
+#include "log_port.h"
 #include "media_crypto.h"
 #include "screen_viewer.h"
 #include "tracked_mutex.h"
@@ -44,13 +46,9 @@ class ViewerTable {
         const auto it = viewers_.find(handle);
         return it == viewers_.end() ? nullptr : it->second;
     }
-    std::shared_ptr<ScreenViewer> remove(const jint handle) {
+    void remove(const jint handle) {
         const std::lock_guard<TrackedMutex> lock(mutex_);
-        const auto it = viewers_.find(handle);
-        if (it == viewers_.end()) return nullptr;
-        std::shared_ptr<ScreenViewer> found = std::move(it->second);
-        viewers_.erase(it);
-        return found;
+        viewers_.erase(handle);
     }
 
   private:
@@ -72,10 +70,32 @@ std::string textOf(JNIEnv* env, jstring value) {
     return text;
 }
 
-template <size_t N> bool bytesOf(JNIEnv* env, jbyteArray value, std::array<uint8_t, N>& out) {
-    if (env->GetArrayLength(value) != static_cast<jsize>(N)) return false;
-    env->GetByteArrayRegion(value, 0, static_cast<jsize>(N), reinterpret_cast<jbyte*>(out.data()));
+// For the arrays and the secrets that hold bytes. False when the length is another.
+template <typename Bytes> bool bytesOf(JNIEnv* env, jbyteArray value, Bytes& out) {
+    const auto len = static_cast<jsize>(out.size());
+    if (env->GetArrayLength(value) != len) return false;
+    env->GetByteArrayRegion(value, 0, len, reinterpret_cast<jbyte*>(out.data()));
     return true;
+}
+
+// The text lives in a buffer that wipes itself, since one of these is a secret.
+template <typename Bytes> jstring hexOf(JNIEnv* env, const Bytes& bytes) {
+    constexpr size_t LEN = sizeof(Bytes) * 2 + 1;
+    Secret<LEN> text;
+    auto* const chars = reinterpret_cast<char*>(text.data());
+    sodium_bin2hex(chars, LEN, bytes.data(), bytes.size());
+    return env->NewStringUTF(chars);
+}
+
+// Nothing the PC offers and no shortage of memory or threads may end the app: a call that cannot
+// be done answers `otherwise`.
+template <typename Call, typename Answer> Answer guarded(const Answer otherwise, Call&& call) {
+    try {
+        return call();
+    } catch (const std::exception& e) {
+        dish_log::error("viewer: %s", e.what());
+        return otherwise;
+    }
 }
 
 // The slots of the array `read` fills. ScreenNative.kt names them the same.
@@ -90,6 +110,9 @@ enum ReadingSlot : uint8_t {
     SLOT_ROUND_TRIP_US,
     SLOT_LATENCY_US,
     SLOT_BITS_PER_SECOND,
+    SLOT_DECODER_SPENT,
+    SLOT_BEHIND,
+    SLOT_SHOWN_PER_SECOND,
     SLOT_COUNT,
 };
 
@@ -119,8 +142,10 @@ JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_hasHa
 JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_bindViewer(JNIEnv*,
                                                                                   jobject) {
     if (sodium_init() < 0) return 0;
-    auto viewer = ScreenViewer::bind(&ANativeWindow_release);
-    return viewer ? viewers().add(std::move(viewer)) : 0;
+    return guarded(jint{0}, [] {
+        auto viewer = ScreenViewer::bind(&ANativeWindow_release);
+        return viewer ? viewers().add(std::move(viewer)) : jint{0};
+    });
 }
 
 JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_viewerPort(JNIEnv*, jobject,
@@ -129,41 +154,52 @@ JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_viewerPor
     return viewer ? viewer->port() : 0;
 }
 
+// The one way the salt leaves native memory: for the request that names this viewer to the PC.
+JNIEXPORT jstring JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_viewerSalt(JNIEnv* env,
+                                                                                     jobject,
+                                                                                     jint handle) {
+    const auto viewer = viewers().find(handle);
+    return viewer ? hexOf(env, viewer->salt()) : nullptr;
+}
+
+JNIEXPORT jstring JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_viewerTag(JNIEnv* env,
+                                                                                    jobject,
+                                                                                    jint handle) {
+    const auto viewer = viewers().find(handle);
+    return viewer ? hexOf(env, viewer->tag()) : nullptr;
+}
+
 JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_openStream(
     JNIEnv* env, jobject, jint handle, jstring hostIp, jint hostPort, jlong streamId,
-    jbyteArray pairingKey, jbyteArray streamSalt, jboolean aes, jstring decoderName,
-    jintArray numbers) {
-    const auto viewer = viewers().find(handle);
-    sockaddr_in host{};
-    MediaKey pairing{};
-    std::array<uint8_t, STREAM_SALT_BYTES> salt{};
-    if (!viewer || !dish_net::ipv4Destination(textOf(env, hostIp).c_str(), hostPort, host) ||
-        !bytesOf(env, pairingKey, pairing) || !bytesOf(env, streamSalt, salt) ||
-        env->GetArrayLength(numbers) != static_cast<jsize>(OPEN_COUNT)) {
-        return JNI_FALSE;
-    }
-    std::array<jint, OPEN_COUNT> in{};
-    env->GetIntArrayRegion(numbers, 0, static_cast<jsize>(OPEN_COUNT), in.data());
-    LaneOffer offer;
-    offer.streamId = static_cast<uint32_t>(streamId);
-    offer.cipher = aes != JNI_FALSE ? MediaCipher::Aes256Gcm : MediaCipher::ChaCha20Poly1305;
-    offer.upKey =
-        deriveMediaKey(pairing.data(), pairing.size(), salt.data(), Direction::Up, offer.streamId);
-    offer.downKey = deriveMediaKey(pairing.data(), pairing.size(), salt.data(), Direction::Down,
-                                   offer.streamId);
-    sodium_memzero(pairing.data(), pairing.size());
-    offer.maxFrameBytes = static_cast<uint32_t>(in[OPEN_MAX_FRAME_BYTES]);
-    offer.reportEveryFrames = static_cast<uint32_t>(in[OPEN_REPORT_EVERY_FRAMES]);
+    jbyteArray pairingKey, jbyteArray streamSalt, jbyteArray viewerTag, jboolean aes,
+    jstring decoderName, jintArray numbers) {
+    return guarded(jboolean{JNI_FALSE}, [&]() -> jboolean {
+        const auto viewer = viewers().find(handle);
+        sockaddr_in host{};
+        StreamOffer offer;
+        if (!viewer || !dish_net::ipv4Destination(textOf(env, hostIp).c_str(), hostPort, host) ||
+            !bytesOf(env, pairingKey, offer.pairingKey) || !bytesOf(env, streamSalt, offer.salt) ||
+            !bytesOf(env, viewerTag, offer.viewerTag) ||
+            env->GetArrayLength(numbers) != static_cast<jsize>(OPEN_COUNT)) {
+            return JNI_FALSE;
+        }
+        std::array<jint, OPEN_COUNT> in{};
+        env->GetIntArrayRegion(numbers, 0, static_cast<jsize>(OPEN_COUNT), in.data());
+        offer.streamId = static_cast<uint32_t>(streamId);
+        offer.cipher = aes != JNI_FALSE ? MediaCipher::Aes256Gcm : MediaCipher::ChaCha20Poly1305;
+        offer.maxFrameBytes = static_cast<uint32_t>(in[OPEN_MAX_FRAME_BYTES]);
+        offer.reportEveryFrames = static_cast<uint32_t>(in[OPEN_REPORT_EVERY_FRAMES]);
 
-    ViewerParts parts;
-    parts.output = makeAAudioOutput();
-    if (offer.maxFrameBytes > 0) {
-        parts.decoder = makeCodecDecoder(PictureFormat{
-            textOf(env, decoderName), in[OPEN_IS_HEVC] != 0 ? "video/hevc" : "video/avc",
-            in[OPEN_WIDTH], in[OPEN_HEIGHT], in[OPEN_FPS], offer.maxFrameBytes});
-        if (!parts.decoder) return JNI_FALSE;
-    }
-    return viewer->open(offer, host, std::move(parts)) ? JNI_TRUE : JNI_FALSE;
+        ViewerParts parts;
+        parts.output = makeAAudioOutput();
+        if (offer.maxFrameBytes > 0) {
+            parts.decoder = makeCodecDecoder(PictureFormat{
+                textOf(env, decoderName), in[OPEN_IS_HEVC] != 0 ? "video/hevc" : "video/avc",
+                in[OPEN_WIDTH], in[OPEN_HEIGHT], in[OPEN_FPS], offer.maxFrameBytes});
+            if (!parts.decoder) return JNI_FALSE;
+        }
+        return viewer->open(offer, host, std::move(parts)) ? JNI_TRUE : JNI_FALSE;
+    });
 }
 
 JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_setSound(JNIEnv*, jobject,
@@ -199,12 +235,19 @@ JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_readViewe
     out[SLOT_ROUND_TRIP_US] = asLong(r.roundTripUs);
     out[SLOT_LATENCY_US] = asLong(r.latencyUs);
     out[SLOT_BITS_PER_SECOND] = asLong(r.bitsPerSecond);
+    out[SLOT_DECODER_SPENT] = r.decoderSpent ? 1 : 0;
+    out[SLOT_BEHIND] = r.behind ? 1 : 0;
+    out[SLOT_SHOWN_PER_SECOND] = asLong(r.shownPerSecond);
     env->SetLongArrayRegion(into, 0, static_cast<jsize>(SLOT_COUNT), out.data());
 }
 
 JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_closeViewer(JNIEnv*, jobject,
                                                                                    jint handle) {
-    if (const auto viewer = viewers().remove(handle)) viewer->close();
+    // Found until it has let go of its window, so whoever takes the window away meanwhile waits.
+    const auto viewer = viewers().find(handle);
+    if (!viewer) return;
+    viewer->close();
+    viewers().remove(handle);
 }
 
 } // extern "C"

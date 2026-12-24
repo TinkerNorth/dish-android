@@ -6,11 +6,13 @@
 // empty and are to stay so.
 
 #include <gtest/gtest.h>
+#include <opus.h>
 #include <sodium.h>
 
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <memory>
 #include <set>
 #include <string>
@@ -91,7 +93,7 @@ class ViewerLaws : public ::testing::Test {
         SoundThread sound(viewer->sound, std::make_unique<PlayingOutput>(bursts));
         ASSERT_TRUE(sound.start(true));
         lockstats::reset();
-        ASSERT_TRUE(viewer->open(stream.offer(400000, 1), host.address()));
+        ASSERT_TRUE(viewer->open(stream, 400000, 1, host.address()));
         ASSERT_TRUE(host.waitForViewer());
         // Two bytes of Opus silence, a whole 5 ms frame of it.
         const screen_sender::Bytes silence = {0xE4, 0xFF, 0xFE};
@@ -132,8 +134,26 @@ TEST_F(ViewerLaws, TheRunReachedEveryThreadAndPath) {
     EXPECT_GT(run->framesTaken, 100u);
     EXPECT_GT(run->repaired, 0u);
     EXPECT_GT(run->bursts, 10u);
-    // The counter itself works: this thread allocates.
-    EXPECT_GT(counted_heap::takenBy(ThreadRole::Other), 0u);
+}
+
+// The counter itself works, for every way there is to the heap.
+TEST(CountedHeap, SeesEveryAllocation) {
+    struct alignas(64) Wide {
+        std::array<char, 64> bytes;
+    };
+    const auto countOf = [](const auto& allocate) {
+        const uint64_t before = counted_heap::takenBy(ThreadRole::Other);
+        allocate();
+        return counted_heap::takenBy(ThreadRole::Other) - before;
+    };
+    const auto keep = [](void* volatile at) { return at; };
+    EXPECT_EQ(countOf([&] { operator delete(keep(operator new(8))); }), 1u);
+    EXPECT_EQ(countOf([&] { delete static_cast<Wide*>(keep(new Wide)); }), 1u);
+    if (!counted_heap::seesMalloc()) return;
+    EXPECT_EQ(countOf([&] { std::free(keep(std::malloc(8))); }), 1u);
+    EXPECT_EQ(countOf([&] { std::free(keep(std::calloc(8, 1))); }), 1u);
+    int error = 0;
+    EXPECT_GE(countOf([&] { opus_decoder_destroy(opus_decoder_create(48000, 2, &error)); }), 1u);
 }
 
 TEST_F(ViewerLaws, TheViewersThreadsTakeOnlyTheLocksOnTheirLists) {
@@ -155,10 +175,10 @@ TEST_F(ViewerLaws, TheViewersThreadsAllocateNothingOnceTheStreamIsOpen) {
 TEST(WholeViewerLaws, ItsThreadsTakeNoLockAndAllocateNothing) {
     ASSERT_GE(sodium_init(), 0);
     stand_ins::Seen seen;
-    const screen_rig::Stream stream;
-    const screen_sender::Lane lane = stream.lane();
     const auto viewer = ScreenViewer::bind([](ANativeWindow*) {});
     ASSERT_TRUE(viewer);
+    const screen_rig::Stream stream(5, viewer->salt());
+    const screen_sender::Lane lane = stream.lane();
     screen_host::Host host(lane, viewer->port(), screen_host::Path{0.05, 0}, 2);
     viewer->setWindow(stand_ins::windowAt(1));
     viewer->setSound(true);

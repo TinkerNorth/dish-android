@@ -43,8 +43,24 @@ constexpr bool isKnownTo(const VendorKey& key, const std::string_view decoderNam
     return startsWith(decoderName, key.decoder);
 }
 
+// How much is asked of a decoder when it is started: everything first, and less when it would not
+// start so or showed nothing.
+enum class Eagerness : uint8_t { Vendor, Platform, Plain };
+
+// The ways a decoder is started, in order. One that knows no maker's key has nothing to gain from
+// being asked for them.
+constexpr uint32_t startsOf(const std::string_view decoderName) {
+    for (const VendorKey& key : VENDOR_KEYS) {
+        if (isKnownTo(key, decoderName)) return 3;
+    }
+    return 2;
+}
+constexpr Eagerness eagernessAt(const std::string_view decoderName, const uint32_t step) {
+    return static_cast<Eagerness>(step + 3 - startsOf(decoderName));
+}
+
 // The decoders that are not told Android's own `low-latency`. The first three are reported to start
-// with it and then show little or nothing, which trying again with less cannot catch; HiSilicon's
+// with it and then show little or nothing, which costs a viewer two seconds to notice; HiSilicon's
 // refuses to start with it, and would then start without its own keys too.
 inline constexpr std::array<std::string_view, 4> NO_LOW_LATENCY = {
     "c2.amlogic.hevc.", "c2.realtek.", "OMX.realtek.", "OMX.hisi."};

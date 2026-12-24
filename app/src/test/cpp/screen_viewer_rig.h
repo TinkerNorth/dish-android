@@ -28,27 +28,42 @@ namespace screen_rig {
 
 using namespace dish_screen;
 
-inline MediaKey keyOf(const screen_sender::Bytes& bytes) {
-    MediaKey key{};
-    std::copy(bytes.begin(), bytes.end(), key.begin());
-    return key;
-}
-
+// A stream as a PC makes one, for the viewer whose salt it was told.
 struct Stream {
     screen_sender::Bytes pairing = screen_sender::pattern(32, 1);
-    screen_sender::Bytes salt = screen_sender::pattern(16, 2);
+    screen_sender::Bytes viewerSalt = screen_sender::pattern(16, 3);
     uint32_t id = 0x0A0B0C0D;
 
-    screen_sender::Lane lane() const { return {pairing, salt, id, false}; }
+    Stream() = default;
+    Stream(const uint32_t streamId, const ViewerSalt& salt)
+        : viewerSalt(salt.data(), salt.data() + salt.size()), id(streamId) {}
 
-    LaneOffer offer(const uint32_t maxFrameBytes, const uint32_t reportEvery) const {
-        LaneOffer o;
+    screen_sender::Bytes salt() const { return screen_sender::pattern(16, id); }
+    screen_sender::Lane lane() const { return {pairing, salt(), viewerSalt, id, false}; }
+
+    StreamOffer offer(const uint32_t maxFrameBytes, const uint32_t reportEvery) const {
+        StreamOffer o;
         o.streamId = id;
-        o.upKey = keyOf(screen_sender::Lane::deriveKey(pairing, salt, id, 0));
-        o.downKey = keyOf(screen_sender::Lane::deriveKey(pairing, salt, id, 1));
+        const screen_sender::Bytes hosts = salt();
+        std::copy(hosts.begin(), hosts.end(), o.salt.begin());
+        std::copy(pairing.begin(), pairing.end(), o.pairingKey.data());
+        ViewerSalt viewers;
+        std::copy(viewerSalt.begin(), viewerSalt.end(), viewers.data());
+        o.viewerTag = viewerTagOf(viewers);
         o.maxFrameBytes = maxFrameBytes;
         o.reportEveryFrames = reportEvery;
         return o;
+    }
+    StreamKeys keys() const {
+        StreamKeys k;
+        const auto derive = [this](const uint8_t direction, MediaKey& into) {
+            const screen_sender::Bytes key =
+                screen_sender::Lane::deriveKey(pairing, salt(), viewerSalt, id, direction);
+            std::copy(key.begin(), key.end(), into.data());
+        };
+        derive(0, k.up);
+        derive(1, k.down);
+        return k;
     }
 };
 
@@ -81,13 +96,15 @@ class Viewer {
     uint16_t port() const { return mediaSocketPort(sock_); }
     int socket() const { return sock_; }
 
-    bool open(const LaneOffer& offer, const sockaddr_in& host) {
+    bool open(const Stream& stream, const uint32_t maxFrameBytes, const uint32_t reportEvery,
+              const sockaddr_in& host) {
         MediaReceiver::Wakes wakes;
         wakes.context = this;
         wakes.frameReady = [](void* self) { static_cast<Viewer*>(self)->wake_.notify(); };
         wakes.soundReady = [](void*) {};
-        receiver = std::make_unique<MediaReceiver>(sock_, host, offer, clock, link, sound, counters,
-                                                   wakes);
+        receiver =
+            std::make_unique<MediaReceiver>(sock_, host, stream.offer(maxFrameBytes, reportEvery),
+                                            stream.keys(), clock, link, sound, counters, wakes);
         stopping_ = false;
         decoder_ = std::thread([this] { decode(); });
         return receiver->start();
@@ -100,10 +117,17 @@ class Viewer {
         if (decoder_.joinable()) decoder_.join();
     }
 
-    // The decoder loses everything, as after an error or with its surface.
-    void breakTheDecoder() {
+    // The decoder loses everything, as after an error or with its surface, and may take a while
+    // until it can be used again.
+    void breakTheDecoder(const bool pauses = false) {
+        isPaused_ = pauses;
         breaking_ = true;
         wake_.notify();
+    }
+    void repairTheDecoder() {
+        isPaused_ = false;
+        link.takesKeyframe.store(true);
+        receiver->wake();
     }
 
     size_t takenCount() const { return takenCount_.load(std::memory_order_acquire); }
@@ -118,10 +142,11 @@ class Viewer {
   private:
     void decode() {
         setThreadRole(ThreadRole::PictureDecode);
-        link.hasWindow.store(true);
+        link.takesKeyframe.store(true);
         uint32_t life = link.life.load();
         while (!stopping_.load()) {
             if (breaking_.exchange(false)) {
+                link.takesKeyframe.store(!isPaused_);
                 life = link.life.fetch_add(1) + 1;
                 receiver->wake();
             }
@@ -133,7 +158,7 @@ class Viewer {
     }
 
     void take(const ReadyFrame& frame, const uint32_t life) {
-        if (frame.life == life) {
+        if (frame.life == life && !isPaused_) {
             const size_t at = takenCount_.load(std::memory_order_relaxed);
             if (at < MOST_TAKEN) {
                 taken_[at] =
@@ -149,6 +174,7 @@ class Viewer {
     dish_hot::WorkerWake wake_;
     std::atomic<bool> stopping_{false};
     std::atomic<bool> breaking_{false};
+    std::atomic<bool> isPaused_{false};
     std::array<Taken, MOST_TAKEN> taken_{};
     std::atomic<size_t> takenCount_{0};
     std::thread decoder_;

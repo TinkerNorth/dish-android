@@ -5,7 +5,10 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
 #include <fstream>
+#include <new>
 #include <sstream>
 #include <string>
 
@@ -16,6 +19,9 @@ using dish_screen::Direction;
 using dish_screen::MediaCipher;
 using dish_screen::MediaKey;
 using dish_screen::MediaSeal;
+using dish_screen::PairingKey;
+using dish_screen::StreamSalt;
+using dish_screen::ViewerSalt;
 using screen_sender::Bytes;
 using screen_sender::fromHex;
 using screen_sender::toHex;
@@ -27,11 +33,19 @@ class MediaCrypto : public ::testing::Test {
     static void SetUpTestSuite() { ASSERT_GE(sodium_init(), 0); }
 };
 
+template <typename Out> Out filledFrom(const char* hex) {
+    const Bytes bytes = fromHex(hex);
+    Out out{};
+    EXPECT_EQ(bytes.size(), out.size());
+    std::copy(bytes.begin(), bytes.end(), out.data());
+    return out;
+}
+
 MediaKey keyFor(const Direction direction) {
-    const Bytes pairing = fromHex(screen_vectors::kPairingKey);
-    const Bytes salt = fromHex(screen_vectors::kStreamSalt);
-    return dish_screen::deriveMediaKey(pairing.data(), pairing.size(), salt.data(), direction,
-                                       screen_vectors::kStreamId);
+    return dish_screen::deriveMediaKey(filledFrom<PairingKey>(screen_vectors::kPairingKey),
+                                       filledFrom<StreamSalt>(screen_vectors::kStreamSalt),
+                                       filledFrom<ViewerSalt>(screen_vectors::kViewerSalt),
+                                       direction, screen_vectors::kStreamId);
 }
 
 bool isAes(const char* aead) { return std::string(aead) == "aes256gcm"; }
@@ -47,6 +61,19 @@ TEST_F(MediaCrypto, DerivesTheKeyOfEachDirection) {
     const MediaKey down = keyFor(Direction::Down);
     EXPECT_EQ(toHex(up.data(), up.size()), screen_vectors::kUpKey);
     EXPECT_EQ(toHex(down.data(), down.size()), screen_vectors::kDownKey);
+}
+
+TEST_F(MediaCrypto, NamesAViewerByTheTagOfItsSalt) {
+    const auto tag = dish_screen::viewerTagOf(filledFrom<ViewerSalt>(screen_vectors::kViewerSalt));
+    EXPECT_EQ(toHex(tag.data(), tag.size()), screen_vectors::kViewerTag);
+}
+
+TEST_F(MediaCrypto, ASecretIsWipedWhenItGoes) {
+    alignas(MediaKey) std::array<uint8_t, sizeof(MediaKey)> memory{};
+    auto* const key = new (memory.data()) MediaKey(keyFor(Direction::Up));
+    ASSERT_NE(toHex(memory.data(), memory.size()), std::string(64, '0'));
+    key->~MediaKey();
+    EXPECT_EQ(toHex(memory.data(), memory.size()), std::string(64, '0'));
 }
 
 TEST_F(MediaCrypto, SealsAndOpensEveryVectorDatagram) {

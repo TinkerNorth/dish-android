@@ -5,6 +5,7 @@
 
     python3 -m unittest discover -s scripts -p 'screen_reference_test.py' -t scripts
 """
+import hashlib
 import subprocess
 import sys
 import tempfile
@@ -15,6 +16,14 @@ ROOT = Path(__file__).resolve().parent.parent
 REFERENCE = ROOT / "tools" / "screen-reference" / "screen_reference.py"
 VECTORS = ROOT / "app" / "src" / "test" / "cpp" / "screen-vectors"
 FILES = ("screen_vectors.h", "screen-v1.json")
+# The PC's side owns the reference and its vectors; this repository holds copies. These are the
+# files' Git object ids in the satellite's commit 6f6c2c76b17319ae56b5b008352c51d27ba05edf.
+# `git rev-parse <commit>:<path>` there answers them.
+PCS_FILES = {
+    VECTORS / "screen-v1.json": "45f54aefac3565eef67c06ee7f9c6d3ecb373504",
+    VECTORS / "screen_vectors.h": "4524468f20e9340c5617b1e9c50db4ba9dcbbcba",
+    REFERENCE: "5c25fc99f1a5ecd1a34435d669ddfd5f055a8d9d",
+}
 GATE = "tools/screen-reference/screen_reference.py --check --dir app/src/test/cpp/screen-vectors"
 
 
@@ -23,7 +32,16 @@ def check(directory):
     return subprocess.run(command, capture_output=True, text=True, check=False)
 
 
+def object_id(content):
+    return hashlib.sha1(b"blob %d\0" % len(content) + content, usedforsecurity=False).hexdigest()
+
+
 class ScreenReferenceTest(unittest.TestCase):
+    def test_the_copies_are_the_files_of_the_pcs_side(self):
+        for path, expected in PCS_FILES.items():
+            with self.subTest(path=path.name):
+                self.assertEqual(object_id(path.read_bytes()), expected)
+
     def test_the_committed_vectors_are_what_the_reference_writes(self):
         result = check(VECTORS)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

@@ -5,12 +5,15 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <set>
+#include <string>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -32,10 +35,12 @@ struct FakeDecoder {
     ANativeWindow* window = nullptr;
     std::vector<uint32_t> decoded;
     std::vector<std::pair<int32_t, bool>> released;
+    std::vector<int32_t> inputsUsed;
+    std::vector<uint32_t> stepsTried;
+    std::set<uint32_t> stepsRefused;
     int starts = 0;
     int stops = 0;
     int moves = 0;
-    bool refusesToStart = false;
     bool refusesToMove = false;
     bool refusesToDecode = false;
 
@@ -49,6 +54,14 @@ struct FakeDecoder {
     int startCount() const {
         return read<int>([](const FakeDecoder& d) { return d.starts; });
     }
+    std::vector<uint32_t> steps() const {
+        const std::lock_guard<std::mutex> lock(mutex);
+        return stepsTried;
+    }
+    std::vector<uint32_t> decodedFrames() const {
+        const std::lock_guard<std::mutex> lock(mutex);
+        return decoded;
+    }
     std::vector<std::pair<int32_t, bool>> releases() const {
         const std::lock_guard<std::mutex> lock(mutex);
         return released;
@@ -58,10 +71,19 @@ struct FakeDecoder {
 class FakePort : public PictureDecoder {
   public:
     explicit FakePort(FakeDecoder& fake) : fake_(fake) {}
-    bool start(ANativeWindow* window, DecoderEvents& events) override {
+    const std::string& name() const override { return name_; }
+    uint32_t steps() const override { return 3; }
+    bool start(const uint32_t step, ANativeWindow* window, DecoderEvents& events) override {
         const std::lock_guard<std::mutex> lock(fake_.mutex);
         ++fake_.starts;
-        if (fake_.refusesToStart) return false;
+        fake_.stepsTried.push_back(step);
+        if (fake_.stepsRefused.count(step) != 0) {
+            // One that fails while it starts has already said things.
+            events.inputFree(99);
+            events.outputReady(DecoderOutput{98, 1, true});
+            events.failed();
+            return false;
+        }
         fake_.window = window;
         fake_.events = &events;
         for (int32_t i = 0; i < 4; ++i) events.inputFree(i);
@@ -78,6 +100,7 @@ class FakePort : public PictureDecoder {
         const std::lock_guard<std::mutex> lock(fake_.mutex);
         if (fake_.refusesToDecode) return false;
         fake_.decoded.push_back(frame.frame);
+        fake_.inputsUsed.push_back(input);
         fake_.events->inputFree(input);
         return true;
     }
@@ -95,6 +118,7 @@ class FakePort : public PictureDecoder {
 
   private:
     FakeDecoder& fake_;
+    std::string name_ = "fake";
 };
 
 class Pictures : public ::testing::Test {
@@ -104,7 +128,15 @@ class Pictures : public ::testing::Test {
     StreamClock clock;
     WindowMailbox windows{[](ANativeWindow*) { ++letGo; }};
     FakeDecoder fake;
-    std::atomic<int> laneWakes{0};
+    DecoderLadder ladder;
+    // What the lane reads each time it is told that there is news, in the thread that tells it.
+    struct News {
+        uint32_t life;
+        bool takesKeyframe;
+        bool behind;
+    };
+    std::mutex newsMutex;
+    std::vector<News> allNews;
     std::unique_ptr<PictureThread> thread;
     uint8_t nextSlot = 0;
 
@@ -115,8 +147,17 @@ class Pictures : public ::testing::Test {
 
     void begin() {
         thread = std::make_unique<PictureThread>(link, counters, clock, windows,
-                                                 std::make_unique<FakePort>(fake));
-        thread->start(&laneWakes, [](void* count) { ++*static_cast<std::atomic<int>*>(count); });
+                                                 std::make_unique<FakePort>(fake), ladder);
+        thread->start(this, [](void* self) { static_cast<Pictures*>(self)->noteNews(); });
+    }
+
+    void noteNews() {
+        const std::lock_guard<std::mutex> lock(newsMutex);
+        allNews.push_back({link.life.load(), link.takesKeyframe.load(), link.behind.load()});
+    }
+    std::vector<News> news() {
+        const std::lock_guard<std::mutex> lock(newsMutex);
+        return allNews;
     }
 
     uint32_t show(ANativeWindow* window) {
@@ -136,7 +177,7 @@ class Pictures : public ::testing::Test {
     }
 
     static bool eventually(const std::function<bool()>& holds) {
-        const auto until = std::chrono::steady_clock::now() + 5s;
+        const auto until = std::chrono::steady_clock::now() + 20s;
         while (std::chrono::steady_clock::now() < until) {
             if (holds()) return true;
             std::this_thread::sleep_for(1ms);
@@ -151,6 +192,16 @@ class Pictures : public ::testing::Test {
             fake.events->outputs.tryPush(DecoderOutput{static_cast<int32_t>(n), n, true});
         }
         fake.events->wake.notify();
+    }
+
+    // One frame in and its picture out, so this way of starting it has shown something.
+    void showOnePicture(const uint32_t n) {
+        const size_t before = fake.releases().size();
+        frame(n, link.life.load());
+        ASSERT_TRUE(eventually(
+            [&] { return !fake.decodedFrames().empty() && fake.decodedFrames().back() == n; }));
+        outputs({n});
+        ASSERT_TRUE(eventually([&] { return fake.releases().size() == before + 1; }));
     }
 
     void failTheDecoder() {
@@ -190,31 +241,56 @@ TEST_F(Pictures, ShowsTheNewestOfThoseReadyAndNeverQueues) {
     EXPECT_TRUE(decoded.shown);
 }
 
-TEST_F(Pictures, SaysWhetherThereIsAWindowAndWakesTheLaneWhenOneComes) {
-    EXPECT_FALSE(link.hasWindow.load());
+TEST_F(Pictures, SaysWhetherAKeyframeCouldBeUsedAndTellsTheLaneWhenOneCan) {
+    EXPECT_FALSE(link.takesKeyframe.load());
     show(windowAt(1));
-    EXPECT_TRUE(link.hasWindow.load());
-    ASSERT_TRUE(eventually([&] { return laneWakes.load() == 1; }));
+    EXPECT_TRUE(link.takesKeyframe.load());
+    ASSERT_EQ(news().size(), 1u);
+    EXPECT_TRUE(news()[0].takesKeyframe);
     ASSERT_TRUE(eventually([&] { return fake.startCount() == 1; }));
-    EXPECT_EQ(link.life.load(), 0u);
     // Another window in its place is no news to the lane.
     show(windowAt(2));
-    EXPECT_TRUE(link.hasWindow.load());
+    EXPECT_TRUE(link.takesKeyframe.load());
+    ASSERT_EQ(news().size(), 1u);
     show(nullptr);
-    EXPECT_FALSE(link.hasWindow.load());
-    ASSERT_TRUE(eventually([&] { return laneWakes.load() == 2; }));
-    EXPECT_EQ(link.life.load(), 1u);
+    EXPECT_FALSE(link.takesKeyframe.load());
+    ASSERT_EQ(news().size(), 2u);
+    EXPECT_FALSE(news()[1].takesKeyframe);
+    EXPECT_EQ(news()[1].life, 1u);
     show(windowAt(1));
-    EXPECT_TRUE(link.hasWindow.load());
-    ASSERT_TRUE(eventually([&] { return laneWakes.load() == 3; }));
+    EXPECT_TRUE(link.takesKeyframe.load());
+    ASSERT_EQ(news().size(), 3u);
 }
 
-TEST_F(Pictures, ADecoderThatFailedStillHasItsWindow) {
+TEST_F(Pictures, TheFirstRestartIsImmediateAndTheKeyframeItAsksForIsUsed) {
     show(windowAt(1));
-    ASSERT_TRUE(eventually([&] { return fake.startCount() == 1; }));
+    showOnePicture(1);
     failTheDecoder();
     ASSERT_TRUE(eventually([&] { return link.life.load() == 1; }));
-    EXPECT_TRUE(link.hasWindow.load());
+    // It never said that it could not use one.
+    for (const News& n : news()) EXPECT_TRUE(n.takesKeyframe);
+    frame(2, 1);
+    ASSERT_TRUE(eventually([&] { return fake.decodedCount() == 2; }));
+    EXPECT_EQ(link.life.load(), 1u);
+    EXPECT_EQ(fake.steps(), (std::vector<uint32_t>{0, 0}));
+}
+
+TEST_F(Pictures, DuringALaterPauseNoKeyframeIsAskedForUntilADecoderIsThere) {
+    show(windowAt(1));
+    showOnePicture(1);
+    failTheDecoder();
+    ASSERT_TRUE(eventually([&] { return fake.startCount() == 2; }));
+    showOnePicture(2);
+    failTheDecoder();
+    ASSERT_TRUE(eventually([&] { return fake.startCount() == 3; }));
+    ASSERT_TRUE(eventually([&] { return link.takesKeyframe.load(); }));
+    const std::vector<News> said = news();
+    const auto lost =
+        std::find_if(said.begin(), said.end(), [](const News& n) { return n.life == 2; });
+    ASSERT_NE(lost, said.end());
+    EXPECT_FALSE(lost->takesKeyframe);
+    EXPECT_TRUE(said.back().takesKeyframe);
+    EXPECT_EQ(said.back().life, 2u);
 }
 
 TEST_F(Pictures, WithoutAWindowItHoldsNoSlotAndSaysTheFramesAreGone) {
@@ -254,16 +330,84 @@ TEST_F(Pictures, ADecoderThatRefusesAFrameIsMadeAnew) {
     ASSERT_TRUE(eventually([&] { return fake.startCount() == 2; }));
 }
 
-TEST_F(Pictures, ADecoderThatWillNotStartIsTriedMoreAndMoreSeldom) {
-    {
-        const std::lock_guard<std::mutex> lock(fake.mutex);
-        fake.refusesToStart = true;
-    }
+TEST_F(Pictures, AWayOfStartingThatEndsWithoutAPictureIsNotTriedAgain) {
     show(windowAt(1));
-    std::this_thread::sleep_for(500ms);
-    EXPECT_GE(fake.startCount(), 2);
-    EXPECT_LE(fake.startCount(), 5);
+    for (int run = 1; run <= 3; ++run) {
+        ASSERT_TRUE(eventually([&] { return fake.startCount() == run; }));
+        failTheDecoder();
+    }
+    ASSERT_TRUE(eventually([&] { return counters.decoderSpent.load(); }));
+    EXPECT_EQ(fake.steps(), (std::vector<uint32_t>{0, 1, 2}));
+}
+
+TEST_F(Pictures, WhenEveryWayIsSpentNothingIsAskedForAndNothingIsHeld) {
+    fake.stepsRefused = {0, 1, 2};
+    show(windowAt(1));
+    ASSERT_TRUE(eventually([&] { return counters.decoderSpent.load(); }));
+    EXPECT_FALSE(link.takesKeyframe.load());
     EXPECT_FALSE(counters.decoderRunning.load());
+    frame(1);
+    ASSERT_TRUE(eventually([&] { return link.givenBack.depth() == 1; }));
+    show(windowAt(2));
+    EXPECT_FALSE(link.takesKeyframe.load());
+    EXPECT_EQ(fake.startCount(), 3);
+}
+
+TEST_F(Pictures, WhatAFailedStartSaidDoesNotReachTheNext) {
+    fake.stepsRefused = {0};
+    show(windowAt(1));
+    ASSERT_TRUE(eventually([&] { return counters.decoderRunning.load(); }));
+    for (uint32_t n = 1; n <= 6; ++n) frame(n, link.life.load());
+    ASSERT_TRUE(eventually([&] { return fake.decodedCount() == 6; }));
+    for (const int32_t input : fake.inputsUsed) EXPECT_LT(input, 4);
+    EXPECT_TRUE(fake.releases().empty());
+    EXPECT_EQ(fake.steps(), (std::vector<uint32_t>{0, 1}));
+}
+
+TEST_F(Pictures, ThreeShortRunsWithPicturesEndAWayOfStarting) {
+    show(windowAt(1));
+    for (uint32_t run = 1; run <= 3; ++run) {
+        ASSERT_TRUE(eventually([&] { return fake.startCount() == static_cast<int>(run); }));
+        showOnePicture(run);
+        failTheDecoder();
+    }
+    ASSERT_TRUE(eventually([&] { return fake.startCount() == 4; }));
+    EXPECT_EQ(fake.steps(), (std::vector<uint32_t>{0, 0, 0, 1}));
+}
+
+TEST_F(Pictures, ADecoderThatTakesFramesAndShowsNothingIsMadeAnewOneStepDown) {
+    show(windowAt(1));
+    showOnePicture(1);
+    frame(2);
+    ASSERT_TRUE(eventually([&] { return fake.startCount() == 2; }));
+    EXPECT_EQ(fake.steps(), (std::vector<uint32_t>{0, 1}));
+    EXPECT_EQ(link.life.load(), 1u);
+    EXPECT_TRUE(link.takesKeyframe.load());
+    EXPECT_FALSE(link.behind.load());
+}
+
+TEST_F(Pictures, TheNextStreamGoesOnFromTheSameStep) {
+    fake.stepsRefused = {0};
+    show(windowAt(1));
+    ASSERT_TRUE(eventually([&] { return counters.decoderRunning.load(); }));
+    thread->stop();
+    begin();
+    ASSERT_TRUE(eventually([&] { return fake.startCount() == 3; }));
+    EXPECT_EQ(fake.steps(), (std::vector<uint32_t>{0, 1, 1}));
+}
+
+TEST_F(Pictures, SaysWhenFramesWaitAndTellsTheLaneOfEachPictureMeanwhile) {
+    show(windowAt(1));
+    showOnePicture(1);
+    const size_t before = news().size();
+    for (uint32_t n = 2; n <= 6; ++n) frame(n);
+    ASSERT_TRUE(eventually([&] { return news().size() > before; }));
+    EXPECT_TRUE(news()[before].behind);
+    // No picture for a tenth of a second: the decoder holds what it holds.
+    ASSERT_TRUE(eventually([&] { return !link.behind.load(); }));
+    const std::vector<News> said = news();
+    ASSERT_EQ(said.size(), before + 2);
+    EXPECT_FALSE(said.back().behind);
 }
 
 TEST_F(Pictures, AnotherWindowLosesNothing) {

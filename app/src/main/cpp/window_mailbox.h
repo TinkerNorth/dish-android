@@ -38,6 +38,8 @@ class WindowMailbox {
 
     // The picture thread's side.
     void beginReading() noexcept { hasReader_.store(true, std::memory_order_seq_cst); }
+    // There will be no picture thread after all.
+    void neverRead() noexcept { hasReader_.store(false, std::memory_order_seq_cst); }
     bool hasNews() const noexcept {
         return waiting_.load(std::memory_order_seq_cst) != unchanged() ||
                posted_.load(std::memory_order_seq_cst) != served_.load(std::memory_order_seq_cst);

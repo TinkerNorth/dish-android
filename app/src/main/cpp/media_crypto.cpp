@@ -3,6 +3,7 @@
 
 #include "media_crypto.h"
 
+#include <algorithm>
 #include <cstring>
 
 #include "bits.h"
@@ -14,6 +15,8 @@ namespace {
 
 constexpr char MEDIA_INFO[] = "satellite-media-v1";
 constexpr size_t MEDIA_INFO_BYTES = sizeof(MEDIA_INFO) - 1;
+constexpr char VIEWER_TAG_INFO[] = "satellite-viewer-tag";
+constexpr size_t VIEWER_TAG_INFO_BYTES = sizeof(VIEWER_TAG_INFO) - 1;
 constexpr size_t NONCE_BYTES = 12;
 constexpr size_t NONCE_ZERO_BYTES = 4;
 constexpr size_t STREAM_ID_BYTES = 4;
@@ -35,29 +38,40 @@ Nonce nonceOf(const uint64_t packetNumber) noexcept {
 
 bool hasHardwareAes() noexcept { return crypto_aead_aes256gcm_is_available() != 0; }
 
-MediaKey deriveMediaKey(const uint8_t* pairingKey, const size_t pairingKeyLen,
-                        const uint8_t* streamSalt, const Direction direction,
+MediaKey deriveMediaKey(const PairingKey& pairingKey, const StreamSalt& streamSalt,
+                        const ViewerSalt& viewerSalt, const Direction direction,
                         const uint32_t streamId) noexcept {
+    Secret<STREAM_SALT_BYTES + ViewerSalt::BYTES> salt;
+    std::copy(streamSalt.begin(), streamSalt.end(), salt.data());
+    std::copy_n(viewerSalt.data(), viewerSalt.size(), salt.data() + STREAM_SALT_BYTES);
+
     std::array<uint8_t, MEDIA_INFO_BYTES + 1 + STREAM_ID_BYTES> info{};
     std::memcpy(info.data(), MEDIA_INFO, MEDIA_INFO_BYTES);
     info[MEDIA_INFO_BYTES] = static_cast<uint8_t>(direction);
     dish_bits::storeBe32(info.data() + MEDIA_INFO_BYTES + 1, streamId);
 
-    std::array<uint8_t, crypto_kdf_hkdf_sha256_KEYBYTES> extracted{};
-    MediaKey key{};
-    crypto_kdf_hkdf_sha256_extract(extracted.data(), streamSalt, STREAM_SALT_BYTES, pairingKey,
-                                   pairingKeyLen);
+    Secret<crypto_kdf_hkdf_sha256_KEYBYTES> extracted;
+    MediaKey key;
+    crypto_kdf_hkdf_sha256_extract(extracted.data(), salt.data(), salt.size(), pairingKey.data(),
+                                   pairingKey.size());
     crypto_kdf_hkdf_sha256_expand(key.data(), key.size(),
                                   reinterpret_cast<const char*>(info.data()), info.size(),
                                   extracted.data());
-    sodium_memzero(extracted.data(), extracted.size());
     return key;
 }
 
-MediaSeal::~MediaSeal() {
-    sodium_memzero(key_.data(), key_.size());
-    sodium_memzero(&aes_, sizeof(aes_));
+ViewerTag viewerTagOf(const ViewerSalt& salt) noexcept {
+    Secret<VIEWER_TAG_INFO_BYTES + ViewerSalt::BYTES> named;
+    std::memcpy(named.data(), VIEWER_TAG_INFO, VIEWER_TAG_INFO_BYTES);
+    std::copy_n(salt.data(), salt.size(), named.data() + VIEWER_TAG_INFO_BYTES);
+    std::array<uint8_t, crypto_hash_sha256_BYTES> digest{};
+    crypto_hash_sha256(digest.data(), named.data(), named.size());
+    ViewerTag tag{};
+    std::copy_n(digest.begin(), tag.size(), tag.begin());
+    return tag;
 }
+
+MediaSeal::~MediaSeal() { sodium_memzero(&aes_, sizeof(aes_)); }
 
 bool MediaSeal::arm(const MediaCipher cipher, const MediaKey& key,
                     const uint32_t streamId) noexcept {

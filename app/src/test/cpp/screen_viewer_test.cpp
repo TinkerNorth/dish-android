@@ -8,9 +8,11 @@
 #include <gtest/gtest.h>
 #include <sodium.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <memory>
+#include <thread>
 #include <utility>
 
 #include "screen_host.h"
@@ -37,7 +39,11 @@ class WholeViewer : public ::testing::Test {
     static void SetUpTestSuite() { ASSERT_GE(sodium_init(), 0); }
 
     Seen seen;
+    std::chrono::steady_clock::duration longest{};
     std::unique_ptr<ScreenViewer> viewer = ScreenViewer::bind([](ANativeWindow*) {});
+
+    // A stream the PC makes for this viewer.
+    Stream streamFor(const uint32_t id = 5) const { return {id, viewer->salt()}; }
 
     ViewerParts parts() {
         return {std::make_unique<InstantDecoder>(seen), std::make_unique<NoSound>(seen)};
@@ -47,9 +53,9 @@ class WholeViewer : public ::testing::Test {
 } // namespace
 
 TEST_F(WholeViewer, ShowsAStreamOnItsWindowAndCountsIt) {
-    const Stream stream;
-    const screen_sender::Lane lane = stream.lane();
     ASSERT_TRUE(viewer);
+    const Stream stream = streamFor();
+    const screen_sender::Lane lane = stream.lane();
     Host host(lane, viewer->port(), Path{}, 2);
     viewer->setWindow(windowAt(1));
     EXPECT_EQ(viewer->read().phase, ViewerPhase::Opening);
@@ -82,7 +88,7 @@ TEST_F(WholeViewer, ShowsAStreamOnItsWindowAndCountsIt) {
 }
 
 TEST_F(WholeViewer, AReplacementArrivesOnTheSamePortAndWindow) {
-    const Stream first;
+    const Stream first = streamFor();
     const screen_sender::Lane firstLane = first.lane();
     Host before(firstLane, viewer->port(), Path{}, 0);
     viewer->setWindow(windowAt(4));
@@ -92,8 +98,7 @@ TEST_F(WholeViewer, AReplacementArrivesOnTheSamePortAndWindow) {
     ASSERT_TRUE(eventually([&] { return viewer->read().phase == ViewerPhase::Ended; }));
     EXPECT_EQ(viewer->read().endReason, 12u);
 
-    Stream second;
-    second.id = 9;
+    const Stream second = streamFor(9);
     const screen_sender::Lane secondLane = second.lane();
     Host after(secondLane, viewer->port(), Path{}, 0);
     ASSERT_TRUE(viewer->open(second.offer(MAX_FRAME, 1), after.address(), parts()));
@@ -105,7 +110,7 @@ TEST_F(WholeViewer, AReplacementArrivesOnTheSamePortAndWindow) {
 }
 
 TEST_F(WholeViewer, PlaysSoundOnlyWhenAskedToEvenIfAskedBeforeTheStream) {
-    const Stream stream;
+    const Stream stream = streamFor();
     const screen_sender::Lane lane = stream.lane();
     Host host(lane, viewer->port(), Path{}, 0);
     viewer->setSound(true);
@@ -118,7 +123,7 @@ TEST_F(WholeViewer, PlaysSoundOnlyWhenAskedToEvenIfAskedBeforeTheStream) {
 }
 
 TEST_F(WholeViewer, SaysWhenItStallsAndWhenThePcHasGoneSilent) {
-    const Stream stream;
+    const Stream stream = streamFor();
     const screen_sender::Lane lane = stream.lane();
     Host host(lane, viewer->port(), Path{}, 0);
     ASSERT_TRUE(viewer->open(stream.offer(MAX_FRAME, 1), host.address(), parts()));
@@ -127,9 +132,123 @@ TEST_F(WholeViewer, SaysWhenItStallsAndWhenThePcHasGoneSilent) {
     EXPECT_TRUE(eventually([&] { return viewer->read().phase == ViewerPhase::Silent; }, 7));
 }
 
-TEST_F(WholeViewer, ClosesWhileOthersAreStillCallingIt) {
-    const Stream stream;
+TEST_F(WholeViewer, OpensOnlyAStreamMadeForItAndEachOnce) {
+    const Stream stream = streamFor();
     const screen_sender::Lane lane = stream.lane();
+    Host host(lane, viewer->port(), Path{}, 0);
+    viewer->setWindow(windowAt(1));
+    // One that was offered to an earlier process of the app.
+    const auto earlier = ScreenViewer::bind([](ANativeWindow*) {});
+    const Stream others(5, earlier->salt());
+    EXPECT_FALSE(viewer->open(others.offer(MAX_FRAME, 1), host.address(), parts()));
+    ASSERT_TRUE(viewer->open(stream.offer(MAX_FRAME, 1), host.address(), parts()));
+    ASSERT_TRUE(host.waitForViewer());
+    EXPECT_FALSE(viewer->open(stream.offer(MAX_FRAME, 1), host.address(), parts()));
+    // The refusal left the stream that is open alone.
+    host.frame(4000, 8ms);
+    EXPECT_TRUE(eventually([&] { return viewer->read().framesShown == 1; }));
+    viewer->close();
+    EXPECT_FALSE(viewer->open(streamFor(6).offer(MAX_FRAME, 1), host.address(), parts()));
+}
+
+TEST_F(WholeViewer, ASlowDecoderShowsFewerPicturesAndLosesNone) {
+    const Stream stream = streamFor();
+    const screen_sender::Lane lane = stream.lane();
+    Host host(lane, viewer->port(), Path{}, 0);
+    viewer->setWindow(windowAt(1));
+    ViewerParts slow;
+    slow.decoder = std::make_unique<stand_ins::SlowDecoder>(30ms, 0);
+    ASSERT_TRUE(viewer->open(stream.offer(MAX_FRAME, 1), host.address(), std::move(slow)));
+    ASSERT_TRUE(host.waitForViewer());
+    // Until the first picture is acknowledged this PC has nothing else to predict from.
+    host.frame(2000, 100ms);
+    ASSERT_TRUE(eventually([&] {
+        host.listen(1ms);
+        return host.reports().back().ackFrame == 1;
+    }));
+    host.playFor(3000ms, 2000, 8ms);
+    EXPECT_EQ(viewer->read().framesLost, 0u);
+    EXPECT_EQ(host.keyframesSent(), 1u);
+    bool wasBehind = false;
+    for (const auto& report : host.reports()) {
+        wasBehind = wasBehind || report.behind;
+        EXPECT_FALSE(report.gap);
+    }
+    EXPECT_TRUE(wasBehind);
+}
+
+TEST_F(WholeViewer, ADecoderThatHoldsPicturesBackShowsTheLastOneOfAStillScreen) {
+    const Stream stream = streamFor();
+    const screen_sender::Lane lane = stream.lane();
+    Host host(lane, viewer->port(), Path{}, 0);
+    viewer->setWindow(windowAt(1));
+    ViewerParts holding;
+    holding.decoder = std::make_unique<stand_ins::SlowDecoder>(1ms, 2);
+    ASSERT_TRUE(viewer->open(stream.offer(MAX_FRAME, 1), host.address(), std::move(holding)));
+    ASSERT_TRUE(host.waitForViewer());
+    for (int n = 0; n < 20; ++n) host.frame(4000, 8ms);
+    host.listen(20ms);
+    EXPECT_LT(host.reports().back().ackFrame, 20u);
+    EXPECT_GE(host.goStill(8ms), 2);
+    EXPECT_GE(host.reports().back().ackFrame, 20u);
+}
+
+// Whatever becomes of the stream meanwhile: when the call that takes the window away returns, no
+// decoder has it.
+TEST_F(WholeViewer, ATakenWindowIsFreeAlsoWhileAStreamIsReplacedOrCloses) {
+    const Stream first = streamFor(1);
+    const screen_sender::Lane lane = first.lane();
+    Host host(lane, viewer->port(), Path{}, 0);
+    seen.stopTakesMs = 30;
+    for (uint32_t id = 2; id < 12; ++id) {
+        viewer = ScreenViewer::bind([](ANativeWindow*) {});
+        ASSERT_TRUE(viewer->open(streamFor(1).offer(MAX_FRAME, 1), host.address(), parts()));
+        viewer->setWindow(windowAt(1));
+        ASSERT_TRUE(eventually([&] { return seen.window.load() == windowAt(1); }));
+        std::atomic<bool> isBusy{false};
+        std::thread interrupter([&] {
+            isBusy = true;
+            if (id % 2 == 0) {
+                viewer->close();
+            } else {
+                EXPECT_TRUE(
+                    viewer->open(streamFor(id).offer(MAX_FRAME, 1), host.address(), parts()));
+            }
+        });
+        while (!isBusy.load()) std::this_thread::yield();
+        std::this_thread::sleep_for(std::chrono::milliseconds(id));
+        viewer->setWindow(nullptr);
+        EXPECT_EQ(seen.window.load(), nullptr) << id;
+        interrupter.join();
+        EXPECT_EQ(seen.window.load(), nullptr) << id;
+    }
+}
+
+TEST_F(WholeViewer, AWindowThatComesWhileAStreamOpensIsShownOnAtOnce) {
+    const Stream first = streamFor(1);
+    const screen_sender::Lane lane = first.lane();
+    Host host(lane, viewer->port(), Path{}, 0);
+    for (int round = 0; round < 40; ++round) {
+        viewer = ScreenViewer::bind([](ANativeWindow*) {});
+        std::thread opener([&] {
+            EXPECT_TRUE(viewer->open(streamFor(1).offer(MAX_FRAME, 1), host.address(), parts()));
+        });
+        std::this_thread::sleep_for(std::chrono::microseconds(round * 10));
+        viewer->setWindow(windowAt(7));
+        opener.join();
+        const auto opened = std::chrono::steady_clock::now();
+        ASSERT_TRUE(eventually([&] { return seen.window.load() == windowAt(7); }));
+        const auto took = std::chrono::steady_clock::now() - opened;
+        longest = std::max(longest, took);
+        viewer->close();
+    }
+    // A thread that was not woken would have slept a whole second.
+    EXPECT_LT(longest, 900ms);
+}
+
+TEST_F(WholeViewer, ClosesWhileOthersAreStillCallingIt) {
+    const Stream first = streamFor(1);
+    const screen_sender::Lane lane = first.lane();
     Host host(lane, viewer->port(), Path{}, 0);
     std::atomic<bool> stop{false};
     std::thread reader([&] {
@@ -142,11 +261,11 @@ TEST_F(WholeViewer, ClosesWhileOthersAreStillCallingIt) {
             viewer->setSound(true);
         }
     });
-    for (int i = 0; i < 20; ++i) {
-        ASSERT_TRUE(viewer->open(stream.offer(MAX_FRAME, 1), host.address(), parts()));
+    for (uint32_t id = 1; id <= 20; ++id) {
+        ASSERT_TRUE(viewer->open(streamFor(id).offer(MAX_FRAME, 1), host.address(), parts()));
         std::this_thread::sleep_for(3ms);
-        viewer->close();
     }
+    viewer->close();
     stop = true;
     reader.join();
     turner.join();

@@ -5,9 +5,13 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <map>
+#include <set>
+#include <stdexcept>
 #include <string>
 
+#include "frame_store.h"
 #include "media_crypto.h"
 #include "screen-vectors/screen_vectors.h"
 #include "screen_sender.h"
@@ -33,6 +37,31 @@ FrameTiming timing(const uint32_t frame, const uint32_t at, const uint64_t span,
     return FrameTiming{frame, at, saturate16(span), packets};
 }
 
+screen_sender::Lane vectorLane(const bool isAes) {
+    return {fromHex(screen_vectors::kPairingKey), fromHex(screen_vectors::kStreamSalt),
+            fromHex(screen_vectors::kViewerSalt), screen_vectors::kStreamId, isAes};
+}
+
+MediaKey vectorKey(const Direction direction) {
+    PairingKey pairing;
+    StreamSalt streamSalt{};
+    ViewerSalt viewerSalt;
+    const Bytes key = fromHex(screen_vectors::kPairingKey);
+    const Bytes hosts = fromHex(screen_vectors::kStreamSalt);
+    const Bytes viewers = fromHex(screen_vectors::kViewerSalt);
+    std::copy(key.begin(), key.end(), pairing.data());
+    std::copy(hosts.begin(), hosts.end(), streamSalt.begin());
+    std::copy(viewers.begin(), viewers.end(), viewerSalt.data());
+    return deriveMediaKey(pairing, streamSalt, viewerSalt, direction, screen_vectors::kStreamId);
+}
+
+const screen_vectors::Flight& flightOf(const screen_vectors::Repair& repair) {
+    for (const screen_vectors::Flight& flight : screen_vectors::kFlights) {
+        if (std::string(flight.name) == repair.flight) return flight;
+    }
+    throw std::out_of_range(repair.flight);
+}
+
 } // namespace
 
 TEST(ScreenWire, WritesThePing) {
@@ -43,8 +72,10 @@ TEST(ScreenWire, WritesThePing) {
 
 TEST(ScreenWire, WritesTheProbeAnswer) {
     Bytes out(PROBE_ACK_BYTES);
-    ASSERT_EQ(encodeProbeAck(out.data(), 7, 1472), out.size());
+    ASSERT_EQ(encodeProbeAck(out.data(), Probe{7, 0xE0E1E2E3E4E5E6E7ULL}, 1472), out.size());
     EXPECT_EQ(toHex(out), inner("probe-ack"));
+    ASSERT_EQ(encodeProbeAck(out.data(), Probe{0, 0xD0D1D2D3D4D5D6D7ULL}, 40), out.size());
+    EXPECT_EQ(toHex(out), inner("probe-ack-small"));
 }
 
 TEST(ScreenWire, WritesEachReport) {
@@ -89,6 +120,29 @@ TEST(ScreenWire, WritesEachReport) {
     unseen.maxLossRun = 2;
     unseen.gapFrame = 1;
     EXPECT_EQ(toHex(out.data(), encodeReport(out.data(), unseen)), inner("report-gap-unseen"));
+
+    // What a report says of an echo when nobody set one.
+    Report nothingToEcho;
+    nothingToEcho.needKeyframe = true;
+    nothingToEcho.highestPacket = 1;
+    nothingToEcho.receivedPackets = 2;
+    EXPECT_EQ(toHex(out.data(), encodeReport(out.data(), nothingToEcho)),
+              inner("report-nothing-to-echo"));
+
+    Report behind;
+    behind.behind = true;
+    behind.ackFrame = 1196;
+    behind.ackMask = 0xFFFFFFFFU;
+    behind.highestFrame = 1200;
+    behind.highestPacket = 71000;
+    behind.receivedPackets = 70990;
+    behind.echoSendTimeUs = 5033000;
+    behind.holdUs = 900;
+    behind.pipelineUs = 41000;
+    behind.timingCount = 2;
+    behind.timings[0] = timing(1200, 20000123, 480, 34);
+    behind.timings[1] = timing(1199, 19983456, 70000, 31);
+    EXPECT_EQ(toHex(out.data(), encodeReport(out.data(), behind)), inner("report-behind"));
 }
 
 TEST(ScreenWire, ReadsThePongTheIdleTheProbeAndTheEnd) {
@@ -110,13 +164,16 @@ TEST(ScreenWire, ReadsThePongTheIdleTheProbeAndTheEnd) {
     ASSERT_TRUE(decodeIdle(blocked.data(), blocked.size(), idle));
     EXPECT_TRUE(idle.cannotCapture);
 
-    uint16_t probeId = 9;
+    Probe probe{9, 0};
     const Bytes small = fromHex(inner("probe-small"));
-    ASSERT_TRUE(decodeProbe(small.data(), small.size(), probeId));
-    EXPECT_EQ(probeId, 0);
+    ASSERT_TRUE(decodeProbe(small.data(), small.size(), probe));
+    EXPECT_EQ(probe.probeId, 0);
+    EXPECT_EQ(probe.token, 0xD0D1D2D3D4D5D6D7ULL);
     const Bytes padded = fromHex(inner("probe-1472"));
-    ASSERT_TRUE(decodeProbe(padded.data(), padded.size(), probeId));
-    EXPECT_EQ(probeId, 7);
+    ASSERT_TRUE(decodeProbe(padded.data(), padded.size(), probe));
+    EXPECT_EQ(probe.probeId, 7);
+    EXPECT_EQ(probe.token, 0xE0E1E2E3E4E5E6E7ULL);
+    EXPECT_FALSE(decodeProbe(small.data(), small.size() - 1, probe));
 
     uint8_t reason = 0;
     const Bytes end = fromHex(inner("end-app-exited"));
@@ -195,22 +252,18 @@ TEST(ScreenWire, RefusesAPlanNoSenderCouldHaveCut) {
 
 TEST(ScreenWire, ReadsEveryShardOfEveryVectorFlight) {
     ASSERT_GE(sodium_init(), 0);
-    const Bytes pairing = fromHex(screen_vectors::kPairingKey);
-    const Bytes salt = fromHex(screen_vectors::kStreamSalt);
     for (const screen_vectors::Flight& v : screen_vectors::kFlights) {
         const bool isAes = std::string(v.aead) == "aes256gcm";
         if (isAes && !hasHardwareAes()) continue;
         SCOPED_TRACE(v.name);
-        const screen_sender::Lane lane(pairing, salt, screen_vectors::kStreamId, isAes);
+        const screen_sender::Lane lane = vectorLane(isAes);
         const Bytes frame = pattern(v.frameBytes, v.seed);
         const screen_sender::CutFrame cut = screen_sender::cut(frame, v.shardLimit);
         ASSERT_EQ(cut.dataShards, v.dataShards);
 
         MediaSeal seal;
         ASSERT_TRUE(seal.arm(isAes ? MediaCipher::Aes256Gcm : MediaCipher::ChaCha20Poly1305,
-                             deriveMediaKey(pairing.data(), pairing.size(), salt.data(),
-                                            Direction::Down, screen_vectors::kStreamId),
-                             screen_vectors::kStreamId));
+                             vectorKey(Direction::Down), screen_vectors::kStreamId));
         Bytes shards;
         Bytes datagrams;
         const uint32_t total = v.dataShards + v.parityShards;
@@ -247,6 +300,77 @@ TEST(ScreenWire, ReadsEveryShardOfEveryVectorFlight) {
         }
         EXPECT_EQ(screen_sender::sha256(shards), v.shardsSha256);
         EXPECT_EQ(screen_sender::sha256(datagrams), v.datagramsSha256);
+    }
+}
+
+// The report asks for what each block lacks, and the shards that answer it finish the frame.
+TEST(ScreenWire, TheShardsThatAnswerAReportFinishTheFrame) {
+    ASSERT_GE(sodium_init(), 0);
+    for (const screen_vectors::Repair& v : screen_vectors::kRepairs) {
+        SCOPED_TRACE(v.name);
+        const bool isAes = std::string(v.aead) == "aes256gcm";
+        if (isAes && !hasHardwareAes()) continue;
+        const screen_vectors::Flight& flight = flightOf(v);
+        const auto report = screen_sender::readReport(fromHex(v.report));
+        ASSERT_TRUE(report && report->gap);
+        EXPECT_EQ(report->gapFrame, flight.frame);
+        EXPECT_EQ(toHex(vectorLane(isAes).sealUp(v.reportPacketNumber, fromHex(v.report))),
+                  v.reportDatagram);
+
+        const Bytes frame = pattern(flight.frameBytes, flight.seed);
+        const screen_sender::CutFrame cut = screen_sender::cut(frame, flight.shardLimit);
+        FrameStore store(MAX_FRAME_BYTES);
+        if (flight.refFrame != 0) {
+            const Bytes key = pattern(100, 0);
+            VideoHeader header;
+            header.keyframe = true;
+            header.frame = flight.refFrame;
+            header.frameBytes = 100;
+            header.dataShards = 1;
+            ASSERT_EQ(store.place(header, key.data(), key.size(), 0), Placed::Completed);
+            ReadyFrame ready;
+            ASSERT_TRUE(store.nextReady(ready));
+        }
+        const auto place = [&](const screen_sender::Bytes& datagram) {
+            Bytes bytes = datagram;
+            MediaSeal seal;
+            EXPECT_TRUE(seal.arm(isAes ? MediaCipher::Aes256Gcm : MediaCipher::ChaCha20Poly1305,
+                                 vectorKey(Direction::Down), screen_vectors::kStreamId));
+            const uint8_t* opened = nullptr;
+            size_t openedLen = 0;
+            EXPECT_TRUE(seal.open(bytes.data(), bytes.size(), opened, openedLen));
+            VideoHeader header;
+            const uint8_t* shard = nullptr;
+            size_t shardLen = 0;
+            EXPECT_TRUE(decodeVideo(opened, openedLen, header, shard, shardLen));
+            EXPECT_EQ(header.parityShards, flight.parityShards);
+            return store.place(header, shard, shardLen, 1);
+        };
+        // As much of the flight as leaves each block short of what the report says. A report that
+        // names no block saw nothing of the frame.
+        std::map<uint32_t, uint32_t> toLose;
+        for (uint32_t b = 0; b < report->needed.size(); ++b) toLose[b] = report->needed[b];
+        const bool sawNothing = report->needed.empty();
+        for (uint32_t s = 0; s < cut.dataShards && !sawNothing; ++s) {
+            uint32_t& lose = toLose[s % cut.blocks];
+            if (lose != 0) {
+                --lose;
+                continue;
+            }
+            const screen_sender::VideoFields fields{flight.flags, flight.frame, flight.refFrame, 0,
+                                                    0};
+            place(vectorLane(isAes).sealDown(
+                1000 + s, video(fields, cut, flight.parityShards, s, cut.data[s])));
+        }
+        Placed last = Placed::Ignored;
+        for (const screen_vectors::RepairShard& shard : v.shards) {
+            EXPECT_EQ(shard.shard, cut.dataShards + shard.row * cut.blocks + shard.block);
+            last = place(fromHex(shard.datagram));
+        }
+        EXPECT_EQ(last, Placed::Completed);
+        ReadyFrame ready;
+        ASSERT_TRUE(store.nextReady(ready));
+        EXPECT_EQ(Bytes(ready.bytes, ready.bytes + ready.len), frame);
     }
 }
 

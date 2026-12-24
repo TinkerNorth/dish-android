@@ -19,20 +19,15 @@ namespace {
 
 constexpr uint32_t STREAM = 0x01020304;
 
-MediaKey asKey(const Bytes& bytes) {
-    MediaKey key{};
-    std::copy(bytes.begin(), bytes.end(), key.begin());
-    return key;
-}
-
 // A receiver with the PC's end in the test's hands and the time in its pocket.
 class Receiver : public ::testing::Test {
   protected:
     static void SetUpTestSuite() { ASSERT_GE(sodium_init(), 0); }
 
     const Bytes pairing = pattern(32, 1);
-    const Bytes salt = pattern(16, 2);
-    screen_sender::Lane lane{pairing, salt, STREAM, false};
+    const Bytes streamSalt = pattern(16, 2);
+    const Bytes viewerSalt = pattern(16, 3);
+    screen_sender::Lane lane{pairing, streamSalt, viewerSalt, STREAM, false};
     DecoderLink decoder;
     SoundLink sound;
     ViewerCounters counters;
@@ -43,15 +38,16 @@ class Receiver : public ::testing::Test {
     uint64_t number = 0;
 
     void SetUp() override {
-        decoder.hasWindow = true;
+        decoder.takesKeyframe = true;
         open(1);
     }
 
     void open(const uint32_t reportEvery, const uint32_t maxFrameBytes = 300000) {
-        LaneOffer offer;
+        StreamOffer offer;
         offer.streamId = STREAM;
-        offer.upKey = asKey(screen_sender::Lane::deriveKey(pairing, salt, STREAM, 0));
-        offer.downKey = asKey(screen_sender::Lane::deriveKey(pairing, salt, STREAM, 1));
+        StreamKeys keys;
+        fill(keys.up, 0);
+        fill(keys.down, 1);
         offer.maxFrameBytes = maxFrameBytes;
         offer.reportEveryFrames = reportEvery;
         LanePort port;
@@ -61,8 +57,14 @@ class Receiver : public ::testing::Test {
         };
         port.frameReady = [](void* self) { ++static_cast<Receiver*>(self)->framesReady; };
         port.soundReady = [](void* self) { ++static_cast<Receiver*>(self)->soundsReady; };
-        receiver = std::make_unique<LaneReceiver>(offer, decoder, sound, counters, port);
+        receiver = std::make_unique<LaneReceiver>(offer, keys, decoder, sound, counters, port);
         ASSERT_TRUE(receiver->isArmed());
+    }
+
+    void fill(MediaKey& key, const uint8_t direction) const {
+        const Bytes bytes =
+            screen_sender::Lane::deriveKey(pairing, streamSalt, viewerSalt, STREAM, direction);
+        std::copy(bytes.begin(), bytes.end(), key.data());
     }
 
     void deliver(const Bytes& inner, const uint64_t nowUs) { deliverAs(number++, inner, nowUs); }
@@ -157,13 +159,124 @@ TEST_F(Receiver, NumbersItsDatagramsFromNoughtByOne) {
     for (size_t i = 0; i < sent.size(); ++i) EXPECT_EQ(screen_sender::getBe(sent[i], 4, 8), i);
 }
 
-TEST_F(Receiver, AnswersAProbeWithTheSizeThatArrived) {
-    deliver(screen_sender::probe(9, 1472), 10);
+TEST_F(Receiver, AnswersEveryProbeAtOnceWithItsTokenAndTheSizeThatArrived) {
+    deliver(screen_sender::probe(9, 1472, 0x0102030405060708), 10);
     const std::vector<Bytes> answers = takeSent(0x83);
     ASSERT_EQ(answers.size(), 1u);
-    EXPECT_EQ(screen_sender::toHex(answers[0]), "8300000905c0");
-    deliver(screen_sender::probe(0), 20);
-    EXPECT_EQ(screen_sender::getBe(takeSent(0x83).at(0), 4, 2), 32u);
+    EXPECT_EQ(screen_sender::toHex(answers[0]), "8300000905c00102030405060708");
+    for (const size_t size : {40UL, 41UL, 1200UL, 1471UL}) {
+        deliver(screen_sender::probe(0, size, 7 + size), 20);
+        const Bytes answer = takeSent(0x83).at(0);
+        EXPECT_EQ(screen_sender::getBe(answer, 4, 2), size);
+        EXPECT_EQ(screen_sender::getBe(answer, 6, 8), 7 + size);
+    }
+}
+
+TEST_F(Receiver, EchoesOnlyWhatCarriesASendTimeAndSaysWhenThereIsNothingToEcho) {
+    deliver(screen_sender::probe(0), 1000);
+    ReadReport report = takeReports().at(0);
+    EXPECT_EQ(report.holdUs, 0xFFFFu);
+    EXPECT_EQ(report.echoSendTimeUs, 0u);
+    deliver(screen_sender::pong(1, 0, 5, 6), 2000);
+    pass(101'500);
+    EXPECT_EQ(takeReports().back().holdUs, 0xFFFFu);
+    deliver(screen_sender::idle(0, 0, 777), 150'000);
+    deliver(screen_sender::pong(2, 0, 5, 6), 151'000);
+    deliver(screen_sender::probe(1), 152'000);
+    pass(201'500);
+    report = takeReports().back();
+    EXPECT_EQ(report.echoSendTimeUs, 777u);
+    EXPECT_EQ(report.holdUs, 51'000u);
+}
+
+TEST_F(Receiver, SaysAtOnceWhenItTurnsBehindAndWhenItStops) {
+    frame(1, 0, 1000);
+    EXPECT_EQ(decode(1500), 1u);
+    takeReports();
+    decoder.behind = true;
+    receiver->settle(2000);
+    std::vector<ReadReport> reports = takeReports();
+    ASSERT_EQ(reports.size(), 1u);
+    EXPECT_TRUE(reports[0].behind);
+    EXPECT_TRUE(counters.behind.load());
+    receiver->settle(3000);
+    EXPECT_TRUE(takeReports().empty());
+    pass(103'000);
+    reports = takeReports();
+    ASSERT_EQ(reports.size(), 1u);
+    EXPECT_TRUE(reports[0].behind);
+    decoder.behind = false;
+    receiver->settle(104'000);
+    reports = takeReports();
+    ASSERT_EQ(reports.size(), 1u);
+    EXPECT_FALSE(reports[0].behind);
+    EXPECT_FALSE(counters.behind.load());
+}
+
+TEST_F(Receiver, WhileItIsBehindItReportsEachPictureThatLeft) {
+    open(4);
+    for (uint32_t n = 1; n <= 4; ++n) frame(n, n - 1, n * 1000);
+    decoder.behind = true;
+    receiver->settle(5000);
+    takeReports();
+    for (uint32_t n = 1; n <= 3; ++n) {
+        EXPECT_EQ(decode(5000 + n * 1000), n);
+        receiver->settle(5000 + n * 1000);
+        const std::vector<ReadReport> reports = takeReports();
+        ASSERT_EQ(reports.size(), 1u);
+        EXPECT_EQ(reports[0].ackFrame, n);
+        EXPECT_TRUE(reports[0].behind);
+    }
+    decoder.behind = false;
+    EXPECT_EQ(decode(9000), 4u);
+    receiver->settle(9000);
+    const std::vector<ReadReport> reports = takeReports();
+    ASSERT_EQ(reports.size(), 1u);
+    EXPECT_EQ(reports[0].ackFrame, 4u);
+    EXPECT_FALSE(reports[0].behind);
+}
+
+// A window or a decoder that is not there makes every frame useless, so none of them is missed.
+TEST_F(Receiver, AWhollyLostFrameIsNoGapWhileNothingCouldShowIt) {
+    frame(1, 0, 1000);
+    EXPECT_EQ(decode(1500), 1u);
+    frame(3, 2, 2000);
+    receiver->settle(3500);
+    EXPECT_TRUE(takeReports().back().gap);
+    decoder.takesKeyframe = false;
+    decoder.life.fetch_add(1);
+    receiver->settle(4000);
+    frame(5, 4, 5000);
+    // Not even one that would start the chain again.
+    frame(6, 0, 6000, {1});
+    frame(7, 6, 7000);
+    pass(300'000);
+    std::vector<ReadReport> reports = takeReports();
+    ASSERT_GE(reports.size(), 3u);
+    for (const ReadReport& r : reports) {
+        EXPECT_FALSE(r.gap);
+        EXPECT_FALSE(r.needKeyframe);
+    }
+    // With a decoder again the keyframe that began to come is worth finishing.
+    decoder.takesKeyframe = true;
+    receiver->settle(301'000);
+    reports = takeReports();
+    ASSERT_EQ(reports.size(), 1u);
+    EXPECT_TRUE(reports[0].needKeyframe);
+    EXPECT_EQ(reports[0].gapFrame, 6u);
+}
+
+TEST_F(Receiver, SaysHowManyPicturesWereShownInTheLastSecond) {
+    for (uint32_t n = 1; n <= 30; ++n) {
+        frame(n, n - 1, n * 33'000);
+        decode(n * 33'000 + 100);
+        receiver->settle(n * 33'000 + 200);
+    }
+    pass(1'000'000);
+    EXPECT_GE(counters.shownPerSecond.load(), 27u);
+    EXPECT_LE(counters.shownPerSecond.load(), 30u);
+    pass(2'100'000);
+    EXPECT_EQ(counters.shownPerSecond.load(), 0u);
 }
 
 TEST_F(Receiver, TakesNoDatagramTwiceAndNoneThatWasTouched) {
@@ -289,7 +402,7 @@ TEST_F(Receiver, WithoutAWindowItAsksForNoKeyframeAndAsksAtOnceWhenThereIsOne) {
     EXPECT_EQ(decode(1500), 1u);
     takeReports();
     // The window goes, and the decoder's pictures with it.
-    decoder.hasWindow = false;
+    decoder.takesKeyframe = false;
     decoder.life.fetch_add(1);
     receiver->settle(2000);
     frame(2, 1, 3000);
@@ -298,7 +411,7 @@ TEST_F(Receiver, WithoutAWindowItAsksForNoKeyframeAndAsksAtOnceWhenThereIsOne) {
     EXPECT_GE(reports.size(), 5u);
     for (const ReadReport& r : reports) EXPECT_FALSE(r.needKeyframe);
 
-    decoder.hasWindow = true;
+    decoder.takesKeyframe = true;
     receiver->settle(601'000);
     reports = takeReports();
     ASSERT_EQ(reports.size(), 1u);
@@ -308,12 +421,12 @@ TEST_F(Receiver, WithoutAWindowItAsksForNoKeyframeAndAsksAtOnceWhenThereIsOne) {
 }
 
 TEST_F(Receiver, AStreamThatOpensWithNoWindowAsksForNothingUntilThereIsOne) {
-    decoder.hasWindow = false;
+    decoder.takesKeyframe = false;
     deliver(screen_sender::probe(0), 1000);
     std::vector<ReadReport> reports = takeReports();
     ASSERT_EQ(reports.size(), 1u);
     EXPECT_FALSE(reports[0].needKeyframe);
-    decoder.hasWindow = true;
+    decoder.takesKeyframe = true;
     receiver->settle(2000);
     reports = takeReports();
     ASSERT_EQ(reports.size(), 1u);

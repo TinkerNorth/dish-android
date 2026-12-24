@@ -4,6 +4,7 @@
 #include "sound_decoder.h"
 
 #include <algorithm>
+#include <cstring>
 
 #include <opus.h>
 
@@ -13,27 +14,35 @@ namespace {
 
 constexpr size_t JOIN_FRAMES = 48; // 1 ms
 
+// Null when there is no memory for one.
+::OpusDecoder* makeOpusDecoder() noexcept {
+    int error = OPUS_OK;
+    return opus_decoder_create(static_cast<opus_int32>(SOUND_RATE_HZ),
+                               static_cast<int>(SOUND_CHANNELS), &error);
+}
+
 } // namespace
 
 void OpusDecoderFree::operator()(::OpusDecoder* decoder) const noexcept {
     opus_decoder_destroy(decoder);
 }
 
-SoundDecoder::SoundDecoder(PlaybackBuffer& buffer) : buffer_(buffer) {
-    int error = OPUS_OK;
-    decoder_.reset(opus_decoder_create(static_cast<opus_int32>(SOUND_RATE_HZ),
-                                       static_cast<int>(SOUND_CHANNELS), &error));
-}
+SoundDecoder::SoundDecoder(PlaybackBuffer& buffer)
+    : buffer_(buffer), decoder_(makeOpusDecoder()), fresh_(makeOpusDecoder()) {}
 
 SoundDecoder::~SoundDecoder() = default;
 
 void SoundDecoder::take(const SoundPacket& packet) noexcept {
     if (next_ != 0 && packet.seq != next_ && !isNewer32(packet.seq, next_)) return;
+    // A device may take more at once than it said, and never plays from a buffer shallower than
+    // that.
+    const uint32_t asked = buffer_.mostAskedFrames() + SOUND_PACKET_FRAMES;
+    if (asked > leastDepth_) setLeastDepth(asked);
     adapt(packet);
     const uint32_t missing = next_ == 0 ? 0 : packet.seq - next_;
     const uint8_t* primary = packet.bytes.data();
     if (missing > MOST_CONCEALED) {
-        opus_decoder_ctl(decoder_.get(), OPUS_RESET_STATE);
+        startOver();
     } else if (missing != 0) {
         const uint32_t copied = packet.previousBytes != 0 ? 1 : 0;
         for (uint32_t i = copied; i < missing; ++i) {
@@ -50,7 +59,13 @@ void SoundDecoder::forget() noexcept {
     next_ = 0;
     hasSkipped_ = false;
     dryBefore_ = buffer_.timesDry();
-    opus_decoder_ctl(decoder_.get(), OPUS_RESET_STATE);
+    startOver();
+}
+
+// A copy of an Opus decoder is a decoder: its state is one piece that points at nothing in itself.
+void SoundDecoder::startOver() noexcept {
+    std::memcpy(decoder_.get(), fresh_.get(),
+                static_cast<size_t>(opus_decoder_get_size(static_cast<int>(SOUND_CHANNELS))));
 }
 
 // No bytes means a packet that never came: the decoder carries the sound on by itself.

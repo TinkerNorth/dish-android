@@ -4,7 +4,9 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <memory>
+#include <string>
 
 #include <netinet/in.h>
 
@@ -13,6 +15,7 @@
 #include "sound_thread.h"
 #include "stream_clock.h"
 #include "tracked_mutex.h"
+#include "viewer_identity.h"
 #include "viewer_link.h"
 #include "window_mailbox.h"
 
@@ -32,12 +35,16 @@ struct ViewerReading {
     uint32_t endReason = 0;
     bool cannotCapture = false;
     bool decoderRunning = false;
+    // The decoder will never show this stream, however it is started.
+    bool decoderSpent = false;
+    bool behind = false;
     uint64_t framesShown = 0;
     uint64_t framesLost = 0;
     uint64_t framesRepaired = 0;
     uint64_t roundTripUs = UNKNOWN_US;
     uint64_t latencyUs = UNKNOWN_US;
     uint64_t bitsPerSecond = 0;
+    uint64_t shownPerSecond = 0;
 };
 
 // One bound socket and at most one stream on it. The interface's threads call it, and the stream's
@@ -53,26 +60,40 @@ class ScreenViewer {
 
     uint16_t port() const noexcept { return port_; }
 
-    // Ends the stream before, if there is one, and opens this one.
-    bool open(const LaneOffer& offer, const sockaddr_in& host, ViewerParts parts);
+    // What the PC is told of this viewer, and what it names the viewer by.
+    const ViewerSalt& salt() const noexcept { return identity_.salt(); }
+    ViewerTag tag() const noexcept { return identity_.tag(); }
+
+    // Ends the stream before, if there is one, and opens this one. False, with the one before left
+    // alone, for a stream that is not this viewer's to open (ViewerIdentity::deriveOnce) and once
+    // the viewer is closed; false as well when there is no memory or no thread for it.
+    bool open(const StreamOffer& offer, const sockaddr_in& host, ViewerParts parts) noexcept;
 
     void setSound(bool isOn);
 
     // Takes over one reference to the window. Null takes the picture away, and does not return
-    // until the decoder has let go of the window, or a tenth of a second has gone by.
+    // until the decoder has let go of the window, whatever else is happening to the stream. Only a
+    // decoder that takes longer than a second to let go is not waited for; the reference it holds
+    // keeps the window itself alive.
     void setWindow(ANativeWindow* window);
 
     ViewerReading read();
+    // For good.
     void close();
 
   private:
     static constexpr uint64_t STALLED_AFTER_US = 1'000'000;
     static constexpr uint64_t SILENT_AFTER_US = 5'000'000;
-    static constexpr int WINDOW_WAIT_MS = 100;
+    static constexpr int WINDOW_WAIT_MS = 1000;
 
     // One stream: what its threads share, then the threads, so they are gone before what they
     // share.
     struct Stream {
+        Stream() = default;
+        ~Stream() { halt(); }
+        Stream(const Stream&) = delete;
+        Stream& operator=(const Stream&) = delete;
+
         StreamClock clock;
         DecoderLink frames;
         SoundLink packets;
@@ -82,20 +103,26 @@ class ScreenViewer {
         std::unique_ptr<MediaReceiver> receiver;
 
         // Ends its threads. Whoever still reads its numbers may keep it a moment longer.
-        void halt();
+        void halt() noexcept;
     };
 
     ScreenViewer(int sock, uint16_t port, WindowMailbox::LetGo letGo) noexcept;
 
     std::shared_ptr<Stream> current();
+    std::shared_ptr<Stream> make(const StreamOffer& offer, const StreamKeys& keys,
+                                 const sockaddr_in& host, ViewerParts parts);
     void replaceWith(std::shared_ptr<Stream> next);
     static ViewerPhase phaseOf(const Stream& stream) noexcept;
 
     const int sock_;
     const uint16_t port_;
     WindowMailbox windows_;
-    // One opening or closing at a time.
+    // One opening or closing at a time. It guards the identity, the ladders and isClosed_.
     TrackedMutex turn_{"viewer.turn"};
+    ViewerIdentity identity_;
+    // For each decoder, by its name: how far down its ladder this viewing has come.
+    std::map<std::string, DecoderLadder> ladders_;
+    bool isClosed_ = false;
     // Held only to read or replace what it guards.
     TrackedMutex guard_{"viewer.stream"};
     std::shared_ptr<Stream> stream_;

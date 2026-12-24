@@ -63,7 +63,7 @@ size_t sizeOf(const uint32_t n) { return n % 50 == 1 ? 250000 : 2000 + (n * 977)
 
 TEST_F(Loopback, ACleanPathShowsEveryFrame) {
     Host host(lane, viewer.port(), Path{}, 2);
-    ASSERT_TRUE(viewer.open(stream.offer(MAX_FRAME, 1), host.address()));
+    ASSERT_TRUE(viewer.open(stream, MAX_FRAME, 1, host.address()));
     ASSERT_TRUE(host.waitForViewer());
     for (uint32_t n = 1; n <= 100; ++n) host.frame(sizeOf(n), INTERVAL);
     ASSERT_TRUE(eventually([&] { return viewer.takenCount() == 100; }));
@@ -82,7 +82,7 @@ TEST_F(Loopback, ACleanPathShowsEveryFrame) {
 
 TEST_F(Loopback, ALossyReorderingPathKeepsEveryRuleAndNearlyEveryFrame) {
     Host host(lane, viewer.port(), Path{0.05, 0.05}, 2);
-    ASSERT_TRUE(viewer.open(stream.offer(MAX_FRAME, 4), host.address()));
+    ASSERT_TRUE(viewer.open(stream, MAX_FRAME, 4, host.address()));
     ASSERT_TRUE(host.waitForViewer());
     for (uint32_t n = 1; n <= 400; ++n) host.frame(sizeOf(n), INTERVAL);
     host.idleFor(300ms);
@@ -103,7 +103,7 @@ TEST_F(Loopback, ALossyReorderingPathKeepsEveryRuleAndNearlyEveryFrame) {
 
 TEST_F(Loopback, AnIdleBringsBackATailThatWasLost) {
     Host host(lane, viewer.port(), Path{}, 0);
-    ASSERT_TRUE(viewer.open(stream.offer(MAX_FRAME, 1), host.address()));
+    ASSERT_TRUE(viewer.open(stream, MAX_FRAME, 1, host.address()));
     ASSERT_TRUE(host.waitForViewer());
     for (uint32_t n = 1; n <= 5; ++n) host.frame(4000, INTERVAL);
     host.loseTheNextFrame(9000);
@@ -115,7 +115,7 @@ TEST_F(Loopback, AnIdleBringsBackATailThatWasLost) {
 
 TEST_F(Loopback, ADecoderThatStartsOverGetsAKeyframeAndTheStreamGoesOn) {
     Host host(lane, viewer.port(), Path{}, 2);
-    ASSERT_TRUE(viewer.open(stream.offer(MAX_FRAME, 1), host.address()));
+    ASSERT_TRUE(viewer.open(stream, MAX_FRAME, 1, host.address()));
     ASSERT_TRUE(host.waitForViewer());
     for (uint32_t n = 1; n <= 20; ++n) host.frame(4000, INTERVAL);
     viewer.breakTheDecoder();
@@ -129,9 +129,38 @@ TEST_F(Loopback, ADecoderThatStartsOverGetsAKeyframeAndTheStreamGoesOn) {
     EXPECT_EQ(viewer.taken(viewer.takenCount() - 1).life, 1u);
 }
 
+TEST_F(Loopback, WhileADecoderPausesNoKeyframeIsSentForNothing) {
+    Host host(lane, viewer.port(), Path{0.02, 0}, 2);
+    ASSERT_TRUE(viewer.open(stream, MAX_FRAME, 1, host.address()));
+    ASSERT_TRUE(host.waitForViewer());
+    for (uint32_t n = 1; n <= 20; ++n) host.frame(4000, INTERVAL);
+    viewer.breakTheDecoder(true);
+    host.frame(4000, INTERVAL);
+    ASSERT_TRUE(eventually([&] { return viewer.link.life.load() == 1; }));
+    host.idleFor(20ms);
+    const uint32_t keyframes = host.keyframesSent();
+    const uint32_t repairs = host.repairsSent();
+    const size_t reports = host.reports().size();
+    for (uint32_t n = 1; n <= 60; ++n) host.frame(4000, INTERVAL);
+    EXPECT_EQ(host.keyframesSent(), keyframes);
+    EXPECT_EQ(host.repairsSent(), repairs);
+    for (size_t i = reports; i < host.reports().size(); ++i) {
+        EXPECT_FALSE(host.reports()[i].needKeyframe);
+        EXPECT_FALSE(host.reports()[i].gap);
+    }
+    viewer.repairTheDecoder();
+    for (uint32_t n = 1; n <= 40; ++n) host.frame(4000, INTERVAL);
+    EXPECT_GT(host.keyframesSent(), keyframes);
+    ASSERT_TRUE(eventually([&] {
+        const size_t count = viewer.takenCount();
+        return count != 0 && viewer.taken(count - 1).frame == host.newest();
+    }));
+    expectTheRulesHeld(host);
+}
+
 TEST_F(Loopback, TheEndIsHeardWithItsReason) {
     Host host(lane, viewer.port(), Path{}, 0);
-    ASSERT_TRUE(viewer.open(stream.offer(MAX_FRAME, 1), host.address()));
+    ASSERT_TRUE(viewer.open(stream, MAX_FRAME, 1, host.address()));
     ASSERT_TRUE(host.waitForViewer());
     host.end(12);
     EXPECT_TRUE(eventually([&] { return viewer.counters.ended.load(); }));
@@ -140,7 +169,7 @@ TEST_F(Loopback, TheEndIsHeardWithItsReason) {
 
 TEST_F(Loopback, TheSocketServesTheStreamThatReplacesAnother) {
     Host first(lane, viewer.port(), Path{}, 0);
-    ASSERT_TRUE(viewer.open(stream.offer(MAX_FRAME, 1), first.address()));
+    ASSERT_TRUE(viewer.open(stream, MAX_FRAME, 1, first.address()));
     ASSERT_TRUE(first.waitForViewer());
     first.frame(4000, INTERVAL);
     const uint16_t port = viewer.port();
@@ -154,7 +183,7 @@ TEST_F(Loopback, TheSocketServesTheStreamThatReplacesAnother) {
     MediaReceiver::Wakes wakes;
     wakes.frameReady = [](void*) {};
     wakes.soundReady = [](void*) {};
-    MediaReceiver receiver(viewer.socket(), second.address(), next.offer(MAX_FRAME, 1),
+    MediaReceiver receiver(viewer.socket(), second.address(), next.offer(MAX_FRAME, 1), next.keys(),
                            replacement.clock, replacement.link, replacement.sound,
                            replacement.counters, wakes);
     // What the first stream still had on its way is not the second's.
@@ -171,7 +200,7 @@ TEST_F(Loopback, TheSocketServesTheStreamThatReplacesAnother) {
 
 TEST_F(Loopback, StopsAtOnceWithoutADatagramEverComing) {
     Host host(lane, viewer.port(), Path{}, 0);
-    ASSERT_TRUE(viewer.open(stream.offer(MAX_FRAME, 1), host.address()));
+    ASSERT_TRUE(viewer.open(stream, MAX_FRAME, 1, host.address()));
     const auto before = std::chrono::steady_clock::now();
     viewer.stop();
     EXPECT_LT(std::chrono::steady_clock::now() - before, 1s);

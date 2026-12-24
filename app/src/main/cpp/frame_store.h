@@ -47,9 +47,12 @@ enum class Placed : uint8_t { Ignored, Kept, Completed };
 
 class FrameStore {
   public:
+    // Four frames wait before the PC is told to hold back, one is being put together and one copied
+    // into the decoder; the rest is what a round trip of 80 ms brings at 120 frames a second.
     static constexpr size_t SLOTS = 16;
     static constexpr uint64_t LATE_AFTER_US = 1000;
 
+    // Throws when there is not enough memory.
     explicit FrameStore(uint32_t maxFrameBytes);
     FrameStore(const FrameStore&) = delete;
     FrameStore& operator=(const FrameStore&) = delete;
@@ -75,7 +78,9 @@ class FrameStore {
     // When advanceLate next has something to say; UINT64_MAX for never.
     uint64_t nextLateUs() const noexcept;
 
-    // The oldest late frame that stands in the way.
+    // The oldest late frame that stands in the way. With nothing decoded to predict from only a
+    // keyframe that has begun to arrive does: any other frame is of no use before the next
+    // keyframe.
     bool oldestGap(Gap& out) const noexcept;
 
     bool needsKeyframe() const noexcept { return !holdsReference_; }
@@ -114,8 +119,8 @@ class FrameStore {
         std::array<uint64_t, SEEN_WORDS> seen{};
         // For each block, the rows of its parity shards in the order they came.
         std::array<std::array<uint8_t, MAX_BLOCK_DATA_SHARDS>, MAX_BLOCKS> rows{};
-        uint8_t* data = nullptr;
-        uint8_t* parity = nullptr;
+        std::unique_ptr<uint8_t[]> data;
+        std::unique_ptr<uint8_t[]> parity;
 
         bool isPending() const noexcept {
             return state == State::Filling || state == State::Complete;
@@ -148,11 +153,11 @@ class FrameStore {
     bool isDecodable(const Slot& slot) const noexcept;
     bool canNeverDecode(const Slot& slot) const noexcept;
     bool firstGapIn(uint32_t from, uint32_t through, uint32_t& frame) const noexcept;
+    bool firstUnfinishedKeyframeIn(uint32_t from, uint32_t through, uint32_t& frame) const noexcept;
     void handOver(Slot& slot) noexcept;
     uint32_t dropOlderThan(uint32_t frame) noexcept;
 
     uint32_t maxFrameBytes_;
-    std::unique_ptr<uint8_t[]> memory_;
     std::unique_ptr<std::array<Slot, SLOTS>> slots_;
 
     // The newest frame seen or named, and the newest one that is settled: decoded or given up.

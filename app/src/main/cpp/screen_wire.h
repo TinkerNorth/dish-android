@@ -31,6 +31,7 @@ inline constexpr uint8_t VIDEO_REPAIR = 0x02;
 inline constexpr uint8_t AUDIO_REDUNDANT = 0x01;
 inline constexpr uint8_t REPORT_GAP = 0x01;
 inline constexpr uint8_t REPORT_NEED_KEYFRAME = 0x02;
+inline constexpr uint8_t REPORT_BEHIND = 0x04;
 inline constexpr uint8_t IDLE_CANNOT_CAPTURE = 0x01;
 
 inline constexpr size_t CLEAR_HEADER_BYTES = 12;
@@ -43,12 +44,12 @@ inline constexpr size_t VIDEO_HEADER_BYTES = 32;
 inline constexpr size_t AUDIO_HEADER_BYTES = 16;
 inline constexpr size_t MAX_SHARD_BYTES = MAX_INNER_BYTES - VIDEO_HEADER_BYTES;
 inline constexpr size_t MAX_SOUND_PACKET_BYTES = MAX_INNER_BYTES - AUDIO_HEADER_BYTES;
-inline constexpr size_t PROBE_HEADER_BYTES = 4;
+inline constexpr size_t PROBE_HEADER_BYTES = 12;
 inline constexpr size_t PONG_BYTES = 32;
 inline constexpr size_t IDLE_BYTES = 12;
 inline constexpr size_t END_BYTES = 4;
 inline constexpr size_t PING_BYTES = 16;
-inline constexpr size_t PROBE_ACK_BYTES = 6;
+inline constexpr size_t PROBE_ACK_BYTES = 14;
 
 inline constexpr uint32_t MAX_DATA_SHARDS = 4096;
 inline constexpr uint32_t MAX_BLOCK_DATA_SHARDS = 128;
@@ -189,9 +190,16 @@ inline bool decodeIdle(const uint8_t* inner, const size_t len, Idle& out) noexce
     return true;
 }
 
-inline bool decodeProbe(const uint8_t* inner, const size_t len, uint16_t& probeId) noexcept {
+struct Probe {
+    uint16_t probeId = 0;
+    // Given back as it came: it is how the PC knows that this address hears it.
+    uint64_t token = 0;
+};
+
+inline bool decodeProbe(const uint8_t* inner, const size_t len, Probe& out) noexcept {
     if (len < PROBE_HEADER_BYTES || inner[0] != KIND_PROBE) return false;
-    probeId = dish_bits::loadBe16(inner + 2);
+    out.probeId = dish_bits::loadBe16(inner + 2);
+    out.token = dish_bits::loadBe64(inner + 4);
     return true;
 }
 
@@ -209,12 +217,13 @@ inline size_t encodePing(uint8_t* out, const uint32_t seq, const uint64_t client
     return PING_BYTES;
 }
 
-inline size_t encodeProbeAck(uint8_t* out, const uint16_t probeId,
+inline size_t encodeProbeAck(uint8_t* out, const Probe& probe,
                              const uint16_t datagramBytes) noexcept {
     out[0] = KIND_PROBE_ACK;
     out[1] = 0;
-    dish_bits::storeBe16(out + 2, probeId);
+    dish_bits::storeBe16(out + 2, probe.probeId);
     dish_bits::storeBe16(out + 4, datagramBytes);
+    dish_bits::storeBe64(out + 6, probe.token);
     return PROBE_ACK_BYTES;
 }
 
@@ -225,15 +234,19 @@ struct FrameTiming {
     uint16_t packets = 0;
 };
 
+// A 16-bit time or count at its largest says "at least this much", and in holdUs "none".
+inline constexpr uint16_t AT_LEAST = 0xFFFF;
+
 struct Report {
     bool needKeyframe = false;
+    bool behind = false;
     uint32_t ackFrame = 0;
     uint32_t ackMask = 0;
     uint32_t highestFrame = 0;
     uint32_t highestPacket = 0;
     uint32_t receivedPackets = 0;
     uint32_t echoSendTimeUs = 0;
-    uint16_t holdUs = 0;
+    uint16_t holdUs = AT_LEAST;
     uint16_t maxLossRun = 0;
     uint16_t pipelineUs = 0;
     uint8_t timingCount = 0;
@@ -249,8 +262,9 @@ struct Report {
 inline size_t encodeReport(uint8_t* out, const Report& r) noexcept {
     namespace b = dish_bits;
     const bool hasGap = r.gapFrame != 0U;
-    const uint32_t flags =
-        (hasGap ? b::u32(REPORT_GAP) : 0U) | (r.needKeyframe ? b::u32(REPORT_NEED_KEYFRAME) : 0U);
+    const uint32_t flags = (hasGap ? b::u32(REPORT_GAP) : 0U) |
+                           (r.needKeyframe ? b::u32(REPORT_NEED_KEYFRAME) : 0U) |
+                           (r.behind ? b::u32(REPORT_BEHIND) : 0U);
     out[0] = KIND_REPORT;
     out[1] = b::lowByte(flags);
     out[2] = r.timingCount;
@@ -282,7 +296,7 @@ inline size_t encodeReport(uint8_t* out, const Report& r) noexcept {
 
 // The report's 16-bit times and counts stop at their largest value rather than wrapping.
 constexpr uint16_t saturate16(const uint64_t v) noexcept {
-    return v > 0xFFFFU ? uint16_t{0xFFFF} : static_cast<uint16_t>(v);
+    return v > AT_LEAST ? AT_LEAST : static_cast<uint16_t>(v);
 }
 
 // Whether `a` is newer than `b`, both counted modulo 2^32.

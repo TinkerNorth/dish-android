@@ -32,9 +32,11 @@ struct DecoderLink {
     dish_hot::SpscRing<DecodedFrame, DECODED> decoded;
     // Raised by the decoder thread whenever its decoder loses everything it held.
     std::atomic<uint32_t> life{0};
-    // Whether there is a window to show on. Without one no keyframe could be used, so none is asked
-    // for until there is one.
-    std::atomic<bool> hasWindow{false};
+    // Whether a keyframe could be used: there is a window, and a decoder there or being made. None
+    // is asked for otherwise.
+    std::atomic<bool> takesKeyframe{false};
+    // Whether frames wait in the decoder. Written before the picture that decided it is passed on.
+    std::atomic<bool> behind{false};
 };
 
 struct SoundPacket {
@@ -63,12 +65,17 @@ struct ViewerCounters {
     std::atomic<uint64_t> roundTripUs{UNKNOWN_US};
     std::atomic<uint64_t> latencyUs{UNKNOWN_US};
     std::atomic<uint64_t> bitsPerSecond{0};
+    // Pictures shown in the last second.
+    std::atomic<uint64_t> shownPerSecond{0};
     // When a datagram was last accepted, on the stream clock; UNKNOWN_US before the first.
     std::atomic<uint64_t> heardUs{UNKNOWN_US};
     std::atomic<uint32_t> endReason{0};
     std::atomic<bool> ended{false};
     std::atomic<bool> cannotCapture{false};
     std::atomic<bool> decoderRunning{false};
+    // Every way of starting this decoder has been tried and none shows pictures.
+    std::atomic<bool> decoderSpent{false};
+    std::atomic<bool> behind{false};
 };
 
 } // namespace dish_screen

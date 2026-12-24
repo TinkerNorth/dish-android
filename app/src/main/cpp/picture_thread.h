@@ -4,12 +4,13 @@
 #pragma once
 
 #include <atomic>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <thread>
 
+#include "decoder_load.h"
 #include "spsc_ring.h"
 #include "stream_clock.h"
 #include "viewer_link.h"
@@ -51,8 +52,11 @@ class DecoderEvents {
 class PictureDecoder {
   public:
     virtual ~PictureDecoder() = default;
-    // Makes the decoder and sets it going. False when it would not.
-    virtual bool start(ANativeWindow* window, DecoderEvents& events) = 0;
+    virtual const std::string& name() const = 0;
+    // How many ways there are to start it, the one that asks the most of it first.
+    virtual uint32_t steps() const = 0;
+    // Makes the decoder and sets it going, in the given one of its ways. False when it would not.
+    virtual bool start(uint32_t step, ANativeWindow* window, DecoderEvents& events) = 0;
     // Shows on another window from the next picture on, with nothing lost.
     virtual bool moveTo(ANativeWindow* window) = 0;
     virtual bool decode(int32_t input, const ReadyFrame& frame) = 0;
@@ -62,43 +66,65 @@ class PictureDecoder {
     virtual void stop() = 0;
 };
 
+// How far down the ways of starting one decoder a viewing has come. It outlives a stream, so a way
+// that showed nothing is not tried again when the stream is replaced. One picture thread at a time
+// has it.
+struct DecoderLadder {
+    uint32_t step = 0;
+    // Runs on this step, one after another, that showed pictures and soon failed.
+    uint32_t shortRuns = 0;
+};
+
 // The thread that feeds the decoder and shows what comes out. Frames go in as they come and
 // pictures out at once, the newest of those that are ready: the others are given back unshown, so
 // there is never a queue. A decoder that fails or loses its window raises the link's life, which is
-// how the receive thread knows to ask for a keyframe, and is made anew while the stream goes on.
-// With no window nothing could use a keyframe, so the link says so and none is asked for.
+// how the receive thread knows to ask for a keyframe, and is made anew while the stream goes on:
+// at once the first time, then after a growing pause. A way of starting it that ends without a
+// picture, or falls silent, is not tried again. While no decoder could take a keyframe the link
+// says so and none is asked for.
 class PictureThread {
   public:
     PictureThread(DecoderLink& link, ViewerCounters& counters, const StreamClock& clock,
-                  WindowMailbox& windows, std::unique_ptr<PictureDecoder> decoder);
+                  WindowMailbox& windows, std::unique_ptr<PictureDecoder> decoder,
+                  DecoderLadder& ladder);
     ~PictureThread();
     PictureThread(const PictureThread&) = delete;
     PictureThread& operator=(const PictureThread&) = delete;
 
     // `laneHasNews` is called on the thread whenever the link says something new to the lane: the
-    // decoder has lost everything, or there is a window again.
+    // decoder has lost everything, a keyframe could be used again, or frames wait in the decoder.
+    // Throws when the system has no thread left.
     void start(void* context, void (*laneHasNews)(void* context));
     void stop();
     void wake() noexcept { events_.wake.notify(); }
 
   private:
-    using Clock = std::chrono::steady_clock;
-    static constexpr std::chrono::milliseconds FIRST_RETRY{50};
-    static constexpr std::chrono::milliseconds LAST_RETRY{2000};
+    static constexpr uint64_t FIRST_PAUSE_US = 50'000;
+    static constexpr uint64_t LONGEST_PAUSE_US = 2'000'000;
+    // A decoder that failed sooner than this after it started has had a short run.
+    static constexpr uint64_t SHORT_RUN_US = 2'000'000;
+    static constexpr uint32_t MOST_SHORT_RUNS = 3;
     static constexpr uint32_t LONG_SLEEP_MS = 1000;
+
+    enum class Ending : uint8_t { Failed, Stopped };
 
     void run() noexcept;
     void takeWindow() noexcept;
     void showNewest() noexcept;
     void feed() noexcept;
     void giveBack(const ReadyFrame& frame) noexcept;
-    void discard(const ReadyFrame& frame) noexcept;
     void discardAll() noexcept;
+    bool mayStart() const noexcept;
     void startDecoder() noexcept;
     void stopDecoder() noexcept;
-    void fail() noexcept;
+    void endRun(Ending ending) noexcept;
+    void stepDown() noexcept;
+    void pause() noexcept;
     void raiseLife() noexcept;
-    bool mayRetry() const noexcept { return Clock::now() >= retryAt_; }
+    void sayWhetherAKeyframeHelps() noexcept;
+    bool sayWhetherFramesWait() noexcept;
+    void judgeTheLoad() noexcept;
+    bool isSpent() const noexcept { return ladder_.step >= decoder_->steps(); }
     bool hasWork() const noexcept;
     uint32_t sleepMs() const noexcept;
 
@@ -107,6 +133,7 @@ class PictureThread {
     const StreamClock& clock_;
     WindowMailbox& windows_;
     std::unique_ptr<PictureDecoder> decoder_;
+    DecoderLadder& ladder_;
     DecoderEvents events_;
     std::atomic<bool> stopping_{false};
     void* context_ = nullptr;
@@ -118,10 +145,11 @@ class PictureThread {
     uint32_t life_ = 0;
     // A frame of this life was handed over, so the receive thread counts on the decoder having it.
     bool isOwed_ = false;
-    ReadyFrame held_{};
-    bool isHolding_ = false;
-    Clock::time_point retryAt_{};
-    std::chrono::milliseconds retryAfter_ = FIRST_RETRY;
+    DecoderLoad load_;
+    uint64_t startedUs_ = 0;
+    // No decoder is started before this, on the stream clock.
+    uint64_t startAtUs_ = 0;
+    uint64_t pauseUs_ = 0;
 
     std::thread thread_;
 };

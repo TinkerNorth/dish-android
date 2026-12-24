@@ -10,10 +10,17 @@
 
 namespace dish_screen {
 
+namespace {
+
+constexpr uint64_t US_PER_MS = 1000;
+
+} // namespace
+
 PictureThread::PictureThread(DecoderLink& link, ViewerCounters& counters, const StreamClock& clock,
-                             WindowMailbox& windows, std::unique_ptr<PictureDecoder> decoder)
+                             WindowMailbox& windows, std::unique_ptr<PictureDecoder> decoder,
+                             DecoderLadder& ladder)
     : link_(link), counters_(counters), clock_(clock), windows_(windows),
-      decoder_(std::move(decoder)) {}
+      decoder_(std::move(decoder)), ladder_(ladder) {}
 
 PictureThread::~PictureThread() { stop(); }
 
@@ -21,7 +28,12 @@ void PictureThread::start(void* context, void (*laneHasNews)(void*)) {
     context_ = context;
     laneHasNews_ = laneHasNews;
     windows_.beginReading();
-    thread_ = std::thread([this] { run(); });
+    try {
+        thread_ = std::thread([this] { run(); });
+    } catch (...) {
+        windows_.neverRead();
+        throw;
+    }
 }
 
 void PictureThread::stop() {
@@ -33,28 +45,30 @@ void PictureThread::stop() {
 bool PictureThread::hasWork() const noexcept {
     if (stopping_.load(std::memory_order_seq_cst) || windows_.hasNews()) return true;
     if (events_.hasFailed.load(std::memory_order_seq_cst) || !events_.outputs.empty()) return true;
-    const bool hasFrame = isHolding_ || !link_.ready.empty();
-    if (running_) return hasFrame && !events_.inputs.empty();
-    return hasFrame;
+    return !link_.ready.empty() && (!running_ || !events_.inputs.empty());
 }
 
 uint32_t PictureThread::sleepMs() const noexcept {
-    if (running_ || window_ == nullptr) return LONG_SLEEP_MS;
-    const auto left =
-        std::chrono::duration_cast<std::chrono::milliseconds>(retryAt_ - Clock::now()).count();
-    return static_cast<uint32_t>(std::clamp<int64_t>(left + 1, 1, LONG_SLEEP_MS));
+    const bool willStart = window_ != nullptr && !isSpent();
+    const uint64_t next = running_ ? load_.nextUs() : (willStart ? startAtUs_ : UINT64_MAX);
+    const uint64_t now = clock_.nowUs();
+    const uint64_t left = next > now ? (next - now) / US_PER_MS + 1 : 1;
+    return static_cast<uint32_t>(std::min<uint64_t>(left, LONG_SLEEP_MS));
 }
 
 void PictureThread::run() noexcept {
     enterViewerThread("media-picture", ThreadRole::PictureDecode);
     life_ = link_.life.load(std::memory_order_relaxed);
+    counters_.decoderSpent.store(isSpent(), std::memory_order_relaxed);
     while (!stopping_.load(std::memory_order_seq_cst)) {
         takeWindow();
-        if (events_.hasFailed.load(std::memory_order_seq_cst)) fail();
+        if (events_.hasFailed.load(std::memory_order_seq_cst)) endRun(Ending::Failed);
         showNewest();
-        if (window_ != nullptr && !running_ && mayRetry()) startDecoder();
+        if (running_ && load_.hasStopped(clock_.nowUs())) endRun(Ending::Stopped);
+        while (mayStart()) startDecoder();
         if (!running_) discardAll();
         feed();
+        judgeTheLoad();
         events_.wake.sleepUnlessFor([this] { return hasWork(); }, sleepMs());
     }
     stopDecoder();
@@ -65,20 +79,16 @@ void PictureThread::takeWindow() noexcept {
     if (!windows_.hasNews()) return;
     ANativeWindow* next = nullptr;
     uint32_t ticket = 0;
-    const bool isNew = windows_.take(next, ticket);
-    if (isNew) {
-        const bool isFirst = window_ == nullptr && next != nullptr;
-        link_.hasWindow.store(next != nullptr, std::memory_order_release);
-        if (isFirst) laneHasNews_(context_);
+    if (windows_.take(next, ticket)) {
         const bool moved = running_ && next != nullptr && decoder_->moveTo(next);
-        if (running_ && !moved) {
-            stopDecoder();
-            raiseLife();
-        }
+        const bool isLost = running_ && !moved;
+        if (isLost) stopDecoder();
         windows_.letGo(window_);
         window_ = next;
-        retryAt_ = Clock::now();
-        retryAfter_ = FIRST_RETRY;
+        startAtUs_ = 0;
+        pauseUs_ = 0;
+        sayWhetherAKeyframeHelps();
+        if (isLost) raiseLife();
     }
     windows_.served(ticket);
 }
@@ -88,34 +98,42 @@ void PictureThread::showNewest() noexcept {
     if (!events_.outputs.tryPop(output)) return;
     bool isFine = true;
     bool isLast = false;
+    bool isNews = false;
     while (!isLast) {
         DecoderOutput next;
         isLast = !events_.outputs.tryPop(next);
         const bool show = isLast && output.isPicture;
         isFine = decoder_->release(output.index, show) && isFine;
         if (output.isPicture) {
-            link_.decoded.tryPush(DecodedFrame{output.frame, show, clock_.nowUs()});
-            retryAfter_ = FIRST_RETRY;
+            const uint64_t now = clock_.nowUs();
+            load_.left(output.frame);
+            // Judged once for those that left together, and before the last of them is passed on.
+            if (isLast) {
+                load_.judge(link_.ready.depth(), now);
+                isNews = sayWhetherFramesWait() || load_.isBehind();
+            }
+            link_.decoded.tryPush(DecodedFrame{output.frame, show, now});
         }
         output = next;
     }
-    if (!isFine) fail();
+    if (isNews) laneHasNews_(context_);
+    if (!isFine) endRun(Ending::Failed);
 }
 
 void PictureThread::feed() noexcept {
-    while (running_ && !events_.inputs.empty()) {
-        if (!isHolding_ && !link_.ready.tryPop(held_)) return;
-        isHolding_ = false;
-        if (held_.life != life_) {
-            giveBack(held_);
+    ReadyFrame frame;
+    while (running_ && !events_.inputs.empty() && link_.ready.tryPop(frame)) {
+        if (frame.life != life_) {
+            giveBack(frame);
             continue;
         }
         int32_t input = 0;
         events_.inputs.tryPop(input);
-        const bool isFine = decoder_->decode(input, held_);
-        giveBack(held_);
+        const bool isFine = decoder_->decode(input, frame);
+        giveBack(frame);
         isOwed_ = true;
-        if (!isFine) fail();
+        load_.given(frame.frame, clock_.nowUs());
+        if (!isFine) endRun(Ending::Failed);
     }
 }
 
@@ -123,18 +141,14 @@ void PictureThread::giveBack(const ReadyFrame& frame) noexcept {
     link_.givenBack.tryPush(frame.slot);
 }
 
-void PictureThread::discard(const ReadyFrame& frame) noexcept {
-    if (frame.life == life_) isOwed_ = true;
-    giveBack(frame);
-}
-
 // With no decoder running, for want of a window or after a failure, nothing can use them: the
 // frames go back, and the lane learns that the decoder does not have them.
 void PictureThread::discardAll() noexcept {
-    if (isHolding_) discard(held_);
-    isHolding_ = false;
     ReadyFrame frame;
-    while (link_.ready.tryPop(frame)) discard(frame);
+    while (link_.ready.tryPop(frame)) {
+        if (frame.life == life_) isOwed_ = true;
+        giveBack(frame);
+    }
     if (isOwed_) raiseLife();
 }
 
@@ -145,20 +159,53 @@ void PictureThread::raiseLife() noexcept {
     laneHasNews_(context_);
 }
 
+void PictureThread::sayWhetherAKeyframeHelps() noexcept {
+    const bool helps =
+        window_ != nullptr && !isSpent() && (running_ || startAtUs_ <= clock_.nowUs());
+    if (helps == link_.takesKeyframe.load(std::memory_order_relaxed)) return;
+    link_.takesKeyframe.store(helps, std::memory_order_release);
+    if (helps) laneHasNews_(context_);
+}
+
+// True when it says something else than before.
+bool PictureThread::sayWhetherFramesWait() noexcept {
+    const bool behind = load_.isBehind();
+    if (behind == link_.behind.load(std::memory_order_relaxed)) return false;
+    link_.behind.store(behind, std::memory_order_release);
+    return true;
+}
+
+void PictureThread::judgeTheLoad() noexcept {
+    if (!running_) return;
+    load_.judge(link_.ready.depth(), clock_.nowUs());
+    if (sayWhetherFramesWait()) laneHasNews_(context_);
+}
+
+bool PictureThread::mayStart() const noexcept {
+    return window_ != nullptr && !running_ && !isSpent() && clock_.nowUs() >= startAtUs_;
+}
+
 void PictureThread::startDecoder() noexcept {
-    running_ = decoder_->start(window_, events_);
+    running_ = decoder_->start(ladder_.step, window_, events_);
     counters_.decoderRunning.store(running_, std::memory_order_relaxed);
-    if (running_) return;
-    stopDecoder();
-    retryAt_ = Clock::now() + retryAfter_;
-    retryAfter_ = std::min(retryAfter_ * 2, LAST_RETRY);
+    if (running_) {
+        startedUs_ = clock_.nowUs();
+    } else {
+        stopDecoder();
+        stepDown();
+        pause();
+    }
+    sayWhetherAKeyframeHelps();
 }
 
 void PictureThread::stopDecoder() noexcept {
     decoder_->stop();
     running_ = false;
     counters_.decoderRunning.store(false, std::memory_order_relaxed);
-    // Nothing writes to these once the decoder has stopped.
+    load_.startOver();
+    if (sayWhetherFramesWait()) laneHasNews_(context_);
+    // Nothing writes to these once the decoder has stopped, and nothing of this run is left for the
+    // next.
     int32_t input = 0;
     while (events_.inputs.tryPop(input)) {}
     DecoderOutput output;
@@ -166,11 +213,28 @@ void PictureThread::stopDecoder() noexcept {
     events_.hasFailed.store(false, std::memory_order_seq_cst);
 }
 
-void PictureThread::fail() noexcept {
+void PictureThread::endRun(const Ending ending) noexcept {
+    const bool showed = load_.returnsPictures();
+    const bool wasShort = clock_.nowUs() - startedUs_ < SHORT_RUN_US;
     stopDecoder();
+    ladder_.shortRuns = wasShort ? ladder_.shortRuns + 1 : 0;
+    if (ending == Ending::Stopped || !showed || ladder_.shortRuns == MOST_SHORT_RUNS) stepDown();
+    if (showed && !wasShort) pauseUs_ = 0;
+    pause();
+    sayWhetherAKeyframeHelps();
     raiseLife();
-    retryAt_ = Clock::now() + retryAfter_;
-    retryAfter_ = std::min(retryAfter_ * 2, LAST_RETRY);
+}
+
+void PictureThread::stepDown() noexcept {
+    ++ladder_.step;
+    ladder_.shortRuns = 0;
+    counters_.decoderSpent.store(isSpent(), std::memory_order_release);
+}
+
+// None the first time, then longer each time.
+void PictureThread::pause() noexcept {
+    startAtUs_ = clock_.nowUs() + pauseUs_;
+    pauseUs_ = pauseUs_ == 0 ? FIRST_PAUSE_US : std::min(pauseUs_ * 2, LONGEST_PAUSE_US);
 }
 
 } // namespace dish_screen

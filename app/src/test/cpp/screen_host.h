@@ -3,9 +3,10 @@
 
 // A PC on loopback that serves one stream, for the tests that put the media lane on a socket. It
 // does what the contract asks of a host: answers PING, probes, sends a frame every interval, fills
-// a reported gap with fresh parity, predicts from an acknowledged frame when that is too late, and
-// starts again with a keyframe when asked. Between it and the viewer lies a path that loses and
-// reorders. Linux only.
+// a reported gap with fresh parity, predicts from an acknowledged frame when that is too late,
+// starts again with a keyframe when asked, orders fewer frames for a viewer that is behind and
+// repeats a still picture until the viewer has shown it. Between it and the viewer lies a path that
+// loses and reorders. Linux only.
 
 #pragma once
 
@@ -20,12 +21,14 @@
 #include <chrono>
 #include <deque>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <random>
 #include <thread>
 #include <vector>
 
+#include "screen_pace.h"
 #include "screen_sender.h"
 
 namespace screen_host {
@@ -74,7 +77,7 @@ class Host {
     // Listens until the viewer's first datagram.
     bool waitForViewer() {
         for (int i = 0; i < 100 && !heard_; ++i) {
-            say(screen_sender::probe(0), false);
+            say(screen_sender::probe(0, 0, ++token_), false);
             listen(std::chrono::milliseconds(20));
         }
         return heard_;
@@ -85,7 +88,10 @@ class Host {
         const auto until = Clock::now() + interval;
         const uint32_t n = ++newest_;
         const bool isKey = n == 1 || needsKeyframe();
-        if (isKey) keyframeAt_ = n;
+        if (isKey) {
+            keyframeAt_ = n;
+            ++keyframes_;
+        }
         const uint32_t ref = isKey ? 0 : reference();
         const Bytes picture = screen_sender::pattern(bytes, n);
         Kept& kept = kept_[n];
@@ -108,6 +114,34 @@ class Host {
             heard =
                 listen(std::chrono::duration_cast<std::chrono::milliseconds>(until - Clock::now()));
         }
+    }
+
+    // A picture that changes at every interval for that long, ordered only when the viewer keeps
+    // up.
+    void playFor(const std::chrono::milliseconds span, const size_t bytes,
+                 const std::chrono::microseconds interval) {
+        pace_ = std::make_unique<screen_pace::Pace>(static_cast<uint64_t>(interval.count()));
+        pace_->proven(nowUs());
+        const auto until = Clock::now() + span;
+        while (Clock::now() < until) {
+            if (pace_->mayOrder(nowUs())) {
+                pace_->onOrder(nowUs());
+                frame(bytes, std::chrono::microseconds(0));
+            }
+            listen(std::chrono::milliseconds(1));
+        }
+    }
+
+    // The picture stops changing: the last one is sent again until the viewer has shown it. How
+    // often it was.
+    int goStill(const std::chrono::microseconds interval) {
+        const uint32_t lastChange = newest_;
+        int repeats = 0;
+        while (screen_pace::Pace::repeatsAStillPicture(lastChange, acked_, repeats)) {
+            frame(100, interval);
+            ++repeats;
+        }
+        return repeats;
     }
 
     void idleFor(const std::chrono::milliseconds span, const uint8_t state = 0) {
@@ -158,7 +192,12 @@ class Host {
         heard_ = true;
         if (inner->at(0) == 0x81) answerPing(*inner);
         if (inner->at(0) == 0x82) onReport(*screen_sender::readReport(*inner));
-        if (inner->at(0) == 0x83) ++probesAnswered;
+        if (inner->at(0) == 0x83) {
+            ++probesAnswered;
+            const uint64_t token = screen_sender::getBe(*inner, 6, 8);
+            EXPECT_GE(token, 1u);
+            EXPECT_LE(token, token_);
+        }
         return true;
     }
 
@@ -166,6 +205,7 @@ class Host {
     uint32_t newest() const { return newest_; }
     uint64_t datagramsLost() const { return lost_; }
     uint32_t repairsSent() const { return repairs_; }
+    uint32_t keyframesSent() const { return keyframes_; }
 
     std::vector<uint64_t> numbers;
     int probesAnswered = 0;
@@ -195,6 +235,7 @@ class Host {
 
     void onReport(const screen_sender::ReadReport& report) {
         reports_.push_back(report);
+        if (pace_) pace_->onReport(report, nowUs());
         // Late and reordered reports say less than the newest one.
         if (report.ackFrame > acked_) acked_ = report.ackFrame;
         needed_ = report.needKeyframe && report.highestFrame >= keyframeAt_;
@@ -279,6 +320,9 @@ class Host {
     std::deque<Bytes> held_;
     uint64_t lost_ = 0;
     uint32_t repairs_ = 0;
+    uint32_t keyframes_ = 0;
+    uint64_t token_ = 0;
+    std::unique_ptr<screen_pace::Pace> pace_;
 
     bool heard_ = false;
     uint32_t newest_ = 0;
