@@ -21,6 +21,7 @@ class SatelliteHostFacts
         val capabilities: SatelliteCapabilitiesRepository,
         val deviceName: DeviceNameStore,
         val pointerRefused: PointerRefusedStore,
+        val screen: SatelliteScreenFacts,
     ) {
         internal constructor(
             features: SatelliteHostFeaturesStore,
@@ -28,6 +29,7 @@ class SatelliteHostFacts
             motionBackend: SatelliteMotionBackendStatusStore,
             catalog: SatelliteCatalogRepository,
             capabilities: SatelliteCapabilitiesRepository,
+            screen: SatelliteScreenFacts = SatelliteScreenFacts({ false }, ScreenGrantStore(), ScreenNoticeStore()),
         ) : this(
             features = features,
             runtime = runtime,
@@ -36,6 +38,7 @@ class SatelliteHostFacts
             capabilities = capabilities,
             deviceName = DeviceNameStore(null, DeviceNameStore.DEFAULT_FALLBACK),
             pointerRefused = PointerRefusedStore(),
+            screen = screen,
         )
 
         fun migrateConnection(

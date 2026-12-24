@@ -110,6 +110,10 @@ bool sendPointerFrame(const dish_session::SessionRef& session, const gamepad::To
 // MSG_MIC_AUDIO; false when nothing left the device.
 bool sendMicFrame(const dish_session::SessionRef& session, uint8_t idx, const int16_t* pcm);
 
+// One MSG_HEARTBEAT_PING: empty, unless the session settled at protocol 6 and holds the `screen`
+// grant; then it names the screen epoch the client last read.
+bool sendHeartbeat(const dish_session::SessionRef& session);
+
 // The heartbeat thread's body: a ping per interval until the session's heartbeat stops.
 void runHeartbeat(const dish_session::SessionRef& session, const std::atomic<int>& intervalMs);
 

@@ -46,6 +46,7 @@ void restartEntry(Session& s, const int32_t handle, const int sock, const sockad
     s.heartbeatAck.store(0, std::memory_order_release);
     s.closeReason.store(-1);
     s.pointerRefused.store(0);
+    s.screenEpoch.store(0, std::memory_order_release);
     hotpath::clearRtt(s.rtt);
     s.rtt.pings.store(0);
     s.rtt.acks.store(0);
@@ -126,6 +127,7 @@ void setConnectionParams(const SessionRef& ref, const uint8_t token[4], const ui
         s.heartbeatAck.store(0, std::memory_order_release);
         s.closeReason.store(-1);
         s.pointerRefused.store(0);
+        s.screenEpoch.store(0, std::memory_order_release);
     }
     s.gate.release();
     if (!open) return;
@@ -135,6 +137,21 @@ void setConnectionParams(const SessionRef& ref, const uint8_t token[4], const ui
     // as ancient history.
     std::lock_guard<TrackedMutex> audioLock(s.audioMtx);
     if (s.audioHandle == ref.handle) s.audio.clear();
+}
+
+void setScreenEpoch(const SessionRef& ref, const bool granted, const uint32_t epoch) {
+    if (!ref) return;
+    Session& s = *ref.entry;
+    const uint64_t packed = granted ? SCREEN_GRANTED_BIT | dish_bits::u64(epoch) : 0U;
+    s.gate.hold();
+    const bool open = materialUnderGate(s).handle == ref.handle;
+    if (open) s.screenEpoch.store(packed, std::memory_order_release);
+    s.gate.release();
+}
+
+ScreenEpoch screenEpochOf(const Session& s) {
+    const uint64_t packed = s.screenEpoch.load(std::memory_order_acquire);
+    return ScreenEpoch{(packed & SCREEN_GRANTED_BIT) != 0U, dish_bits::low32(packed)};
 }
 
 SessionTable::~SessionTable() {

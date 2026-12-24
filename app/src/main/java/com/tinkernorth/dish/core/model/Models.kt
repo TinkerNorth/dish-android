@@ -95,6 +95,8 @@ data class HostFeatureGrantDto(
 @Serializable
 data class HostFeaturesDto(
     val mouseControl: HostFeatureGrantDto = HostFeatureGrantDto(),
+    // Protocol 6; null from a PC that says nothing about it.
+    val screen: HostFeatureGrantDto? = null,
 )
 
 /** PUT /api/connections response. Also doubles as the error body (`error`/`code`). */
@@ -242,6 +244,9 @@ data class ServerHostDto(
     val mouseControl: ServerHostFeatureDto = ServerHostFeatureDto(),
     val keyboardControl: ServerHostFeatureDto = ServerHostFeatureDto(),
     val rumble: ServerHostFeatureDto = ServerHostFeatureDto(),
+    // Protocol 6: the PC's picture (with its apps) and its own sound.
+    val screen: ServerHostFeatureDto = ServerHostFeatureDto(),
+    val sound: ServerHostFeatureDto = ServerHostFeatureDto(),
 )
 
 // The host's controller-audio switch as the HOST sees it, split by direction (additive;

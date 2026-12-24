@@ -102,6 +102,7 @@ class SatelliteHttpClient
             descriptorsJson: String,
             requestMouseControl: Boolean,
             protocolVersion: Int,
+            requestScreen: Boolean = false,
         ): HttpReply =
             request(
                 method = "PUT",
@@ -110,7 +111,7 @@ class SatelliteHttpClient
                 path = "/api/connections",
                 deviceId = deviceId,
                 hmacProof = hmacProof,
-                body = sessionPutBody(deviceId, deviceName, protocolVersion, descriptorsJson, requestMouseControl),
+                body = sessionPutBody(deviceId, deviceName, protocolVersion, descriptorsJson, requestMouseControl, requestScreen),
             )
 
         // GET /api/connections/{id}: the reconcile endpoint (applied state + epoch).

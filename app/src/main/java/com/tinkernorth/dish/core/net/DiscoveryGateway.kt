@@ -159,6 +159,7 @@ class DiscoveryGateway
             descriptorsJson: String,
             requestMouseControl: Boolean,
             protocolVersion: Int = DISH_PROTOCOL_CURRENT,
+            requestScreen: Boolean = false,
         ): HttpReply =
             withContext(ioDispatcher) {
                 http.putSession(
@@ -170,6 +171,7 @@ class DiscoveryGateway
                     descriptorsJson,
                     requestMouseControl,
                     protocolVersion,
+                    requestScreen,
                 )
             }
 

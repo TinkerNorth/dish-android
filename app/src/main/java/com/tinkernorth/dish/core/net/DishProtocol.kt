@@ -27,7 +27,12 @@ const val DISH_PROTOCOL_MIN = 1
 // 5 added session-scoped MSG_POINTER (0x0016, 18-byte TouchpadReportV2 payload without ctrlIdx,
 // usable with 0 bound controllers) and server-to-client MSG_POINTER_REFUSED (0x0017, 1-byte UIPI
 // state: 1 = refused active, 0 = cleared).
-const val DISH_PROTOCOL_CURRENT = 5
+//
+// 6 added the PC's screen, sound and apps: the session grant `screen`, the routes under
+// /api/screen, the media lane on UDP 9880, and on this lane the screen epoch in a granted
+// session's HEARTBEAT (4 bytes) and the server-to-client MSG_SCREEN_STATE (0x0018, u32 epoch).
+// A session without the grant sends and receives exactly what it did at 5.
+const val DISH_PROTOCOL_CURRENT = 6
 
 // v2 replaced the appended touchpad fields with the pointer frame that carries the
 // mouse buttons and the wheel, so extended mouse is exactly "the satellite is v2+".
@@ -35,6 +40,9 @@ const val DISH_PROTOCOL_EXTENDED_MOUSE = 2
 
 // v5 adds session-scoped pointer (MSG_POINTER 0x0016), so Open mouse works with 0 bound pads.
 const val DISH_PROTOCOL_SESSION_POINTER = 5
+
+// v6 adds the `screen` grant and everything behind it.
+const val DISH_PROTOCOL_SCREEN = 6
 
 enum class DishProtocolCompat {
     UNKNOWN,

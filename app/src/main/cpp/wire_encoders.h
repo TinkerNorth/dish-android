@@ -54,6 +54,8 @@ inline constexpr uint16_t MSG_HAPTIC_AUDIO = 0x0015;
 // and UIPI pointer-refused notification (1-byte state: 1 = refused, 0 = cleared).
 inline constexpr uint16_t MSG_POINTER = 0x0016;
 inline constexpr uint16_t MSG_POINTER_REFUSED = 0x0017;
+// Protocol 6: the PC's screen epoch moved, to a session that holds the `screen` grant.
+inline constexpr uint16_t MSG_SCREEN_STATE = 0x0018;
 
 // Nonce direction byte: the two directions of one session key never share a
 // nonce (contract §Crypto).
@@ -66,6 +68,9 @@ inline constexpr int32_t PROTOCOL_VERSION_TOUCHPAD_V2 = 2;
 inline constexpr int32_t PROTOCOL_VERSION_EXTENDED_BUTTONS = 4;
 // Protocol 5 adds session-scoped MSG_POINTER (0x0016) and MSG_POINTER_REFUSED (0x0017).
 inline constexpr int32_t PROTOCOL_VERSION_SESSION_POINTER = 5;
+// Protocol 6 adds MSG_SCREEN_STATE (0x0018) and the screen epoch in the heartbeat of a session
+// that holds the `screen` grant. Every other heartbeat stays empty.
+inline constexpr int32_t PROTOCOL_VERSION_SCREEN = 6;
 
 // Inner payload sizes (satellite docs/contract.md §Messages): the encoders below take arrays of
 // exactly these lengths, the send path sizes its buffers from them, and the receive arms match
@@ -80,6 +85,8 @@ inline constexpr size_t TOUCHPAD_V1_PAYLOAD_BYTES = 16;
 inline constexpr size_t TOUCHPAD_V2_PAYLOAD_BYTES = 19;
 inline constexpr size_t POINTER_PAYLOAD_BYTES = 18;
 inline constexpr size_t POINTER_REFUSED_PAYLOAD_BYTES = 1;
+// Both MSG_SCREEN_STATE's payload and a granted session's MSG_HEARTBEAT_PING payload.
+inline constexpr size_t SCREEN_EPOCH_PAYLOAD_BYTES = 4;
 inline constexpr size_t LIGHTBAR_PAYLOAD_BYTES = 4;
 inline constexpr size_t PLAYER_LEDS_PAYLOAD_BYTES = 2;
 // MSG_RUMBLE 0x0009 inner, 7B: ctrlIdx, strong u16 BE, weak u16 BE, durationMs u16 BE.
@@ -315,6 +322,15 @@ decodePointerRefusedPayload(const uint8_t in[POINTER_REFUSED_PAYLOAD_BYTES]) {
 
 inline bool pointerRefusedStateValid(const uint8_t state) {
     return state < POINTER_REFUSED_STATE_COUNT;
+}
+
+inline void encodeScreenEpochPayload(uint8_t out[SCREEN_EPOCH_PAYLOAD_BYTES],
+                                     const uint32_t epoch) {
+    dish_bits::storeBe32(out, epoch);
+}
+
+inline uint32_t decodeScreenEpochPayload(const uint8_t in[SCREEN_EPOCH_PAYLOAD_BYTES]) {
+    return dish_bits::loadBe32(in);
 }
 
 } // namespace dish_wire

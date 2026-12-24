@@ -16,7 +16,9 @@ import com.tinkernorth.dish.source.store.FeedbackKind
 import com.tinkernorth.dish.source.store.MIC_LED_OFF
 import com.tinkernorth.dish.source.store.MIC_LED_ON
 import com.tinkernorth.dish.source.store.MIC_LED_PULSE
+import com.tinkernorth.dish.source.store.PointerRefusedStore
 import com.tinkernorth.dish.source.store.RumbleEnabledStore
+import com.tinkernorth.dish.source.store.ScreenNoticeStore
 import com.tinkernorth.dish.source.store.VirtualPadFeedbackStore
 import com.tinkernorth.dish.source.store.feedbackRgb
 import com.tinkernorth.dish.source.store.rgbBlue
@@ -104,6 +106,25 @@ class FeedbackRouterTest {
         FeedbackRouter(manager, native, store, rumble, activity, frameworkLights, rumbleEnabled)
 
     private fun lastKindNoted(slotId: String): FeedbackKind? = activity.snapshot()[slotId]?.lastKind
+
+    @Test
+    fun `a screen notice lands on the session it came over`() {
+        val notices = ScreenNoticeStore()
+        val router =
+            FeedbackRouter(
+                mockk(relaxed = true),
+                native,
+                store,
+                rumble,
+                activity,
+                frameworkLights,
+                PointerRefusedStore(),
+                notices,
+                mockk(relaxed = true),
+            )
+        router.dispatchScreenState(7, 0xFFFF_FFFEL)
+        assertEquals(mapOf(7 to 0xFFFF_FFFEL), notices.state.value)
+    }
 
     @Test
     fun `lightbar reaches a Direct-claimed pad through the session resolve`() {

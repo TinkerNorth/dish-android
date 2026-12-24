@@ -73,6 +73,7 @@ static jmethodID g_feedbackTriggerEffectsMethod = nullptr;
 static jmethodID g_feedbackPlayerLedsMethod = nullptr;
 static jmethodID g_feedbackMicLedMethod = nullptr;
 static jmethodID g_feedbackPointerRefusedMethod = nullptr;
+static jmethodID g_feedbackScreenStateMethod = nullptr;
 
 static jclass g_speakerAudioBridgeClass = nullptr;
 static jmethodID g_speakerAudioFrameMethod = nullptr;
@@ -107,6 +108,14 @@ static void callPointerRefusedUpcall(JNIEnv* env, const int32_t handle, const bo
     if (g_feedbackBridgeClass == nullptr || g_feedbackPointerRefusedMethod == nullptr) return;
     env->CallStaticVoidMethod(g_feedbackBridgeClass, g_feedbackPointerRefusedMethod, (jint)handle,
                               (jboolean)refused);
+    if (env->ExceptionCheck() != JNI_FALSE) env->ExceptionClear();
+}
+
+// The epoch is a u32; Kotlin takes it as a long, which holds every value.
+static void callScreenStateUpcall(JNIEnv* env, const int32_t handle, const uint32_t epoch) {
+    if (g_feedbackBridgeClass == nullptr || g_feedbackScreenStateMethod == nullptr) return;
+    env->CallStaticVoidMethod(g_feedbackBridgeClass, g_feedbackScreenStateMethod, (jint)handle,
+                              (jlong)epoch);
     if (env->ExceptionCheck() != JNI_FALSE) env->ExceptionClear();
 }
 
@@ -214,6 +223,10 @@ class JniBridgeConsumer final : public dish_bridge::BridgeConsumer {
 
     void pointerRefused(const int32_t handle, const bool refused) override {
         callPointerRefusedUpcall(env_, handle, refused);
+    }
+
+    void screenState(const int32_t handle, const uint32_t epoch) override {
+        callScreenStateUpcall(env_, handle, epoch);
     }
 
   private:
@@ -354,6 +367,10 @@ class JniFeedbackSink final : public dish_receive::FeedbackSink {
 
     void pointerRefused(const int handle, const bool refused) override {
         g_bridgeQueue.pushPointerRefused(handle, refused);
+    }
+
+    void screenState(const int handle, const uint32_t epoch) override {
+        g_bridgeQueue.pushScreenState(handle, epoch);
     }
 
   private:
@@ -791,6 +808,13 @@ Java_com_tinkernorth_dish_core_jni_SessionNative_isPointerRefused(JNIEnv*, jobje
     });
 }
 
+// The session's `screen` grant and the screen epoch last read, which its heartbeat then names.
+JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_SessionNative_setScreenEpoch(
+    JNIEnv*, jobject, jint handle, jboolean granted, jlong epoch) {
+    dish_session::setScreenEpoch(g_sessionTable.find(handle), granted == JNI_TRUE,
+                                 dish_bits::low32(dish_bits::asUint64(epoch)));
+}
+
 JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_SessionNative_startReceive(JNIEnv*,
                                                                                      jobject,
                                                                                      jint handle) {
@@ -1150,6 +1174,10 @@ Java_com_tinkernorth_dish_hotpath_input_FeedbackBridge_nativeInstall(JNIEnv* env
     if (g_feedbackPointerRefusedMethod == nullptr) {
         g_feedbackPointerRefusedMethod = resolveStaticMethod(
             env, g_feedbackBridgeClass, "FeedbackBridge", "dispatchPointerRefused", "(IZ)V");
+    }
+    if (g_feedbackScreenStateMethod == nullptr) {
+        g_feedbackScreenStateMethod = resolveStaticMethod(
+            env, g_feedbackBridgeClass, "FeedbackBridge", "dispatchScreenState", "(IJ)V");
     }
     startBridgeDispatchThread();
 }

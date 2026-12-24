@@ -15,7 +15,7 @@
 
 | Feature | State |
 |---|---|
-| Satellite protocol | 5 (`DISH_PROTOCOL_CURRENT`); offers 5, downgrades once inside 1 to 5 on a 409. `docs/contract.md` names the number and a test holds the two equal |
+| Satellite protocol | 6 (`DISH_PROTOCOL_CURRENT`); offers 6, downgrades once inside 1 to 6 on a 409. `docs/contract.md` names the number and a test holds the two equal |
 | Extended buttons (INPUT 17 bytes) | works on a session settled at 4; the cap is claimed only for a pad that sources the word |
 | Controller database | bundled copy, fetched update from `dish.tinkernorth.com/controllers/v1/` after launch and every six hours, size and SHA-256 checked, opt-out in Settings |
 | Diagnostics bundle | works; the host `snapshot` is the Satellite's own view from `GET /api/connections/{id}/diagnostics` (Satellite 2.3.0), with the capabilities fallback for older ones |

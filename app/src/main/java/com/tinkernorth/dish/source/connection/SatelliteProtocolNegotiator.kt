@@ -4,6 +4,7 @@ package com.tinkernorth.dish.source.connection
 
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.SessionResponse
+import com.tinkernorth.dish.core.model.asksForTheScreen
 import com.tinkernorth.dish.core.net.ControllerDescriptor
 import com.tinkernorth.dish.core.net.DISH_PROTOCOL_CURRENT
 import com.tinkernorth.dish.core.net.DISH_PROTOCOL_MIN
@@ -18,6 +19,7 @@ import java.util.concurrent.ConcurrentHashMap
 internal class NegotiatedPut(
     val reply: HttpReply?,
     val speak: Int,
+    val askedForScreen: Boolean = false,
 )
 
 // Tracks the protocol version settled with each satellite and performs the one-retry
@@ -61,12 +63,12 @@ internal class SatelliteProtocolNegotiator(
         descriptors: List<ControllerDescriptor>,
     ): NegotiatedPut? {
         val offered = versionToSpeak(id) ?: return null
-        val firstReply = putSessionAt(conn, server, proof, descriptors, offered)
+        val firstReply = putSessionAt(id, conn, server, proof, descriptors, offered)
         val retryWith = firstReply?.takeIf { it.status == HTTP_CONFLICT }?.let { protocolRetryVersion(it.body, offered) }
-        if (retryWith == null) return NegotiatedPut(firstReply, offered)
+        if (retryWith == null) return NegotiatedPut(firstReply, offered, asksForScreen(id, offered))
         noteNegotiated(id, retryWith)
-        val retryReply = putSessionAt(conn, server, proof, descriptors, retryWith)
-        return NegotiatedPut(retryReply, retryWith)
+        val retryReply = putSessionAt(id, conn, server, proof, descriptors, retryWith)
+        return NegotiatedPut(retryReply, retryWith, asksForScreen(id, retryWith))
     }
 
     // One pair round-trip at the version we'd speak, retried once when the 409
@@ -137,7 +139,13 @@ internal class SatelliteProtocolNegotiator(
             ?.supported
             ?.takeIf { it > 0 }
 
+    fun asksForScreen(
+        id: String,
+        version: Int,
+    ): Boolean = asksForTheScreen(hostFacts.features.featuresFor(id), version, hostFacts.screen.gate)
+
     private suspend fun putSessionAt(
+        id: String,
         conn: SatelliteConnection,
         server: DiscoveredServer,
         proof: String,
@@ -154,6 +162,7 @@ internal class SatelliteProtocolNegotiator(
                 controllersArrayJson(descriptors),
                 conn.wantsMouseControl(version),
                 version,
+                asksForScreen(id, version),
             )
         }
 

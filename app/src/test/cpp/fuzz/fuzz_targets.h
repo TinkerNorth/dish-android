@@ -38,6 +38,7 @@ class NullFeedbackSink final : public dish_receive::FeedbackSink {
     void micLed(int, const dish_wire::MicLedPayload&) override {}
     void audio(int, int, const dish_wire::AudioFrameHeader&, const uint8_t*, size_t) override {}
     void pointerRefused(int, bool) override {}
+    void screenState(int, uint32_t) override {}
 };
 
 // Exercises HID report descriptor parsing and layout-driven report decoding over arbitrary bytes.
@@ -171,7 +172,9 @@ inline void fuzzReceiveDatagram(const uint8_t* data, const size_t size) {
     const int handle = table.open("127.0.0.1", 9);
     if (handle <= 0) return;
     const dish_session::SessionRef session = table.find(handle);
-    dish_session::setConnectionParams(session, kFuzzToken, key, 4);
+    dish_session::setConnectionParams(session, kFuzzToken, key,
+                                      dish_wire::PROTOCOL_VERSION_SCREEN);
+    dish_session::setScreenEpoch(session, true, 0U);
 
     NullFeedbackSink sink;
 

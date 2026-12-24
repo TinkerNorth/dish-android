@@ -14,6 +14,9 @@ import com.tinkernorth.dish.repository.ConnectionStore
 import com.tinkernorth.dish.source.store.SatelliteHostFacts
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.store.SatelliteMotionBackendStatusStore
+import com.tinkernorth.dish.source.store.SatelliteScreenFacts
+import com.tinkernorth.dish.source.store.ScreenGrantStore
+import com.tinkernorth.dish.source.store.ScreenNoticeStore
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -236,6 +239,9 @@ open class SatelliteConnectionManagerFixture {
 
     protected val hostFeaturesStore = SatelliteHostFeaturesStore()
 
+    protected var deviceShowsAScreen = false
+    protected val screenFacts = SatelliteScreenFacts({ deviceShowsAScreen }, ScreenGrantStore(), ScreenNoticeStore())
+
     protected fun manager(io: CoroutineDispatcher = ioDispatcher): SatelliteConnectionManager =
         SatelliteConnectionManager(
             context = context,
@@ -253,6 +259,7 @@ open class SatelliteConnectionManagerFixture {
                     motionBackend = motionBackendStatusStore,
                     catalog = mockk(),
                     capabilities = mockk(),
+                    screen = screenFacts,
                 ),
         )
 

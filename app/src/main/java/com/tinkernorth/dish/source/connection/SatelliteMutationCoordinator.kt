@@ -113,7 +113,7 @@ internal class SatelliteMutationCoordinator(
             when {
                 rejectsOurCredentials(view.code) -> host.onCredentialsRejected(conn, session)
                 view.connectionId == live.connectionId && conn.matchesAppliedView(view) ->
-                    gate.ifSessionCurrent(conn, session) { conn.adoptEpoch(view.epoch) }
+                    gate.ifSessionCurrent(conn, session) { conn.adoptView(view) }
                 else -> host.reopenForReconcile(conn, server, session)
             }
         } finally {

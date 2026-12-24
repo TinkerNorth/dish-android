@@ -499,6 +499,7 @@ class CountingFeedback final : public dish_receive::FeedbackSink {
         others++;
     }
     void pointerRefused(int, bool) override { others++; }
+    void screenState(int, uint32_t) override { others++; }
 
     std::atomic<uint64_t> rumbles{0};
     std::atomic<uint64_t> lightbars{0};

@@ -321,6 +321,9 @@ class QueueingFeedback final : public dish_receive::FeedbackSink {
     void pointerRefused(const int handle, const bool refused) override {
         recorded.pointerRefused(handle, refused);
     }
+    void screenState(const int handle, const uint32_t epoch) override {
+        recorded.screenState(handle, epoch);
+    }
 
     recording::Feedback recorded;
 
@@ -342,6 +345,7 @@ class CountingBridge final : public dish_bridge::BridgeConsumer {
     }
     void micMute(int32_t, bool) override { tally_.muteEdges++; }
     void pointerRefused(int32_t, bool) override {}
+    void screenState(int32_t, uint32_t) override {}
 
   private:
     dish_slots::SlotTable& slots_;

@@ -47,6 +47,10 @@ class Recording final : public dish_bridge::BridgeConsumer {
         std::lock_guard<std::mutex> lock(mtx_);
         order.push_back("p" + std::to_string(handle) + (refused ? "+" : "-"));
     }
+    void screenState(const int32_t handle, const uint32_t epoch) override {
+        std::lock_guard<std::mutex> lock(mtx_);
+        order.push_back("s" + std::to_string(handle) + ":" + std::to_string(epoch));
+    }
 
     size_t reportCount() {
         std::lock_guard<std::mutex> lock(mtx_);
@@ -89,6 +93,33 @@ TEST(BridgeQueue, APointerRefusedEdgeDrainsBeforeReportsAndDropsOldestWhenFull) 
     EXPECT_EQ(overflow.order.front(), "p2+");
     EXPECT_EQ(overflow.order.back(),
               "p" + std::to_string(dish_bridge::BridgeQueue::POINTER_REFUSED_EDGES + 1) + "-");
+}
+
+TEST(BridgeQueue, AScreenStateNoticeDrainsBeforeReportsAndDropsOldestWhenFull) {
+    dish_bridge::BridgeQueue queue;
+    Recording consumer;
+    queue.push(reportOf(0, 1));
+    queue.pushScreenState(42, 0xFFFFFFFFu);
+    EXPECT_TRUE(queue.waitForWork());
+    EXPECT_EQ(queue.drain(consumer), 2u);
+    EXPECT_EQ(consumer.order, (std::vector<std::string>{"s42:4294967295", "r1"}));
+
+    Recording overflow;
+    for (uint32_t i = 0; i < dish_bridge::BridgeQueue::SCREEN_STATE_NOTICES + 2; i++) {
+        queue.pushScreenState(1, i);
+    }
+    EXPECT_EQ(queue.drain(overflow), dish_bridge::BridgeQueue::SCREEN_STATE_NOTICES);
+    EXPECT_EQ(overflow.order.front(), "s1:2");
+}
+
+TEST(BridgeQueue, AStoppedQueueStillHandsOverAScreenStateNotice) {
+    dish_bridge::BridgeQueue queue;
+    Recording consumer;
+    queue.pushScreenState(1, 7);
+    queue.stop();
+    EXPECT_TRUE(queue.waitForWork());
+    queue.drain(consumer);
+    EXPECT_FALSE(queue.waitForWork());
 }
 
 TEST(BridgeQueue, AFullQueueDropsItsOldestReportAndCountsIt) {

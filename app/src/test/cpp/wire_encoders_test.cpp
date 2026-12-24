@@ -598,3 +598,16 @@ TEST(DecodePointerRefusedPayload, ValidatesClearedAndActiveOnly) {
     EXPECT_TRUE(dish_wire::pointerRefusedStateValid(active[0]));
     EXPECT_FALSE(dish_wire::pointerRefusedStateValid(unknown[0]));
 }
+
+// ---- Protocol 6: the heartbeat's screen epoch & MSG_SCREEN_STATE ------------
+
+TEST(ScreenEpochPayload, IsOneBigEndianWordInBothDirections) {
+    uint8_t out[dish_wire::SCREEN_EPOCH_PAYLOAD_BYTES] = {};
+    dish_wire::encodeScreenEpochPayload(out, 0x89ABCDEFu);
+    EXPECT_EQ(out[0], 0x89);
+    EXPECT_EQ(out[1], 0xAB);
+    EXPECT_EQ(out[2], 0xCD);
+    EXPECT_EQ(out[3], 0xEF);
+    EXPECT_EQ(dish_wire::decodeScreenEpochPayload(out), 0x89ABCDEFu);
+    EXPECT_EQ(dish_wire::MSG_SCREEN_STATE, 0x0018);
+}

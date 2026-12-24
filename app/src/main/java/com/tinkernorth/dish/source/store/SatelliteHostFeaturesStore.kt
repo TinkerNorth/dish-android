@@ -87,6 +87,16 @@ class SatelliteHostFeaturesStore
             setState { withControllerAudio(it, connectionId, mic, speaker, hapticAudio) }
         }
 
+        // The capabilities document is live and the catalog is cached, so its word on the screen and
+        // the sound stands over whichever read filled the entry first.
+        fun noteScreen(
+            connectionId: String,
+            screen: Boolean,
+            sound: Boolean,
+        ) {
+            setState { withScreen(it, connectionId, screen, sound) }
+        }
+
         fun noteHostRuntime(
             connectionId: String,
             mouseControlDenyReason: String?,
@@ -182,6 +192,18 @@ internal fun withControllerAudio(
     if (isUnchanged) return features
     val moved = base.copy(controllerMic = mic, controllerSpeaker = speaker, controllerHapticAudio = hapticAudio)
     return features + (connectionId to moved)
+}
+
+internal fun withScreen(
+    features: Map<String, HostFeatureSet>,
+    connectionId: String,
+    screen: Boolean,
+    sound: Boolean,
+): Map<String, HostFeatureSet> {
+    val base = features[connectionId] ?: HostFeatureSet.SATELLITE_DEFAULT
+    val isUnchanged = base.screen == screen && base.sound == sound
+    if (isUnchanged) return features
+    return features + (connectionId to base.copy(screen = screen, sound = sound))
 }
 
 internal fun withHostRuntime(

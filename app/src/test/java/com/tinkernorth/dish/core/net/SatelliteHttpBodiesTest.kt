@@ -72,6 +72,25 @@ class SatelliteHttpBodiesTest {
     }
 
     @Test
+    fun `sessionPutBody that asks for no screen is the body every satellite has always read`() {
+        val body = sessionPutBody("d", "n", 6, "[]", requestMouseControl = true, requestScreen = false)
+        assertEquals(sessionPutBody("d", "n", 6, "[]", requestMouseControl = true), body)
+        assertEquals(
+            """{"deviceId":"d","deviceName":"n","protocolVersion":6,"controllers":[],"hostFeatures":{"mouseControl":true}}""",
+            body,
+        )
+    }
+
+    @Test
+    fun `sessionPutBody asks for the screen beside the mouse`() {
+        assertEquals(
+            """{"deviceId":"d","deviceName":"n","protocolVersion":6,"controllers":[],""" +
+                """"hostFeatures":{"mouseControl":false,"screen":true}}""",
+            sessionPutBody("d", "n", 6, "[]", requestMouseControl = false, requestScreen = true),
+        )
+    }
+
+    @Test
     fun `sessionPutBody escapes the device name`() {
         val body = sessionPutBody("dev-1", """Ada's "Phone"""", 3, "[]", false)
         assertTrue(body.contains(""""deviceName":"Ada's \"Phone\"""""))

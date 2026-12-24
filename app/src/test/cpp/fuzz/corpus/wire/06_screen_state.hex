@@ -1,0 +1,2 @@
+# MSG_SCREEN_STATE (0x0018) + 4B screen epoch (u32 BE)
+00 18 89 AB CD EF
