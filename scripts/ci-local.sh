@@ -114,6 +114,9 @@ EXPECTED_VERSION_CODE="$code" python3 scripts/check_play_metadata.py
 step "Release script tests"
 python3 -m unittest discover -s scripts -p '*_test.py' -t scripts
 
+step "The media lane's vectors are what the reference writes"
+python3 tools/screen-reference/screen_reference.py --check --dir app/src/test/cpp/screen-vectors
+
 step "Action pins (40-character SHAs)"
 sh scripts/check-action-pins.sh
 
