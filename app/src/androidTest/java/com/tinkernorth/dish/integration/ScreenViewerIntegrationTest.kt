@@ -257,13 +257,21 @@ class ScreenViewerIntegrationTest {
         }
     }
 
-    // The PC's screen stands still: it says so until the viewer has caught up.
+    // The PC's screen stands still: it says so until the viewer has caught up, or has shown nothing
+    // new for two seconds. A slow machine's software decoder may need longer than that in all.
     private fun settle(host: FakeScreenHost) {
-        repeat(20) {
-            if (host.reports.last().ackFrame == host.newestFrame && it >= 3) return
-            host.idle()
-            host.listenFor(100)
+        repeat(3) { standStill(host) }
+        var idleRounds = 0
+        while (host.reports.last().ackFrame != host.newestFrame && idleRounds < 20) {
+            val before = host.reports.last().ackFrame
+            standStill(host)
+            idleRounds = if (host.reports.last().ackFrame == before) idleRounds + 1 else 0
         }
+    }
+
+    private fun standStill(host: FakeScreenHost) {
+        host.idle()
+        host.listenFor(100)
     }
 
     private fun playSilenceUntil(
