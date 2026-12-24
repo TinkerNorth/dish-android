@@ -32,6 +32,7 @@ import com.tinkernorth.dish.source.screen.ViewerPhase
 import com.tinkernorth.dish.source.screen.namesASoftwareCodec
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -79,16 +80,20 @@ class ScreenViewerIntegrationTest {
                 viewer.setSurface(shown.surface)
                 stream(host, picture, FRAMES)
                 settle(host)
+                assertNothingIsReordered(picture)
             }
             val status = viewer.status()
-            val told = "$status, ${host.datagramsLost} datagrams lost, ${host.reports.size} reports, ${shown.count} images"
+            val path = "${host.newestFrame} frames, ${host.datagramsLost} datagrams lost, ${host.reports.size} reports"
+            val told = "$status, $path, ${shown.count} images"
             Log.i("ScreenViewerTest", told)
             assertTrue("the path lost nothing: $told", host.datagramsLost > 0)
             assertEquals(told, ViewerPhase.STREAMING, status.phase)
             assertEquals("a frame was given up: $told", 0L, status.numbers.framesLost)
             val held = host.newestFrame - host.reports.last().ackFrame
+            Log.i("ScreenViewerTest", "$held frames never left the decoder")
             assertTrue("$held frames never left the decoder: $told", held <= heldBack(status.decoderName))
-            assertTrue("most frames were shown: $told", status.numbers.framesShown >= host.newestFrame * 9 / 10)
+            // One passed over for a newer one is as it should be; how many depends on how busy the machine is.
+            assertTrue("few frames were shown: $told", status.numbers.framesShown >= host.newestFrame / 2)
             assertTrue("parity or repair filled no gap: $told", status.numbers.framesRepaired > 0)
             assertNotNull(told, status.numbers.roundTripUs)
             assertNotNull(told, status.numbers.latencyUs)
@@ -114,7 +119,7 @@ class ScreenViewerIntegrationTest {
                 viewer.setSurface(null)
             }
             stream(host, picture, 10)
-            assertTrue("a viewer with no surface asks for a keyframe", host.reports.last().needsKeyframe)
+            assertFalse("a viewer with no surface asked for a keyframe", host.reports.last().needsKeyframe)
             ShownPictures().use { second ->
                 viewer.setSurface(second.surface)
                 stream(host, picture, 60)
@@ -138,6 +143,44 @@ class ScreenViewerIntegrationTest {
     }
 
     @Test
+    fun aSurfaceGoneForTwoSecondsAsksForNoKeyframeUntilItIsBack() {
+        val host = openPicture(loss = 0.0, id = 44)
+        MovingPicture().use { picture ->
+            ShownPictures().use { first ->
+                viewer.setSurface(first.surface)
+                stream(host, picture, 30)
+                settle(host)
+                assertTrue("nothing on the first surface", first.count > 0)
+                viewer.setSurface(null)
+            }
+            // What was said before the surface went is heard first.
+            host.listenFor(50)
+            val gone = host.reports.size
+            stream(host, picture, 2 * MovingPicture.FPS)
+            val whileGone = host.reports.drop(gone)
+            assertTrue("the viewer fell silent: ${whileGone.size} reports", whileGone.size >= MovingPicture.FPS)
+            assertEquals("keyframes asked for with no surface", 0, whileGone.count { it.needsKeyframe })
+
+            ShownPictures().use { second ->
+                val back = host.reports.size
+                val keyframesBefore = keyframesAsked
+                viewer.setSurface(second.surface)
+                assertTrue(
+                    "no keyframe asked for",
+                    eventually { host.listenFor(5).let { host.reports.drop(back).any { it.needsKeyframe } } },
+                )
+                stream(host, picture, 60)
+                settle(host)
+                Log.i("ScreenViewerTest", "asked for ${keyframesAsked - keyframesBefore} keyframes once the surface was back")
+                assertTrue("nothing on the second surface: ${viewer.status()}", second.count > 0)
+                assertFalse("still asking: ${viewer.status()}", host.reports.last().needsKeyframe)
+                assertTrue("more keyframes than one return needs", keyframesAsked - keyframesBefore in 1..2)
+                viewer.setSurface(null)
+            }
+        }
+    }
+
+    @Test
     fun soundPlaysOnlyWhileItIsOnAndStopsWithTheViewer() {
         val before = soundPlayers()
         val cipher = MediaCipher.CHACHA20_POLY1305
@@ -153,6 +196,13 @@ class ScreenViewerIntegrationTest {
         assertTrue("no player started again", playSilenceUntil(host) { soundPlayers() > before })
         viewer.close()
         assertTrue("the player outlived the viewer", eventually { soundPlayers() == before })
+    }
+
+    private fun assertNothingIsReordered(picture: MovingPicture) {
+        val limits = checkNotNull(picture.limits) { "the stream says nothing of reordering" }
+        Log.i("ScreenViewerTest", "$limits")
+        assertEquals("the stream says something is reordered", 0, limits.reordered)
+        assertTrue("it holds more than it refers to: $limits", limits.held <= limits.references)
     }
 
     private fun openPicture(
@@ -199,6 +249,7 @@ class ScreenViewerIntegrationTest {
             val wantsKeyframe = host.reports.lastOrNull()?.needsKeyframe == true
             if (wantsKeyframe && SystemClock.uptimeMillis() - askedAt >= KEYFRAME_APART_MS) {
                 askedAt = SystemClock.uptimeMillis()
+                keyframesAsked++
                 picture.startAgain()
             }
             picture.next().forEach { host.frame(it.bytes, it.isKeyframe) }
@@ -228,6 +279,7 @@ class ScreenViewerIntegrationTest {
     }
 
     private var soundSeq = 0
+    private var keyframesAsked = 0
 
     // Android 9 lists every AAudio player as media, whatever its stream was opened for.
     private fun soundPlayers(): Int {

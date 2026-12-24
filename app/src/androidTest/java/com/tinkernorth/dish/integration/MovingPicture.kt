@@ -17,7 +17,8 @@ private const val NO_COLOR: Byte = -128
 
 /**
  * A bright bar that moves one step to the right with every frame, encoded by the platform's H.264
- * encoder as a PC would: one frame in, one frame out, parameter sets in front of every keyframe.
+ * encoder as a PC would: one frame in, one frame out, and in front of every keyframe the parameter
+ * sets, which say that nothing is reordered.
  */
 class MovingPicture : AutoCloseable {
     class Encoded(
@@ -28,6 +29,10 @@ class MovingPicture : AutoCloseable {
     private val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
     private var parameterSets = ByteArray(0)
     private var drawn = 0
+
+    // What the last keyframe said of reordering.
+    var limits: ReorderLimits? = null
+        private set
     private val colorless = ByteArray(WIDTH * HEIGHT / 2) { NO_COLOR }
 
     init {
@@ -78,7 +83,10 @@ class MovingPicture : AutoCloseable {
                 continue
             }
             val isKeyframe = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
-            return Encoded(if (isKeyframe) parameterSets + bytes else bytes, isKeyframe)
+            if (!isKeyframe) return Encoded(bytes, false)
+            val whole = sayingNothingIsReordered(parameterSets + bytes)
+            limits = reorderLimitsOf(whole)
+            return Encoded(whole, true)
         }
     }
 
