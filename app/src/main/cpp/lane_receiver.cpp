@@ -151,6 +151,18 @@ void LaneReceiver::takeFromDecoder() noexcept {
     if (wasHolding) reportNow_ = true;
 }
 
+// A keyframe costs the PC and the network many frames' worth, so one is asked for only where it can
+// be shown: not while there is no window, and at once when there is one again.
+void LaneReceiver::noteTheWindow() noexcept {
+    const bool had = hasWindow_;
+    hasWindow_ = decoder_.hasWindow.load(std::memory_order_acquire);
+    if (hasWindow_ && !had && wantsKeyframe()) reportNow_ = true;
+}
+
+bool LaneReceiver::wantsKeyframe() const noexcept {
+    return hasPicture_ && hasWindow_ && frames_.needsKeyframe();
+}
+
 void LaneReceiver::noteDecoded(const DecodedFrame& decoded) noexcept {
     if (isNewer32(decoded.frame, ackFrame_)) {
         const uint32_t step = decoded.frame - ackFrame_;
@@ -173,6 +185,7 @@ void LaneReceiver::noteDecoded(const DecodedFrame& decoded) noexcept {
 void LaneReceiver::settle(const uint64_t nowUs) noexcept {
     rollBuckets(nowUs);
     takeFromDecoder();
+    noteTheWindow();
     counters_.framesLost.store(frames_.lost(), RELAXED);
     counters_.framesRepaired.store(frames_.repaired(), RELAXED);
     if (ended_) return;
@@ -223,7 +236,7 @@ void LaneReceiver::fillTimings(Report& report) const noexcept {
 
 void LaneReceiver::sendReport(const uint64_t nowUs) noexcept {
     Report report;
-    report.needKeyframe = hasPicture_ && frames_.needsKeyframe();
+    report.needKeyframe = wantsKeyframe();
     report.ackFrame = ackFrame_;
     report.ackMask = ackMask_;
     report.highestFrame = frames_.highestFrame();

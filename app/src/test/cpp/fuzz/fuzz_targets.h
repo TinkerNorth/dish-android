@@ -234,6 +234,7 @@ inline void fuzzMediaLane(const uint8_t* data, const size_t size) {
                                    kStream);
     offer.maxFrameBytes = 20000;
     DecoderLink decoder;
+    decoder.hasWindow.store(true);
     SoundLink sound;
     ViewerCounters counters;
     LanePort port;
@@ -269,6 +270,7 @@ inline void fuzzMediaLane(const uint8_t* data, const size_t size) {
             decoder.givenBack.tryPush(ready.slot);
             decoder.decoded.tryPush(DecodedFrame{ready.frame, (ready.frame & 1U) != 0, nowUs});
             if (ready.frame % 5 == 0) decoder.life.fetch_add(1);
+            decoder.hasWindow.store(ready.frame % 3 != 0);
         }
         SoundPacket packet;
         while (sound.packets.tryPop(packet)) soundDecoder.take(packet);

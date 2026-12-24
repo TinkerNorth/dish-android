@@ -42,7 +42,10 @@ class Receiver : public ::testing::Test {
     std::unique_ptr<LaneReceiver> receiver;
     uint64_t number = 0;
 
-    void SetUp() override { open(1); }
+    void SetUp() override {
+        decoder.hasWindow = true;
+        open(1);
+    }
 
     void open(const uint32_t reportEvery, const uint32_t maxFrameBytes = 300000) {
         LaneOffer offer;
@@ -279,6 +282,42 @@ TEST_F(Receiver, RebuildsAFrameOfOneShardFromEitherOfItsParityShards) {
         deliver(video({1, n, 0, 0, 0}, cut, 2, 1 + row, cut.parity(row)), 1000 + row);
         EXPECT_EQ(decode(2000), n);
     }
+}
+
+TEST_F(Receiver, WithoutAWindowItAsksForNoKeyframeAndAsksAtOnceWhenThereIsOne) {
+    frame(1, 0, 1000);
+    EXPECT_EQ(decode(1500), 1u);
+    takeReports();
+    // The window goes, and the decoder's pictures with it.
+    decoder.hasWindow = false;
+    decoder.life.fetch_add(1);
+    receiver->settle(2000);
+    frame(2, 1, 3000);
+    pass(600'000);
+    std::vector<ReadReport> reports = takeReports();
+    EXPECT_GE(reports.size(), 5u);
+    for (const ReadReport& r : reports) EXPECT_FALSE(r.needKeyframe);
+
+    decoder.hasWindow = true;
+    receiver->settle(601'000);
+    reports = takeReports();
+    ASSERT_EQ(reports.size(), 1u);
+    EXPECT_TRUE(reports[0].needKeyframe);
+    receiver->settle(602'000);
+    EXPECT_TRUE(takeReports().empty());
+}
+
+TEST_F(Receiver, AStreamThatOpensWithNoWindowAsksForNothingUntilThereIsOne) {
+    decoder.hasWindow = false;
+    deliver(screen_sender::probe(0), 1000);
+    std::vector<ReadReport> reports = takeReports();
+    ASSERT_EQ(reports.size(), 1u);
+    EXPECT_FALSE(reports[0].needKeyframe);
+    decoder.hasWindow = true;
+    receiver->settle(2000);
+    reports = takeReports();
+    ASSERT_EQ(reports.size(), 1u);
+    EXPECT_TRUE(reports[0].needKeyframe);
 }
 
 TEST_F(Receiver, AsksForAKeyframeAtOnceWhenTheDecoderStartsOver) {

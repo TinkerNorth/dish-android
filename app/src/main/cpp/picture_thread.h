@@ -66,6 +66,7 @@ class PictureDecoder {
 // pictures out at once, the newest of those that are ready: the others are given back unshown, so
 // there is never a queue. A decoder that fails or loses its window raises the link's life, which is
 // how the receive thread knows to ask for a keyframe, and is made anew while the stream goes on.
+// With no window nothing could use a keyframe, so the link says so and none is asked for.
 class PictureThread {
   public:
     PictureThread(DecoderLink& link, ViewerCounters& counters, const StreamClock& clock,
@@ -74,8 +75,9 @@ class PictureThread {
     PictureThread(const PictureThread&) = delete;
     PictureThread& operator=(const PictureThread&) = delete;
 
-    // `lifeRaised` is called on the thread whenever the decoder has lost everything.
-    void start(void* context, void (*lifeRaised)(void* context));
+    // `laneHasNews` is called on the thread whenever the link says something new to the lane: the
+    // decoder has lost everything, or there is a window again.
+    void start(void* context, void (*laneHasNews)(void* context));
     void stop();
     void wake() noexcept { events_.wake.notify(); }
 
@@ -108,7 +110,7 @@ class PictureThread {
     DecoderEvents events_;
     std::atomic<bool> stopping_{false};
     void* context_ = nullptr;
-    void (*lifeRaised_)(void*) = nullptr;
+    void (*laneHasNews_)(void*) = nullptr;
 
     // The thread's own.
     ANativeWindow* window_ = nullptr;

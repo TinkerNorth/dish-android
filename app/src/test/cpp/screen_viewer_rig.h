@@ -118,6 +118,7 @@ class Viewer {
   private:
     void decode() {
         setThreadRole(ThreadRole::PictureDecode);
+        link.hasWindow.store(true);
         uint32_t life = link.life.load();
         while (!stopping_.load()) {
             if (breaking_.exchange(false)) {

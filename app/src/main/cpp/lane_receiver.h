@@ -75,6 +75,8 @@ class LaneReceiver {
     void echo(uint32_t sendTimeUs, uint64_t nowUs) noexcept;
     void handOverReady() noexcept;
     void takeFromDecoder() noexcept;
+    void noteTheWindow() noexcept;
+    bool wantsKeyframe() const noexcept;
     void noteDecoded(const DecodedFrame& decoded) noexcept;
     void rollBuckets(uint64_t nowUs) noexcept;
     void sendPing(uint64_t nowUs) noexcept;
@@ -101,6 +103,7 @@ class LaneReceiver {
     uint64_t nextReportUs_ = REPORT_FLOOR_US;
     uint64_t completedAtReport_ = 0;
     bool reportNow_ = false;
+    bool hasWindow_ = false;
     bool ended_ = false;
 
     uint32_t received_ = 0;

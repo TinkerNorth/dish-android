@@ -68,6 +68,13 @@ TEST_F(WholeViewer, ShowsAStreamOnItsWindowAndCountsIt) {
     viewer->setWindow(nullptr);
     EXPECT_EQ(seen.window.load(), nullptr);
     host.listen(20ms);
+    const size_t before = host.reports().size();
+    host.idleFor(500ms);
+    ASSERT_GT(host.reports().size(), before + 2);
+    for (size_t i = before; i < host.reports().size(); ++i) {
+        EXPECT_FALSE(host.reports()[i].needKeyframe);
+    }
+    viewer->setWindow(windowAt(2));
     EXPECT_TRUE(eventually([&] {
         host.listen(5ms);
         return host.reports().back().needKeyframe;

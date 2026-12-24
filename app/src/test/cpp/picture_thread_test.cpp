@@ -104,7 +104,7 @@ class Pictures : public ::testing::Test {
     StreamClock clock;
     WindowMailbox windows{[](ANativeWindow*) { ++letGo; }};
     FakeDecoder fake;
-    std::atomic<int> raised{0};
+    std::atomic<int> laneWakes{0};
     std::unique_ptr<PictureThread> thread;
     uint8_t nextSlot = 0;
 
@@ -116,7 +116,7 @@ class Pictures : public ::testing::Test {
     void begin() {
         thread = std::make_unique<PictureThread>(link, counters, clock, windows,
                                                  std::make_unique<FakePort>(fake));
-        thread->start(&raised, [](void* count) { ++*static_cast<std::atomic<int>*>(count); });
+        thread->start(&laneWakes, [](void* count) { ++*static_cast<std::atomic<int>*>(count); });
     }
 
     uint32_t show(ANativeWindow* window) {
@@ -168,7 +168,7 @@ TEST_F(Pictures, FeedsEveryFrameInOrderAndGivesItsSlotBack) {
     ASSERT_TRUE(eventually([&] { return link.givenBack.depth() == 10; }));
     for (uint32_t n = 1; n <= 10; ++n) EXPECT_EQ(fake.decoded[n - 1], n);
     EXPECT_TRUE(counters.decoderRunning.load());
-    EXPECT_EQ(raised.load(), 0);
+    EXPECT_EQ(link.life.load(), 0u);
 }
 
 TEST_F(Pictures, ShowsTheNewestOfThoseReadyAndNeverQueues) {
@@ -190,15 +190,42 @@ TEST_F(Pictures, ShowsTheNewestOfThoseReadyAndNeverQueues) {
     EXPECT_TRUE(decoded.shown);
 }
 
-TEST_F(Pictures, WithoutAWindowItKeepsAskingForAKeyframeAndHoldsNoSlot) {
+TEST_F(Pictures, SaysWhetherThereIsAWindowAndWakesTheLaneWhenOneComes) {
+    EXPECT_FALSE(link.hasWindow.load());
+    show(windowAt(1));
+    EXPECT_TRUE(link.hasWindow.load());
+    ASSERT_TRUE(eventually([&] { return laneWakes.load() == 1; }));
+    ASSERT_TRUE(eventually([&] { return fake.startCount() == 1; }));
+    EXPECT_EQ(link.life.load(), 0u);
+    // Another window in its place is no news to the lane.
+    show(windowAt(2));
+    EXPECT_TRUE(link.hasWindow.load());
+    show(nullptr);
+    EXPECT_FALSE(link.hasWindow.load());
+    ASSERT_TRUE(eventually([&] { return laneWakes.load() == 2; }));
+    EXPECT_EQ(link.life.load(), 1u);
+    show(windowAt(1));
+    EXPECT_TRUE(link.hasWindow.load());
+    ASSERT_TRUE(eventually([&] { return laneWakes.load() == 3; }));
+}
+
+TEST_F(Pictures, ADecoderThatFailedStillHasItsWindow) {
+    show(windowAt(1));
+    ASSERT_TRUE(eventually([&] { return fake.startCount() == 1; }));
+    failTheDecoder();
+    ASSERT_TRUE(eventually([&] { return link.life.load() == 1; }));
+    EXPECT_TRUE(link.hasWindow.load());
+}
+
+TEST_F(Pictures, WithoutAWindowItHoldsNoSlotAndSaysTheFramesAreGone) {
     frame(1);
     ASSERT_TRUE(eventually([&] { return link.givenBack.depth() == 1; }));
-    ASSERT_TRUE(eventually([&] { return raised.load() == 1; }));
+    ASSERT_TRUE(eventually([&] { return link.life.load() == 1u; }));
     EXPECT_EQ(link.life.load(), 1u);
     // A frame of the old life says nothing new.
     frame(2, 0);
     ASSERT_TRUE(eventually([&] { return link.givenBack.depth() == 2; }));
-    EXPECT_EQ(raised.load(), 1);
+    EXPECT_EQ(link.life.load(), 1u);
     EXPECT_EQ(fake.startCount(), 0);
 }
 
@@ -207,7 +234,7 @@ TEST_F(Pictures, AFailingDecoderIsMadeAnewAndOldFramesAreLeftOut) {
     frame(1);
     ASSERT_TRUE(eventually([&] { return fake.decodedCount() == 1; }));
     failTheDecoder();
-    ASSERT_TRUE(eventually([&] { return raised.load() == 1; }));
+    ASSERT_TRUE(eventually([&] { return link.life.load() == 1u; }));
     frame(2, 0);
     ASSERT_TRUE(eventually([&] { return fake.startCount() == 2; }));
     frame(3, 1);
@@ -223,7 +250,7 @@ TEST_F(Pictures, ADecoderThatRefusesAFrameIsMadeAnew) {
         fake.refusesToDecode = true;
     }
     frame(1);
-    ASSERT_TRUE(eventually([&] { return raised.load() == 1; }));
+    ASSERT_TRUE(eventually([&] { return link.life.load() == 1u; }));
     ASSERT_TRUE(eventually([&] { return fake.startCount() == 2; }));
 }
 
@@ -246,7 +273,7 @@ TEST_F(Pictures, AnotherWindowLosesNothing) {
     EXPECT_EQ(fake.read<ANativeWindow*>([](const FakeDecoder& d) { return d.window; }),
               windowAt(2));
     EXPECT_EQ(letGo.load(), 1);
-    EXPECT_EQ(raised.load(), 0);
+    EXPECT_EQ(link.life.load(), 0u);
     EXPECT_EQ(fake.startCount(), 1);
 }
 
@@ -259,7 +286,7 @@ TEST_F(Pictures, AWindowTheDecoderCannotMoveToGetsADecoderOfItsOwn) {
     }
     show(windowAt(2));
     ASSERT_TRUE(eventually([&] { return fake.startCount() == 2; }));
-    EXPECT_EQ(raised.load(), 1);
+    EXPECT_EQ(link.life.load(), 1u);
     EXPECT_EQ(fake.read<ANativeWindow*>([](const FakeDecoder& d) { return d.window; }),
               windowAt(2));
 }
@@ -270,7 +297,7 @@ TEST_F(Pictures, TakingTheWindowAwayStopsTheDecoderBeforeItIsServed) {
     show(nullptr);
     EXPECT_EQ(fake.read<int>([](const FakeDecoder& d) { return d.stops; }), 1);
     EXPECT_EQ(letGo.load(), 1);
-    EXPECT_EQ(raised.load(), 1);
+    EXPECT_EQ(link.life.load(), 1u);
     show(windowAt(3));
     ASSERT_TRUE(eventually([&] { return fake.startCount() == 2; }));
 }

@@ -17,9 +17,9 @@ PictureThread::PictureThread(DecoderLink& link, ViewerCounters& counters, const 
 
 PictureThread::~PictureThread() { stop(); }
 
-void PictureThread::start(void* context, void (*lifeRaised)(void*)) {
+void PictureThread::start(void* context, void (*laneHasNews)(void*)) {
     context_ = context;
-    lifeRaised_ = lifeRaised;
+    laneHasNews_ = laneHasNews;
     windows_.beginReading();
     thread_ = std::thread([this] { run(); });
 }
@@ -67,6 +67,9 @@ void PictureThread::takeWindow() noexcept {
     uint32_t ticket = 0;
     const bool isNew = windows_.take(next, ticket);
     if (isNew) {
+        const bool isFirst = window_ == nullptr && next != nullptr;
+        link_.hasWindow.store(next != nullptr, std::memory_order_release);
+        if (isFirst) laneHasNews_(context_);
         const bool moved = running_ && next != nullptr && decoder_->moveTo(next);
         if (running_ && !moved) {
             stopDecoder();
@@ -126,7 +129,7 @@ void PictureThread::discard(const ReadyFrame& frame) noexcept {
 }
 
 // With no decoder running, for want of a window or after a failure, nothing can use them: the
-// frames go back, and the PC is told that the decoder does not have them.
+// frames go back, and the lane learns that the decoder does not have them.
 void PictureThread::discardAll() noexcept {
     if (isHolding_) discard(held_);
     isHolding_ = false;
@@ -139,7 +142,7 @@ void PictureThread::raiseLife() noexcept {
     isOwed_ = false;
     ++life_;
     link_.life.store(life_, std::memory_order_release);
-    lifeRaised_(context_);
+    laneHasNews_(context_);
 }
 
 void PictureThread::startDecoder() noexcept {

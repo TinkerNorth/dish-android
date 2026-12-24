@@ -32,6 +32,9 @@ struct DecoderLink {
     dish_hot::SpscRing<DecodedFrame, DECODED> decoded;
     // Raised by the decoder thread whenever its decoder loses everything it held.
     std::atomic<uint32_t> life{0};
+    // Whether there is a window to show on. Without one no keyframe could be used, so none is asked
+    // for until there is one.
+    std::atomic<bool> hasWindow{false};
 };
 
 struct SoundPacket {
