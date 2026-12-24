@@ -577,6 +577,11 @@ Build + style:
   runs the C++ host tests and parser fuzz-corpus replay under AddressSanitizer +
   UBSan (`scripts/native-tests.sh host-asan`) and ThreadSanitizer
   (`scripts/native-tests.sh host-tsan`) on every PR and push to `main`.
+- `android-ci.yml`, "C++ fuzz smoke (libFuzzer, bounded)" (`native-fuzz`): every
+  libFuzzer target mutates from its committed seeds for 10 seconds under
+  AddressSanitizer + UBSan (`scripts/native-tests.sh fuzz`), and keeps the input
+  that made one fail as an artifact. `FUZZ_SECONDS` makes a longer run. An input
+  a target finds becomes a seed in `app/src/test/cpp/fuzz/corpus` with its fix.
 - `android-ci.yml`, "Integration tests (API 28, armeabi-v7a through ARM
   translation)": `connectedAmazonDebugAndroidTest` over every instrumented test
   outside the `screenshots` package on an API 28 x86 emulator, which runs the

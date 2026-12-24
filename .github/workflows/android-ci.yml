@@ -313,6 +313,35 @@ jobs:
       - name: Build and run under TSan
         run: scripts/native-tests.sh host-tsan
 
+  # The parsers and the lanes against inputs nobody wrote: every libFuzzer target mutates from the
+  # committed seeds for a few seconds, instrumented, so a target that goes red is seen on the pull
+  # request that made it red.
+  native-fuzz:
+    name: C++ fuzz smoke (libFuzzer, bounded)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install clang and its fuzzer runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang libclang-rt-18-dev
+
+      - name: Fuzz every target for 10 seconds
+        run: scripts/native-tests.sh fuzz
+
+      - name: Keep what was found
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-findings
+          path: build/native-fuzz/found/
+          retention-days: 7
+
   # The amazon APK has no 32-bit x86 library, so this x86 image (ABIs x86, armeabi-v7a, armeabi)
   # installs it as armeabi-v7a and runs libsatellite.so through its ARM translation, as on a 32-bit
   # Fire tablet.
