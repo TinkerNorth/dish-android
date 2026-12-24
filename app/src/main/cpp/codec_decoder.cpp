@@ -149,6 +149,11 @@ class CodecDecoder final : public PictureDecoder {
         AMediaFormat_setString(f, AMEDIAFORMAT_KEY_MIME, format_.mime.c_str());
         AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_WIDTH, format_.width);
         AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_HEIGHT, format_.height);
+        // The PC's own bound and nothing smaller. Without the key Android's buffers hold 1 MiB, and
+        // a frame that does not fit its buffer can only fail the decoder. No smaller size is safe:
+        // what a level allows depends on the level the PC chose and on filler and side data the
+        // limits leave out, so the bound the stream was opened with is the only one that is
+        // promised.
         AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_MAX_INPUT_SIZE,
                               static_cast<int32_t>(format_.maxFrameBytes));
         if (eagerness == Eagerness::Plain) return format;
@@ -156,7 +161,8 @@ class CodecDecoder final : public PictureDecoder {
         // Twice the stream's rate: a decoder clocked for the rate itself may take a whole interval
         // over each frame.
         AMediaFormat_setInt32(f, KEY_OPERATING_RATE, format_.framesPerSecond * 2);
-        if (android_get_device_api_level() >= LOW_LATENCY_API) {
+        if (android_get_device_api_level() >= LOW_LATENCY_API &&
+            takesLowLatency(format_.decoderName)) {
             AMediaFormat_setInt32(f, KEY_LOW_LATENCY, 1);
         }
         if (eagerness == Eagerness::Platform) return format;

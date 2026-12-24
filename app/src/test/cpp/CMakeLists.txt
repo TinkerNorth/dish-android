@@ -394,7 +394,7 @@ foreach(screen dish_screen dish_screen_lockstats)
 endforeach()
 set(SCREEN_UNIT_TESTS replay_window_test media_crypto_test screen_wire_test shard_rebuild_test
     spsc_ring_test stream_clock_test frame_store_test lane_receiver_test
-    sound_playback_test picture_thread_test)
+    sound_playback_test picture_thread_test codec_keys_test)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     list(APPEND SCREEN_UNIT_TESTS media_loopback_test screen_viewer_test)
 endif()

@@ -392,8 +392,11 @@ interface's side.
 The codec's own callbacks run on the thread the codec works on, so they only note
 which buffer is free and wake the picture thread, which makes every call. A
 decoder error or a lost surface raises the decoder's *life*: frames of the old
-life are left out, the reports ask for a keyframe, and the stream goes on. A new
-surface is taken over without a new decoder where the platform can.
+life are left out, the reports ask for a keyframe, and the stream goes on. With no
+surface at all the picture thread says so in the link it shares with the receive
+thread: frames are dropped as they come and no keyframe is asked for, and a surface
+that comes back asks for one at once. A new surface in place of another is taken
+over without a new decoder where the platform can.
 
 `AMediaCodec`'s asynchronous mode (Android 9) and AAudio (Android 8) are newer
 than the oldest Android the app runs on, so both are looked up when a stream
@@ -402,7 +405,8 @@ the one before will not start: the vendor's keys as well, Android's own keys
 (`priority`, `operating-rate`, and `low-latency` from Android 11), and none. The
 [platform documentation](https://source.android.com/docs/core/media/low-latency-media)
 covers `low-latency`. The vendor keys are not documented by their makers; each
-comes from a project that reports using it:
+comes from a project that reports using it, and none has been tried on a device of
+that maker here. A key a decoder does not declare changes nothing:
 
 | Decoders | Key | Reported by |
 |---|---|---|
@@ -410,6 +414,23 @@ comes from a project that reports using it:
 | `c2.qti.*`, `OMX.qcom.*` | `vendor.qti-ext-dec-picture-order.enable` | [oxrsys #50](https://github.com/demonixis/oxrsys/pull/50) |
 | `c2.exynos.*`, `OMX.Exynos.*` | `vendor.rtc-ext-dec-low-latency.enable` | [nightjar's device list](https://github.com/RamazanKara/nightjar/blob/main/docs/devices.md) |
 | `OMX.MTK.*` | `vdec-lowlatency` | [SideScreen #124](https://github.com/tranvuongquocdat/SideScreen/pull/124) |
+| `c2.mtk.*` | `vendor.mtk-codec2.low-latency-mode`, `vendor.mtk-codec2.game-mode` | [moonlight-android #1406](https://github.com/moonlight-stream/moonlight-android/issues/1406), on televisions that otherwise showed every other frame. It left `low-latency` out; here both are set, because other `c2.mtk` decoders know only that one |
+| `OMX.amlogic.*` | `vendor.low-latency.enable`, `vdec-lowlatency` | [nightjar's decoder flags](https://github.com/RamazanKara/nightjar/blob/main/docs/decoder-flags.md) |
+| `OMX.hisi.*` | `vendor.hisi-ext-low-latency-video-dec.video-scene-for-low-latency-req` at 1, `…-rdy` at -1 | [moonlight-android #928](https://github.com/moonlight-stream/moonlight-android/issues/928) for the effect; the names are Huawei's, as that project's source has them |
+
+Trying again with less helps only where a decoder says no. Some are reported to
+start and then stop showing pictures, so `codec_keys.h` keeps the key from them:
+
+| Decoders | Not told | Reported by |
+|---|---|---|
+| `c2.amlogic.hevc.*` | `low-latency`, and no vendor key | [moonlight-android fork #603](https://github.com/ClassicOldSong/moonlight-android/pull/603): a few pictures a second with `low-latency`; [Artemis TV 1.0.2](https://github.com/leonidas10009/artemis_android_tv/releases/tag/v1.0.2-TV): none with `vendor.low-latency.enable` |
+| `c2.realtek.*`, `OMX.realtek.*` | `low-latency`, and no vendor key | [moonlight-android fork #13](https://github.com/elestopa/moonlight-android/pull/13) and [hestia #82](https://github.com/MrOz59/hestia-rs/pull/82): output stops within a second. The second suggests `vdec-lowlatency` instead, and says it is still to be tried on a television |
+| `OMX.hisi.*` | `low-latency` | [nndesk #4](https://github.com/kongweiguang/nndesk-mobile/pull/4): it refuses to start |
+
+The decoder's input buffers are as large as the largest frame the PC may send
+(`maxFrameBytes`). [Android's default](https://android.googlesource.com/platform/frameworks/av/+/refs/heads/main/media/codec2/sfplugin/CCodecBuffers.h)
+is 1 MiB, a frame that does not fit fails the decoder, and nothing but that bound
+is promised, so no smaller size is safe.
 
 ## Base classes: what lives where
 

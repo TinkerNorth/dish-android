@@ -19,7 +19,7 @@ struct VendorKey {
     int32_t value;
 };
 
-inline constexpr std::array<VendorKey, 7> VENDOR_KEYS = {{
+inline constexpr std::array<VendorKey, 13> VENDOR_KEYS = {{
     {"c2.qti.", "vendor.qti-ext-dec-low-latency.enable", 1},
     {"OMX.qcom.", "vendor.qti-ext-dec-low-latency.enable", 1},
     {"c2.qti.", "vendor.qti-ext-dec-picture-order.enable", 1},
@@ -27,10 +27,34 @@ inline constexpr std::array<VendorKey, 7> VENDOR_KEYS = {{
     {"c2.exynos.", "vendor.rtc-ext-dec-low-latency.enable", 1},
     {"OMX.Exynos.", "vendor.rtc-ext-dec-low-latency.enable", 1},
     {"OMX.MTK.", "vdec-lowlatency", 1},
+    {"c2.mtk.", "vendor.mtk-codec2.low-latency-mode", 1},
+    {"c2.mtk.", "vendor.mtk-codec2.game-mode", 1},
+    {"OMX.amlogic.", "vendor.low-latency.enable", 1},
+    {"OMX.amlogic.", "vdec-lowlatency", 1},
+    {"OMX.hisi.", "vendor.hisi-ext-low-latency-video-dec.video-scene-for-low-latency-req", 1},
+    {"OMX.hisi.", "vendor.hisi-ext-low-latency-video-dec.video-scene-for-low-latency-rdy", -1},
 }};
 
+constexpr bool startsWith(const std::string_view name, const std::string_view start) {
+    return name.substr(0, start.size()) == start;
+}
+
 constexpr bool isKnownTo(const VendorKey& key, const std::string_view decoderName) {
-    return decoderName.substr(0, key.decoder.size()) == key.decoder;
+    return startsWith(decoderName, key.decoder);
+}
+
+// The decoders that are not told Android's own `low-latency`. The first three are reported to start
+// with it and then show little or nothing, which trying again with less cannot catch; HiSilicon's
+// refuses to start with it, and would then start without its own keys too.
+inline constexpr std::array<std::string_view, 4> NO_LOW_LATENCY = {
+    "c2.amlogic.hevc.", "c2.realtek.", "OMX.realtek.", "OMX.hisi."};
+
+// Whether the decoder is told Android's own `low-latency`.
+constexpr bool takesLowLatency(const std::string_view decoderName) {
+    for (const std::string_view start : NO_LOW_LATENCY) {
+        if (startsWith(decoderName, start)) return false;
+    }
+    return true;
 }
 
 } // namespace dish_screen
