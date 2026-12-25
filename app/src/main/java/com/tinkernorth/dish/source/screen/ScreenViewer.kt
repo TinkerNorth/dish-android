@@ -6,6 +6,7 @@ package com.tinkernorth.dish.source.screen
 import android.view.Surface
 import com.tinkernorth.dish.core.model.EndReason
 import com.tinkernorth.dish.core.model.ScreenStream
+import com.tinkernorth.dish.core.model.ViewerSalt
 
 enum class ViewerPhase {
     // Open, and nothing has arrived yet.
@@ -32,6 +33,8 @@ data class ViewerNumbers(
     val roundTripUs: Long? = null,
     val latencyUs: Long? = null,
     val bitsPerSecond: Long = 0,
+    // Pictures shown in the last second.
+    val shownPerSecond: Long = 0,
 )
 
 data class ViewerStatus(
@@ -41,6 +44,10 @@ data class ViewerStatus(
     // The PC is showing a screen that cannot be captured: a lock screen or a secure desktop.
     val hostHidesItsScreen: Boolean = false,
     val decoderName: String? = null,
+    // No way of starting the decoder showed a picture: this stream will show none.
+    val decoderSpent: Boolean = false,
+    // The decoder is slower than the stream, and the PC sends fewer pictures for it.
+    val isBehind: Boolean = false,
     val numbers: ViewerNumbers = ViewerNumbers(),
 )
 
@@ -60,7 +67,14 @@ class ViewerOffer(
 interface ScreenViewer {
     val port: Int
 
-    // False when the native side could not open it: a decoder that is gone, memory that is not there.
+    // What a PC writes on the streams it makes for this viewer.
+    val tag: String
+
+    // For the request that names this viewer to the PC, and for nothing else. Null once closed.
+    fun saltForThePc(): ViewerSalt?
+
+    // False when the native side could not or may not open it: a decoder that is gone, memory that is
+    // not there, a stream made for another viewer or opened before.
     fun open(offer: ViewerOffer): Boolean
 
     fun setSound(on: Boolean)

@@ -9,6 +9,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 private const val SALT = "00112233445566778899aabbccddeeff"
+private const val TAG = "1e79070dc43a730d"
 
 class ScreenStateTest {
     private val json =
@@ -24,6 +25,7 @@ class ScreenStateTest {
             id = 2_915_131_307,
             port = 9880,
             salt = SALT,
+            viewerTag = TAG,
             aead = "aes256gcm",
             video = StreamVideoDto("hevc", 1920, 1080, 60),
             audio = StreamAudioDto("opus", 2, 48_000, 5_000),
@@ -41,8 +43,8 @@ class ScreenStateTest {
                          {"id":"playnite","kind":"playnite","name":"Playnite","running":false},
                          {"id":"g1","kind":"gog","name":"GOG","running":false,"art":"x"}],
                  "app":{"id":"steamBigPicture","state":"starting"},
-                 "video":{"on":"self"},"audio":{"on":"self"},
-                 "stream":{"id":2915131307,"port":9880,"salt":"$SALT","aead":"aes256gcm",
+                 "video":{"on":"self"},"audio":{"on":"self","route":"picture"},
+                 "stream":{"id":2915131307,"port":9880,"salt":"$SALT","viewerTag":"$TAG","aead":"aes256gcm",
                    "video":{"codec":"hevc","width":1920,"height":1080,"fps":60},
                    "audio":{"codec":"opus","channels":2,"sampleRate":48000,"frameUs":5000},
                    "reportEveryFrames":4,"maxFrameBytes":4194304},
@@ -57,12 +59,13 @@ class ScreenStateTest {
         assertEquals("GOG", state.apps.last().name)
         assertEquals(CurrentApp("steamBigPicture", starting = true), state.app)
         assertEquals(ScreenPlace.Here, state.video)
-        assertEquals(ScreenPlace.Here, state.audio)
+        assertEquals(ScreenSound(ScreenPlace.Here, SoundRoute.WITH_THE_PICTURE), state.audio)
         assertEquals(
             ScreenStream(
                 id = 2_915_131_307,
                 port = 9880,
                 saltHex = SALT,
+                viewerTag = TAG,
                 cipher = MediaCipher.AES_256_GCM,
                 video = StreamVideo(VideoCodec.HEVC, 1920, 1080, 60),
                 hasSound = true,
@@ -89,9 +92,28 @@ class ScreenStateTest {
     fun `every place reads, and one this version does not know is nowhere`() {
         val state = read("""{"video":{"on":"cast","target":"cast:8f3a","name":"Living room TV"},"audio":{"on":"other"}}""")
         assertEquals(ScreenPlace.Cast("cast:8f3a", "Living room TV"), state.video)
-        assertEquals(ScreenPlace.AnotherDevice, state.audio)
+        assertEquals(ScreenPlace.AnotherDevice, state.audio.on)
         assertEquals(ScreenPlace.Nowhere, read("""{"video":{"on":"wall"}}""").video)
-        assertEquals(ScreenPlace.Nowhere, read("{}").audio)
+        assertEquals(ScreenPlace.Nowhere, read("{}").audio.on)
+    }
+
+    @Test
+    fun `every route of the sound reads, and one this version does not know is not guessed`() {
+        fun routeOf(audio: String) = read("""{"audio":$audio}""").audio.route
+        assertEquals(SoundRoute.WITH_THE_PICTURE, routeOf("""{"on":"cast","target":"cast:1","name":"TV","route":"picture"}"""))
+        assertEquals(SoundRoute.ONE_DEVICE, routeOf("""{"on":"other","route":"device"}"""))
+        assertEquals(SoundRoute.OFF, routeOf("""{"on":"none","route":"none"}"""))
+        assertNull(routeOf("""{"on":"self","route":"room"}"""))
+        assertNull(routeOf("""{"on":"self"}"""))
+    }
+
+    @Test
+    fun `an ending says what ended, and one this version does not know is not guessed`() {
+        fun whatOf(ended: String) = read("""{"ended":$ended}""").ended?.what
+        assertEquals(EndedPart.PICTURE, whatOf("""{"reason":"takenOver","what":"picture","epoch":40}"""))
+        assertEquals(EndedPart.SOUND, whatOf("""{"reason":"takenOver","what":"sound","epoch":40}"""))
+        assertNull(whatOf("""{"reason":"takenOver","what":"smell","epoch":40}"""))
+        assertNull(whatOf("""{"reason":"takenOver","epoch":40}"""))
     }
 
     @Test
@@ -104,8 +126,8 @@ class ScreenStateTest {
         assertEquals(EndReason.STOPPED, endReasonOf("abducted"))
         assertEquals(EndReason.STOPPED, endReasonOf(99))
         assertEquals(13, endReasonOf("viewerFailed").wire)
-        val ended = read("""{"ended":{"reason":"appExited","app":"playnite","epoch":40}}""").ended
-        assertEquals(EndedViewing(EndReason.APP_EXITED, "playnite", 40), ended)
+        val ended = read("""{"ended":{"reason":"appExited","what":"picture","app":"playnite","epoch":40}}""").ended
+        assertEquals(EndedViewing(EndReason.APP_EXITED, EndedPart.PICTURE, "playnite", 40), ended)
     }
 
     @Test
@@ -113,6 +135,10 @@ class ScreenStateTest {
         assertNull(screenStreamOf(offered.copy(aead = "rot13")))
         assertNull(screenStreamOf(offered.copy(salt = SALT.dropLast(1))))
         assertNull(screenStreamOf(offered.copy(salt = SALT.dropLast(1) + "g")))
+        assertNull(screenStreamOf(offered.copy(viewerTag = "")))
+        assertNull(screenStreamOf(offered.copy(viewerTag = TAG + "0")))
+        assertNull(screenStreamOf(offered.copy(viewerTag = TAG.dropLast(1) + "x")))
+        assertEquals(TAG, screenStreamOf(offered.copy(viewerTag = TAG.uppercase()))?.viewerTag)
         assertNull(screenStreamOf(offered.copy(id = 0)))
         assertNull(screenStreamOf(offered.copy(id = 1L shl 32)))
         assertNull(screenStreamOf(offered.copy(port = 65_536)))

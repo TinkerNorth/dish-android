@@ -8,6 +8,7 @@ import com.tinkernorth.dish.core.jni.ScreenNative
 import com.tinkernorth.dish.core.model.MediaCipher
 import com.tinkernorth.dish.core.model.ScreenStream
 import com.tinkernorth.dish.core.model.VideoCodec
+import com.tinkernorth.dish.core.model.ViewerSalt
 import com.tinkernorth.dish.core.model.endReasonOf
 import com.tinkernorth.dish.core.net.hexToBytes
 import javax.inject.Inject
@@ -31,6 +32,10 @@ private class NativeScreenViewer(
 
     override val port: Int = ScreenNative.viewerPort(handle)
 
+    override val tag: String = ScreenNative.viewerTag(handle).orEmpty()
+
+    override fun saltForThePc(): ViewerSalt? = ScreenNative.viewerSalt(handle)?.let(::ViewerSalt)
+
     override fun open(offer: ViewerOffer): Boolean {
         val stream = offer.stream
         decoderName = offer.decoderName
@@ -41,6 +46,7 @@ private class NativeScreenViewer(
             streamId = stream.id,
             pairingKey = offer.pairingKey,
             streamSalt = hexToBytes(stream.saltHex),
+            viewerTag = hexToBytes(stream.viewerTag),
             aes = stream.cipher == MediaCipher.AES_256_GCM,
             decoderName = offer.decoderName,
             numbers = openingNumbersOf(stream),
@@ -83,6 +89,8 @@ internal fun viewerStatusOf(
         endReason = if (phase == ViewerPhase.ENDED) endReasonOf(reading[ScreenNative.SLOT_END_REASON].toInt()) else null,
         hostHidesItsScreen = reading[ScreenNative.SLOT_CANNOT_CAPTURE] != 0L,
         decoderName = decoderName.takeIf { reading[ScreenNative.SLOT_DECODER_RUNNING] != 0L },
+        decoderSpent = reading[ScreenNative.SLOT_DECODER_SPENT] != 0L,
+        isBehind = reading[ScreenNative.SLOT_BEHIND] != 0L,
         numbers =
             ViewerNumbers(
                 framesShown = reading[ScreenNative.SLOT_FRAMES_SHOWN],
@@ -91,6 +99,7 @@ internal fun viewerStatusOf(
                 roundTripUs = measured(reading[ScreenNative.SLOT_ROUND_TRIP_US]),
                 latencyUs = measured(reading[ScreenNative.SLOT_LATENCY_US]),
                 bitsPerSecond = reading[ScreenNative.SLOT_BITS_PER_SECOND],
+                shownPerSecond = reading[ScreenNative.SLOT_SHOWN_PER_SECOND],
             ),
     )
 }

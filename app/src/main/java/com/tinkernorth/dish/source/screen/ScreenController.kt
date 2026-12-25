@@ -42,9 +42,12 @@ internal class PcScreenLinks(
     private val satellites: SatelliteConnectionManager,
     private val scope: CoroutineScope,
 ) {
-    fun describe(port: Int): ViewerDto {
+    // Without the codecs whose decoder has already shown nothing. Null for a viewer that is closed.
+    fun describe(held: HeldViewer): ViewerDto? {
+        val salt = held.viewer.saltForThePc() ?: return null
         val panel = device.panel()
-        return viewerDescriptor(port, panel, device.decoders(panel), device.link(), viewers.hasHardwareAes)
+        val decoders = device.decoders(panel).filterNot { it.codec in held.spent }
+        return viewerDescriptor(held.viewer.port, salt, panel, decoders, device.link(), viewers.hasHardwareAes)
     }
 
     // Null when the session is gone, or the stream is in a codec this device never offered.
@@ -88,6 +91,9 @@ class ScreenController
         val rememberedGrants: StateFlow<Map<String, RememberedScreenGrant>> = remembered.entries
 
         private val sessions = ConcurrentHashMap<String, PcScreenSession>()
+
+        // Beside the sessions, since a surface may come before its PC's session does.
+        private val stages = ConcurrentHashMap<String, ViewerStage>()
         private var job: Job? = null
 
         // One session for each PC ever asked, kept for the process: it holds nothing while it has no access.
@@ -104,10 +110,12 @@ class ScreenController
 
         private fun sessionFor(id: String): PcScreenSession =
             sessions.computeIfAbsent(id) {
-                val session = PcScreenSession(id, links())
+                val session = PcScreenSession(id, links(), stageFor(id))
                 scope.launch { followAccess(id, session) }
                 session
             }
+
+        private fun stageFor(id: String): ViewerStage = stages.computeIfAbsent(id) { ViewerStage() }
 
         private fun links() = PcScreenLinks(api, screens, facts.notices, viewers, native, device, satellites, scope)
 
@@ -145,6 +153,9 @@ class ScreenController
 
         suspend fun giveTheSoundBack(id: String): ScreenResult = perform(id, ScreenAsk.GiveTheSoundBack)
 
+        // The sound stopped here by something that was no choice in Dish.
+        suspend fun silenceTheSound(id: String): ScreenResult = perform(id, ScreenAsk.SilenceTheSound)
+
         // Asks the app to close and nothing more: the picture stays until the PC says otherwise, so a
         // person can answer what the app asks before it goes.
         suspend fun closeApp(
@@ -168,7 +179,7 @@ class ScreenController
             id: String,
             surface: Surface?,
         ) {
-            sessions[id]?.show(surface)
+            stageFor(id).show(surface)
         }
 
         // Live numbers of the viewer on this device, null while it shows and plays nothing.

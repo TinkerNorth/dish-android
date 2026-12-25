@@ -27,7 +27,7 @@ import java.util.Locale
 private const val PC = "satellite:m1"
 
 class SatelliteScreenApiTest {
-    private val satellite = LoopbackSatellite(loopbackCertificate(), body = """{"epoch":9}""")
+    private val satellite = LoopbackSatellite(loopbackCertificate(), body = """{"epoch":9,"audio":{"route":"picture"}}""")
     private val gateway =
         DiscoveryGateway(mockk(relaxed = true), SatelliteHttpClient(SatellitePinRepository(mapBackedPrefs().first)), Dispatchers.IO)
     private val server = DiscoveredServer(name = "Pc", ip = LoopbackSatellite.ADDRESS, udpPort = 9876, httpPort = satellite.port)

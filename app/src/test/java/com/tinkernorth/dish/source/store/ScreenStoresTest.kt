@@ -19,13 +19,21 @@ class ScreenStoresTest {
         store.note(3, 0xFFFF_FFFFL)
         store.note(4, 1L)
         store.note(0, 9L)
-        assertEquals(mapOf(3 to 0xFFFF_FFFFL, 4 to 1L), store.state.value)
-        val before = store.state.value
-        store.note(4, 1L)
-        assertSame(before, store.state.value)
+        assertEquals(mapOf(3 to ScreenNotice(0xFFFF_FFFFL), 4 to ScreenNotice(1L)), store.state.value)
         store.clearSession(3)
         store.clearSession(8)
-        assertEquals(mapOf(4 to 1L), store.state.value)
+        assertEquals(mapOf(4 to ScreenNotice(1L)), store.state.value)
+    }
+
+    @Test
+    fun `an epoch said again is news again`() {
+        val store = ScreenNoticeStore()
+        store.note(3, 41L)
+        store.note(3, 41L)
+        assertEquals(ScreenNotice(41L, times = 2), store.state.value[3])
+        store.note(3, 42L)
+        store.note(3, 41L)
+        assertEquals(ScreenNotice(41L), store.state.value[3])
     }
 
     @Test

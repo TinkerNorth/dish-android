@@ -48,6 +48,23 @@ sealed interface ScreenPlace {
     ) : ScreenPlace
 }
 
+// What a person last chose for the sound.
+enum class SoundRoute(
+    val wire: String,
+) {
+    WITH_THE_PICTURE("picture"),
+
+    // A device took it for itself, and the picture is not on that device.
+    ONE_DEVICE("device"),
+    OFF("none"),
+}
+
+data class ScreenSound(
+    val on: ScreenPlace = ScreenPlace.Nowhere,
+    // Null for a route this version has not heard of.
+    val route: SoundRoute? = SoundRoute.WITH_THE_PICTURE,
+)
+
 enum class VideoCodec(
     val wire: String,
     val mime: String,
@@ -80,6 +97,8 @@ data class ScreenStream(
     val id: Long,
     val port: Int,
     val saltHex: String,
+    // Which viewer it was made for.
+    val viewerTag: String,
     val cipher: MediaCipher,
     val video: StreamVideo?,
     val hasSound: Boolean,
@@ -112,8 +131,18 @@ internal fun endReasonOf(word: String): EndReason = EndReason.entries.firstOrNul
 
 internal fun endReasonOf(wire: Int): EndReason = EndReason.entries.firstOrNull { it.wire == wire } ?: EndReason.STOPPED
 
+// What a viewing that ended was: the picture, with or without its sound, or a sound taken by itself.
+enum class EndedPart(
+    val wire: String,
+) {
+    PICTURE("picture"),
+    SOUND("sound"),
+}
+
 data class EndedViewing(
     val reason: EndReason,
+    // Null when the PC names a part this version has not heard of.
+    val what: EndedPart?,
     val app: String?,
     val epoch: Long,
 )
@@ -123,7 +152,7 @@ data class ScreenState(
     val apps: List<ScreenApp> = emptyList(),
     val app: CurrentApp? = null,
     val video: ScreenPlace = ScreenPlace.Nowhere,
-    val audio: ScreenPlace = ScreenPlace.Nowhere,
+    val audio: ScreenSound = ScreenSound(),
     val stream: ScreenStream? = null,
     val ended: EndedViewing? = null,
 )

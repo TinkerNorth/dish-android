@@ -10,6 +10,7 @@ import com.tinkernorth.dish.core.model.VideoCodec
 import com.tinkernorth.dish.core.model.ViewerAudioDto
 import com.tinkernorth.dish.core.model.ViewerDisplayDto
 import com.tinkernorth.dish.core.model.ViewerDto
+import com.tinkernorth.dish.core.model.ViewerSalt
 import com.tinkernorth.dish.core.model.ViewerVideoDto
 
 // This device as a viewer, from facts a test can write down: its panel, its decoders, its link.
@@ -78,6 +79,7 @@ internal fun ciphersToOffer(hasHardwareAes: Boolean): List<MediaCipher> =
 
 internal fun viewerDescriptor(
     port: Int,
+    salt: ViewerSalt,
     panel: PanelFacts,
     decoders: List<DecoderFacts>,
     link: ViewerLink,
@@ -85,6 +87,7 @@ internal fun viewerDescriptor(
 ): ViewerDto =
     ViewerDto(
         port = port,
+        salt = salt,
         video = decoders.map { ViewerVideoDto(it.codec.wire, it.maxWidth, it.maxHeight, it.maxFps) },
         display = widePanel(panel).let { ViewerDisplayDto(it.width, it.height, it.refreshHz) },
         audio = ViewerAudioDto(codecs = listOf(SOUND_CODEC), maxChannels = SOUND_CHANNELS),

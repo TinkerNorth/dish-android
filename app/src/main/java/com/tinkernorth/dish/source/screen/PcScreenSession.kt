@@ -3,12 +3,16 @@
 
 package com.tinkernorth.dish.source.screen
 
-import android.view.Surface
 import com.tinkernorth.dish.composer.ScreenAsk
 import com.tinkernorth.dish.composer.ScreenWish
 import com.tinkernorth.dish.composer.ViewerStep
+import com.tinkernorth.dish.composer.putsSomethingHere
 import com.tinkernorth.dish.composer.screenWishFor
 import com.tinkernorth.dish.composer.viewerStepFor
+import com.tinkernorth.dish.composer.wishAsRead
+import com.tinkernorth.dish.composer.withNothingHere
+import com.tinkernorth.dish.core.model.EndReason
+import com.tinkernorth.dish.core.model.EndedPart
 import com.tinkernorth.dish.core.model.EndedViewing
 import com.tinkernorth.dish.core.model.PLACE_SELF
 import com.tinkernorth.dish.core.model.ScreenGrant
@@ -18,12 +22,14 @@ import com.tinkernorth.dish.core.model.ScreenStream
 import com.tinkernorth.dish.core.model.ViewerDto
 import com.tinkernorth.dish.core.net.ScreenAnswer
 import com.tinkernorth.dish.source.store.ScreenAccess
+import com.tinkernorth.dish.source.store.ScreenNotice
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** What became of one thing a person asked of a PC's screen. */
 enum class ScreenResult {
@@ -51,23 +57,19 @@ enum class ScreenResult {
 internal class PcScreenSession(
     private val id: String,
     private val links: PcScreenLinks,
+    private val stage: ViewerStage,
 ) {
     // Reads, writes and what they do to the viewer happen one at a time, so an older answer never
     // lands over a newer one.
     private val turn = Mutex()
 
-    @Volatile private var viewer: ScreenViewer? = null
-
-    @Volatile private var openStream: ScreenStream? = null
-    private var spentStreamId: Long? = null
-
     @Volatile private var lastEpoch: Long? = null
 
     @Volatile private var access: ScreenAccess? = null
 
-    @Volatile private var surface: Surface? = null
-
     private val screen: PcScreen? get() = links.screens.screenOf(id)
+
+    private val openStream: ScreenStream? get() = stage.held?.open
 
     // Runs until the next change of access cancels it. A session that goes away for a moment (a
     // rekey, a reconnect) does not end the PC's stream, so neither does it end the viewer at once.
@@ -93,51 +95,71 @@ internal class PcScreenSession(
         noticesFor(now.handle).collect(::readIfNews)
     }
 
-    private suspend fun readIfNews(epoch: Long) {
-        if (epoch != lastEpoch) readUntilAnswered()
+    private suspend fun readIfNews(notice: ScreenNotice) {
+        if (notice.epoch != lastEpoch) readUntilAnswered()
     }
 
-    private fun noticesFor(handle: Int): Flow<Long> =
+    private fun noticesFor(handle: Int): Flow<ScreenNotice> =
         links.notices.state
             .mapNotNull { it[handle] }
             .distinctUntilChanged()
 
-    // A denied read waits for the reconcile that brings the grant's own news.
+    // Whatever kept the state from being read, a grant that stays as it is brings no news of its own.
     private suspend fun readUntilAnswered() {
-        while (read() == ScreenResult.UNREACHABLE) delay(READ_RETRY_MS)
+        var pause = FIRST_READ_PAUSE_MS
+        while (read() != ScreenResult.DONE) {
+            delay(pause)
+            pause = minOf(pause * 2, LONGEST_READ_PAUSE_MS)
+        }
     }
 
-    suspend fun read(): ScreenResult = turn.withLock { settle(links.api.read(id)) }
+    suspend fun read(): ScreenResult = turn.withLock { putRightAfter(settle(links.api.read(id))) }
 
-    suspend fun closeApp(app: String): ScreenResult = turn.withLock { settle(links.api.closeApp(id, app)) }
+    suspend fun closeApp(app: String): ScreenResult = turn.withLock { putRightAfter(settle(links.api.closeApp(id, app))) }
 
     suspend fun perform(ask: ScreenAsk): ScreenResult =
         turn.withLock {
-            val known = screen?.state
-            if (known == null) {
-                val first = settle(links.api.read(id))
-                if (first != ScreenResult.DONE) return@withLock first
+            val first = if (screen?.state == null) settle(links.api.read(id)) else ScreenResult.DONE
+            val state = screen?.state
+            when {
+                first != ScreenResult.DONE -> first
+                state == null -> ScreenResult.NOT_GRANTED
+                else -> putRightAfter(write(screenWishFor(asHeld(state), ask)))
             }
-            val state = known ?: screen?.state ?: return@withLock ScreenResult.NOT_GRANTED
-            write(state, ask)
         }
 
+    // What another viewer of this device was shown is nothing a write should bring back.
+    private fun asHeld(state: ScreenState): ScreenState = if (openStream == null) withNothingHere(state) else state
+
     private suspend fun write(
-        state: ScreenState,
-        ask: ScreenAsk,
+        wish: ScreenWish,
+        mayKeep: Boolean = true,
     ): ScreenResult {
-        val wish = screenWishFor(state, ask)
         val description = if (wish.landsHere) describeThisViewer() else null
         if (wish.landsHere && description == null) return ScreenResult.NO_VIEWER
         if (wish.video == PLACE_SELF && description?.video?.isEmpty() == true) {
             releaseUnopened()
             return ScreenResult.NO_DECODER
         }
-        val keep = if (wish.landsHere) streamToKeep(wish) else null
+        val keep = if (wish.landsHere && mayKeep) streamToKeep(wish) else null
         val result = settle(links.api.write(id, ScreenPutDto(wish.app, wish.video, wish.audio, keep, description)))
         val wasOffered = openStream != null
         if (!wasOffered) releaseUnopened()
         return if (result == ScreenResult.DONE && wish.landsHere && !wasOffered) ScreenResult.NO_VIEWER else result
+    }
+
+    // The PC counts this device as showing or playing something and no viewer of the app does: one of
+    // an earlier process did, or its stream could not be opened. Asked once for each answer.
+    private suspend fun putRightAfter(result: ScreenResult): ScreenResult {
+        val state = screen?.state
+        val isAnswered = result !in NOT_ANSWERED
+        if (isAnswered && openStream == null && state != null && state.putsSomethingHere) takeItOffThisDevice(state)
+        return result
+    }
+
+    private suspend fun takeItOffThisDevice(state: ScreenState) {
+        val wish = wishAsRead(withNothingHere(state))
+        settle(links.api.write(id, ScreenPutDto(wish.app, wish.video, wish.audio)))
     }
 
     // A stream made for the sound alone has no decoder behind it and no say in the picture's size, so
@@ -150,9 +172,8 @@ internal class PcScreenSession(
 
     // The PC answers a write with the port already bound, so the socket comes before the ask.
     private fun describeThisViewer(): ViewerDto? {
-        val bound = viewer ?: links.viewers.bind()?.also { fresh -> fresh.setSurface(surface) } ?: return null
-        viewer = bound
-        return links.describe(bound.port)
+        val held = stage.held ?: links.viewers.bind()?.let(stage::hold) ?: return null
+        return links.describe(held)
     }
 
     // A refused id means the state it came from is old: the read brings the list as it stands.
@@ -182,11 +203,12 @@ internal class PcScreenSession(
         if (now != null && now.grant.granted) links.native.setScreenEpoch(now.handle, true, state.epoch)
         links.screens.update(id, now?.grant ?: ScreenGrant.NotAsked) { it.copy(state = state) }
         followTheStream(state.stream)
-        noteTheEnd(state.ended)
+        showTheEnd(newestEnd(state.ended))
     }
 
     private fun followTheStream(stream: ScreenStream?) {
-        when (val step = viewerStepFor(viewer != null, openStream?.id, spentStreamId, stream)) {
+        val held = stage.held
+        when (val step = viewerStepFor(held?.viewer?.tag, held?.open?.id, held?.opened.orEmpty(), stream)) {
             ViewerStep.Nothing -> Unit
             // A socket bound for a write still in hand is not a stream that ended.
             ViewerStep.Close -> if (openStream != null) letGo()
@@ -196,49 +218,62 @@ internal class PcScreenSession(
     }
 
     private fun keep(stream: ScreenStream) {
-        if (stream.hasSound != openStream?.hasSound) viewer?.setSound(stream.hasSound)
-        openStream = stream
+        if (stream.hasSound != openStream?.hasSound) stage.held?.viewer?.setSound(stream.hasSound)
+        stage.note { it.copy(open = stream) }
         publish { it?.copy(picture = stream.video, sound = stream.hasSound) }
     }
 
     private fun open(stream: ScreenStream) {
+        stage.note { it.copy(opened = it.opened + stream.id) }
         val offer = links.offerFor(id, stream)
-        spentStreamId = stream.id
-        if (offer == null || viewer?.open(offer) != true) {
-            letGo()
-            return
-        }
-        openStream = stream
+        if (offer == null || stage.held?.viewer?.open(offer) != true) return failTheViewing(stream)
+        ownEnd = null
+        stage.note { it.copy(open = stream) }
         publish { Viewing(stream.id, stream.video, stream.hasSound) }
         links.watch(this, stream.id)
     }
 
-    // The PC names only endings this device did not ask for, and lets go of an old one itself, so what
-    // it says is shown as it stands. A person who read it is not told twice.
-    private fun noteTheEnd(ended: EndedViewing?) {
-        val isViewing = openStream != null
-        val isRead = ended != null && ended.epoch == acknowledgedEnd
-        links.screens.update(id, access?.grant ?: ScreenGrant.NotAsked) { seen ->
-            seen.copy(ended = if (isViewing || isRead) null else ended)
-        }
-    }
+    // This device's own failure. The PC records no ending for one that a device asks for, so this one
+    // is remembered here, until it is read or something is viewed again.
+    @Volatile private var ownEnd: EndedViewing? = null
 
     @Volatile private var acknowledgedEnd: Long? = null
+
+    private fun failTheViewing(stream: ScreenStream) {
+        letGo()
+        val what = if (stream.video != null) EndedPart.PICTURE else EndedPart.SOUND
+        ownEnd = EndedViewing(EndReason.VIEWER_FAILED, what, screen?.state?.app?.id, lastEpoch ?: 0)
+        showTheEnd(ownEnd)
+    }
+
+    private fun newestEnd(said: EndedViewing?): EndedViewing? {
+        val own = ownEnd ?: return said
+        return if (said != null && said.epoch > own.epoch) said else own
+    }
+
+    // The PC names only endings this device did not ask for, and lets go of an old one itself, so what
+    // it says is shown as it stands. A person who read it is not told twice.
+    private fun showTheEnd(ended: EndedViewing?) {
+        val unread = ended?.takeIf { it.epoch != acknowledgedEnd }
+        links.screens.update(id, access?.grant ?: ScreenGrant.NotAsked) { it.copy(ended = unread) }
+    }
 
     fun acknowledgeTheEnd() {
         val ended = screen?.ended ?: return
         acknowledgedEnd = ended.epoch
-        links.screens.update(id, access?.grant ?: ScreenGrant.NotAsked) { it.copy(ended = null) }
+        ownEnd = null
+        showTheEnd(null)
     }
 
-    // Polls the viewer for as long as it runs: its phase for the interface, and the two moments only
-    // the PC's own state can explain, its END and a long silence.
+    // Polls the viewer for as long as it runs: its phase for the interface, a decoder that shows
+    // nothing, and the two moments only the PC's own state can explain, its END and a long silence.
     suspend fun watchTheViewer(streamId: Long) {
         var silentForMs = 0L
         while (openStream?.id == streamId) {
-            val status = viewer?.status() ?: return
+            val status = status() ?: return
             publish { it?.copy(phase = status.phase, hostHidesItsScreen = status.hostHidesItsScreen) }
             if (status.phase == ViewerPhase.ENDED) return afterTheEnd(streamId, status)
+            if (status.decoderSpent) return afterTheDecoder(streamId)
             val isSilent = status.phase == ViewerPhase.SILENT
             if (isSilent && silentForMs % SILENT_READ_EVERY_MS == 0L) read()
             silentForMs = if (isSilent) silentForMs + WATCH_EVERY_MS else 0L
@@ -249,35 +284,59 @@ internal class PcScreenSession(
     // The state holds what comes next: another stream, or the reason this one stopped. A PC that no
     // longer answers leaves the reason its last datagrams gave.
     private suspend fun afterTheEnd(
-        ended: Long,
+        endedId: Long,
         status: ViewerStatus,
     ) {
-        val result = read()
+        val result = if (status.endReason == EndReason.RESTARTED) readUntilReplaced(endedId) else read()
         turn.withLock {
-            if (openStream?.id != ended) return@withLock
+            val ended = openStream
+            if (ended?.id != endedId) return@withLock
             letGo()
             val reason = status.endReason
             if (result != ScreenResult.DONE && reason != null) {
-                noteTheEnd(EndedViewing(reason, app = screen?.state?.app?.id, epoch = lastEpoch ?: 0))
+                val what = if (ended.video != null) EndedPart.PICTURE else EndedPart.SOUND
+                showTheEnd(EndedViewing(reason, what, app = screen?.state?.app?.id, epoch = lastEpoch ?: 0))
             }
         }
     }
 
-    fun status(): ViewerStatus? = viewer?.status()
-
-    fun show(on: Surface?) {
-        surface = on
-        viewer?.setSurface(on)
+    // The next stream waits for this viewer and its socket for as long as a PC keeps one that nobody
+    // opened.
+    private suspend fun readUntilReplaced(endedId: Long): ScreenResult {
+        var last = ScreenResult.UNREACHABLE
+        withTimeoutOrNull(UNOPENED_STREAM_LIVES_MS) {
+            var pause = FIRST_READ_PAUSE_MS
+            while (openStream?.id == endedId) {
+                last = read()
+                if (openStream?.id != endedId) break
+                delay(pause)
+                pause = minOf(pause * 2, LONGEST_READ_PAUSE_MS)
+            }
+        }
+        return last
     }
+
+    // No way of starting this codec's decoder showed anything. The PC is asked once more, for the
+    // other codec alone; when there is none, or it shows nothing either, the viewing has failed.
+    private suspend fun afterTheDecoder(streamId: Long) =
+        turn.withLock {
+            val failed = openStream?.takeIf { it.id == streamId } ?: return@withLock
+            val codec = failed.video?.codec ?: return@withLock
+            stage.note { it.copy(spent = it.spent + codec) }
+            val state = screen?.state ?: return@withLock
+            write(wishAsRead(state), mayKeep = false)
+            if (openStream?.id == streamId) failTheViewing(failed)
+            putRightAfter(ScreenResult.DONE)
+        }
+
+    fun status(): ViewerStatus? = stage.held?.viewer?.status()
 
     private fun releaseUnopened() {
         if (openStream == null) letGo()
     }
 
     private fun letGo() {
-        viewer?.close()
-        viewer = null
-        openStream = null
+        stage.letGo()
         publish { null }
     }
 
@@ -289,8 +348,15 @@ internal class PcScreenSession(
     companion object {
         // Longer than a rekey or a reconnect takes, shorter than the 10 s a PC keeps a stream unheard.
         const val ACCESS_GRACE_MS = 8_000L
-        const val READ_RETRY_MS = 2_000L
+        const val FIRST_READ_PAUSE_MS = 250L
+
+        // As often as a PC says an epoch again.
+        const val LONGEST_READ_PAUSE_MS = 2_000L
         const val WATCH_EVERY_MS = 250L
         const val SILENT_READ_EVERY_MS = 5_000L
+        const val UNOPENED_STREAM_LIVES_MS = 10_000L
+
+        // The PC said nothing of its state, so there is nothing to put right by it.
+        private val NOT_ANSWERED = setOf(ScreenResult.UNREACHABLE, ScreenResult.NOT_GRANTED, ScreenResult.REFUSED)
     }
 }

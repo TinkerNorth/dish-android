@@ -9,6 +9,7 @@ import com.tinkernorth.dish.core.model.CastTargets
 import com.tinkernorth.dish.core.model.CurrentApp
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.EndReason
+import com.tinkernorth.dish.core.model.EndedPart
 import com.tinkernorth.dish.core.model.EndedViewing
 import com.tinkernorth.dish.core.model.MediaCipher
 import com.tinkernorth.dish.core.model.ScreenApp
@@ -16,10 +17,13 @@ import com.tinkernorth.dish.core.model.ScreenAppKind
 import com.tinkernorth.dish.core.model.ScreenGrant
 import com.tinkernorth.dish.core.model.ScreenPlace
 import com.tinkernorth.dish.core.model.ScreenPutDto
+import com.tinkernorth.dish.core.model.ScreenSound
 import com.tinkernorth.dish.core.model.ScreenState
 import com.tinkernorth.dish.core.model.ScreenStream
+import com.tinkernorth.dish.core.model.SoundRoute
 import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.core.model.VideoCodec
+import com.tinkernorth.dish.core.model.ViewerSalt
 import com.tinkernorth.dish.core.net.ScreenAnswer
 import com.tinkernorth.dish.repository.RememberedScreenGrant
 import com.tinkernorth.dish.repository.RememberedScreenGrantRepository
@@ -54,11 +58,18 @@ private const val PC = "satellite:m1"
 private const val HANDLE = 5
 private const val PORT = 50_734
 
+// The tag of the viewer that was bound as this one, counted from 1.
+private fun tagOf(number: Int): String = "%016x".format(number)
+
 private val GRANTED = ScreenAccess(HANDLE, ScreenGrant(asked = true, granted = true))
 
 // A viewer that records what it was told and reports the phase a test gives it.
-private class FakeViewer : ScreenViewer {
+private class FakeViewer(
+    number: Int,
+) : ScreenViewer {
     override val port = PORT
+    override val tag = tagOf(number)
+    private val salt = ViewerSalt("%032x".format(number))
     val opened = mutableListOf<ViewerOffer>()
     val sounds = mutableListOf<Boolean>()
     var shownOn: Surface? = null
@@ -66,7 +77,10 @@ private class FakeViewer : ScreenViewer {
     var opens = true
     var closed = false
 
+    override fun saltForThePc(): ViewerSalt = salt
+
     override fun open(offer: ViewerOffer): Boolean {
+        assertEquals(tag, offer.stream.viewerTag)
         opened += offer
         status = ViewerStatus(ViewerPhase.OPENING)
         return opens
@@ -97,10 +111,11 @@ class ScreenControllerTest {
     private var gateOpen = true
     private val bound = mutableListOf<FakeViewer>()
     private var socketBinds = true
+    private var opensNew = true
     private val viewers =
         mockk<ScreenViewers> {
             every { hasHardwareAes } returns true
-            every { bind() } answers { if (socketBinds) FakeViewer().also(bound::add) else null }
+            every { bind() } answers { if (socketBinds) FakeViewer(bound.size + 1).also { it.opens = opensNew }.also(bound::add) else null }
         }
     private var decoders = listOf(DecoderFacts("hw.avc", VideoCodec.H264, true, 1920, 1080, 60))
     private val device =
@@ -122,12 +137,15 @@ class ScreenControllerTest {
     private fun stream(
         id: Long,
         sound: Boolean = true,
+        viewer: Int = 1,
+        codec: VideoCodec = VideoCodec.H264,
     ) = ScreenStream(
         id = id,
         port = 9880,
         saltHex = "00".repeat(16),
+        viewerTag = tagOf(viewer),
         cipher = MediaCipher.AES_256_GCM,
-        video = StreamVideo(VideoCodec.H264, 1280, 720, 60),
+        video = StreamVideo(codec, 1280, 720, 60),
         hasSound = sound,
         reportEveryFrames = 1,
         maxFrameBytes = 1_000_000,
@@ -142,7 +160,7 @@ class ScreenControllerTest {
         epoch = epoch,
         app = CurrentApp("desktop", starting = false),
         video = ScreenPlace.Here,
-        audio = if (stream.hasSound) ScreenPlace.Here else ScreenPlace.AnotherDevice,
+        audio = if (stream.hasSound) ScreenSound(ScreenPlace.Here) else ScreenSound(ScreenPlace.AnotherDevice, SoundRoute.ONE_DEVICE),
         stream = stream,
     )
 
@@ -210,12 +228,36 @@ class ScreenControllerTest {
         }
 
     @Test
-    fun `an unanswered read is tried again, a denied one waits for the grant's news`() =
+    fun `a read that could not be had is tried again after a growing pause, whatever stood in the way`() =
         run {
-            coEvery { api.read(PC) } returnsMany listOf(ScreenAnswer.Unreachable, ScreenAnswer.NotGranted)
+            val answers =
+                listOf(ScreenAnswer.Unreachable, ScreenAnswer.NotGranted, ScreenAnswer.Refused(500), ScreenAnswer.NotGranted)
+            coEvery { api.read(PC) } returnsMany answers + ScreenAnswer.Ok(idle(9))
             grantAccess()
-            testScheduler.advanceTimeBy(PcScreenSession.READ_RETRY_MS * 5)
+            coVerify(exactly = 1) { api.read(PC) }
+            testScheduler.advanceTimeBy(250 + 500 + 1)
+            coVerify(exactly = 3) { api.read(PC) }
+            testScheduler.advanceTimeBy(1_000 + 2_000)
+            coVerify(exactly = 5) { api.read(PC) }
+            assertEquals(9L, screens.screenOf(PC)?.state?.epoch)
+            testScheduler.advanceTimeBy(60_000)
+            coVerify(exactly = 5) { api.read(PC) }
+        }
+
+    @Test
+    fun `an epoch the PC says again is read again until it is had`() =
+        run {
+            hostSays(idle(41))
+            grantAccess()
+            notices.note(HANDLE, 42)
+            // The answer was still the old one.
             coVerify(exactly = 2) { api.read(PC) }
+            hostSays(idle(42))
+            notices.note(HANDLE, 42)
+            coVerify(exactly = 3) { api.read(PC) }
+            assertEquals(42L, screens.screenOf(PC)?.state?.epoch)
+            notices.note(HANDLE, 42)
+            coVerify(exactly = 3) { api.read(PC) }
         }
 
     @Test
@@ -240,6 +282,7 @@ class ScreenControllerTest {
 
             val put = puts.single()
             assertEquals(PORT, put.viewer?.port)
+            assertEquals("1".padStart(32, '0'), put.viewer?.salt?.hex)
             assertEquals(listOf("aes256gcm", "chacha20poly1305"), put.viewer?.aead)
             assertNull(put.keep)
             val viewer = bound.single()
@@ -267,7 +310,9 @@ class ScreenControllerTest {
         run {
             hostSays(idle(1))
             grantAccess()
-            val soundOnly = viewingState(2, stream(7).copy(video = null)).copy(video = ScreenPlace.Nowhere)
+            val soundOnly = 
+                viewingState(2, stream(7).copy(video = null))
+                    .copy(video = ScreenPlace.Nowhere, audio = ScreenSound(ScreenPlace.Here, SoundRoute.ONE_DEVICE))
             writesAnswer(ScreenAnswer.Ok(soundOnly))
             assertEquals(ScreenResult.DONE, controller.takeTheSoundHere(PC))
             writesAnswer(ScreenAnswer.Ok(viewingState(3, stream(8))))
@@ -292,7 +337,7 @@ class ScreenControllerTest {
             writesAnswer(ScreenAnswer.NothingPlayable)
             assertEquals(ScreenResult.NOTHING_PLAYABLE, controller.playHere(PC, "desktop"))
             assertEquals(true, bound.single().closed)
-            writesAnswer(ScreenAnswer.Ok(viewingState(2, stream(7))))
+            writesAnswer(ScreenAnswer.Ok(viewingState(2, stream(7, viewer = 2))))
             assertEquals(ScreenResult.DONE, controller.playHere(PC, "desktop"))
         }
 
@@ -325,7 +370,7 @@ class ScreenControllerTest {
     fun `an ended viewing leaves the PC's reason until it is read`() =
         run {
             val viewer = playStream(7)
-            val ended = EndedViewing(EndReason.TAKEN_OVER, "desktop", 3)
+            val ended = EndedViewing(EndReason.TAKEN_OVER, EndedPart.PICTURE, "desktop", 3)
             hostSays(idle(3).copy(ended = ended))
             viewer.status = ViewerStatus(ViewerPhase.ENDED, EndReason.TAKEN_OVER)
             testScheduler.advanceTimeBy(PcScreenSession.WATCH_EVERY_MS * 2)
@@ -340,7 +385,7 @@ class ScreenControllerTest {
     @Test
     fun `an ending is shown as the PC says it and goes when the PC lets go of it`() =
         run {
-            val ended = EndedViewing(EndReason.APP_EXITED, "playnite", 2)
+            val ended = EndedViewing(EndReason.APP_EXITED, EndedPart.PICTURE, "playnite", 2)
             hostSays(idle(3).copy(ended = ended))
             grantAccess()
             assertEquals(ended, screens.screenOf(PC)?.ended)
@@ -453,7 +498,7 @@ class ScreenControllerTest {
     @Test
     fun `a tile leaves another device's picture where it is, and binds nothing here`() =
         run {
-            hostSays(ScreenState(1, video = ScreenPlace.AnotherDevice, audio = ScreenPlace.AnotherDevice))
+            hostSays(ScreenState(1, video = ScreenPlace.AnotherDevice, audio = ScreenSound(ScreenPlace.AnotherDevice)))
             grantAccess()
             writesAnswer(ScreenAnswer.Ok(idle(2)))
             assertEquals(ScreenResult.DONE, controller.play(PC, "playnite"))
@@ -493,5 +538,230 @@ class ScreenControllerTest {
                     .size,
             )
             assertEquals(4_000L, testScheduler.currentTime - startedAt)
+        }
+
+    private val twoDecoders =
+        listOf(
+            DecoderFacts("hw.hevc", VideoCodec.HEVC, true, 3840, 2160, 60),
+            DecoderFacts("hw.avc", VideoCodec.H264, true, 1920, 1080, 60),
+        )
+
+    private fun takenOff(
+        video: String = "none",
+        audio: String = "picture",
+    ) = ScreenPutDto("desktop", video, audio)
+
+    @Test
+    fun `what an earlier process was shown is taken off this device and never opened`() =
+        run {
+            hostSays(viewingState(5, stream(7, viewer = 99)))
+            writesAnswer(ScreenAnswer.Ok(idle(6)))
+            grantAccess()
+            assertEquals(listOf(takenOff()), puts)
+            assertEquals(6L, screens.screenOf(PC)?.state?.epoch)
+            assertNull(screens.screenOf(PC)?.ended)
+            assertEquals(emptyList<FakeViewer>(), bound)
+        }
+
+    @Test
+    fun `a sound an earlier process held alone is turned off, and the picture stays where it is`() =
+        run {
+            val alone = ScreenSound(ScreenPlace.Here, SoundRoute.ONE_DEVICE)
+            val soundOnly = stream(7, viewer = 99).copy(video = null)
+            hostSays(viewingState(5, soundOnly).copy(video = ScreenPlace.AnotherDevice, audio = alone))
+            writesAnswer(ScreenAnswer.Ok(idle(6)))
+            grantAccess()
+            assertEquals(listOf(takenOff(video = "other", audio = "none")), puts)
+        }
+
+    // The review's own sequence: the stream was opened a second time after the 404.
+    @Test
+    fun `an app that is gone does not open the stream an earlier process was offered`() =
+        run {
+            hostSays(viewingState(5, stream(7, viewer = 99)))
+            writesAnswer(ScreenAnswer.Unreachable)
+            grantAccess()
+            writesAnswer(ScreenAnswer.UnknownApp)
+            assertEquals(ScreenResult.UNKNOWN_APP, controller.playHere(PC, "gone"))
+            assertEquals(emptyList<ViewerOffer>(), bound.single().opened)
+            assertEquals(true, bound.single().closed)
+            assertEquals(takenOff(), puts.last())
+        }
+
+    @Test
+    fun `a tile plays here when only an earlier process was shown the picture`() =
+        run {
+            hostSays(viewingState(5, stream(7, viewer = 99)))
+            writesAnswer(ScreenAnswer.Unreachable)
+            grantAccess()
+            writesAnswer(ScreenAnswer.Ok(viewingState(6, stream(8))))
+            assertEquals(ScreenResult.DONE, controller.play(PC, "desktop"))
+            assertEquals(listOf(8L), bound.single().opened.map { it.stream.id })
+        }
+
+    @Test
+    fun `taking it off is asked once for each answer, however the PC takes it`() =
+        run {
+            hostSays(viewingState(5, stream(7, viewer = 99)))
+            writesAnswer(ScreenAnswer.Ok(viewingState(5, stream(7, viewer = 99))))
+            grantAccess()
+            testScheduler.advanceTimeBy(60_000)
+            assertEquals(1, puts.size)
+            controller.refresh(PC)
+            assertEquals(2, puts.size)
+        }
+
+    @Test
+    fun `a surface that comes before the PC's session is there for its viewer`() =
+        run {
+            val surface = mockk<Surface>()
+            controller.setSurface(PC, surface)
+            assertSame(surface, playStream(7).shownOn)
+        }
+
+    @Test
+    fun `a stream that will not open ends as one this device could not show, until it is read`() =
+        run {
+            hostSays(idle(1))
+            grantAccess()
+            opensNew = false
+            coEvery { api.write(PC, capture(puts)) } returnsMany
+                listOf(ScreenAnswer.Ok(viewingState(2, stream(7))), ScreenAnswer.Ok(idle(3)))
+            assertEquals(ScreenResult.NO_VIEWER, controller.playHere(PC, "desktop"))
+            val failed = EndedViewing(EndReason.VIEWER_FAILED, EndedPart.PICTURE, "desktop", 2)
+            assertEquals(failed, screens.screenOf(PC)?.ended)
+            assertEquals(takenOff(), puts.last())
+            hostSays(idle(4))
+            controller.refresh(PC)
+            assertEquals(failed, screens.screenOf(PC)?.ended)
+            controller.acknowledgeTheEnd(PC)
+            controller.refresh(PC)
+            assertNull(screens.screenOf(PC)?.ended)
+        }
+
+    @Test
+    fun `a failure of this device's own gives way to what is viewed next, and to a newer ending`() =
+        run {
+            hostSays(idle(1))
+            grantAccess()
+            opensNew = false
+            writesAnswer(ScreenAnswer.Ok(viewingState(2, stream(7))))
+            controller.playHere(PC, "desktop")
+            val later = EndedViewing(EndReason.STOPPED, EndedPart.SOUND, "desktop", 9)
+            hostSays(idle(9).copy(ended = later))
+            controller.refresh(PC)
+            assertEquals(later, screens.screenOf(PC)?.ended)
+            hostSays(idle(10))
+            opensNew = true
+            writesAnswer(ScreenAnswer.Ok(viewingState(11, stream(8, viewer = 2))))
+            assertEquals(ScreenResult.DONE, controller.playHere(PC, "desktop"))
+            assertNull(screens.screenOf(PC)?.ended)
+        }
+
+    @Test
+    fun `a decoder that shows nothing is followed by the other codec, asked for alone`() =
+        run {
+            decoders = twoDecoders
+            hostSays(idle(1))
+            grantAccess()
+            writesAnswer(ScreenAnswer.Ok(viewingState(2, stream(7, codec = VideoCodec.HEVC))))
+            controller.playHere(PC, "desktop")
+            writesAnswer(ScreenAnswer.Ok(viewingState(3, stream(8))))
+            val viewer = bound.single()
+            viewer.status = ViewerStatus(ViewerPhase.STREAMING, decoderSpent = true)
+            testScheduler.advanceTimeBy(PcScreenSession.WATCH_EVERY_MS * 2)
+            val again = puts.last()
+            assertNull(again.keep)
+            assertEquals("self" to "picture", again.video to again.audio)
+            assertEquals(listOf("h264"), again.viewer?.video?.map { it.codec })
+            assertEquals(listOf(7L, 8L), viewer.opened.map { it.stream.id })
+            assertNull(screens.screenOf(PC)?.ended)
+
+            // That one shows nothing either.
+            writesAnswer(ScreenAnswer.Ok(idle(4)))
+            viewer.status = ViewerStatus(ViewerPhase.STREAMING, decoderSpent = true)
+            testScheduler.advanceTimeBy(PcScreenSession.WATCH_EVERY_MS * 2)
+            assertEquals(3, puts.size)
+            assertEquals(takenOff(), puts.last())
+            assertEquals(EndReason.VIEWER_FAILED, screens.screenOf(PC)?.ended?.reason)
+            assertEquals(true, viewer.closed)
+
+            // Asked again by a person, everything is tried again.
+            writesAnswer(ScreenAnswer.Ok(viewingState(5, stream(9, viewer = 2, codec = VideoCodec.HEVC))))
+            controller.playHere(PC, "desktop")
+            assertEquals(listOf("hevc", "h264"), puts.last().viewer?.video?.map { it.codec })
+        }
+
+    @Test
+    fun `a PC that has only the codec this device cannot show ends the viewing`() =
+        run {
+            decoders = twoDecoders
+            hostSays(idle(1))
+            grantAccess()
+            writesAnswer(ScreenAnswer.Ok(viewingState(2, stream(7, codec = VideoCodec.HEVC))))
+            controller.playHere(PC, "desktop")
+            coEvery { api.write(PC, capture(puts)) } returnsMany listOf(ScreenAnswer.NothingPlayable, ScreenAnswer.Ok(idle(3)))
+            bound.single().status = ViewerStatus(ViewerPhase.STREAMING, decoderSpent = true)
+            testScheduler.advanceTimeBy(PcScreenSession.WATCH_EVERY_MS * 2)
+            assertEquals(takenOff(), puts.last())
+            assertEquals(EndedPart.PICTURE, screens.screenOf(PC)?.ended?.what)
+            assertEquals(EndReason.VIEWER_FAILED, screens.screenOf(PC)?.ended?.reason)
+        }
+
+    @Test
+    fun `an END restarted whose read fails keeps the viewer and reads again`() =
+        run {
+            val viewer = playStream(7)
+            coEvery { api.read(PC) } returnsMany
+                listOf(ScreenAnswer.Unreachable, ScreenAnswer.Unreachable, ScreenAnswer.Ok(viewingState(3, stream(8))))
+            viewer.status = ViewerStatus(ViewerPhase.ENDED, EndReason.RESTARTED)
+            testScheduler.advanceTimeBy(PcScreenSession.WATCH_EVERY_MS * 2 + 250)
+            assertEquals(false, viewer.closed)
+            testScheduler.advanceTimeBy(1_000)
+            assertEquals(listOf(7L, 8L), viewer.opened.map { it.stream.id })
+            assertEquals(false, viewer.closed)
+        }
+
+    @Test
+    fun `an END restarted that nothing follows is given up after ten seconds`() =
+        run {
+            val viewer = playStream(7)
+            coEvery { api.read(PC) } returns ScreenAnswer.Unreachable
+            viewer.status = ViewerStatus(ViewerPhase.ENDED, EndReason.RESTARTED)
+            testScheduler.advanceTimeBy(9_900)
+            assertEquals(false, viewer.closed)
+            testScheduler.advanceTimeBy(1_000)
+            assertEquals(true, viewer.closed)
+            assertEquals(EndReason.RESTARTED, screens.screenOf(PC)?.ended?.reason)
+        }
+
+    @Test
+    fun `a sound that stopped here by itself is turned off and starts no other device`() =
+        run {
+            hostSays(idle(1))
+            grantAccess()
+            val alone = ScreenSound(ScreenPlace.Here, SoundRoute.ONE_DEVICE)
+            val soundOnly = viewingState(2, stream(7).copy(video = null)).copy(video = ScreenPlace.AnotherDevice, audio = alone)
+            writesAnswer(ScreenAnswer.Ok(soundOnly))
+            controller.takeTheSoundHere(PC)
+            writesAnswer(ScreenAnswer.Ok(idle(3)))
+            assertEquals(ScreenResult.DONE, controller.silenceTheSound(PC))
+            assertEquals(takenOff(video = "other", audio = "none"), puts.last())
+        }
+
+    @Test
+    fun `a cast picture's ending is told beside the sound that goes on here`() =
+        run {
+            hostSays(idle(1))
+            grantAccess()
+            val alone = ScreenSound(ScreenPlace.Here, SoundRoute.ONE_DEVICE)
+            val soundOnly = viewingState(2, stream(7).copy(video = null)).copy(video = ScreenPlace.Nowhere, audio = alone)
+            writesAnswer(ScreenAnswer.Ok(soundOnly))
+            controller.takeTheSoundHere(PC)
+            val ended = EndedViewing(EndReason.STOPPED, EndedPart.PICTURE, "desktop", 3)
+            hostSays(soundOnly.copy(epoch = 3, ended = ended))
+            controller.refresh(PC)
+            assertEquals(ended, screens.screenOf(PC)?.ended)
+            assertEquals(7L, screens.screenOf(PC)?.viewing?.streamId)
         }
 }

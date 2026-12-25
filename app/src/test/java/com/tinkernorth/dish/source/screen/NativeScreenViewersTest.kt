@@ -15,7 +15,7 @@ import org.junit.Test
 import java.io.File
 
 class NativeScreenViewersTest {
-    private val reading = longArrayOf(1, 0, 0, 1, 500, 7, 40, 2_100, 23_000, 18_000_000)
+    private val reading = longArrayOf(1, 0, 0, 1, 500, 7, 40, 2_100, 23_000, 18_000_000, 0, 0, 59)
 
     @Test
     fun `every number lands where the interface reads it`() {
@@ -23,10 +23,19 @@ class NativeScreenViewersTest {
             ViewerStatus(
                 phase = ViewerPhase.STREAMING,
                 decoderName = "c2.maker.avc",
-                numbers = ViewerNumbers(500, 7, 40, 2_100, 23_000, 18_000_000),
+                numbers = ViewerNumbers(500, 7, 40, 2_100, 23_000, 18_000_000, 59),
             ),
             viewerStatusOf(reading, "c2.maker.avc"),
         )
+    }
+
+    @Test
+    fun `a decoder that is behind or spent says so`() {
+        reading[11] = 1
+        assertEquals(true, viewerStatusOf(reading, "").isBehind)
+        assertEquals(false, viewerStatusOf(reading, "").decoderSpent)
+        reading[10] = 1
+        assertEquals(true, viewerStatusOf(reading, "").decoderSpent)
     }
 
     @Test
@@ -68,7 +77,7 @@ class NativeScreenViewersTest {
     @Test
     fun `a stream opens with its numbers, and one of sound alone has no picture`() {
         val video = StreamVideo(VideoCodec.HEVC, 1920, 1080, 120)
-        val stream = ScreenStream(1, 9880, "", MediaCipher.AES_256_GCM, video, hasSound = true, reportEveryFrames = 4, maxFrameBytes = 900)
+        val stream = ScreenStream(1, 9880, "", "", MediaCipher.AES_256_GCM, video, hasSound = true, reportEveryFrames = 4, maxFrameBytes = 900)
         assertArrayEquals(intArrayOf(4, 900, 1, 1920, 1080, 120), openingNumbersOf(stream))
         assertArrayEquals(intArrayOf(4, 0, 0, 0, 0, 0), openingNumbersOf(stream.copy(video = null)))
     }

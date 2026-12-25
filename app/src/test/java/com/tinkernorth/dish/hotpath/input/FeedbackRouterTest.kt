@@ -18,6 +18,7 @@ import com.tinkernorth.dish.source.store.MIC_LED_ON
 import com.tinkernorth.dish.source.store.MIC_LED_PULSE
 import com.tinkernorth.dish.source.store.PointerRefusedStore
 import com.tinkernorth.dish.source.store.RumbleEnabledStore
+import com.tinkernorth.dish.source.store.ScreenNotice
 import com.tinkernorth.dish.source.store.ScreenNoticeStore
 import com.tinkernorth.dish.source.store.VirtualPadFeedbackStore
 import com.tinkernorth.dish.source.store.feedbackRgb
@@ -123,7 +124,7 @@ class FeedbackRouterTest {
                 mockk(relaxed = true),
             )
         router.dispatchScreenState(7, 0xFFFF_FFFEL)
-        assertEquals(mapOf(7 to 0xFFFF_FFFEL), notices.state.value)
+        assertEquals(mapOf(7 to ScreenNotice(0xFFFF_FFFEL)), notices.state.value)
     }
 
     @Test

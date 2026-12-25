@@ -8,6 +8,7 @@ import com.tinkernorth.dish.core.model.ScreenState
 import com.tinkernorth.dish.core.model.ViewerAudioDto
 import com.tinkernorth.dish.core.model.ViewerDisplayDto
 import com.tinkernorth.dish.core.model.ViewerDto
+import com.tinkernorth.dish.core.model.ViewerSalt
 import com.tinkernorth.dish.core.model.ViewerVideoDto
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -26,6 +27,7 @@ class ScreenRoutesTest {
         val viewer =
             ViewerDto(
                 port = 50_734,
+                salt = ViewerSalt("0a".repeat(16)),
                 video = listOf(ViewerVideoDto("hevc", 3840, 2160, 120)),
                 display = ViewerDisplayDto(2400, 1080, 120),
                 audio = ViewerAudioDto(listOf("opus"), 2),
@@ -34,6 +36,7 @@ class ScreenRoutesTest {
             )
         assertEquals(
             """{"app":"steamBigPicture","video":"self","audio":"picture","keep":2915131307,"viewer":{"port":50734,""" +
+                """"salt":"0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",""" +
                 """"video":[{"codec":"hevc","maxWidth":3840,"maxHeight":2160,"maxFps":120}],""" +
                 """"display":{"width":2400,"height":1080,"refreshHz":120},"audio":{"codecs":["opus"],"maxChannels":2},""" +
                 """"aead":["aes256gcm","chacha20poly1305"],"link":"wifi"}}""",
@@ -70,6 +73,6 @@ class ScreenRoutesTest {
 
     @Test
     fun `an answer that reads is the state`() {
-        assertEquals(ScreenAnswer.Ok(ScreenState(epoch = 3)), answer(200, """{"epoch":3}"""))
+        assertEquals(ScreenAnswer.Ok(ScreenState(epoch = 3)), answer(200, """{"epoch":3,"audio":{"route":"picture"}}"""))
     }
 }

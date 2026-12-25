@@ -23,7 +23,10 @@ object ScreenNative {
     const val SLOT_ROUND_TRIP_US = 7
     const val SLOT_LATENCY_US = 8
     const val SLOT_BITS_PER_SECOND = 9
-    const val SLOT_COUNT = 10
+    const val SLOT_DECODER_SPENT = 10
+    const val SLOT_BEHIND = 11
+    const val SLOT_SHOWN_PER_SECOND = 12
+    const val SLOT_COUNT = 13
 
     // The numbers openStream takes, in screen_jni.cpp's order.
     const val OPEN_REPORT_EVERY_FRAMES = 0
@@ -42,7 +45,15 @@ object ScreenNative {
 
     external fun viewerPort(handle: Int): Int
 
-    // Ends the stream before it on the same viewer. `numbers` holds the OPEN_ slots; no frame bytes is
+    // The viewer's secret, for the request that names the viewer to the PC and for nothing else: never
+    // kept, never logged. Null for a handle already closed, as is the tag.
+    external fun viewerSalt(handle: Int): String?
+
+    // What a PC writes on the streams it makes for this viewer.
+    external fun viewerTag(handle: Int): String?
+
+    // False for a stream that was made for another viewer, that this viewer was given before, or that
+    // finds no memory or thread. Ends the stream before it on the same viewer. `numbers` holds the OPEN_ slots; no frame bytes is
     // a stream of sound alone, and then the decoder and the picture's size say nothing. Joins the old stream's threads: not for
     // the main thread.
     external fun openStream(
@@ -52,6 +63,7 @@ object ScreenNative {
         streamId: Long,
         pairingKey: ByteArray,
         streamSalt: ByteArray,
+        viewerTag: ByteArray,
         aes: Boolean,
         decoderName: String,
         numbers: IntArray,
@@ -62,8 +74,8 @@ object ScreenNative {
         on: Boolean,
     )
 
-    // With null, returns once the decoder has let go of the surface, or after 100 ms: what
-    // surfaceDestroyed asks of whoever draws on it. It takes an android.view.Surface or null and
+    // With null, returns once the decoder has let go of the surface, whatever becomes of the stream
+    // meanwhile, or after a second: what surfaceDestroyed asks of whoever draws on it. It takes an android.view.Surface or null and
     // nothing else: `core` knows no view types, so ScreenViewer.setSurface is where it is typed.
     external fun setSurface(
         handle: Int,

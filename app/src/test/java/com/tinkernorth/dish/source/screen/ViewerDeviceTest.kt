@@ -6,6 +6,7 @@ package com.tinkernorth.dish.source.screen
 import com.tinkernorth.dish.core.model.MediaCipher
 import com.tinkernorth.dish.core.model.VideoCodec
 import com.tinkernorth.dish.core.model.ViewerDisplayDto
+import com.tinkernorth.dish.core.model.ViewerSalt
 import com.tinkernorth.dish.core.model.ViewerVideoDto
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -42,6 +43,7 @@ class ViewerDeviceTest {
         val viewer =
             viewerDescriptor(
                 port = 50_734,
+                salt = ViewerSalt("5a".repeat(16)),
                 panel = PanelFacts(1080, 2400, 120),
                 decoders = listOf(decoder("hw.hevc", VideoCodec.HEVC, width = 3840, fps = 120)),
                 link = ViewerLink.WIFI,
@@ -52,6 +54,8 @@ class ViewerDeviceTest {
         assertEquals(listOf("aes256gcm", "chacha20poly1305"), viewer.aead)
         assertEquals("wifi", viewer.link)
         assertEquals(50_734, viewer.port)
+        assertEquals("5a".repeat(16), viewer.salt.hex)
+        assertFalse(viewer.toString().contains("5a5a"))
     }
 
     @Test

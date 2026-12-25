@@ -8,6 +8,7 @@ import com.tinkernorth.dish.core.model.ScreenGrant
 import com.tinkernorth.dish.core.model.packHeartbeatAck
 import com.tinkernorth.dish.repository.RememberedScreenGrant
 import com.tinkernorth.dish.source.store.ScreenAccess
+import com.tinkernorth.dish.source.store.ScreenNotice
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -164,7 +165,7 @@ class SatelliteScreenGrantTest : SatelliteConnectionManagerFixture() {
 
             mgr.disconnect(serverId)
             assertNull(screenFacts.grants.accessFor(serverId))
-            assertEquals(emptyMap<Int, Long>(), screenFacts.notices.state.value)
+            assertEquals(emptyMap<Int, ScreenNotice>(), screenFacts.notices.state.value)
         }
 
     @Test
