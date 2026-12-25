@@ -35,7 +35,8 @@ object ScreenNative {
     const val OPEN_WIDTH = 3
     const val OPEN_HEIGHT = 4
     const val OPEN_FPS = 5
-    const val OPEN_COUNT = 6
+    const val OPEN_IS_AES = 6
+    const val OPEN_COUNT = 7
 
     // Whether this CPU runs AES-256-GCM in hardware, the only way it is ever run.
     external fun hasHardwareAes(): Boolean
@@ -53,9 +54,9 @@ object ScreenNative {
     external fun viewerTag(handle: Int): String?
 
     // False for a stream that was made for another viewer, that this viewer was given before, or that
-    // finds no memory or thread. Ends the stream before it on the same viewer. `numbers` holds the OPEN_ slots; no frame bytes is
-    // a stream of sound alone, and then the decoder and the picture's size say nothing. Joins the old stream's threads: not for
-    // the main thread.
+    // finds no memory or thread. Ends the stream before it on the same viewer. `numbers` holds the
+    // OPEN_ slots; no frame bytes is a stream of sound alone, and then the decoder and the picture's
+    // size say nothing. Joins the old stream's threads: not for the main thread.
     external fun openStream(
         handle: Int,
         hostIp: String,
@@ -64,7 +65,6 @@ object ScreenNative {
         pairingKey: ByteArray,
         streamSalt: ByteArray,
         viewerTag: ByteArray,
-        aes: Boolean,
         decoderName: String,
         numbers: IntArray,
     ): Boolean
@@ -75,8 +75,9 @@ object ScreenNative {
     )
 
     // With null, returns once the decoder has let go of the surface, whatever becomes of the stream
-    // meanwhile, or after a second: what surfaceDestroyed asks of whoever draws on it. It takes an android.view.Surface or null and
-    // nothing else: `core` knows no view types, so ScreenViewer.setSurface is where it is typed.
+    // meanwhile, or after a second: what surfaceDestroyed asks of whoever draws on it. It takes an
+    // android.view.Surface or null and nothing else: `core` knows no view types, so
+    // ScreenViewer.setSurface is where it is typed.
     external fun setSurface(
         handle: Int,
         surface: Any?,

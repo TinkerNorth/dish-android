@@ -15,8 +15,9 @@ data class ScreenNotice(
 
 /**
  * The newest screen epoch each live native session handle was told about (`MSG_SCREEN_STATE
- * 0x0018`). A PC says one again with every heartbeat until it is read, and each time is news here. Written from the native bridge thread; the screen controller reads `GET /api/screen`
- * when a notice names an epoch it has not read.
+ * 0x0018`). A PC says one again with every heartbeat until it is read, and each time is news here.
+ * Written from the native bridge thread; the screen controller reads `GET /api/screen` when a notice
+ * names an epoch it has not read.
  */
 @Singleton
 class ScreenNoticeStore

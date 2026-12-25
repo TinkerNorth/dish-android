@@ -124,6 +124,7 @@ enum OpenSlot : uint8_t {
     OPEN_WIDTH,
     OPEN_HEIGHT,
     OPEN_FPS,
+    OPEN_IS_AES,
     OPEN_COUNT,
 };
 
@@ -171,8 +172,8 @@ JNIEXPORT jstring JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_viewer
 
 JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_openStream(
     JNIEnv* env, jobject, jint handle, jstring hostIp, jint hostPort, jlong streamId,
-    jbyteArray pairingKey, jbyteArray streamSalt, jbyteArray viewerTag, jboolean aes,
-    jstring decoderName, jintArray numbers) {
+    jbyteArray pairingKey, jbyteArray streamSalt, jbyteArray viewerTag, jstring decoderName,
+    jintArray numbers) {
     return guarded(jboolean{JNI_FALSE}, [&]() -> jboolean {
         const auto viewer = viewers().find(handle);
         sockaddr_in host{};
@@ -186,7 +187,8 @@ JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_openS
         std::array<jint, OPEN_COUNT> in{};
         env->GetIntArrayRegion(numbers, 0, static_cast<jsize>(OPEN_COUNT), in.data());
         offer.streamId = static_cast<uint32_t>(streamId);
-        offer.cipher = aes != JNI_FALSE ? MediaCipher::Aes256Gcm : MediaCipher::ChaCha20Poly1305;
+        offer.cipher =
+            in[OPEN_IS_AES] != 0 ? MediaCipher::Aes256Gcm : MediaCipher::ChaCha20Poly1305;
         offer.maxFrameBytes = static_cast<uint32_t>(in[OPEN_MAX_FRAME_BYTES]);
         offer.reportEveryFrames = static_cast<uint32_t>(in[OPEN_REPORT_EVERY_FRAMES]);
 

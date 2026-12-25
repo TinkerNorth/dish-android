@@ -8,6 +8,7 @@ import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
+import java.security.SecureRandom
 import java.security.spec.AlgorithmParameterSpec
 import java.util.Random
 import javax.crypto.Cipher
@@ -25,9 +26,17 @@ private const val KEYFRAME = 1
 private const val REPAIR = 2
 private const val FRAMES_KEPT = 64
 private const val LARGEST_DATAGRAM = 1472
+private const val LARGEST_PROBE = 1472
 private const val LOSS_SEED = 7L
 private const val NS_PER_MS = 1_000_000L
-private const val REPAIR_ARRIVES_WITHIN_US = 100_000L
+private const val PROBE_BYTES = 12
+private const val PROBE_ACK = 0x83
+
+/** The two ends' shares of a stream's salt. */
+class StreamSalts(
+    val host: ByteArray,
+    val viewer: ByteArray,
+)
 
 /** What a report said, as far as these tests ask. */
 class ScreenReport(
@@ -35,7 +44,9 @@ class ScreenReport(
 ) {
     val hasGap = inner[1].toInt() and 1 != 0
     val needsKeyframe = inner[1].toInt() and 2 != 0
+    val isBehind = inner[1].toInt() and 4 != 0
     val ackFrame = inner.getInt(4)
+    val highestFrame = inner.getInt(12)
     val highestPacket = inner.getInt(16)
     val receivedPackets = inner.getInt(20)
     val gapFrame: Int
@@ -51,12 +62,12 @@ class ScreenReport(
 /**
  * The PC's end of the media lane on loopback, written from the contract with the platform's own
  * ciphers, so it shares nothing with the viewer it serves. It loses [loss] of the picture's
- * datagrams, and answers a reported gap once with fresh parity. A gap that outlives its answer needs
- * a keyframe, which [isChainBroken] says.
+ * datagrams, and answers a reported gap once with fresh parity. A gap that is still there in a report
+ * that heard of the repair needs a keyframe, which [isChainBroken] says.
  */
 class FakeScreenHost(
     pairingKey: ByteArray,
-    salt: ByteArray,
+    salts: StreamSalts,
     private val streamId: Int,
     private val aes: Boolean,
     private val viewerPort: Int,
@@ -69,24 +80,30 @@ class FakeScreenHost(
         val dataShards = (bytes.size + SHARD_BYTES - 1) / SHARD_BYTES
         val shardBytes = (bytes.size + dataShards - 1) / dataShards
         val blocks = (dataShards + SHARDS_PER_BLOCK - 1) / SHARDS_PER_BLOCK
-        var repairedAtUs: Long? = null
+        var repairedBefore: Long? = null
+        var lostItsRepair = false
 
         fun data(shard: Int): ByteArray = bytes.copyOfRange(shard * shardBytes, minOf((shard + 1) * shardBytes, bytes.size))
     }
 
     private val loopback = InetAddress.getByName("127.0.0.1")
     private val socket = DatagramSocket(0, loopback)
-    private val up = mediaKey(pairingKey, salt, 0)
-    private val down = mediaKey(pairingKey, salt, 1)
+    private val up = mediaKey(pairingKey, salts.host + salts.viewer, 0)
+    private val down = mediaKey(pairingKey, salts.host + salts.viewer, 1)
     private val began = System.nanoTime()
     private val chance = Random(LOSS_SEED)
     private val kept = HashMap<Int, Sent>()
     private var packets = 0L
     private var newestKeyframe = 0
     private var frameThatNeverArrives = 0
+    private val tokens = SecureRandom()
+    private val probes = HashMap<Long, Int>()
 
     val port: Int get() = socket.localPort
     val reports = mutableListOf<ScreenReport>()
+    var pace: HostPace? = null
+    var probesAnswered = 0
+        private set
     var newestFrame = 0
         private set
     var datagramsLost = 0
@@ -94,28 +111,50 @@ class FakeScreenHost(
     var isHeard = false
         private set
 
+    /** Whether the viewer has seen the newest keyframe and still needs one. */
+    val isKeyframeAsked: Boolean
+        get() = reports.lastOrNull()?.let { newestKeyframe != 0 && it.needsKeyframe && it.highestFrame >= newestKeyframe } == true
+
     val isChainBroken: Boolean
         get() {
             val report = reports.lastOrNull() ?: return false
             if (!report.hasGap || report.gapFrame <= newestKeyframe) return false
             val sent = kept[report.gapFrame] ?: return true
-            return sent.repairedAtUs?.let { nowUs() - it > REPAIR_ARRIVES_WITHIN_US } == true
+            return sent.repairedBefore?.let { report.highestPacket >= it } == true
         }
+
+    /** Whether a datagram of the repair of the gap named last was lost, too. */
+    val isTheRepairLost: Boolean
+        get() = reports.lastOrNull()?.let { kept[it.gapFrame]?.lostItsRepair } == true
 
     /** Neither the next frame nor its repair gets through. */
     fun loseTheNextFrame() {
         frameThatNeverArrives = newestFrame + 1
     }
 
-    private fun nowUs(): Long = (System.nanoTime() - began) / 1000
+    fun nowUs(): Long = (System.nanoTime() - began) / 1000
 
     fun waitForViewer(): Boolean {
         repeat(100) {
             if (isHeard) return true
-            say(ByteBuffer.allocate(4).put(0x03))
+            probe(if (it % 2 == 0) HEADER_BYTES + PROBE_BYTES + TAG_BITS / 8 else LARGEST_PROBE)
             listenFor(20)
         }
         return isHeard
+    }
+
+    // A datagram of that many bytes, with a token of its own.
+    private fun probe(datagramBytes: Int) {
+        val token = tokens.nextLong()
+        probes[token] = datagramBytes
+        val inner = ByteBuffer.allocate(datagramBytes - HEADER_BYTES - TAG_BITS / 8)
+        say(inner.put(0, 0x03).putLong(4, token))
+    }
+
+    private fun hearProbeAck(ack: ByteBuffer) {
+        val sent = checkNotNull(probes.remove(ack.getLong(6))) { "an answer to no probe" }
+        check(sent == ack.getShort(4).toInt()) { "a probe of $sent bytes arrived as ${ack.getShort(4)}" }
+        probesAnswered++
     }
 
     fun frame(
@@ -188,6 +227,7 @@ class FakeScreenHost(
         when (inner[0].toInt() and 0xFF) {
             0x81 -> answerPing(inner)
             0x82 -> hearReport(ScreenReport(inner))
+            PROBE_ACK -> hearProbeAck(inner)
         }
     }
 
@@ -199,14 +239,18 @@ class FakeScreenHost(
 
     private fun hearReport(report: ScreenReport) {
         reports += report
+        pace?.hear(report, nowUs())
         val sent = kept[report.gapFrame] ?: return
-        if (sent.repairedAtUs != null) return
-        sent.repairedAtUs = nowUs()
+        if (sent.repairedBefore != null) return
+        val lostBefore = datagramsLost
         for (block in 0 until sent.blocks) {
             val held = (sent.dataShards + sent.blocks - 1 - block) / sent.blocks
             val wanted = report.needed.getOrElse(block) { held }
             for (row in PARITY_SHARDS until PARITY_SHARDS + wanted) sayParity(report.gapFrame, sent, block + row * sent.blocks, REPAIR)
         }
+        sent.lostItsRepair = datagramsLost != lostBefore
+        // Told the viewer by the next datagram, whichever that is.
+        sent.repairedBefore = packets
     }
 
     private fun sayParity(

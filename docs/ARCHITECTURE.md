@@ -372,6 +372,13 @@ that PC's state in order, and the one viewer whose life follows the stream the
 state offers. `ScreenViewer` is the seam to native code, and `ScreenNative` its
 JNI holder: a viewer is a number there, safe to use after it is closed.
 
+A viewer and the surface it draws on change from different threads, so `ViewerStage`
+owns both: every change to either goes through its one lock, in order. A surface that
+arrives before the PC's session, or while a viewer is being made, is kept and applied.
+When `show(null)` returns, nothing draws on the old window any more, also while a stream
+opens, is replaced or closes. The platform's calls that need a window run on the picture
+thread, so the caller waits for it, for a second at most.
+
 A native viewer (`screen_viewer.h`) is one bound socket and at most one stream on
 it. A stream has three threads and the audio device's callback:
 
@@ -386,8 +393,18 @@ None of them takes a lock, allocates once the stream is open, or waits for
 another: they share single-producer rings (`spsc_ring.h`), atomics and wakes.
 `viewer_laws_test` runs a whole stream with loss, a failing decoder and a window
 that comes and goes, and holds each thread to an empty list of locks and to no
-allocation. The locks in `ScreenViewer` and the handle table belong to the
-interface's side.
+allocation. It counts every form of `operator new` and the C library's allocations, so
+it covers Opus, the ciphers and whatever else is linked in. The locks in `ScreenViewer`
+and the handle table belong to the interface's side.
+
+The law ends where the platform begins. The tests run off the device with a stand-in
+decoder and sound output, so what `AMediaCodec` and AAudio lock, allocate or wait for
+inside a call is theirs and is not measured. What is proven is that this code adds
+nothing around those calls.
+
+Secrets have types that wipe themselves (`media_crypto.h`): the pairing key, the
+viewer's salt and the stream's keys are gone on every path out of the function that
+held them.
 
 The codec's own callbacks run on the thread the codec works on, so they only note
 which buffer is free and wake the picture thread, which makes every call. A
@@ -395,7 +412,8 @@ decoder error or a lost surface raises the decoder's *life*: frames of the old
 life are left out, the reports ask for a keyframe, and the stream goes on. With no
 surface at all the picture thread says so in the link it shares with the receive
 thread: frames are dropped as they come and no keyframe is asked for, and a surface
-that comes back asks for one at once. A new surface in place of another is taken
+that comes back asks for one at once. The same holds while a decoder is being made
+again: no keyframe is asked for that no decoder is there to take. A new surface in place of another is taken
 over without a new decoder where the platform can.
 
 `AMediaCodec`'s asynchronous mode (Android 9) and AAudio (Android 8) are newer
@@ -418,14 +436,84 @@ that maker here. A key a decoder does not declare changes nothing:
 | `OMX.amlogic.*` | `vendor.low-latency.enable`, `vdec-lowlatency` | [nightjar's decoder flags](https://github.com/RamazanKara/nightjar/blob/main/docs/decoder-flags.md) |
 | `OMX.hisi.*` | `vendor.hisi-ext-low-latency-video-dec.video-scene-for-low-latency-req` at 1, `…-rdy` at -1 | [moonlight-android #928](https://github.com/moonlight-stream/moonlight-android/issues/928) for the effect; the names are Huawei's, as that project's source has them |
 
-Trying again with less helps only where a decoder says no. Some are reported to
-start and then stop showing pictures, so `codec_keys.h` keeps the key from them:
+The picture thread goes down those steps, and remembers per decoder how far it went for
+as long as the viewer lives. It takes the next step when a decoder will not start, when
+it fails before its first picture, when it is given a frame and shows nothing for 2 s,
+or when it fails three times in a row within 2 s of starting. A decoder that showed
+pictures and then failed is started the same way again: at once the first time, then
+after 50 ms, doubling to 2 s. After the last step the decoder is *spent*: the viewer
+stops asking for keyframes, `PcScreenSession` asks the PC for the other codec, and when
+that is spent as well the viewing ends as one that could not be shown.
+
+Some decoders are reported to start and then stop showing pictures. Noticing costs 2 s,
+so `codec_keys.h` keeps the key from them to begin with:
 
 | Decoders | Not told | Reported by |
 |---|---|---|
 | `c2.amlogic.hevc.*` | `low-latency`, and no vendor key | [moonlight-android fork #603](https://github.com/ClassicOldSong/moonlight-android/pull/603): a few pictures a second with `low-latency`; [Artemis TV 1.0.2](https://github.com/leonidas10009/artemis_android_tv/releases/tag/v1.0.2-TV): none with `vendor.low-latency.enable` |
 | `c2.realtek.*`, `OMX.realtek.*` | `low-latency`, and no vendor key | [moonlight-android fork #13](https://github.com/elestopa/moonlight-android/pull/13) and [hestia #82](https://github.com/MrOz59/hestia-rs/pull/82): output stops within a second. The second suggests `vdec-lowlatency` instead, and says it is still to be tried on a television |
 | `OMX.hisi.*` | `low-latency` | [nndesk #4](https://github.com/kongweiguang/nndesk-mobile/pull/4): it refuses to start |
+
+Should one of them stop all the same, the rule above applies. Amlogic's HEVC decoder and
+Realtek's know no key of their maker here, so they go from Android's keys to none and
+then to the other codec. HiSilicon's goes from its maker's keys to Android's to none. A
+MediaTek television that shows every other frame still shows pictures and is never taken
+for a stopped one: its two keys are the cure, and without them it would stay at half the
+rate. None of this has been seen on those devices, only with the stand-in decoder.
+
+### A decoder slower than the stream
+
+Frames that wait in a decoder make the picture older, so the viewer says when it is
+behind and the PC sends fewer (`decoder_load.h`, by the contract's rule). A frame waits
+when the decoder holds more than it holds when it keeps up. No platform call gives that
+number, so it is learnt: the smallest count seen just after a picture left. A decoder that
+holds pictures back by its nature is therefore not behind for it.
+
+- Nothing waits before a decoder's first picture. Some need several frames before it.
+- A decoder that is slow from its first frame has a pile in it when that picture leaves.
+  At most three of those frames are taken for its nature. The rest wait, the PC pauses,
+  and because it then sends a tenth slower than the decoder works, the pile drains and
+  the smallest count is reached.
+- Behind for 100 ms without a picture leaving means the number was too low, so the count
+  held becomes the number. If the next picture leaves with nothing new given in the last
+  100 ms, the decoder was only slow and the former number is put back.
+- A decoder that needs more than 100 ms for each picture cannot stay behind long enough
+  for the PC to wait out a pile. There only the PC's tenth drains it: one of 300 ms a
+  picture takes about 50 s to come down to four decodes. One of 20 to 90 ms is there
+  at once.
+
+### What the frame store reserves
+
+`FrameStore` has 16 slots: four frames that wait before the viewer says it is behind, one
+filling, one being copied to the decoder, and ten that arrive during a round trip of
+80 ms at 120 frames a second, before the PC has heard. Each slot is two pieces of
+`maxFrameBytes` and 4 KiB, one for data and one for parity, allocated when a stream opens
+and not written until a frame fills them.
+
+With the 4,194,304 bytes a PC usually allows, that reserves 32 times 4 MiB, 134 MB of
+address space. A frame touches what it fills: at 50 Mb/s and 60 frames a second about
+100 KB, and as much again at most for its parity, so 16 slots settle at a few megabytes
+and only a keyframe near the limit makes its own slot larger. A 64-bit phone does not
+notice the reservation. In a 32-bit process on a television stick 134 MB of a space of
+2 to 4 GB is noticeable but fits, and because no piece is larger than one frame it needs
+no single large hole. If memory or a thread cannot be had, opening answers false and the
+viewing ends as one that could not be shown; the process goes on.
+
+### The sound device's callbacks
+
+[AAudio's reference](https://developer.android.com/ndk/reference/group/audio) forbids
+closing a stream from its callbacks and does not say that no callback is still running
+once `AAudioStream_close` returns. Android's own library
+[fixed crashes](https://android.googlesource.com/platform/frameworks/av/+/4719048) from
+callbacks that ran during a close. So what a callback is given is never freed
+(`sound_callbacks.h`): closing takes the buffer and the wake out of it, waits for a
+callback that is inside, and lends the empty state to the next output. A late callback
+finds nobody and plays silence.
+
+A sound starts once 15 ms are buffered or its oldest sample has waited that long, so a
+click shorter than the buffer is played. The PC sends nothing while it is silent.
+
+### The decoder's input
 
 The decoder's input buffers are as large as the largest frame the PC may send
 (`maxFrameBytes`). [Android's default](https://android.googlesource.com/platform/frameworks/av/+/refs/heads/main/media/codec2/sfplugin/CCodecBuffers.h)

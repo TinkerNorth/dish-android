@@ -50,9 +50,10 @@ What each protocol version added, as this client meets it:
 | What a PC last answered about its screen, across starts | `repository/RememberedScreenGrantRepository.kt`, kept and dropped with the pairing by `ConnectionStore.kt`, offered as `ScreenController.rememberedGrants` |
 | Screen epoch (HEARTBEAT, HEARTBEAT_ACK, SCREEN_STATE 0x0018) | `send_path.cpp` and `receive_path.cpp` → `source/store/ScreenNoticeStore.kt` |
 | `/api/screen` (GET, PUT), `/api/screen/apps/{id}` (DELETE) and `/api/screen/targets` | `core/net/ScreenRoutes.kt`, `core/model/ScreenState.kt` and `ScreenWire.kt`, `source/connection/SatelliteScreenApi.kt` |
-| What a write asks for, and what a state does to the viewer | `composer/ScreenDecisions.kt`, `source/screen/PcScreenSession.kt` behind `ScreenController.kt` |
-| Media lane: messages, keys, replay window | `app/src/main/cpp/screen_wire.h`, `media_crypto.cpp`, `replay_window.h` |
+| What a write asks for, and what a state does to the viewer | `composer/ScreenDecisions.kt`, `source/screen/PcScreenSession.kt` behind `ScreenController.kt`, with the viewer and its surface held by `ViewerStage.kt` |
+| Media lane: messages, keys, replay window | `app/src/main/cpp/screen_wire.h`, `viewer_identity.cpp`, `media_crypto.cpp`, `replay_window.h` |
 | Media lane: shards, parity, the five frame rules, reports | `gf256.cpp`, `shard_rebuild.cpp`, `frame_store.cpp`, `lane_receiver.cpp` |
+| A viewer that is behind (BEHIND) | `decoder_load.h`, judged by `picture_thread.cpp` and reported by `lane_receiver.cpp` |
 | Media lane: socket, decoder, sound | `media_receiver.cpp`, `picture_thread.cpp` and `codec_decoder.cpp`, `sound_thread.cpp` and `aaudio_output.cpp`, held together by `screen_viewer.cpp` |
 | Outbound telemetry destinations (satellite UDP vs Moonlight control stream) | `source/connection/TelemetrySink.kt`, resolved per slot by `composer/PhysicalReachabilityComposer.kt` |
 
@@ -98,8 +99,37 @@ client does where the contract leaves the choice to it:
 - It sends `keep` with every write that leaves it viewing, but for one: a picture
   that joins a stream made for the sound alone gets a stream of its own, because
   the first one was described and opened without a decoder.
-- A stream is opened once. One offered to an earlier process of the app is left
-  for the PC to end.
+- A viewer's salt is minted in native code when the viewer is made
+  (`viewer_identity.h`). It leaves only for the PUT that asks for a stream, in a
+  `ViewerSalt` whose text hides it, and nothing keeps or logs it. The same class
+  refuses a stream whose `viewerTag` is another viewer's, one whose id or salt it has
+  derived keys for before, and every stream after its 256th: none is forgotten to
+  make room.
+- A stream is opened when its `viewerTag` is this viewer's and this viewer has not
+  opened it. A state that puts the picture or the sound on this device for a viewer the
+  app does not hold, as after the app was closed, is answered with the write that takes
+  them off it: `none` for the picture and for a sound that was this device's own, and
+  the rest as it was read.
+- What goes back "as read" is one function (`composer/ScreenDecisions.kt`): `picture`
+  for a sound whose route is `picture`, `self` or `other` for `device`, by `on`, and
+  `none` for `none`. A sound that stops here by anything but the person's choice in the
+  app is written `none`, never `picture`.
+- An `audio.route` or an `ended.what` this version does not know reads as not said. The
+  sound then goes back by `on` alone.
+- An epoch the app has not read is read again whenever the PC repeats it, and sooner
+  after an answer that could not be had: after 250 ms, doubling to 2 s.
+- After END `restarted` the viewer and its socket stay for the 10 s the PC keeps a
+  stream nobody opened, and the read is tried again until the new stream is there.
+- BEHIND, and what a decoder holds by its nature, are `decoder_load.h`. When a decoder's
+  first picture leaves, at most three frames still in it are taken to be its nature;
+  any more are taken to wait.
+- A gap is reported only while a decoder could use what comes back, with a keyframe
+  that has begun to arrive as the one exception.
+- `pipelineUs` is 0 until a picture has left the decoder, as `ackFrame` is.
+- A decoder that cannot show the stream in any way it can be started is given up
+  ("Watching a PC" in `docs/ARCHITECTURE.md`): the app asks again without `keep` for the
+  other codec, and then takes the picture off this device and shows the ending of a
+  viewer that failed. No message tells the PC why.
 - `ended` is shown as it is read, and once a person has read it, not again: the PC
   leaves out what this device asked for and lets an old ending lapse. A reason this
   version does not know reads as `stopped`.
@@ -108,7 +138,8 @@ client does where the contract leaves the choice to it:
 
 The test vectors in `app/src/test/cpp/screen-vectors/` are the satellite's, byte
 for byte. `tools/screen-reference/screen_reference.py` writes them again from the
-contract's words, and CI holds the two equal.
+contract's words, CI holds the two equal, and `scripts/screen_reference_test.py` pins
+the files to the satellite's commit.
 
 ## Controller database
 

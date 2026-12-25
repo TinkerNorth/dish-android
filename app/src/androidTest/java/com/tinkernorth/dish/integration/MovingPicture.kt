@@ -20,7 +20,10 @@ private const val NO_COLOR: Byte = -128
  * encoder as a PC would: one frame in, one frame out, and in front of every keyframe the parameter
  * sets, which say that nothing is reordered.
  */
-class MovingPicture : AutoCloseable {
+class MovingPicture(
+    private val width: Int = WIDTH,
+    private val height: Int = HEIGHT,
+) : AutoCloseable {
     class Encoded(
         val bytes: ByteArray,
         val isKeyframe: Boolean,
@@ -29,14 +32,15 @@ class MovingPicture : AutoCloseable {
     private val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
     private var parameterSets = ByteArray(0)
     private var drawn = 0
+    private var place = 0
 
     // What the last keyframe said of reordering.
     var limits: ReorderLimits? = null
         private set
-    private val colorless = ByteArray(WIDTH * HEIGHT / 2) { NO_COLOR }
+    private val colorless = ByteArray(width * height / 2) { NO_COLOR }
 
     init {
-        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, WIDTH, HEIGHT)
+        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height)
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
         format.setInteger(MediaFormat.KEY_BIT_RATE, BIT_RATE)
         format.setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
@@ -48,11 +52,13 @@ class MovingPicture : AutoCloseable {
     fun startAgain() = encoder.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
 
     // Every frame the encoder has ready once this picture went in; often one, sometimes none.
-    fun next(): List<Encoded> {
+    // One that does not change is the last one again, as a new frame.
+    fun next(changes: Boolean = true): List<Encoded> {
         val input = encoder.dequeueInputBuffer(WAIT_US)
         if (input >= 0) {
-            draw(requireNotNull(encoder.getInputBuffer(input)), drawn)
-            encoder.queueInputBuffer(input, 0, WIDTH * HEIGHT * 3 / 2, drawn * 1_000_000L / FPS, 0)
+            if (changes) place++
+            draw(requireNotNull(encoder.getInputBuffer(input)), place)
+            encoder.queueInputBuffer(input, 0, width * height * 3 / 2, drawn * 1_000_000L / FPS, 0)
             drawn++
         }
         return generateSequence(::takeOutput).toList()
@@ -62,10 +68,10 @@ class MovingPicture : AutoCloseable {
         into: ByteBuffer,
         n: Int,
     ) {
-        val left = n * STEP % (WIDTH - BAR_WIDTH)
-        val row = ByteArray(WIDTH) { x -> (if (x in left until left + BAR_WIDTH) BRIGHT else DARK).toByte() }
+        val left = n * STEP % (width - BAR_WIDTH)
+        val row = ByteArray(width) { x -> (if (x in left until left + BAR_WIDTH) BRIGHT else DARK).toByte() }
         into.clear()
-        repeat(HEIGHT) { into.put(row) }
+        repeat(height) { into.put(row) }
         into.put(colorless)
     }
 

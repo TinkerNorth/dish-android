@@ -310,7 +310,7 @@ class ScreenControllerTest {
         run {
             hostSays(idle(1))
             grantAccess()
-            val soundOnly = 
+            val soundOnly =
                 viewingState(2, stream(7).copy(video = null))
                     .copy(video = ScreenPlace.Nowhere, audio = ScreenSound(ScreenPlace.Here, SoundRoute.ONE_DEVICE))
             writesAnswer(ScreenAnswer.Ok(soundOnly))
@@ -689,7 +689,14 @@ class ScreenControllerTest {
             // Asked again by a person, everything is tried again.
             writesAnswer(ScreenAnswer.Ok(viewingState(5, stream(9, viewer = 2, codec = VideoCodec.HEVC))))
             controller.playHere(PC, "desktop")
-            assertEquals(listOf("hevc", "h264"), puts.last().viewer?.video?.map { it.codec })
+            assertEquals(
+                listOf("hevc", "h264"),
+                puts
+                    .last()
+                    .viewer
+                    ?.video
+                    ?.map { it.codec },
+            )
         }
 
     @Test

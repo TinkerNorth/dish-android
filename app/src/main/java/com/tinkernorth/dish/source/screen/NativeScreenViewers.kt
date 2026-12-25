@@ -47,7 +47,6 @@ private class NativeScreenViewer(
             pairingKey = offer.pairingKey,
             streamSalt = hexToBytes(stream.saltHex),
             viewerTag = hexToBytes(stream.viewerTag),
-            aes = stream.cipher == MediaCipher.AES_256_GCM,
             decoderName = offer.decoderName,
             numbers = openingNumbersOf(stream),
         )
@@ -69,6 +68,7 @@ private class NativeScreenViewer(
 internal fun openingNumbersOf(stream: ScreenStream): IntArray {
     val numbers = IntArray(ScreenNative.OPEN_COUNT)
     numbers[ScreenNative.OPEN_REPORT_EVERY_FRAMES] = stream.reportEveryFrames
+    numbers[ScreenNative.OPEN_IS_AES] = if (stream.cipher == MediaCipher.AES_256_GCM) 1 else 0
     val video = stream.video ?: return numbers
     numbers[ScreenNative.OPEN_MAX_FRAME_BYTES] = stream.maxFrameBytes
     numbers[ScreenNative.OPEN_IS_HEVC] = if (video.codec == VideoCodec.HEVC) 1 else 0

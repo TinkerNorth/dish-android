@@ -152,8 +152,8 @@ internal class PcScreenSession(
     // an earlier process did, or its stream could not be opened. Asked once for each answer.
     private suspend fun putRightAfter(result: ScreenResult): ScreenResult {
         val state = screen?.state
-        val isAnswered = result !in NOT_ANSWERED
-        if (isAnswered && openStream == null && state != null && state.putsSomethingHere) takeItOffThisDevice(state)
+        val hasNoViewer = result !in NOT_ANSWERED && openStream == null
+        if (hasNoViewer && state?.putsSomethingHere == true) takeItOffThisDevice(state)
         return result
     }
 

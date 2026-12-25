@@ -77,9 +77,10 @@ class NativeScreenViewersTest {
     @Test
     fun `a stream opens with its numbers, and one of sound alone has no picture`() {
         val video = StreamVideo(VideoCodec.HEVC, 1920, 1080, 120)
-        val stream = ScreenStream(1, 9880, "", "", MediaCipher.AES_256_GCM, video, hasSound = true, reportEveryFrames = 4, maxFrameBytes = 900)
-        assertArrayEquals(intArrayOf(4, 900, 1, 1920, 1080, 120), openingNumbersOf(stream))
-        assertArrayEquals(intArrayOf(4, 0, 0, 0, 0, 0), openingNumbersOf(stream.copy(video = null)))
+        val stream = ScreenStream(1, 9880, "", "", MediaCipher.AES_256_GCM, video, true, reportEveryFrames = 4, maxFrameBytes = 900)
+        assertArrayEquals(intArrayOf(4, 900, 1, 1920, 1080, 120, 1), openingNumbersOf(stream))
+        val soundAlone = stream.copy(video = null, cipher = MediaCipher.CHACHA20_POLY1305)
+        assertArrayEquals(intArrayOf(4, 0, 0, 0, 0, 0, 0), openingNumbersOf(soundAlone))
     }
 
     private fun constants(prefix: String): List<String> =

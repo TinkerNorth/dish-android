@@ -25,12 +25,12 @@ import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.core.model.VideoCodec
 import com.tinkernorth.dish.core.model.deviceShowsAScreen
 import com.tinkernorth.dish.core.net.bytesToHex
+import com.tinkernorth.dish.core.net.hexToBytes
 import com.tinkernorth.dish.source.screen.NativeScreenViewers
 import com.tinkernorth.dish.source.screen.ScreenViewer
 import com.tinkernorth.dish.source.screen.ViewerOffer
 import com.tinkernorth.dish.source.screen.ViewerPhase
 import com.tinkernorth.dish.source.screen.ViewerStatus
-import com.tinkernorth.dish.source.screen.namesASoftwareCodec
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -85,15 +85,17 @@ class ScreenViewerIntegrationTest {
             }
             val status = viewer.status()
             val path = "${host.newestFrame} frames, ${host.datagramsLost} datagrams lost, ${host.reports.size} reports"
-            val told = "$status, $path, $chainsBroken new starts, ${shown.count} images"
+            val told = "$status, $path, $chainsBroken new starts, $stills frames of the still picture, ${shown.count} images"
             Log.i("ScreenViewerTest", told)
             assertTrue("the path lost nothing: $told", host.datagramsLost > 0)
             assertEquals(told, ViewerPhase.STREAMING, status.phase)
-            val held = host.newestFrame - host.reports.last().ackFrame
-            Log.i("ScreenViewerTest", "$held frames never left the decoder")
-            assertTrue("$held frames never left the decoder: $told", held <= heldBack(status.decoderName))
-            // A decoder far slower than the stream has no room for a frame, and the PC starts again.
-            if (chainsBroken == 0) assertTheWholePictureWasShown(host, status, shown, told)
+            assertTrue("the last change never left the decoder: $told", host.reports.last().ackFrame >= lastChange)
+            // The PC starts again only when the path lost a frame's repair as well.
+            assertEquals("started again although the repair arrived: $told", 0, chainsBrokenForNothing)
+            assertEquals("a keyframe was asked for: $told", 0, keyframesAsked)
+            if (chainsBroken == 0) assertEquals("a frame was given up: $told", 0L, status.numbers.framesLost)
+            assertThePictureWasShown(host, status, shown, told)
+            assertTrue("no probe was answered", host.probesAnswered > 0)
             assertTrue("parity or repair filled no gap: $told", status.numbers.framesRepaired > 0)
             assertNotNull(told, status.numbers.roundTripUs)
             assertNotNull(told, status.numbers.latencyUs)
@@ -101,6 +103,71 @@ class ScreenViewerIntegrationTest {
             val last = host.reports.last()
             assertTrue("the reports hide the loss: $told", last.receivedPackets < last.highestPacket + 1)
         }
+    }
+
+    // The stream offers a frame far more often than any software decoder takes one of this size.
+    @Test
+    fun aDecoderSlowerThanTheStreamShowsPicturesThatStayAFewDecodesOld() {
+        val frames = MovingPicture(LARGE_WIDTH, LARGE_HEIGHT).use { picture -> List(LARGE_FRAMES) { picture.next() }.flatten() }
+        val video = StreamVideo(VideoCodec.H264, LARGE_WIDTH, LARGE_HEIGHT, MovingPicture.FPS)
+        val host = openPicture(loss = 0.0, id = 46, video = video)
+        ShownPictures(LARGE_WIDTH, LARGE_HEIGHT).use { shown ->
+            viewer.setSurface(shown.surface)
+            val decodesOld = sendAllAsFastAsThePaceAllows(host, frames)
+            val status = viewer.status()
+            val told = "$status, ${frames.size} frames, behind in ${host.reports.count { it.isBehind }} of ${host.reports.size} reports"
+            Log.i("ScreenViewerTest", "$told, frames by how many decodes old ${decodesOld.groupingBy { it }.eachCount()}")
+            assertTrue("the decoder kept up, so this showed nothing: $told", host.reports.any { it.isBehind })
+            assertEquals("a frame was given up: $told", 0L, status.numbers.framesLost)
+            assertTrue("a gap was reported: $told", host.reports.none { it.hasGap })
+            assertTrue("a picture was ${decodesOld.max()} decodes old: $told", decodesOld.max() <= MOST_DECODES_OLD)
+            val usual = decodesOld.sorted()[decodesOld.size / 2]
+            assertTrue("pictures were usually $usual decodes old: $told", usual <= USUAL_DECODES_OLD)
+        }
+    }
+
+    // How many pictures the decoder still had to return when each frame was ordered, as the PC knew it.
+    private fun sendAllAsFastAsThePaceAllows(
+        host: FakeScreenHost,
+        frames: List<MovingPicture.Encoded>,
+    ): List<Int> {
+        // A decoder takes its time to start, and says nothing of its pace until its first picture.
+        host.pace = HostPace(US_PER_SECOND / MovingPicture.FPS)
+        var hasShown = false
+        val decodesOld =
+            frames.map { frame ->
+                if (!hasShown && host.reports.last().ackFrame > 0) {
+                    hasShown = true
+                    host.pace = HostPace(FASTEST_INTERVAL_US)
+                }
+                val pace = checkNotNull(host.pace)
+                waitUntilDue(host, pace)
+                pace.ordered(host.nowUs())
+                val waiting = host.newestFrame - (host.reports.lastOrNull()?.ackFrame ?: 0)
+                host.frame(frame.bytes, frame.isKeyframe)
+                waiting + 1
+            }
+        assertTrue("the last frames never left: ${viewer.status()}", eventually { hasShownUpTo(host, frames.size - MOST_HELD) })
+        return decodesOld
+    }
+
+    private fun hasShownUpTo(
+        host: FakeScreenHost,
+        frame: Int,
+    ): Boolean {
+        host.listenFor(5)
+        return host.reports.last().ackFrame >= frame
+    }
+
+    @Test
+    fun aStreamIsOpenedOnceAndOnlyByTheViewerItWasMadeFor() {
+        val host = hostFor(47, MediaCipher.CHACHA20_POLY1305, 0.0)
+        val stream = offered(host, 47, MediaCipher.CHACHA20_POLY1305).copy(hasSound = true)
+        val another = stream.copy(viewerTag = "0".repeat(stream.viewerTag.length))
+
+        assertFalse(viewer.open(ViewerOffer("127.0.0.1", pairingKey, another, "")))
+        assertTrue(viewer.open(ViewerOffer("127.0.0.1", pairingKey, stream, "")))
+        assertFalse(viewer.open(ViewerOffer("127.0.0.1", pairingKey, stream, "")))
     }
 
     @Test
@@ -202,7 +269,7 @@ class ScreenViewerIntegrationTest {
         val before = soundPlayers()
         val cipher = MediaCipher.CHACHA20_POLY1305
         val host = hostFor(43, cipher, loss = 0.0)
-        val stream = ScreenStream(43, host.port, bytesToHex(salt), cipher, null, hasSound = true, reportEveryFrames = 1, maxFrameBytes = 0)
+        val stream = offered(host, 43, cipher).copy(hasSound = true)
         assertTrue(viewer.open(ViewerOffer("127.0.0.1", pairingKey, stream, "")))
         assertTrue(host.waitForViewer())
         viewer.setSound(true)
@@ -215,13 +282,12 @@ class ScreenViewerIntegrationTest {
         assertTrue("the player outlived the viewer", eventually { soundPlayers() == before })
     }
 
-    private fun assertTheWholePictureWasShown(
+    private fun assertThePictureWasShown(
         host: FakeScreenHost,
         status: ViewerStatus,
         shown: ShownPictures,
         told: String,
     ) {
-        assertEquals("a frame was given up: $told", 0L, status.numbers.framesLost)
         // One passed over for a newer one is as it should be; how many depends on how busy the machine is.
         assertTrue("few frames were shown: $told", status.numbers.framesShown >= host.newestFrame / 2)
         assertTrue("the surface saw too few pictures: $told", shown.count >= host.newestFrame / 2)
@@ -241,21 +307,23 @@ class ScreenViewerIntegrationTest {
     private fun openPicture(
         loss: Double,
         id: Long,
+        video: StreamVideo = StreamVideo(VideoCodec.H264, MovingPicture.WIDTH, MovingPicture.HEIGHT, MovingPicture.FPS),
     ): FakeScreenHost {
         // The faster cipher where the CPU has it, as the PC would choose.
         val cipher = if (viewers.hasHardwareAes) MediaCipher.AES_256_GCM else MediaCipher.CHACHA20_POLY1305
         val host = hostFor(id, cipher, loss)
-        val video = StreamVideo(VideoCodec.H264, MovingPicture.WIDTH, MovingPicture.HEIGHT, MovingPicture.FPS)
-        val stream =
-            ScreenStream(id, host.port, bytesToHex(salt), cipher, video, hasSound = false, reportEveryFrames = 1, maxFrameBytes = 1_000_000)
-        assertTrue(viewer.open(ViewerOffer("127.0.0.1", pairingKey, stream, h264Decoder())))
+        val stream = offered(host, id, cipher).copy(video = video, maxFrameBytes = 1_000_000)
+        assertTrue(viewer.open(ViewerOffer("127.0.0.1", pairingKey, stream, h264Decoder(video))))
         assertTrue("the viewer never spoke", host.waitForViewer())
         return host
     }
 
-    // Android 9's software decoder keeps its last pictures until more come, whatever it is asked. The
-    // app never picks a software decoder; an emulator may have no other.
-    private fun heldBack(decoder: String?): Int = if (namesASoftwareCodec(decoder.orEmpty())) SOFTWARE_HOLDS else 0
+    // A stream of sound alone, until it is given a picture.
+    private fun offered(
+        host: FakeScreenHost,
+        id: Long,
+        cipher: MediaCipher,
+    ) = ScreenStream(id, host.port, bytesToHex(salt), viewer.tag, cipher, null, hasSound = false, reportEveryFrames = 1, maxFrameBytes = 0)
 
     private fun hostFor(
         id: Long,
@@ -263,11 +331,12 @@ class ScreenViewerIntegrationTest {
         loss: Double,
     ): FakeScreenHost {
         val aes = cipher == MediaCipher.AES_256_GCM
-        return FakeScreenHost(pairingKey, salt, id.toInt(), aes, viewer.port, loss).also { host = it }
+        val salts = StreamSalts(salt, hexToBytes(checkNotNull(viewer.saltForThePc()).hex))
+        return FakeScreenHost(pairingKey, salts, id.toInt(), aes, viewer.port, loss).also { host = it }
     }
 
-    private fun h264Decoder(): String {
-        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, MovingPicture.WIDTH, MovingPicture.HEIGHT)
+    private fun h264Decoder(video: StreamVideo): String {
+        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, video.width, video.height)
         return checkNotNull(MediaCodecList(MediaCodecList.REGULAR_CODECS).findDecoderForFormat(format))
     }
 
@@ -277,9 +346,31 @@ class ScreenViewerIntegrationTest {
         frames: Int,
     ) {
         repeat(frames) {
-            val due = SystemClock.uptimeMillis() + 1000 / MovingPicture.FPS
-            sendNext(host, picture)
-            host.listenFor(maxOf(due - SystemClock.uptimeMillis(), 1))
+            sendWhenDue(host, picture)
+            lastChange = host.newestFrame
+        }
+    }
+
+    // As often as the stream's rate and the viewer's decoder allow.
+    private fun sendWhenDue(
+        host: FakeScreenHost,
+        picture: MovingPicture,
+        changes: Boolean = true,
+    ) {
+        val pace = host.pace ?: HostPace(US_PER_SECOND / MovingPicture.FPS).also { host.pace = it }
+        waitUntilDue(host, pace)
+        pace.ordered(host.nowUs())
+        sendNext(host, picture, changes)
+    }
+
+    private fun waitUntilDue(
+        host: FakeScreenHost,
+        pace: HostPace,
+    ) {
+        val until = SystemClock.uptimeMillis() + LONGEST_HOLD_MS
+        while (!pace.mayOrder(host.nowUs())) {
+            host.listenFor(1)
+            assertTrue("the PC was held for good: ${viewer.status()}", SystemClock.uptimeMillis() < until)
         }
     }
 
@@ -287,30 +378,39 @@ class ScreenViewerIntegrationTest {
     private fun sendNext(
         host: FakeScreenHost,
         picture: MovingPicture,
+        changes: Boolean,
     ) {
         if (needsKeyframe(host) && SystemClock.uptimeMillis() - keyframeAskedAt >= KEYFRAME_APART_MS) {
             keyframeAskedAt = SystemClock.uptimeMillis()
-            if (host.reports.last().needsKeyframe) keyframesAsked++ else chainsBroken++
+            if (host.isKeyframeAsked) {
+                keyframesAsked++
+            } else {
+                chainsBroken++
+                if (!host.isTheRepairLost) chainsBrokenForNothing++
+            }
             picture.startAgain()
         }
-        picture.next().forEach { host.frame(it.bytes, it.isKeyframe) }
+        picture.next(changes).forEach { host.frame(it.bytes, it.isKeyframe) }
     }
 
-    private fun needsKeyframe(host: FakeScreenHost) = host.reports.lastOrNull()?.needsKeyframe == true || host.isChainBroken
+    private fun needsKeyframe(host: FakeScreenHost) = host.isKeyframeAsked || host.isChainBroken
 
-    // The PC's screen stands still: it says so until the viewer has caught up, or has shown nothing
-    // new for two seconds. A slow machine's software decoder may need longer than that in all.
+    // The PC's screen stands still. It sends the same picture until the viewer has shown the last
+    // change, and then says only that it is there.
     private fun settle(
         host: FakeScreenHost,
         picture: MovingPicture,
     ) {
-        repeat(3) { standStill(host) }
-        var idleRounds = 0
-        while (host.reports.last().ackFrame != host.newestFrame && idleRounds < 20) {
-            val before = host.reports.last().ackFrame
-            if (needsKeyframe(host)) sendNext(host, picture)
+        var repeated = 0
+        while (HostPace.repeats(lastChange, host.reports.last().ackFrame, repeated)) {
+            sendWhenDue(host, picture, changes = false)
+            repeated++
+            stills++
+        }
+        eventually {
             standStill(host)
-            idleRounds = if (host.reports.last().ackFrame == before) idleRounds + 1 else 0
+            if (needsKeyframe(host)) sendWhenDue(host, picture, changes = false)
+            host.reports.last().ackFrame >= lastChange
         }
     }
 
@@ -335,6 +435,9 @@ class ScreenViewerIntegrationTest {
     private var keyframesAsked = 0
     private var keyframeAskedAt = 0L
     private var chainsBroken = 0
+    private var chainsBrokenForNothing = 0
+    private var lastChange = 0
+    private var stills = 0
 
     // Android 9 lists every AAudio player as media, whatever its stream was opened for.
     private fun soundPlayers(): Int {
@@ -355,7 +458,7 @@ class ScreenViewerIntegrationTest {
         }
 
     private fun eventually(holds: () -> Boolean): Boolean {
-        val until = SystemClock.uptimeMillis() + 5_000
+        val until = SystemClock.uptimeMillis() + LONGEST_HOLD_MS
         while (SystemClock.uptimeMillis() < until) {
             if (holds()) return true
             SystemClock.sleep(10)
@@ -365,17 +468,33 @@ class ScreenViewerIntegrationTest {
 
     private companion object {
         const val FRAMES = 240
+        const val LONGEST_HOLD_MS = 20_000
         const val KEYFRAME_APART_MS = 250
-        const val SOFTWARE_HOLDS = 4
+        const val US_PER_SECOND = 1_000_000.0
+        const val LARGE_WIDTH = 1920
+        const val LARGE_HEIGHT = 1080
+        const val LARGE_FRAMES = 400
+        const val FASTEST_INTERVAL_US = 2_000.0
+
+        // Three the decoder holds by its nature, four that wait before the PC hears of it, the one being
+        // decoded, and two on their way.
+        const val MOST_DECODES_OLD = 10
+        const val USUAL_DECODES_OLD = 5
+
+        // The Android 9 emulator's software decoder keeps its last pictures until more frames come.
+        const val MOST_HELD = 4
         val SOUND_USAGES = setOf(AudioAttributes.USAGE_GAME, AudioAttributes.USAGE_MEDIA)
         val OPUS_SILENCE = byteArrayOf(0xE4.toByte(), 0xFF.toByte(), 0xFE.toByte())
     }
 }
 
 /** A surface that remembers where the bar stood in every picture shown on it. */
-private class ShownPictures : AutoCloseable {
+private class ShownPictures(
+    width: Int = MovingPicture.WIDTH,
+    private val height: Int = MovingPicture.HEIGHT,
+) : AutoCloseable {
     private val thread = HandlerThread("shown-pictures").apply { start() }
-    private val reader = ImageReader.newInstance(MovingPicture.WIDTH, MovingPicture.HEIGHT, ImageFormat.YUV_420_888, 4)
+    private val reader = ImageReader.newInstance(width, height, ImageFormat.YUV_420_888, 4)
     private val seen = ConcurrentLinkedQueue<Int>()
     private val images = AtomicInteger()
 
@@ -398,14 +517,15 @@ private class ShownPictures : AutoCloseable {
     // Where the middle row turns bright.
     private fun barIn(image: Image): Int {
         val luma = image.planes[0]
-        val row = MovingPicture.HEIGHT / 2 * luma.rowStride
+        val row = height / 2 * luma.rowStride
         return (0 until MovingPicture.WIDTH).firstOrNull { luma.buffer.get(row + it * luma.pixelStride).toInt() and 0xFF > MIDDLE_GREY }
             ?: -1
     }
 
     override fun close() {
-        reader.close()
         thread.quitSafely()
+        thread.join()
+        reader.close()
     }
 
     private companion object {
