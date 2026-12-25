@@ -591,6 +591,10 @@ Build + style:
   bridge is set, the install has `primaryCpuAbi=armeabi-v7a`, the running app
   maps a translator and the ARM guest `liblog.so` and `libandroid.so`, and its
   log has no native-load failure.
+- `android-ci.yml`, "The PC's screen on the oldest Android (API 24)":
+  `ScreenViewerIntegrationTest` alone, with the github APK on an x86_64 image of
+  Android 7.0. Android 7 and 8 decode and play a PC's stream through other platform
+  calls than later versions do (`docs/ARCHITECTURE.md`, "Watching a PC").
 - `android-ci.yml`, "Release tooling (fastlane, as the tag installs it)": the
   install every workflow that talks to Google Play starts with
   (`.github/actions/setup-fastlane`: the Ruby of `.ruby-version`, the Bundler and
@@ -915,6 +919,11 @@ down to `sendEncrypted`):
   holds the list of locks each thread role may take to one that only shrinks.
 - Preserve `IP_TOS = 0xB8` (DSCP EF) on the socket and `MSG_DONTWAIT` on
   every send.
+- A PC's stream has threads of its own under the same rules (`docs/ARCHITECTURE.md`,
+  "Watching a PC"): receive, picture, sound, the sound device's callback, and on
+  Android 7 and 8 the two that wait on the decoder. They take no lock at all and
+  allocate nothing once the stream is open. `viewer_laws_test` holds them to it,
+  through both of the ways a stream is decoded and played.
 - Measure it. `tools/bench/README.md` says how; `measurements.yml` records the
   host bench for every release.
 

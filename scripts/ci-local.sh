@@ -29,8 +29,8 @@
 # 32-bit ARM lane runs by default on Linux and with --with-armv7 elsewhere.
 #
 # CI only, because they need a Linux runner with KVM or a store credential:
-#   - the API 35 and API 28 (armeabi-v7a through ARM translation) emulator jobs; --with-instrumented
-#     is the local counterpart of the first
+#   - the API 35, API 28 (armeabi-v7a through ARM translation) and API 24 (the viewer test alone)
+#     emulator jobs; --with-instrumented is the local counterpart of the first
 #   - the pinned-source check of version-consistency.yml (python3 scripts/check_source_urls.py
 #     downloads every source the native build fetches; weekly and on a change to the pins)
 #   - CodeQL, and GitHub dependency review (runs on pull requests against the repository's
