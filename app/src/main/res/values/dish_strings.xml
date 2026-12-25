@@ -280,4 +280,13 @@
         <item quantity="one">%1$d controller bound to %2$s</item>
         <item quantity="other">%1$d controllers bound to %2$s</item>
     </plurals>
+    <string name="dish_controls">Controls</string>
+    <string name="dish_no_controls">No controls</string>
+    <string name="dish_gamepad">Gamepad</string>
+    <string name="dish_mouse">Mouse</string>
+    <string name="dish_still_running">Still running</string>
+    <string name="dish_the_picture_stops_here_the_app_keeps_running">The picture stops here. The app keeps running.</string>
+    <string name="dish_pc_sound">PC sound</string>
+    <string name="dish_dish_playing_sound">Dish · Playing sound</string>
+    <string name="dish_sound_from_s">Sound from %1$s</string>
 </resources>

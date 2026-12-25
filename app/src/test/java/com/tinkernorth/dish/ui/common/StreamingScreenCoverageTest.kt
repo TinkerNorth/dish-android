@@ -26,6 +26,7 @@ class StreamingScreenCoverageTest {
         const val GAMEPAD_OVERLAY = "com.tinkernorth.dish.ui.main.GamepadOverlayActivity"
         const val TOUCHPAD_OVERLAY = "com.tinkernorth.dish.ui.main.TouchpadOverlayActivity"
         const val MOUSE_OVERLAY = "com.tinkernorth.dish.ui.main.MouseOverlayActivity"
+        const val PLAY_SURFACE = "com.tinkernorth.dish.ui.main.PlaySurfaceActivity"
         val DIM_INCLUDE = Regex("@layout/overlay_low_power\"")
     }
 
@@ -134,7 +135,7 @@ class StreamingScreenCoverageTest {
 
     @Test
     fun `the input overlays may shrink to the tile like any other screen`() {
-        val overlays = setOf(GAMEPAD_OVERLAY, TOUCHPAD_OVERLAY, MOUSE_OVERLAY)
+        val overlays = setOf(GAMEPAD_OVERLAY, TOUCHPAD_OVERLAY, MOUSE_OVERLAY, PLAY_SURFACE)
         val tags = manifestActivityTags().toMap()
 
         for (overlay in overlays) {

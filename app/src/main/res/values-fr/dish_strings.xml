@@ -264,4 +264,13 @@
         <item quantity="many">%1$d manettes liées à %2$s</item>
         <item quantity="other">%1$d manettes liées à %2$s</item>
     </plurals>
+    <string name="dish_controls">Commandes</string>
+    <string name="dish_no_controls">Aucune commande</string>
+    <string name="dish_gamepad">Manette</string>
+    <string name="dish_mouse">Souris</string>
+    <string name="dish_still_running">Toujours ouverte</string>
+    <string name="dish_the_picture_stops_here_the_app_keeps_running">L\'image s\'arrête ici. L\'application reste ouverte.</string>
+    <string name="dish_pc_sound">Son du PC</string>
+    <string name="dish_dish_playing_sound">Dish · Son en cours</string>
+    <string name="dish_sound_from_s">Son de %1$s</string>
 </resources>

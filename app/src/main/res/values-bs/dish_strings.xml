@@ -264,4 +264,13 @@
         <item quantity="few">%1$d kontrolera povezana sa %2$s</item>
         <item quantity="other">%1$d kontrolera povezano sa %2$s</item>
     </plurals>
+    <string name="dish_controls">Kontrole</string>
+    <string name="dish_no_controls">Bez kontrola</string>
+    <string name="dish_gamepad">Kontroler</string>
+    <string name="dish_mouse">Miš</string>
+    <string name="dish_still_running">Još radi</string>
+    <string name="dish_the_picture_stops_here_the_app_keeps_running">Slika se ovdje zaustavlja. Aplikacija nastavlja raditi.</string>
+    <string name="dish_pc_sound">Zvuk računara</string>
+    <string name="dish_dish_playing_sound">Dish · Reprodukuje zvuk</string>
+    <string name="dish_sound_from_s">Zvuk sa %1$s</string>
 </resources>

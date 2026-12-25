@@ -37,9 +37,13 @@ class WakeStateController
         private val _streamingSlotCount = MutableStateFlow(0)
         val streamingSlotCount: StateFlow<Int> = _streamingSlotCount.asStateFlow()
 
-        // A PC's picture or sound on this device, which needs the service with no pad at all.
+        // A PC's picture or sound on this device, which holds wake/Wi-Fi locks with no pad at all.
         private val _isViewing = MutableStateFlow(false)
         val isViewing: StateFlow<Boolean> = _isViewing.asStateFlow()
+
+        // Sound taken alone without a picture on this device: starts the mediaPlayback FGS.
+        private val _isPlayingSoundAlone = MutableStateFlow(false)
+        val isPlayingSoundAlone: StateFlow<Boolean> = _isPlayingSoundAlone.asStateFlow()
 
         private val _shouldKeepScreenOn = MutableStateFlow(false)
         val shouldKeepScreenOn: StateFlow<Boolean> = _shouldKeepScreenOn.asStateFlow()
@@ -67,6 +71,7 @@ class WakeStateController
             cancelCollection()
             _streamingSlotCount.value = 0
             _isViewing.value = false
+            _isPlayingSoundAlone.value = false
             _shouldKeepScreenOn.value = false
         }
 
@@ -75,6 +80,7 @@ class WakeStateController
                 if (stopped) return
                 _streamingSlotCount.value = value.streamingSlotCount
                 _isViewing.value = value.isViewing
+                _isPlayingSoundAlone.value = value.isPlayingSoundAlone
                 _shouldKeepScreenOn.value = value.shouldKeepScreenOn
                 if (value.keepsAwake == awake) return
                 awake = value.keepsAwake

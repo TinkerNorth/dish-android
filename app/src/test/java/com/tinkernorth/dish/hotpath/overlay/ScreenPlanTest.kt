@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.hotpath.overlay
 
 import com.tinkernorth.dish.composer.PlayState
+import com.tinkernorth.dish.composer.ViewingHere
 import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.system.DishPresence
 import org.junit.Assert.assertEquals
@@ -49,6 +50,40 @@ class ScreenPlanTest {
         val plan = screenPlanFor(play(DishPresence.ON_SCREEN, playing = emptySet()), screenHeld = false)
 
         assertEquals(ScreenPlan(keepsScreenOn = false, dims = false, streaming = false), plan)
+    }
+
+    @Test
+    fun `showing a PC picture keeps the screen awake without dimming regardless of Keep screen on`() {
+        val picture = PlayState(presence = DishPresence.ON_SCREEN, viewing = ViewingHere.PICTURE)
+
+        assertEquals(
+            ScreenPlan(keepsScreenOn = true, dims = false, streaming = false),
+            screenPlanFor(picture, screenHeld = false, pictureStill = false),
+        )
+        assertEquals(
+            ScreenPlan(keepsScreenOn = true, dims = false, streaming = false),
+            screenPlanFor(picture, screenHeld = true, pictureStill = false),
+        )
+    }
+
+    @Test
+    fun `showing a still picture for ten minutes releases the display sleep hold and never dims`() {
+        val picture = PlayState(presence = DishPresence.ON_SCREEN, playing = setOf(DIRECT_SLOT), viewing = ViewingHere.PICTURE)
+
+        assertEquals(
+            ScreenPlan(keepsScreenOn = false, dims = false, streaming = true),
+            screenPlanFor(picture, screenHeld = true, pictureStill = true),
+        )
+    }
+
+    @Test
+    fun `playing PC sound alone never holds the screen awake`() {
+        val soundOnly = PlayState(presence = DishPresence.ON_SCREEN, viewing = ViewingHere.SOUND)
+
+        assertEquals(
+            ScreenPlan(keepsScreenOn = false, dims = false, streaming = false),
+            screenPlanFor(soundOnly, screenHeld = false),
+        )
     }
 
     private companion object {

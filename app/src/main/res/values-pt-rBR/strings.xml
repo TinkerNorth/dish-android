@@ -322,6 +322,13 @@
     <!-- Notificação de serviço em primeiro plano. -->
     <string name="streaming_channel_name">Sessão de transmissão</string>
     <string name="streaming_channel_description">Mantém o Dish ativo enquanto um controle transmite.</string>
+    <string name="sound_channel_name">Som do PC</string>
+    <string name="sound_channel_description">Mantém o Dish reproduzindo o som de um PC em segundo plano.</string>
+    <string name="sound_notification_pause">Pausar</string>
+    <string name="sound_notification_play">Reproduzir</string>
+    <string name="play_pill_menu">Mais opções</string>
+    <string name="play_pill_back">Voltar</string>
+    <string name="overlay_title_play">Jogar</string>
     <string name="streaming_notification_title">Dish · Transmitindo</string>
     <string name="streaming_notification_title_reconnecting">Dish · Reconectando</string>
     <string name="streaming_notification_title_paused">Dish · Pausado</string>

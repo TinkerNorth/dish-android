@@ -6,6 +6,7 @@ package com.tinkernorth.dish.composer
 import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.disconnectAll
+import com.tinkernorth.dish.source.screen.ScreenController
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -31,6 +32,8 @@ class StreamingStop
         private val satellite: SatelliteConnectionManager,
         private val btRegistry: BluetoothGamepadRegistry,
         private val usbGamepadManager: UsbGamepadManager,
+        private val screenController: ScreenController,
+        private val soundAlone: SoundAloneCoordinator,
     ) {
         fun stopEverything() = STOP_STEPS.forEach(::take)
 
@@ -44,9 +47,12 @@ class StreamingStop
             }
 
         // Asked of the managers themselves, not of the connections summary, which follows them a
-        // moment later and says nothing of a satellite waiting to retry. Moonlight has its own service
-        // and is left alone.
+        // moment later and says nothing of a satellite waiting to retry. Active PC screen and sound
+        // streams are stopped immediately rather than waiting on ACCESS_GRACE_MS. Moonlight has its
+        // own service and is left alone.
         private fun closeSessions() {
+            soundAlone.clearOnStopAll()
+            screenController.stopAllImmediately()
             satellite.disconnectAll()
             btRegistry.disconnectAll()
         }

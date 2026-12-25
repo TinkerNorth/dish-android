@@ -194,6 +194,12 @@ class ScreenController
 
         suspend fun stopThePicture(id: String): ScreenResult = perform(id, ScreenAsk.StopThePicture)
 
+        // Stops the picture on the process scope so leaving a play surface never races its
+        // Activity lifecycle destruction.
+        fun stopThePictureAsync(id: String) {
+            scope.launch { perform(id, ScreenAsk.StopThePicture) }
+        }
+
         suspend fun takeTheSoundHere(id: String): ScreenResult = perform(id, ScreenAsk.TakeTheSoundHere)
 
         suspend fun giveTheSoundBack(id: String): ScreenResult = perform(id, ScreenAsk.GiveTheSoundBack)

@@ -476,6 +476,7 @@ nav.toPadArrange(skin = GamepadSkin.DualSense)
 | `touchpadOverlayActivity` | `TouchpadOverlayActivity` | `extra_connection_id` |
 | `mouseOverlayActivity` | `MouseOverlayActivity` | `extra_connection_id` |
 | `gamepadOverlayActivity` | `GamepadOverlayActivity` | `extra_connection_id`, `extra_gamepad_skin` |
+| `playSurfaceActivity` | `PlaySurfaceActivity` | `extra_connection_id`, `extra_play_layer` |
 | `padArrangeActivity` | `PadArrangeActivity` | `extra_gamepad_skin` (nullable string; absent, the style the pad last played as) |
 | `diagnosticsActivity` | `DiagnosticsActivity` | none |
 | `supportReportActivity` | `SupportReportActivity` | `extra_question` |

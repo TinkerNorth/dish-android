@@ -227,7 +227,7 @@ private fun resolveSoundChoice(
         else -> PcDetailSoundChoice.WITH_THE_SCREEN
     }
 
-private fun resolvePictureFigures(
+internal fun resolvePictureFigures(
     video: StreamVideo?,
     status: ViewerStatus?,
 ): String? {

@@ -46,6 +46,7 @@ import com.tinkernorth.dish.composer.MicIndicatorCoordinator
 import com.tinkernorth.dish.composer.PhysicalReachabilityComposer
 import com.tinkernorth.dish.composer.PlayAutoBindUndoToken
 import com.tinkernorth.dish.composer.PlayComposer
+import com.tinkernorth.dish.composer.initialPlayLayerFor
 import com.tinkernorth.dish.core.model.DishNotification
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.databinding.ActivityMainBinding
@@ -410,7 +411,11 @@ class MainActivity :
 
     private fun handlePlayUiEvent(event: PlayUiEvent) {
         when (event) {
-            is PlayUiEvent.OpenPlaySurface -> Unit
+            is PlayUiEvent.OpenPlaySurface ->
+                nav.toPlaySurface(
+                    connectionId = event.connectionId,
+                    initialLayer = initialPlayLayerFor(event.connectionId, hub.bindings.value),
+                )
             is PlayUiEvent.AutoBoundControllers -> showAutoBindUndoSnackbar(event.token)
             PlayUiEvent.ShowSoundFailed -> showNoticeSnackbar(R.string.dish_couldn_t_play_the_sound)
             is PlayUiEvent.ShowSoundEnded -> showNoticeSnackbar(soundEndedStringRes(event.message))

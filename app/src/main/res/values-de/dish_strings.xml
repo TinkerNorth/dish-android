@@ -250,4 +250,13 @@
         <item quantity="one">%1$d Controller an %2$s zugewiesen</item>
         <item quantity="other">%1$d Controller an %2$s zugewiesen</item>
     </plurals>
+    <string name="dish_controls">Steuerung</string>
+    <string name="dish_no_controls">Keine Steuerung</string>
+    <string name="dish_gamepad">Gamepad</string>
+    <string name="dish_mouse">Maus</string>
+    <string name="dish_still_running">Läuft noch</string>
+    <string name="dish_the_picture_stops_here_the_app_keeps_running">Das Bild stoppt hier. Die App läuft weiter.</string>
+    <string name="dish_pc_sound">PC-Ton</string>
+    <string name="dish_dish_playing_sound">Dish · Ton läuft</string>
+    <string name="dish_sound_from_s">Ton von %1$s</string>
 </resources>

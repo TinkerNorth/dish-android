@@ -87,6 +87,14 @@ abstract class BaseGamepadHostActivity : AppCompatActivity() {
         gamepadHost?.dimNow()
     }
 
+    protected fun setPictureStill(still: Boolean) {
+        gamepadHost?.setPictureStill(still)
+    }
+
+    protected fun setPictureTargetFps(fps: Int?) {
+        gamepadHost?.setPictureTargetFps(fps)
+    }
+
     protected fun openExternalUrl(url: String) = openExternalLink(url, notifications)
 
     protected fun <B : ViewBinding> setScaffoldContent(inflate: (LayoutInflater, ViewGroup, Boolean) -> B): B {

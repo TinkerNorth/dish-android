@@ -18,7 +18,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-// A PC's picture or sound holds what a playing pad holds, on a device that has no pad: a TV.
+// A PC's picture or sound holds what a playing pad holds, on a device that has no pad.
 @OptIn(ExperimentalCoroutinesApi::class)
 class ViewingHoldsTheDeviceTest {
     private val granted = ScreenGrant(asked = true, granted = true)
@@ -31,8 +31,15 @@ class ViewingHoldsTheDeviceTest {
         leave: LeaveBehavior = LeaveBehavior.BACKGROUND,
     ) = PlayState(presence = presence, leaveBehavior = leave, viewing = what)
 
-    private fun snapshot(viewing: Boolean) =
-        StreamingSnapshot(0, emptyList(), directClaims = 0, micArmed = false, micState = MicIndicatorState.HIDDEN, viewing = viewing)
+    private fun soundSnapshot(soundAlone: SoundAloneState) =
+        StreamingSnapshot(
+            streamingSlots = 0,
+            connections = emptyList(),
+            directClaims = 0,
+            micArmed = false,
+            micState = MicIndicatorState.HIDDEN,
+            soundAlone = soundAlone,
+        )
 
     @Test
     fun `one picture anywhere is a picture, and a PC only read is nothing`() {
@@ -45,11 +52,11 @@ class ViewingHoldsTheDeviceTest {
     @Test
     fun `a picture lights the screen where Dish is seen, a sound only keeps the device awake`() {
         assertEquals(
-            WakeState(0, shouldKeepScreenOn = true, keepsAwake = true, isViewing = true),
+            WakeState(0, shouldKeepScreenOn = true, keepsAwake = true, isViewing = true, isPlayingSoundAlone = false),
             wakeStateFor(viewing(ViewingHere.PICTURE)),
         )
         assertEquals(
-            WakeState(0, shouldKeepScreenOn = false, keepsAwake = true, isViewing = true),
+            WakeState(0, shouldKeepScreenOn = false, keepsAwake = true, isViewing = true, isPlayingSoundAlone = true),
             wakeStateFor(viewing(ViewingHere.SOUND)),
         )
         assertFalse(holdsTheScreenOn(viewing(ViewingHere.PICTURE, DishPresence.OFF_SCREEN)))
@@ -71,20 +78,42 @@ class ViewingHoldsTheDeviceTest {
         }
 
     @Test
-    fun `background play carries a stream on past leaving, and pausing does not`() {
+    fun `sound taken alone plays on off screen regardless of Leaving Dish and never drives the controller away state`() {
         val before = StreamingRun(running = true, presence = DishPresence.ON_SCREEN)
-        val away = viewing(ViewingHere.SOUND, DishPresence.OFF_SCREEN)
-        val carried = streamingRunAfter(before, away, serviceKeepsDishAlive = true)
-        assertTrue(carried.isAway)
-        assertEquals(AwayPlay.STREAMING, awayPlayFor(carried, away))
-        val paused = viewing(ViewingHere.SOUND, DishPresence.OFF_SCREEN, LeaveBehavior.PAUSE)
-        assertFalse(streamingRunAfter(before, paused, serviceKeepsDishAlive = true).running)
+        val awayBackground = viewing(ViewingHere.SOUND, DishPresence.OFF_SCREEN, LeaveBehavior.BACKGROUND)
+        val carriedBackground = streamingRunAfter(before, awayBackground, serviceKeepsDishAlive = true)
+        assertTrue(carriedBackground.isAway)
+        assertEquals(AwayPlay.NONE, awayPlayFor(carriedBackground, awayBackground))
+
+        val awayPause = viewing(ViewingHere.SOUND, DishPresence.OFF_SCREEN, LeaveBehavior.PAUSE)
+        val carriedPause = streamingRunAfter(before, awayPause, serviceKeepsDishAlive = true)
+        assertTrue(carriedPause.isAway)
+        assertEquals(AwayPlay.NONE, awayPlayFor(carriedPause, awayPause))
+
+        val pictureAway = viewing(ViewingHere.PICTURE, DishPresence.OFF_SCREEN, LeaveBehavior.BACKGROUND)
+        assertFalse(streamingRunAfter(before, pictureAway, serviceKeepsDishAlive = true).running)
     }
 
     @Test
-    fun `the service stays up for a stream and goes with it`() {
-        assertEquals(RefreshAction.NOTIFY, refreshActionFor(snapshot(viewing = true), micTypeHeld = false))
-        assertEquals(RefreshAction.STOP, refreshActionFor(snapshot(viewing = false), micTypeHeld = false))
+    fun `the service stays up for sound taken alone and stops when hidden or paused with no controllers`() {
+        val playing = SoundAloneState.Playing("pc", "Den PC")
+        val paused = SoundAloneState.Paused("pc", "Den PC")
+        assertEquals(
+            RefreshAction.NOTIFY,
+            refreshActionFor(soundSnapshot(playing), declared = ForegroundMode(sound = true)),
+        )
+        assertEquals(
+            RefreshAction.REDECLARE,
+            refreshActionFor(soundSnapshot(playing), declared = ForegroundMode(controllers = true)),
+        )
+        assertEquals(
+            RefreshAction.STOP,
+            refreshActionFor(soundSnapshot(paused), declared = ForegroundMode(sound = true)),
+        )
+        assertEquals(
+            RefreshAction.STOP,
+            refreshActionFor(soundSnapshot(SoundAloneState.Hidden), declared = ForegroundMode(sound = true)),
+        )
     }
 
     @Test

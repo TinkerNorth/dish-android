@@ -319,6 +319,13 @@
     <!-- Obavještenje servisa u prvom planu. -->
     <string name="streaming_channel_name">Sesija strimanja</string>
     <string name="streaming_channel_description">Drži Dish aktivnim dok kontroler strima.</string>
+    <string name="sound_channel_name">Zvuk računara</string>
+    <string name="sound_channel_description">Omogućava Dishu da nastavi reprodukovati zvuk računara u pozadini.</string>
+    <string name="sound_notification_pause">Pauziraj</string>
+    <string name="sound_notification_play">Reprodukuj</string>
+    <string name="play_pill_menu">Više opcija</string>
+    <string name="play_pill_back">Nazad</string>
+    <string name="overlay_title_play">Igraj</string>
     <string name="streaming_notification_title">Dish · Striming</string>
     <string name="streaming_notification_title_reconnecting">Dish · Ponovno povezivanje</string>
     <string name="streaming_notification_title_paused">Dish · Pauzirano</string>

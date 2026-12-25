@@ -744,7 +744,7 @@ internal class MainShellController(
                 )
                 return
             }
-        deps.nav.toGamepad(connectionId = cid, skin = deps.mainViewModel.gamepadSkinFor(slotId))
+        openGamepadOrPlaySurface(cid, slotId)
     }
 
     internal fun openTouchpadFor(
@@ -753,7 +753,7 @@ internal class MainShellController(
     ) {
         val cid = mainUi.slots.firstOrNull { it.id == slotId }?.boundConnectionId ?: return
         if (mainUi.pointerBySlot[slotId]?.touchpadOpenable != true) return
-        deps.nav.toTouchpad(connectionId = cid, slotId = slotId)
+        openTouchpadOrPlaySurface(cid, slotId)
     }
 
     internal fun findRow(

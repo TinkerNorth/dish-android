@@ -142,8 +142,8 @@ class SatelliteHostFeaturesStore
         }
     }
 
-// A host the store already holds keeps the audio verdict its capabilities probe read, the
-// haptics lane included: the catalog has no field for any of the three.
+// A host the store already holds keeps the audio verdict, screen/sound capabilities, and
+// negotiated protocol version its capabilities probe read: the catalog has no field for them.
 internal fun withCatalogFeatures(
     features: Map<String, HostFeatureSet>,
     connectionId: String,
@@ -158,6 +158,9 @@ internal fun withCatalogFeatures(
                 controllerMic = prior.controllerMic,
                 controllerSpeaker = prior.controllerSpeaker,
                 controllerHapticAudio = prior.controllerHapticAudio,
+                screen = catalog.screen || prior.screen,
+                sound = catalog.sound || prior.sound,
+                protocolVersion = if (catalog.protocolVersion > 0) catalog.protocolVersion else prior.protocolVersion,
                 mouseControlDenyReason = catalog.mouseControlDenyReason ?: prior.mouseControlDenyReason,
                 backendStatus = prior.backendStatus,
             )

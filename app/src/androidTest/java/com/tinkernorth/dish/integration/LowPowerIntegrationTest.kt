@@ -312,8 +312,11 @@ class LowPowerIntegrationTest : DirectPadDeviceTest() {
     }
 
     // The words may step while the shot is taken, so they are looked for on both sides of it.
+    // Waiting one compositor window after [before] ensures a step that ran on the UI thread just
+    // before [before] has already landed in SurfaceFlinger when the screenshot is captured.
     private fun <A : Activity> ActivityScenario<A>.litOutsideTheWords(): List<String> {
         val before = wordsOnScreen()
+        Thread.sleep(FRAME_FLUSH_MS)
         val shot = everyPixelOnScreen()
         val after = wordsOnScreen()
         return litPixelsOutside(shot, wordsSpanning(before, after))
@@ -355,6 +358,7 @@ class LowPowerIntegrationTest : DirectPadDeviceTest() {
         const val LEAST_MOVES = 3
         const val DRAWS_BESIDE_THE_STEPS = 3
         const val EDGE_SLACK_PX = 2
+        const val FRAME_FLUSH_MS = 50L
         const val RGB = 0x00FFFFFF
     }
 }

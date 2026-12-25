@@ -264,4 +264,13 @@
         <item quantity="many">%1$d controles vinculados a %2$s</item>
         <item quantity="other">%1$d controles vinculados a %2$s</item>
     </plurals>
+    <string name="dish_controls">Controles</string>
+    <string name="dish_no_controls">Sem controles</string>
+    <string name="dish_gamepad">Controle</string>
+    <string name="dish_mouse">Mouse</string>
+    <string name="dish_still_running">Ainda em execução</string>
+    <string name="dish_the_picture_stops_here_the_app_keeps_running">A imagem para aqui. O app continua aberto.</string>
+    <string name="dish_pc_sound">Som do PC</string>
+    <string name="dish_dish_playing_sound">Dish · Reproduzindo som</string>
+    <string name="dish_sound_from_s">Som de %1$s</string>
 </resources>

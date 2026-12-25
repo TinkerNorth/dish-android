@@ -12,6 +12,7 @@ import androidx.navigation.NavGraphNavigator
 import androidx.navigation.NavInflater
 import androidx.navigation.NavigatorProvider
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.composer.PlayLayer
 import com.tinkernorth.dish.core.model.GamepadSkin
 import com.tinkernorth.dish.ui.connections.ConnectionsActivity
 import com.tinkernorth.dish.ui.diagnostics.BindingInspectorViewModel
@@ -24,6 +25,7 @@ import com.tinkernorth.dish.ui.main.GamepadOverlayActivity
 import com.tinkernorth.dish.ui.main.MainActivity
 import com.tinkernorth.dish.ui.main.MouseOverlayActivity
 import com.tinkernorth.dish.ui.main.PadArrangeViewModel
+import com.tinkernorth.dish.ui.main.PlaySurfaceActivity
 import com.tinkernorth.dish.ui.main.TouchpadOverlayActivity
 import com.tinkernorth.dish.ui.setup.EXTRA_CONNECTION_ID
 import com.tinkernorth.dish.ui.setup.EXTRA_INPUT_TYPE
@@ -248,6 +250,19 @@ class DishNavigator(
             Bundle().apply {
                 putString(GamepadOverlayActivity.EXTRA_CONNECTION_ID, connectionId)
                 putString(GamepadOverlayActivity.EXTRA_GAMEPAD_SKIN, skin.name)
+            },
+        )
+    }
+
+    fun toPlaySurface(
+        connectionId: String,
+        initialLayer: PlayLayer = PlayLayer.NONE,
+    ) {
+        go(
+            R.id.playSurfaceActivity,
+            Bundle().apply {
+                putString(PlaySurfaceActivity.EXTRA_CONNECTION_ID, connectionId)
+                putString(PlaySurfaceActivity.EXTRA_PLAY_LAYER, initialLayer.name)
             },
         )
     }

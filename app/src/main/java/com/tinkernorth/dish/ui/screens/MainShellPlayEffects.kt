@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.ui.screens
 
 import android.content.Context
+import com.tinkernorth.dish.composer.PlayLayer
 import com.tinkernorth.dish.composer.shouldShowPlayCardFor
 import com.tinkernorth.dish.core.model.CastTarget
 import com.tinkernorth.dish.core.model.HostFeatureSet
@@ -123,4 +124,33 @@ internal fun buildHomePlayCards(
                 pendingTilePlay = id in playSessionState.pendingPlays,
             )
         }.toDishList()
+}
+
+internal fun MainShellController.isShowingPictureHere(connectionId: String): Boolean =
+    screenController
+        ?.screens
+        ?.screenOf(connectionId)
+        ?.viewing
+        ?.picture != null
+
+internal fun MainShellController.openGamepadOrPlaySurface(
+    connectionId: String,
+    slotId: String,
+) {
+    if (isShowingPictureHere(connectionId)) {
+        deps.nav.toPlaySurface(connectionId = connectionId, initialLayer = PlayLayer.GAMEPAD)
+    } else {
+        deps.nav.toGamepad(connectionId = connectionId, skin = deps.mainViewModel.gamepadSkinFor(slotId))
+    }
+}
+
+internal fun MainShellController.openTouchpadOrPlaySurface(
+    connectionId: String,
+    slotId: String,
+) {
+    if (isShowingPictureHere(connectionId)) {
+        deps.nav.toPlaySurface(connectionId = connectionId, initialLayer = PlayLayer.TOUCHPAD)
+    } else {
+        deps.nav.toTouchpad(connectionId = connectionId, slotId = slotId)
+    }
 }

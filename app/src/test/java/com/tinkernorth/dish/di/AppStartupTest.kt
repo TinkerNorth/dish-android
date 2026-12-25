@@ -6,6 +6,8 @@ package com.tinkernorth.dish.di
 import android.app.Application
 import androidx.lifecycle.Lifecycle
 import com.tinkernorth.dish.composer.CrashReportingController
+import com.tinkernorth.dish.composer.ScreenSoundFocus
+import com.tinkernorth.dish.composer.SoundAloneCoordinator
 import com.tinkernorth.dish.composer.StreamingActions
 import com.tinkernorth.dish.composer.StreamingLifecycle
 import com.tinkernorth.dish.source.audio.MicEngine
@@ -185,6 +187,8 @@ class AppStartupTest {
     @Test
     fun `session observers start following the PCs that grant their screens`() {
         val screen = mockk<ScreenController>(relaxed = true)
+        val soundAlone = mockk<SoundAloneCoordinator>(relaxed = true)
+        val soundFocus = mockk<ScreenSoundFocus>(relaxed = true)
         val context =
             NativeStartupContext(
                 application = mockk<Application>(relaxed = true),
@@ -200,15 +204,19 @@ class AppStartupTest {
             mockk(relaxed = true),
             mockk(relaxed = true),
             screen,
+            soundAlone,
+            soundFocus,
         ).install(context)
 
         verify(exactly = 1) { screen.start() }
+        verify(exactly = 1) { soundAlone.start() }
+        verify(exactly = 1) { soundFocus.start() }
     }
 
     @Test
     fun `real initializers declare strictly ordered phases`() {
         val streamingCore = StreamingCoreInitializer(mockk(), mockk(), mockk(), mockk())
-        val sessions = SessionObserversInitializer(mockk(), mockk(), mockk(), mockk(), mockk(), mockk())
+        val sessions = SessionObserversInitializer(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk())
         val hardware = HardwareInputInitializer(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk())
         val inputLifecycle = InputLifecycleObserversInitializer(mockk(), mockk(), mockk(), mockk(), mockk())
         val bluetooth = BluetoothObserversInitializer(mockk(), mockk(), mockk())

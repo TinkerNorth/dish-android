@@ -1485,12 +1485,40 @@ navigation site is a compile-time check rather than a runtime
 ```kotlin
 nav.toGamepad(connectionId = cid, skin = GamepadSkin.DualSense)
 nav.toTouchpad(connectionId = cid, slotId = slotId)
+nav.toPlaySurface(connectionId = cid, initialLayer = PlayLayer.GAMEPAD)
 ```
 
-The input overlays (`GamepadOverlayActivity`, `TouchpadOverlayActivity`)
-intentionally bypass the activity-transition scaffolding and the
-edge-to-edge inset wiring: they prioritise zero-latency display and
-own their own immersive-mode setup through `BaseInputOverlayActivity`.
+The input overlays (`GamepadOverlayActivity`, `TouchpadOverlayActivity`,
+`MouseOverlayActivity`, and `PlaySurfaceActivity`) intentionally bypass
+the activity-transition scaffolding and the edge-to-edge inset wiring:
+they prioritise zero-latency display and own their own immersive-mode
+setup through `BaseInputOverlayActivity`.
+
+### Playing a PC's apps, screen, and sound (D-91)
+
+- **Pure card & pill reducers** (`composer/PlayCardModels.kt`,
+  `PlayCardStatusResolver.kt`, `PlayCardTiles.kt`, `PlayCardFacts.kt`,
+  `PlayAutoBind.kt`, `PlayPillState.kt`): map `PcScreen` + `HostFeatureSet`
+  + connection state to Home Play cards (`DishPlayCard` / `DishPlayTile` in
+  `ui/kit/`), PC detail `Screen and sound` (`PcDetailScreenAndSoundSection`),
+  auto-binding with `Undo` (`PlaySessionCoordinator`), and Play pill states.
+- **Play surface** (`ui/main/PlaySurfaceActivity.kt`,
+  `PlaySurfaceInputLayers.kt`, `PlaySurfacePillController.kt`): renders the
+  PC's video on an aspect-fitted `SurfaceView` over `#000000`
+  (`dish_picture_ground`), requests the picture's frame rate when the
+  display matches it (else highest refresh rate), disables OLED dim over
+  picture while lapsing display-sleep hold after 10 minutes of a still
+  picture, switches zero-latency touch layers live without restarting video,
+  and stops the picture and its attached sound on Back or leaving Dish.
+- **Background PC sound** (`composer/SoundAloneCoordinator.kt`,
+  `SoundMediaSession.kt`, `SoundNotification.kt`, `ScreenSoundFocus.kt`,
+  `StreamingService.kt`): runs in `StreamingService` under
+  `FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK` with its own channel
+  (`dish.sound`), separate notification (`SOUND_NOTIFICATION_ID`, never
+  altering the controllers' notification), platform `MediaSession`
+  (`PC sound` / `Dish`), audio focus handling (transient local mute,
+  permanent/noisy stop with `audio: "none"`), and `Leaving Dish`
+  independence.
 
 Overlay input is event-driven; the shared resend loop exists only to
 heal a lost edge frame (button-up, finger-up, stick-to-neutral) over

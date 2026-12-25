@@ -7,6 +7,7 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.LinkState
+import com.tinkernorth.dish.composer.PlayLayer
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.net.DISH_PROTOCOL_SESSION_POINTER
 import com.tinkernorth.dish.source.bluetooth.isBluetoothSessionId
@@ -138,7 +139,11 @@ internal fun MainShellController.openMouseForConnection(
     val liveConns = (connectionsFlow.value as? List<*>)?.filterIsInstance<ConnectionSummary>().orEmpty()
     if (liveConns.isNotEmpty()) {
         val (targetId, slotId) = resolveLiveMouseTarget(connectionId, liveConns, deps.hostFeatures) ?: return
-        deps.nav.toMouse(connectionId = targetId, slotId = slotId)
+        if (isShowingPictureHere(targetId)) {
+            deps.nav.toPlaySurface(connectionId = targetId, initialLayer = PlayLayer.MOUSE)
+        } else {
+            deps.nav.toMouse(connectionId = targetId, slotId = slotId)
+        }
         return
     }
     val target =
@@ -180,5 +185,9 @@ private fun MainShellController.openMouseForSatellite(row: SatelliteRow.Known) {
     val slotId =
         row.summary.boundSlotIds.firstOrNull()
             ?: if (row.sessionScopedPointer) MouseOverlayActivity.SLOT_SESSION_POINTER else return
-    deps.nav.toMouse(connectionId = row.summary.id, slotId = slotId)
+    if (isShowingPictureHere(row.summary.id)) {
+        deps.nav.toPlaySurface(connectionId = row.summary.id, initialLayer = PlayLayer.MOUSE)
+    } else {
+        deps.nav.toMouse(connectionId = row.summary.id, slotId = slotId)
+    }
 }

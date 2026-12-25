@@ -15,6 +15,7 @@ data class WakeState(
     val shouldKeepScreenOn: Boolean,
     val keepsAwake: Boolean,
     val isViewing: Boolean = false,
+    val isPlayingSoundAlone: Boolean = false,
 ) {
     companion object {
         val Idle = WakeState(streamingSlotCount = 0, shouldKeepScreenOn = false, keepsAwake = false)
@@ -37,4 +38,5 @@ internal fun wakeStateFor(play: PlayState): WakeState =
         shouldKeepScreenOn = holdsTheScreenOn(play),
         keepsAwake = keepsThePhoneAwake(play),
         isViewing = play.isViewing,
+        isPlayingSoundAlone = play.viewing == ViewingHere.SOUND,
     )

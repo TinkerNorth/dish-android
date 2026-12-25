@@ -60,6 +60,8 @@ class GamepadActivityHost(
     private var performanceHintsApplied = false
     private var useSustainedPerformance = false
     private val screenHold = MutableStateFlow(false)
+    private val pictureStill = MutableStateFlow(false)
+    private var pictureTargetFps: Int? = null
     private var dims = false
 
     init {
@@ -93,7 +95,7 @@ class GamepadActivityHost(
     private fun observeScreenHold() {
         activity.lifecycleScope.launch {
             activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                combine(play.state, screenHold, ::screenPlanFor).collect(::applyScreenPlan)
+                combine(play.state, screenHold, pictureStill, ::screenPlanFor).collect(::applyScreenPlan)
             }
         }
     }
@@ -129,6 +131,16 @@ class GamepadActivityHost(
 
     fun setScreenHold(active: Boolean) {
         screenHold.value = active
+    }
+
+    fun setPictureStill(still: Boolean) {
+        pictureStill.value = still
+    }
+
+    fun setPictureTargetFps(fps: Int?) {
+        if (pictureTargetFps == fps) return
+        pictureTargetFps = fps
+        if (performanceHintsApplied) applyDisplayModeHint()
     }
 
     fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -233,12 +245,17 @@ class GamepadActivityHost(
         if (useSustainedPerformance && powerManager?.isSustainedPerformanceModeSupported == true) {
             window.setSustainedPerformanceMode(true)
         }
+        applyDisplayModeHint()
+    }
+
+    private fun applyDisplayModeHint() {
         val display = ContextCompat.getDisplayOrDefault(activity)
         val current = display.mode ?: return
         val modeId =
-            highestRefreshRateModeId(
+            preferredDisplayModeIdForFps(
                 display.supportedModes.map { it.toInfo() },
                 current.toInfo(),
+                pictureTargetFps,
             )
         if (modeId != 0) {
             window.attributes = window.attributes.apply { preferredDisplayModeId = modeId }

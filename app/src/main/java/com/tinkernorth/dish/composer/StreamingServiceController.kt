@@ -38,11 +38,11 @@ class StreamingServiceController
         override fun upstream(): Flow<Input> =
             combine(
                 wakeState.streamingSlotCount,
-                wakeState.isViewing,
+                wakeState.isPlayingSoundAlone,
                 usbGamepadManager.controllersByUnit,
                 liveness.state,
-            ) { slots, isViewing, controllers, life ->
-                Input(slots + controllers.directClaimCount() + (if (isViewing) 1 else 0), life)
+            ) { slots, playingSoundAlone, controllers, life ->
+                Input(slots + controllers.directClaimCount() + (if (playingSoundAlone) 1 else 0), life)
             }
 
         override fun onStarting() {

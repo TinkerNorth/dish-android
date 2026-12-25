@@ -321,6 +321,13 @@
     <!-- Notification du service au premier plan. -->
     <string name="streaming_channel_name">Session de diffusion</string>
     <string name="streaming_channel_description">Maintient Dish actif pendant qu\'une manette diffuse.</string>
+    <string name="sound_channel_name">Son du PC</string>
+    <string name="sound_channel_description">Permet à Dish de continuer à lire le son d\'un PC en arrière-plan.</string>
+    <string name="sound_notification_pause">Pause</string>
+    <string name="sound_notification_play">Lecture</string>
+    <string name="play_pill_menu">Plus d\'options</string>
+    <string name="play_pill_back">Retour</string>
+    <string name="overlay_title_play">Jouer</string>
     <string name="streaming_notification_title">Dish · Diffusion</string>
     <string name="streaming_notification_title_reconnecting">Dish · Reconnexion</string>
     <string name="streaming_notification_title_paused">Dish · En pause</string>

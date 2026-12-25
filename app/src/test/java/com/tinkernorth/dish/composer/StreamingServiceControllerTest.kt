@@ -32,7 +32,7 @@ class StreamingServiceControllerTest {
     private val wakeState =
         mockk<WakeStateController> {
             every { streamingSlotCount } returns slots
-            every { isViewing } returns viewing
+            every { isPlayingSoundAlone } returns viewing
         }
     private val usbGamepadManager =
         mockk<UsbGamepadManager> {

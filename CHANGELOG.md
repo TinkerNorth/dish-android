@@ -23,13 +23,18 @@ lockstep, and do not share a version number.
 
 ### Added
 
-- **The groundwork for watching your PC on this device.** Dish can now ask
-  a PC for its screen, receive the picture and the sound over your network
-  and play them, on every Android version it runs on. It remembers which PCs allowed
-  it until you unpair them. On a device or network too slow for the picture, the PC
-  holds back so what you see stays current. If a video format
-  won't play, Dish tries the other one. No screen in the app offers it
-  yet. Update Satellite too. `[wire-coordinated]`
+- **Play your PC's apps, screen, and sound on phones and tablets.** Paired
+  Satellite PCs that allow screen and sound now appear in a *Play* section
+  at the top of Home and in a *Screen and sound* section on the PC's page
+  under *Connections*. Tap an app tile to watch it on this device, send it
+  to a Cast TV, or switch apps where the picture already shows; playing
+  binds connected unbound physical controllers automatically (with *Undo*
+  when the card stays in view). Over a picture, switch live between no
+  controls, the on-screen gamepad, touchpad, or mouse without restarting
+  video, check live picture figures or close an app from the Play pill, or
+  take the PC's sound on its own to keep listening in the background with
+  its own notification and system media control. Update Satellite too.
+  `[wire-coordinated]`
 
 ### Changed
 

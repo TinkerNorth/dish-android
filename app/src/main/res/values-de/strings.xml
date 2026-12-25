@@ -321,6 +321,13 @@
     <!-- Vordergrund-Service-Benachrichtigung. -->
     <string name="streaming_channel_name">Streaming-Sitzung</string>
     <string name="streaming_channel_description">Hält Dish aktiv, während ein Controller streamt.</string>
+    <string name="sound_channel_name">PC-Ton</string>
+    <string name="sound_channel_description">Lässt Dish den Ton eines PCs im Hintergrund weiter abspielen.</string>
+    <string name="sound_notification_pause">Pause</string>
+    <string name="sound_notification_play">Wiedergabe</string>
+    <string name="play_pill_menu">Weitere Optionen</string>
+    <string name="play_pill_back">Zurück</string>
+    <string name="overlay_title_play">Spielen</string>
     <string name="streaming_notification_title">Dish · Streamt</string>
     <string name="streaming_notification_title_reconnecting">Dish · Verbindet erneut</string>
     <string name="streaming_notification_title_paused">Dish · Pausiert</string>

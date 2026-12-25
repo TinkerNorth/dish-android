@@ -14,7 +14,9 @@ import com.tinkernorth.dish.composer.IdleStopController
 import com.tinkernorth.dish.composer.LinkHistoryRecorder
 import com.tinkernorth.dish.composer.MoonlightBindingRestoreController
 import com.tinkernorth.dish.composer.MoonlightSessionController
+import com.tinkernorth.dish.composer.ScreenSoundFocus
 import com.tinkernorth.dish.composer.SlotTopologyController
+import com.tinkernorth.dish.composer.SoundAloneCoordinator
 import com.tinkernorth.dish.composer.StreamingActions
 import com.tinkernorth.dish.composer.StreamingLifecycle
 import com.tinkernorth.dish.composer.StreamingServiceController
@@ -165,6 +167,8 @@ class SessionObserversInitializer
         private val moonlightSessionController: MoonlightSessionController,
         private val moonlightBindingRestoreController: MoonlightBindingRestoreController,
         private val screenController: ScreenController,
+        private val soundAloneCoordinator: SoundAloneCoordinator,
+        private val screenSoundFocus: ScreenSoundFocus,
     ) : NativeStartupInitializer {
         override val order: Int = ORDER_SESSION_OBSERVERS
 
@@ -176,6 +180,8 @@ class SessionObserversInitializer
             context.screens.addObserver(moonlightBindingRestoreController)
             // Follows each PC that grants its screen; does nothing below the version it needs.
             screenController.start()
+            soundAloneCoordinator.start()
+            screenSoundFocus.start()
         }
     }
 

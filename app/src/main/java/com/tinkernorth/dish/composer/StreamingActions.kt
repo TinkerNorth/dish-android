@@ -14,7 +14,14 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 internal val STREAMING_BUTTON_ACTIONS =
-    listOf(StreamingService.ACTION_STOP_ALL, StreamingService.ACTION_TOGGLE_MIC, StreamingService.ACTION_NOTICE_DISMISSED)
+    listOf(
+        StreamingService.ACTION_STOP_ALL,
+        StreamingService.ACTION_TOGGLE_MIC,
+        StreamingService.ACTION_NOTICE_DISMISSED,
+        StreamingService.ACTION_TOGGLE_SOUND_PLAY_PAUSE,
+        StreamingService.ACTION_STOP_SOUND,
+        StreamingService.ACTION_DISMISS_PAUSED_SOUND,
+    )
 
 // A button's intent: a foreground-priority broadcast to Dish's own package, which reaches only a
 // process that is up, never starts the service, and does not queue behind background broadcasts.
@@ -43,6 +50,7 @@ class StreamingActions
         private val stop: StreamingStop,
         private val micIndicator: MicIndicatorCoordinator,
         private val service: StreamingServiceHandle,
+        private val soundAlone: SoundAloneCoordinator,
     ) {
         private val buttons = Buttons()
 
@@ -62,6 +70,9 @@ class StreamingActions
                 // Nothing stops and nothing is posted: the service only remembers what it said, so it
                 // does not post the same thing back at the person who swiped it away.
                 StreamingCommand.NOTE_DISMISSAL -> service.noteDismissal()
+                StreamingCommand.TOGGLE_SOUND_PLAY_PAUSE -> soundAlone.togglePlayPauseFromNotification()
+                StreamingCommand.STOP_SOUND -> soundAlone.stopSoundAlone()
+                StreamingCommand.DISMISS_PAUSED_SOUND -> soundAlone.dismissPaused()
                 StreamingCommand.REASSERT -> Unit
             }
 
