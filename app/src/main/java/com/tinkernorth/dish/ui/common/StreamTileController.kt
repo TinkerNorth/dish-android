@@ -47,7 +47,7 @@ import com.tinkernorth.dish.source.notification.DishNotifications
 import com.tinkernorth.dish.source.system.BackgroundAskSource
 import com.tinkernorth.dish.source.system.DishPresence
 import com.tinkernorth.dish.source.system.PresenceSource
-import com.tinkernorth.dish.source.system.TvFormFactor
+import com.tinkernorth.dish.source.system.isTelevision
 import com.tinkernorth.dish.source.system.tileSupportFor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -91,7 +91,6 @@ class StreamTiles
         private val sentInput: SentInputReader,
         private val notifications: DishNotifications,
         private val backgroundAsks: BackgroundAskSource,
-        private val tvFormFactor: TvFormFactor,
     ) {
         fun attach(
             activity: AppCompatActivity,
@@ -107,7 +106,6 @@ class StreamTiles
                 sentInput = sentInput,
                 notifications = notifications,
                 backgroundAsks = backgroundAsks,
-                isTelevision = tvFormFactor.isTelevision,
             ).also { it.install() }
     }
 
@@ -154,8 +152,8 @@ class StreamTileController internal constructor(
     private val sentInput: SentInputReader,
     private val notifications: DishNotifications,
     private val backgroundAsks: BackgroundAskSource,
-    private val isTelevision: Boolean = false,
 ) : DefaultLifecycleObserver {
+    private val isTelevision: Boolean = activity.isTelevision()
     private val tile = OverlayStreamTileBinding.bind(root)
     private val pill = OverlayLowPowerChipBinding.bind(root)
     private val mainShell: View? = root.findViewById(R.id.composeMainShell)

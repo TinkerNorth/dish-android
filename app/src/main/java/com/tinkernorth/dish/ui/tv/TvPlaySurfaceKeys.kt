@@ -21,6 +21,15 @@ enum class TvPlayKeyAction {
     PASS_THROUGH,
 }
 
+/** Key classification while the TV Play pill menu is open. */
+enum class TvMenuKeyAction {
+    CLOSE_MENU,
+    LEAVE_SURFACE,
+    SWALLOW_GAMEPAD,
+    MOVE_FOCUS,
+    PASS_THROUGH,
+}
+
 /** Rows shown in the TV Play pill menu, in D-92 order (no Controls row on TV). */
 enum class TvPlayMenuRow {
     SOUND_HERE,
@@ -38,6 +47,18 @@ fun classifyTvPlayKey(keyCode: Int): TvPlayKeyAction =
             keyCode == KeyEvent.KEYCODE_MENU -> TvPlayKeyAction.OPEN_MENU
         isGamepadButtonKeyCode(keyCode) -> TvPlayKeyAction.SWALLOW_GAMEPAD
         else -> TvPlayKeyAction.REVEAL_PILL
+    }
+
+fun classifyTvMenuKey(keyCode: Int): TvMenuKeyAction =
+    when {
+        keyCode == KeyEvent.KEYCODE_BACK -> TvMenuKeyAction.CLOSE_MENU
+        keyCode == KeyEvent.KEYCODE_MEDIA_STOP -> TvMenuKeyAction.LEAVE_SURFACE
+        isGamepadButtonKeyCode(keyCode) -> TvMenuKeyAction.SWALLOW_GAMEPAD
+        keyCode == KeyEvent.KEYCODE_DPAD_UP ||
+            keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
+            keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
+            keyCode == KeyEvent.KEYCODE_DPAD_RIGHT -> TvMenuKeyAction.MOVE_FOCUS
+        else -> TvMenuKeyAction.PASS_THROUGH
     }
 
 /**

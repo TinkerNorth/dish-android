@@ -42,7 +42,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.ui.theme.DishColorRipple
 import com.tinkernorth.dish.ui.theme.DishColors
@@ -252,28 +251,9 @@ private fun Modifier.drawSelectedFootBar(color: Color): Modifier =
         )
     }
 
-/** Shared leading vertical selection bar (3 × 24 dp on phone, 4 × 40 dp on TV). */
+/** Shared leading vertical selection bar (`3 × 24 dp` on phone). */
 fun Modifier.drawSelectedLeadingBar(color: Color): Modifier =
     drawSelectedLeadingBar(color = color, thickness = SELECTED_BAR_THICKNESS, length = SELECTED_BAR_LENGTH)
-
-/** Shared leading vertical selection bar with explicit [thickness] and [length]. */
-fun Modifier.drawSelectedLeadingBar(
-    color: Color,
-    thickness: Dp,
-    length: Dp,
-): Modifier =
-    drawBehind {
-        val barW = thickness.toPx()
-        val barH = length.toPx()
-        val inset = SELECTED_BAR_INSET.toPx()
-        val radius = barW / 2f
-        drawRoundRect(
-            color = color,
-            topLeft = Offset(x = inset, y = (size.height - barH) / 2f),
-            size = Size(width = barW, height = barH),
-            cornerRadius = CornerRadius(radius, radius),
-        )
-    }
 
 private data class PlayAppRowSwitchPolicy(
     val textMeasurer: TextMeasurer,

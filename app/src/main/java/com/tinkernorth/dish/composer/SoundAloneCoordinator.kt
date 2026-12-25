@@ -118,6 +118,7 @@ class SoundAloneCoordinator
             scope = scope,
             tvFormFactor = TvFormFactor(isTelevision = false),
         )
+
         private val _state = MutableStateFlow<SoundAloneState>(SoundAloneState.Hidden)
         val state: StateFlow<SoundAloneState> = _state.asStateFlow()
 

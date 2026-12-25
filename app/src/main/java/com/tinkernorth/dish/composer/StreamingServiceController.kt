@@ -45,6 +45,7 @@ class StreamingServiceController
             scope = scope,
             tvFormFactor = TvFormFactor(isTelevision = false),
         )
+
         data class Input(
             val work: Int,
             val life: ServiceLife,

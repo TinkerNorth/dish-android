@@ -24,12 +24,6 @@ import com.tinkernorth.dish.composer.STILL_PICTURE_SLEEP_MS
 import com.tinkernorth.dish.composer.fitPictureSize
 import com.tinkernorth.dish.composer.isTerminalPictureEnding
 import com.tinkernorth.dish.composer.parsePlayLayer
-import com.tinkernorth.dish.ui.tv.TvGamepadNoticeGate
-import com.tinkernorth.dish.ui.tv.TvPlayKeyAction
-import com.tinkernorth.dish.ui.tv.classifyTvPlayKey
-import com.tinkernorth.dish.ui.tv.isGamepadButtonKeyCode
-import com.tinkernorth.dish.ui.tv.isTvPointerHoverEvent
-import com.tinkernorth.dish.ui.tv.shouldSwallowTvPlayMotion
 import com.tinkernorth.dish.core.model.EndReason
 import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.SoundRoute
@@ -49,6 +43,13 @@ import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.store.VirtualPadFeedbackStore
 import com.tinkernorth.dish.source.system.TvFormFactor
 import com.tinkernorth.dish.ui.screens.resolvePictureFigures
+import com.tinkernorth.dish.ui.tv.TvGamepadNoticeGate
+import com.tinkernorth.dish.ui.tv.TvMenuKeyAction
+import com.tinkernorth.dish.ui.tv.TvPlayKeyAction
+import com.tinkernorth.dish.ui.tv.classifyTvMenuKey
+import com.tinkernorth.dish.ui.tv.classifyTvPlayKey
+import com.tinkernorth.dish.ui.tv.isTvPointerHoverEvent
+import com.tinkernorth.dish.ui.tv.shouldSwallowTvPlayMotion
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -182,58 +183,42 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
     private fun handleTvKeyEvent(event: KeyEvent): Boolean {
         if (pill.isCloseDialogOpen) return super.dispatchKeyEvent(event)
         if (pill.isMenuOpen) return handleTvMenuKeyEvent(event)
-        val action = classifyTvPlayKey(event.keyCode)
-        return when (action) {
+        val firstDown = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
+        return when (classifyTvPlayKey(event.keyCode)) {
             TvPlayKeyAction.PASS_THROUGH -> super.dispatchKeyEvent(event)
-            TvPlayKeyAction.LEAVE -> {
-                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) leaveAndStopPicture()
-                true
-            }
-            TvPlayKeyAction.OPEN_MENU -> {
-                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) pill.openMenu()
-                true
-            }
-            TvPlayKeyAction.REVEAL_PILL -> {
-                if (event.action == KeyEvent.ACTION_DOWN) pill.reveal()
-                true
-            }
-            TvPlayKeyAction.SWALLOW_GAMEPAD -> {
-                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && gamepadNoticeGate.consumeFirstNotice()) {
-                    pill.showGamepadNotice()
-                }
-                true
-            }
+            TvPlayKeyAction.LEAVE -> consumeTvKey { if (firstDown) leaveAndStopPicture() }
+            TvPlayKeyAction.OPEN_MENU -> consumeTvKey { if (firstDown) pill.openMenu() }
+            TvPlayKeyAction.REVEAL_PILL -> consumeTvKey { if (event.action == KeyEvent.ACTION_DOWN) pill.reveal() }
+            TvPlayKeyAction.SWALLOW_GAMEPAD -> consumeTvKey { notifyGamepadSwallowed(firstDown) }
         }
     }
 
     private fun handleTvMenuKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_BACK) {
-            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) pill.closeMenu()
-            return true
+        val firstDown = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
+        return when (classifyTvMenuKey(event.keyCode)) {
+            TvMenuKeyAction.CLOSE_MENU -> consumeTvKey { if (firstDown) pill.closeMenu() }
+            TvMenuKeyAction.LEAVE_SURFACE ->
+                consumeTvKey {
+                    if (firstDown) {
+                        pill.closeMenu()
+                        leaveAndStopPicture()
+                    }
+                }
+            TvMenuKeyAction.SWALLOW_GAMEPAD -> consumeTvKey { notifyGamepadSwallowed(firstDown) }
+            TvMenuKeyAction.MOVE_FOCUS -> consumeTvKey { if (event.action == KeyEvent.ACTION_DOWN) pill.handleTvMenuDpad(event.keyCode) }
+            TvMenuKeyAction.PASS_THROUGH -> super.dispatchKeyEvent(event)
         }
-        if (event.keyCode == KeyEvent.KEYCODE_MEDIA_STOP) {
-            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                pill.closeMenu()
-                leaveAndStopPicture()
-            }
-            return true
+    }
+
+    private fun notifyGamepadSwallowed(firstDown: Boolean) {
+        if (firstDown && gamepadNoticeGate.consumeFirstNotice()) {
+            pill.showGamepadNotice()
         }
-        if (isGamepadButtonKeyCode(event.keyCode)) {
-            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && gamepadNoticeGate.consumeFirstNotice()) {
-                pill.showGamepadNotice()
-            }
-            return true
-        }
-        val isMenuDpad =
-            event.keyCode == KeyEvent.KEYCODE_DPAD_UP ||
-                event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
-                event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
-                event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
-        if (isMenuDpad) {
-            if (event.action == KeyEvent.ACTION_DOWN) pill.handleTvMenuDpad(event.keyCode)
-            return true
-        }
-        return super.dispatchKeyEvent(event)
+    }
+
+    private inline fun consumeTvKey(action: () -> Unit): Boolean {
+        action()
+        return true
     }
 
     private fun setTvLowLatencyMode(enabled: Boolean) {

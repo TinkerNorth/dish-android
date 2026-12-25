@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -98,39 +99,40 @@ internal fun TvHomeScreen(
 
     val keyTracker = remember { TvHomeKeyTracker { userPressedKey = true } }
 
+    TvHomeList(
+        ui = ui,
+        listState = listState,
+        focusRegistry = focusRegistry,
+        keyTracker = keyTracker,
+        onFocusedTarget = { focusedTarget = it },
+        onIntent = onIntent,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun TvHomeList(
+    ui: HomeScreenUi,
+    listState: LazyListState,
+    focusRegistry: TvHomeFocusRegistry,
+    keyTracker: TvHomeKeyTracker,
+    onFocusedTarget: (TvHomeFocusTarget) -> Unit,
+    onIntent: (HomeIntent) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     LazyColumn(
         state = listState,
-        contentPadding =
-            PaddingValues(
-                top = TV_SAFE_VERTICAL,
-                end = TV_SAFE_HORIZONTAL,
-                bottom = TV_SAFE_VERTICAL,
-            ),
+        contentPadding = PaddingValues(top = TV_SAFE_VERTICAL, end = TV_SAFE_HORIZONTAL, bottom = TV_SAFE_VERTICAL),
         verticalArrangement = Arrangement.spacedBy(TV_HOME_ITEM_GAP),
-        modifier =
-            modifier
-                .fillMaxSize()
-                .onPreviewKeyEvent(keyTracker::handle),
+        modifier = modifier.fillMaxSize().onPreviewKeyEvent(keyTracker::handle),
     ) {
-        item(key = "tv_title", contentType = "tv_title") {
-            Box(
-                contentAlignment = Alignment.CenterStart,
-                modifier = Modifier.fillMaxWidth().height(TV_HOME_TITLE_HEIGHT),
-            ) {
-                DishText(
-                    text = stringResource(id = R.string.brand_name),
-                    style = DishType.display,
-                    color = DishTheme.colors.onSurface,
-                    modifier = Modifier.semantics { heading() },
-                )
-            }
-        }
+        item(key = "tv_title", contentType = "tv_title") { TvHomeTitleRow() }
         if (ui.localNetworkNeedsPermission) {
             item(key = "tv_local_network_primer", contentType = "tv_primer") {
                 TvLocalNetworkPrimerCard(
                     denied = ui.localNetworkDenied,
                     focusRequester = focusRegistry.requesterFor(TvHomeFocusTarget.Primer),
-                    onFocused = { focusedTarget = TvHomeFocusTarget.Primer },
+                    onFocused = { onFocusedTarget(TvHomeFocusTarget.Primer) },
                     onGrant = { onIntent(HomeIntent.GrantLocalNetwork) },
                     onOpenSettings = { onIntent(HomeIntent.OpenLocalNetworkSettings) },
                 )
@@ -141,39 +143,15 @@ internal fun TvHomeScreen(
                 DishTvEmptyHomeCard(
                     onAddConnection = { onIntent(HomeIntent.OpenConnections) },
                     actionFocusRequester = focusRegistry.requesterFor(TvHomeFocusTarget.EmptyAction),
-                    onActionFocused = { focusedTarget = TvHomeFocusTarget.EmptyAction },
+                    onActionFocused = { onFocusedTarget(TvHomeFocusTarget.EmptyAction) },
                 )
             }
         } else {
             item(key = "tv_play_eyebrow", contentType = "tv_section_eyebrow") {
-                DishEyebrow(
-                    text = stringResource(id = R.string.dish_play),
-                    modifier = Modifier.padding(bottom = TV_EYEBROW_EXTRA_BOTTOM),
-                )
+                DishEyebrow(text = stringResource(id = R.string.dish_play), modifier = Modifier.padding(bottom = TV_EYEBROW_EXTRA_BOTTOM))
             }
             items(items = ui.playCards, key = { it.id }, contentType = { "tv_play_lane" }) { card ->
-                DishTvPlayLane(
-                    ui = card,
-                    onOpenDetail = { onIntent(HomeIntent.OpenPlayDetail(card.id)) },
-                    onTileClick = { appId -> onIntent(HomeIntent.PlayTile(card.id, appId)) },
-                    onStopClick = { onIntent(HomeIntent.PlayStop(card.id)) },
-                    onFixClick = { onIntent(HomeIntent.PlayFix(card.id)) },
-                    headerFocusRequester = focusRegistry.requesterFor(TvHomeFocusTarget.LaneHeader(card.id)),
-                    tileFocusRequesterFor = { index, tileId ->
-                        focusRegistry.requesterFor(TvHomeFocusTarget.LaneTile(card.id, index, tileId))
-                    },
-                    actionFocusRequester =
-                        (card.fixAction ?: card.stopAction)?.let { action ->
-                            focusRegistry.requesterFor(TvHomeFocusTarget.LaneAction(card.id, action.label))
-                        },
-                    onHeaderFocused = { focusedTarget = TvHomeFocusTarget.LaneHeader(card.id) },
-                    onTileFocused = { index, tileId ->
-                        focusedTarget = TvHomeFocusTarget.LaneTile(card.id, index, tileId)
-                    },
-                    onActionFocused = { label ->
-                        focusedTarget = TvHomeFocusTarget.LaneAction(card.id, label)
-                    },
-                )
+                TvHomePlayLaneItem(card, focusRegistry, onFocusedTarget, onIntent)
             }
             item(key = "tv_controllers_note", contentType = "tv_controllers_note") {
                 DishText(
@@ -184,6 +162,48 @@ internal fun TvHomeScreen(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun TvHomePlayLaneItem(
+    card: DishPlayCardUi,
+    focusRegistry: TvHomeFocusRegistry,
+    onFocusedTarget: (TvHomeFocusTarget) -> Unit,
+    onIntent: (HomeIntent) -> Unit,
+) {
+    DishTvPlayLane(
+        ui = card,
+        onOpenDetail = { onIntent(HomeIntent.OpenPlayDetail(card.id)) },
+        onTileClick = { appId -> onIntent(HomeIntent.PlayTile(card.id, appId)) },
+        onStopClick = { onIntent(HomeIntent.PlayStop(card.id)) },
+        onFixClick = { onIntent(HomeIntent.PlayFix(card.id)) },
+        headerFocusRequester = focusRegistry.requesterFor(TvHomeFocusTarget.LaneHeader(card.id)),
+        tileFocusRequesterFor = { index, tileId ->
+            focusRegistry.requesterFor(TvHomeFocusTarget.LaneTile(card.id, index, tileId))
+        },
+        actionFocusRequester =
+            (card.fixAction ?: card.stopAction)?.let { action ->
+                focusRegistry.requesterFor(TvHomeFocusTarget.LaneAction(card.id, action.label))
+            },
+        onHeaderFocused = { onFocusedTarget(TvHomeFocusTarget.LaneHeader(card.id)) },
+        onTileFocused = { index, tileId -> onFocusedTarget(TvHomeFocusTarget.LaneTile(card.id, index, tileId)) },
+        onActionFocused = { label -> onFocusedTarget(TvHomeFocusTarget.LaneAction(card.id, label)) },
+    )
+}
+
+@Composable
+private fun TvHomeTitleRow() {
+    Box(
+        contentAlignment = Alignment.CenterStart,
+        modifier = Modifier.fillMaxWidth().height(TV_HOME_TITLE_HEIGHT),
+    ) {
+        DishText(
+            text = stringResource(id = R.string.brand_name),
+            style = DishType.display,
+            color = DishTheme.colors.onSurface,
+            modifier = Modifier.semantics { heading() },
+        )
     }
 }
 
@@ -238,12 +258,14 @@ private fun notifyPrimerFocused(
     if (state.isFocused) onFocused()
 }
 
+@Stable
 private class TvHomeFocusRegistry {
     private val requesters = HashMap<TvHomeFocusTarget, FocusRequester>()
 
     fun requesterFor(target: TvHomeFocusTarget): FocusRequester = requesters.getOrPut(target) { FocusRequester() }
 }
 
+@Stable
 private class TvHomeKeyTracker(
     private val onKeyPressed: () -> Unit,
 ) {

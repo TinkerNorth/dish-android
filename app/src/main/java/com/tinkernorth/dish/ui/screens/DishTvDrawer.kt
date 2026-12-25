@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +61,7 @@ import com.tinkernorth.dish.ui.kit.DishToastHost
 import com.tinkernorth.dish.ui.kit.TV_SAFE_HORIZONTAL
 import com.tinkernorth.dish.ui.kit.TV_SAFE_VERTICAL
 import com.tinkernorth.dish.ui.kit.dishTvFocusVisual
+import com.tinkernorth.dish.ui.main.DishDeepLink
 import com.tinkernorth.dish.ui.theme.DishColorRipple
 import com.tinkernorth.dish.ui.theme.DishShape
 import com.tinkernorth.dish.ui.theme.DishTheme
@@ -139,6 +141,38 @@ internal fun DishTvDrawerShell(
             )
         }
 
+    val selectPlaceAndClose =
+        remember(onSelectPlace, closeDrawerToContent) {
+            { place: DishPlace -> selectTvDrawerPlace(place, onSelectPlace, closeDrawerToContent) }
+        }
+
+    TvDrawerShellLayout(
+        activePlace = activePlace,
+        drawerExpanded = drawerExpanded,
+        drawerRequesters = drawerRequesters,
+        contentFocusRequester = contentFocusRequester,
+        contentKeyHandler = contentKeyHandler,
+        snackbarHostState = snackbarHostState,
+        onOpenDrawer = openDrawer,
+        onCloseDrawerToContent = closeDrawerToContent,
+        onSelectPlace = selectPlaceAndClose,
+        content = content,
+    )
+}
+
+@Composable
+private fun TvDrawerShellLayout(
+    activePlace: DishPlace,
+    drawerExpanded: Boolean,
+    drawerRequesters: TvDrawerFocusRequesters,
+    contentFocusRequester: FocusRequester,
+    contentKeyHandler: TvContentLeftEdgeHandler,
+    snackbarHostState: SnackbarHostState,
+    onOpenDrawer: () -> Unit,
+    onCloseDrawerToContent: () -> Unit,
+    onSelectPlace: (DishPlace) -> Unit,
+    content: @Composable () -> Unit,
+) {
     Box(modifier = Modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalContentColor provides DishTheme.colors.onSurface) {
             Box(
@@ -152,35 +186,23 @@ internal fun DishTvDrawerShell(
                 content()
             }
         }
-
         if (drawerExpanded) {
             Box(
                 modifier =
                     Modifier
                         .fillMaxSize()
                         .background(DishTheme.colors.scrim)
-                        .clickable(
-                            interactionSource = null,
-                            indication = null,
-                            onClick = closeDrawerToContent,
-                        ),
+                        .clickable(interactionSource = null, indication = null, onClick = onCloseDrawerToContent),
             )
         }
-
-        val selectPlaceAndClose =
-            remember(onSelectPlace, closeDrawerToContent) {
-                { place: DishPlace -> selectTvDrawerPlace(place, onSelectPlace, closeDrawerToContent) }
-            }
-
         TvDrawerColumn(
             activePlace = activePlace,
             expanded = drawerExpanded,
             requesters = drawerRequesters,
-            onExpand = openDrawer,
-            onCloseToContent = closeDrawerToContent,
-            onSelectPlace = selectPlaceAndClose,
+            onExpand = onOpenDrawer,
+            onCloseToContent = onCloseDrawerToContent,
+            onSelectPlace = onSelectPlace,
         )
-
         DishToastHost(
             hostState = snackbarHostState,
             modifier =
@@ -319,6 +341,7 @@ private fun handleDrawerItemFocus(
     }
 }
 
+@Stable
 private class TvContentLeftEdgeHandler(
     private val isDrawerExpanded: () -> Boolean,
     private val focusManager: FocusManager,
@@ -390,4 +413,26 @@ internal fun requestFocusQuietly(requester: FocusRequester): Boolean =
         true
     } catch (_: IllegalStateException) {
         false
+    }
+
+/** Whether a `dish://` deep link opens a place or surface that exists on a TV (D-92). */
+internal fun isDeepLinkAllowedOnTv(deepLink: DishDeepLink): Boolean =
+    when (deepLink) {
+        DishDeepLink.Home,
+        DishDeepLink.Connections,
+        is DishDeepLink.PcDetail,
+        DishDeepLink.Settings,
+        DishDeepLink.Diagnostics,
+        DishDeepLink.Scan,
+        is DishDeepLink.CustomConnection,
+        -> true
+        DishDeepLink.Controllers,
+        is DishDeepLink.ControllerDetail,
+        is DishDeepLink.BindingDetail,
+        DishDeepLink.Setup,
+        is DishDeepLink.PlayGamepad,
+        is DishDeepLink.PlayTouchpad,
+        is DishDeepLink.PlayMouse,
+        DishDeepLink.Dim,
+        -> false
     }

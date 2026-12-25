@@ -95,18 +95,17 @@ fun tvLaneStart(lane: TvLaneFocusSpec): TvHomeFocusTarget {
 fun tvHomeStart(
     lanes: List<TvLaneFocusSpec>,
     primerVisible: Boolean = false,
-): TvHomeFocusTarget {
-    if (primerVisible && lanes.isNotEmpty()) {
-        return TvHomeFocusTarget.Primer
+): TvHomeFocusTarget =
+    when {
+        primerVisible -> TvHomeFocusTarget.Primer
+        lanes.isEmpty() -> TvHomeFocusTarget.EmptyAction
+        else -> {
+            val starts = lanes.map(::tvLaneStart)
+            starts.firstOrNull { it is TvHomeFocusTarget.LaneTile }
+                ?: starts.firstOrNull { it is TvHomeFocusTarget.LaneAction }
+                ?: starts.first()
+        }
     }
-    if (lanes.isEmpty()) {
-        return if (primerVisible) TvHomeFocusTarget.Primer else TvHomeFocusTarget.EmptyAction
-    }
-    val starts = lanes.map(::tvLaneStart)
-    starts.firstOrNull { it is TvHomeFocusTarget.LaneTile }?.let { return it }
-    starts.firstOrNull { it is TvHomeFocusTarget.LaneAction }?.let { return it }
-    return starts.first()
-}
 
 /**
  * Reconciles TV Home focus as PCs answer or update:
@@ -141,26 +140,39 @@ private fun reconcileLaneFocus(
     current: TvHomeFocusTarget,
     primerVisible: Boolean,
 ): TvHomeFocusTarget {
-    val laneId = current.laneIdOrNull() ?: return tvHomeStart(after, primerVisible)
-    val afterLane = after.firstOrNull { it.id == laneId } ?: return tvHomeStart(after, primerVisible)
-    val afterOrder = tvLaneOrder(afterLane)
-    if (current is TvHomeFocusTarget.LaneTile) {
-        val beforeLane = before.firstOrNull { it.id == laneId }
-        val priorTile = beforeLane?.tiles?.firstOrNull { it.id == current.tileId }
-            ?: beforeLane?.tiles?.getOrNull(current.tileIndex)
-        if (priorTile != null) {
-            val matchedIdx =
-                afterLane.tiles.indexOfFirst { tile ->
-                    tile.id == priorTile.id || (tile.isAllApps == priorTile.isAllApps && tile.name == priorTile.name)
-                }
-            if (matchedIdx >= 0) {
-                val matched = afterLane.tiles[matchedIdx]
-                return TvHomeFocusTarget.LaneTile(laneId = laneId, tileIndex = matchedIdx, tileId = matched.id)
-            }
-        }
-        return tvLaneStart(afterLane)
+    val laneId = current.laneIdOrNull()
+    val afterLane = laneId?.let { id -> after.firstOrNull { it.id == id } }
+    return when {
+        laneId == null || afterLane == null -> tvHomeStart(after, primerVisible)
+        current is TvHomeFocusTarget.LaneTile -> reconcileTileInLane(before, afterLane, current)
+        current in tvLaneOrder(afterLane) -> current
+        else -> tvLaneStart(afterLane)
     }
-    return if (current in afterOrder) current else tvLaneStart(afterLane)
+}
+
+private fun reconcileTileInLane(
+    before: List<TvLaneFocusSpec>,
+    afterLane: TvLaneFocusSpec,
+    current: TvHomeFocusTarget.LaneTile,
+): TvHomeFocusTarget {
+    val beforeLane = before.firstOrNull { it.id == afterLane.id }
+    val priorTile =
+        beforeLane?.tiles?.firstOrNull { it.id == current.tileId }
+            ?: beforeLane?.tiles?.getOrNull(current.tileIndex)
+    val matchedIdx =
+        if (priorTile != null) {
+            afterLane.tiles.indexOfFirst { tile ->
+                tile.id == priorTile.id || (tile.isAllApps == priorTile.isAllApps && tile.name == priorTile.name)
+            }
+        } else {
+            -1
+        }
+    return if (matchedIdx >= 0) {
+        val matched = afterLane.tiles[matchedIdx]
+        TvHomeFocusTarget.LaneTile(laneId = afterLane.id, tileIndex = matchedIdx, tileId = matched.id)
+    } else {
+        tvLaneStart(afterLane)
+    }
 }
 
 private fun TvHomeFocusTarget.laneIdOrNull(): String? =
@@ -181,18 +193,18 @@ fun <T> reconcileTvMenuFocus(
     after: List<T>,
     focusedRow: T?,
 ): T? {
-    if (after.isEmpty()) return null
-    if (focusedRow == null) return after.first()
-    if (focusedRow in after) return focusedRow
-    val idx = before.indexOf(focusedRow)
-    if (idx < 0) return after.first()
-    for (i in (idx + 1) until before.size) {
-        if (before[i] in after) return before[i]
+    val afterSet = after.toSet()
+    val idx = if (focusedRow != null) before.indexOf(focusedRow) else -1
+    return when {
+        after.isEmpty() -> null
+        focusedRow == null -> after.first()
+        focusedRow in afterSet -> focusedRow
+        idx < 0 -> after.first()
+        else ->
+            before.drop(idx + 1).firstOrNull { it in afterSet }
+                ?: before.take(idx).lastOrNull { it in afterSet }
+                ?: after.first()
     }
-    for (i in (idx - 1) downTo 0) {
-        if (before[i] in after) return before[i]
-    }
-    return after.first()
 }
 
 /**

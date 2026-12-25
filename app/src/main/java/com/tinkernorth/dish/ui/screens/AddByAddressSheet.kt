@@ -102,41 +102,15 @@ fun AddByAddressModalSheet(
     onDismiss: () -> Unit,
 ) {
     if (LocalIsTelevision.current) {
-        val colors = DishTheme.colors
-        Dialog(
-            onDismissRequest = onDismiss,
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.padding(horizontal = TV_SAFE_HORIZONTAL, vertical = TV_SAFE_VERTICAL),
-            ) {
-                Box(
-                    modifier =
-                        Modifier
-                            .widthIn(max = DishLayout.sheetMaxWidth)
-                            .fillMaxWidth()
-                            .drawDishSurface(
-                                shape = DishShape.card,
-                                fillColor = colors.surface,
-                                borderColor = colors.outline,
-                                borderWidth = 1.dp,
-                            ),
-                ) {
-                    AddByAddressForm(
-                        initialKind = AddHostTargetKind.SATELLITE,
-                        initialHostPort = initialHostPort,
-                        initialUdpPort = initialUdpPort,
-                        titleRes = titleRes,
-                        submitLabelRes = submitLabelRes,
-                        lockKind = true,
-                        onSubmitSatellite = onSubmitSatellite,
-                        onSubmitMoonlight = onSubmitMoonlight,
-                        onDismiss = onDismiss,
-                    )
-                }
-            }
-        }
+        TvAddByAddressDialog(
+            initialHostPort = initialHostPort,
+            initialUdpPort = initialUdpPort,
+            titleRes = titleRes,
+            submitLabelRes = submitLabelRes,
+            onSubmitSatellite = onSubmitSatellite,
+            onSubmitMoonlight = onSubmitMoonlight,
+            onDismiss = onDismiss,
+        )
         return
     }
     val sheetState =
@@ -162,6 +136,53 @@ fun AddByAddressModalSheet(
             onSubmitMoonlight = onSubmitMoonlight,
             onDismiss = onDismiss,
         )
+    }
+}
+
+@Composable
+private fun TvAddByAddressDialog(
+    initialHostPort: String,
+    initialUdpPort: String,
+    @StringRes titleRes: Int,
+    @StringRes submitLabelRes: Int,
+    onSubmitSatellite: DishSuspendCallback<ParsedSatelliteAddress, CustomConnectionSubmitResult>,
+    onSubmitMoonlight: DishSuspendCallback<ParsedHostPort, CustomConnectionSubmitResult>,
+    onDismiss: () -> Unit,
+) {
+    val colors = DishTheme.colors
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = TV_SAFE_HORIZONTAL, vertical = TV_SAFE_VERTICAL),
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .widthIn(max = DishLayout.sheetMaxWidth)
+                        .fillMaxWidth()
+                        .drawDishSurface(
+                            shape = DishShape.card,
+                            fillColor = colors.surface,
+                            borderColor = colors.outline,
+                            borderWidth = 1.dp,
+                        ),
+            ) {
+                AddByAddressForm(
+                    initialKind = AddHostTargetKind.SATELLITE,
+                    initialHostPort = initialHostPort,
+                    initialUdpPort = initialUdpPort,
+                    titleRes = titleRes,
+                    submitLabelRes = submitLabelRes,
+                    lockKind = true,
+                    onSubmitSatellite = onSubmitSatellite,
+                    onSubmitMoonlight = onSubmitMoonlight,
+                    onDismiss = onDismiss,
+                )
+            }
+        }
     }
 }
 

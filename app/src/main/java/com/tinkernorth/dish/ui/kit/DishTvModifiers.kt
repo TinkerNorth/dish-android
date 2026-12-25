@@ -12,6 +12,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -116,3 +117,24 @@ fun Modifier.dishTvFocusVisual(
             }
         }
 }
+
+/** Shared leading vertical selection bar with explicit [thickness] and [length] (`4 × 40 dp` on TV). */
+fun Modifier.drawSelectedLeadingBar(
+    color: Color,
+    thickness: Dp,
+    length: Dp,
+): Modifier =
+    drawBehind {
+        val barW = thickness.toPx()
+        val barH = length.toPx()
+        val inset = SELECTED_BAR_INSET.toPx()
+        val radius = barW / 2f
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(x = inset, y = (size.height - barH) / 2f),
+            size = Size(width = barW, height = barH),
+            cornerRadius = CornerRadius(radius, radius),
+        )
+    }
+
+private val SELECTED_BAR_INSET = 3.dp

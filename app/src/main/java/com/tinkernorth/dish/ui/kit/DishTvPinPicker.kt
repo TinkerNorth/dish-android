@@ -24,6 +24,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -166,8 +167,7 @@ private fun advanceOrSubmitFrom(
 private fun List<Int?>.withIndexReplaced(
     index: Int,
     value: Int?,
-): List<Int?> =
-    List(size) { i -> if (i == index) value else this[i] }
+): List<Int?> = List(size) { i -> if (i == index) value else this[i] }
 
 /** Stable wrapper for the 4 TV PIN picker cell focus requesters (Compose stability gate). */
 @Immutable
@@ -272,41 +272,71 @@ private fun TvPinCellColumn(
             color = colors.muted,
             modifier = Modifier.clearAndSetSemantics {},
         )
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier =
-                Modifier
-                    .width(TV_PIN_CELL_WIDTH)
-                    .height(TV_PIN_CELL_HEIGHT)
-                    .focusRequester(focusRequester)
-                    .onFocusChanged { syncActivePinCell(it, index, state, onStateChange) }
-                    .onPreviewKeyEvent(keyHandler::handle)
-                    .dishTvFocusVisual(
-                        interactionSource = interactionSource,
-                        cornerRadius = TV_PIN_CELL_RADIUS,
-                        scaleOnFocus = false,
-                    ).focusable(enabled = enabled, interactionSource = interactionSource)
-                    .drawDishSurface(
-                        shape = DishShape.control,
-                        fillColor = colors.surfaceDim,
-                        borderColor = borderColor,
-                        borderWidth = if (isFocused || isError) 2.dp else 1.dp,
-                    ).clearAndSetSemantics {
-                        contentDescription = cellLabel
-                        stateDescription = valueSpoken
-                    }.padding(horizontal = DishSpace.s2),
-        ) {
-            DishText(
-                text = digit?.toString().orEmpty(),
-                style = DishType.numeric,
-                color = if (enabled) colors.onSurface else colors.disabled,
-            )
-        }
+        TvPinCellBox(
+            digit = digit,
+            enabled = enabled,
+            isFocused = isFocused,
+            isError = isError,
+            borderColor = borderColor,
+            cellLabel = cellLabel,
+            valueSpoken = valueSpoken,
+            focusRequester = focusRequester,
+            interactionSource = interactionSource,
+            onFocusChanged = { syncActivePinCell(it, index, state, onStateChange) },
+            onKeyEvent = keyHandler::handle,
+        )
         DishText(
             text = if (isFocused) tvPinNeighbourBelow(digit).toString() else " ",
             style = DishType.detail,
             color = colors.muted,
             modifier = Modifier.clearAndSetSemantics {},
+        )
+    }
+}
+
+@Composable
+private fun TvPinCellBox(
+    digit: Int?,
+    enabled: Boolean,
+    isFocused: Boolean,
+    isError: Boolean,
+    borderColor: Color,
+    cellLabel: String,
+    valueSpoken: String,
+    focusRequester: FocusRequester,
+    interactionSource: MutableInteractionSource,
+    onFocusChanged: (FocusState) -> Unit,
+    onKeyEvent: (KeyEvent) -> Boolean,
+) {
+    val colors = DishTheme.colors
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier =
+            Modifier
+                .width(TV_PIN_CELL_WIDTH)
+                .height(TV_PIN_CELL_HEIGHT)
+                .focusRequester(focusRequester)
+                .onFocusChanged(onFocusChanged)
+                .onPreviewKeyEvent(onKeyEvent)
+                .dishTvFocusVisual(
+                    interactionSource = interactionSource,
+                    cornerRadius = TV_PIN_CELL_RADIUS,
+                    scaleOnFocus = false,
+                ).focusable(enabled = enabled, interactionSource = interactionSource)
+                .drawDishSurface(
+                    shape = DishShape.control,
+                    fillColor = colors.surfaceDim,
+                    borderColor = borderColor,
+                    borderWidth = if (isFocused || isError) 2.dp else 1.dp,
+                ).clearAndSetSemantics {
+                    contentDescription = cellLabel
+                    stateDescription = valueSpoken
+                }.padding(horizontal = DishSpace.s2),
+    ) {
+        DishText(
+            text = digit?.toString().orEmpty(),
+            style = DishType.numeric,
+            color = if (enabled) colors.onSurface else colors.disabled,
         )
     }
 }

@@ -4,7 +4,6 @@
 package com.tinkernorth.dish.ui.screens
 
 import android.content.Context
-import android.os.Build
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -317,41 +316,9 @@ private fun ConnectionsPlaceHost(
     val isTv = sources.controller.deps.isTelevision
     val connVm = sources.viewModels.connections
     val connUi by connVm.ui.collectAsStateWithLifecycle()
-    val blockers by sources.blockerFeed.blockers.collectAsStateWithLifecycle(initialValue = emptyList())
-    val fgDiscovery by sources.foregroundDiscovery.foregroundDiscoveryActive.collectAsStateWithLifecycle()
-    val needsLocalNetwork by sources.foregroundDiscovery.localNetworkNeedsPermission.collectAsStateWithLifecycle()
-    val deniedLocalNetwork by sources.foregroundDiscovery.localNetworkDenied.collectAsStateWithLifecycle()
-    val partitionedCards =
-        remember(context, connUi, selectedConnectionId, isTv) {
-            partitionedPcCardsForPlatform(context, connUi, selectedConnectionId, includeLiveTelemetry = false, isTelevision = isTv)
-        }
     val canPinShortcut = remember(context, isTv) { !isTv && ShortcutManagerCompat.isRequestPinShortcutSupported(context) }
     val scrollToken = rememberScrollToScreenAndSoundToken(sources.controller)
-    val manualScanning = connUi.scanning || connUi.moonlightScanning
-    val supportsBluetooth = !isTv && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
-    val screenUi =
-        remember(
-            partitionedCards,
-            blockers,
-            fgDiscovery,
-            manualScanning,
-            needsLocalNetwork,
-            deniedLocalNetwork,
-            selectedConnectionId,
-            supportsBluetooth,
-        ) {
-            ConnectionsScreenUi(
-                pairedCards = partitionedCards.paired,
-                foundCards = partitionedCards.found,
-                blockers = blockers,
-                scanning = fgDiscovery || manualScanning,
-                manualScanning = manualScanning,
-                localNetworkNeedsPermission = needsLocalNetwork,
-                localNetworkDenied = deniedLocalNetwork,
-                selectedConnectionId = selectedConnectionId,
-                supportsBluetoothHost = supportsBluetooth,
-            )
-        }
+    val screenUi = rememberConnectionsPlaceUi(sources, connUi, selectedConnectionId, isTv)
     val actions = connectionCardActions(connVm, onIntent)
     ConnectionsScreen(
         ui = screenUi,

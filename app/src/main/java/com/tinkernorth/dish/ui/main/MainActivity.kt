@@ -296,7 +296,6 @@ class MainActivity :
                         notifications = notifications,
                         nav = nav,
                         localNetworkNeedsPermission = foregroundDiscovery.localNetworkNeedsPermission,
-                        isTelevision = tvFormFactor.isTelevision,
                     ),
                 navViewModel = shellNavViewModel,
                 hooks = this,
@@ -682,6 +681,7 @@ class MainActivity :
             ShellSessionAction.RequestAddQsTile -> requestAddDishQuickSettingsTile(this)
             is ShellSessionAction.PinPcShortcut -> requestPinPcShortcut(this, action.connectionId, action.label, action.kind)
             is ShellSessionAction.ShowNotice -> showNoticeSnackbar(action.messageRes)
+            is ShellSessionAction.OpenExternalUrl -> openExternalLink(action.url, notifications, title = action.title)
         }
     }
 
@@ -721,11 +721,6 @@ class MainActivity :
     override fun pairMoonlight(host: MoonlightHost) = connectionsViewModel.pairMoonlight(host)
 
     override fun openExternalUrl(url: String) = openExternalLink(url, notifications)
-
-    override fun openExternalUrl(
-        url: String,
-        title: String,
-    ) = openExternalLink(url, notifications, title = title)
 
     override fun showUnbindUndoToast(token: UnboundUndoToken) {
         lifecycleScope.launch {

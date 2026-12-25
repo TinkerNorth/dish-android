@@ -120,11 +120,15 @@ a Stop button, and the controller microphone and controller sound work only
 while Dish is visible, the tile included. Controllers that are not in Direct
 mode pause until Dish is back: Android delivers their input only to the app
 in front. A PC's picture shown on this device (and any sound that came with
-it) stops as soon as you leave the play surface or Dish. A PC's sound taken
-on its own plays on in the background whatever *Leaving Dish* says, with
-its own notification (*Dish · Playing sound*) and a system media control
-whose title and artist read *PC sound* and *Dish* so your PC's name is
-never exposed on a lock screen.
+it) stops as soon as you leave the play surface or Dish. On a phone or
+tablet, a PC's sound taken on its own plays on in the background whatever
+*Leaving Dish* says, with its own notification (*Dish · Playing sound*)
+and a system media control whose title and artist read *PC sound* and
+*Dish* so your PC's name is never exposed on a lock screen. On Google TV,
+Android TV and Amazon Fire TV, Dish does not forward controllers, never
+runs background sound, posts no notifications, stops both picture and
+sound as soon as you leave Dish, and shows external web addresses as a QR
+code and URL on screen instead of opening a browser.
 
 **Steam Controllers paired over Bluetooth.** While Dish is running, with
 Bluetooth on and the Bluetooth permission granted, it lists the devices

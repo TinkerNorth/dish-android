@@ -78,28 +78,6 @@ internal suspend fun awaitAndReplayPendingDeepLink(
     )
 }
 
-/** Whether a `dish://` deep link opens a place or surface that exists on a TV (D-92). */
-internal fun isDeepLinkAllowedOnTv(deepLink: DishDeepLink): Boolean =
-    when (deepLink) {
-        DishDeepLink.Home,
-        DishDeepLink.Connections,
-        is DishDeepLink.PcDetail,
-        DishDeepLink.Settings,
-        DishDeepLink.Diagnostics,
-        DishDeepLink.Scan,
-        is DishDeepLink.CustomConnection,
-        -> true
-        DishDeepLink.Controllers,
-        is DishDeepLink.ControllerDetail,
-        is DishDeepLink.BindingDetail,
-        DishDeepLink.Setup,
-        is DishDeepLink.PlayGamepad,
-        is DishDeepLink.PlayTouchpad,
-        is DishDeepLink.PlayMouse,
-        DishDeepLink.Dim,
-        -> false
-    }
-
 internal fun MainShellController.dispatchDeepLink(
     deepLink: DishDeepLink,
     mainUi: MainUiState,

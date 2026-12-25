@@ -17,19 +17,19 @@
 |---|---|
 | Satellite protocol | 6 (`DISH_PROTOCOL_CURRENT`); offers 6, downgrades once inside 1 to 6 on a 409. `docs/contract.md` names the number and a test holds the two equal |
 | Extended buttons (INPUT 17 bytes) | works on a session settled at 4; the cap is claimed only for a pad that sources the word |
-| The PC's screen and sound (protocol 6) | works on phones and tablets (Home Play cards, PC detail Screen and sound, full-screen Play surface with live touch layers and Play pill, and background PC sound with `mediaPlayback` service and `MediaSession`), verified on emulators (API 24, 27, 28 and 35); Google TV interface waits for phase 3, and real-hardware verification is still pending |
+| The PC's screen and sound (protocol 6) | works on phones, tablets and Google TV / Android TV / Fire TV (Home Play cards and TV lanes, PC detail Screen and sound, full-screen Play surface with live touch layers and phone/TV Play pill, D-pad PIN picker and QR/URL external link screen on TV, and background PC sound with `mediaPlayback` service and `MediaSession` on phones and tablets only), verified on emulators (API 24, 27, 28, 35 and Android TV API 36); real phone and TV hardware verification is still pending |
 | Controller database | bundled copy, fetched update from `dish.tinkernorth.com/controllers/v1/` after launch and every six hours, size and SHA-256 checked, opt-out in Settings |
 | Diagnostics bundle | works; the host `snapshot` is the Satellite's own view from `GET /api/connections/{id}/diagnostics` (Satellite 2.3.0), with the capabilities fallback for older ones |
 | Steam Controllers (USB and Bluetooth LE) | shipped, not verified on hardware (`docs/usb-direct-mode-followups.md`, items 8 to 10) |
 | USB Direct: Xbox One, USB rumble | shipped, not verified on hardware (followups items 1 and 7) |
 | USB Direct: Switch Pro | started by what the pad sends (`SwitchStart`): a pad the kernel started streams untouched, a cold one is walked through the hid-nintendo order. Run on a Pixel 8 (kernel-started pad) by the maintainer; a cold Pro on an Android device is not run, and neither are the 8BitDo adapters and the N64 Online pad (followups item 2) |
-| Distribution | GitHub APK (self-update notice), Google Play AAB (Play Billing tips), Amazon Appstore APK (32-bit Fire tablets through ARM translation) |
+| Distribution | GitHub universal APK (phones, tablets and TVs, self-update notice), Google Play AABs (phone/tablet bundle and separate `-Pdish.playFormFactor=tv` Android TV bundle, Play Billing tips), Amazon Appstore universal APK (32-bit Fire tablets and Fire TV through ARM translation) |
 
 ## 2. Deferred
 
 | Item | Why it waits |
 |---|---|
-| Google TV interface for the PC's screen (D-92) | phone and tablet Play cards, PC detail Screen and sound, Play surface, and background sound are in; Google TV launcher entry, banner, D-pad focus, three-place drawer, and TV lanes come in phase 3 |
+| Forwarding controllers connected to a TV (D-92) | a TV shows the PC's picture and sound while controllers stay paired to Dish on a phone; while TV-attached controllers are not forwarded, four rules hold on TV (no Controllers place in navigation, no bindings or Add a binding on Home, no Forwarded features in Settings, and Set up Dish skipped on launch) and all four lift together if TV controller forwarding is added later |
 | Vendor low-latency decoder keys on real chips | `codec_keys.h` holds keys that other projects report, not the chip makers' own documentation; no phone or television has run them here (Qualcomm, Exynos, MediaTek, Amlogic, HiSilicon). A decoder that refuses them is started without them. The Amlogic HEVC and Realtek decoders are reported to start with `low-latency` and then stop showing pictures, so they are told nothing; what they do without it is unmeasured here |
 | A moving picture on the Android 9 emulator | its H.264 encoder makes black from every input, so `ScreenViewerIntegrationTest` checks there that every frame arrives, is repaired and is shown, and on newer versions also that the picture moves |
 | A picture that stays current on a decoder slower than 100 ms a picture | the protocol lets a viewer be behind for 100 ms at most, so frames that pile up at the start drain slowly there (`VerySlowDecoder` in `viewer_behind_test`: about 50 s at 300 ms a picture). No decoder in use is known to be that slow |

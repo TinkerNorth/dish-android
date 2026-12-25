@@ -23,6 +23,15 @@ lockstep, and do not share a version number.
 
 ### Added
 
+- **Watch and play your PC's screen on Google TV, Android TV, and Amazon
+  Fire TV.** Dish now opens directly on Home on televisions with a D-pad
+  three-place drawer (*Home*, *Connections*, and *Settings*), horizontal
+  16:9 app lanes, a remote-friendly 4-digit PIN picker for pairing, a
+  full-screen play surface with low-latency display mode and a focusable
+  Play pill menu, and an on-screen QR code and web address whenever an
+  external link is opened so Dish never launches a TV browser. Leaving
+  Dish on a TV stops both picture and sound with no background service or
+  notification. Update Satellite too. `[wire-coordinated]`
 - **Play your PC's apps, screen, and sound on phones and tablets.** Paired
   Satellite PCs that allow screen and sound now appear in a *Play* section
   at the top of Home and in a *Screen and sound* section on the PC's page

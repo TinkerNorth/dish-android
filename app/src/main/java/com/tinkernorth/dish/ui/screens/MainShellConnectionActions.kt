@@ -79,14 +79,18 @@ private fun MainShellController.handleSatelliteAction(row: SatelliteRow.Known) {
         }
         PcActionKind.OPEN_MOUSE -> openMouseForSatellite(row)
         PcActionKind.HOW_TO_UPDATE ->
-            hooks.openExternalUrl(
-                deps.context.getString(R.string.url_github),
-                deps.context.getString(R.string.dish_how_to_update),
+            hooks.performSessionAction(
+                ShellSessionAction.OpenExternalUrl(
+                    deps.context.getString(R.string.url_github),
+                    deps.context.getString(R.string.dish_how_to_update),
+                ),
             )
         PcActionKind.UPDATE_DISH ->
-            hooks.openExternalUrl(
-                deps.context.getString(R.string.url_github),
-                deps.context.getString(R.string.dish_update_dish),
+            hooks.performSessionAction(
+                ShellSessionAction.OpenExternalUrl(
+                    deps.context.getString(R.string.url_github),
+                    deps.context.getString(R.string.dish_update_dish),
+                ),
             )
     }
 }

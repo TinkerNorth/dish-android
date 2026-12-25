@@ -1,0 +1,343 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+package com.tinkernorth.dish.ui.screens
+
+import android.os.SystemClock
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.tinkernorth.dish.R
+import com.tinkernorth.dish.ui.kit.DishCallout
+import com.tinkernorth.dish.ui.kit.DishErrorBanner
+import com.tinkernorth.dish.ui.kit.DishEyebrow
+import com.tinkernorth.dish.ui.kit.DishSecondaryButton
+import com.tinkernorth.dish.ui.kit.DishText
+import com.tinkernorth.dish.ui.kit.DishTextButton
+import com.tinkernorth.dish.ui.kit.DishTone
+import com.tinkernorth.dish.ui.kit.DishTvPinPicker
+import com.tinkernorth.dish.ui.kit.TV_PIN_LENGTH
+import com.tinkernorth.dish.ui.kit.TV_SAFE_HORIZONTAL
+import com.tinkernorth.dish.ui.kit.TV_SAFE_VERTICAL
+import com.tinkernorth.dish.ui.kit.TvPinFocusRequesters
+import com.tinkernorth.dish.ui.kit.TvPinPickerState
+import com.tinkernorth.dish.ui.kit.drawDishSurface
+import com.tinkernorth.dish.ui.theme.DishShape
+import com.tinkernorth.dish.ui.theme.DishSpace
+import com.tinkernorth.dish.ui.theme.DishTheme
+import com.tinkernorth.dish.ui.theme.DishType
+import kotlinx.coroutines.delay
+
+@Composable
+internal fun TvPairingCardDialog(
+    ui: PairingSheetUi,
+    onSubmitPin: (String) -> Unit,
+    onRetryApproval: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var pinState by remember(ui.pcName) { mutableStateOf(TvPinPickerState()) }
+    val cellRequesters = remember { TvPinFocusRequesters() }
+    val tryAgainRequester = remember { FocusRequester() }
+    val cancelRequester = remember { FocusRequester() }
+    val remainingSec = rememberTvPairingCountdown(ui.pathBExpiresAtElapsedMs, ui.awaitingApproval)
+
+    LaunchedEffect(ui.wrongPinCount) {
+        if (ui.wrongPinCount > 0) {
+            pinState = TvPinPickerState()
+            requestFocusQuietly(cellRequesters[0])
+        }
+    }
+
+    val tryAgainVisible = !ui.awaitingApproval || remainingSec <= 0
+    val moveBackToCells = remember(cellRequesters, pinState.activeCell) { TvPairingUpToCellsHandler(cellRequesters, pinState.activeCell) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = TV_SAFE_HORIZONTAL, vertical = TV_SAFE_VERTICAL),
+        ) {
+            TvPairingCardSurface(
+                ui = ui,
+                pinState = pinState,
+                onPinStateChange = { pinState = it },
+                remainingSec = remainingSec,
+                tryAgainVisible = tryAgainVisible,
+                cellRequesters = cellRequesters,
+                tryAgainRequester = tryAgainRequester,
+                cancelRequester = cancelRequester,
+                moveBackToCells = moveBackToCells,
+                onSubmitPin = onSubmitPin,
+                onRetryApproval = onRetryApproval,
+                onDismiss = onDismiss,
+            )
+        }
+    }
+}
+
+@Composable
+private fun rememberTvPairingCountdown(
+    expiresAtElapsedMs: Long?,
+    awaitingApproval: Boolean,
+): Int {
+    var remainingSec by remember(expiresAtElapsedMs, awaitingApproval) {
+        mutableIntStateOf(
+            if (awaitingApproval) remainingPairingSeconds(expiresAtElapsedMs, SystemClock.elapsedRealtime()) else 0,
+        )
+    }
+    LaunchedEffect(expiresAtElapsedMs, awaitingApproval) {
+        if (!awaitingApproval || expiresAtElapsedMs == null) {
+            remainingSec = 0
+            return@LaunchedEffect
+        }
+        while (true) {
+            val next = remainingPairingSeconds(expiresAtElapsedMs, SystemClock.elapsedRealtime())
+            remainingSec = next
+            if (next <= 0) break
+            delay(TV_PAIRING_COUNTDOWN_TICK_MS)
+        }
+    }
+    return remainingSec
+}
+
+@Composable
+private fun TvPairingCardSurface(
+    ui: PairingSheetUi,
+    pinState: TvPinPickerState,
+    onPinStateChange: (TvPinPickerState) -> Unit,
+    remainingSec: Int,
+    tryAgainVisible: Boolean,
+    cellRequesters: TvPinFocusRequesters,
+    tryAgainRequester: FocusRequester,
+    cancelRequester: FocusRequester,
+    moveBackToCells: TvPairingUpToCellsHandler,
+    onSubmitPin: (String) -> Unit,
+    onRetryApproval: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = DishTheme.colors
+    val dividerColor = colors.outlineSubtle
+    Column(
+        verticalArrangement = Arrangement.spacedBy(DishSpace.s8),
+        modifier =
+            Modifier
+                .widthIn(max = TV_PAIRING_CARD_MAX_WIDTH)
+                .fillMaxWidth()
+                .drawDishSurface(
+                    shape = DishShape.card,
+                    fillColor = colors.surface,
+                    borderColor = colors.outline,
+                    borderWidth = 1.dp,
+                ).padding(DishSpace.s12),
+    ) {
+        PairingModalHeader(pcName = ui.pcName)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(DishSpace.s12),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .drawBehind {
+                        drawLine(
+                            color = dividerColor,
+                            start = Offset(size.width / 2f, 0f),
+                            end = Offset(size.width / 2f, size.height),
+                            strokeWidth = 1.dp.toPx(),
+                        )
+                    },
+        ) {
+            TvPairingPathAColumn(
+                ui = ui,
+                pinState = pinState,
+                onPinStateChange = onPinStateChange,
+                onSubmitPin = onSubmitPin,
+                onMoveFocusPastEnd = { focusControlAfterPinCells(tryAgainVisible, tryAgainRequester, cancelRequester) },
+                cellRequesters = cellRequesters,
+                modifier = Modifier.weight(1f),
+            )
+            TvPairingPathBColumn(
+                clientPin = ui.clientPin,
+                remainingSec = remainingSec,
+                tryAgainVisible = tryAgainVisible,
+                tryAgainRequester = tryAgainRequester,
+                onUpToCells = moveBackToCells::handle,
+                onRetryApproval = onRetryApproval,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        TvPairingCardFooter(
+            deviceName = ui.deviceName,
+            cancelRequester = cancelRequester,
+            onUpToCells = moveBackToCells::handle,
+            onDismiss = onDismiss,
+        )
+    }
+}
+
+@Composable
+private fun TvPairingPathAColumn(
+    ui: PairingSheetUi,
+    pinState: TvPinPickerState,
+    onPinStateChange: (TvPinPickerState) -> Unit,
+    onSubmitPin: (String) -> Unit,
+    onMoveFocusPastEnd: () -> Unit,
+    cellRequesters: TvPinFocusRequesters,
+    modifier: Modifier = Modifier,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s4), modifier = modifier) {
+        DishEyebrow(text = stringResource(id = R.string.dish_enter_the_pin_from_the_pc))
+        DishTvPinPicker(
+            state = pinState,
+            onStateChange = onPinStateChange,
+            onSubmit = onSubmitPin,
+            onMoveFocusPastEnd = onMoveFocusPastEnd,
+            enabled = !ui.submittingPin,
+            isError = ui.errorMessage != null,
+            cellFocusRequesters = cellRequesters,
+        )
+        if (ui.errorMessage != null) {
+            DishErrorBanner(message = ui.errorMessage)
+        }
+        if (ui.wrongPinCount >= TV_WRONG_PIN_ROTATION_THRESHOLD) {
+            DishCallout(
+                message = stringResource(id = R.string.pair_sheet_pin_rotated_hint),
+                tone = DishTone.WARNING,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TvPairingPathBColumn(
+    clientPin: String,
+    remainingSec: Int,
+    tryAgainVisible: Boolean,
+    tryAgainRequester: FocusRequester,
+    onUpToCells: (KeyEvent) -> Boolean,
+    onRetryApproval: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = DishTheme.colors
+    val spokenCode = remember(clientPin) { clientPin.toCharArray().joinToString(separator = ", ") }
+    Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s4), modifier = modifier) {
+        DishEyebrow(text = stringResource(id = R.string.pair_sheet_confirm_on_pc_eyebrow))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            DishText(
+                text = clientPin,
+                style = DishType.numeric,
+                color = colors.primary,
+                modifier = Modifier.semantics { contentDescription = spokenCode },
+            )
+            if (tryAgainVisible) {
+                DishTextButton(
+                    text = stringResource(id = R.string.dish_try_again),
+                    onClick = onRetryApproval,
+                    modifier =
+                        Modifier
+                            .focusRequester(tryAgainRequester)
+                            .onPreviewKeyEvent(onUpToCells),
+                )
+            } else {
+                DishText(
+                    text = formatPairingCountdown(remainingSec),
+                    style = DishType.monoDetail,
+                    color = colors.muted,
+                )
+            }
+        }
+        DishText(
+            text = stringResource(id = R.string.dish_confirm_code_on_the_pc),
+            style = DishType.detail,
+            color = colors.muted,
+        )
+    }
+}
+
+@Composable
+private fun TvPairingCardFooter(
+    deviceName: String,
+    cancelRequester: FocusRequester,
+    onUpToCells: (KeyEvent) -> Boolean,
+    onDismiss: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        DishText(
+            text = stringResource(id = R.string.pair_sheet_device_name_shown, deviceName),
+            style = DishType.caption,
+            color = DishTheme.colors.muted,
+            modifier = Modifier.weight(1f),
+        )
+        DishSecondaryButton(
+            text = stringResource(id = R.string.dish_cancel),
+            onClick = onDismiss,
+            modifier =
+                Modifier
+                    .focusRequester(cancelRequester)
+                    .onPreviewKeyEvent(onUpToCells),
+        )
+    }
+}
+
+private fun focusControlAfterPinCells(
+    tryAgainVisible: Boolean,
+    tryAgainRequester: FocusRequester,
+    cancelRequester: FocusRequester,
+) {
+    val nextRequester = if (tryAgainVisible) tryAgainRequester else cancelRequester
+    requestFocusQuietly(nextRequester)
+}
+
+private class TvPairingUpToCellsHandler(
+    private val cellRequesters: TvPinFocusRequesters,
+    private val activeCell: Int,
+) {
+    fun handle(event: KeyEvent): Boolean {
+        if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
+            requestFocusQuietly(cellRequesters[activeCell.coerceIn(0, TV_PIN_LENGTH - 1)])
+            return true
+        }
+        return false
+    }
+}
+
+private const val TV_PAIRING_COUNTDOWN_TICK_MS = 1_000L
+private const val TV_WRONG_PIN_ROTATION_THRESHOLD = 3
+private val TV_PAIRING_CARD_MAX_WIDTH = 720.dp

@@ -31,18 +31,14 @@ import org.junit.Test
 
 class TvPlaySurfaceKeysAndMenuTest {
     @Test
-    fun `classifyTvPlayKey routes strictly by keyCode including Back and Stop and swallows every gamepad button`() {
-        // Back and Media Stop ALWAYS leave, even if sent from a gamepad device (source is never checked).
+    fun `classifyTvPlayKey routes Back, Stop, Select, Menu, D-pad, media, and system keys`() {
         assertEquals(TvPlayKeyAction.LEAVE, classifyTvPlayKey(KeyEvent.KEYCODE_BACK))
         assertEquals(TvPlayKeyAction.LEAVE, classifyTvPlayKey(KeyEvent.KEYCODE_MEDIA_STOP))
-
-        // Select / Menu open the TV pill menu.
         assertEquals(TvPlayKeyAction.OPEN_MENU, classifyTvPlayKey(KeyEvent.KEYCODE_DPAD_CENTER))
         assertEquals(TvPlayKeyAction.OPEN_MENU, classifyTvPlayKey(KeyEvent.KEYCODE_ENTER))
         assertEquals(TvPlayKeyAction.OPEN_MENU, classifyTvPlayKey(KeyEvent.KEYCODE_NUMPAD_ENTER))
         assertEquals(TvPlayKeyAction.OPEN_MENU, classifyTvPlayKey(KeyEvent.KEYCODE_MENU))
 
-        // D-pad directions and media transport keys reveal the pill (never pause).
         val revealKeys =
             listOf(
                 KeyEvent.KEYCODE_DPAD_UP,
@@ -62,7 +58,22 @@ class TvPlaySurfaceKeysAndMenuTest {
             assertEquals("keyCode=$code should reveal pill", TvPlayKeyAction.REVEAL_PILL, classifyTvPlayKey(code))
         }
 
-        // Every gamepad button (including B!) is swallowed so Android never converts B into Back.
+        val passThroughKeys =
+            listOf(
+                KeyEvent.KEYCODE_VOLUME_UP,
+                KeyEvent.KEYCODE_VOLUME_DOWN,
+                KeyEvent.KEYCODE_VOLUME_MUTE,
+                KeyEvent.KEYCODE_POWER,
+                KeyEvent.KEYCODE_TV_POWER,
+                KeyEvent.KEYCODE_HOME,
+            )
+        passThroughKeys.forEach { code ->
+            assertEquals("keyCode=$code should pass through", TvPlayKeyAction.PASS_THROUGH, classifyTvPlayKey(code))
+        }
+    }
+
+    @Test
+    fun `classifyTvPlayKey swallows every gamepad button including B so Android never synthesizes Back`() {
         val gamepadKeys =
             listOf(
                 KeyEvent.KEYCODE_BUTTON_A,
@@ -84,20 +95,6 @@ class TvPlaySurfaceKeysAndMenuTest {
         gamepadKeys.forEach { code ->
             assertTrue(isGamepadButtonKeyCode(code))
             assertEquals("keyCode=$code should swallow", TvPlayKeyAction.SWALLOW_GAMEPAD, classifyTvPlayKey(code))
-        }
-
-        // Volume and power pass through to the TV OS.
-        val passThroughKeys =
-            listOf(
-                KeyEvent.KEYCODE_VOLUME_UP,
-                KeyEvent.KEYCODE_VOLUME_DOWN,
-                KeyEvent.KEYCODE_VOLUME_MUTE,
-                KeyEvent.KEYCODE_POWER,
-                KeyEvent.KEYCODE_TV_POWER,
-                KeyEvent.KEYCODE_HOME,
-            )
-        passThroughKeys.forEach { code ->
-            assertEquals("keyCode=$code should pass through", TvPlayKeyAction.PASS_THROUGH, classifyTvPlayKey(code))
         }
     }
 

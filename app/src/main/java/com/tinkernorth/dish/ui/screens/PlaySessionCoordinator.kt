@@ -328,7 +328,12 @@ class PlaySessionCoordinator internal constructor(
         connectionId: String,
         currentlyOn: Boolean,
     ) {
-        if (isTelevision && screenController.screens.screenOf(connectionId)?.viewing?.picture == null) return
+        val pictureHere =
+            screenController.screens
+                .screenOf(connectionId)
+                ?.viewing
+                ?.picture != null
+        if (isTelevision && !pictureHere) return
         scope.launch {
             val result =
                 if (currentlyOn) {

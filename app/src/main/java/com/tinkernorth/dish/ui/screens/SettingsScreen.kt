@@ -36,8 +36,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -343,9 +341,7 @@ private fun LazyListScope.settingsSectionsForPlatform(
     item(key = "s2_appearance", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_appearance) }
     item(key = "s2_appearance_card", contentType = "settings_chip_card") { SettingsAppearanceCard(ui.themeMode, onIntent) }
     if (!isTv) {
-        item(key = "s3_forwarded", contentType = "section_header") {
-            SettingsSectionEyebrow(R.string.settings_section_forwarded_features)
-        }
+        item(key = "s3_forwarded", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_forwarded_features) }
         item(key = "s3_forwarded_card", contentType = "settings_forwarded_card") {
             SettingsForwardedFeaturesCard(
                 ui.globalFeatures,
@@ -364,43 +360,19 @@ private fun LazyListScope.settingsSectionsForPlatform(
             SettingsPowerLeaveCard(ui.leaveBehavior, ui.canFloatTile, ui.leaveDetailText, DishCardGroupPosition.BOTTOM, onIntent)
         }
         item(key = "s5_platform", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_platform_input) }
-        item(key = "s5_platform_card", contentType = "settings_platform_card") {
-            SettingsPlatformSection(ui.usbPreferences, onIntent)
-        }
+        item(key = "s5_platform_card", contentType = "settings_platform_card") { SettingsPlatformSection(ui.usbPreferences, onIntent) }
     }
     if (!isTv || ui.appUpdatesSupported) {
         item(key = "s6_updates", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_updates_and_db) }
         if (ui.appUpdatesSupported) {
-            item(key = "s6_app_update_card", contentType = "settings_switch_card") {
-                SettingsAppUpdatesCard(
-                    ui.appUpdateChecksEnabled,
-                    ui.appUpdateTitle,
-                    ui.appUpdateBody,
-                    ui.appUpdateActionable,
-                    onIntent,
-                    if (isTv) DishCardGroupPosition.SINGLE else DishCardGroupPosition.TOP,
-                )
-            }
+            item(key = "s6_app_update_card", contentType = "settings_switch_card") { SettingsAppUpdatesCardFromUi(ui, isTv, onIntent) }
         }
         if (!isTv) {
-            item(key = "s6_controller_db_card", contentType = "settings_switch_card") {
-                val dbPos = if (ui.appUpdatesSupported) DishCardGroupPosition.BOTTOM else DishCardGroupPosition.SINGLE
-                SettingsControllerDbCard(
-                    ui.controllerDbChecksEnabled,
-                    ui.controllerDbStatusText,
-                    ui.controllerDbCheckActionable,
-                    onIntent,
-                    dbPos,
-                )
-            }
+            item(key = "s6_controller_db_card", contentType = "settings_switch_card") { SettingsControllerDbCardFromUi(ui, onIntent) }
         }
     }
     item(key = "s7_setup", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_setup) }
-    if (isTv) {
-        settingsSetupAndHelpItemsForPlatform(this, ui.notificationsStateText, ui.notificationsActionText, onIntent, false, isTelevision = true)
-    } else {
-        settingsSetupAndHelpItems(this, ui.notificationsStateText, ui.notificationsActionText, onIntent, ui.canRequestQuickSettingsTile)
-    }
+    settingsSetupSectionItems(this, ui, isTv, onIntent)
     item(key = "s8_diagnostics", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_diagnostics) }
     settingsDiagnosticsItems(this, ui.crashReportingEnabled, onIntent)
     item(key = "s9_about", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_about_and_support) }
@@ -415,29 +387,6 @@ private fun SettingsSectionEyebrow(
         text = stringResource(id = titleRes),
         modifier = Modifier.padding(top = DishSpace.s5, bottom = DishSpace.s2),
     )
-}
-
-@Composable
-private fun SettingsHeaderRow(
-    showTitle: Boolean,
-    compactHeight: Boolean,
-    headerAccessory: (@Composable () -> Unit)?,
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(DishSpace.s4),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        if (showTitle) {
-            DishText(
-                text = stringResource(id = R.string.settings_title),
-                style = if (compactHeight) DishType.title else DishType.display,
-                color = DishTheme.colors.onSurface,
-                modifier = Modifier.weight(1f).semantics { heading() },
-            )
-        }
-        headerAccessory?.invoke()
-    }
 }
 
 @Composable

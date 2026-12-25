@@ -21,14 +21,12 @@ import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManag
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.notification.DishNotifications
 import com.tinkernorth.dish.source.screen.ScreenController
+import com.tinkernorth.dish.source.system.isTelevision
 import com.tinkernorth.dish.ui.common.DishNavigator
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
 import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
-import com.tinkernorth.dish.ui.connections.ParsedHostPort
-import com.tinkernorth.dish.ui.connections.ParsedSatelliteAddress
 import com.tinkernorth.dish.ui.connections.SatelliteRow
 import com.tinkernorth.dish.ui.main.ConfigureBindingsViewModel
-import com.tinkernorth.dish.ui.main.ControllerRow
 import com.tinkernorth.dish.ui.main.DishDeepLink
 import com.tinkernorth.dish.ui.main.LogicalControllerIdentity
 import com.tinkernorth.dish.ui.main.MainUiState
@@ -100,8 +98,8 @@ internal class MainShellDeps(
     val notifications: DishNotifications,
     val nav: DishNavigator,
     val localNetworkNeedsPermission: StateFlow<Boolean> = MutableStateFlow(false),
-    val isTelevision: Boolean = false,
 ) {
+    val isTelevision: Boolean get() = context.isTelevision()
     val mainViewModel: MainViewModel get() = viewModels.main
     val connectionsViewModel: ConnectionsViewModel get() = viewModels.connections
     val detailViewModel: ControllerDetailViewModel get() = viewModels.detail
@@ -293,9 +291,11 @@ internal class MainShellController(
                 navViewModel.update { it.copy(showAddAddressSheet = false, addAddressPrefill = null) }
             ShellIntent.AddBluetoothHost -> if (!deps.isTelevision) hooks.addBluetoothHost()
             ShellIntent.OpenGetSatellite ->
-                hooks.openExternalUrl(
-                    deps.context.getString(R.string.url_github),
-                    deps.context.getString(R.string.connections_get_satellite),
+                hooks.performSessionAction(
+                    ShellSessionAction.OpenExternalUrl(
+                        deps.context.getString(R.string.url_github),
+                        deps.context.getString(R.string.connections_get_satellite),
+                    ),
                 )
             is ShellIntent.BlockerAction -> hooks.onBlockerAction(intent.blockerId)
             is ShellIntent.SelectConnection ->
@@ -650,121 +650,14 @@ internal class MainShellController(
         }
     }
 
-    internal fun openButtonRemapFor(slotId: String) {
-        navViewModel.update { it.copy(showingRemapForSlotId = slotId) }
-    }
-
     internal fun openAddAddressSheet(prefill: AddAddressPrefill? = null) {
         navViewModel.update { it.copy(showAddAddressSheet = true, addAddressPrefill = prefill) }
-    }
-
-    internal fun performUnbind(
-        slotId: String,
-        mainUi: MainUiState,
-    ) {
-        val row = findRow(slotId, mainUi)
-        val streaming = row != null && deps.detailViewModel.detailFor(row).isStreaming
-        val token = deps.detailViewModel.unbindWithUndo(slotId) ?: return
-        if (!streaming) hooks.showUnbindUndoToast(token)
-    }
-
-    suspend fun submitManualSatellite(address: ParsedSatelliteAddress): CustomConnectionSubmitResult {
-        val editingId = state.value.addAddressPrefill?.editingConnectionId
-        return if (editingId != null) {
-            deps.connectionsViewModel.updateRememberedSatelliteAddress(
-                connectionId = editingId,
-                address = address,
-                onHostIdChanged = ::repointSelectedConnectionId,
-                onPairingRequired = ::openPairing,
-            )
-        } else {
-            deps.connectionsViewModel.submitManualSatellite(address, onPairingRequired = ::openPairing)
-        }
-    }
-
-    suspend fun submitManualMoonlight(hostPort: ParsedHostPort): CustomConnectionSubmitResult {
-        val editingId = state.value.addAddressPrefill?.editingConnectionId
-        return if (editingId != null) {
-            deps.connectionsViewModel.updateRememberedMoonlightAddress(
-                connectionId = editingId,
-                hostPort = hostPort,
-                onHostIdChanged = ::repointSelectedConnectionId,
-                onPairMoonlight = hooks::pairMoonlight,
-            )
-        } else {
-            deps.connectionsViewModel.submitManualMoonlight(hostPort, onPairMoonlight = hooks::pairMoonlight)
-        }
-    }
-
-    private fun repointSelectedConnectionId(
-        expectedOldId: String,
-        newConnectionId: String,
-    ) {
-        navViewModel.update { current ->
-            if (current.selectedConnectionId == expectedOldId) {
-                current.copy(selectedConnectionId = newConnectionId)
-            } else {
-                current
-            }
-        }
-    }
-
-    private fun submitPairingPin(pin: String) {
-        val active = state.value.activePairing ?: return
-        navViewModel.update { it.copy(activePairing = active.copy(submittingPin = true, errorMessage = null)) }
-        deps.satellite.pairWithPin(active.server, pin)
-    }
-
-    private fun retryPairingApproval() {
-        val active = state.value.activePairing ?: return
-        val deadline = SystemClock.elapsedRealtime() + PAIRING_COUNTDOWN_MS
-        navViewModel.update {
-            it.copy(
-                activePairing =
-                    active.copy(
-                        awaitingApproval = true,
-                        expiresAtElapsedMs = deadline,
-                        errorMessage = null,
-                    ),
-            )
-        }
-        deps.satellite.requestApproval(active.server, active.clientPin)
     }
 
     internal fun openUpdateDownload() {
         val url = deps.settingsViewModel.checkOrDownloadUrl() ?: return
         hooks.openExternalUrl(url)
     }
-
-    internal fun openGamepadFor(
-        slotId: String,
-        mainUi: MainUiState,
-    ) {
-        val cid =
-            mainUi.slots.firstOrNull { it.id == slotId }?.boundConnectionId ?: run {
-                deps.notifications.info(
-                    glyph = R.drawable.ic_gamepad,
-                    title = deps.context.getString(R.string.notif_bind_first_title),
-                    key = "bind-first",
-                )
-                return
-            }
-        openGamepadOrPlaySurface(cid, slotId)
-    }
-
-    internal fun openTouchpadFor(
-        slotId: String,
-        mainUi: MainUiState,
-    ) {
-        val cid = mainUi.slots.firstOrNull { it.id == slotId }?.boundConnectionId ?: return
-        if (mainUi.pointerBySlot[slotId]?.touchpadOpenable != true) return
-        openTouchpadOrPlaySurface(cid, slotId)
-    }
-
-    internal fun findRow(
-        slotId: String,
-        mainUi: MainUiState,
-    ): ControllerRow? = deps.mainViewModel.rowFor(slotId) ?: controllerRowsFrom(mainUi).firstOrNull { it.slot.id == slotId }
 }
 
 sealed interface ShellSessionAction {
@@ -787,6 +680,11 @@ sealed interface ShellSessionAction {
     data class ShowNotice(
         @param:StringRes val messageRes: Int,
     ) : ShellSessionAction
+
+    data class OpenExternalUrl(
+        val url: String,
+        val title: String,
+    ) : ShellSessionAction
 }
 
 internal interface MainShellActivityHooks {
@@ -807,11 +705,6 @@ internal interface MainShellActivityHooks {
     fun pairMoonlight(host: MoonlightHost)
 
     fun openExternalUrl(url: String)
-
-    fun openExternalUrl(
-        url: String,
-        title: String,
-    ) = openExternalUrl(url)
 
     fun showUnbindUndoToast(token: UnboundUndoToken)
 }

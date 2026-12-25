@@ -367,3 +367,27 @@ fun formatPictureFigures(
     fps: Int,
     delayMs: Long,
 ): String = String.format(Locale.ROOT, "%d × %d · %d fps · %d ms", width, height, fps, delayMs)
+
+internal data class PlayCardDerivedContext(
+    val unreachable: Boolean,
+    val falters: Boolean,
+    val refusal: PlayCardStatus?,
+    val knowsLiveState: Boolean,
+    val effectiveState: ScreenState?,
+    val picturePlace: ScreenPlace,
+    val pictureElsewhere: Boolean,
+    val noSound: Boolean,
+    val soundHere: Boolean,
+    val silent: Boolean,
+)
+
+internal data class PlayCardActionFacts(
+    val showSoundHere: Boolean,
+    val soundOn: Boolean,
+    val soundSpeaker: PlaySoundSpeaker,
+    val soundEnabled: Boolean,
+    val soundDisabledByNoSound: Boolean,
+    val showStop: Boolean,
+    val stopEnabled: Boolean,
+    val fix: PlayCardFix?,
+)

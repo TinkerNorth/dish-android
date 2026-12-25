@@ -10,11 +10,6 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.source.notification.DishNotifications
 import com.tinkernorth.dish.source.system.isTelevision
 
-internal enum class ExternalLinkTarget {
-    TV_WEB_ADDRESS,
-    BROWSER,
-}
-
 internal fun externalLinkTargetFor(isTelevision: Boolean): ExternalLinkTarget =
     if (isTelevision) ExternalLinkTarget.TV_WEB_ADDRESS else ExternalLinkTarget.BROWSER
 

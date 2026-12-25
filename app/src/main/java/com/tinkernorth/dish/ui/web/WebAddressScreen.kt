@@ -111,31 +111,44 @@ fun WebAddressScreen(
                         .focusable()
                         .semantics { heading() },
             )
-            if (isWide) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(QR_TO_TEXT_GAP),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (qrMatrix != null) {
-                        WebAddressQrPlate(matrix = qrMatrix)
-                    }
-                    WebAddressDetails(
-                        formattedUrl = formattedUrl,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            } else {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(QR_TO_TEXT_GAP),
-                ) {
-                    if (qrMatrix != null) {
-                        WebAddressQrPlate(matrix = qrMatrix)
-                    }
-                    WebAddressDetails(formattedUrl = formattedUrl)
-                }
+            WebAddressBody(
+                isWide = isWide,
+                qrMatrix = qrMatrix,
+                formattedUrl = formattedUrl,
+            )
+        }
+    }
+}
+
+@Composable
+private fun WebAddressBody(
+    isWide: Boolean,
+    qrMatrix: QrCodeMatrix?,
+    formattedUrl: String,
+) {
+    if (isWide) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(QR_TO_TEXT_GAP),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (qrMatrix != null) {
+                WebAddressQrPlate(matrix = qrMatrix)
             }
+            WebAddressDetails(
+                formattedUrl = formattedUrl,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    } else {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(QR_TO_TEXT_GAP),
+        ) {
+            if (qrMatrix != null) {
+                WebAddressQrPlate(matrix = qrMatrix)
+            }
+            WebAddressDetails(formattedUrl = formattedUrl)
         }
     }
 }

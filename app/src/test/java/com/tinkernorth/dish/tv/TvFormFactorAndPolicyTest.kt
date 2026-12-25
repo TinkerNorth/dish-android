@@ -223,43 +223,31 @@ class TvFormFactorAndPolicyTest {
     }
 
     @Test
-    fun `SoundAloneCoordinator and StreamingServiceController never start background sound or FGS on a TV`() =
+    fun `SoundAloneCoordinator never starts background sound or MediaSession on a TV`() =
         runTest {
             val context = mockk<Context>(relaxed = true)
             val screenStore = PcScreenStore()
-            val screenController =
-                mockk<ScreenController>(relaxed = true) {
-                    every { screens } returns screenStore
-                }
+            val screenController = mockk<ScreenController>(relaxed = true) { every { screens } returns screenStore }
             val hub =
                 mockk<ConnectionCoordinator>(relaxed = true) {
                     every { connections } returns
                         MutableStateFlow(
                             listOf(
-                                ConnectionSummary(
-                                    "pc-1",
-                                    ConnectionKind.SATELLITE,
-                                    "Den PC",
-                                    "10.0.0.5",
-                                    LinkState.Connected,
-                                    emptyList(),
-                                ),
+                                ConnectionSummary("pc-1", ConnectionKind.SATELLITE, "Den PC", "10.0.0.5", LinkState.Connected, emptyList()),
                             ),
                         )
                 }
             val mediaSession = mockk<SoundMediaSession>(relaxed = true)
-            val liveness = StreamingServiceLiveness()
             val tvSound =
                 SoundAloneCoordinator(
                     context = context,
                     screenController = screenController,
                     hub = hub,
                     mediaSession = mediaSession,
-                    serviceLiveness = liveness,
+                    serviceLiveness = StreamingServiceLiveness(),
                     scope = backgroundScope,
                     tvFormFactor = TvFormFactor(isTelevision = true),
                 )
-
             tvSound.start()
             val grant = ScreenGrant(asked = true, granted = true)
             screenStore.update("pc-1", grant) {
@@ -283,24 +271,24 @@ class TvFormFactorAndPolicyTest {
             verify(exactly = 0) { mediaSession.setCallbacks(any(), any()) }
             verify(exactly = 0) { mediaSession.sync(any()) }
             verify(exactly = 0) { context.startService(any()) }
+        }
 
-            val slots = MutableStateFlow(1)
-            val playingSound = MutableStateFlow(true)
+    @Test
+    fun `StreamingServiceController never starts foreground service on a TV`() =
+        runTest {
+            val context = mockk<Context>(relaxed = true)
             val wakeState =
                 mockk<WakeStateController> {
-                    every { streamingSlotCount } returns slots
-                    every { isPlayingSoundAlone } returns playingSound
+                    every { streamingSlotCount } returns MutableStateFlow(1)
+                    every { isPlayingSoundAlone } returns MutableStateFlow(true)
                 }
-            val usb =
-                mockk<UsbGamepadManager> {
-                    every { controllersByUnit } returns MutableStateFlow(emptyMap())
-                }
+            val usb = mockk<UsbGamepadManager> { every { controllersByUnit } returns MutableStateFlow(emptyMap()) }
             val probe =
                 StreamingServiceController(
                     context = context,
                     wakeState = wakeState,
                     usbGamepadManager = usb,
-                    liveness = liveness,
+                    liveness = StreamingServiceLiveness(),
                     crashReporting = mockk<CrashReportingController>(relaxed = true),
                     scope = backgroundScope,
                     tvFormFactor = TvFormFactor(isTelevision = true),
@@ -347,62 +335,25 @@ class TvFormFactorAndPolicyTest {
     @Test
     fun `PlaySessionCoordinator on TV always calls playHere, never auto-binds controllers, and rejects sound alone`() =
         runTest {
-            val screenStore = PcScreenStore()
-            val otherTv = ScreenPlace.Cast(target = "tv-2", name = "Bedroom TV", sentBySelf = false)
-            val grant = ScreenGrant(asked = true, granted = true)
-            screenStore.update("pc-1", grant) {
-                PcScreen(
-                    grant = grant,
-                    state =
-                        ScreenState(
-                            epoch = 2L,
-                            apps = listOf(ScreenApp("desktop", ScreenAppKind.DESKTOP, "Desktop", running = true)),
-                            app = CurrentApp("desktop", starting = false),
-                            video = otherTv,
-                            audio = ScreenSound(otherTv, SoundRoute.WITH_THE_PICTURE),
-                        ),
-                    viewing = null,
-                )
-            }
+            val screenStore = tvPcScreenStoreWithCastPicture()
             val screenController =
                 mockk<ScreenController>(relaxed = true) {
                     every { screens } returns screenStore
                     coEvery { playHere("pc-1", "desktop") } returns ScreenResult.DONE
                 }
             val hub = mockk<ConnectionCoordinator>(relaxed = true)
-            val coordinator =
-                PlaySessionCoordinator(
-                    screenController = screenController,
-                    hub = hub,
-                    scope = this,
-                    clockMs = { 1000L },
-                    isTelevision = true,
-                )
+            val coordinator = PlaySessionCoordinator(screenController, hub, this, { 1000L }, isTelevision = true)
             val emitted = mutableListOf<PlayUiEvent>()
             val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { coordinator.events.collect(emitted::add) }
             runCurrent()
 
+            val pad = AutoBindCandidate("pad-1", "DualSense", isPhysical = true, isDisconnecting = false, boundConnectionId = null)
             coordinator.onTileOrAppPlay(
                 connectionId = "pc-1",
                 appId = "desktop",
                 linkState = PlayCardLinkState.ONLINE,
                 origin = PendingPlayOrigin.Home,
-                bindContext =
-                    PlayAutoBindContext(
-                        pcName = "Den PC",
-                        candidates =
-                            listOf(
-                                AutoBindCandidate(
-                                    slotId = "pad-1",
-                                    name = "DualSense",
-                                    isPhysical = true,
-                                    isDisconnecting = false,
-                                    boundConnectionId = null,
-                                ),
-                            ),
-                        usedSlots = 0,
-                        maxSlots = 16,
-                    ),
+                bindContext = PlayAutoBindContext("Den PC", listOf(pad), usedSlots = 0, maxSlots = 16),
             )
             advanceUntilIdle()
 
@@ -411,11 +362,30 @@ class TvFormFactorAndPolicyTest {
             verify(exactly = 0) { hub.bind(any(), any(), any()) }
             assertEquals(listOf(PlayUiEvent.OpenPlaySurface("pc-1")), emitted)
 
-            // Sound alone (without picture here) is a no-op on TV.
             coordinator.onSoundHereToggle("pc-1", currentlyOn = false)
             advanceUntilIdle()
             coVerify(exactly = 0) { screenController.takeTheSoundHere(any()) }
-
             collector.cancel()
         }
+
+    private fun tvPcScreenStoreWithCastPicture(): PcScreenStore {
+        val screenStore = PcScreenStore()
+        val otherTv = ScreenPlace.Cast(target = "tv-2", name = "Bedroom TV", sentBySelf = false)
+        val grant = ScreenGrant(asked = true, granted = true)
+        screenStore.update("pc-1", grant) {
+            PcScreen(
+                grant = grant,
+                state =
+                    ScreenState(
+                        epoch = 2L,
+                        apps = listOf(ScreenApp("desktop", ScreenAppKind.DESKTOP, "Desktop", running = true)),
+                        app = CurrentApp("desktop", starting = false),
+                        video = otherTv,
+                        audio = ScreenSound(otherTv, SoundRoute.WITH_THE_PICTURE),
+                    ),
+                viewing = null,
+            )
+        }
+        return screenStore
+    }
 }
