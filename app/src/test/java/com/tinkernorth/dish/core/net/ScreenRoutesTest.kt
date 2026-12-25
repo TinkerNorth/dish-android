@@ -3,8 +3,8 @@
 
 package com.tinkernorth.dish.core.net
 
-import com.tinkernorth.dish.core.model.ScreenPutDto
 import com.tinkernorth.dish.core.model.ScreenState
+import com.tinkernorth.dish.core.model.ScreenWriteDto
 import com.tinkernorth.dish.core.model.ViewerAudioDto
 import com.tinkernorth.dish.core.model.ViewerDisplayDto
 import com.tinkernorth.dish.core.model.ViewerDto
@@ -23,7 +23,8 @@ class ScreenRoutesTest {
     ) = screenStateAnswer(json, HttpReply(status, body, null))
 
     @Test
-    fun `a write goes out as the contract spells it`() {
+    fun `a write goes out as POST with only the fields the person changed`() {
+        assertEquals("POST", ScreenRoute.Write.method)
         val viewer =
             ViewerDto(
                 port = 50_734,
@@ -35,21 +36,21 @@ class ScreenRoutesTest {
                 link = "wifi",
             )
         assertEquals(
-            """{"app":"steamBigPicture","video":"self","audio":"picture","keep":2915131307,"viewer":{"port":50734,""" +
+            """{"app":"steamBigPicture","video":"self","keep":2915131307,"viewer":{"port":50734,""" +
                 """"salt":"0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",""" +
                 """"video":[{"codec":"hevc","maxWidth":3840,"maxHeight":2160,"maxFps":120}],""" +
                 """"display":{"width":2400,"height":1080,"refreshHz":120},"audio":{"codecs":["opus"],"maxChannels":2},""" +
                 """"aead":["aes256gcm","chacha20poly1305"],"link":"wifi"}}""",
-            screenPutBody(ScreenPutDto("steamBigPicture", "self", "picture", keep = 2_915_131_307, viewer = viewer)),
+            screenWriteBody(ScreenWriteDto(app = "steamBigPicture", video = "self", keep = 2_915_131_307, viewer = viewer)),
         )
     }
 
     @Test
-    fun `a write that lands nothing here names no stream and no viewer`() {
-        assertEquals(
-            """{"app":"desktop","video":"none","audio":"none"}""",
-            screenPutBody(ScreenPutDto("desktop", "none", "none")),
-        )
+    fun `sparse writes leave untouched fields, stream and viewer out`() {
+        assertEquals("""{"audio":"none"}""", screenWriteBody(ScreenWriteDto(audio = "none")))
+        assertEquals("""{"video":"none"}""", screenWriteBody(ScreenWriteDto(video = "none")))
+        assertEquals("""{"app":"playnite"}""", screenWriteBody(ScreenWriteDto(app = "playnite")))
+        assertEquals("""{"audio":"none","keep":7}""", screenWriteBody(ScreenWriteDto(audio = "none", keep = 7)))
     }
 
     @Test

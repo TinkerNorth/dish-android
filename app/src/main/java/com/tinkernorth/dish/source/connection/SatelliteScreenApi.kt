@@ -5,15 +5,15 @@ package com.tinkernorth.dish.source.connection
 
 import com.tinkernorth.dish.core.model.CastTargets
 import com.tinkernorth.dish.core.model.DiscoveredServer
-import com.tinkernorth.dish.core.model.ScreenPutDto
 import com.tinkernorth.dish.core.model.ScreenState
+import com.tinkernorth.dish.core.model.ScreenWriteDto
 import com.tinkernorth.dish.core.net.DiscoveryGateway
 import com.tinkernorth.dish.core.net.HttpReply
 import com.tinkernorth.dish.core.net.ScreenAnswer
 import com.tinkernorth.dish.core.net.ScreenRoute
 import com.tinkernorth.dish.core.net.castTargetsAnswer
-import com.tinkernorth.dish.core.net.screenPutBody
 import com.tinkernorth.dish.core.net.screenStateAnswer
+import com.tinkernorth.dish.core.net.screenWriteBody
 import kotlinx.serialization.json.Json
 import java.util.Locale
 import javax.inject.Inject
@@ -40,8 +40,8 @@ class SatelliteScreenApi
 
         suspend fun write(
             id: String,
-            put: ScreenPutDto,
-        ): ScreenAnswer<ScreenState> = screenStateAnswer(json, ask(id, ScreenRoute.Write, screenPutBody(put)))
+            write: ScreenWriteDto,
+        ): ScreenAnswer<ScreenState> = screenStateAnswer(json, ask(id, ScreenRoute.Write, screenWriteBody(write)))
 
         suspend fun closeApp(
             id: String,

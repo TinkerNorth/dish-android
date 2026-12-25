@@ -87,6 +87,7 @@ TEST(ScreenWire, WritesEachReport) {
     r.highestPacket = 0x10;
     r.receivedPackets = 3;
     r.echoSendTimeUs = 5000000;
+    r.echoArrivalUs = 20000603;
     r.holdUs = 350;
     r.pipelineUs = 4200;
     r.timingCount = 2;
@@ -100,6 +101,7 @@ TEST(ScreenWire, WritesEachReport) {
     r.highestPacket = 70000;
     r.receivedPackets = 69990;
     r.echoSendTimeUs = 5016000;
+    r.echoArrivalUs = 0x00000203U;
     r.holdUs = saturate16(70000);
     r.maxLossRun = 3;
     r.pipelineUs = 5100;
@@ -116,6 +118,7 @@ TEST(ScreenWire, WritesEachReport) {
     unseen.highestPacket = 9;
     unseen.receivedPackets = 7;
     unseen.echoSendTimeUs = 40000;
+    unseen.echoArrivalUs = 15041200;
     unseen.holdUs = 20;
     unseen.maxLossRun = 2;
     unseen.gapFrame = 1;
@@ -137,12 +140,28 @@ TEST(ScreenWire, WritesEachReport) {
     behind.highestPacket = 71000;
     behind.receivedPackets = 70990;
     behind.echoSendTimeUs = 5033000;
+    behind.echoArrivalUs = 20034000;
     behind.holdUs = 900;
     behind.pipelineUs = 41000;
+    behind.decode10us = 2150;
     behind.timingCount = 2;
     behind.timings[0] = timing(1200, 20000123, 480, 34);
     behind.timings[1] = timing(1199, 19983456, 70000, 31);
     EXPECT_EQ(toHex(out.data(), encodeReport(out.data(), behind)), inner("report-behind"));
+
+    Report slowest;
+    slowest.behind = true;
+    slowest.ackFrame = 1190;
+    slowest.ackMask = 0xFFFFFFFFU;
+    slowest.highestFrame = 1200;
+    slowest.highestPacket = 72000;
+    slowest.receivedPackets = 71990;
+    slowest.echoSendTimeUs = 5049000;
+    slowest.echoArrivalUs = 20050100;
+    slowest.holdUs = 40;
+    slowest.pipelineUs = saturate16(70000);
+    slowest.decode10us = saturate16(70000);
+    EXPECT_EQ(toHex(out.data(), encodeReport(out.data(), slowest)), inner("report-slowest-decode"));
 }
 
 TEST(ScreenWire, ReadsThePongTheIdleTheProbeAndTheEnd) {

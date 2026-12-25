@@ -16,10 +16,10 @@ import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.ScreenAppKind
 import com.tinkernorth.dish.core.model.ScreenGrant
 import com.tinkernorth.dish.core.model.ScreenPlace
-import com.tinkernorth.dish.core.model.ScreenPutDto
 import com.tinkernorth.dish.core.model.ScreenSound
 import com.tinkernorth.dish.core.model.ScreenState
 import com.tinkernorth.dish.core.model.ScreenStream
+import com.tinkernorth.dish.core.model.ScreenWriteDto
 import com.tinkernorth.dish.core.model.SoundRoute
 import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.core.model.VideoCodec
@@ -132,7 +132,7 @@ class ScreenControllerTest {
     private val controller =
         ScreenController(api, facts, viewers, device, satellites, native, scope, screens, remembered)
 
-    private val puts = mutableListOf<ScreenPutDto>()
+    private val puts = mutableListOf<ScreenWriteDto>()
 
     private fun stream(
         id: Long,
@@ -338,8 +338,8 @@ class ScreenControllerTest {
             val viewer = playStream(7)
             writesAnswer(ScreenAnswer.Ok(idle(3)))
             assertEquals(ScreenResult.DONE, controller.stopThePicture(PC))
+            assertEquals(ScreenWriteDto(video = "none", keep = 7L), puts.last())
             assertNull(puts.last().viewer)
-            assertNull(puts.last().keep)
             assertEquals(true, viewer.closed)
             assertNull(screens.screenOf(PC)?.viewing)
         }
@@ -493,7 +493,7 @@ class ScreenControllerTest {
             grantAccess()
             writesAnswer(ScreenAnswer.Ok(idle(2)))
             assertEquals(ScreenResult.DONE, controller.play(PC, "playnite"))
-            assertEquals(listOf(ScreenPutDto("playnite", "other", "picture")), puts)
+            assertEquals(listOf(ScreenWriteDto(app = "playnite")), puts)
             assertEquals(emptyList<FakeViewer>(), bound)
         }
 
@@ -538,9 +538,9 @@ class ScreenControllerTest {
         )
 
     private fun takenOff(
-        video: String = "none",
-        audio: String = "picture",
-    ) = ScreenPutDto("desktop", video, audio)
+        video: String? = "none",
+        audio: String? = null,
+    ) = ScreenWriteDto(video = video, audio = audio)
 
     @Test
     fun `what an earlier process was shown is taken off this device and never opened`() =
@@ -562,7 +562,7 @@ class ScreenControllerTest {
             hostSays(viewingState(5, soundOnly).copy(video = ScreenPlace.AnotherDevice, audio = alone))
             writesAnswer(ScreenAnswer.Ok(idle(6)))
             grantAccess()
-            assertEquals(listOf(takenOff(video = "other", audio = "none")), puts)
+            assertEquals(listOf(takenOff(video = null, audio = "none")), puts)
         }
 
     // The review's own sequence: the stream was opened a second time after the 404.
@@ -663,7 +663,9 @@ class ScreenControllerTest {
             testScheduler.advanceTimeBy(PcScreenSession.WATCH_EVERY_MS * 2)
             val again = puts.last()
             assertNull(again.keep)
-            assertEquals("self" to "picture", again.video to again.audio)
+            assertNull(again.app)
+            assertEquals("self", again.video)
+            assertNull(again.audio)
             assertEquals(listOf("h264"), again.viewer?.video?.map { it.codec })
             assertEquals(listOf(7L, 8L), viewer.opened.map { it.stream.id })
             assertNull(screens.screenOf(PC)?.ended)
@@ -744,7 +746,7 @@ class ScreenControllerTest {
             controller.takeTheSoundHere(PC)
             writesAnswer(ScreenAnswer.Ok(idle(3)))
             assertEquals(ScreenResult.DONE, controller.silenceTheSound(PC))
-            assertEquals(takenOff(video = "other", audio = "none"), puts.last())
+            assertEquals(ScreenWriteDto(audio = "none", keep = 7L), puts.last())
         }
 
     @Test
@@ -761,5 +763,79 @@ class ScreenControllerTest {
             controller.refresh(PC)
             assertEquals(ended, screens.screenOf(PC)?.ended)
             assertEquals(7L, screens.screenOf(PC)?.viewing?.streamId)
+        }
+
+    @Test
+    fun `a mute that crosses the app exit leaves the ending on screen and names no app`() =
+        run {
+            val viewer = playStream(7)
+            val exited = EndedViewing(EndReason.APP_EXITED, EndedPart.PICTURE, "desktop", 3)
+            writesAnswer(ScreenAnswer.Ok(idle(3).copy(ended = exited)))
+            assertEquals(ScreenResult.DONE, controller.silenceTheSound(PC))
+            assertEquals(ScreenWriteDto(audio = "none", keep = 7L), puts.last())
+            assertEquals(true, viewer.closed)
+            assertEquals(exited, screens.screenOf(PC)?.ended)
+        }
+
+    @Test
+    fun `show here crossing the app exit releases the socket and shows the ending without error`() =
+        run {
+            val onTv =
+                ScreenState(
+                    epoch = 1,
+                    app = CurrentApp("playnite", starting = false),
+                    video = ScreenPlace.Cast("cast:1", "TV"),
+                    audio = ScreenSound(ScreenPlace.Cast("cast:1", "TV"), SoundRoute.WITH_THE_PICTURE),
+                )
+            hostSays(onTv)
+            grantAccess()
+            val exited = EndedViewing(EndReason.APP_EXITED, EndedPart.PICTURE, "playnite", 2)
+            writesAnswer(ScreenAnswer.Ok(idle(2).copy(ended = exited)))
+            assertEquals(ScreenResult.DONE, controller.showHere(PC))
+            assertNull(puts.last().app)
+            assertEquals("self", puts.last().video)
+            assertEquals(true, bound.single().closed)
+            assertEquals(exited, screens.screenOf(PC)?.ended)
+            assertNull(screens.screenOf(PC)?.viewing)
+        }
+
+    @Test
+    fun `a press for the sound fails only when an app is current and the sound is still nowhere`() =
+        run {
+            val onTv =
+                ScreenState(
+                    epoch = 1,
+                    app = CurrentApp("playnite", starting = false),
+                    video = ScreenPlace.Cast("cast:1", "TV"),
+                    audio = ScreenSound(ScreenPlace.Nowhere, SoundRoute.WITH_THE_PICTURE),
+                )
+            hostSays(onTv)
+            grantAccess()
+            writesAnswer(ScreenAnswer.Ok(onTv.copy(epoch = 2)))
+            assertEquals(ScreenResult.NOTHING_PLAYABLE, controller.takeTheSoundHere(PC))
+            assertEquals(true, bound.single().closed)
+            assertEquals(ScreenResult.NOTHING_PLAYABLE, controller.giveTheSoundBack(PC))
+        }
+
+    @Test
+    fun `taking the sound as the app exits releases its socket and shows the ending without error`() =
+        run {
+            val onTv =
+                ScreenState(
+                    epoch = 1,
+                    app = CurrentApp("playnite", starting = false),
+                    video = ScreenPlace.Cast("cast:1", "TV"),
+                    audio = ScreenSound(ScreenPlace.Cast("cast:1", "TV"), SoundRoute.WITH_THE_PICTURE),
+                )
+            hostSays(onTv)
+            grantAccess()
+            val exited = EndedViewing(EndReason.APP_EXITED, EndedPart.PICTURE, "playnite", 2)
+            writesAnswer(ScreenAnswer.Ok(idle(2).copy(ended = exited)))
+            assertEquals(ScreenResult.DONE, controller.takeTheSoundHere(PC))
+            assertNull(puts.last().app)
+            assertEquals("self", puts.last().audio)
+            assertEquals(true, bound.single().closed)
+            assertEquals(exited, screens.screenOf(PC)?.ended)
+            assertNull(screens.screenOf(PC)?.viewing)
         }
 }

@@ -141,11 +141,12 @@ class ScreenController
             app: String,
         ): ScreenResult = perform(id, ScreenAsk.PlayHere(app))
 
+        suspend fun showHere(id: String): ScreenResult = perform(id, ScreenAsk.ShowHere)
+
         suspend fun playOnCast(
             id: String,
-            app: String,
             target: String,
-        ): ScreenResult = perform(id, ScreenAsk.PlayOnCast(app, target))
+        ): ScreenResult = perform(id, ScreenAsk.PlayOnCast(target))
 
         suspend fun stopThePicture(id: String): ScreenResult = perform(id, ScreenAsk.StopThePicture)
 

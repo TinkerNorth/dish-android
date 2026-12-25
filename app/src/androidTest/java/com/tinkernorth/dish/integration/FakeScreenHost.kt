@@ -41,6 +41,14 @@ class StreamSalts(
     val viewer: ByteArray,
 )
 
+/** One completed frame's timing entry from a REPORT. */
+class ReportTiming(
+    val frame: Int,
+    val firstArrivalUs: Int,
+    val spanUs: Int,
+    val packets: Int,
+)
+
 /** What a report said, as far as these tests ask. */
 class ScreenReport(
     inner: ByteBuffer,
@@ -52,13 +60,34 @@ class ScreenReport(
     val highestFrame = inner.getInt(12)
     val highestPacket = inner.getInt(16)
     val receivedPackets = inner.getInt(20)
+    val echoSendTimeUs = inner.getInt(24)
+    val echoArrivalUs = inner.getInt(28)
+    val holdUs = inner.getShort(32).toInt() and 0xFFFF
+    val maxLossRun = inner.getShort(34).toInt() and 0xFFFF
+    val pipelineUs = inner.getShort(36).toInt() and 0xFFFF
+    val decode10us = inner.getShort(38).toInt() and 0xFFFF
+    val timings: List<ReportTiming>
     val gapFrame: Int
     val needed: List<Int>
 
+    val hasEcho: Boolean
+        get() = !(holdUs == 0xFFFF && echoArrivalUs == 0)
+
     init {
-        val gapAt = 36 + inner[2] * 12
+        val timingCount = inner[2].toInt() and 0xFF
+        timings =
+            List(timingCount) { i ->
+                val at = 40 + i * 12
+                ReportTiming(
+                    frame = inner.getInt(at),
+                    firstArrivalUs = inner.getInt(at + 4),
+                    spanUs = inner.getShort(at + 8).toInt() and 0xFFFF,
+                    packets = inner.getShort(at + 10).toInt() and 0xFFFF,
+                )
+            }
+        val gapAt = 40 + timingCount * 12
         gapFrame = if (hasGap) inner.getInt(gapAt) else 0
-        needed = if (hasGap) List(inner[3].toInt()) { inner[gapAt + 4 + it].toInt() and 0xFF } else emptyList()
+        needed = if (hasGap) List(inner[3].toInt() and 0xFF) { inner[gapAt + 4 + it].toInt() and 0xFF } else emptyList()
     }
 }
 
@@ -89,6 +118,11 @@ class FakeScreenHost(
         fun data(shard: Int): ByteArray = bytes.copyOfRange(shard * shardBytes, minOf((shard + 1) * shardBytes, bytes.size))
     }
 
+    private class QueuedDatagram(
+        val deliverAtUs: Long,
+        val bytes: ByteArray,
+    )
+
     private val loopback = InetAddress.getByName("127.0.0.1")
     private val socket = DatagramSocket(0, loopback)
     private val up = mediaKey(pairingKey, salts.host + salts.viewer, 0)
@@ -96,6 +130,8 @@ class FakeScreenHost(
     private val began = System.nanoTime()
     private val chance = Random(LOSS_SEED)
     private val kept = HashMap<Int, Sent>()
+    private val inFlight = ArrayDeque<QueuedDatagram>()
+    private var wireFreeAtUs = 0L
     private var packets = 0L
     private var newestKeyframe = 0
     private var frameThatNeverArrives = 0
@@ -105,6 +141,7 @@ class FakeScreenHost(
     val port: Int get() = socket.localPort
     val reports = mutableListOf<ScreenReport>()
     var pace: HostPace? = null
+    var bitsPerSecond: Long = 0L
     var probesAnswered = 0
         private set
     var newestFrame = 0
@@ -176,13 +213,15 @@ class FakeScreenHost(
     ) {
         val startsADecoder = isKeyframe && (newestKeyframe == 0 || isKeyframeAsked)
         val frame = ++newestFrame
-        pace?.ordered(frame, startsADecoder, nowUs())
         val sent = Sent(bytes, if (isKeyframe) 0 else frame - 1)
+        val totalShards = sent.dataShards + PARITY_SHARDS * sent.blocks
+        pace?.ordered(frame, startsADecoder, nowUs(), totalShards)
         if (isKeyframe) newestKeyframe = frame
         kept[frame] = sent
         kept.remove(frame - FRAMES_KEPT)
         for (shard in 0 until sent.dataShards) sayShard(frame, sent, shard, sent.data(shard), 0)
         for (parity in 0 until PARITY_SHARDS * sent.blocks) sayParity(frame, sent, parity, 0)
+        pace?.sentThrough((packets - 1).toInt())
     }
 
     fun idle() =
@@ -214,8 +253,21 @@ class FakeScreenHost(
     fun listenFor(ms: Long) {
         val until = System.nanoTime() + ms * NS_PER_MS
         do {
-            val left = maxOf((until - System.nanoTime()) / NS_PER_MS, 1)
-        } while (hearOne(left))
+            drainInFlight()
+            val remainingMs = (until - System.nanoTime()) / NS_PER_MS
+            val nextSendMs = inFlight.firstOrNull()?.let { maxOf((it.deliverAtUs - nowUs() + 999L) / 1000L, 1L) }
+            val waitMs = maxOf(minOf(remainingMs, nextSendMs ?: remainingMs), 1L)
+            val heard = hearOne(waitMs)
+            drainInFlight()
+        } while (heard || System.nanoTime() < until)
+    }
+
+    fun drainInFlight() {
+        val now = nowUs()
+        while (inFlight.isNotEmpty() && inFlight.first().deliverAtUs <= now) {
+            val next = inFlight.removeFirst().bytes
+            socket.send(DatagramPacket(next, next.size, loopback, viewerPort))
+        }
     }
 
     private fun hearOne(waitMs: Long): Boolean {
@@ -315,7 +367,18 @@ class FakeScreenHost(
             datagramsLost++
             return
         }
-        socket.send(DatagramPacket(datagram, datagram.size, loopback, viewerPort))
+        val bps = bitsPerSecond
+        drainInFlight()
+        if (bps <= 0L && inFlight.isEmpty()) {
+            socket.send(DatagramPacket(datagram, datagram.size, loopback, viewerPort))
+            return
+        }
+        val now = nowUs()
+        val wireUs = if (bps > 0L) (datagram.size.toLong() * 8_000_000L + bps - 1L) / bps else 0L
+        val deliverAt = maxOf(now, wireFreeAtUs) + wireUs
+        wireFreeAtUs = deliverAt
+        inFlight.addLast(QueuedDatagram(deliverAt, datagram))
+        drainInFlight()
     }
 
     private fun crypt(

@@ -37,6 +37,8 @@ struct DecoderLink {
     std::atomic<bool> takesKeyframe{false};
     // Whether frames wait in the decoder. Written before the picture that decided it is passed on.
     std::atomic<bool> behind{false};
+    // Mean decode time in units of 10 us, 0 when none. Written beside `behind`.
+    std::atomic<uint16_t> decode10us{0};
 };
 
 struct SoundPacket {

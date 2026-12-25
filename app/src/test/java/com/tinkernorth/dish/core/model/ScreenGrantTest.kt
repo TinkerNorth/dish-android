@@ -37,7 +37,8 @@ class ScreenGrantTest {
         val capabilities =
             json.decodeFromString(
                 ServerCapabilitiesDto.serializer(),
-                """{"host":{"catalog":{"supported":true},"screen":{"supported":true,"available":false},"sound":{"supported":true}}}""",
+                """{"host":{"catalog":{"supported":true},"screen":{"supported":true,"available":false},""" +
+                    """"sound":{"supported":true,"available":false}}}""",
             )
         val probed = hostFeaturesFromServerCapabilities(capabilities)
         assertTrue(probed.screen && probed.sound)

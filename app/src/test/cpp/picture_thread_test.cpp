@@ -462,6 +462,25 @@ TEST_P(Pictures, SaysWhenFramesWaitAndTellsTheLaneOfEachPictureMeanwhile) {
     EXPECT_FALSE(said.back().behind);
 }
 
+TEST_P(Pictures, PublishesDecodeTimeWhenFramesWaitAndClearsItOnStop) {
+    show(windowAt(1));
+    showOnePicture(1);
+    for (uint32_t n = 2; n <= 5; ++n) frame(n);
+    ASSERT_TRUE(eventually([&] { return fake.decodedCount() == 5; }));
+    outputs({2});
+    // Wait until frame 2 has been judged and pushed to link.decoded before measuring the interval.
+    ASSERT_TRUE(eventually([&] {
+        DecodedFrame d;
+        return link.decoded.tryPop(d) && d.frame == 2;
+    }));
+    std::this_thread::sleep_for(20ms);
+    outputs({3});
+    ASSERT_TRUE(eventually([&] { return link.decode10us.load() > 0; }));
+    EXPECT_GE(link.decode10us.load(), 1500u);
+    show(nullptr);
+    EXPECT_EQ(link.decode10us.load(), 0u);
+}
+
 TEST_P(Pictures, AnotherWindowLosesNothing) {
     show(windowAt(1));
     ASSERT_TRUE(eventually([&] { return fake.startCount() == 1; }));

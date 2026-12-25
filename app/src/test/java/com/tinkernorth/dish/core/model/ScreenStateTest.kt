@@ -91,10 +91,20 @@ class ScreenStateTest {
     @Test
     fun `every place reads, and one this version does not know is nowhere`() {
         val state = read("""{"video":{"on":"cast","target":"cast:8f3a","name":"Living room TV"},"audio":{"on":"other"}}""")
-        assertEquals(ScreenPlace.Cast("cast:8f3a", "Living room TV"), state.video)
+        assertEquals(ScreenPlace.Cast("cast:8f3a", "Living room TV", sentBySelf = false), state.video)
         assertEquals(ScreenPlace.AnotherDevice, state.audio.on)
         assertEquals(ScreenPlace.Nowhere, read("""{"video":{"on":"wall"}}""").video)
         assertEquals(ScreenPlace.Nowhere, read("{}").audio.on)
+    }
+
+    @Test
+    fun `cast video records sentBy self and treats other, absent or unknown as other`() {
+        val sentBySelf = read("""{"video":{"on":"cast","target":"cast:8f3a","name":"TV","sentBy":"self"}}""")
+        assertEquals(ScreenPlace.Cast("cast:8f3a", "TV", sentBySelf = true), sentBySelf.video)
+        val sentByOther = read("""{"video":{"on":"cast","target":"cast:8f3a","name":"TV","sentBy":"other"}}""")
+        assertEquals(ScreenPlace.Cast("cast:8f3a", "TV", sentBySelf = false), sentByOther.video)
+        val sentByUnknown = read("""{"video":{"on":"cast","target":"cast:8f3a","name":"TV","sentBy":"someone"}}""")
+        assertEquals(ScreenPlace.Cast("cast:8f3a", "TV", sentBySelf = false), sentByUnknown.video)
     }
 
     @Test

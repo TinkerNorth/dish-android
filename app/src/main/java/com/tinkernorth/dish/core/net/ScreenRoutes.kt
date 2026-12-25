@@ -6,9 +6,9 @@ package com.tinkernorth.dish.core.net
 import com.tinkernorth.dish.core.model.CastTargets
 import com.tinkernorth.dish.core.model.CastTargetsDto
 import com.tinkernorth.dish.core.model.ScreenErrorDto
-import com.tinkernorth.dish.core.model.ScreenPutDto
 import com.tinkernorth.dish.core.model.ScreenState
 import com.tinkernorth.dish.core.model.ScreenStateDto
+import com.tinkernorth.dish.core.model.ScreenWriteDto
 import com.tinkernorth.dish.core.model.castTargetsOf
 import com.tinkernorth.dish.core.model.screenStateOf
 import kotlinx.serialization.DeserializationStrategy
@@ -33,7 +33,7 @@ sealed class ScreenRoute(
 ) {
     data object Read : ScreenRoute("GET", SCREEN_PATH, READ_TIMEOUT_MS)
 
-    data object Write : ScreenRoute("PUT", SCREEN_PATH, WRITE_TIMEOUT_MS)
+    data object Write : ScreenRoute("POST", SCREEN_PATH, WRITE_TIMEOUT_MS)
 
     data class CloseApp(
         val app: String,
@@ -66,14 +66,14 @@ sealed interface ScreenAnswer<out T> {
     ) : ScreenAnswer<Nothing>
 }
 
-// Nulls are left out: `keep` and `viewer` are present or absent on this route, never null.
+// Nulls are left out: each field on POST /api/screen is present only when the person changed it.
 private val writer =
     Json {
         encodeDefaults = true
         explicitNulls = false
     }
 
-internal fun screenPutBody(put: ScreenPutDto): String = writer.encodeToString(ScreenPutDto.serializer(), put)
+internal fun screenWriteBody(write: ScreenWriteDto): String = writer.encodeToString(ScreenWriteDto.serializer(), write)
 
 internal fun screenStateAnswer(
     json: Json,

@@ -205,6 +205,7 @@ JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_openS
             in[OPEN_IS_AES] != 0 ? MediaCipher::Aes256Gcm : MediaCipher::ChaCha20Poly1305;
         offer.maxFrameBytes = static_cast<uint32_t>(in[OPEN_MAX_FRAME_BYTES]);
         offer.reportEveryFrames = static_cast<uint32_t>(in[OPEN_REPORT_EVERY_FRAMES]);
+        offer.fps = in[OPEN_FPS] > 0 ? static_cast<uint32_t>(in[OPEN_FPS]) : 0U;
 
         const MediaPath path = mediaPathOf(android_get_device_api_level());
         const int32_t burst = std::max(in[OPEN_SOUND_BURST_FRAMES], jint{0});

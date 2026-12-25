@@ -28,6 +28,7 @@ data class ScreenPlaceDto(
     val on: String = "none",
     val target: String = "",
     val name: String = "",
+    val sentBy: String = "",
 )
 
 @Serializable
@@ -148,10 +149,10 @@ data class ViewerDto(
 )
 
 @Serializable
-data class ScreenPutDto(
-    val app: String,
-    val video: String,
-    val audio: String,
+data class ScreenWriteDto(
+    val app: String? = null,
+    val video: String? = null,
+    val audio: String? = null,
     val keep: Long? = null,
     val viewer: ViewerDto? = null,
 )
@@ -167,11 +168,12 @@ private fun placeOf(
     on: String,
     target: String,
     name: String,
+    sentBy: String = "",
 ): ScreenPlace =
     when (on) {
         PLACE_SELF -> ScreenPlace.Here
         PLACE_OTHER -> ScreenPlace.AnotherDevice
-        PLACE_CAST -> ScreenPlace.Cast(target, name)
+        PLACE_CAST -> ScreenPlace.Cast(target, name, sentBySelf = sentBy == PLACE_SELF)
         else -> ScreenPlace.Nowhere
     }
 
@@ -188,7 +190,7 @@ internal fun screenStateOf(dto: ScreenStateDto): ScreenState =
         epoch = dto.epoch,
         apps = dto.apps.filter { it.id.isNotEmpty() }.map(::screenAppOf),
         app = dto.app?.takeIf { it.id.isNotEmpty() }?.let { CurrentApp(it.id, starting = it.state == STARTING) },
-        video = placeOf(dto.video.on, dto.video.target, dto.video.name),
+        video = placeOf(dto.video.on, dto.video.target, dto.video.name, dto.video.sentBy),
         audio = soundOf(dto.audio),
         stream = dto.stream?.let(::screenStreamOf),
         ended = dto.ended?.let(::endedViewingOf),

@@ -4,16 +4,15 @@
 package com.tinkernorth.dish.composer
 
 import com.tinkernorth.dish.core.model.PLACE_NONE
-import com.tinkernorth.dish.core.model.PLACE_OTHER
 import com.tinkernorth.dish.core.model.PLACE_SELF
 import com.tinkernorth.dish.core.model.ScreenPlace
-import com.tinkernorth.dish.core.model.ScreenSound
 import com.tinkernorth.dish.core.model.ScreenState
 import com.tinkernorth.dish.core.model.ScreenStream
 import com.tinkernorth.dish.core.model.SoundRoute
 
-// A write says the whole of what a PC's screen should be: what the person asked for, and the rest as
-// it was read. These are the pure steps of that.
+// A write says only what the person changed and leaves everything else out, so an old reading never
+// undoes what somebody else just did (dish-design docs/states/play-states.md, "From an act to the
+// wire").
 
 // The sound goes wherever the picture is.
 const val SOUND_WITH_THE_PICTURE = "picture"
@@ -21,28 +20,33 @@ const val SOUND_WITH_THE_PICTURE = "picture"
 private const val APP_DESKTOP = "desktop"
 
 data class ScreenWish(
-    val app: String,
-    val video: String,
-    val audio: String,
+    val app: String? = null,
+    val video: String? = null,
+    val audio: String? = null,
 ) {
-    // Whether the picture, the sound or both land on this device.
+    // Whether the picture, the sound or both ask to land on this device.
     val landsHere: Boolean get() = video == PLACE_SELF || audio == PLACE_SELF
+
+    val isEmpty: Boolean get() = app == null && video == null && audio == null
 }
 
 // One thing a person asked of a PC's screen.
 sealed interface ScreenAsk {
-    // The app becomes the current one and the picture stays where it is; a picture that is nowhere
-    // comes to this device.
+    // The app becomes the current one; the picture comes here only when it is nowhere.
     data class Play(
         val app: String,
     ) : ScreenAsk
 
+    // What a tile does on a television: the app and the picture on this device.
     data class PlayHere(
         val app: String,
     ) : ScreenAsk
 
+    // Bring the picture here without naming an app (unless none is current).
+    data object ShowHere : ScreenAsk
+
+    // Send the picture to a Cast device without naming an app (unless none is current).
     data class PlayOnCast(
-        val app: String,
         val target: String,
     ) : ScreenAsk
 
@@ -52,64 +56,57 @@ sealed interface ScreenAsk {
 
     data object GiveTheSoundBack : ScreenAsk
 
-    // The sound stopped here by something that was no choice in Dish: headphones pulled out, another
-    // app, the system's media controls. It goes nowhere else, since that would start another device.
+    // Turn the sound off: either the person picked Off, or this device's system stopped playback
+    // (headphones unplugged, another app took audio focus, media pause) or another PC took over.
     data object SilenceTheSound : ScreenAsk
 }
 
 internal fun screenWishFor(
     state: ScreenState,
     ask: ScreenAsk,
+    holdsViewer: Boolean = true,
 ): ScreenWish {
-    val (app, video, audio) = wishAsRead(state)
+    val desktopIfNoApp = if (state.app == null) APP_DESKTOP else null
+    val restoreMutedAudio = if (state.audio.route == SoundRoute.OFF) SOUND_WITH_THE_PICTURE else null
     return when (ask) {
-        is ScreenAsk.Play -> ScreenWish(ask.app, if (state.video == ScreenPlace.Nowhere) PLACE_SELF else video, audio)
-        is ScreenAsk.PlayHere -> ScreenWish(ask.app, PLACE_SELF, audio)
-        is ScreenAsk.PlayOnCast -> ScreenWish(ask.app, ask.target, audio)
-        ScreenAsk.StopThePicture -> ScreenWish(app, PLACE_NONE, audio)
-        ScreenAsk.TakeTheSoundHere -> ScreenWish(app, video, PLACE_SELF)
-        ScreenAsk.GiveTheSoundBack -> ScreenWish(app, video, SOUND_WITH_THE_PICTURE)
-        ScreenAsk.SilenceTheSound -> ScreenWish(app, video, PLACE_NONE)
+        is ScreenAsk.Play -> {
+            val pictureNowhere = state.video == ScreenPlace.Nowhere || (state.video == ScreenPlace.Here && !holdsViewer)
+            val video = if (pictureNowhere) PLACE_SELF else null
+            ScreenWish(app = ask.app, video = video, audio = if (video == PLACE_SELF) restoreMutedAudio else null)
+        }
+        is ScreenAsk.PlayHere -> ScreenWish(app = ask.app, video = PLACE_SELF, audio = restoreMutedAudio)
+        ScreenAsk.ShowHere -> ScreenWish(app = desktopIfNoApp, video = PLACE_SELF, audio = restoreMutedAudio)
+        is ScreenAsk.PlayOnCast -> ScreenWish(app = desktopIfNoApp, video = ask.target)
+        ScreenAsk.StopThePicture -> ScreenWish(video = PLACE_NONE)
+        ScreenAsk.TakeTheSoundHere -> ScreenWish(app = desktopIfNoApp, audio = PLACE_SELF)
+        ScreenAsk.GiveTheSoundBack -> ScreenWish(audio = SOUND_WITH_THE_PICTURE)
+        ScreenAsk.SilenceTheSound -> ScreenWish(audio = PLACE_NONE)
     }
 }
 
-// What a write says of everything a person did not touch.
-internal fun wishAsRead(state: ScreenState): ScreenWish =
-    ScreenWish(state.app?.id ?: APP_DESKTOP, placeAsRead(state.video), soundAsRead(state.audio))
-
-internal val ScreenState.putsSomethingHere: Boolean
-    get() = video == ScreenPlace.Here || audio.on == ScreenPlace.Here
-
-// The same with neither the picture nor the sound on this device, for a viewer that is not there.
-internal fun withNothingHere(state: ScreenState): ScreenState =
-    state.copy(
-        video = if (state.video == ScreenPlace.Here) ScreenPlace.Nowhere else state.video,
-        audio = if (state.audio.on == ScreenPlace.Here) silenced(state.audio) else state.audio,
-    )
-
-// A sound that was with the picture stays with it, wherever that is next.
-private fun silenced(sound: ScreenSound): ScreenSound {
-    val isWithThePicture = sound.route == SoundRoute.WITH_THE_PICTURE
-    return ScreenSound(route = if (isWithThePicture) SoundRoute.WITH_THE_PICTURE else SoundRoute.OFF)
+// Putting right a state that names this device for a viewer this process does not hold: `video`
+// `none` for a picture here, `audio` `none` for a sound here by route `device`; with route
+// `picture` stopping the picture is enough.
+internal fun takeOffThisDeviceWish(state: ScreenState): ScreenWish {
+    val video = if (state.video == ScreenPlace.Here) PLACE_NONE else null
+    val soundAloneHere = state.audio.on == ScreenPlace.Here && state.audio.route == SoundRoute.ONE_DEVICE
+    val audio = if (soundAloneHere) PLACE_NONE else null
+    return ScreenWish(video = video, audio = audio)
 }
 
-private fun placeAsRead(place: ScreenPlace): String =
-    when (place) {
-        ScreenPlace.Nowhere -> PLACE_NONE
-        ScreenPlace.Here -> PLACE_SELF
-        ScreenPlace.AnotherDevice -> PLACE_OTHER
-        is ScreenPlace.Cast -> place.target
-    }
-
-// The sound goes back as its route. One device's, or a route this version has not heard of, goes back
-// as the place it is at: nowhere stays nowhere, which starts no device. A Cast device has the sound
-// only with the picture.
-internal fun soundAsRead(sound: ScreenSound): String =
-    when (sound.route) {
-        SoundRoute.WITH_THE_PICTURE -> SOUND_WITH_THE_PICTURE
-        SoundRoute.OFF -> PLACE_NONE
-        SoundRoute.ONE_DEVICE, null -> if (sound.on is ScreenPlace.Cast) SOUND_WITH_THE_PICTURE else placeAsRead(sound.on)
-    }
+// Whether an act that asked for the sound came to nothing. With no current app the app closed in
+// the same moment, so nothing failed; sent to the picture, it can fail only while a picture shows.
+internal fun didSoundFail(
+    askedAudio: String?,
+    answer: ScreenState?,
+): Boolean {
+    if (askedAudio != PLACE_SELF && askedAudio != SOUND_WITH_THE_PICTURE) return false
+    if (answer == null) return true
+    val hasCurrentApp = answer.app != null
+    val soundIsNowhere = answer.audio.on == ScreenPlace.Nowhere
+    if (!hasCurrentApp || !soundIsNowhere) return false
+    return askedAudio == PLACE_SELF || answer.video != ScreenPlace.Nowhere
+}
 
 // What the viewer on this device does about the stream a state offers it.
 sealed interface ViewerStep {

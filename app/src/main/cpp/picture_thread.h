@@ -122,7 +122,7 @@ class PictureThread {
     void pause() noexcept;
     void raiseLife() noexcept;
     void sayWhetherAKeyframeHelps() noexcept;
-    bool sayWhetherFramesWait() noexcept;
+    bool sayWhetherFramesWait(uint64_t nowUs) noexcept;
     void judgeTheLoad() noexcept;
     bool isSpent() const noexcept { return ladder_.step >= decoder_->steps(); }
     bool hasWork() const noexcept;

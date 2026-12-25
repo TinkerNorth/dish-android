@@ -9,8 +9,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <deque>
-#include <numeric>
 
 #include "screen_sender.h"
 
@@ -25,27 +23,23 @@ class Pace {
 
     void onReport(const screen_sender::ReadReport& report, const uint64_t nowUs) {
         lastReport_ = nowUs;
-        forgetOldDecodes(nowUs);
-        if (report.ackFrame > acked_) {
-            acked_ = report.ackFrame;
-            if (hasMoved_ && movedBehind_) decodes_.push_back({nowUs, nowUs - movedAt_});
-            if (decodes_.size() > 4) decodes_.pop_front();
-            hasMoved_ = true;
-            movedAt_ = nowUs;
-            movedBehind_ = report.behind;
-        }
-        if (report.behind == behind_) return;
-        behind_ = report.behind;
-        if (behind_) {
+        if (report.ackFrame > acked_) acked_ = report.ackFrame;
+        if (report.behind && !behind_) {
+            behind_ = true;
+            behindDecodeUs_ = 0;
             turnedBehind(nowUs);
-        } else {
+        }
+        if ((behind_ || report.behind) && report.decode10us != 0) {
+            behindDecodeUs_ = uint64_t{report.decode10us} * 10ULL;
+        }
+        if (!report.behind && behind_) {
+            behind_ = false;
             turnedOff(nowUs);
         }
     }
 
     // Whether a frame may be ordered now.
     bool mayOrder(const uint64_t nowUs) {
-        forgetOldDecodes(nowUs);
         tryTheStreamsRate(nowUs);
         const bool hears = nowUs - lastReport_ <= SECOND / 4;
         const uint64_t since = nowUs - ordered_;
@@ -83,17 +77,8 @@ class Pace {
     static constexpr uint64_t APART_AT_A_START = SECOND / 20;
     static constexpr uint64_t KEPT_AFTER = 5 * SECOND;
 
-    struct Decode {
-        uint64_t at;
-        uint64_t took;
-    };
-
     bool isSlowed() const { return apart_ > static_cast<double>(stream_); }
     bool isStarting() const { return acked_ < startFrame_; }
-
-    void forgetOldDecodes(const uint64_t nowUs) {
-        while (!decodes_.empty() && nowUs - decodes_.front().at > 2 * SECOND) decodes_.pop_front();
-    }
 
     void turnedBehind(const uint64_t nowUs) {
         if (hasTried_) {
@@ -104,12 +89,9 @@ class Pace {
     }
 
     void turnedOff(const uint64_t nowUs) {
-        if (!decodes_.empty()) {
-            const uint64_t sum =
-                std::accumulate(decodes_.begin(), decodes_.end(), uint64_t{0},
-                                [](const uint64_t s, const Decode& d) { return s + d.took; });
-            const double mean = static_cast<double>(sum) / static_cast<double>(decodes_.size());
-            apart_ = std::max(mean * 1.1, static_cast<double>(stream_));
+        if (behindDecodeUs_ != 0) {
+            apart_ = std::max(static_cast<double>(behindDecodeUs_) * 1.1,
+                              static_cast<double>(stream_));
         }
         tryAt_ = nowUs + wait_;
     }
@@ -134,10 +116,7 @@ class Pace {
     uint64_t lastReport_ = 0;
     uint32_t acked_ = 0;
     bool behind_ = false;
-    bool hasMoved_ = false;
-    bool movedBehind_ = false;
-    uint64_t movedAt_ = 0;
-    std::deque<Decode> decodes_;
+    uint64_t behindDecodeUs_ = 0;
 };
 
 } // namespace screen_pace

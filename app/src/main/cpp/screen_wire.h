@@ -60,7 +60,7 @@ inline constexpr uint32_t MAX_PARITY_ROWS = 255;
 inline constexpr uint32_t MAX_FRAME_BYTES = 4669440;
 
 inline constexpr size_t MAX_TIMINGS = 4;
-inline constexpr size_t REPORT_FIXED_BYTES = 36;
+inline constexpr size_t REPORT_FIXED_BYTES = 40;
 inline constexpr size_t REPORT_TIMING_BYTES = 12;
 inline constexpr size_t MAX_REPORT_BYTES =
     REPORT_FIXED_BYTES + MAX_TIMINGS * REPORT_TIMING_BYTES + 4 + MAX_BLOCKS;
@@ -246,9 +246,11 @@ struct Report {
     uint32_t highestPacket = 0;
     uint32_t receivedPackets = 0;
     uint32_t echoSendTimeUs = 0;
+    uint32_t echoArrivalUs = 0;
     uint16_t holdUs = AT_LEAST;
     uint16_t maxLossRun = 0;
     uint16_t pipelineUs = 0;
+    uint16_t decode10us = 0;
     uint8_t timingCount = 0;
     std::array<FrameTiming, MAX_TIMINGS> timings{};
     // 0 for none. `needed` holds how many more shards each block wants; neededCount 0 beside a gap
@@ -275,10 +277,11 @@ inline size_t encodeReport(uint8_t* out, const Report& r) noexcept {
     b::storeBe32(out + 16, r.highestPacket);
     b::storeBe32(out + 20, r.receivedPackets);
     b::storeBe32(out + 24, r.echoSendTimeUs);
-    b::storeBe16(out + 28, r.holdUs);
-    b::storeBe16(out + 30, r.maxLossRun);
-    b::storeBe16(out + 32, r.pipelineUs);
-    b::storeBe16(out + 34, 0);
+    b::storeBe32(out + 28, r.echoArrivalUs);
+    b::storeBe16(out + 32, r.holdUs);
+    b::storeBe16(out + 34, r.maxLossRun);
+    b::storeBe16(out + 36, r.pipelineUs);
+    b::storeBe16(out + 38, r.decode10us);
     size_t at = REPORT_FIXED_BYTES;
     for (size_t i = 0; i < r.timingCount; ++i) {
         b::storeBe32(out + at, r.timings[i].frame);

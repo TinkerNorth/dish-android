@@ -126,6 +126,114 @@ class ScreenViewerIntegrationTest {
         }
     }
 
+    // A 3 Mbit/s path for ten seconds cannot carry a 6 Mbit/s stream without queueing: the viewer
+    // reports late datagrams at once, the host holds while its own queue drains (sending IDLE
+    // meanwhile), and on-time pictures return within a second once the path clears.
+    @Test
+    fun aPathAtThreeMegabitsForTenSecondsShowsOnTimePicturesWithinASecond() {
+        val host = openPicture(loss = 0.0, id = 48)
+        val pace = HostPace(US_PER_SECOND / MovingPicture.FPS).also { host.pace = it }
+        ShownPictures().use { shown ->
+            movingPicture().use { picture ->
+                viewer.setSurface(shown.surface)
+                // Warm up at full speed so the path baseline is known.
+                streamPadded(host, picture, pace, 30, minFrameBytes = SLOW_PATH_FRAME_BYTES)
+                val beforeSlow = shown.count
+                streamOnSlowPath(host, picture, pace)
+                val holds = pace.pathHolds
+                val shownDuringSlow = shown.count - beforeSlow
+                val onTimeWithinOneSecond = recoverWithinOneSecond(host, picture, pace)
+                val status = viewer.status()
+                val told = "$status, holds=$holds, shownDuringSlow=$shownDuringSlow, latenessUs=${pace.latenessUs}"
+                Log.i("ScreenViewerTest", told)
+                assertTrue("the slow path never triggered a hold: $told", holds > 0)
+                assertTrue("no pictures were shown during the slow path: $told", shownDuringSlow > 0)
+                assertTrue("on-time pictures did not return within 1 s: $told", onTimeWithinOneSecond)
+                assertEquals(told, ViewerPhase.STREAMING, status.phase)
+            }
+        }
+    }
+
+    private fun streamOnSlowPath(
+        host: FakeScreenHost,
+        picture: MovingPicture,
+        pace: HostPace,
+    ) {
+        host.bitsPerSecond = SLOW_PATH_BPS
+        val slowUntilUs = host.nowUs() + SLOW_PATH_DURATION_US
+        while (host.nowUs() < slowUntilUs) {
+            waitUntilDue(host, pace)
+            sendNextPadded(host, picture, minFrameBytes = SLOW_PATH_FRAME_BYTES)
+            assertEquals("viewer stalled during slow path", ViewerPhase.STREAMING, viewer.status().phase)
+        }
+        host.bitsPerSecond = 0L
+    }
+
+    private fun recoverWithinOneSecond(
+        host: FakeScreenHost,
+        picture: MovingPicture,
+        pace: HostPace,
+    ): Boolean {
+        val recoveryStartUs = host.nowUs()
+        val ackBeforeRecovery = host.reports.last().ackFrame
+        while (host.nowUs() - recoveryStartUs <= RECOVERY_LIMIT_US) {
+            waitUntilDue(host, pace)
+            sendNextPadded(host, picture, minFrameBytes = SLOW_PATH_FRAME_BYTES)
+            val ack = host.reports.lastOrNull()?.ackFrame ?: 0
+            if (ack > ackBeforeRecovery && !pace.isPathHeld && pace.latenessUs <= ON_TIME_US) return true
+        }
+        return false
+    }
+
+    private fun streamPadded(
+        host: FakeScreenHost,
+        picture: MovingPicture,
+        pace: HostPace,
+        frames: Int,
+        minFrameBytes: Int,
+    ) {
+        repeat(frames) {
+            waitUntilDue(host, pace)
+            sendNextPadded(host, picture, minFrameBytes)
+        }
+    }
+
+    private fun sendNextPadded(
+        host: FakeScreenHost,
+        picture: MovingPicture,
+        minFrameBytes: Int,
+    ) {
+        if (needsKeyframe(host) && SystemClock.uptimeMillis() - keyframeAskedAt >= KEYFRAME_APART_MS) {
+            keyframeAskedAt = SystemClock.uptimeMillis()
+            if (host.isKeyframeAsked) keyframesAsked++ else chainsBroken++
+            picture.startAgain()
+        }
+        picture.next(changes = true).forEach { frame ->
+            host.frame(withH264Filler(frame.bytes, minFrameBytes), frame.isKeyframe)
+        }
+        lastChange = host.newestFrame
+    }
+
+    // Standard H.264 Annex B Filler Data NAL (nal_unit_type = 12): keeps frames above 3 Mbit/s even
+    // when the encoder compresses simple bar motion tightly, without changing the decoded picture.
+    private fun withH264Filler(
+        bytes: ByteArray,
+        minBytes: Int,
+    ): ByteArray {
+        val extra = minBytes - bytes.size
+        if (extra <= FILLER_OVERHEAD_BYTES) return bytes
+        val out = bytes.copyOf(minBytes)
+        val at = bytes.size
+        out[at] = 0
+        out[at + 1] = 0
+        out[at + 2] = 0
+        out[at + 3] = 1
+        out[at + 4] = 0x0C
+        for (i in at + 5 until minBytes - 1) out[i] = 0xFF.toByte()
+        out[minBytes - 1] = 0x80.toByte()
+        return out
+    }
+
     // Few enough for a busy machine's encoder, and shown over and over.
     private fun largeFrames(picture: MovingPicture): List<MovingPicture.Encoded> {
         val frames = mutableListOf<MovingPicture.Encoded>()
@@ -374,7 +482,13 @@ class ScreenViewerIntegrationTest {
         pace: HostPace,
     ) {
         val until = SystemClock.uptimeMillis() + LONGEST_HOLD_MS
+        var lastIdleUs = host.nowUs()
         while (!pace.mayOrder(host.nowUs())) {
+            val now = host.nowUs()
+            if ((pace.isPathHeld || pace.isBehind) && now - lastIdleUs >= IDLE_INTERVAL_US) {
+                host.idle()
+                lastIdleUs = now
+            }
             host.listenFor(1)
             assertTrue("the PC was held for good: ${viewer.status()}", SystemClock.uptimeMillis() < until)
         }
@@ -484,6 +598,13 @@ class ScreenViewerIntegrationTest {
         const val LARGE_FRAMES = 400
         const val RECORDED_FRAMES = 10
         const val FASTEST_INTERVAL_US = 2_000.0
+        const val IDLE_INTERVAL_US = 100_000L
+        const val SLOW_PATH_BPS = 3_000_000L
+        const val SLOW_PATH_FRAME_BYTES = 12_500
+        const val SLOW_PATH_DURATION_US = 10_000_000L
+        const val RECOVERY_LIMIT_US = 1_000_000L
+        const val ON_TIME_US = 25_000L
+        const val FILLER_OVERHEAD_BYTES = 6
 
         // Three the decoder holds by its nature, four that wait before the PC hears of it, the one being
         // decoded, and two on their way.

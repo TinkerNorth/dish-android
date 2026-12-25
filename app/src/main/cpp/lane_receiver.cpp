@@ -13,14 +13,37 @@ namespace {
 constexpr auto RELAXED = std::memory_order_relaxed;
 constexpr uint64_t BITS_PER_BYTE = 8;
 constexpr uint32_t ACK_MASK_BITS = 32;
+constexpr uint64_t US_PER_SECOND = 1'000'000;
 
 } // namespace
+
+void WindowedMinimum::add(const int64_t value, const uint64_t nowUs) noexcept {
+    const uint64_t slot = nowUs / BUCKET_US + 1U;
+    Bucket& bucket = buckets_[slot % BUCKETS];
+    if (bucket.slot != slot) {
+        bucket = Bucket{slot, value};
+    } else {
+        bucket.minimum = std::min(bucket.minimum, value);
+    }
+}
+
+std::optional<int64_t> WindowedMinimum::value(const uint64_t nowUs) const noexcept {
+    const uint64_t newest = nowUs / BUCKET_US + 1U;
+    std::optional<int64_t> smallest;
+    for (const Bucket& bucket : buckets_) {
+        if (bucket.slot == 0 || bucket.slot + BUCKETS <= newest) continue;
+        smallest = smallest ? std::min(*smallest, bucket.minimum) : bucket.minimum;
+    }
+    return smallest;
+}
 
 LaneReceiver::LaneReceiver(const StreamOffer& offer, const StreamKeys& keys, DecoderLink& decoder,
                            SoundLink& sound, ViewerCounters& counters, const LanePort& port)
     : decoder_(decoder), sound_(sound), counters_(counters), port_(port),
       frames_(offer.maxFrameBytes), hasPicture_(offer.maxFrameBytes != 0),
-      reportEveryFrames_(std::max(offer.reportEveryFrames, 1U)) {
+      reportEveryFrames_(std::max(offer.reportEveryFrames, 1U)),
+      frameIntervalUs_(US_PER_SECOND / (offer.fps > 0 ? offer.fps : DEFAULT_FPS)),
+      lateThresholdUs_(std::max(frameIntervalUs_, LATE_MIN_US)) {
     armed_ = up_.arm(offer.cipher, keys.up, offer.streamId) &&
              down_.arm(offer.cipher, keys.down, offer.streamId);
 }
@@ -69,6 +92,27 @@ void LaneReceiver::echo(const uint32_t sendTimeUs, const uint64_t nowUs) noexcep
     echoSendTimeUs_ = sendTimeUs;
     echoAcceptedUs_ = nowUs;
     hasEcho_ = true;
+    if (hasPicture_) notePathDelay(sendTimeUs, nowUs);
+}
+
+void LaneReceiver::notePathDelay(const uint32_t sendTimeUs, const uint64_t nowUs) noexcept {
+    const uint32_t offset = dish_bits::low32(nowUs) - sendTimeUs;
+    if (!hasDelayOrigin_) {
+        delayOrigin_ = offset;
+        hasDelayOrigin_ = true;
+    }
+    const int64_t delay = clockDifference(offset, delayOrigin_);
+    delayMin_.add(delay, nowUs);
+    const int64_t baseline = delayMin_.value(nowUs).value_or(delay);
+    const uint64_t latenessUs = delay > baseline ? static_cast<uint64_t>(delay - baseline) : 0U;
+    const bool isLate = latenessUs > lateThresholdUs_;
+    if (isLate != pathLate_) {
+        pathLate_ = isLate;
+        reportNow_ = true;
+    } else if (pathLate_ && (!hasReported_ || (nowUs >= lastReportUs_ &&
+                                               nowUs - lastReportUs_ >= frameIntervalUs_))) {
+        reportNow_ = true;
+    }
 }
 
 void LaneReceiver::onVideo(const uint8_t* inner, const size_t len, const uint64_t nowUs) noexcept {
@@ -80,7 +124,9 @@ void LaneReceiver::onVideo(const uint8_t* inner, const size_t len, const uint64_
     counters_.cannotCapture.store(false, RELAXED);
     if (frames_.place(header, shard, shardLen, nowUs) != Placed::Completed) return;
     handOverReady();
-    if (frames_.completed() - completedAtReport_ >= reportEveryFrames_) reportNow_ = true;
+    if (pathLate_ || frames_.completed() - completedAtReport_ >= reportEveryFrames_) {
+        reportNow_ = true;
+    }
 }
 
 void LaneReceiver::handOverReady() noexcept {
@@ -150,6 +196,7 @@ void LaneReceiver::takeFromDecoder() noexcept {
     // Read after the pictures, so what is said is never older than the picture that decided it.
     const bool wasBehind = behind_;
     behind_ = decoder_.behind.load(std::memory_order_acquire);
+    decode10us_ = decoder_.decode10us.load(std::memory_order_acquire);
     counters_.behind.store(behind_, RELAXED);
     if (behind_ != wasBehind || (behind_ && hasLeft)) reportNow_ = true;
     const uint32_t life = decoder_.life.load(std::memory_order_acquire);
@@ -262,11 +309,15 @@ void LaneReceiver::sendReport(const uint64_t nowUs) noexcept {
     report.highestPacket = dish_bits::low32(window_.highest());
     report.receivedPackets = received_;
     report.echoSendTimeUs = echoSendTimeUs_;
-    if (hasEcho_) report.holdUs = saturate16(nowUs - echoAcceptedUs_);
+    if (hasEcho_) {
+        report.echoArrivalUs = dish_bits::low32(echoAcceptedUs_);
+        report.holdUs = saturate16(nowUs - echoAcceptedUs_);
+    }
     // The oldest bucket began a second ago, or when the stream did.
     report.maxLossRun =
         saturate16(window_.longestGapSince(bucketHighest_[(bucket_ + 1) % BUCKETS]));
     report.pipelineUs = pipelineUs_;
+    report.decode10us = decode10us_;
     fillTimings(report);
     Gap gap;
     if (mayReportGaps() && frames_.oldestGap(gap)) {
@@ -275,6 +326,8 @@ void LaneReceiver::sendReport(const uint64_t nowUs) noexcept {
         report.needed = gap.needed;
     }
     reportNow_ = false;
+    hasReported_ = true;
+    lastReportUs_ = nowUs;
     nextReportUs_ = nowUs + REPORT_FLOOR_US;
     completedAtReport_ = frames_.completed();
     send(inner_.data(), encodeReport(inner_.data(), report));

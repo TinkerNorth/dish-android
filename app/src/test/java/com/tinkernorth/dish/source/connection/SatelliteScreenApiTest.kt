@@ -4,8 +4,8 @@
 package com.tinkernorth.dish.source.connection
 
 import com.tinkernorth.dish.core.model.DiscoveredServer
-import com.tinkernorth.dish.core.model.ScreenPutDto
 import com.tinkernorth.dish.core.model.ScreenState
+import com.tinkernorth.dish.core.model.ScreenWriteDto
 import com.tinkernorth.dish.core.net.DiscoveryGateway
 import com.tinkernorth.dish.core.net.LoopbackSatellite
 import com.tinkernorth.dish.core.net.SatelliteHttpClient
@@ -45,7 +45,7 @@ class SatelliteScreenApiTest {
     fun `each route goes out with the session's proof and the person's language`() =
         runTest {
             assertEquals(ScreenAnswer.Ok(ScreenState(epoch = 9)), api.read(PC))
-            assertEquals(ScreenAnswer.Ok(ScreenState(epoch = 9)), api.write(PC, ScreenPutDto("desktop", "none", "none")))
+            assertEquals(ScreenAnswer.Ok(ScreenState(epoch = 9)), api.write(PC, ScreenWriteDto(video = "none")))
             assertEquals(ScreenAnswer.Ok(ScreenState(epoch = 9)), api.closeApp(PC, "steamBigPicture"))
             assertEquals(ScreenAnswer.Ok(ScreenState(epoch = 9)), api.closeApp(PC, "a b/../c?d"))
             assertTrue(api.castTargets(PC) is ScreenAnswer.Ok)
@@ -53,7 +53,7 @@ class SatelliteScreenApiTest {
             assertEquals(
                 listOf(
                     "GET /api/screen HTTP/1.1",
-                    "PUT /api/screen HTTP/1.1",
+                    "POST /api/screen HTTP/1.1",
                     "DELETE /api/screen/apps/steamBigPicture HTTP/1.1",
                     "DELETE /api/screen/apps/a%20b%2F..%2Fc%3Fd HTTP/1.1",
                     "GET /api/screen/targets HTTP/1.1",
@@ -64,7 +64,7 @@ class SatelliteScreenApiTest {
                 assertTrue(request, "X-Device-Id: dev-1" in request && "X-Hmac-Proof: proof-1" in request)
                 assertTrue(request, "Accept-Language: ${Locale.getDefault().toLanguageTag()}" in request)
             }
-            assertTrue(satellite.requests[1].endsWith("""{"app":"desktop","video":"none","audio":"none"}"""))
+            assertTrue(satellite.requests[1].endsWith("""{"video":"none"}"""))
         }
 
     @Test

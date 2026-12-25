@@ -45,6 +45,8 @@ sealed interface ScreenPlace {
     data class Cast(
         val target: String,
         val name: String,
+        // True only when the PC says this device sent the picture to that Cast device.
+        val sentBySelf: Boolean = false,
     ) : ScreenPlace
 }
 

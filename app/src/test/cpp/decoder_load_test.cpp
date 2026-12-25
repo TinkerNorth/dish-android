@@ -207,8 +207,71 @@ TEST_F(Load, KnowsNothingOfTheDecoderBefore) {
     keepUpOnce();
     give(10 * MS, 5);
     ASSERT_TRUE(load.isBehind());
+    leave(40 * MS);
+    leave(70 * MS);
+    ASSERT_GT(load.decode10us(70 * MS), 0u);
     load.startOver();
     EXPECT_FALSE(load.isBehind());
     EXPECT_FALSE(load.returnsPictures());
     EXPECT_FALSE(load.hasStopped(9000 * MS));
+    EXPECT_EQ(load.decode10us(70 * MS), 0u);
+}
+
+TEST_F(Load, DecodeTimeIsZeroUntilAFrameWaitedAsThePictureBeforeLeft) {
+    EXPECT_EQ(load.decode10us(0), 0u);
+    keepUpOnce();
+    EXPECT_EQ(load.decode10us(0), 0u);
+    give(10 * MS, 3);
+    // Nothing waited when picture 1 left at 0, so picture 2's leave records no sample.
+    leave(20 * MS);
+    EXPECT_EQ(load.decode10us(20 * MS), 0u);
+    // Two frames waited when picture 2 left at 20 ms, so picture 3's leave measures 30 ms.
+    leave(50 * MS);
+    EXPECT_EQ(load.decode10us(50 * MS), 3000u);
+    // And on the leave that turns BEHIND off, decode10us is still reported.
+    EXPECT_FALSE(load.isBehind());
+}
+
+TEST_F(Load, DecodeTimeIsTheMeanOfTheLastFourWaitingPictures) {
+    keepUpOnce();
+    give(10 * MS, 6);
+    leave(20 * MS);
+    leave(40 * MS);  // 20 ms
+    leave(70 * MS);  // 30 ms
+    leave(110 * MS); // 40 ms
+    leave(160 * MS); // 50 ms -> mean(20, 30, 40, 50) = 35 ms
+    EXPECT_EQ(load.decode10us(160 * MS), 3500u);
+    leave(220 * MS); // 60 ms -> mean(30, 40, 50, 60) = 45 ms
+    EXPECT_EQ(load.decode10us(220 * MS), 4500u);
+}
+
+TEST_F(Load, DecodeTimeForgetsSamplesOlderThanTwoSeconds) {
+    keepUpOnce();
+    give(10 * MS, 4);
+    leave(20 * MS);
+    leave(50 * MS);  // 30 ms at t = 50 ms
+    leave(500 * MS); // 450 ms at t = 500 ms
+    EXPECT_EQ(load.decode10us(500 * MS), 24000u);
+    EXPECT_EQ(load.decode10us(2050 * MS), 24000u);
+    EXPECT_EQ(load.decode10us(2050 * MS + 1), 45000u);
+    EXPECT_EQ(load.decode10us(2500 * MS + 1), 0u);
+}
+
+TEST_F(Load, DecodeTimeSaturatesAtTheFieldsEnd) {
+    keepUpOnce();
+    give(10 * MS, 3);
+    leave(20 * MS);
+    leave(720 * MS); // 700 ms = 70,000 * 10 us > 65,535
+    EXPECT_EQ(load.decode10us(720 * MS), 0xFFFFu);
+}
+
+TEST_F(Load, DecodeTimeIgnoresIdleGapsAfterTheDecoderDrains) {
+    keepUpOnce();
+    give(10 * MS, 2);
+    leave(20 * MS);
+    leave(45 * MS); // 25 ms; decoder now holds 0
+    EXPECT_EQ(load.decode10us(45 * MS), 2500u);
+    give(500 * MS);
+    leave(510 * MS); // nothing waited when the previous picture left
+    EXPECT_EQ(load.decode10us(510 * MS), 2500u);
 }

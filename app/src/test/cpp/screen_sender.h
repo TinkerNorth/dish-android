@@ -208,9 +208,11 @@ struct ReadReport {
     uint32_t highestPacket = 0;
     uint32_t receivedPackets = 0;
     uint32_t echoSendTimeUs = 0;
+    uint32_t echoArrivalUs = 0;
     uint32_t holdUs = 0;
     uint32_t maxLossRun = 0;
     uint32_t pipelineUs = 0;
+    uint32_t decode10us = 0;
     struct Timing {
         uint32_t frame = 0;
         uint32_t firstArrivalUs = 0;
@@ -230,7 +232,7 @@ struct ReadReport {
 };
 
 inline std::optional<ReadReport> readReport(const Bytes& in) {
-    if (in.size() < 36 || in[0] != 0x82) return std::nullopt;
+    if (in.size() < 40 || in[0] != 0x82) return std::nullopt;
     ReadReport r;
     r.gap = (in[1] & 1U) != 0;
     r.needKeyframe = (in[1] & 2U) != 0;
@@ -241,10 +243,12 @@ inline std::optional<ReadReport> readReport(const Bytes& in) {
     r.highestPacket = static_cast<uint32_t>(getBe(in, 16, 4));
     r.receivedPackets = static_cast<uint32_t>(getBe(in, 20, 4));
     r.echoSendTimeUs = static_cast<uint32_t>(getBe(in, 24, 4));
-    r.holdUs = static_cast<uint32_t>(getBe(in, 28, 2));
-    r.maxLossRun = static_cast<uint32_t>(getBe(in, 30, 2));
-    r.pipelineUs = static_cast<uint32_t>(getBe(in, 32, 2));
-    size_t at = 36;
+    r.echoArrivalUs = static_cast<uint32_t>(getBe(in, 28, 4));
+    r.holdUs = static_cast<uint32_t>(getBe(in, 32, 2));
+    r.maxLossRun = static_cast<uint32_t>(getBe(in, 34, 2));
+    r.pipelineUs = static_cast<uint32_t>(getBe(in, 36, 2));
+    r.decode10us = static_cast<uint32_t>(getBe(in, 38, 2));
+    size_t at = 40;
     for (int i = 0; i < in[2]; ++i, at += 12) {
         r.timing.push_back({static_cast<uint32_t>(getBe(in, at, 4)),
                             static_cast<uint32_t>(getBe(in, at + 4, 4)),

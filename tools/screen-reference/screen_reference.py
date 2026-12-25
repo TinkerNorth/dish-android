@@ -293,12 +293,14 @@ def video_header(flags, frame, ref_frame, frame_bytes, data_shards, parity_shard
 
 
 def report(flags, ack_frame, ack_mask, highest_frame, highest_packet, received_packets,
-           echo_send_time_us, hold_us, max_loss_run, pipeline_us, timing, gap_frame=0, needed=()):
+           echo_send_time_us, echo_arrival_us, hold_us, max_loss_run, pipeline_us, decode_10us, timing,
+           gap_frame=0, needed=()):
     saturate = lambda value: min(value, 0xFFFF)
-    out = struct.pack(">BBBBIIIIIIHHH2x", KIND_REPORT, flags, len(timing), len(needed),
+    out = struct.pack(">BBBBIIIIIIIHHHH", KIND_REPORT, flags, len(timing), len(needed),
                       ack_frame, ack_mask, highest_frame, highest_packet & 0xFFFFFFFF,
                       received_packets & 0xFFFFFFFF, echo_send_time_us & 0xFFFFFFFF,
-                      saturate(hold_us), saturate(max_loss_run), saturate(pipeline_us))
+                      echo_arrival_us & 0xFFFFFFFF, saturate(hold_us), saturate(max_loss_run),
+                      saturate(pipeline_us), saturate(decode_10us))
     for entry in timing:
         out += struct.pack(">IIHH", entry["frame"], entry["firstArrivalUs"] & 0xFFFFFFFF,
                            saturate(entry["spanUs"]), saturate(entry["packets"]))
@@ -521,15 +523,18 @@ def build_vectors():
         ("audio", "down", 6, audio(41, 5000000, 1800, pattern(96, 1))),
         ("audio-redundant", "down", 7, audio(42, 5005000, 1750, pattern(101, 2), pattern(96, 1))),
         ("report", "up", 2, report(0, 1200, 0xFFFFFFFF, 1200, 0x1_0000_0010, 0x1_0000_0003,
-                                   5000000, 350, 0, 4200, timing)),
+                                   5000000, 20000603, 350, 0, 4200, 0, timing)),
         ("report-gap", "up", 0x1_0000_0000, report(REPORT_GAP, 1198, 0x7FFFFFFF, 1201, 70000, 69990,
-                                                   5016000, 70000, 3, 5100, timing[:1], 1199, (2, 0, 1))),
+                                                   5016000, 0x1_0000_0203, 70000, 3, 5100, 0, timing[:1],
+                                                   1199, (2, 0, 1))),
         ("report-gap-unseen", "up", 4, report(REPORT_GAP | REPORT_NEED_KEYFRAME, 0, 0, 2, 9, 7,
-                                              40000, 20, 2, 0, [], 1, ())),
+                                              40000, 15041200, 20, 2, 0, 0, [], 1, ())),
         ("report-nothing-to-echo", "up", 6, report(REPORT_NEED_KEYFRAME, 0, 0, 0, 1, 2,
-                                                   0, NOTHING_TO_ECHO, 0, 0, [])),
+                                                   0, 0, NOTHING_TO_ECHO, 0, 0, 0, [])),
         ("report-behind", "up", 7, report(REPORT_BEHIND, 1196, 0xFFFFFFFF, 1200, 71000, 70990,
-                                          5033000, 900, 0, 41000, timing)),
+                                          5033000, 20034000, 900, 0, 41000, 2150, timing)),
+        ("report-slowest-decode", "up", 8, report(REPORT_BEHIND, 1190, 0xFFFFFFFF, 1200, 72000, 71990,
+                                                  5049000, 20050100, 40, 0, 70000, 70000, [])),
     ]
     vectors["datagrams"] = []
     for name, direction, packet_number, inner in messages:
@@ -613,7 +618,7 @@ def build_vectors():
         aead = "chacha20poly1305"
         frame_data = pattern(flight["frameBytes"], flight["seed"])
         asked = report(REPORT_GAP, max(flight["frame"] - 1, 0), 0, flight["frame"],
-                       highest, received, 1000000, 400, 1, 4200, [],
+                       highest, received, 1000000, 16000400, 400, 1, 4200, 0, [],
                        flight["frame"], needed)
         shards = []
         for index, (number, block, row, shard) in enumerate(

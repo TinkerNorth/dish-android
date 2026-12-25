@@ -39,124 +39,195 @@ class ScreenDecisionsTest {
         tag: String = "a",
     ) = ScreenStream(id, 9880, "00".repeat(16), tag, MediaCipher.CHACHA20_POLY1305, null, sound, 1, 1000)
 
+    // Row 1 (phone/desktop): a tile, or Play on the page.
     @Test
-    fun `the sound goes back as its route`() {
-        val rows =
-            listOf(
-                withThePicture(nowhere) to "picture",
-                withThePicture(here) to "picture",
-                withThePicture(other) to "picture",
-                withThePicture(tv) to "picture",
-                alone(here) to "self",
-                alone(other) to "other",
-                // The PC cannot capture its sound now. Whose it was is not said, so no device is started.
-                alone(nowhere) to "none",
-                off to "none",
-                ScreenSound(nowhere, null) to "none",
-                ScreenSound(here, null) to "self",
-                ScreenSound(other, null) to "other",
-                ScreenSound(tv, null) to "picture",
-            )
-        for ((sound, sent) in rows) assertEquals("$sound", sent, soundAsRead(sound))
-    }
-
-    @Test
-    fun `the picture goes back to where it was read`() {
-        val rows = listOf(nowhere to "none", here to "self", other to "other", tv to "cast:8f3a")
-        for ((place, sent) in rows) assertEquals("$place", sent, wishAsRead(state(place)).video)
-    }
-
-    @Test
-    fun `playing here brings the sound with the picture`() {
-        val wish = screenWishFor(state(app = null), ScreenAsk.PlayHere("desktop"))
-        assertEquals(ScreenWish("desktop", "self", "picture"), wish)
-        assertTrue(wish.landsHere)
-        assertEquals("picture", screenWishFor(state(other), ScreenAsk.PlayHere("playnite")).audio)
-    }
-
-    @Test
-    fun `a tile changes the app and leaves the picture and the sound where they are`() {
-        val rows =
-            listOf(
-                state(nowhere) to ("self" to "picture"),
-                state(nowhere, alone(here)) to ("self" to "self"),
-                state(nowhere, alone(other)) to ("self" to "other"),
-                state(here) to ("self" to "picture"),
-                state(here, off) to ("self" to "none"),
-                state(here, alone(other)) to ("self" to "other"),
-                state(other) to ("other" to "picture"),
-                state(other, off) to ("other" to "none"),
-                state(other, alone(here)) to ("other" to "self"),
-                state(other, alone(other)) to ("other" to "other"),
-                state(tv) to ("cast:8f3a" to "picture"),
-                state(tv, off) to ("cast:8f3a" to "none"),
-                state(tv, alone(here)) to ("cast:8f3a" to "self"),
-            )
-        for ((read, sent) in rows) {
-            val (video, audio) = sent
-            assertEquals("$read", ScreenWish("steam", video, audio), screenWishFor(read, ScreenAsk.Play("steam")))
+    fun `a tile names the app, asks for self only when the picture is nowhere, and unmutes only when bringing the picture here`() {
+        assertEquals(ScreenWish(app = "steam", video = "self"), screenWishFor(state(nowhere), ScreenAsk.Play("steam")))
+        assertEquals(
+            ScreenWish(app = "steam", video = "self", audio = "picture"),
+            screenWishFor(state(nowhere, off), ScreenAsk.Play("steam")),
+        )
+        assertEquals(
+            ScreenWish(app = "steam", video = "self"),
+            screenWishFor(state(here), ScreenAsk.Play("steam"), holdsViewer = false),
+        )
+        for (read in listOf(
+            state(here),
+            state(here, off),
+            state(other),
+            state(other, off),
+            state(other, alone(here)),
+            state(tv),
+            state(tv, off),
+            state(tv, alone(here)),
+        )) {
+            assertEquals("$read", ScreenWish(app = "steam"), screenWishFor(read, ScreenAsk.Play("steam")))
         }
     }
 
+    // Row 1 (TV): a tile on a television always brings the picture here and unmutes when route read none.
     @Test
-    fun `playing here takes the picture from wherever it is`() {
+    fun `playing here names the app and self, and restores audio only when muted`() {
+        assertEquals(ScreenWish(app = "desktop", video = "self"), screenWishFor(state(app = null), ScreenAsk.PlayHere("desktop")))
+        assertTrue(screenWishFor(state(app = null), ScreenAsk.PlayHere("desktop")).landsHere)
         for (place in listOf(nowhere, here, other, tv)) {
-            assertEquals("self", screenWishFor(state(place), ScreenAsk.PlayHere("desktop")).video)
-        }
-    }
-
-    @Test
-    fun `a sound that follows a picture elsewhere is never sent back as another device's`() {
-        for (ask in listOf(ScreenAsk.Play("desktop"), ScreenAsk.PlayHere("desktop"), ScreenAsk.StopThePicture)) {
-            assertEquals("$ask", "picture", screenWishFor(state(other), ask).audio)
-        }
-    }
-
-    @Test
-    fun `the sound moves alone, and the picture is sent back as it was read`() {
-        assertEquals(ScreenWish("playnite", "other", "self"), screenWishFor(state(other), ScreenAsk.TakeTheSoundHere))
-        assertEquals("cast:8f3a", screenWishFor(state(tv), ScreenAsk.TakeTheSoundHere).video)
-        assertEquals(ScreenWish("playnite", "other", "picture"), screenWishFor(state(other, alone(here)), ScreenAsk.GiveTheSoundBack))
-    }
-
-    @Test
-    fun `a sound that stopped here by no one's choice goes nowhere else`() {
-        assertEquals(ScreenWish("playnite", "other", "none"), screenWishFor(state(other, alone(here)), ScreenAsk.SilenceTheSound))
-        assertEquals(ScreenWish("playnite", "self", "none"), screenWishFor(state(here), ScreenAsk.SilenceTheSound))
-    }
-
-    @Test
-    fun `stopping the picture names the current app, or the desktop when there is none`() {
-        val wish = screenWishFor(state(here), ScreenAsk.StopThePicture)
-        assertEquals(ScreenWish("playnite", "none", "picture"), wish)
-        assertFalse(wish.landsHere)
-        assertEquals("desktop", screenWishFor(state(app = null), ScreenAsk.StopThePicture).app)
-    }
-
-    @Test
-    fun `a cast device takes the picture and its sound`() {
-        val wish = screenWishFor(state(here), ScreenAsk.PlayOnCast("playnite", "cast:8f3a"))
-        assertEquals(ScreenWish("playnite", "cast:8f3a", "picture"), wish)
-        assertFalse(wish.landsHere)
-    }
-
-    @Test
-    fun `taking a lost viewer off this device touches nothing else`() {
-        val rows =
-            listOf(
-                state(here) to ("none" to "picture"),
-                state(here, off) to ("none" to "none"),
-                state(here, alone(other)) to ("none" to "other"),
-                state(other, alone(here)) to ("other" to "none"),
-                state(tv, alone(here)) to ("cast:8f3a" to "none"),
-                state(nowhere, alone(here)) to ("none" to "none"),
-                state(other) to ("other" to "picture"),
+            assertEquals(ScreenWish(app = "playnite", video = "self"), screenWishFor(state(place), ScreenAsk.PlayHere("playnite")))
+            assertEquals(
+                ScreenWish(app = "playnite", video = "self", audio = "picture"),
+                screenWishFor(state(place, off), ScreenAsk.PlayHere("playnite")),
             )
-        for ((read, sent) in rows) {
-            val (video, audio) = sent
-            assertEquals("$read", ScreenWish("playnite", video, audio), wishAsRead(withNothingHere(read)))
-            assertFalse(withNothingHere(read).putsSomethingHere)
+            assertEquals(
+                ScreenWish(app = "playnite", video = "self"),
+                screenWishFor(state(place, alone(here)), ScreenAsk.PlayHere("playnite")),
+            )
         }
+    }
+
+    // Row 2: Show here, or this device under Show on.
+    @Test
+    fun `show here names desktop only when no app is current and restores audio only when muted`() {
+        assertEquals(ScreenWish(app = "desktop", video = "self"), screenWishFor(state(app = null), ScreenAsk.ShowHere))
+        assertEquals(ScreenWish(video = "self"), screenWishFor(state(other), ScreenAsk.ShowHere))
+        assertEquals(ScreenWish(video = "self"), screenWishFor(state(tv, alone(here)), ScreenAsk.ShowHere))
+        assertEquals(ScreenWish(video = "self", audio = "picture"), screenWishFor(state(tv, off), ScreenAsk.ShowHere))
+        assertEquals(
+            ScreenWish(video = "self"),
+            screenWishFor(state(tv, ScreenSound(tv, route = null)), ScreenAsk.ShowHere),
+        )
+    }
+
+    // Row 3: A TV under Show on.
+    @Test
+    fun `playing on a cast device names desktop only when no app is current and leaves audio out`() {
+        assertEquals(ScreenWish(app = "desktop", video = "cast:8f3a"), screenWishFor(state(app = null), ScreenAsk.PlayOnCast("cast:8f3a")))
+        val wish = screenWishFor(state(here), ScreenAsk.PlayOnCast("cast:8f3a"))
+        assertEquals(ScreenWish(video = "cast:8f3a"), wish)
+        assertFalse(wish.landsHere)
+        assertEquals(ScreenWish(video = "cast:8f3a"), screenWishFor(state(tv, off), ScreenAsk.PlayOnCast("cast:8f3a")))
+    }
+
+    // Rows 4 & 5: Stop, Off under Show on, Back from play surface, leaving Dish, or unplayable picture.
+    @Test
+    fun `stopping the picture names no app and leaves audio out`() {
+        for (read in listOf(state(here), state(other), state(tv, off), state(app = null))) {
+            val wish = screenWishFor(read, ScreenAsk.StopThePicture)
+            assertEquals("$read", ScreenWish(video = "none"), wish)
+            assertFalse(wish.landsHere)
+        }
+    }
+
+    // Row 6: Sound here on, or this device under Sound.
+    @Test
+    fun `taking the sound here names desktop only when no app is current and leaves video out`() {
+        assertEquals(ScreenWish(app = "desktop", audio = "self"), screenWishFor(state(app = null), ScreenAsk.TakeTheSoundHere))
+        assertEquals(ScreenWish(audio = "self"), screenWishFor(state(other), ScreenAsk.TakeTheSoundHere))
+        assertEquals(ScreenWish(audio = "self"), screenWishFor(state(tv), ScreenAsk.TakeTheSoundHere))
+        assertTrue(screenWishFor(state(tv), ScreenAsk.TakeTheSoundHere).landsHere)
+    }
+
+    // Row 7: Sound here off, Sound with the screen, or With the screen under Sound.
+    @Test
+    fun `giving the sound back names no app and leaves video out`() {
+        for (read in listOf(state(other, alone(here)), state(tv, off), state(app = null))) {
+            assertEquals("$read", ScreenWish(audio = "picture"), screenWishFor(read, ScreenAsk.GiveTheSoundBack))
+        }
+    }
+
+    // Rows 8, 9 & 10: Off under Sound, system stopped sound, or another PC took this device.
+    @Test
+    fun `silencing the sound names no app and leaves video out`() {
+        for (read in listOf(state(other, alone(here)), state(here), state(tv), state(app = null))) {
+            assertEquals("$read", ScreenWish(audio = "none"), screenWishFor(read, ScreenAsk.SilenceTheSound))
+        }
+    }
+
+    // Row 11: Putting right a state that puts the picture or sound here for a viewer not held.
+    @Test
+    fun `taking an unheld viewer off this device touches only what is here`() {
+        assertEquals(ScreenWish(video = "none"), takeOffThisDeviceWish(state(here)))
+        assertEquals(ScreenWish(video = "none"), takeOffThisDeviceWish(state(here, off)))
+        assertEquals(ScreenWish(video = "none"), takeOffThisDeviceWish(state(here, alone(other))))
+        assertEquals(ScreenWish(video = "none", audio = "none"), takeOffThisDeviceWish(state(here, alone(here))))
+        assertEquals(ScreenWish(audio = "none"), takeOffThisDeviceWish(state(other, alone(here))))
+        assertEquals(ScreenWish(audio = "none"), takeOffThisDeviceWish(state(tv, alone(here))))
+        assertEquals(ScreenWish(audio = "none"), takeOffThisDeviceWish(state(nowhere, alone(here))))
+        assertTrue(takeOffThisDeviceWish(state(other)).isEmpty)
+        assertTrue(takeOffThisDeviceWish(state(nowhere)).isEmpty)
+    }
+
+    @Test
+    fun `nothing is ever written that the person did not touch across every ask and state`() {
+        val asks =
+            listOf(
+                ScreenAsk.Play("steam"),
+                ScreenAsk.PlayHere("steam"),
+                ScreenAsk.ShowHere,
+                ScreenAsk.PlayOnCast("cast:8f3a"),
+                ScreenAsk.StopThePicture,
+                ScreenAsk.TakeTheSoundHere,
+                ScreenAsk.GiveTheSoundBack,
+                ScreenAsk.SilenceTheSound,
+            )
+        for (read in everyKindOfState()) {
+            for (holds in listOf(true, false)) {
+                for (ask in asks) assertTouchedOnly(read, holds, ask)
+            }
+        }
+    }
+
+    private fun everyKindOfState(): List<ScreenState> {
+        val places = listOf(nowhere, here, other, tv)
+        val routes = listOf(SoundRoute.WITH_THE_PICTURE, SoundRoute.ONE_DEVICE, SoundRoute.OFF, null)
+        return listOf(null, "playnite").flatMap { app ->
+            places.flatMap { video ->
+                places.flatMap { audioOn ->
+                    routes.map { route -> state(video = video, audio = ScreenSound(audioOn, route), app = app) }
+                }
+            }
+        }
+    }
+
+    private fun assertTouchedOnly(
+        read: ScreenState,
+        holds: Boolean,
+        ask: ScreenAsk,
+    ) {
+        val wish = screenWishFor(read, ask, holdsViewer = holds)
+        assertFalse("empty write for $ask on $read", wish.isEmpty)
+        assertFalse("wrote 'other' video for $ask on $read", wish.video == "other")
+        assertFalse("wrote 'other' audio for $ask on $read", wish.audio == "other")
+        val unmute = if (read.audio.route == SoundRoute.OFF) "picture" else null
+        val desktopIfNone = if (read.app == null) "desktop" else null
+        when (ask) {
+            is ScreenAsk.Play -> {
+                assertEquals("steam", wish.app)
+                if (wish.video != "self") assertEquals(null, wish.audio) else assertEquals(unmute, wish.audio)
+            }
+            is ScreenAsk.PlayHere -> assertEquals(ScreenWish(app = "steam", video = "self", audio = unmute), wish)
+            ScreenAsk.ShowHere -> assertEquals(ScreenWish(app = desktopIfNone, video = "self", audio = unmute), wish)
+            is ScreenAsk.PlayOnCast -> assertEquals(ScreenWish(app = desktopIfNone, video = "cast:8f3a"), wish)
+            ScreenAsk.StopThePicture -> assertEquals(ScreenWish(video = "none"), wish)
+            ScreenAsk.TakeTheSoundHere -> assertEquals(ScreenWish(app = desktopIfNone, audio = "self"), wish)
+            ScreenAsk.GiveTheSoundBack -> assertEquals(ScreenWish(audio = "picture"), wish)
+            ScreenAsk.SilenceTheSound -> assertEquals(ScreenWish(audio = "none"), wish)
+        }
+    }
+
+    @Test
+    fun `a press for the sound fails only when an app is current and the sound is still nowhere`() {
+        val silentOnTv = state(video = tv, audio = ScreenSound(nowhere, SoundRoute.WITH_THE_PICTURE))
+        val heardOnTv = state(video = tv, audio = ScreenSound(tv, SoundRoute.WITH_THE_PICTURE))
+        val noPicture = state(video = nowhere, audio = ScreenSound(nowhere, SoundRoute.WITH_THE_PICTURE))
+        val exited = state(video = nowhere, audio = ScreenSound(nowhere, SoundRoute.WITH_THE_PICTURE), app = null)
+
+        assertTrue(didSoundFail("self", null))
+        assertTrue(didSoundFail("self", silentOnTv))
+        assertTrue(didSoundFail("picture", silentOnTv))
+        assertFalse(didSoundFail("picture", heardOnTv))
+        assertFalse(didSoundFail("picture", noPicture))
+        assertFalse(didSoundFail("self", exited))
+        assertFalse(didSoundFail("none", silentOnTv))
+        assertFalse(didSoundFail(null, silentOnTv))
     }
 
     @Test

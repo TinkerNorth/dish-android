@@ -42,7 +42,8 @@ class Receiver : public ::testing::Test {
         open(1);
     }
 
-    void open(const uint32_t reportEvery, const uint32_t maxFrameBytes = 300000) {
+    void open(const uint32_t reportEvery, const uint32_t maxFrameBytes = 300000,
+              const uint32_t fps = 60) {
         StreamOffer offer;
         offer.streamId = STREAM;
         StreamKeys keys;
@@ -50,6 +51,7 @@ class Receiver : public ::testing::Test {
         fill(keys.down, 1);
         offer.maxFrameBytes = maxFrameBytes;
         offer.reportEveryFrames = reportEvery;
+        offer.fps = fps;
         LanePort port;
         port.context = this;
         port.send = [](void* self, const uint8_t* bytes, const size_t len) {
@@ -78,10 +80,16 @@ class Receiver : public ::testing::Test {
     // One flight. The shards named in `lost` leave and never arrive.
     void frame(const uint32_t n, const uint32_t ref, const uint64_t nowUs,
                const std::vector<uint32_t>& lost = {}, const size_t bytes = 3000) {
+        frameWithSendTime(n, ref, static_cast<uint32_t>(nowUs), nowUs, lost, bytes);
+    }
+
+    void frameWithSendTime(const uint32_t n, const uint32_t ref, const uint32_t sendTimeUs,
+                           const uint64_t nowUs, const std::vector<uint32_t>& lost = {},
+                           const size_t bytes = 3000) {
         const screen_sender::CutFrame cut = screen_sender::cut(pattern(bytes, n), 1140);
         for (uint32_t s = 0; s < cut.dataShards; ++s) {
             const screen_sender::VideoFields f{static_cast<uint8_t>(ref == 0 ? 1 : 0), n, ref,
-                                               static_cast<uint32_t>(nowUs), 700};
+                                               sendTimeUs, 700};
             const Bytes inner = video(f, cut, 0, s, cut.data[s]);
             if (std::find(lost.begin(), lost.end(), s) != lost.end()) {
                 ++number;
@@ -177,16 +185,46 @@ TEST_F(Receiver, EchoesOnlyWhatCarriesASendTimeAndSaysWhenThereIsNothingToEcho) 
     ReadReport report = takeReports().at(0);
     EXPECT_EQ(report.holdUs, 0xFFFFu);
     EXPECT_EQ(report.echoSendTimeUs, 0u);
+    EXPECT_EQ(report.echoArrivalUs, 0u);
     deliver(screen_sender::pong(1, 0, 5, 6), 2000);
     pass(101'500);
-    EXPECT_EQ(takeReports().back().holdUs, 0xFFFFu);
+    report = takeReports().back();
+    EXPECT_EQ(report.holdUs, 0xFFFFu);
+    EXPECT_EQ(report.echoArrivalUs, 0u);
     deliver(screen_sender::idle(0, 0, 777), 150'000);
     deliver(screen_sender::pong(2, 0, 5, 6), 151'000);
     deliver(screen_sender::probe(1), 152'000);
     pass(201'500);
     report = takeReports().back();
     EXPECT_EQ(report.echoSendTimeUs, 777u);
+    EXPECT_EQ(report.echoArrivalUs, 150'000u);
     EXPECT_EQ(report.holdUs, 51'000u);
+    // An echo held for 65,535 us or longer saturates holdUs and still keeps its real echoArrivalUs.
+    pass(301'500);
+    report = takeReports().back();
+    EXPECT_EQ(report.echoSendTimeUs, 777u);
+    EXPECT_EQ(report.echoArrivalUs, 150'000u);
+    EXPECT_EQ(report.holdUs, 0xFFFFu);
+}
+
+TEST_F(Receiver, CarriesDecodeTimeWhileBehindAndWhenBehindTurnsOff) {
+    frame(1, 0, 1000);
+    EXPECT_EQ(decode(1500), 1u);
+    takeReports();
+    decoder.decode10us = 2150;
+    decoder.behind = true;
+    receiver->settle(2000);
+    std::vector<ReadReport> reports = takeReports();
+    ASSERT_EQ(reports.size(), 1u);
+    EXPECT_TRUE(reports[0].behind);
+    EXPECT_EQ(reports[0].decode10us, 2150u);
+    decoder.decode10us = 2200;
+    decoder.behind = false;
+    receiver->settle(3000);
+    reports = takeReports();
+    ASSERT_EQ(reports.size(), 1u);
+    EXPECT_FALSE(reports[0].behind);
+    EXPECT_EQ(reports[0].decode10us, 2200u);
 }
 
 TEST_F(Receiver, SaysAtOnceWhenItTurnsBehindAndWhenItStops) {
@@ -572,4 +610,124 @@ TEST_F(Receiver, CountsTheBitsOfTheLastSecond) {
     // 60 frames of three datagrams: 3,000 bytes of picture and 60 around each shard.
     const uint64_t bits = counters.bitsPerSecond.load();
     EXPECT_NEAR(static_cast<double>(bits), 60.0 * (3000 + 3 * 60) * 8, 60.0 * 3180 * 8 * 0.12);
+}
+
+TEST_F(Receiver, APathThatSlowsMakesAReportWithinOneDatagram) {
+    open(4, 300000, 60);
+    // Establish baseline one-way offset = 2 ms.
+    frameWithSendTime(1, 0, 1000, 3000);
+    takeReports();
+    // Single shard of frame 2 (incomplete frame!) arrives 20 ms late (> 16.667 ms and > 10 ms).
+    const screen_sender::CutFrame cut = screen_sender::cut(pattern(3000, 2), 1140);
+    deliver(video({0, 2, 1, 20'000, 0}, cut, 0, 0, cut.data[0]), 42'000);
+    const std::vector<ReadReport> reports = takeReports();
+    ASSERT_EQ(reports.size(), 1u);
+    EXPECT_EQ(reports[0].echoSendTimeUs, 20'000u);
+    EXPECT_EQ(reports[0].echoArrivalUs, 42'000u);
+}
+
+TEST_F(Receiver, WhileThePathIsLateItReportsEachCompletedFrameAndEveryFrameInterval) {
+    open(4, 300000, 60);
+    // Baseline offset = 2 ms.
+    frameWithSendTime(1, 0, 1000, 3000);
+    takeReports();
+    // Enter late path: 30 ms extra delay on frame 2 -> first shard reports on entering late mode,
+    // and the final shard reports when frame 2 completes.
+    frameWithSendTime(2, 1, 10'000, 42'000);
+    ASSERT_EQ(takeReports().size(), 2u);
+    // Frame 3 completes 8 ms later while still late -> reports immediately even though reportEveryFrames = 4.
+    frameWithSendTime(3, 2, 18'000, 50'000);
+    ASSERT_EQ(takeReports().size(), 1u);
+    // An incomplete datagram arriving late only 5 ms after the last report does not report yet.
+    const screen_sender::CutFrame cut = screen_sender::cut(pattern(3000, 4), 1140);
+    deliver(video({0, 4, 3, 23'000, 0}, cut, 0, 0, cut.data[0]), 55'000);
+    EXPECT_TRUE(takeReports().empty());
+    // Another incomplete datagram arriving late >= 1 frame interval (16,666 us) after 50,000 us reports.
+    deliver(video({0, 4, 3, 35'000, 0}, cut, 0, 1, cut.data[1]), 67'000);
+    ASSERT_EQ(takeReports().size(), 1u);
+}
+
+TEST_F(Receiver, ReportsAtOnceWhenThePathRecoversAndReturnsToNormalCadence) {
+    open(4, 300000, 60);
+    frameWithSendTime(1, 0, 1000, 3000);
+    takeReports();
+    // Slow path -> enters late mode.
+    deliver(screen_sender::idle(0, 1, 10'000), 42'000);
+    ASSERT_EQ(takeReports().size(), 1u);
+    // 5 ms later (< frame interval, no frame completed): first on-time datagram reports immediately.
+    deliver(screen_sender::idle(0, 1, 45'000), 47'000);
+    ASSERT_EQ(takeReports().size(), 1u);
+    // Normal reportEveryFrames = 4 cadence resumes: frames 2, 3, 4 produce 0 reports, frame 5 produces 1.
+    frameWithSendTime(2, 1, 50'000, 52'000);
+    frameWithSendTime(3, 2, 66'000, 68'000);
+    frameWithSendTime(4, 3, 82'000, 84'000);
+    EXPECT_TRUE(takeReports().empty());
+    frameWithSendTime(5, 4, 98'000, 100'000);
+    EXPECT_EQ(takeReports().size(), 1u);
+}
+
+TEST_F(Receiver, LateThresholdRequiresBothAFrameIntervalAndTenMilliseconds) {
+    // 120 fps: frame interval is 8,333 us, so 10 ms floor governs.
+    open(4, 300000, 120);
+    frameWithSendTime(1, 0, 1000, 3000);
+    takeReports();
+    deliver(screen_sender::idle(0, 1, 10'000), 21'500); // 9.5 ms late (> 8.33 ms, <= 10 ms)
+    EXPECT_TRUE(takeReports().empty());
+    deliver(screen_sender::idle(0, 1, 20'000), 33'000); // 11 ms late (> 10 ms)
+    EXPECT_EQ(takeReports().size(), 1u);
+
+    // 30 fps: frame interval is 33,333 us, so frame interval governs over 10 ms.
+    open(4, 300000, 30);
+    frameWithSendTime(1, 0, 1000, 3000);
+    takeReports();
+    deliver(screen_sender::idle(0, 1, 10'000), 32'000); // 20 ms late (> 10 ms, <= 33.3 ms)
+    EXPECT_TRUE(takeReports().empty());
+    deliver(screen_sender::idle(0, 1, 20'000), 57'000); // 35 ms late (> 33.3 ms)
+    EXPECT_EQ(takeReports().size(), 1u);
+}
+
+TEST_F(Receiver, SoundOnlyStreamDoesNotReportEarlyWhenPathSlows) {
+    open(1, 0, 60);
+    deliver(screen_sender::audio(1, 1000, 0, pattern(50, 1)), 3000);
+    takeReports();
+    // 50 ms late audio datagram, well before the 100 ms floor.
+    deliver(screen_sender::audio(2, 6000, 0, pattern(50, 2)), 58'000);
+    EXPECT_TRUE(takeReports().empty());
+    // Recovery back to baseline delay also produces no extra report.
+    deliver(screen_sender::audio(3, 60'000, 0, pattern(50, 3)), 62'000);
+    EXPECT_TRUE(takeReports().empty());
+}
+
+TEST_F(Receiver, HandlesThirtyTwoBitClockWrapWhileDetectingPathLateness) {
+    open(4, 300000, 60);
+    // Both client low32(nowUs) and host sendTimeUs cross 2^32, and their difference sits near 0.
+    const uint64_t baseClient = 0xFFFF'8000ULL;
+    const uint32_t baseHost = 0xFFFF'8010U;
+    frameWithSendTime(1, 0, baseHost, baseClient);
+    takeReports();
+    // Advance 40 ms past 2^32 wrap with zero added delay -> must NOT trigger a false late report.
+    const uint64_t wrappedClient = baseClient + 40'000ULL;
+    const uint32_t wrappedHost = baseHost + 40'000U;
+    deliver(screen_sender::idle(0, 1, wrappedHost), wrappedClient);
+    EXPECT_TRUE(takeReports().empty());
+    // Now add 30 ms of queueing delay right after wrap -> reports immediately.
+    deliver(screen_sender::idle(0, 1, wrappedHost + 10'000U), wrappedClient + 40'000ULL);
+    ASSERT_EQ(takeReports().size(), 1u);
+    // Recover back to baseline after wrap -> reports immediately.
+    deliver(screen_sender::idle(0, 1, wrappedHost + 50'000U), wrappedClient + 50'000ULL);
+    ASSERT_EQ(takeReports().size(), 1u);
+}
+
+TEST_F(Receiver, IdleDuringAPathWaitPauseKeepsStreamAliveWithoutGaps) {
+    open(4, 300000, 60);
+    frameWithSendTime(1, 0, 1000, 3000);
+    EXPECT_EQ(decode(3500), 1u);
+    takeReports();
+    // Path slows, host pauses video and sends IDLE every 100 ms for 1.5 s.
+    for (uint64_t step = 1; step <= 15; ++step) {
+        const uint64_t at = step * 100'000ULL;
+        deliver(screen_sender::idle(0, 1, static_cast<uint32_t>(at - 30'000ULL)), at);
+        EXPECT_EQ(counters.heardUs.load(), at);
+        for (const ReadReport& r : takeReports()) EXPECT_FALSE(r.gap);
+    }
 }

@@ -17,12 +17,12 @@ REFERENCE = ROOT / "tools" / "screen-reference" / "screen_reference.py"
 VECTORS = ROOT / "app" / "src" / "test" / "cpp" / "screen-vectors"
 FILES = ("screen_vectors.h", "screen-v1.json")
 # The PC's side owns the reference and its vectors; this repository holds copies. These are the
-# files' Git object ids in the satellite's commit 6f6c2c76b17319ae56b5b008352c51d27ba05edf.
+# files' Git object ids in the satellite's commit 85361466e993a8cc4f52dcab8cf725372914a593.
 # `git rev-parse <commit>:<path>` there answers them.
 PCS_FILES = {
-    VECTORS / "screen-v1.json": "45f54aefac3565eef67c06ee7f9c6d3ecb373504",
-    VECTORS / "screen_vectors.h": "4524468f20e9340c5617b1e9c50db4ba9dcbbcba",
-    REFERENCE: "5c25fc99f1a5ecd1a34435d669ddfd5f055a8d9d",
+    VECTORS / "screen-v1.json": "dbac8dde4b5eec9c3c4030438b1a859c68fa4f08",
+    VECTORS / "screen_vectors.h": "b866d791643e05b09eb6092b777ff65bcf84c1f7",
+    REFERENCE: "cc3995a6ae7360eec73592811ae467d3d46c8f3f",
 }
 GATE = "tools/screen-reference/screen_reference.py --check --dir app/src/test/cpp/screen-vectors"
 

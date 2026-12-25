@@ -26,8 +26,8 @@ lockstep, and do not share a version number.
 - **The groundwork for watching your PC on this device.** Dish can now ask
   a PC for its screen, receive the picture and the sound over your network
   and play them, on every Android version it runs on. It remembers which PCs allowed
-  it until you unpair them. On a device too slow for the picture, the PC
-  sends fewer pictures, so what you see stays current. If a video format
+  it until you unpair them. On a device or network too slow for the picture, the PC
+  holds back so what you see stays current. If a video format
   won't play, Dish tries the other one. No screen in the app offers it
   yet. Update Satellite too. `[wire-coordinated]`
 

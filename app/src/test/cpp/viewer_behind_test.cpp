@@ -64,6 +64,7 @@ class Behind : public ::testing::Test {
         offer.streamId = 5;
         offer.maxFrameBytes = 20000;
         offer.reportEveryFrames = 4;
+        offer.fps = static_cast<uint32_t>(SECOND / intervalUs);
         StreamKeys keys;
         fill(keys.up, 0);
         fill(keys.down, 1);
@@ -197,6 +198,7 @@ class Behind : public ::testing::Test {
         if (!pictures.empty()) {
             for (const uint32_t n : pictures) load.left(n);
             load.judge(link.ready.depth(), now);
+            link.decode10us = load.decode10us(now);
             link.behind = load.isBehind();
             for (const uint32_t n : pictures) {
                 const bool isLast = n == pictures.back();
@@ -214,6 +216,7 @@ class Behind : public ::testing::Test {
             link.givenBack.tryPush(ready.slot);
         }
         load.judge(link.ready.depth(), now);
+        link.decode10us = load.decode10us(now);
         link.behind = load.isBehind();
         ASSERT_FALSE(load.hasStopped(now)) << now;
         if (!shown.empty()) {

@@ -6,19 +6,18 @@ package com.tinkernorth.dish.source.screen
 import com.tinkernorth.dish.composer.ScreenAsk
 import com.tinkernorth.dish.composer.ScreenWish
 import com.tinkernorth.dish.composer.ViewerStep
-import com.tinkernorth.dish.composer.putsSomethingHere
+import com.tinkernorth.dish.composer.didSoundFail
 import com.tinkernorth.dish.composer.screenWishFor
+import com.tinkernorth.dish.composer.takeOffThisDeviceWish
 import com.tinkernorth.dish.composer.viewerStepFor
-import com.tinkernorth.dish.composer.wishAsRead
-import com.tinkernorth.dish.composer.withNothingHere
 import com.tinkernorth.dish.core.model.EndReason
 import com.tinkernorth.dish.core.model.EndedPart
 import com.tinkernorth.dish.core.model.EndedViewing
 import com.tinkernorth.dish.core.model.PLACE_SELF
 import com.tinkernorth.dish.core.model.ScreenGrant
-import com.tinkernorth.dish.core.model.ScreenPutDto
 import com.tinkernorth.dish.core.model.ScreenState
 import com.tinkernorth.dish.core.model.ScreenStream
+import com.tinkernorth.dish.core.model.ScreenWriteDto
 import com.tinkernorth.dish.core.model.ViewerDto
 import com.tinkernorth.dish.core.net.ScreenAnswer
 import com.tinkernorth.dish.source.store.ScreenAccess
@@ -124,12 +123,9 @@ internal class PcScreenSession(
             when {
                 first != ScreenResult.DONE -> first
                 state == null -> ScreenResult.NOT_GRANTED
-                else -> putRightAfter(write(screenWishFor(asHeld(state), ask)))
+                else -> putRightAfter(write(screenWishFor(state, ask, holdsViewer = openStream != null)))
             }
         }
-
-    // What another viewer of this device was shown is nothing a write should bring back.
-    private fun asHeld(state: ScreenState): ScreenState = if (openStream == null) withNothingHere(state) else state
 
     private suspend fun write(
         wish: ScreenWish,
@@ -141,11 +137,19 @@ internal class PcScreenSession(
             releaseUnopened()
             return ScreenResult.NO_DECODER
         }
-        val keep = if (wish.landsHere && mayKeep) streamToKeep(wish) else null
-        val result = settle(links.api.write(id, ScreenPutDto(wish.app, wish.video, wish.audio, keep, description)))
+        val keep = if (mayKeep) streamToKeep(wish) else null
+        val body = ScreenWriteDto(wish.app, wish.video, wish.audio, keep, description)
+        val result = settle(links.api.write(id, body))
         val wasOffered = openStream != null
         if (!wasOffered) releaseUnopened()
-        return if (result == ScreenResult.DONE && wish.landsHere && !wasOffered) ScreenResult.NO_VIEWER else result
+        val answered = screen?.state
+        return when {
+            result != ScreenResult.DONE -> result
+            answered?.app == null -> ScreenResult.DONE
+            wish.video == null && didSoundFail(wish.audio, answered) -> ScreenResult.NOTHING_PLAYABLE
+            wish.landsHere && !wasOffered -> ScreenResult.NO_VIEWER
+            else -> ScreenResult.DONE
+        }
     }
 
     // The PC counts this device as showing or playing something and no viewer of the app does: one of
@@ -153,13 +157,11 @@ internal class PcScreenSession(
     private suspend fun putRightAfter(result: ScreenResult): ScreenResult {
         val state = screen?.state
         val hasNoViewer = result !in NOT_ANSWERED && openStream == null
-        if (hasNoViewer && state?.putsSomethingHere == true) takeItOffThisDevice(state)
+        val wish = if (hasNoViewer && state != null) takeOffThisDeviceWish(state) else null
+        if (wish != null && !wish.isEmpty) {
+            settle(links.api.write(id, ScreenWriteDto(video = wish.video, audio = wish.audio)))
+        }
         return result
-    }
-
-    private suspend fun takeItOffThisDevice(state: ScreenState) {
-        val wish = wishAsRead(withNothingHere(state))
-        settle(links.api.write(id, ScreenPutDto(wish.app, wish.video, wish.audio)))
     }
 
     // A stream made for the sound alone has no decoder behind it and no say in the picture's size, so
@@ -331,8 +333,8 @@ internal class PcScreenSession(
             val failed = openStream?.takeIf { it.id == streamId } ?: return@withLock
             val codec = failed.video?.codec ?: return@withLock
             stage.note { it.copy(spent = it.spent + codec) }
-            val state = screen?.state ?: return@withLock
-            write(wishAsRead(state), mayKeep = false)
+            if (screen?.state == null) return@withLock
+            write(ScreenWish(video = PLACE_SELF), mayKeep = false)
             if (openStream?.id == streamId) failTheViewing(failed)
             putRightAfter(ScreenResult.DONE)
         }
