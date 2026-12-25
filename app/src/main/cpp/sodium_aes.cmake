@@ -14,9 +14,11 @@ function(dish_enable_sodium_aes target)
     endif()
     if(processor MATCHES "^(arm64-v8a|aarch64|arm64)$")
         target_compile_definitions(${target} PRIVATE
-            HAVE_ARMCRYPTO=1
-            HAVE_SYS_AUXV_H=1
-            HAVE_GETAUXVAL=1)
+            HAVE_ARMCRYPTO=1)
+        # How Linux and Android say what the processor can do. A Mac has no such header.
+        if(NOT APPLE)
+            target_compile_definitions(${target} PRIVATE HAVE_SYS_AUXV_H=1 HAVE_GETAUXVAL=1)
+        endif()
     elseif(processor MATCHES "^(x86_64|AMD64)$" AND NOT WIN32)
         target_compile_definitions(${target} PRIVATE
             HAVE_CPUID=1
