@@ -9,8 +9,6 @@ import android.util.Log
 import androidx.lifecycle.LifecycleRegistry
 import com.tinkernorth.dish.composer.LifecycleRegistryFactory
 import com.tinkernorth.dish.core.input.GamepadProfile
-import com.tinkernorth.dish.core.model.ScreenGate
-import com.tinkernorth.dish.core.model.deviceShowsAScreen
 import com.tinkernorth.dish.repository.KeystoreSecretSealer
 import com.tinkernorth.dish.repository.SecretSealer
 import com.tinkernorth.dish.source.bluetooth.AndroidHidProxyClient
@@ -105,10 +103,6 @@ object AppModule {
     @Provides
     @Singleton
     fun provideBluetoothHidSession(factory: @JvmSuppressWildcards () -> HidProxyClient): BluetoothHidSession = BluetoothHidSession(factory)
-
-    @Provides
-    @Singleton
-    fun provideScreenGate(): ScreenGate = ScreenGate { deviceShowsAScreen(Build.VERSION.SDK_INT) }
 
     @Provides
     @Singleton

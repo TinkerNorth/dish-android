@@ -18,12 +18,15 @@
 #include <string>
 
 #include "counted_heap.h"
+#include "media_path.h"
+#include "queue_output.h"
 #include "screen_host.h"
 #include "screen_viewer.h"
 #include "screen_viewer_rig.h"
 #include "sound_thread.h"
 #include "tracked_mutex.h"
 #include "viewer_stand_ins.h"
+#include "waiting_decoder.h"
 
 #ifndef DISH_LOCK_STATS
 #error "viewer_laws_test reads thread roles: link it against dish_screen_lockstats"
@@ -172,9 +175,28 @@ TEST_F(ViewerLaws, TheViewersThreadsAllocateNothingOnceTheStreamIsOpen) {
 
 // The same laws over a whole viewer: the picture thread itself, its window coming, moving and going
 // while the stream runs, and the interface reading the numbers.
-TEST(WholeViewerLaws, ItsThreadsTakeNoLockAndAllocateNothing) {
-    ASSERT_GE(sodium_init(), 0);
+class WholeViewerLaws : public ::testing::TestWithParam<MediaPath> {
+  protected:
     stand_ins::Seen seen;
+
+    ViewerParts parts() {
+        if (GetParam() == MediaPath::Callbacks) {
+            return {std::make_unique<stand_ins::InstantDecoder>(seen),
+                    std::make_unique<stand_ins::NoSound>(seen)};
+        }
+        return {std::make_unique<WaitingDecoder>(std::make_unique<stand_ins::InstantCodec>(seen)),
+                std::make_unique<QueueOutput>(std::make_unique<stand_ins::AskingQueue>(seen), 96)};
+    }
+};
+
+INSTANTIATE_TEST_SUITE_P(Paths, WholeViewerLaws,
+                         ::testing::Values(MediaPath::Callbacks, MediaPath::Waits),
+                         [](const auto& of) {
+                             return of.param == MediaPath::Callbacks ? "CalledBack" : "WaitedOn";
+                         });
+
+TEST_P(WholeViewerLaws, ItsThreadsTakeNoLockAndAllocateNothing) {
+    ASSERT_GE(sodium_init(), 0);
     const auto viewer = ScreenViewer::bind([](ANativeWindow*) {});
     ASSERT_TRUE(viewer);
     const screen_rig::Stream stream(5, viewer->salt());
@@ -182,14 +204,13 @@ TEST(WholeViewerLaws, ItsThreadsTakeNoLockAndAllocateNothing) {
     screen_host::Host host(lane, viewer->port(), screen_host::Path{0.05, 0}, 2);
     viewer->setWindow(stand_ins::windowAt(1));
     viewer->setSound(true);
-    const std::array<ThreadRole, 3> roles = {ThreadRole::MediaReceive, ThreadRole::PictureDecode,
-                                             ThreadRole::SoundDecode};
-    std::array<uint64_t, 3> before{};
+    const std::array<ThreadRole, 5> roles = {ThreadRole::MediaReceive, ThreadRole::PictureDecode,
+                                             ThreadRole::PictureWait, ThreadRole::SoundDecode,
+                                             ThreadRole::SoundPlay};
+    std::array<uint64_t, 5> before{};
     for (size_t i = 0; i < roles.size(); ++i) before[i] = counted_heap::takenBy(roles[i]);
     lockstats::reset();
-    ASSERT_TRUE(viewer->open(stream.offer(400000, 1), host.address(),
-                             {std::make_unique<stand_ins::InstantDecoder>(seen),
-                              std::make_unique<stand_ins::NoSound>(seen)}));
+    ASSERT_TRUE(viewer->open(stream.offer(400000, 1), host.address(), parts()));
     ASSERT_TRUE(host.waitForViewer());
     for (uint32_t n = 1; n <= 90; ++n) {
         host.sound(n, {0xE4, 0xFF, 0xFE});
@@ -201,6 +222,8 @@ TEST(WholeViewerLaws, ItsThreadsTakeNoLockAndAllocateNothing) {
     }
     EXPECT_GT(viewer->read().framesShown, 40u);
     EXPECT_EQ(seen.decoders.load(), 2);
+    EXPECT_EQ(seen.soundStarts.load(), 1);
+    EXPECT_GE(seen.bursts.load(), GetParam() == MediaPath::Waits ? 10 : 0);
     viewer->close();
     const lockstats::Snapshot locks = lockstats::snapshot();
     for (size_t i = 0; i < roles.size(); ++i) {

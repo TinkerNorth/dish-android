@@ -14,20 +14,11 @@ class ScreenGrantTest {
     private val able = HostFeatureSet.SATELLITE_DEFAULT.copy(screen = true)
 
     @Test
-    fun `the gate opens at Android 9`() {
-        assertFalse(deviceShowsAScreen(24))
-        assertFalse(deviceShowsAScreen(27))
-        assertTrue(deviceShowsAScreen(28))
-        assertTrue(deviceShowsAScreen(36))
-    }
-
-    @Test
-    fun `the screen is asked for only when the PC, the version and the device all allow it`() {
-        assertTrue(asksForTheScreen(able, protocolVersion = 6) { true })
-        assertFalse(asksForTheScreen(able, protocolVersion = 6) { false })
-        assertFalse(asksForTheScreen(able, protocolVersion = 5) { true })
-        assertFalse(asksForTheScreen(HostFeatureSet.SATELLITE_DEFAULT, protocolVersion = 6) { true })
-        assertFalse(asksForTheScreen(null, protocolVersion = 6) { true })
+    fun `any device asks for the screen where the PC and the version allow it`() {
+        assertTrue(asksForTheScreen(able, protocolVersion = 6))
+        assertFalse(asksForTheScreen(able, protocolVersion = 5))
+        assertFalse(asksForTheScreen(HostFeatureSet.SATELLITE_DEFAULT, protocolVersion = 6))
+        assertFalse(asksForTheScreen(null, protocolVersion = 6))
     }
 
     @Test

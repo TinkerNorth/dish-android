@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.integration
 
+import android.os.Build
 import android.util.Log
 import java.io.IOException
 import java.net.DatagramPacket
@@ -138,7 +139,8 @@ class FakeScreenHost(
 
     fun waitForViewer(): Boolean {
         repeat(100) {
-            if (isHeard) return true
+            // The first probe may be refused while the viewer's own first datagram gets through.
+            if (isHeard && probesAnswered > 0) return true
             probeIfTheNetworkLets(if (it % 2 == 0) HEADER_BYTES + PROBE_BYTES + TAG_BITS / 8 else LARGEST_PROBE)
             listenFor(20)
         }
@@ -233,9 +235,8 @@ class FakeScreenHost(
     private fun hear(datagram: DatagramPacket) {
         val header = ByteBuffer.wrap(datagram.data, 0, HEADER_BYTES)
         check(header.getInt(0) == streamId) { "a datagram of stream ${header.getInt(0)}" }
-        val cipher = cipherFor(Cipher.DECRYPT_MODE, up, header.getLong(4))
-        cipher.updateAAD(datagram.data, 0, HEADER_BYTES)
-        val inner = ByteBuffer.wrap(cipher.doFinal(datagram.data, HEADER_BYTES, datagram.length - HEADER_BYTES))
+        val sealed = datagram.data.copyOfRange(HEADER_BYTES, datagram.length)
+        val inner = ByteBuffer.wrap(crypt(Cipher.DECRYPT_MODE, up, header.getLong(4), datagram.data.copyOf(HEADER_BYTES), sealed))
         isHeard = true
         when (inner[0].toInt() and 0xFF) {
             0x81 -> answerPing(inner)
@@ -309,9 +310,7 @@ class FakeScreenHost(
                 .putInt(streamId)
                 .putLong(number)
                 .array()
-        val cipher = cipherFor(Cipher.ENCRYPT_MODE, down, number)
-        cipher.updateAAD(header)
-        val datagram = header + cipher.doFinal(inner.array())
+        val datagram = header + crypt(Cipher.ENCRYPT_MODE, down, number, header, inner.array())
         if (mayBeLost && chance.nextDouble() < loss) {
             datagramsLost++
             return
@@ -319,15 +318,24 @@ class FakeScreenHost(
         socket.send(DatagramPacket(datagram, datagram.size, loopback, viewerPort))
     }
 
-    private fun cipherFor(
+    private fun crypt(
         mode: Int,
         key: ByteArray,
         number: Long,
-    ): Cipher {
+        header: ByteArray,
+        text: ByteArray,
+    ): ByteArray {
         val nonce = ByteBuffer.allocate(12).putLong(4, number).array()
+        if (!aes && Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            val chaCha = ChaChaPoly(key, nonce)
+            return if (mode == Cipher.ENCRYPT_MODE) chaCha.seal(header, text) else chaCha.open(header, text)
+        }
         val transformation = if (aes) "AES/GCM/NoPadding" else "ChaCha20/Poly1305/NoPadding"
         val spec: AlgorithmParameterSpec = if (aes) GCMParameterSpec(TAG_BITS, nonce) else IvParameterSpec(nonce)
-        return Cipher.getInstance(transformation).apply { init(mode, SecretKeySpec(key, if (aes) "AES" else "ChaCha20"), spec) }
+        val cipher = Cipher.getInstance(transformation)
+        cipher.init(mode, SecretKeySpec(key, if (aes) "AES" else "ChaCha20"), spec)
+        cipher.updateAAD(header)
+        return cipher.doFinal(text)
     }
 
     private fun mediaKey(

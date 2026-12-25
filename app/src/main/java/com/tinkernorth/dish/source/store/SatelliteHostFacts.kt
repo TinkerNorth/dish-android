@@ -29,7 +29,7 @@ class SatelliteHostFacts
             motionBackend: SatelliteMotionBackendStatusStore,
             catalog: SatelliteCatalogRepository,
             capabilities: SatelliteCapabilitiesRepository,
-            screen: SatelliteScreenFacts = SatelliteScreenFacts({ false }, ScreenGrantStore(), ScreenNoticeStore()),
+            screen: SatelliteScreenFacts = SatelliteScreenFacts(ScreenGrantStore(), ScreenNoticeStore()),
         ) : this(
             features = features,
             runtime = runtime,

@@ -3,14 +3,12 @@
 
 package com.tinkernorth.dish.source.store
 
-import com.tinkernorth.dish.core.model.ScreenGate
 import javax.inject.Inject
 
-/** What decides whether a PC is asked for its screen, and what each session was told about it. */
+/** What each session was told about its PC's screen. */
 class SatelliteScreenFacts
     @Inject
     constructor(
-        val gate: ScreenGate,
         val grants: ScreenGrantStore,
         val notices: ScreenNoticeStore,
     )

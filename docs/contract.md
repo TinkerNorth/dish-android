@@ -46,7 +46,7 @@ What each protocol version added, as this client meets it:
 | Extended buttons (INPUT 0x0001, 17 B on a session settled at protocol 4) | the word is sourced per pad in `app/src/main/cpp/gamepad_input.cpp` and `usb_parsers.cpp`, held in `slot_table.cpp`, and framed by `send_path.cpp` from the session's settled version; the cap `extendedButtons` is written by `core/net/ControllerDescriptor.kt` |
 | Controller database (`https://dish.tinkernorth.com/controllers/v1/`) | the fleet's contract is `dish-website/docs/controller-db.md`; the bundled copy is `app/src/main/assets/controllers/v1/`, read through `core/controllerdb/`, fetched by `source/controllerdb/HttpsControllerDbGateway.kt` and `ControllerDbUpdater.kt`, and turned into the native tables at build time by `scripts/gen_controller_tables.py` |
 | Connection diagnostics (`GET /api/connections/{id}/diagnostics`, Satellite 2.3.0) | `core/net/SatelliteHttpClient.getConnectionDiagnostics`, asked for while a support report is prepared; the answer becomes the host's `snapshot` in `composer/BundleHostJson.kt` |
-| Host feature `screen`: the ask and the grant | `core/model/ScreenGrant.kt` (`deviceShowsAScreen` is the one gate, Android 9), `source/connection/SatelliteScreenSession.kt`, `source/store/ScreenGrantStore.kt` |
+| Host feature `screen`: the ask and the grant | `core/model/ScreenGrant.kt`, `source/connection/SatelliteScreenSession.kt`, `source/store/ScreenGrantStore.kt` |
 | What a PC last answered about its screen, across starts | `repository/RememberedScreenGrantRepository.kt`, kept and dropped with the pairing by `ConnectionStore.kt`, offered as `ScreenController.rememberedGrants` |
 | Screen epoch (HEARTBEAT, HEARTBEAT_ACK, SCREEN_STATE 0x0018) | `send_path.cpp` and `receive_path.cpp` → `source/store/ScreenNoticeStore.kt` |
 | `/api/screen` (GET, PUT), `/api/screen/apps/{id}` (DELETE) and `/api/screen/targets` | `core/net/ScreenRoutes.kt`, `core/model/ScreenState.kt` and `ScreenWire.kt`, `source/connection/SatelliteScreenApi.kt` |
@@ -80,7 +80,7 @@ consume it. The desktop clients never offer the Mouse pick.
 `docs/ARCHITECTURE.md` ("Watching a PC") says how the viewer is built. What this
 client does where the contract leaves the choice to it:
 
-- Below Android 9 it never asks for `screen`. From there on it asks with every session.
+- It asks for `screen` with every session at protocol 6, on every Android version it runs on.
 - A frame counts as decoded, for `refFrame`, once it was handed to the decoder;
   `ackFrame` and `ackMask` name the frames that left it.
 - `echoSendTimeUs` and `holdUs` speak of the newest datagram that carries a

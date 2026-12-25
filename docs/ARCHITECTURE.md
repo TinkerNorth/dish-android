@@ -380,14 +380,16 @@ opens, is replaced or closes. The platform's calls that need a window run on the
 thread, so the caller waits for it, for a second at most.
 
 A native viewer (`screen_viewer.h`) is one bound socket and at most one stream on
-it. A stream has three threads and the audio device's callback:
+it. A stream has three threads and the audio device's callback, and on Android 7 and 8
+two more that wait on the decoder:
 
 | Thread | Does | Hands on through |
 |---|---|---|
 | receive (`media_receiver`) | takes datagrams in batches, opens them, puts frames together, repairs them from parity, answers with reports | rings of frame slots and sound packets |
 | picture (`picture_thread`) | feeds the decoder in frame order; shows the newest picture ready and gives any older one back unshown | the platform's surface |
 | sound (`sound_thread`) | decodes Opus into a 15 to 25 ms buffer | `playback_buffer` |
-| AAudio's callback | copies | the device |
+| the device's callback (AAudio, or OpenSL ES on Android 7 and 8) | copies | the device |
+| decoder waits, Android 7 and 8 (`waiting_decoder`) | one waits for a free input, one for a picture | the same rings the codec's callbacks fill on later versions |
 
 None of them takes a lock, allocates once the stream is open, or waits for
 another: they share single-producer rings (`spsc_ring.h`), atomics and wakes.
@@ -398,7 +400,7 @@ it covers Opus, the ciphers and whatever else is linked in. The locks in `Screen
 and the handle table belong to the interface's side.
 
 The law ends where the platform begins. The tests run off the device with a stand-in
-decoder and sound output, so what `AMediaCodec` and AAudio lock, allocate or wait for
+decoder and sound output, so what `AMediaCodec`, AAudio and OpenSL ES lock, allocate or wait for
 inside a call is theirs and is not measured. What is proven is that this code adds
 nothing around those calls.
 
@@ -416,9 +418,10 @@ that comes back asks for one at once. The same holds while a decoder is being ma
 again: no keyframe is asked for that no decoder is there to take. A new surface in place of another is taken
 over without a new decoder where the platform can.
 
-`AMediaCodec`'s asynchronous mode (Android 9) and AAudio (Android 8) are newer
-than the oldest Android the app runs on, so both are looked up when a stream
-opens. The decoder is asked for its lowest latency in three steps, each tried when
+`AMediaCodec`'s asynchronous mode (Android 9) and AAudio (Android 8, and from
+Android 9 with what the sound is for) are newer than the oldest Android the app runs
+on, so both are looked up when a stream opens. Android 7 and 8 take another pair,
+"Android 7 and 8" below. The decoder is asked for its lowest latency in three steps, each tried when
 the one before will not start: the vendor's keys as well, Android's own keys
 (`priority`, `operating-rate`, and `low-latency` from Android 11), and none. The
 [platform documentation](https://source.android.com/docs/core/media/low-latency-media)
@@ -460,6 +463,41 @@ then to the other codec. HiSilicon's goes from its maker's keys to Android's to 
 MediaTek television that shows every other frame still shows pictures and is never taken
 for a stopped one: its two keys are the cure, and without them it would stay at half the
 rate. None of this has been seen on those devices, only with the stand-in decoder.
+
+### Android 7 and 8
+
+`media_path.h` chooses by the API level: from Android 9 (API 28) the asynchronous
+decoder and AAudio, below it the decoder waited on and OpenSL ES. The two are never
+mixed. Both decoders share what is done with a codec (`platform_codec`), feed the same
+`DecoderEvents` and are driven by the same `PictureThread`, so counting what a decoder
+holds, BEHIND, the 2 s rule and the ladder are one piece of code; `picture_thread_test`
+runs every test on both.
+
+The waiting decoder (`waiting_decoder`) has two threads, one inside
+`AMediaCodec_dequeueInputBuffer` and one inside `AMediaCodec_dequeueOutputBuffer`,
+without a time limit. An input is offered the moment the codec frees it, a picture the
+moment it is ready, and nobody wakes while neither happens. The picture thread makes
+every other call meanwhile. The NDK's documentation does not say which calls may
+overlap. Android's own source does: each call is a message to the codec's one thread,
+which holds one waiting call for each direction and refuses a second
+([MediaCodec.cpp, Android 7.0](https://android.googlesource.com/platform/frameworks/av/+/refs/tags/android-7.0.0_r1/media/libstagefright/MediaCodec.cpp),
+`kFlagDequeueInputPending` and `kFlagDequeueOutputPending`; Android 8.1 is the same).
+Stopping the codec ends both waits with an error. The decoder waits until both threads
+have left the codec and only then deletes it, so no event comes after a stop.
+
+`vendor.` keys reach a decoder from Android 8 only
+([ACodec.cpp](https://android.googlesource.com/platform/frameworks/av/+/refs/tags/android-8.0.0_r1/media/libstagefright/ACodec.cpp),
+`setVendorParameters`), so Android 7 is not given them, and a decoder that knows no
+other key of its maker starts one step further down.
+
+OpenSL ES plays bursts from a queue (`queue_output`, `opensl_output`): two of them, of the
+size `AudioManager` reports for the device's fast path. Each time one has been played the
+callback fills it again and gives it back, with silence when there is nothing to play,
+because an empty queue asks for nothing any more. Its callbacks are given what is never
+freed, as AAudio's are ("The sound device's callbacks"). When the output changes, to
+headphones say, Android moves the player by itself and says nothing. If it cannot, the
+requests stop: a player that has asked for nothing for 2 s, or that takes no burst, is lost,
+and the sound thread opens another.
 
 ### A decoder slower than the stream
 
@@ -514,6 +552,13 @@ callbacks that ran during a close. So what a callback is given is never freed
 (`sound_callbacks.h`): closing takes the buffer and the wake out of it, waits for a
 callback that is inside, and lends the empty state to the next output. A late callback
 finds nobody and plays silence.
+
+The OpenSL ES [specification](https://registry.khronos.org/OpenSL-ES/specs/OpenSL_ES_Specification_1.0.1.pdf)
+promises no more. `Destroy` makes "all references to interfaces belonging to this object"
+invalid (section 8.29), callbacks "may be invoked concurrently" to the application's
+threads (3.3), and nothing says that none is running when `Destroy` returns. Android's own does wait for it
+([CAudioPlayer in Android 7.0](https://android.googlesource.com/platform/frameworks/wilhelm/+/refs/tags/android-7.0.0_r1/src/android/AudioPlayer_to_android.cpp)),
+but the output does not rely on that: it takes the queue away from the callback first.
 
 A sound starts once 15 ms are buffered or its oldest sample has waited that long, so a
 click shorter than the buffer is played. The PC sends nothing while it is silent.

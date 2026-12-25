@@ -8,6 +8,7 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <vector>
 
 using namespace dish_screen;
 
@@ -63,4 +64,25 @@ TEST(CodecKeys, EveryOtherDecoderIsToldThePlatformsKey) {
         EXPECT_TRUE(takesLowLatency(name)) << name;
     }
     EXPECT_EQ(vendorKeysOf("c2.android.avc.decoder"), Keys{});
+}
+
+TEST(CodecKeys, AndroidSevenHandsOnNoKeyThatBeginsWithVendor) {
+    const auto stepsOf = [](const std::string_view name, const int api) {
+        std::vector<Eagerness> steps;
+        for (uint32_t step = 0; step < startsOf(name, api); ++step) {
+            steps.push_back(eagernessAt(name, step, api));
+        }
+        return steps;
+    };
+    const std::vector<Eagerness> all = {Eagerness::Vendor, Eagerness::Platform, Eagerness::Plain};
+    const std::vector<Eagerness> fewer = {Eagerness::Platform, Eagerness::Plain};
+    EXPECT_EQ(stepsOf("OMX.qcom.video.decoder.avc", 25), fewer);
+    EXPECT_EQ(stepsOf("OMX.qcom.video.decoder.avc", 26), all);
+    // MediaTek's and Amlogic's own key is read by their changes to Android, on any version.
+    EXPECT_EQ(stepsOf("OMX.MTK.VIDEO.DECODER.AVC", 24), all);
+    EXPECT_EQ(stepsOf("OMX.amlogic.avc.decoder.awesome", 24), all);
+    EXPECT_FALSE(isGivenTo(VENDOR_KEYS[9], "OMX.amlogic.avc.decoder.awesome", 24));
+    EXPECT_TRUE(isGivenTo(VENDOR_KEYS[10], "OMX.amlogic.avc.decoder.awesome", 24));
+    EXPECT_EQ(stepsOf("OMX.google.h264.decoder", 24), fewer);
+    EXPECT_EQ(stepsOf("OMX.google.h264.decoder", 36), fewer);
 }

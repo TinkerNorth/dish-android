@@ -108,7 +108,6 @@ class ScreenControllerTest {
     private val grants = ScreenGrantStore()
     private val notices = ScreenNoticeStore()
     private val native = mockk<ControllerRepository>(relaxed = true)
-    private var gateOpen = true
     private val bound = mutableListOf<FakeViewer>()
     private var socketBinds = true
     private var opensNew = true
@@ -123,12 +122,13 @@ class ScreenControllerTest {
             every { panel() } returns PanelFacts(1920, 1080, 60)
             every { decoders(any()) } answers { decoders }
             every { link() } returns ViewerLink.WIFI
+            every { soundBurstFrames() } returns 192
         }
     private val peer = SatellitePeer(DiscoveredServer("Pc", "10.0.0.5", 9876), "dev", "proof", ByteArray(32))
     private val satellites = mockk<SatelliteConnectionManager> { every { peerFor(PC) } returns peer }
     private val screens = PcScreenStore()
     private val remembered = RememberedScreenGrantRepository(mapBackedPrefs().first, Json)
-    private val facts = SatelliteScreenFacts({ gateOpen }, grants, notices)
+    private val facts = SatelliteScreenFacts(grants, notices)
     private val controller =
         ScreenController(api, facts, viewers, device, satellites, native, scope, screens, remembered)
 
@@ -193,16 +193,6 @@ class ScreenControllerTest {
         assertEquals(ScreenResult.DONE, controller.playHere(PC, "desktop"))
         return bound.single()
     }
-
-    @Test
-    fun `below the gate nothing is ever read`() =
-        run {
-            gateOpen = false
-            grantAccess()
-            coVerify(exactly = 0) { api.read(any()) }
-            assertEquals(emptyMap<String, PcScreen>(), screens.state.value)
-            assertEquals(ScreenResult.NOT_GRANTED, controller.playHere(PC, "desktop"))
-        }
 
     @Test
     fun `a grant is followed by one read, and the heartbeat then names its epoch`() =
@@ -290,6 +280,7 @@ class ScreenControllerTest {
             val offer = viewer.opened.single()
             assertEquals("10.0.0.5", offer.hostIp)
             assertEquals("hw.avc", offer.decoderName)
+            assertEquals(192, offer.soundBurstFrames)
             assertEquals(7L, screens.screenOf(PC)?.viewing?.streamId)
         }
 

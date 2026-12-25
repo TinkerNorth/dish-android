@@ -5,6 +5,7 @@ package com.tinkernorth.dish.source.screen
 
 import android.content.Context
 import android.hardware.display.DisplayManager
+import android.media.AudioManager
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.net.ConnectivityManager
@@ -54,6 +55,11 @@ class ViewerDeviceSource
             )
         }
 
+        fun soundBurstFrames(): Int {
+            val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            return burstFramesOf(audio.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER))
+        }
+
         private fun findVideoDecoders(): List<Pair<MediaCodecInfo, VideoCodec>> =
             MediaCodecList(MediaCodecList.REGULAR_CODECS)
                 .codecInfos
@@ -80,7 +86,11 @@ class ViewerDeviceSource
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) info.isHardwareAccelerated else !namesASoftwareCodec(info.name)
     }
 
-// Android 9 has no flag for it: its own software codecs are the ones under these two names.
+// The system promises neither the property nor that it holds a number.
+internal fun burstFramesOf(property: String?): Int = property?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+
+// Android 9 and earlier have no flag for it: their own software codecs are the ones under these two
+// names.
 internal fun namesASoftwareCodec(name: String): Boolean {
     val lower = name.lowercase()
     return lower.startsWith("omx.google.") || lower.startsWith("c2.android.")

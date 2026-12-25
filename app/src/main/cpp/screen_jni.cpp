@@ -6,6 +6,7 @@
 
 #include <jni.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -16,6 +17,7 @@
 #include <string>
 #include <utility>
 
+#include <android/api-level.h>
 #include <android/native_window_jni.h>
 #include <sodium.h>
 
@@ -23,6 +25,8 @@
 #include "codec_decoder.h"
 #include "log_port.h"
 #include "media_crypto.h"
+#include "media_path.h"
+#include "opensl_output.h"
 #include "screen_viewer.h"
 #include "tracked_mutex.h"
 #include "udp_socket.h"
@@ -125,8 +129,18 @@ enum OpenSlot : uint8_t {
     OPEN_HEIGHT,
     OPEN_FPS,
     OPEN_IS_AES,
+    OPEN_SOUND_BURST_FRAMES,
     OPEN_COUNT,
 };
+
+std::unique_ptr<PictureDecoder> decoderOn(const MediaPath path, PictureFormat format) {
+    return path == MediaPath::Callbacks ? makeCodecDecoder(std::move(format))
+                                        : makeWaitingCodecDecoder(std::move(format));
+}
+
+std::unique_ptr<SoundOutput> outputOn(const MediaPath path, const uint32_t deviceBurst) {
+    return path == MediaPath::Callbacks ? makeAAudioOutput() : makeOpenSlOutput(deviceBurst);
+}
 
 // UNKNOWN_US reads as -1.
 constexpr jlong asLong(const uint64_t v) { return static_cast<jlong>(v); }
@@ -192,12 +206,16 @@ JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_openS
         offer.maxFrameBytes = static_cast<uint32_t>(in[OPEN_MAX_FRAME_BYTES]);
         offer.reportEveryFrames = static_cast<uint32_t>(in[OPEN_REPORT_EVERY_FRAMES]);
 
+        const MediaPath path = mediaPathOf(android_get_device_api_level());
+        const int32_t burst = std::max(in[OPEN_SOUND_BURST_FRAMES], jint{0});
         ViewerParts parts;
-        parts.output = makeAAudioOutput();
+        parts.output = outputOn(path, static_cast<uint32_t>(burst));
         if (offer.maxFrameBytes > 0) {
-            parts.decoder = makeCodecDecoder(PictureFormat{
-                textOf(env, decoderName), in[OPEN_IS_HEVC] != 0 ? "video/hevc" : "video/avc",
-                in[OPEN_WIDTH], in[OPEN_HEIGHT], in[OPEN_FPS], offer.maxFrameBytes});
+            parts.decoder =
+                decoderOn(path, PictureFormat{textOf(env, decoderName),
+                                              in[OPEN_IS_HEVC] != 0 ? "video/hevc" : "video/avc",
+                                              in[OPEN_WIDTH], in[OPEN_HEIGHT], in[OPEN_FPS],
+                                              offer.maxFrameBytes});
             if (!parts.decoder) return JNI_FALSE;
         }
         return viewer->open(offer, host, std::move(parts)) ? JNI_TRUE : JNI_FALSE;

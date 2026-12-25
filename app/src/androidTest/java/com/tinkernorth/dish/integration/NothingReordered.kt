@@ -3,6 +3,8 @@
 
 package com.tinkernorth.dish.integration
 
+import java.io.ByteArrayOutputStream
+
 private const val SPS_TYPE = 7
 private const val TYPE_BITS = 0x1F
 private const val BYTE_BITS = 8
@@ -10,7 +12,7 @@ private const val BINARY = 2
 private const val EXTENDED_SHAPE = 255
 private const val SMALL_NUMBER_SETS = 8
 private const val LARGEST_MOTION_VECTOR = 16
-private val START_CODE = byteArrayOf(0, 0, 0, 1)
+internal val START_CODE = byteArrayOf(0, 0, 0, 1)
 
 // The profiles whose sequence parameter set also names the chroma format and the bit depth.
 private val HIGH_PROFILES = setOf(100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135)
@@ -48,11 +50,16 @@ private fun unescaped(unit: ByteArray): ByteArray {
     return kept.toByteArray()
 }
 
-private fun escaped(unit: ByteArray): ByteArray {
-    val out = mutableListOf<Byte>()
+internal fun escaped(unit: ByteArray): ByteArray {
+    val out = ByteArrayOutputStream(unit.size)
+    var noughts = 0
     for (byte in unit) {
-        if (byte in 0..3 && out.takeLast(2) == listOf<Byte>(0, 0)) out += 3
-        out += byte
+        if (byte in 0..3 && noughts >= 2) {
+            out.write(3)
+            noughts = 0
+        }
+        out.write(byte.toInt())
+        noughts = if (byte.toInt() == 0) noughts + 1 else 0
     }
     return out.toByteArray()
 }

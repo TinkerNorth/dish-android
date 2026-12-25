@@ -59,7 +59,7 @@ internal class PcScreenLinks(
         val codec = stream.video?.codec
         val decoder = device.decoders(device.panel()).firstOrNull { it.codec == codec }
         if (codec != null && decoder == null) return null
-        return ViewerOffer(peer.server.ip, peer.pairingKey, stream, decoder?.name.orEmpty())
+        return ViewerOffer(peer.server.ip, peer.pairingKey, stream, decoder?.name.orEmpty(), device.soundBurstFrames())
     }
 
     fun watch(
@@ -98,7 +98,7 @@ class ScreenController
 
         // One session for each PC ever asked, kept for the process: it holds nothing while it has no access.
         fun start() {
-            if (job != null || !facts.gate.isOpen()) return
+            if (job != null) return
             job =
                 scope.launch {
                     facts.grants.state

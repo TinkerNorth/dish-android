@@ -244,8 +244,7 @@ open class SatelliteConnectionManagerFixture {
 
     protected val rememberedScreens = RememberedScreenGrantRepository(mapBackedPrefs().first, json)
 
-    protected var deviceShowsAScreen = false
-    protected val screenFacts = SatelliteScreenFacts({ deviceShowsAScreen }, ScreenGrantStore(), ScreenNoticeStore())
+    protected val screenFacts = SatelliteScreenFacts(ScreenGrantStore(), ScreenNoticeStore())
 
     protected fun manager(io: CoroutineDispatcher = ioDispatcher): SatelliteConnectionManager =
         SatelliteConnectionManager(

@@ -36,7 +36,8 @@ object ScreenNative {
     const val OPEN_HEIGHT = 4
     const val OPEN_FPS = 5
     const val OPEN_IS_AES = 6
-    const val OPEN_COUNT = 7
+    const val OPEN_SOUND_BURST_FRAMES = 7
+    const val OPEN_COUNT = 8
 
     // Whether this CPU runs AES-256-GCM in hardware, the only way it is ever run.
     external fun hasHardwareAes(): Boolean

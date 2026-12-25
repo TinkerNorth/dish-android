@@ -16,7 +16,12 @@
 #include <utility>
 
 #include "picture_thread.h"
+#include "queue_output.h"
 #include "sound_thread.h"
+#include "spsc_ring.h"
+#include "tracked_mutex.h"
+#include "waiting_decoder.h"
+#include "worker_wake.h"
 
 namespace stand_ins {
 
@@ -32,6 +37,7 @@ struct Seen {
     std::atomic<int> stopTakesMs{0};
     std::atomic<int> decoders{0};
     std::atomic<int> soundStarts{0};
+    std::atomic<int> bursts{0};
 };
 
 // Decodes at once: every frame that goes in comes out.
@@ -68,6 +74,105 @@ class InstantDecoder : public PictureDecoder {
     Seen& seen_;
     std::string name_ = "instant";
     DecoderEvents* events_ = nullptr;
+};
+
+// The same as a codec that has to be waited on. Its waits take nothing from the heap.
+class InstantCodec final : public WaitingCodec {
+  public:
+    explicit InstantCodec(Seen& seen) : seen_(seen) {}
+    const std::string& name() const override { return name_; }
+    uint32_t steps() const override { return 2; }
+    bool start(uint32_t, ANativeWindow* window) override {
+        int32_t input = 0;
+        while (inputs_.tryPop(input)) {}
+        DecoderOutput output;
+        while (outputs_.tryPop(output)) {}
+        isHalted_ = false;
+        ++seen_.decoders;
+        seen_.window = window;
+        inputs_.tryPush(0);
+        return true;
+    }
+    int32_t waitForInput() override {
+        int32_t input = NONE;
+        waitFor(inputWake_, inputs_, input);
+        return input;
+    }
+    DecoderOutput waitForOutput() override {
+        DecoderOutput output{NONE, 0, false};
+        waitFor(outputWake_, outputs_, output);
+        return output;
+    }
+    bool moveTo(ANativeWindow* window) override {
+        seen_.window = window;
+        return true;
+    }
+    bool decode(const int32_t input, const ReadyFrame& frame) override {
+        outputs_.tryPush(DecoderOutput{0, frame.frame, true});
+        outputWake_.notify();
+        inputs_.tryPush(input);
+        inputWake_.notify();
+        return true;
+    }
+    bool release(int32_t, bool) override { return true; }
+    void halt() override {
+        isHalted_ = true;
+        inputWake_.notify();
+        outputWake_.notify();
+    }
+    void discard() override { seen_.window = nullptr; }
+
+  private:
+    template <typename Ring, typename Item>
+    void waitFor(dish_hot::WorkerWake& wake, Ring& ring, Item& into) {
+        while (!isHalted_.load() && !ring.tryPop(into)) {
+            wake.sleepUnless([&] { return isHalted_.load() || !ring.empty(); });
+        }
+    }
+
+    Seen& seen_;
+    std::string name_ = "instant";
+    std::atomic<bool> isHalted_{true};
+    dish_hot::SpscRing<int32_t, 128> inputs_;
+    dish_hot::SpscRing<DecoderOutput, 128> outputs_;
+    dish_hot::WorkerWake inputWake_;
+    dish_hot::WorkerWake outputWake_;
+};
+
+// Asks for a burst every two milliseconds from a thread of its own, as a device does.
+class AskingQueue final : public BurstQueue {
+  public:
+    explicit AskingQueue(Seen& seen) : seen_(seen) {}
+    ~AskingQueue() override { close(); }
+    bool open(uint32_t, BurstCallbacks& callbacks) override {
+        callbacks_ = &callbacks;
+        return true;
+    }
+    bool add(const int16_t*, size_t) override { return true; }
+    bool play() override {
+        // The platform's own thread, and not something this side took from the heap.
+        const ScopedThreadRole platform(ThreadRole::Other);
+        ++seen_.soundStarts;
+        isClosed_ = false;
+        thread_ = std::thread([this] {
+            while (!isClosed_.load()) {
+                callbacks_->onTurn();
+                ++seen_.bursts;
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            }
+        });
+        return true;
+    }
+    void close() override {
+        isClosed_ = true;
+        if (thread_.joinable()) thread_.join();
+    }
+
+  private:
+    Seen& seen_;
+    BurstCallbacks* callbacks_ = nullptr;
+    std::atomic<bool> isClosed_{false};
+    std::thread thread_;
 };
 
 // Takes its time over each frame and returns a picture only once so many later frames are in. The

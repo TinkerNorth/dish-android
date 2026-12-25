@@ -43,20 +43,31 @@ constexpr bool isKnownTo(const VendorKey& key, const std::string_view decoderNam
     return startsWith(decoderName, key.decoder);
 }
 
+// Android hands a decoder the keys that begin with `vendor.` from Android 8 on; the others are read
+// by the maker's own changes to it, on any version.
+inline constexpr int FIRST_API_WITH_VENDOR_KEYS = 26;
+
+constexpr bool isGivenTo(const VendorKey& key, const std::string_view decoderName,
+                         const int apiLevel) {
+    return isKnownTo(key, decoderName) &&
+           (apiLevel >= FIRST_API_WITH_VENDOR_KEYS || !startsWith(key.key, "vendor."));
+}
+
 // How much is asked of a decoder when it is started: everything first, and less when it would not
 // start so or showed nothing.
 enum class Eagerness : uint8_t { Vendor, Platform, Plain };
 
-// The ways a decoder is started, in order. One that knows no maker's key has nothing to gain from
-// being asked for them.
-constexpr uint32_t startsOf(const std::string_view decoderName) {
+// The ways a decoder is started, in order. One that cannot be given a maker's key has nothing to
+// gain from being asked for them.
+constexpr uint32_t startsOf(const std::string_view decoderName, const int apiLevel) {
     for (const VendorKey& key : VENDOR_KEYS) {
-        if (isKnownTo(key, decoderName)) return 3;
+        if (isGivenTo(key, decoderName, apiLevel)) return 3;
     }
     return 2;
 }
-constexpr Eagerness eagernessAt(const std::string_view decoderName, const uint32_t step) {
-    return static_cast<Eagerness>(step + 3 - startsOf(decoderName));
+constexpr Eagerness eagernessAt(const std::string_view decoderName, const uint32_t step,
+                                const int apiLevel) {
+    return static_cast<Eagerness>(step + 3 - startsOf(decoderName, apiLevel));
 }
 
 // The decoders that are not told Android's own `low-latency`. The first three are reported to start

@@ -18,6 +18,9 @@
 #include <utility>
 #include <vector>
 
+#include "media_path.h"
+#include "waiting_decoder.h"
+
 using namespace dish_screen;
 using namespace std::chrono_literals;
 
@@ -121,7 +124,52 @@ class FakePort : public PictureDecoder {
     std::string name_ = "fake";
 };
 
-class Pictures : public ::testing::Test {
+// The same decoder, waited on as those of Android 7 and 8 are.
+class FakeWaitingPort final : public WaitingCodec {
+  public:
+    explicit FakeWaitingPort(FakeDecoder& fake) : port_(fake) {}
+    const std::string& name() const override { return port_.name(); }
+    uint32_t steps() const override { return port_.steps(); }
+    bool start(const uint32_t step, ANativeWindow* window) override {
+        // A codec is made anew for each run and knows nothing of the one before.
+        said_ = std::make_unique<DecoderEvents>();
+        halted_ = false;
+        return port_.start(step, window, *said_);
+    }
+    int32_t waitForInput() override {
+        int32_t input = NONE;
+        waitFor([&] { return said_->inputs.tryPop(input); });
+        return input;
+    }
+    DecoderOutput waitForOutput() override {
+        DecoderOutput output{NONE, 0, false};
+        waitFor([&] { return said_->outputs.tryPop(output); });
+        return output;
+    }
+    bool moveTo(ANativeWindow* window) override { return port_.moveTo(window); }
+    bool decode(const int32_t input, const ReadyFrame& frame) override {
+        return port_.decode(input, frame);
+    }
+    bool release(const int32_t output, const bool show) override {
+        return port_.release(output, show);
+    }
+    void halt() override { halted_ = true; }
+    void discard() override { port_.stop(); }
+
+  private:
+    void waitFor(const std::function<bool()>& comes) const {
+        while (!halted_.load() && !said_->hasFailed.load() && !comes()) {
+            std::this_thread::sleep_for(100us);
+        }
+    }
+
+    FakePort port_;
+    std::unique_ptr<DecoderEvents> said_;
+    std::atomic<bool> halted_{true};
+};
+
+// Everything below is held to both drivers.
+class Pictures : public ::testing::TestWithParam<MediaPath> {
   protected:
     DecoderLink link;
     ViewerCounters counters;
@@ -146,9 +194,13 @@ class Pictures : public ::testing::Test {
     }
 
     void begin() {
-        thread = std::make_unique<PictureThread>(link, counters, clock, windows,
-                                                 std::make_unique<FakePort>(fake), ladder);
+        thread = std::make_unique<PictureThread>(link, counters, clock, windows, driver(), ladder);
         thread->start(this, [](void* self) { static_cast<Pictures*>(self)->noteNews(); });
+    }
+
+    std::unique_ptr<PictureDecoder> driver() {
+        if (GetParam() == MediaPath::Callbacks) return std::make_unique<FakePort>(fake);
+        return std::make_unique<WaitingDecoder>(std::make_unique<FakeWaitingPort>(fake));
     }
 
     void noteNews() {
@@ -212,7 +264,7 @@ class Pictures : public ::testing::Test {
 
 } // namespace
 
-TEST_F(Pictures, FeedsEveryFrameInOrderAndGivesItsSlotBack) {
+TEST_P(Pictures, FeedsEveryFrameInOrderAndGivesItsSlotBack) {
     show(windowAt(1));
     for (uint32_t n = 1; n <= 10; ++n) frame(n);
     ASSERT_TRUE(eventually([&] { return fake.decodedCount() == 10; }));
@@ -222,7 +274,7 @@ TEST_F(Pictures, FeedsEveryFrameInOrderAndGivesItsSlotBack) {
     EXPECT_EQ(link.life.load(), 0u);
 }
 
-TEST_F(Pictures, ShowsTheNewestOfThoseReadyAndNeverQueues) {
+TEST_P(Pictures, ShowsTheNewestOfThoseReadyAndNeverQueues) {
     show(windowAt(1));
     ASSERT_TRUE(eventually([&] { return fake.startCount() == 1; }));
     outputs({1, 2, 3});
@@ -241,7 +293,7 @@ TEST_F(Pictures, ShowsTheNewestOfThoseReadyAndNeverQueues) {
     EXPECT_TRUE(decoded.shown);
 }
 
-TEST_F(Pictures, SaysWhetherAKeyframeCouldBeUsedAndTellsTheLaneWhenOneCan) {
+TEST_P(Pictures, SaysWhetherAKeyframeCouldBeUsedAndTellsTheLaneWhenOneCan) {
     EXPECT_FALSE(link.takesKeyframe.load());
     show(windowAt(1));
     EXPECT_TRUE(link.takesKeyframe.load());
@@ -262,7 +314,7 @@ TEST_F(Pictures, SaysWhetherAKeyframeCouldBeUsedAndTellsTheLaneWhenOneCan) {
     ASSERT_EQ(news().size(), 3u);
 }
 
-TEST_F(Pictures, TheFirstRestartIsImmediateAndTheKeyframeItAsksForIsUsed) {
+TEST_P(Pictures, TheFirstRestartIsImmediateAndTheKeyframeItAsksForIsUsed) {
     show(windowAt(1));
     showOnePicture(1);
     failTheDecoder();
@@ -275,7 +327,7 @@ TEST_F(Pictures, TheFirstRestartIsImmediateAndTheKeyframeItAsksForIsUsed) {
     EXPECT_EQ(fake.steps(), (std::vector<uint32_t>{0, 0}));
 }
 
-TEST_F(Pictures, DuringALaterPauseNoKeyframeIsAskedForUntilADecoderIsThere) {
+TEST_P(Pictures, DuringALaterPauseNoKeyframeIsAskedForUntilADecoderIsThere) {
     show(windowAt(1));
     showOnePicture(1);
     failTheDecoder();
@@ -293,7 +345,7 @@ TEST_F(Pictures, DuringALaterPauseNoKeyframeIsAskedForUntilADecoderIsThere) {
     EXPECT_EQ(said.back().life, 2u);
 }
 
-TEST_F(Pictures, WithoutAWindowItHoldsNoSlotAndSaysTheFramesAreGone) {
+TEST_P(Pictures, WithoutAWindowItHoldsNoSlotAndSaysTheFramesAreGone) {
     frame(1);
     ASSERT_TRUE(eventually([&] { return link.givenBack.depth() == 1; }));
     ASSERT_TRUE(eventually([&] { return link.life.load() == 1u; }));
@@ -305,7 +357,7 @@ TEST_F(Pictures, WithoutAWindowItHoldsNoSlotAndSaysTheFramesAreGone) {
     EXPECT_EQ(fake.startCount(), 0);
 }
 
-TEST_F(Pictures, AFailingDecoderIsMadeAnewAndOldFramesAreLeftOut) {
+TEST_P(Pictures, AFailingDecoderIsMadeAnewAndOldFramesAreLeftOut) {
     show(windowAt(1));
     frame(1);
     ASSERT_TRUE(eventually([&] { return fake.decodedCount() == 1; }));
@@ -318,7 +370,7 @@ TEST_F(Pictures, AFailingDecoderIsMadeAnewAndOldFramesAreLeftOut) {
     EXPECT_EQ(fake.decoded[1], 3u);
 }
 
-TEST_F(Pictures, ADecoderThatRefusesAFrameIsMadeAnew) {
+TEST_P(Pictures, ADecoderThatRefusesAFrameIsMadeAnew) {
     show(windowAt(1));
     ASSERT_TRUE(eventually([&] { return fake.startCount() == 1; }));
     {
@@ -330,7 +382,7 @@ TEST_F(Pictures, ADecoderThatRefusesAFrameIsMadeAnew) {
     ASSERT_TRUE(eventually([&] { return fake.startCount() == 2; }));
 }
 
-TEST_F(Pictures, AWayOfStartingThatEndsWithoutAPictureIsNotTriedAgain) {
+TEST_P(Pictures, AWayOfStartingThatEndsWithoutAPictureIsNotTriedAgain) {
     show(windowAt(1));
     for (int run = 1; run <= 3; ++run) {
         ASSERT_TRUE(eventually([&] { return fake.startCount() == run; }));
@@ -340,7 +392,7 @@ TEST_F(Pictures, AWayOfStartingThatEndsWithoutAPictureIsNotTriedAgain) {
     EXPECT_EQ(fake.steps(), (std::vector<uint32_t>{0, 1, 2}));
 }
 
-TEST_F(Pictures, WhenEveryWayIsSpentNothingIsAskedForAndNothingIsHeld) {
+TEST_P(Pictures, WhenEveryWayIsSpentNothingIsAskedForAndNothingIsHeld) {
     fake.stepsRefused = {0, 1, 2};
     show(windowAt(1));
     ASSERT_TRUE(eventually([&] { return counters.decoderSpent.load(); }));
@@ -353,7 +405,7 @@ TEST_F(Pictures, WhenEveryWayIsSpentNothingIsAskedForAndNothingIsHeld) {
     EXPECT_EQ(fake.startCount(), 3);
 }
 
-TEST_F(Pictures, WhatAFailedStartSaidDoesNotReachTheNext) {
+TEST_P(Pictures, WhatAFailedStartSaidDoesNotReachTheNext) {
     fake.stepsRefused = {0};
     show(windowAt(1));
     ASSERT_TRUE(eventually([&] { return counters.decoderRunning.load(); }));
@@ -364,7 +416,7 @@ TEST_F(Pictures, WhatAFailedStartSaidDoesNotReachTheNext) {
     EXPECT_EQ(fake.steps(), (std::vector<uint32_t>{0, 1}));
 }
 
-TEST_F(Pictures, ThreeShortRunsWithPicturesEndAWayOfStarting) {
+TEST_P(Pictures, ThreeShortRunsWithPicturesEndAWayOfStarting) {
     show(windowAt(1));
     for (uint32_t run = 1; run <= 3; ++run) {
         ASSERT_TRUE(eventually([&] { return fake.startCount() == static_cast<int>(run); }));
@@ -375,7 +427,7 @@ TEST_F(Pictures, ThreeShortRunsWithPicturesEndAWayOfStarting) {
     EXPECT_EQ(fake.steps(), (std::vector<uint32_t>{0, 0, 0, 1}));
 }
 
-TEST_F(Pictures, ADecoderThatTakesFramesAndShowsNothingIsMadeAnewOneStepDown) {
+TEST_P(Pictures, ADecoderThatTakesFramesAndShowsNothingIsMadeAnewOneStepDown) {
     show(windowAt(1));
     showOnePicture(1);
     frame(2);
@@ -386,7 +438,7 @@ TEST_F(Pictures, ADecoderThatTakesFramesAndShowsNothingIsMadeAnewOneStepDown) {
     EXPECT_FALSE(link.behind.load());
 }
 
-TEST_F(Pictures, TheNextStreamGoesOnFromTheSameStep) {
+TEST_P(Pictures, TheNextStreamGoesOnFromTheSameStep) {
     fake.stepsRefused = {0};
     show(windowAt(1));
     ASSERT_TRUE(eventually([&] { return counters.decoderRunning.load(); }));
@@ -396,7 +448,7 @@ TEST_F(Pictures, TheNextStreamGoesOnFromTheSameStep) {
     EXPECT_EQ(fake.steps(), (std::vector<uint32_t>{0, 1, 1}));
 }
 
-TEST_F(Pictures, SaysWhenFramesWaitAndTellsTheLaneOfEachPictureMeanwhile) {
+TEST_P(Pictures, SaysWhenFramesWaitAndTellsTheLaneOfEachPictureMeanwhile) {
     show(windowAt(1));
     showOnePicture(1);
     const size_t before = news().size();
@@ -410,7 +462,7 @@ TEST_F(Pictures, SaysWhenFramesWaitAndTellsTheLaneOfEachPictureMeanwhile) {
     EXPECT_FALSE(said.back().behind);
 }
 
-TEST_F(Pictures, AnotherWindowLosesNothing) {
+TEST_P(Pictures, AnotherWindowLosesNothing) {
     show(windowAt(1));
     ASSERT_TRUE(eventually([&] { return fake.startCount() == 1; }));
     show(windowAt(2));
@@ -421,7 +473,7 @@ TEST_F(Pictures, AnotherWindowLosesNothing) {
     EXPECT_EQ(fake.startCount(), 1);
 }
 
-TEST_F(Pictures, AWindowTheDecoderCannotMoveToGetsADecoderOfItsOwn) {
+TEST_P(Pictures, AWindowTheDecoderCannotMoveToGetsADecoderOfItsOwn) {
     show(windowAt(1));
     ASSERT_TRUE(eventually([&] { return fake.startCount() == 1; }));
     {
@@ -435,7 +487,7 @@ TEST_F(Pictures, AWindowTheDecoderCannotMoveToGetsADecoderOfItsOwn) {
               windowAt(2));
 }
 
-TEST_F(Pictures, TakingTheWindowAwayStopsTheDecoderBeforeItIsServed) {
+TEST_P(Pictures, TakingTheWindowAwayStopsTheDecoderBeforeItIsServed) {
     show(windowAt(1));
     ASSERT_TRUE(eventually([&] { return fake.startCount() == 1; }));
     show(nullptr);
@@ -446,7 +498,7 @@ TEST_F(Pictures, TakingTheWindowAwayStopsTheDecoderBeforeItIsServed) {
     ASSERT_TRUE(eventually([&] { return fake.startCount() == 2; }));
 }
 
-TEST_F(Pictures, TheWindowPassesToTheThreadOfTheNextStream) {
+TEST_P(Pictures, TheWindowPassesToTheThreadOfTheNextStream) {
     show(windowAt(1));
     ASSERT_TRUE(eventually([&] { return fake.startCount() == 1; }));
     thread->stop();
@@ -456,6 +508,12 @@ TEST_F(Pictures, TheWindowPassesToTheThreadOfTheNextStream) {
     EXPECT_EQ(fake.read<ANativeWindow*>([](const FakeDecoder& d) { return d.window; }),
               windowAt(1));
 }
+
+INSTANTIATE_TEST_SUITE_P(Drivers, Pictures,
+                         ::testing::Values(MediaPath::Callbacks, MediaPath::Waits),
+                         [](const auto& of) {
+                             return of.param == MediaPath::Callbacks ? "CalledBack" : "WaitedOn";
+                         });
 
 TEST(WindowMailbox, NobodyWaitsWhenNoThreadReads) {
     letGo = 0;

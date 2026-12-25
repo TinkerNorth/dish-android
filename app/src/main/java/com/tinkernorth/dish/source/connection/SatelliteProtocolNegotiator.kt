@@ -142,7 +142,7 @@ internal class SatelliteProtocolNegotiator(
     fun asksForScreen(
         id: String,
         version: Int,
-    ): Boolean = asksForTheScreen(hostFacts.features.featuresFor(id), version, hostFacts.screen.gate)
+    ): Boolean = asksForTheScreen(hostFacts.features.featuresFor(id), version)
 
     private suspend fun putSessionAt(
         id: String,

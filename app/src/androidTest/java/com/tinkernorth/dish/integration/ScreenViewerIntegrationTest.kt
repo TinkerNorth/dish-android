@@ -23,7 +23,6 @@ import com.tinkernorth.dish.core.model.MediaCipher
 import com.tinkernorth.dish.core.model.ScreenStream
 import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.core.model.VideoCodec
-import com.tinkernorth.dish.core.model.deviceShowsAScreen
 import com.tinkernorth.dish.core.net.bytesToHex
 import com.tinkernorth.dish.core.net.hexToBytes
 import com.tinkernorth.dish.source.screen.NativeScreenViewers
@@ -36,7 +35,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -48,7 +46,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * The whole native viewer on a device: a picture the platform encodes, sent over loopback through
+ * The whole native viewer on a device: a picture the platform encodes where it can, sent over loopback through
  * the real media lane, decoded by the platform's decoder and read back off the surface it was shown
  * on. Only the PC is a stand-in.
  */
@@ -62,7 +60,6 @@ class ScreenViewerIntegrationTest {
 
     @Before
     fun setUp() {
-        assumeTrue("the screen needs Android 9", deviceShowsAScreen(Build.VERSION.SDK_INT))
         assertTrue("the network never opened", eventually(::isTheNetworkOpen))
         viewer = checkNotNull(viewers.bind()) { "no socket for a viewer" }
     }
@@ -77,7 +74,7 @@ class ScreenViewerIntegrationTest {
     fun aMovingPictureArrivesWholeOverALossyPath() {
         val host = openPicture(loss = 0.05, id = 41)
         ShownPictures().use { shown ->
-            MovingPicture().use { picture ->
+            movingPicture().use { picture ->
                 viewer.setSurface(shown.surface)
                 stream(host, picture, FRAMES)
                 settle(host, picture)
@@ -110,7 +107,7 @@ class ScreenViewerIntegrationTest {
     // than that wherever the machine stood still, so nearly all of them count and not the worst.
     @Test
     fun aDecoderSlowerThanTheStreamShowsPicturesThatStayAFewDecodesOld() {
-        val frames = MovingPicture(LARGE_WIDTH, LARGE_HEIGHT).use(::largeFrames)
+        val frames = movingPicture(LARGE_WIDTH, LARGE_HEIGHT).use(::largeFrames)
         val video = StreamVideo(VideoCodec.H264, LARGE_WIDTH, LARGE_HEIGHT, MovingPicture.FPS)
         val host = openPicture(loss = 0.0, id = 46, video = video)
         ShownPictures(LARGE_WIDTH, LARGE_HEIGHT).use { shown ->
@@ -179,7 +176,7 @@ class ScreenViewerIntegrationTest {
     @Test
     fun aSurfaceThatGoesAndAnotherThatComesLoseOnlyThePictureBetween() {
         val host = openPicture(loss = 0.0, id = 42)
-        MovingPicture().use { picture ->
+        movingPicture().use { picture ->
             ShownPictures().use { first ->
                 viewer.setSurface(first.surface)
                 stream(host, picture, 30)
@@ -213,7 +210,7 @@ class ScreenViewerIntegrationTest {
     @Test
     fun aSurfaceGoneForTwoSecondsAsksForNoKeyframeUntilItIsBack() {
         val host = openPicture(loss = 0.0, id = 44)
-        MovingPicture().use { picture ->
+        movingPicture().use { picture ->
             ShownPictures().use { first ->
                 viewer.setSurface(first.surface)
                 stream(host, picture, 30)
@@ -256,7 +253,7 @@ class ScreenViewerIntegrationTest {
     fun aFrameLostWithItsRepairStopsThePictureOnlyUntilTheNextKeyframe() {
         val host = openPicture(loss = 0.0, id = 45)
         ShownPictures().use { shown ->
-            MovingPicture().use { picture ->
+            movingPicture().use { picture ->
                 viewer.setSurface(shown.surface)
                 stream(host, picture, 30)
                 settle(host, picture)
@@ -451,6 +448,8 @@ class ScreenViewerIntegrationTest {
     // Android 9 lists every AAudio player as media, whatever its stream was opened for.
     private fun soundPlayers(): Int {
         val audio = InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        // Android 8 was the first to list the players; before it there is one of ours or none.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return if (audio.isMusicActive) 1 else 0
         return audio.activePlaybackConfigurations.count { it.audioAttributes.usage in SOUND_USAGES }
     }
 

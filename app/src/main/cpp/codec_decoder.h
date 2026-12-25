@@ -3,25 +3,17 @@
 
 #pragma once
 
-#include <cstdint>
 #include <memory>
-#include <string>
 
-#include "picture_thread.h"
+#include "platform_codec.h"
 
 namespace dish_screen {
-
-struct PictureFormat {
-    std::string decoderName;
-    std::string mime;
-    int32_t width = 0;
-    int32_t height = 0;
-    int32_t framesPerSecond = 0;
-    uint32_t maxFrameBytes = 0;
-};
 
 // The platform's decoder of that name (AMediaCodec, asynchronous). Null below Android 9, which has
 // no asynchronous decoder for native code.
 std::unique_ptr<PictureDecoder> makeCodecDecoder(PictureFormat format);
+
+// The same decoder waited on, for Android 7 and 8. Throws when the system has no thread left.
+std::unique_ptr<PictureDecoder> makeWaitingCodecDecoder(PictureFormat format);
 
 } // namespace dish_screen

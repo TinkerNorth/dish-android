@@ -9,8 +9,8 @@
 
 namespace dish_screen {
 
-// Plays through AAudio in its low-latency mode. Null where the system has no AAudio, which is below
-// the Android version the screen needs.
+// Plays through AAudio in its low-latency mode. Null where the system has no AAudio or one
+// that cannot be told what the sound is for, which is below Android 9.
 std::unique_ptr<SoundOutput> makeAAudioOutput();
 
 } // namespace dish_screen

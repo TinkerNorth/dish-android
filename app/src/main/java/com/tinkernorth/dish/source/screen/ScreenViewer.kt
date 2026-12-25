@@ -58,6 +58,8 @@ class ViewerOffer(
     val stream: ScreenStream,
     // The hardware decoder of the stream's codec; empty for a stream that carries only sound.
     val decoderName: String,
+    // What the sound device's fast path takes at once, 0 when the system does not say.
+    val soundBurstFrames: Int = 0,
 )
 
 /**

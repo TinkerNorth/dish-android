@@ -84,4 +84,12 @@ class ViewerDeviceTest {
         assertFalse(namesASoftwareCodec("OMX.qcom.video.decoder.avc"))
         assertFalse(namesASoftwareCodec("c2.goldfish.h264.decoder"))
     }
+
+    @Test
+    fun `the sound device's burst is a number, or nobody knows it`() {
+        assertEquals(192, burstFramesOf("192"))
+        assertEquals(0, burstFramesOf(null))
+        assertEquals(0, burstFramesOf("fast"))
+        assertEquals(0, burstFramesOf("-1"))
+    }
 }

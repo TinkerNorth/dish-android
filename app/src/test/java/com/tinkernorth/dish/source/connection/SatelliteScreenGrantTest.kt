@@ -63,7 +63,6 @@ class SatelliteScreenGrantTest : SatelliteConnectionManagerFixture() {
     @Test
     fun `a PC that can is asked, and its grant reaches the store and the native session`() =
         runMgrTest { mgr, _ ->
-            deviceShowsAScreen = true
             hostCan(true)
             stubPuts(grantBody("""{"granted":true}"""))
             connectLive(mgr)
@@ -74,22 +73,8 @@ class SatelliteScreenGrantTest : SatelliteConnectionManagerFixture() {
         }
 
     @Test
-    fun `a device below the gate never asks, whatever the PC can do`() =
-        runMgrTest { mgr, _ ->
-            hostCan(true)
-            stubPuts(grantBody(null))
-            connectLive(mgr)
-            mgr.askForTheScreenOnce(serverId)
-
-            verifyPuts(0, askingForTheScreen = true)
-            verifyPuts(1, askingForTheScreen = false)
-            verify(exactly = 0) { controllerRepo.setScreenEpoch(any(), any(), any()) }
-        }
-
-    @Test
     fun `a PC that cannot is not asked`() =
         runMgrTest { mgr, _ ->
-            deviceShowsAScreen = true
             hostCan(false)
             stubPuts(grantBody(null))
             connectLive(mgr)
@@ -100,7 +85,6 @@ class SatelliteScreenGrantTest : SatelliteConnectionManagerFixture() {
     @Test
     fun `a session below protocol 6 is not asked`() =
         runMgrTest { mgr, _ ->
-            deviceShowsAScreen = true
             hostFeaturesStore.setFeatures(serverId, HostFeatureSet.SATELLITE_DEFAULT.copy(screen = true, protocolVersion = 5))
             stubPuts(grantBody(null, protocol = 5))
             connectLive(mgr)
@@ -111,7 +95,6 @@ class SatelliteScreenGrantTest : SatelliteConnectionManagerFixture() {
     @Test
     fun `a session opened before the capabilities were read asks once, and a denial settles it`() =
         runMgrTest { mgr, _ ->
-            deviceShowsAScreen = true
             stubPuts(grantBody("""{"granted":false,"reason":"disabledByHost"}"""))
             connectLive(mgr)
             verifyPuts(0, askingForTheScreen = true)
@@ -128,7 +111,6 @@ class SatelliteScreenGrantTest : SatelliteConnectionManagerFixture() {
     @Test
     fun `the PC's switch reaches the grant through the reconcile read, without a new PUT`() =
         runMgrTest { mgr, _ ->
-            deviceShowsAScreen = true
             hostCan(true)
             stubPuts(grantBody("""{"granted":false,"reason":"disabledByHost"}"""))
             connectLive(mgr)
@@ -157,7 +139,6 @@ class SatelliteScreenGrantTest : SatelliteConnectionManagerFixture() {
     @Test
     fun `a session's end takes its grant and its notice with it`() =
         runMgrTest { mgr, _ ->
-            deviceShowsAScreen = true
             hostCan(true)
             stubPuts(grantBody("""{"granted":true}"""))
             connectLive(mgr)
@@ -176,7 +157,6 @@ class SatelliteScreenGrantTest : SatelliteConnectionManagerFixture() {
             assertEquals(emptyMap<String, RememberedScreenGrant>(), rememberedScreens.entries.value)
             mgr.disconnect(serverId)
 
-            deviceShowsAScreen = true
             hostCan(true)
             stubPuts(grantBody("""{"granted":false,"reason":"disabledByHost"}"""))
             connectLive(mgr)
