@@ -97,7 +97,7 @@ class MovingPicture(
     }
 
     override fun close() {
-        encoder.stop()
+        // Without `stop`, which throws when an emulator's encoder has already failed.
         encoder.release()
     }
 

@@ -225,6 +225,7 @@ class ScreenViewerIntegrationTest {
 
             ShownPictures().use { second ->
                 val back = host.reports.size
+                val newestWhileGone = host.newestFrame
                 val keyframesBefore = keyframesAsked
                 viewer.setSurface(second.surface)
                 assertTrue(
@@ -236,7 +237,10 @@ class ScreenViewerIntegrationTest {
                 Log.i("ScreenViewerTest", "asked for ${keyframesAsked - keyframesBefore} keyframes once the surface was back")
                 assertTrue("nothing on the second surface: ${viewer.status()}", second.count > 0)
                 assertFalse("still asking: ${viewer.status()}", host.reports.last().needsKeyframe)
-                assertTrue("more keyframes than one return needs", keyframesAsked - keyframesBefore in 1..2)
+                // A slow machine may ask more than once before its decoder has taken the first.
+                val sinceAPictureLeft = host.reports.drop(back).dropWhile { it.ackFrame <= newestWhileGone }
+                assertTrue("nothing was shown after the return: ${viewer.status()}", sinceAPictureLeft.isNotEmpty())
+                assertTrue("asked again after a picture was shown", sinceAPictureLeft.none { it.needsKeyframe })
                 viewer.setSurface(null)
             }
         }

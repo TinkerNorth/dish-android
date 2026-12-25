@@ -3,6 +3,8 @@
 
 package com.tinkernorth.dish.integration
 
+import android.util.Log
+import java.io.IOException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -137,10 +139,19 @@ class FakeScreenHost(
     fun waitForViewer(): Boolean {
         repeat(100) {
             if (isHeard) return true
-            probe(if (it % 2 == 0) HEADER_BYTES + PROBE_BYTES + TAG_BITS / 8 else LARGEST_PROBE)
+            probeIfTheNetworkLets(if (it % 2 == 0) HEADER_BYTES + PROBE_BYTES + TAG_BITS / 8 else LARGEST_PROBE)
             listenFor(20)
         }
         return isHeard
+    }
+
+    // Android may shut a process's network again just after it opened it. The next probe is as good.
+    private fun probeIfTheNetworkLets(datagramBytes: Int) {
+        try {
+            probe(datagramBytes)
+        } catch (e: IOException) {
+            Log.i("ScreenViewerTest", "a probe was refused", e)
+        }
     }
 
     // A datagram of that many bytes, with a token of its own.
