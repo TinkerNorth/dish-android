@@ -26,8 +26,10 @@ import com.tinkernorth.dish.composer.StreamingService
 import com.tinkernorth.dish.source.connection.SatelliteSessionState
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.notification.dishAsItWasLeft
+import com.tinkernorth.dish.source.screen.ViewerDeviceSource
 import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.system.DishPresence
+import com.tinkernorth.dish.source.system.isTelevision
 import com.tinkernorth.dish.ui.main.MainActivity
 import com.tinkernorth.dish.ui.main.PlaySurfaceActivity
 import kotlinx.coroutines.runBlocking
@@ -38,6 +40,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -88,8 +92,15 @@ class PlaySurfaceIntegrationTest : DirectPadDeviceTest() {
         return Triple(satellite, session, id)
     }
 
+    private fun hasHardwareVideoDecoder(): Boolean {
+        val device = ViewerDeviceSource(context)
+        return device.decoders(device.panel()).isNotEmpty()
+    }
+
     @Test
     fun tileTapOpensPlaySurfaceDecodesPictureSwitchesLayersAndEndingReturnsToHomeCard() {
+        assumeFalse("Google TV play surface is verified in TvPlayAndNavigationIntegrationTest", context.isTelevision())
+        assumeTrue("this device has no hardware video decoder for picture streaming", hasHardwareVideoDecoder())
         val (satellite, session, id) = pairScreenSatellite()
         try {
             ActivityScenario.launch(MainActivity::class.java).use {
@@ -118,6 +129,8 @@ class PlaySurfaceIntegrationTest : DirectPadDeviceTest() {
 
     @Test
     fun leavingPlaySurfaceStopsPictureWithVideoNone() {
+        assumeFalse("Google TV play surface is verified in TvPlayAndNavigationIntegrationTest", context.isTelevision())
+        assumeTrue("this device has no hardware video decoder for picture streaming", hasHardwareVideoDecoder())
         val (satellite, session, id) = pairScreenSatellite()
         try {
             ActivityScenario.launch(MainActivity::class.java).use {
@@ -139,7 +152,37 @@ class PlaySurfaceIntegrationTest : DirectPadDeviceTest() {
     }
 
     @Test
+    fun tileTapWithoutHardwareDecoderShowsCouldntShowInsteadOfOpeningSurface() {
+        assumeFalse("Google TV play surface is verified in TvPlayAndNavigationIntegrationTest", context.isTelevision())
+        assumeFalse("this device has a hardware video decoder", hasHardwareVideoDecoder())
+        val (satellite, session, _) = pairScreenSatellite()
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                val steamTileLabel = context.getString(R.string.dish_play_s_on_s, "Steam Big Picture", "Den PC")
+                assertTrue(
+                    "Home should show Play card for Den PC",
+                    await { hasUiText("Den PC") && hasUiText(steamTileLabel) },
+                )
+                clickUiLabel(steamTileLabel)
+                assertTrue(
+                    "Home Play card should show Couldn't show the screen when no hardware decoder is available",
+                    await { hasUiText(context.getString(R.string.dish_couldn_t_show_the_screen)) },
+                )
+                assertTrue("no screen write should be sent without a hardware decoder", session.screenWrites.isEmpty())
+                assertTrue(
+                    "PlaySurfaceActivity must not open without a hardware decoder",
+                    resumedScreens().none { it is PlaySurfaceActivity },
+                )
+            }
+        } finally {
+            session.close()
+            satellite.close()
+        }
+    }
+
+    @Test
     fun soundTakenAlonePostsSeparateNotificationIgnoresLeavePauseAndCoexistsWithControllers() {
+        assumeFalse("Google TV never runs background sound notifications", context.isTelevision())
         val (satellite, session, id) = pairScreenSatellite()
         try {
             choose(LeaveBehavior.PAUSE)
