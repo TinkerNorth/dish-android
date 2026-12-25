@@ -37,7 +37,6 @@ constexpr int64_t PLENTY = INT64_MAX;
 
 // What this thread may still have.
 thread_local int64_t allocationsLeft = PLENTY;
-thread_local int64_t threadsLeft = PLENTY;
 
 bool mayHave(int64_t& left) noexcept {
     if (left == PLENTY) return true;
@@ -80,6 +79,10 @@ void operator delete(void* at, size_t, std::align_val_t) noexcept { std::free(at
 void operator delete[](void* at, size_t, std::align_val_t) noexcept { std::free(at); }
 
 #ifndef THREADS_ARE_THE_SANITIZERS
+namespace {
+thread_local int64_t threadsLeft = PLENTY;
+}
+
 extern "C" int pthread_create(pthread_t* thread, const pthread_attr_t* attr, void* (*body)(void*),
                               void* argument) {
     using Create = int (*)(pthread_t*, const pthread_attr_t*, void* (*)(void*), void*);
