@@ -85,13 +85,11 @@ class HostPace(
         stepAtUs = nowUs + waitUs
         if (intervalUs <= streamIntervalUs) waitUs = FIRST_WAIT_US
     }
-
-    companion object {
-        /** Whether a picture that stands still is sent once more. */
-        fun repeats(
-            lastChange: Int,
-            ackFrame: Int,
-            repeated: Int,
-        ): Boolean = ackFrame < lastChange && repeated < MOST_REPEATS
-    }
 }
+
+/** Whether a PC whose picture stands still sends it once more. */
+fun repeatsAStillPicture(
+    lastChange: Int,
+    ackFrame: Int,
+    repeated: Int,
+): Boolean = ackFrame < lastChange && repeated < MOST_REPEATS

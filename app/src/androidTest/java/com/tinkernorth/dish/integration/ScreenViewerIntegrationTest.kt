@@ -406,7 +406,7 @@ class ScreenViewerIntegrationTest {
         picture: MovingPicture,
     ) {
         var repeated = 0
-        while (HostPace.repeats(lastChange, host.reports.last().ackFrame, repeated)) {
+        while (repeatsAStillPicture(lastChange, host.reports.last().ackFrame, repeated)) {
             sendWhenDue(host, picture, changes = false)
             repeated++
             stills++
