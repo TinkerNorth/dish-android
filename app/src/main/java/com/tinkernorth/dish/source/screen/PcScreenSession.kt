@@ -265,11 +265,14 @@ internal class PcScreenSession(
         showTheEnd(null)
     }
 
+    private fun isStillOpen(streamId: Long): Boolean = openStream?.id == streamId
+
     // Polls the viewer for as long as it runs: its phase for the interface, a decoder that shows
     // nothing, and the two moments only the PC's own state can explain, its END and a long silence.
     suspend fun watchTheViewer(streamId: Long) {
         var silentForMs = 0L
-        while (openStream?.id == streamId) {
+        var watching = isStillOpen(streamId)
+        while (watching) {
             val status = status() ?: return
             publish { it?.copy(phase = status.phase, hostHidesItsScreen = status.hostHidesItsScreen) }
             if (status.phase == ViewerPhase.ENDED) return afterTheEnd(streamId, status)
@@ -278,6 +281,7 @@ internal class PcScreenSession(
             if (isSilent && silentForMs % SILENT_READ_EVERY_MS == 0L) read()
             silentForMs = if (isSilent) silentForMs + WATCH_EVERY_MS else 0L
             delay(WATCH_EVERY_MS)
+            watching = isStillOpen(streamId)
         }
     }
 
@@ -306,11 +310,15 @@ internal class PcScreenSession(
         var last = ScreenResult.UNREACHABLE
         withTimeoutOrNull(UNOPENED_STREAM_LIVES_MS) {
             var pause = FIRST_READ_PAUSE_MS
-            while (openStream?.id == endedId) {
+            var waiting = isStillOpen(endedId)
+            while (waiting) {
                 last = read()
-                if (openStream?.id != endedId) break
-                delay(pause)
-                pause = minOf(pause * 2, LONGEST_READ_PAUSE_MS)
+                waiting = isStillOpen(endedId)
+                if (waiting) {
+                    delay(pause)
+                    pause = minOf(pause * 2, LONGEST_READ_PAUSE_MS)
+                    waiting = isStillOpen(endedId)
+                }
             }
         }
         return last

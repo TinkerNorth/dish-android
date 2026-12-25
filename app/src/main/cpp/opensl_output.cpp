@@ -65,7 +65,7 @@ class Object {
     SLObjectItf get() const { return object_; }
     bool realize() { return isFine((*object_)->Realize(object_, SL_BOOLEAN_FALSE)); }
     template <typename Interface> bool find(const SLInterfaceID id, Interface& interface) {
-        return isFine((*object_)->GetInterface(object_, id, &interface));
+        return isFine((*object_)->GetInterface(object_, id, static_cast<void*>(&interface)));
     }
     void destroy() {
         if (object_ != nullptr) (*object_)->Destroy(object_);
