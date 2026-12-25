@@ -190,7 +190,9 @@ jobs:
   instrumented:
     name: Integration tests (emulator)
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # On main the job has taken from 30 minutes to 44 minutes 20 seconds, by the runner's speed. One
+    # suite spanned 28.5 minutes on one runner and 37.0 on the next, where a limit of 45 cut it off.
+    timeout-minutes: 60
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

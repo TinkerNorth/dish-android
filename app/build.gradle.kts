@@ -501,7 +501,9 @@ val nativeTestBuild =
             "cmake",
             "--build",
             nativeTestBuildDir.get().asFile.absolutePath,
+            // Without a number Make starts every compile at once, which has taken a CI runner down.
             "--parallel",
+            Runtime.getRuntime().availableProcessors().toString(),
         )
     }
 
