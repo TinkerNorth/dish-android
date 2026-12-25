@@ -15,13 +15,17 @@ import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -32,6 +36,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * B6. A forget that lands while a screen is still asking the host about itself leaves the host
@@ -49,6 +55,10 @@ class MoonlightForgetRaceTest {
     private val held = CopyOnWriteArrayList<HeldCall>()
     private lateinit var gateway: MoonlightHttpGateway
     private lateinit var manager: MoonlightConnectionManager
+    private val store = mockk<RememberedMoonlightRepository>(relaxed = true)
+
+    // What runs in the manager's scope from the start and never ends.
+    private lateinit var standing: Set<Job>
 
     private fun reply(body: String) = MoonlightHttpGateway.Reply(status = 200, body = body)
 
@@ -77,7 +87,6 @@ class MoonlightForgetRaceTest {
         every { gateway.getHttps(match { it.contains("/serverinfo") }, any()) } returns reply(PAIRED_INFO)
         every { gateway.getHttps(match { it.contains("/applist") }, any()) } returns reply(APP_LIST)
 
-        val store = mockk<RememberedMoonlightRepository>(relaxed = true)
         every { store.get(any()) } answers { rows[firstArg<String>()] }
         every { store.all() } answers { rows.values.toList() }
         every { store.entries } returns entries
@@ -105,7 +114,14 @@ class MoonlightForgetRaceTest {
                 hostFacts = facts,
             )
         rows[host.id] = RememberedMoonlight(id = host.id, name = "PC", address = host.address, paired = true)
+        standing = running()
     }
+
+    private fun running(): Set<Job> =
+        workers.coroutineContext.job.children
+            .toSet()
+
+    private fun awaitTheForgetsEnd() = runBlocking { withTimeout(WAIT_MS) { (running() - standing).joinAll() } }
 
     @After
     fun tearDown() {
@@ -143,6 +159,7 @@ class MoonlightForgetRaceTest {
         verify(timeout = WAIT_MS) { gateway.forgetPin(host.id) }
         call.answer(reply(answer))
         runBlocking { withTimeout(WAIT_MS) { probe.await() } }
+        awaitTheForgetsEnd()
     }
 
     private fun assertNothingWrittenBack() {
@@ -172,6 +189,58 @@ class MoonlightForgetRaceTest {
         forgetWhileAsking(holdAppList(), APP_LIST)
 
         assertNothingWrittenBack()
+    }
+
+    @Test
+    fun `an answer over mutual TLS that comes after the forget leaves no pin`() {
+        val pins = AtomicInteger()
+        every { gateway.forgetPin(host.id) } answers { pins.set(0) }
+        val call = HeldCall().also(held::add)
+        every { gateway.getHttps(match { it.contains("/serverinfo") }, any()) } answers {
+            call.wait().also { pins.incrementAndGet() }
+        }
+
+        forgetWhileAsking(call, PAIRED_INFO)
+
+        assertEquals("the certificate is pinned again", 0, pins.get())
+    }
+
+    // The forget lands after the probe has looked for one, while the probe writes the answer down.
+    @Test
+    fun `a host forgotten while a probe writes its answer down does not come back`() {
+        val forgetting = CompletableFuture<Thread>()
+        val writer = AtomicReference<Thread>()
+        every { store.get(any()) } answers {
+            val isTheForget = writer.get() != null && writer.get() !== Thread.currentThread()
+            if (isTheForget) forgetting.complete(Thread.currentThread())
+            rows[firstArg<String>()]
+        }
+        every { store.put(any<RememberedMoonlight>()) } answers {
+            writer.set(Thread.currentThread())
+            manager.forget(host.id)
+            awaitErasedOrHeldUp(forgetting.get(WAIT_S, TimeUnit.SECONDS))
+            rows[host.id] = firstArg<RememberedMoonlight>()
+        }
+
+        runBlocking { withTimeout(WAIT_MS) { manager.probe(host) } }
+        awaitTheForgetsEnd()
+
+        assertTrue("the probe wrote nothing down, so this showed nothing", forgetting.isDone)
+        assertNull("the host is remembered again", rows[host.id])
+        assertNothingWrittenBack()
+    }
+
+    private fun awaitErasedOrHeldUp(forgetting: Thread) {
+        val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_S)
+        while (rows.containsKey(host.id) && !isHeldUpByTheApp(forgetting)) {
+            check(System.nanoTime() < until) { "the forget neither erased nor waited" }
+            Thread.yield()
+        }
+    }
+
+    private fun isHeldUpByTheApp(thread: Thread): Boolean {
+        val top = thread.stackTrace.firstOrNull() ?: return false
+        return thread.state == Thread.State.BLOCKED && top.className.startsWith("com.tinkernorth.dish.source")
     }
 
     private companion object {

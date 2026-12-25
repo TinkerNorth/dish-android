@@ -52,6 +52,9 @@ lockstep, and do not share a version number.
 - **A faulty USB controller can no longer freeze Dish while it connects.**
   A controller that described its reports as impossibly long kept Dish
   busy for many seconds. Dish now ignores the part that cannot be true.
+- **A Moonlight host you forget stays forgotten.** When Dish was asking
+  the host about itself at that moment, the host could come back to your
+  list as paired.
 - **Add a binding stays beside DISH** as soon as Home has equipment or
   bindings. When the label needs more room, use the plus button. In a
   narrow split screen, the update notice moves into the list so each

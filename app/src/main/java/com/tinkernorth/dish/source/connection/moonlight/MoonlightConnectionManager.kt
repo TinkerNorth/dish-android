@@ -554,18 +554,22 @@ class MoonlightConnectionManager
                     val host = hostFor(id)
                     Log.i(TAG, "forgetting ${host?.address ?: id}")
                     releaseSessionFor(id, host)
-                    store.remove(id)
-                    bindings.forHost(id).forEach { bindings.remove(it.descriptor) }
-                    gateway.forgetPin(id)
-                    hostFacts.forget(id)
-                    _connections.updateAndGet { it - id }
-                    _discovered.value = _discovered.value.filterNot { it.id == id }
-                    _verifiedHostIds.value = _verifiedHostIds.value - id
-                    _takenOverHostIds.value = _takenOverHostIds.value - id
-                    epochs.bump(id)
+                    epochs.alone { erase(id) }
                     publishSessionHosts()
                 }
             }
+        }
+
+        private fun erase(id: String) {
+            store.remove(id)
+            bindings.forHost(id).forEach { bindings.remove(it.descriptor) }
+            gateway.forgetPin(id)
+            hostFacts.forget(id)
+            _connections.updateAndGet { it - id }
+            _discovered.value = _discovered.value.filterNot { it.id == id }
+            _verifiedHostIds.value = _verifiedHostIds.value - id
+            _takenOverHostIds.value = _takenOverHostIds.value - id
+            epochs.bump(id)
         }
 
         private fun markVerified(hostId: String) {
