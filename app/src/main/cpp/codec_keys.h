@@ -19,7 +19,7 @@ struct VendorKey {
     int32_t value;
 };
 
-inline constexpr std::array<VendorKey, 13> VENDOR_KEYS = {{
+inline constexpr std::array<VendorKey, 15> VENDOR_KEYS = {{
     {"c2.qti.", "vendor.qti-ext-dec-low-latency.enable", 1},
     {"OMX.qcom.", "vendor.qti-ext-dec-low-latency.enable", 1},
     {"c2.qti.", "vendor.qti-ext-dec-picture-order.enable", 1},
@@ -33,14 +33,25 @@ inline constexpr std::array<VendorKey, 13> VENDOR_KEYS = {{
     {"OMX.amlogic.", "vdec-lowlatency", 1},
     {"OMX.hisi.", "vendor.hisi-ext-low-latency-video-dec.video-scene-for-low-latency-req", 1},
     {"OMX.hisi.", "vendor.hisi-ext-low-latency-video-dec.video-scene-for-low-latency-rdy", -1},
+    {"c2.hisi.", "vendor.hisi-ext-low-latency-video-dec.video-scene-for-low-latency-req", 1},
+    {"c2.hisi.", "vendor.hisi-ext-low-latency-video-dec.video-scene-for-low-latency-rdy", -1},
 }};
 
-constexpr bool startsWith(const std::string_view name, const std::string_view start) {
-    return name.substr(0, start.size()) == start;
+constexpr char asciiLower(const char c) noexcept {
+    return c >= 'A' && c <= 'Z' ? static_cast<char>(c + ('a' - 'A')) : c;
 }
 
-constexpr bool isKnownTo(const VendorKey& key, const std::string_view decoderName) {
-    return startsWith(decoderName, key.decoder);
+constexpr bool startsWithIgnoreCase(const std::string_view name,
+                                    const std::string_view start) noexcept {
+    if (name.size() < start.size()) return false;
+    for (size_t i = 0; i < start.size(); ++i) {
+        if (asciiLower(name[i]) != asciiLower(start[i])) return false;
+    }
+    return true;
+}
+
+constexpr bool isKnownTo(const VendorKey& key, const std::string_view decoderName) noexcept {
+    return startsWithIgnoreCase(decoderName, key.decoder);
 }
 
 // Android hands a decoder the keys that begin with `vendor.` from Android 8 on; the others are read
@@ -48,38 +59,105 @@ constexpr bool isKnownTo(const VendorKey& key, const std::string_view decoderNam
 inline constexpr int FIRST_API_WITH_VENDOR_KEYS = 26;
 
 constexpr bool isGivenTo(const VendorKey& key, const std::string_view decoderName,
-                         const int apiLevel) {
+                         const int apiLevel) noexcept {
     return isKnownTo(key, decoderName) &&
-           (apiLevel >= FIRST_API_WITH_VENDOR_KEYS || !startsWith(key.key, "vendor."));
+           (apiLevel >= FIRST_API_WITH_VENDOR_KEYS || !startsWithIgnoreCase(key.key, "vendor."));
 }
 
-// How much is asked of a decoder when it is started: everything first, and less when it would not
-// start so or showed nothing.
-enum class Eagerness : uint8_t { Vendor, Platform, Plain };
+// How much is asked of a decoder when it is started: everything first, then dropping the operating
+// rate before giving up low-latency or vendor keys, and finally bare format keys without a large
+// max-input-size ceiling.
+enum class Eagerness : uint8_t {
+    VendorOperatingRate,
+    Vendor,
+    PlatformOperatingRate,
+    Platform,
+    Plain,
+};
+
+struct EagernessFlags {
+    bool maxInputSize = false;
+    bool platformLowLatency = false;
+    bool operatingRate = false;
+    bool vendorKeys = false;
+};
+
+constexpr EagernessFlags flagsOf(const Eagerness eagerness) noexcept {
+    switch (eagerness) {
+    case Eagerness::VendorOperatingRate:
+        return {true, true, true, true};
+    case Eagerness::Vendor:
+        return {true, true, false, true};
+    case Eagerness::PlatformOperatingRate:
+        return {true, true, true, false};
+    case Eagerness::Platform:
+        return {true, true, false, false};
+    case Eagerness::Plain:
+        return {false, false, false, false};
+    }
+    return {};
+}
+
+constexpr bool hasVendorKeys(const std::string_view decoderName, const int apiLevel) noexcept {
+    for (const VendorKey& key : VENDOR_KEYS) {
+        if (isGivenTo(key, decoderName, apiLevel)) return true;
+    }
+    return false;
+}
 
 // The ways a decoder is started, in order. One that cannot be given a maker's key has nothing to
 // gain from being asked for them.
-constexpr uint32_t startsOf(const std::string_view decoderName, const int apiLevel) {
-    for (const VendorKey& key : VENDOR_KEYS) {
-        if (isGivenTo(key, decoderName, apiLevel)) return 3;
-    }
-    return 2;
-}
-constexpr Eagerness eagernessAt(const std::string_view decoderName, const uint32_t step,
-                                const int apiLevel) {
-    return static_cast<Eagerness>(step + 3 - startsOf(decoderName, apiLevel));
+constexpr uint32_t startsOf(const std::string_view decoderName, const int apiLevel) noexcept {
+    return hasVendorKeys(decoderName, apiLevel) ? 4U : 3U;
 }
 
-// The decoders that are not told Android's own `low-latency`. The first three are reported to start
-// with it and then show little or nothing, which costs a viewer two seconds to notice; HiSilicon's
+constexpr Eagerness eagernessAt(const std::string_view decoderName, const uint32_t step,
+                                const int apiLevel) noexcept {
+    if (hasVendorKeys(decoderName, apiLevel)) {
+        switch (step) {
+        case 0:
+            return Eagerness::VendorOperatingRate;
+        case 1:
+            return Eagerness::Vendor;
+        case 2:
+            return Eagerness::Platform;
+        default:
+            return Eagerness::Plain;
+        }
+    }
+    switch (step) {
+    case 0:
+        return Eagerness::PlatformOperatingRate;
+    case 1:
+        return Eagerness::Platform;
+    default:
+        return Eagerness::Plain;
+    }
+}
+
+inline constexpr int32_t MAX_OPERATING_RATE = 240;
+
+constexpr int32_t operatingRateFor(const int32_t framesPerSecond) noexcept {
+    if (framesPerSecond <= 0) return 0;
+    return framesPerSecond > MAX_OPERATING_RATE / 2 ? MAX_OPERATING_RATE : framesPerSecond * 2;
+}
+
+// Explicit SDR colour keys matching the protocol contract (BT.709, limited range, SDR transfer).
+inline constexpr int32_t COLOR_STANDARD_BT709 = 1;
+inline constexpr int32_t COLOR_RANGE_LIMITED = 2;
+inline constexpr int32_t COLOR_TRANSFER_SDR_VIDEO = 3;
+
+// The decoders that are not told Android's own `low-latency`. Amlogic HEVC and Realtek start with
+// it and then show little or nothing, which costs a viewer two seconds to notice; HiSilicon's
 // refuses to start with it, and would then start without its own keys too.
-inline constexpr std::array<std::string_view, 4> NO_LOW_LATENCY = {
-    "c2.amlogic.hevc.", "c2.realtek.", "OMX.realtek.", "OMX.hisi."};
+inline constexpr std::array<std::string_view, 7> NO_LOW_LATENCY = {
+    "c2.amlogic.hevc.", "c2.realtek.", "OMX.realtek.", "OMX.RTK.",
+    "c2.rtk.",          "OMX.hisi.",   "c2.hisi."};
 
 // Whether the decoder is told Android's own `low-latency`.
-constexpr bool takesLowLatency(const std::string_view decoderName) {
+constexpr bool takesLowLatency(const std::string_view decoderName) noexcept {
     for (const std::string_view start : NO_LOW_LATENCY) {
-        if (startsWith(decoderName, start)) return false;
+        if (startsWithIgnoreCase(decoderName, start)) return false;
     }
     return true;
 }

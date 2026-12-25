@@ -11,6 +11,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 class ViewerStageTest {
@@ -60,9 +61,10 @@ class ViewerStageTest {
     }
 
     @Test
-    fun `a viewer that closes is done with the surface before the surface may go`() {
+    fun `taking the surface away does not wait on a closing viewer`() {
         val isClosing = CountDownLatch(1)
         val mayFinish = CountDownLatch(1)
+        val surfaceTaken = CountDownLatch(1)
 
         fun closeSlowly() {
             isClosing.countDown()
@@ -71,13 +73,53 @@ class ViewerStageTest {
         val viewer = SlowViewer(onClose = ::closeSlowly)
         stage.hold(viewer)
         val closer = thread { stage.letGo() }
-        isClosing.await()
-        val taker = thread { stage.show(null) }
-        while (taker.state != Thread.State.BLOCKED) Thread.onSpinWait()
-        mayFinish.countDown()
-        taker.join()
+        try {
+            isClosing.await()
+            val taker =
+                thread {
+                    stage.show(null)
+                    surfaceTaken.countDown()
+                }
+            assertEquals(true, surfaceTaken.await(1, TimeUnit.SECONDS))
+            assertNull(stage.held)
+            taker.join()
+        } finally {
+            mayFinish.countDown()
+            closer.join()
+        }
         assertEquals(true, viewer.isClosed)
-        closer.join()
+    }
+
+    @Test
+    fun `a closing viewer does not block holding the next viewer`() {
+        val isClosing = CountDownLatch(1)
+        val mayFinish = CountDownLatch(1)
+        val heldNext = CountDownLatch(1)
+
+        fun closeSlowly() {
+            isClosing.countDown()
+            mayFinish.await()
+        }
+        val surface = mockk<Surface>()
+        stage.show(surface)
+        stage.hold(SlowViewer(onClose = ::closeSlowly))
+        val closer = thread { stage.letGo() }
+        val next = SlowViewer()
+        try {
+            isClosing.await()
+            val binder =
+                thread {
+                    stage.hold(next)
+                    heldNext.countDown()
+                }
+            assertEquals(true, heldNext.await(1, TimeUnit.SECONDS))
+            assertSame(next, stage.held?.viewer)
+            assertSame(surface, next.shownOn)
+            binder.join()
+        } finally {
+            mayFinish.countDown()
+            closer.join()
+        }
     }
 
     @Test

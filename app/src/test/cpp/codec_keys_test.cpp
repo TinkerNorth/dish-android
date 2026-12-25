@@ -39,21 +39,29 @@ TEST(CodecKeys, EachChipMakersDecodersAreToldTheirOwnKeys) {
     EXPECT_EQ(vendorKeysOf("OMX.amlogic.hevc.decoder.awesome"), amlogic);
     EXPECT_EQ(vendorKeysOf("c2.mtk.hevc.decoder"), mediatek);
     EXPECT_EQ(vendorKeysOf("OMX.MTK.VIDEO.DECODER.HEVC"), (Keys{{"vdec-lowlatency", 1}}));
+    EXPECT_EQ(vendorKeysOf("omx.mtk.video.decoder.hevc"), (Keys{{"vdec-lowlatency", 1}}));
     EXPECT_EQ(vendorKeysOf("OMX.hisi.video.decoder.hevc"), hisilicon);
+    EXPECT_EQ(vendorKeysOf("c2.hisi.hevc.decoder"), hisilicon);
+    EXPECT_EQ(vendorKeysOf("C2.HISI.AVC.DECODER"), hisilicon);
     EXPECT_EQ(vendorKeysOf("c2.qti.avc.decoder"), qualcomm);
+    EXPECT_EQ(vendorKeysOf("C2.QTI.HEVC.DECODER"), qualcomm);
     EXPECT_EQ(vendorKeysOf("OMX.qcom.video.decoder.avc"), qualcomm);
     EXPECT_EQ(vendorKeysOf("c2.exynos.h264.decoder"), exynos);
+    EXPECT_EQ(vendorKeysOf("omx.exynos.avc.dec"), exynos);
 }
 
 // These start with the key and then show nothing, which no later step of the start would notice.
 TEST(CodecKeys, ADecoderReportedToStopOnAKeyIsNeverToldIt) {
-    for (const char* name : {"c2.amlogic.hevc.decoder", "c2.realtek.video.hevc.decoder",
-                             "c2.realtek.video.avc.decoder", "OMX.realtek.video.decoder"}) {
+    for (const char* name :
+         {"c2.amlogic.hevc.decoder", "C2.AMLOGIC.HEVC.DECODER", "c2.realtek.video.hevc.decoder",
+          "c2.realtek.video.avc.decoder", "OMX.realtek.video.decoder", "OMX.RTK.video.decoder",
+          "omx.rtk.video.decoder", "c2.rtk.hevc.decoder", "C2.RTK.AVC.DECODER"}) {
         EXPECT_EQ(vendorKeysOf(name), Keys{}) << name;
         EXPECT_FALSE(takesLowLatency(name)) << name;
     }
     // It refuses to start with the platform's key, and would lose its own keys with it.
     EXPECT_FALSE(takesLowLatency("OMX.hisi.video.decoder.avc"));
+    EXPECT_FALSE(takesLowLatency("c2.hisi.hevc.decoder"));
 }
 
 TEST(CodecKeys, EveryOtherDecoderIsToldThePlatformsKey) {
@@ -74,8 +82,10 @@ TEST(CodecKeys, AndroidSevenHandsOnNoKeyThatBeginsWithVendor) {
         }
         return steps;
     };
-    const std::vector<Eagerness> all = {Eagerness::Vendor, Eagerness::Platform, Eagerness::Plain};
-    const std::vector<Eagerness> fewer = {Eagerness::Platform, Eagerness::Plain};
+    const std::vector<Eagerness> all = {Eagerness::VendorOperatingRate, Eagerness::Vendor,
+                                        Eagerness::Platform, Eagerness::Plain};
+    const std::vector<Eagerness> fewer = {Eagerness::PlatformOperatingRate, Eagerness::Platform,
+                                          Eagerness::Plain};
     EXPECT_EQ(stepsOf("OMX.qcom.video.decoder.avc", 25), fewer);
     EXPECT_EQ(stepsOf("OMX.qcom.video.decoder.avc", 26), all);
     // MediaTek's and Amlogic's own key is read by their changes to Android, on any version.
@@ -85,4 +95,45 @@ TEST(CodecKeys, AndroidSevenHandsOnNoKeyThatBeginsWithVendor) {
     EXPECT_TRUE(isGivenTo(VENDOR_KEYS[10], "OMX.amlogic.avc.decoder.awesome", 24));
     EXPECT_EQ(stepsOf("OMX.google.h264.decoder", 24), fewer);
     EXPECT_EQ(stepsOf("OMX.google.h264.decoder", 36), fewer);
+}
+
+TEST(CodecKeys, DroppingOperatingRateKeepsLowLatencyAndVendorKeysWhilePlainDropsMaxInputSize) {
+    const EagernessFlags vendorFast = flagsOf(Eagerness::VendorOperatingRate);
+    EXPECT_TRUE(vendorFast.maxInputSize);
+    EXPECT_TRUE(vendorFast.platformLowLatency);
+    EXPECT_TRUE(vendorFast.operatingRate);
+    EXPECT_TRUE(vendorFast.vendorKeys);
+
+    const EagernessFlags vendor = flagsOf(Eagerness::Vendor);
+    EXPECT_TRUE(vendor.maxInputSize);
+    EXPECT_TRUE(vendor.platformLowLatency);
+    EXPECT_FALSE(vendor.operatingRate);
+    EXPECT_TRUE(vendor.vendorKeys);
+
+    const EagernessFlags platformFast = flagsOf(Eagerness::PlatformOperatingRate);
+    EXPECT_TRUE(platformFast.maxInputSize);
+    EXPECT_TRUE(platformFast.platformLowLatency);
+    EXPECT_TRUE(platformFast.operatingRate);
+    EXPECT_FALSE(platformFast.vendorKeys);
+
+    const EagernessFlags platform = flagsOf(Eagerness::Platform);
+    EXPECT_TRUE(platform.maxInputSize);
+    EXPECT_TRUE(platform.platformLowLatency);
+    EXPECT_FALSE(platform.operatingRate);
+    EXPECT_FALSE(platform.vendorKeys);
+
+    const EagernessFlags plain = flagsOf(Eagerness::Plain);
+    EXPECT_FALSE(plain.maxInputSize);
+    EXPECT_FALSE(plain.platformLowLatency);
+    EXPECT_FALSE(plain.operatingRate);
+    EXPECT_FALSE(plain.vendorKeys);
+
+    EXPECT_EQ(operatingRateFor(0), 0);
+    EXPECT_EQ(operatingRateFor(-30), 0);
+    EXPECT_EQ(operatingRateFor(60), 120);
+    EXPECT_EQ(operatingRateFor(120), 240);
+    EXPECT_EQ(operatingRateFor(240), MAX_OPERATING_RATE);
+    EXPECT_EQ(COLOR_STANDARD_BT709, 1);
+    EXPECT_EQ(COLOR_RANGE_LIMITED, 2);
+    EXPECT_EQ(COLOR_TRANSFER_SDR_VIDEO, 3);
 }

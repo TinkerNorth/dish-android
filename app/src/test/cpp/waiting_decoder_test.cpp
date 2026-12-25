@@ -210,3 +210,35 @@ TEST(CodecOutput, ItsTimeSaysWhichFrameItIs) {
     EXPECT_FALSE(outputOf(3, 1000, 0, false).isPicture);
     EXPECT_FALSE(outputOf(3, 1000, 100, true).isPicture);
 }
+
+TEST(WaitingDequeue, BoundedRetriesExitWhenHaltedWithoutDeadlocking) {
+    constexpr int32_t RETRY = -1;
+    std::atomic<bool> halted{false};
+    int calls = 0;
+    const auto isRetry = [](const int32_t answer) { return answer == RETRY; };
+
+    // Returns buffer index after transient retries.
+    const int32_t got = dequeueIndex(
+        halted,
+        [&calls] {
+            ++calls;
+            return calls < 3 ? RETRY : 5;
+        },
+        isRetry);
+    EXPECT_EQ(got, 5);
+    EXPECT_EQ(calls, 3);
+
+    // Exits cleanly once halted is raised during retries (simulating a HAL whose dequeue ignores
+    // AMediaCodec_stop).
+    calls = 0;
+    const int32_t stopped = dequeueIndex(
+        halted,
+        [&] {
+            if (++calls == 4) halted.store(true, std::memory_order_release);
+            return RETRY;
+        },
+        isRetry);
+    EXPECT_EQ(stopped, WaitingCodec::NONE);
+    EXPECT_EQ(calls, 4);
+    EXPECT_EQ(WAITING_DEQUEUE_STEP_US, 20'000);
+}

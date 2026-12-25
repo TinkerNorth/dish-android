@@ -38,6 +38,19 @@ class WaitingCodec {
     virtual void discard() = 0;
 };
 
+// Bounded dequeue step for Android 7/8 HALs whose blocking dequeue ignores AMediaCodec_stop.
+inline constexpr int64_t WAITING_DEQUEUE_STEP_US = 20'000;
+
+template <typename Wait, typename IsRetry>
+int32_t dequeueIndex(const std::atomic<bool>& halted, Wait&& wait, IsRetry&& isRetry) {
+    while (!halted.load(std::memory_order_acquire)) {
+        const auto answer = wait();
+        if (isRetry(answer)) continue;
+        return answer < 0 ? WaitingCodec::NONE : static_cast<int32_t>(answer);
+    }
+    return WaitingCodec::NONE;
+}
+
 // Makes a decoder that tells what happens of one that has to be waited on. Two threads do the
 // waiting, one for the inputs that are free and one for the outputs that are ready, so neither has
 // to be polled and a held picture never keeps a free input from being seen. Both live as long as

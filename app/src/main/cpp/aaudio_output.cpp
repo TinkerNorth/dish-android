@@ -73,6 +73,16 @@ const AAudio& aaudio() {
 constexpr int64_t STOP_WAIT_NS = 200'000'000;
 constexpr int32_t DEVICE_BURSTS = 2;
 
+aaudio_sharing_mode_t platformSharing(const AAudioSharing sharing) {
+    return sharing == AAudioSharing::Exclusive ? AAUDIO_SHARING_MODE_EXCLUSIVE
+                                               : AAUDIO_SHARING_MODE_SHARED;
+}
+
+aaudio_performance_mode_t platformPerformance(const AAudioPerformance performance) {
+    return performance == AAudioPerformance::LowLatency ? AAUDIO_PERFORMANCE_MODE_LOW_LATENCY
+                                                        : AAUDIO_PERFORMANCE_MODE_NONE;
+}
+
 // Never destroyed, as what it lends is not: a callback may come after everything else has gone.
 SoundCallbackPool& callbackPool() {
     static auto* const pool = new SoundCallbackPool();
@@ -88,21 +98,13 @@ class AAudioOutput final : public SoundOutput {
 
     bool start(PlaybackBuffer& buffer, dish_hot::WorkerWake& onLost) override {
         const AAudio& a = aaudio();
-        AAudioStreamBuilder* builder = nullptr;
-        if (a.createStreamBuilder(&builder) != AAUDIO_OK) return false;
         callbacks_.attach(buffer, onLost);
-        a.setFormat(builder, AAUDIO_FORMAT_PCM_I16);
-        a.setChannelCount(builder, static_cast<int32_t>(SOUND_CHANNELS));
-        a.setSampleRate(builder, static_cast<int32_t>(SOUND_RATE_HZ));
-        a.setPerformanceMode(builder, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
-        a.setSharingMode(builder, AAUDIO_SHARING_MODE_EXCLUSIVE);
-        a.setUsage(builder, AAUDIO_USAGE_GAME);
-        a.setDataCallback(builder, &onData, &callbacks_);
-        a.setErrorCallback(builder, &onError, &callbacks_);
-        const aaudio_result_t opened = a.openStream(builder, &stream_);
-        a.deleteBuilder(builder);
-        if (opened != AAUDIO_OK) {
-            dish_log::error("sound output: open failed: %d", static_cast<int>(opened));
+        aaudio_result_t lastError = AAUDIO_OK;
+        const bool opened = openAAudioWithFallback([this, &a, &lastError](const AAudioMode mode) {
+            return openInMode(a, mode, lastError);
+        });
+        if (!opened) {
+            dish_log::error("sound output: open failed: %d", static_cast<int>(lastError));
             stream_ = nullptr;
             callbacks_.detach();
             return false;
@@ -115,6 +117,27 @@ class AAudioOutput final : public SoundOutput {
         return false;
     }
 
+  private:
+    bool openInMode(const AAudio& a, const AAudioMode mode, aaudio_result_t& lastError) {
+        AAudioStreamBuilder* builder = nullptr;
+        lastError = a.createStreamBuilder(&builder);
+        if (lastError != AAUDIO_OK) return false;
+        a.setFormat(builder, AAUDIO_FORMAT_PCM_I16);
+        a.setChannelCount(builder, static_cast<int32_t>(SOUND_CHANNELS));
+        a.setSampleRate(builder, static_cast<int32_t>(SOUND_RATE_HZ));
+        a.setPerformanceMode(builder, platformPerformance(mode.performance));
+        a.setSharingMode(builder, platformSharing(mode.sharing));
+        a.setUsage(builder, AAUDIO_USAGE_GAME);
+        a.setDataCallback(builder, &onData, &callbacks_);
+        a.setErrorCallback(builder, &onError, &callbacks_);
+        lastError = a.openStream(builder, &stream_);
+        a.deleteBuilder(builder);
+        if (lastError == AAUDIO_OK) return true;
+        stream_ = nullptr;
+        return false;
+    }
+
+  public:
     void stop() override {
         if (stream_ == nullptr) return;
         const AAudio& a = aaudio();

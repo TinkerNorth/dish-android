@@ -31,7 +31,7 @@ internal class ViewerStage {
     var held: HeldViewer? = null
         private set
 
-    // Returns once nothing draws on the surface before, also while a viewer closes.
+    // Hands the surface to the held viewer without blocking behind a viewer that is already closing.
     fun show(on: Surface?) =
         synchronized(lock) {
             surface = on
@@ -46,9 +46,11 @@ internal class ViewerStage {
 
     fun note(change: (HeldViewer) -> HeldViewer) = synchronized(lock) { held = held?.let(change) }
 
-    fun letGo() =
-        synchronized(lock) {
-            held?.viewer?.close()
-            held = null
-        }
+    fun letGo() {
+        val gone =
+            synchronized(lock) {
+                held.also { held = null }
+            }
+        gone?.viewer?.close()
+    }
 }

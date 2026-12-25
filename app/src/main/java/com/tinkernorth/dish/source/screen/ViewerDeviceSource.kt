@@ -14,6 +14,7 @@ import android.os.Build
 import android.view.Display
 import com.tinkernorth.dish.core.model.VideoCodec
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.roundToInt
@@ -31,7 +32,11 @@ class ViewerDeviceSource
 
         fun panel(): PanelFacts {
             val displays = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
-            val display = displays.getDisplay(Display.DEFAULT_DISPLAY)
+            val display = displays.getDisplay(Display.DEFAULT_DISPLAY) ?: displays.displays.firstOrNull()
+            if (display == null) {
+                val metrics = context.resources.displayMetrics
+                return fallbackPanel(metrics.widthPixels, metrics.heightPixels)
+            }
             val mode = display.mode
             // A panel that idles at a lower rate still shows a picture at its best one.
             val rate =
@@ -74,12 +79,45 @@ class ViewerDeviceSource
             codec: VideoCodec,
             panel: PanelFacts,
         ): DecoderFacts? {
-            val video = info.getCapabilitiesForType(codec.mime).videoCapabilities ?: return null
-            val maxWidth = video.supportedWidths.upper
-            val maxHeight = video.supportedHeights.upper
-            val (width, height) = largestUsefulPicture(maxWidth, maxHeight, panel)
-            val rate = runCatching { video.getSupportedFrameRatesFor(width, height).upper.toInt() }.getOrDefault(0)
-            return DecoderFacts(info.name, codec, isHardware(info), maxWidth, maxHeight, rate)
+            val capabilities = info.getCapabilitiesForType(codec.mime)
+            val video = capabilities.videoCapabilities ?: return null
+            val securePlayback =
+                capabilities.isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_SecurePlayback) ||
+                    capabilities.isFeatureRequired(MediaCodecInfo.CodecCapabilities.FEATURE_SecurePlayback)
+            val tunneledRequired =
+                capabilities.isFeatureRequired(MediaCodecInfo.CodecCapabilities.FEATURE_TunneledPlayback)
+            val excluded = isExcludedDecoder(info.name, securePlayback, tunneledRequired)
+            val lowLatency =
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                    capabilities.isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency)
+            val alias = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && info.isAlias
+            val bounds =
+                VideoBounds(
+                    maxWidth = video.supportedWidths.upper,
+                    maxHeight = video.supportedHeights.upper,
+                    widthAlignment = video.widthAlignment,
+                    heightAlignment = video.heightAlignment,
+                )
+            val rate =
+                supportedFrameRateFor(
+                    bounds = bounds,
+                    panel = panel,
+                    isSizeSupported = video::isSizeSupported,
+                    maxRateFor = { width, height ->
+                        runCatching { video.getSupportedFrameRatesFor(width, height).upper.toInt() }.getOrDefault(0)
+                    },
+                )
+            return DecoderFacts(
+                name = info.name,
+                codec = codec,
+                hardware = isHardware(info),
+                maxWidth = bounds.maxWidth,
+                maxHeight = bounds.maxHeight,
+                maxFps = rate,
+                lowLatency = lowLatency,
+                alias = alias,
+                excluded = excluded,
+            )
         }
 
         private fun isHardware(info: MediaCodecInfo): Boolean =
@@ -89,9 +127,29 @@ class ViewerDeviceSource
 // The system promises neither the property nor that it holds a number.
 internal fun burstFramesOf(property: String?): Int = property?.toIntOrNull()?.coerceAtLeast(0) ?: 0
 
-// Android 9 and earlier have no flag for it: their own software codecs are the ones under these two
-// names.
+internal fun fallbackPanel(
+    width: Int,
+    height: Int,
+): PanelFacts =
+    if (width > 0 && height > 0) {
+        PanelFacts(width, height, FALLBACK_PANEL_HZ)
+    } else {
+        PanelFacts(FALLBACK_PANEL_WIDTH, FALLBACK_PANEL_HEIGHT, FALLBACK_PANEL_HZ)
+    }
+
+// Android 9 and earlier have no flag for it: software decoders live under AOSP and vendor prefixes.
 internal fun namesASoftwareCodec(name: String): Boolean {
-    val lower = name.lowercase()
-    return lower.startsWith("omx.google.") || lower.startsWith("c2.android.")
+    val lower = name.lowercase(Locale.ROOT)
+    val isKnownPrefix =
+        lower.startsWith("omx.google.") ||
+            lower.startsWith("c2.android.") ||
+            lower.startsWith("omx.ffmpeg.") ||
+            lower.startsWith("omx.ittiam.") ||
+            lower.startsWith("omx.sprd.soft.") ||
+            lower.startsWith("omx.rk.soft.")
+    val isQcomSw =
+        lower.startsWith("omx.qcom.video.decoder.") &&
+            lower.removePrefix("omx.qcom.video.decoder.").contains("sw")
+    val isSamsungSw = lower.startsWith("omx.sec.") && lower.endsWith(".sw.dec")
+    return isKnownPrefix || isQcomSw || isSamsungSw
 }

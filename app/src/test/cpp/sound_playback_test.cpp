@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+#include "aaudio_output.h"
 #include "sound_decoder.h"
 #include "sound_thread.h"
 
@@ -358,4 +359,37 @@ TEST(SoundThread, DoesNotHammerADeviceThatWillNotOpen) {
     }
     EXPECT_GE(seen.starts.load(), 1);
     EXPECT_LE(seen.starts.load(), 2);
+}
+
+TEST(AAudioFallback, RetriesSharedLowLatencyThenSharedNoneInOrderBeforeFailing) {
+    std::vector<AAudioMode> tried;
+    const bool openedSecond = openAAudioWithFallback([&](const AAudioMode mode) {
+        tried.push_back(mode);
+        return mode.sharing == AAudioSharing::Shared &&
+               mode.performance == AAudioPerformance::LowLatency;
+    });
+    EXPECT_TRUE(openedSecond);
+    ASSERT_EQ(tried.size(), 2u);
+    EXPECT_EQ(tried[0].sharing, AAudioSharing::Exclusive);
+    EXPECT_EQ(tried[0].performance, AAudioPerformance::LowLatency);
+    EXPECT_EQ(tried[1].sharing, AAudioSharing::Shared);
+    EXPECT_EQ(tried[1].performance, AAudioPerformance::LowLatency);
+
+    tried.clear();
+    const bool openedThird = openAAudioWithFallback([&](const AAudioMode mode) {
+        tried.push_back(mode);
+        return mode.sharing == AAudioSharing::Shared && mode.performance == AAudioPerformance::None;
+    });
+    EXPECT_TRUE(openedThird);
+    ASSERT_EQ(tried.size(), 3u);
+    EXPECT_EQ(tried[2].sharing, AAudioSharing::Shared);
+    EXPECT_EQ(tried[2].performance, AAudioPerformance::None);
+
+    tried.clear();
+    const bool allFailed = openAAudioWithFallback([&](const AAudioMode mode) {
+        tried.push_back(mode);
+        return false;
+    });
+    EXPECT_FALSE(allFailed);
+    EXPECT_EQ(tried.size(), 3u);
 }
