@@ -10,6 +10,8 @@ import android.text.Spanned
 import android.text.style.TypefaceSpan
 import android.view.Menu
 import android.view.MenuItem
+import android.view.View
+import android.view.ViewGroup
 import android.view.accessibility.AccessibilityManager
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.PopupMenu
@@ -34,6 +36,9 @@ import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.databinding.ActivityPlaySurfaceBinding
 import com.tinkernorth.dish.source.screen.PcScreen
 import com.tinkernorth.dish.source.screen.ViewerPhase
+import com.tinkernorth.dish.ui.tv.TvPlayMenuRow
+import com.tinkernorth.dish.ui.tv.reconcileTvMenuFocus
+import com.tinkernorth.dish.ui.tv.tvPlayMenuRowsFor
 
 internal class PlayPillActions(
     val onBack: () -> Unit,
@@ -51,6 +56,7 @@ internal class PlaySurfacePillController(
     private val activity: PlaySurfaceActivity,
     private val binding: ActivityPlaySurfaceBinding,
     private val actions: PlayPillActions,
+    private val isTelevision: Boolean = false,
 ) {
     private var hasShownFirstPicture = false
     private var viewerPhase = ViewerPhase.OPENING
@@ -59,31 +65,59 @@ internal class PlaySurfacePillController(
     private var stillRunningVisible = false
     private var soundFailedVisible = false
     private var soundOffVisible = false
+    private var gamepadNoticeVisible = false
     private var menuOpen = false
     private var currentLayer = PlayLayer.NONE
     private var currentScreen: PcScreen? = null
     private var currentFeatures: HostFeatureSet? = null
     private var currentPictureFigures: String? = null
+    private var activeTvMenuRows: List<TvPlayMenuRow> = emptyList()
+    private var focusedTvMenuRow: TvPlayMenuRow? = null
 
     private var activeMenu: PopupMenu? = null
     private var closeDialog: AlertDialog? = null
+
+    val isMenuOpen: Boolean get() = menuOpen
+    val isCloseDialogOpen: Boolean get() = closeDialog?.isShowing == true
 
     private val autoHideRunnable = Runnable(::hidePillIfAllowed)
     private val closingTimeoutRunnable = Runnable(::onClosingTimedOut)
     private val clearStillRunningRunnable = Runnable(::clearStillRunning)
     private val clearSoundFailedRunnable = Runnable(::clearSoundFailed)
     private val clearSoundOffRunnable = Runnable(::clearSoundOff)
+    private val clearGamepadNoticeRunnable = Runnable(::clearGamepadNotice)
 
     fun install(initialLayer: PlayLayer) {
         currentLayer = initialLayer
-        binding.btnPlayPillBack.contentDescription = activity.getString(R.string.play_pill_back)
-        ViewCompat.setStateDescription(
-            binding.btnPlayPillBack,
-            activity.getString(R.string.dish_the_picture_stops_here_the_app_keeps_running),
-        )
-        binding.btnPlayPillBack.setOnClickListener { actions.onBack() }
+        if (isTelevision) {
+            installTvChrome()
+        } else {
+            binding.btnPlayPillBack.contentDescription = activity.getString(R.string.play_pill_back)
+            ViewCompat.setStateDescription(
+                binding.btnPlayPillBack,
+                activity.getString(R.string.dish_the_picture_stops_here_the_app_keeps_running),
+            )
+            binding.btnPlayPillBack.setOnClickListener { actions.onBack() }
+        }
         binding.btnPlayPillMenu.setOnClickListener { openMenu() }
         renderAndScheduleHide(reveal = true)
+    }
+
+    private fun installTvChrome() {
+        binding.btnPlayPillBack.isVisible = false
+        val safeTopPx = activity.resources.getDimensionPixelSize(R.dimen.tv_safe_vertical)
+        val safeSidePx = activity.resources.getDimensionPixelSize(R.dimen.tv_safe_horizontal)
+        (binding.playPill.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+            lp.topMargin = safeTopPx
+            lp.marginStart = safeSidePx
+            lp.marginEnd = safeSidePx
+            binding.playPill.layoutParams = lp
+        }
+        binding.tvMenuRowSoundHere.setOnFocusChangeListener { _, hasFocus -> onTvMenuRowFocused(TvPlayMenuRow.SOUND_HERE, hasFocus) }
+        binding.tvMenuRowPicture.setOnFocusChangeListener { _, hasFocus -> onTvMenuRowFocused(TvPlayMenuRow.PICTURE_FIGURES, hasFocus) }
+        binding.tvMenuRowCloseApp.setOnFocusChangeListener { _, hasFocus -> onTvMenuRowFocused(TvPlayMenuRow.CLOSE_APP, hasFocus) }
+        binding.tvMenuRowSoundHere.setOnClickListener { onTvSoundHereClicked() }
+        binding.tvMenuRowCloseApp.setOnClickListener { onTvCloseAppClicked() }
     }
 
     fun onLayerChanged(layer: PlayLayer) {
@@ -108,7 +142,17 @@ internal class PlaySurfacePillController(
             closingActive = false
             binding.playPill.removeCallbacks(closingTimeoutRunnable)
         }
+        if (isTelevision && menuOpen) {
+            refreshTvMenu(initialOpen = false)
+        }
         renderAndScheduleHide(reveal = false)
+    }
+
+    fun showGamepadNotice() {
+        gamepadNoticeVisible = true
+        binding.playPill.removeCallbacks(clearGamepadNoticeRunnable)
+        binding.playPill.postDelayed(clearGamepadNoticeRunnable, PLAY_PILL_TRANSIENT_STATUS_MS)
+        renderAndScheduleHide(reveal = true)
     }
 
     fun showSoundFailed() {
@@ -132,9 +176,23 @@ internal class PlaySurfacePillController(
     fun dismissPopups() {
         activeMenu?.dismiss()
         activeMenu = null
+        binding.tvPlayPillMenu.isVisible = false
+        activeTvMenuRows = emptyList()
+        focusedTvMenuRow = null
         menuOpen = false
         closeDialog?.dismiss()
         closeDialog = null
+    }
+
+    fun closeMenu() {
+        if (!menuOpen) return
+        activeMenu?.dismiss()
+        activeMenu = null
+        binding.tvPlayPillMenu.isVisible = false
+        activeTvMenuRows = emptyList()
+        focusedTvMenuRow = null
+        menuOpen = false
+        renderAndScheduleHide(reveal = false)
     }
 
     fun dispose() {
@@ -143,6 +201,7 @@ internal class PlaySurfacePillController(
         binding.playPill.removeCallbacks(clearStillRunningRunnable)
         binding.playPill.removeCallbacks(clearSoundFailedRunnable)
         binding.playPill.removeCallbacks(clearSoundOffRunnable)
+        binding.playPill.removeCallbacks(clearGamepadNoticeRunnable)
         dismissPopups()
     }
 
@@ -156,6 +215,7 @@ internal class PlaySurfacePillController(
                 stillRunningVisible = stillRunningVisible,
                 soundFailedVisible = soundFailedVisible,
                 soundOffVisible = soundOffVisible,
+                gamepadNoticeVisible = gamepadNoticeVisible,
             ),
         )
 
@@ -209,7 +269,11 @@ internal class PlaySurfacePillController(
         return manager?.isTouchExplorationEnabled == true
     }
 
-    private fun openMenu() {
+    fun openMenu() {
+        if (isTelevision) {
+            openTvMenu()
+            return
+        }
         val spec = playPillMenuFor(currentLayer, currentScreen, currentFeatures, currentPictureFigures)
         activeMenu?.dismiss()
         val popup = PopupMenu(activity, binding.btnPlayPillMenu)
@@ -220,6 +284,113 @@ internal class PlaySurfacePillController(
         activeMenu = popup
         renderAndScheduleHide(reveal = true)
         popup.show()
+    }
+
+    private fun openTvMenu() {
+        val spec = playPillMenuFor(PlayLayer.NONE, currentScreen, currentFeatures, currentPictureFigures)
+        val rows = tvPlayMenuRowsFor(spec)
+        if (rows.isEmpty()) {
+            reveal()
+            return
+        }
+        menuOpen = true
+        binding.tvPlayPillMenu.isVisible = true
+        refreshTvMenu(initialOpen = true)
+        renderAndScheduleHide(reveal = true)
+    }
+
+    private fun refreshTvMenu(initialOpen: Boolean) {
+        val spec = playPillMenuFor(PlayLayer.NONE, currentScreen, currentFeatures, currentPictureFigures)
+        val nextRows = tvPlayMenuRowsFor(spec)
+        if (nextRows.isEmpty()) {
+            closeMenu()
+            return
+        }
+        val previousRows = activeTvMenuRows
+        activeTvMenuRows = nextRows
+        bindTvSoundHereRow(spec)
+        bindTvPictureRow(spec)
+        binding.tvMenuRowCloseApp.isVisible = TvPlayMenuRow.CLOSE_APP in nextRows
+        val targetRow =
+            if (initialOpen) {
+                nextRows.first()
+            } else {
+                reconcileTvMenuFocus(previousRows, nextRows, focusedTvMenuRow)
+            }
+        val needsFocusMove = initialOpen || targetRow != focusedTvMenuRow
+        focusedTvMenuRow = targetRow
+        if (needsFocusMove && targetRow != null) {
+            tvRowView(targetRow).requestFocus()
+        }
+    }
+
+    private fun bindTvSoundHereRow(spec: PlayPillMenuSpec) {
+        binding.tvMenuRowSoundHere.isVisible = spec.showSoundHere
+        if (!spec.showSoundHere) return
+        val enabled = spec.soundHereEnabled
+        binding.tvMenuSoundHereTitle.setTextColor(
+            activity.getColor(if (enabled) R.color.dish_on_surface else R.color.dish_disabled),
+        )
+        binding.tvMenuSoundHereSubtitle.isVisible = spec.soundHereNotSupported
+        ViewCompat.setStateDescription(
+            binding.tvMenuRowSoundHere,
+            if (spec.soundHereNotSupported) activity.getString(R.string.dish_sound_not_supported) else null,
+        )
+    }
+
+    private fun bindTvPictureRow(spec: PlayPillMenuSpec) {
+        val figures = spec.pictureFigures
+        binding.tvMenuRowPicture.isVisible = figures != null
+        if (figures != null) {
+            binding.tvMenuPictureFigures.text = figures
+            ViewCompat.setStateDescription(binding.tvMenuRowPicture, figures)
+        }
+    }
+
+    private fun tvRowView(row: TvPlayMenuRow): View =
+        when (row) {
+            TvPlayMenuRow.SOUND_HERE -> binding.tvMenuRowSoundHere
+            TvPlayMenuRow.PICTURE_FIGURES -> binding.tvMenuRowPicture
+            TvPlayMenuRow.CLOSE_APP -> binding.tvMenuRowCloseApp
+        }
+
+    private fun onTvMenuRowFocused(
+        row: TvPlayMenuRow,
+        hasFocus: Boolean,
+    ) {
+        if (hasFocus) focusedTvMenuRow = row
+    }
+
+    fun handleTvMenuDpad(keyCode: Int): Boolean {
+        val rows = activeTvMenuRows
+        if (rows.isEmpty()) return false
+        val currentIdx = rows.indexOf(focusedTvMenuRow).coerceAtLeast(0)
+        val nextIdx =
+            when (keyCode) {
+                android.view.KeyEvent.KEYCODE_DPAD_UP -> (currentIdx - 1).coerceAtLeast(0)
+                android.view.KeyEvent.KEYCODE_DPAD_DOWN -> (currentIdx + 1).coerceAtMost(rows.lastIndex)
+                android.view.KeyEvent.KEYCODE_DPAD_LEFT,
+                android.view.KeyEvent.KEYCODE_DPAD_RIGHT,
+                -> currentIdx
+                else -> return false
+            }
+        val target = rows[nextIdx]
+        focusedTvMenuRow = target
+        tvRowView(target).requestFocus()
+        return true
+    }
+
+    private fun onTvSoundHereClicked() {
+        val spec = playPillMenuFor(PlayLayer.NONE, currentScreen, currentFeatures, currentPictureFigures)
+        if (!spec.soundHereEnabled) return
+        actions.onSoundHere()
+    }
+
+    private fun onTvCloseAppClicked() {
+        val spec = playPillMenuFor(PlayLayer.NONE, currentScreen, currentFeatures, currentPictureFigures)
+        val app = spec.closeableApp ?: return
+        closeMenu()
+        confirmCloseApp(app)
     }
 
     private fun onMenuDismissed(menu: PopupMenu) {
@@ -348,6 +519,11 @@ internal class PlaySurfacePillController(
         renderAndScheduleHide(reveal = false)
     }
 
+    private fun clearGamepadNotice() {
+        gamepadNoticeVisible = false
+        renderAndScheduleHide(reveal = false)
+    }
+
     private companion object {
         const val GROUP_CONTROLS = 1
         const val MENU_CONTROLS = 100
@@ -370,4 +546,5 @@ private fun statusStringRes(kind: PlayPillMessageKind): Int =
         PlayPillMessageKind.STILL_RUNNING -> R.string.dish_still_running
         PlayPillMessageKind.SOUND_FAILED -> R.string.dish_couldn_t_play_the_sound
         PlayPillMessageKind.SOUND_OFF -> R.string.dish_sound_off
+        PlayPillMessageKind.GAMEPAD_NOTICE -> R.string.dish_controllers_connect_through_dish_on_your_phone
     }

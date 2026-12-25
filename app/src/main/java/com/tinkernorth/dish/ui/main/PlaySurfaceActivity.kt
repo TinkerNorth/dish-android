@@ -6,6 +6,8 @@ package com.tinkernorth.dish.ui.main
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.View
@@ -22,6 +24,12 @@ import com.tinkernorth.dish.composer.STILL_PICTURE_SLEEP_MS
 import com.tinkernorth.dish.composer.fitPictureSize
 import com.tinkernorth.dish.composer.isTerminalPictureEnding
 import com.tinkernorth.dish.composer.parsePlayLayer
+import com.tinkernorth.dish.ui.tv.TvGamepadNoticeGate
+import com.tinkernorth.dish.ui.tv.TvPlayKeyAction
+import com.tinkernorth.dish.ui.tv.classifyTvPlayKey
+import com.tinkernorth.dish.ui.tv.isGamepadButtonKeyCode
+import com.tinkernorth.dish.ui.tv.isTvPointerHoverEvent
+import com.tinkernorth.dish.ui.tv.shouldSwallowTvPlayMotion
 import com.tinkernorth.dish.core.model.EndReason
 import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.SoundRoute
@@ -39,6 +47,7 @@ import com.tinkernorth.dish.source.store.PadArrangementStore
 import com.tinkernorth.dish.source.store.PointerRefusedStore
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.store.VirtualPadFeedbackStore
+import com.tinkernorth.dish.source.system.TvFormFactor
 import com.tinkernorth.dish.ui.screens.resolvePictureFigures
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.delay
@@ -69,12 +78,15 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
 
     @Inject lateinit var pointerRefusedStore: PointerRefusedStore
 
+    @Inject lateinit var tvFormFactor: TvFormFactor
+
     private lateinit var binding: ActivityPlaySurfaceBinding
     private lateinit var layers: PlaySurfaceInputLayers
     private lateinit var pill: PlaySurfacePillController
 
     private val surfaceCallback = PictureSurfaceCallback()
     private val pictureLayoutListener = PictureContainerLayoutListener()
+    private val gamepadNoticeGate = TvGamepadNoticeGate()
 
     private var basePillTopMargin: Int = 0
     private var currentVideo: StreamVideo? = null
@@ -104,16 +116,22 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         installBaseScaffolding()
 
         lastFrameChangeMs = SystemClock.uptimeMillis()
-        val initialLayer = parsePlayLayer(intent.getStringExtra(EXTRA_PLAY_LAYER))
+        val initialLayer =
+            if (tvFormFactor.isTelevision) {
+                PlayLayer.NONE
+            } else {
+                parsePlayLayer(intent.getStringExtra(EXTRA_PLAY_LAYER))
+            }
         installPill(initialLayer)
         installLayers(initialLayer)
         installPictureGround()
-        onBackPressedDispatcher.addCallback(this) { leaveAndStopPicture() }
+        onBackPressedDispatcher.addCallback(this) { onPlaySurfaceBackPressed() }
         observeScreenAndViewer()
     }
 
     override fun onStart() {
         super.onStart()
+        if (tvFormFactor.isTelevision) setTvLowLatencyMode(true)
         layers.onStart()
     }
 
@@ -121,6 +139,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         pill.dismissPopups()
         layers.onStop()
         val leaving = !isChangingConfigurations
+        if (tvFormFactor.isTelevision) setTvLowLatencyMode(false)
         if (leaving) {
             leaveAndStopPicture()
         }
@@ -128,11 +147,99 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
     }
 
     override fun onDestroy() {
+        if (tvFormFactor.isTelevision) setTvLowLatencyMode(false)
         binding.pictureSurfaceView.holder.removeCallback(surfaceCallback)
         binding.pictureFrame.removeOnLayoutChangeListener(pictureLayoutListener)
         detachSurface()
         pill.dispose()
         super.onDestroy()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (tvFormFactor.isTelevision) {
+            return handleTvKeyEvent(event)
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (tvFormFactor.isTelevision) {
+            if (shouldSwallowTvPlayMotion(event.source)) return true
+            if (isTvPointerHoverEvent(event.source, event.action)) pill.reveal()
+            return super.dispatchGenericMotionEvent(event)
+        }
+        return super.dispatchGenericMotionEvent(event)
+    }
+
+    private fun onPlaySurfaceBackPressed() {
+        if (tvFormFactor.isTelevision && pill.isMenuOpen) {
+            pill.closeMenu()
+        } else {
+            leaveAndStopPicture()
+        }
+    }
+
+    private fun handleTvKeyEvent(event: KeyEvent): Boolean {
+        if (pill.isCloseDialogOpen) return super.dispatchKeyEvent(event)
+        if (pill.isMenuOpen) return handleTvMenuKeyEvent(event)
+        val action = classifyTvPlayKey(event.keyCode)
+        return when (action) {
+            TvPlayKeyAction.PASS_THROUGH -> super.dispatchKeyEvent(event)
+            TvPlayKeyAction.LEAVE -> {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) leaveAndStopPicture()
+                true
+            }
+            TvPlayKeyAction.OPEN_MENU -> {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) pill.openMenu()
+                true
+            }
+            TvPlayKeyAction.REVEAL_PILL -> {
+                if (event.action == KeyEvent.ACTION_DOWN) pill.reveal()
+                true
+            }
+            TvPlayKeyAction.SWALLOW_GAMEPAD -> {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && gamepadNoticeGate.consumeFirstNotice()) {
+                    pill.showGamepadNotice()
+                }
+                true
+            }
+        }
+    }
+
+    private fun handleTvMenuKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) pill.closeMenu()
+            return true
+        }
+        if (event.keyCode == KeyEvent.KEYCODE_MEDIA_STOP) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                pill.closeMenu()
+                leaveAndStopPicture()
+            }
+            return true
+        }
+        if (isGamepadButtonKeyCode(event.keyCode)) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && gamepadNoticeGate.consumeFirstNotice()) {
+                pill.showGamepadNotice()
+            }
+            return true
+        }
+        val isMenuDpad =
+            event.keyCode == KeyEvent.KEYCODE_DPAD_UP ||
+                event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
+                event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
+                event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+        if (isMenuDpad) {
+            if (event.action == KeyEvent.ACTION_DOWN) pill.handleTvMenuDpad(event.keyCode)
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun setTvLowLatencyMode(enabled: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.setPreferMinimalPostProcessing(enabled)
+        }
     }
 
     override fun resendOneIfReady() = layers.resendIfReady(::resendDue)
@@ -149,10 +256,13 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
                         onSoundHere = ::requestSoundHere,
                         onCloseAppConfirmed = ::closeAppOnPc,
                     ),
+                isTelevision = tvFormFactor.isTelevision,
             )
         pill.install(initialLayer)
         basePillTopMargin = (binding.playPill.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin ?: 0
-        ViewCompat.setOnApplyWindowInsetsListener(binding.playPill, ::applyPillCutoutInsets)
+        if (!tvFormFactor.isTelevision) {
+            ViewCompat.setOnApplyWindowInsetsListener(binding.playPill, ::applyPillCutoutInsets)
+        }
     }
 
     private fun applyPillCutoutInsets(
@@ -332,6 +442,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
     private fun leaveAndStopPicture() {
         if (surfaceClosed) return
         surfaceClosed = true
+        if (tvFormFactor.isTelevision) setTvLowLatencyMode(false)
         detachSurface()
         binding.pictureSurfaceView.visibility = View.INVISIBLE
         if (connectionId.isNotEmpty()) {
@@ -343,6 +454,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
     private fun closeWithoutLastPicture() {
         if (surfaceClosed) return
         surfaceClosed = true
+        if (tvFormFactor.isTelevision) setTvLowLatencyMode(false)
         detachSurface()
         binding.pictureSurfaceView.visibility = View.INVISIBLE
         if (!isFinishing) finish()

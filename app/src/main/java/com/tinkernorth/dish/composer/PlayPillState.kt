@@ -36,6 +36,7 @@ enum class PlayPillMessageKind {
     STILL_RUNNING,
     SOUND_FAILED,
     SOUND_OFF,
+    GAMEPAD_NOTICE,
 }
 
 data class PlayPillStatus(
@@ -51,6 +52,7 @@ data class PlayPillInput(
     val stillRunningVisible: Boolean,
     val soundFailedVisible: Boolean,
     val soundOffVisible: Boolean,
+    val gamepadNoticeVisible: Boolean = false,
 )
 
 data class PlayPillMenuSpec(
@@ -92,6 +94,8 @@ fun playPillStatusFor(input: PlayPillInput): PlayPillStatus? =
             PlayPillStatus(PlayPillMessageKind.SOUND_FAILED, PlayPillTone.MUTED)
         input.soundOffVisible ->
             PlayPillStatus(PlayPillMessageKind.SOUND_OFF, PlayPillTone.MUTED)
+        input.gamepadNoticeVisible ->
+            PlayPillStatus(PlayPillMessageKind.GAMEPAD_NOTICE, PlayPillTone.MUTED)
         else -> null
     }
 
