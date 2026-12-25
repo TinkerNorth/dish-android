@@ -152,32 +152,17 @@ class ScreenViewerIntegrationTest {
         val decodesOld = mutableListOf<Int>()
         val fast = HostPace(FASTEST_INTERVAL_US).also { host.pace = it }
         var next = 0
-        var decoderStartsAt = 1
         repeat(LARGE_FRAMES) {
             waitUntilDue(host, fast)
-            giveTheDecoderTimeToReturn(host, decoderStartsAt)
             if (host.isKeyframeAsked) {
                 keyframesAsked++
                 next = 0
             }
             val frame = frames[next++ % frames.size]
-            val report = host.reports.last()
-            if (frame.isKeyframe && report.needsKeyframe) decoderStartsAt = host.newestFrame + 1
-            fast.ordered(host.nowUs())
             host.frame(frame.bytes, frame.isKeyframe)
-            if (report.ackFrame >= decoderStartsAt && host.reports.any { it.isBehind }) decodesOld += host.newestFrame - report.ackFrame
+            if (!fast.isStarting && host.reports.any { it.isBehind }) decodesOld += host.newestFrame - host.reports.last().ackFrame
         }
         return decodesOld
-    }
-
-    // Until its first picture nothing a decoder holds counts as waiting, so no viewer says BEHIND. This
-    // PC's picture hardly changes until then.
-    private fun giveTheDecoderTimeToReturn(
-        host: FakeScreenHost,
-        frame: Int,
-    ) {
-        val until = SystemClock.uptimeMillis() + START_APART_MS
-        while (host.reports.last().ackFrame < frame && SystemClock.uptimeMillis() < until) host.listenFor(1)
     }
 
     @Test
@@ -384,7 +369,6 @@ class ScreenViewerIntegrationTest {
     ) {
         val pace = host.pace ?: HostPace(US_PER_SECOND / MovingPicture.FPS).also { host.pace = it }
         waitUntilDue(host, pace)
-        pace.ordered(host.nowUs())
         sendNext(host, picture, changes)
     }
 
@@ -500,7 +484,6 @@ class ScreenViewerIntegrationTest {
         const val LARGE_HEIGHT = 1080
         const val LARGE_FRAMES = 400
         const val RECORDED_FRAMES = 10
-        const val START_APART_MS = 100
         const val FASTEST_INTERVAL_US = 2_000.0
 
         // Three the decoder holds by its nature, four that wait before the PC hears of it, the one being

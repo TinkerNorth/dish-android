@@ -33,6 +33,8 @@ struct Decoder {
     uint64_t decodeUs = 5 * MS;
     // It returns a picture only when this many later frames are in.
     uint32_t holdsBack = 0;
+    // What it needs besides for its first picture.
+    uint64_t startUs = 0;
     size_t inputs = 8;
 };
 
@@ -161,6 +163,7 @@ class Behind : public ::testing::Test {
         const bool isAsked = frames != 0 && (reports.back().needKeyframe || reports.back().gap) &&
                              reports.back().highestFrame >= keyframeAt;
         const bool isKey = frames == 0 || isAsked;
+        const bool startsADecoder = frames == 0 || (isAsked && reports.back().needKeyframe);
         const uint32_t n = ++frames;
         if (isKey) {
             ++keyframes;
@@ -175,7 +178,7 @@ class Behind : public ::testing::Test {
                   cut, 0, 0, cut.data[0]));
         capturedAt.push_back(now);
         orderedAt.push_back(now);
-        pace->onOrder(now);
+        pace->onOrder(n, startsADecoder, now);
         lastSaid = now;
     }
 
@@ -205,7 +208,7 @@ class Behind : public ::testing::Test {
         ReadyFrame ready;
         while (decoding.size() < decoder.inputs && link.ready.tryPop(ready)) {
             const uint64_t from = std::max(now, busyUntil);
-            busyUntil = from + decoder.decodeUs;
+            busyUntil = from + decoder.decodeUs + (ready.frame == 1 ? decoder.startUs : 0);
             decoding.push_back({ready.frame, busyUntil});
             load.given(ready.frame, now);
             link.givenBack.tryPush(ready.slot);
@@ -276,29 +279,38 @@ TEST_P(SlowDecoder, ShowsPicturesAFewDecodesOldAndNeverLosesOne) {
 INSTANTIATE_TEST_SUITE_P(Decodes, SlowDecoder, ::testing::Values(20, 25, 40, 60, 90),
                          [](const auto& of) { return std::to_string(of.param) + "ms"; });
 
-// The PC may not be held for longer than a tenth of a second at a time, so behind such a decoder
-// what piled up before its first picture drains by the tenth the PC leaves over, and not at once.
-class VerySlowDecoder : public Behind, public ::testing::WithParamInterface<uint64_t> {};
-
-TEST_P(VerySlowDecoder, ComesDownToAFewDecodesTooAndStaysThere) {
-    decoder.decodeUs = GetParam() * MS;
+TEST_F(Behind, ADecoderOfATenthOfASecondComesDownToAFewDecodesAndStaysThere) {
+    decoder.decodeUs = 100 * MS;
     open(SECOND / 60);
-    run(5 * SECOND);
-    const int keyframesBefore = keyframes;
-    run(45 * SECOND);
+    run(10 * SECOND);
     const uint64_t drained = now;
-    run(60 * SECOND);
+    run(120 * SECOND);
     EXPECT_LE(oldestAgeSince(drained), 4 * decoder.decodeUs + 10 * MS);
-    EXPECT_EQ(keyframes, keyframesBefore);
+    expectTheChainNeverBroke();
 }
 
-INSTANTIATE_TEST_SUITE_P(Decodes, VerySlowDecoder, ::testing::Values(100, 150, 200, 300),
+// The PC may not be held for longer than a tenth of a second at a time, so a pile behind such a
+// decoder drains only by the tenth the PC leaves over. It gets one before its first picture and at
+// each of the PC's tries of the stream's own rate.
+class VerySlowDecoder : public Behind, public ::testing::WithParamInterface<uint64_t> {};
+
+TEST_P(VerySlowDecoder, ComesDownToTheNewestPictureBetweenThePcsTriesAndLosesNone) {
+    decoder.decodeUs = GetParam() * MS;
+    open(SECOND / 60);
+    run(200 * SECOND);
+    EXPECT_LE(oldestAgeSince(0), 20 * decoder.decodeUs);
+    const auto isNewest = [&](const Shown& s) { return s.ageUs <= decoder.decodeUs + 10 * MS; };
+    EXPECT_GE(std::count_if(shown.begin(), shown.end(), isNewest), 60);
+    expectTheChainNeverBroke();
+}
+
+INSTANTIATE_TEST_SUITE_P(Decodes, VerySlowDecoder, ::testing::Values(150, 200, 300),
                          [](const auto& of) { return std::to_string(of.param) + "ms"; });
 
 TEST_F(Behind, OnceThePcHasLearntTheTimeAtMostTwoFramesWait) {
     decoder.decodeUs = 40 * MS;
     open(SECOND / 60);
-    // Every step closer that failed doubles the wait, so by now there is one in half a minute.
+    // Every try that failed doubled the wait, so by now there is one in half a minute.
     run(180 * SECOND);
     ASSERT_EQ(pace->waitUs(), 32 * SECOND);
     while (pace->isBehind() || pace->apartUs() < 44 * MS) run(100 * MS);
@@ -308,19 +320,64 @@ TEST_F(Behind, OnceThePcHasLearntTheTimeAtMostTwoFramesWait) {
     EXPECT_LE(mostWaiting, 1u + 2u);
 }
 
-TEST_F(Behind, ADecoderThatBecomesFastAgainIsBackAtTheStreamsRate) {
-    decoder.decodeUs = 40 * MS;
+TEST_F(Behind, ADecoderSlowForASecondShowsTheFullRateAgainWithinTwo) {
     open(SECOND / 60);
-    run(20 * SECOND);
-    EXPECT_GT(pace->apartUs(), 30 * MS);
+    run(5 * SECOND);
+    decoder.decodeUs = 40 * MS;
+    run(SECOND);
+    EXPECT_TRUE(
+        std::any_of(reports.begin(), reports.end(), [](const auto& r) { return r.behind; }));
     decoder.decodeUs = 5 * MS;
-    run(400 * SECOND);
-    EXPECT_EQ(pace->apartUs(), SECOND / 60);
-    EXPECT_EQ(pace->waitUs(), 2 * SECOND);
+    run(2 * SECOND);
     const uint64_t back = now;
     run(10 * SECOND);
     EXPECT_GE(shownSince(back), 595u);
     expectTheChainNeverBroke();
+}
+
+TEST_F(Behind, ADecoderThatWasSlowForLongIsTriedAgainWithinTheLongestWait) {
+    decoder.decodeUs = 40 * MS;
+    open(SECOND / 60);
+    run(120 * SECOND);
+    decoder.decodeUs = 5 * MS;
+    run(33 * SECOND);
+    EXPECT_EQ(pace->apartUs(), SECOND / 60);
+    const uint64_t back = now;
+    run(10 * SECOND);
+    EXPECT_GE(shownSince(back), 595u);
+    expectTheChainNeverBroke();
+}
+
+TEST_F(Behind, ADecoderThatStartsSlowlyIsGivenAtMostFourteenFramesBeforeItsFirstPicture) {
+    decoder.startUs = 400 * MS;
+    decoder.decodeUs = 14 * MS;
+    open(SECOND / 60);
+    while (shown.empty() && now < SECOND) run(STEP_US);
+    ASSERT_FALSE(shown.empty());
+    EXPECT_LE(newestFrame(), 14u);
+    run(5 * SECOND);
+    EXPECT_LE(oldestAgeSince(SECOND), 40 * MS);
+    expectTheChainNeverBroke();
+}
+
+TEST_F(Behind, ADecoderThatHoldsSixteenPicturesStillShowsItsFirstWithinASecond) {
+    decoder.startUs = 60 * MS;
+    decoder.holdsBack = 16;
+    decoder.inputs = 24;
+    open(SECOND / 60);
+    run(SECOND);
+    ASSERT_FALSE(shown.empty());
+    run(20 * SECOND);
+    EXPECT_GE(shownSince(2 * SECOND), 1100u);
+    expectTheChainNeverBroke();
+}
+
+TEST_F(Behind, AStartThatIsNotSlowIsNotSpacedOut) {
+    decoder.holdsBack = 4;
+    decoder.startUs = 60 * MS;
+    open(SECOND / 60);
+    run(SECOND);
+    EXPECT_GE(newestFrame(), 57u);
 }
 
 TEST_F(Behind, ADecoderThatHoldsTwoPicturesBackIsNeverBehind) {

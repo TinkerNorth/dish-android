@@ -469,7 +469,9 @@ when the decoder holds more than it holds when it keeps up. No platform call giv
 number, so it is learnt: the smallest count seen just after a picture left. A decoder that
 holds pictures back by its nature is therefore not behind for it.
 
-- Nothing waits before a decoder's first picture. Some need several frames before it.
+- Nothing waits before a decoder's first picture. Some need several frames before it. The
+  PC sends eight frames and then one every 50 ms until that picture, so a decoder that
+  starts slowly has no long pile and one that holds pictures back still gets its frames.
 - A decoder that is slow from its first frame has a pile in it when that picture leaves.
   At most three of those frames are taken for its nature. The rest wait, the PC pauses,
   and because it then sends a tenth slower than the decoder works, the pile drains and
@@ -478,9 +480,12 @@ holds pictures back by its nature is therefore not behind for it.
   held becomes the number. If the next picture leaves with nothing new given in the last
   100 ms, the decoder was only slow and the former number is put back.
 - A decoder that needs more than 100 ms for each picture cannot stay behind long enough
-  for the PC to wait out a pile. There only the PC's tenth drains it: one of 300 ms a
-  picture takes about 50 s to come down to four decodes. One of 20 to 90 ms is there
-  at once.
+  for the PC to wait out a pile. There only the PC's tenth drains it. Each time the PC
+  tries the stream's own rate again such a decoder gets a new pile. By the stand-in PC
+  (`viewer_behind_test`) and a stream of 60 pictures a second, the oldest picture shown
+  after a try is 0.8 s old with a decoder of 150 ms a picture, 1.9 s with one of 200 ms
+  and 5.1 s with one of 300 ms, at the most once in 32 s. One of 100 ms or less stays
+  within four decodes.
 
 ### What the frame store reserves
 

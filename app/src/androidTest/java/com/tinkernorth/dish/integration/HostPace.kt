@@ -6,11 +6,14 @@ package com.tinkernorth.dish.integration
 private const val US_PER_SECOND = 1_000_000L
 private const val DECODES_KEPT = 4
 private const val DECODES_LIVE_US = 2 * US_PER_SECOND
-private const val FIRST_WAIT_US = 2 * US_PER_SECOND
+private const val FIRST_WAIT_US = US_PER_SECOND
 private const val LONGEST_WAIT_US = 32 * US_PER_SECOND
+private const val KEPT_AFTER_US = 5 * US_PER_SECOND
+private const val FRAMES_AT_A_START = 8
+private const val APART_AT_A_START_US = 50_000L
 private const val MOST_REPEATS = 16
 
-/** When a PC orders its next frame, by the contract's rules for a viewer that is behind. */
+/** When a PC orders its next frame, by the contract's rules for a viewer that is behind or starting. */
 class HostPace(
     private val streamIntervalUs: Double,
 ) {
@@ -21,14 +24,19 @@ class HostPace(
 
     private val decodes = ArrayDeque<Decode>()
     private var intervalUs = streamIntervalUs
-    private var beforeStepUs = streamIntervalUs
     private var waitUs = FIRST_WAIT_US
-    private var stepAtUs = 0L
+    private var tryAtUs = 0L
+    private var triedAtUs: Long? = null
+    private var startFrame = 0
+    private var startOrders = 0
     private var orderedAtUs = Long.MIN_VALUE / 2
     private var movedAtUs: Long? = null
     private var isMovedBehind = false
     private var ackFrame = 0
     private var isBehind = false
+
+    /** Whether the decoder has yet to return its first picture. */
+    val isStarting: Boolean get() = ackFrame < startFrame
 
     fun hear(
         report: ScreenReport,
@@ -38,16 +46,28 @@ class HostPace(
         if (report.ackFrame > ackFrame) noteAPicture(report, nowUs)
         if (report.isBehind == isBehind) return
         isBehind = report.isBehind
-        if (isBehind) slowDown() else catchUp(nowUs)
+        if (isBehind) turnBehind(nowUs) else catchUp(nowUs)
     }
 
     fun mayOrder(nowUs: Long): Boolean {
         forgetOldDecodes(nowUs)
-        if (!isBehind && intervalUs > streamIntervalUs && nowUs >= stepAtUs) stepCloser(nowUs)
-        return !isBehind && nowUs - orderedAtUs >= intervalUs
+        if (!isBehind && intervalUs > streamIntervalUs && nowUs >= tryAtUs) tryTheStreamsRate(nowUs)
+        val sinceUs = nowUs - orderedAtUs
+        val isHeldBack = isStarting && startOrders >= FRAMES_AT_A_START && sinceUs < APART_AT_A_START_US
+        return !isBehind && !isHeldBack && sinceUs >= intervalUs
     }
 
-    fun ordered(nowUs: Long) {
+    // The stream's first frame starts a decoder, and so does a keyframe the viewer asked for.
+    fun ordered(
+        frame: Int,
+        startsADecoder: Boolean,
+        nowUs: Long,
+    ) {
+        if (startsADecoder) {
+            startFrame = frame
+            startOrders = 0
+        }
+        startOrders++
         orderedAtUs = nowUs
     }
 
@@ -67,23 +87,20 @@ class HostPace(
         while (decodes.isNotEmpty() && nowUs - decodes.first().atUs > DECODES_LIVE_US) decodes.removeFirst()
     }
 
-    private fun slowDown() {
-        if (intervalUs <= streamIntervalUs) return
-        intervalUs = beforeStepUs
-        waitUs = minOf(waitUs * 2, LONGEST_WAIT_US)
+    private fun turnBehind(nowUs: Long) {
+        val triedAt = triedAtUs ?: return
+        waitUs = if (nowUs - triedAt < KEPT_AFTER_US) minOf(waitUs * 2, LONGEST_WAIT_US) else FIRST_WAIT_US
+        triedAtUs = null
     }
 
     private fun catchUp(nowUs: Long) {
         if (decodes.isNotEmpty()) intervalUs = maxOf(decodes.map { it.tookUs }.average() * 1.1, streamIntervalUs)
-        beforeStepUs = intervalUs
-        stepAtUs = nowUs + waitUs
+        tryAtUs = nowUs + waitUs
     }
 
-    private fun stepCloser(nowUs: Long) {
-        beforeStepUs = intervalUs
-        intervalUs = maxOf(intervalUs * 0.9, streamIntervalUs)
-        stepAtUs = nowUs + waitUs
-        if (intervalUs <= streamIntervalUs) waitUs = FIRST_WAIT_US
+    private fun tryTheStreamsRate(nowUs: Long) {
+        intervalUs = streamIntervalUs
+        triedAtUs = nowUs
     }
 }
 

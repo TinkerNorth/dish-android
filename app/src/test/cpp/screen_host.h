@@ -87,6 +87,7 @@ class Host {
     void frame(const size_t bytes, const std::chrono::microseconds interval) {
         const auto until = Clock::now() + interval;
         const uint32_t n = ++newest_;
+        if (pace_) pace_->onOrder(n, n == 1 || needed_, nowUs());
         const bool isKey = n == 1 || needsKeyframe();
         if (isKey) {
             keyframeAt_ = n;
@@ -124,10 +125,7 @@ class Host {
         pace_->proven(nowUs());
         const auto until = Clock::now() + span;
         while (Clock::now() < until) {
-            if (pace_->mayOrder(nowUs())) {
-                pace_->onOrder(nowUs());
-                frame(bytes, std::chrono::microseconds(0));
-            }
+            if (pace_->mayOrder(nowUs())) { frame(bytes, std::chrono::microseconds(0)); }
             listen(std::chrono::milliseconds(1));
         }
     }

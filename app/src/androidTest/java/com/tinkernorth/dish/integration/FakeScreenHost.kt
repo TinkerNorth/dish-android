@@ -172,7 +172,9 @@ class FakeScreenHost(
         bytes: ByteArray,
         isKeyframe: Boolean,
     ) {
+        val startsADecoder = isKeyframe && (newestKeyframe == 0 || isKeyframeAsked)
         val frame = ++newestFrame
+        pace?.ordered(frame, startsADecoder, nowUs())
         val sent = Sent(bytes, if (isKeyframe) 0 else frame - 1)
         if (isKeyframe) newestKeyframe = frame
         kept[frame] = sent
