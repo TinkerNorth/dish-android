@@ -8,6 +8,7 @@ import androidx.core.view.isVisible
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.databinding.ActivityHelpBinding
 import com.tinkernorth.dish.databinding.HelpFaqRowBinding
+import com.tinkernorth.dish.source.system.isTelevision
 import com.tinkernorth.dish.ui.common.BaseGamepadHostActivity
 import com.tinkernorth.dish.ui.common.DishNavigator
 import com.tinkernorth.dish.ui.common.animationsDisabled
@@ -38,6 +39,10 @@ class HelpActivity : BaseGamepadHostActivity() {
     }
 
     private fun bindRunSetupCard() {
+        if (isTelevision()) {
+            binding.cardRunSetup.isVisible = false
+            return
+        }
         binding.cardRowRunSetup.cardRowIcon.setImageResource(R.drawable.ic_route)
         binding.cardRowRunSetup.cardRowTitle.setText(R.string.help_run_setup_title)
         binding.cardRowRunSetup.cardRowSubtitle.setText(R.string.help_run_setup_body)

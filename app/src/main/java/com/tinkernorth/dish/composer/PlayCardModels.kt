@@ -16,6 +16,7 @@ import com.tinkernorth.dish.repository.RememberedScreenGrant
 import java.util.Locale
 
 const val PHONE_PLAY_TILE_LIMIT = 3
+const val TV_PLAY_TILE_LIMIT = 4
 const val ALL_APPS_TILE_ID = "__all_apps__"
 
 /**
@@ -46,6 +47,7 @@ data class PlayCardInput(
     val localPictureEnding: EndedViewing? = null,
     val pendingTilePlay: Boolean = false,
     val tileLimit: Int = PHONE_PLAY_TILE_LIMIT,
+    val isTelevision: Boolean = false,
 )
 
 enum class PlayCardStatusTone {
@@ -187,12 +189,20 @@ sealed interface PlayCardStatus {
 enum class PlayCardFix(
     val filled: Boolean,
 ) {
+    CONNECT(filled = true),
     TRY_AGAIN(filled = true),
     RECONNECT_NOW(filled = true),
     PAIR_AGAIN_FILLED(filled = true),
     PAIR_AGAIN_TONAL(filled = false),
     HOW_TO_UPDATE(filled = false),
     UPDATE_DISH(filled = false),
+}
+
+enum class PlayCardNoAppsLine {
+    TURN_ON_SCREEN_IN_SATELLITE,
+    OPEN_SATELLITE_SETTINGS,
+    UPDATE_SATELLITE_TO_PLAY,
+    PC_SESSION_DETAIL,
 }
 
 enum class PlaySoundSpeaker {
@@ -251,6 +261,7 @@ data class PlayCardFacts(
     val tailSoundOff: Boolean,
     val menuActions: List<PlayCardMenuAction>,
     val totalAppCount: Int,
+    val noAppsLine: PlayCardNoAppsLine? = null,
 )
 
 enum class SoundEndedMessage {

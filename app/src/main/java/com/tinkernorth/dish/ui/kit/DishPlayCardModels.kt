@@ -49,6 +49,7 @@ data class DishPlayCardUi(
     val stopSpokenDescription: String? = null,
     val fixAction: DishActionUi? = null,
     val fixSpokenDescription: String? = null,
+    val noAppsLine: String? = null,
 )
 
 internal fun playRowHeightPxForLines(

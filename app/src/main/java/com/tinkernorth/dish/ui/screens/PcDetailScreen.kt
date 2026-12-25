@@ -34,6 +34,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishActionUi
 import com.tinkernorth.dish.ui.kit.DishCard
@@ -52,6 +53,9 @@ import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTextButton
 import com.tinkernorth.dish.ui.kit.DishTonalButton
 import com.tinkernorth.dish.ui.kit.DishWrapRow
+import com.tinkernorth.dish.ui.kit.LocalIsTelevision
+import com.tinkernorth.dish.ui.kit.TV_SAFE_HORIZONTAL
+import com.tinkernorth.dish.ui.kit.TV_SAFE_VERTICAL
 import com.tinkernorth.dish.ui.kit.dishFocusRing
 import com.tinkernorth.dish.ui.kit.drawDishSurface
 import com.tinkernorth.dish.ui.kit.rememberDishClearedContentPadding
@@ -175,10 +179,11 @@ fun PcDetailScreen(
     modifier: Modifier = Modifier,
     liveTelemetryCard: (@Composable () -> Unit)? = null,
 ) {
+    val isTv = LocalIsTelevision.current
     var confirmForget by rememberSaveable { mutableStateOf(false) }
     val listState = remember(ui.id) { LazyListState() }
     val subtitle = if (ui.address.isNullOrBlank()) ui.kindLabel else "${ui.kindLabel} · ${ui.address}"
-    val screenAndSoundIndex = screenAndSoundItemIndexFor(ui)
+    val screenAndSoundIndex = screenAndSoundItemIndexFor(ui, isTelevision = isTv)
 
     LaunchedEffect(ui.id, ui.scrollToScreenAndSoundToken) {
         if (ui.scrollToScreenAndSoundToken > 0 && screenAndSoundIndex != null) {
@@ -195,12 +200,17 @@ fun PcDetailScreen(
             DishOverlayDetailTopAppBarContainer(
                 title = ui.name,
                 subtitle = subtitle,
-                showBackButton = showBackButton,
+                showBackButton = showBackButton && !isTv,
                 backDescription = stringResource(id = R.string.action_back),
                 onBack = onBack,
                 resetKey = ui.id,
                 subtitleOverflow = TextOverflow.MiddleEllipsis,
-                modifier = Modifier.widthIn(max = DishLayout.contentMaxReading).fillMaxSize(),
+                modifier =
+                    if (isTv) {
+                        Modifier.fillMaxSize().padding(top = TV_SAFE_VERTICAL, end = TV_SAFE_HORIZONTAL)
+                    } else {
+                        Modifier.widthIn(max = DishLayout.contentMaxReading).fillMaxSize()
+                    },
             ) { topBarPadding ->
                 PcDetailBody(
                     ui = ui,
@@ -240,12 +250,13 @@ private fun PcDetailBody(
     onIntent: (PcDetailIntent) -> Unit,
     onRequestForget: () -> Unit,
 ) {
+    val isTv = LocalIsTelevision.current
     val contentPadding =
         rememberDishClearedContentPadding(
-            start = DishSpace.s8,
+            start = if (isTv) 0.dp else DishSpace.s8,
             top = topBarPadding + DishSpace.s6,
-            end = DishSpace.s8,
-            baseBottom = DishSpace.s6,
+            end = if (isTv) 0.dp else DishSpace.s8,
+            baseBottom = if (isTv) TV_SAFE_VERTICAL else DishSpace.s6,
         )
     LazyColumn(
         state = listState,
@@ -270,8 +281,10 @@ private fun PcDetailBody(
                 liveTelemetryCard()
             }
         }
-        item(key = "pointer", contentType = "pc_pointer_card") {
-            PcPointerCard(ui = ui, onOpenMouse = { onIntent(PcDetailIntent.OpenMouse) })
+        if (!isTv) {
+            item(key = "pointer", contentType = "pc_pointer_card") {
+                PcPointerCard(ui = ui, onOpenMouse = { onIntent(PcDetailIntent.OpenMouse) })
+            }
         }
         val screenAndSound = ui.screenAndSound
         if (screenAndSound != null) {
@@ -300,13 +313,14 @@ private fun PcDetailManagementItem(
         PcManagementCardWithTvNote(ui, ui.disconnectTvStaysNote, onIntent, onRequestForget)
         return
     }
+    val isTv = LocalIsTelevision.current
     PcManagementCard(
         canDisconnect = ui.canDisconnect,
         disconnectLabelRes = ui.disconnectLabelRes,
         canEditAddress = ui.canEditAddress,
-        canCopyAddress = !ui.address.isNullOrBlank(),
+        canCopyAddress = !isTv && !ui.address.isNullOrBlank(),
         canForget = ui.canForget,
-        canPinShortcut = ui.canPinShortcut,
+        canPinShortcut = !isTv && ui.canPinShortcut,
         onDisconnect = { onIntent(PcDetailIntent.Disconnect) },
         onEditAddress = { onIntent(PcDetailIntent.EditAddress) },
         onCopyAddress = { onIntent(PcDetailIntent.CopyAddress) },
@@ -329,10 +343,12 @@ private fun PcStatusAndSlotsCard(
             DishStatusMark(mark = ui.status.mark, tone = ui.status.tone)
             DishText(text = ui.status.label, style = DishType.detail, color = DishTheme.colors.onSurface)
         }
-        Spacer(modifier = Modifier.height(DishSpace.s4))
-        DishEyebrow(text = stringResource(id = R.string.dish_session))
-        Spacer(modifier = Modifier.height(DishSpace.s2))
-        DishText(text = ui.sessionSummary, style = DishType.detail, color = DishTheme.colors.onSurface)
+        if (ui.sessionSummary.isNotBlank()) {
+            Spacer(modifier = Modifier.height(DishSpace.s4))
+            DishEyebrow(text = stringResource(id = R.string.dish_session))
+            Spacer(modifier = Modifier.height(DishSpace.s2))
+            DishText(text = ui.sessionSummary, style = DishType.detail, color = DishTheme.colors.onSurface)
+        }
         if (ui.showSlotMeter && ui.maxSlots > 0) {
             Spacer(modifier = Modifier.height(DishSpace.s4))
             DishSlotMeter(ownSlots = ui.ownSlots, otherSlots = ui.otherSlots, maxSlots = ui.maxSlots)

@@ -35,6 +35,7 @@ import com.tinkernorth.dish.ui.kit.DishPcCardUi
 import com.tinkernorth.dish.ui.kit.DishPinnedPageTitle
 import com.tinkernorth.dish.ui.kit.DishPlayCardUi
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
+import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
 import com.tinkernorth.dish.ui.kit.dishCompactUpdateFits
 import com.tinkernorth.dish.ui.kit.dishGridColumnsFor
@@ -63,6 +64,12 @@ internal fun homeShowsHeaderAddBinding(ui: HomeScreenUi): Boolean =
 @Immutable
 sealed interface HomeIntent {
     data object AddBinding : HomeIntent
+
+    data object OpenConnections : HomeIntent
+
+    data object GrantLocalNetwork : HomeIntent
+
+    data object OpenLocalNetworkSettings : HomeIntent
 
     data object RefreshConnections : HomeIntent
 
@@ -122,6 +129,15 @@ internal fun HomeScreen(
     listState: LazyListState = rememberLazyListState(),
     headerAccessory: (@Composable () -> Unit)? = null,
 ) {
+    if (LocalIsTelevision.current) {
+        TvHomeScreen(
+            ui = ui,
+            listState = listState,
+            onIntent = onIntent,
+            modifier = modifier,
+        )
+        return
+    }
     val metrics = currentDishWindowMetrics()
     val title = stringResource(id = R.string.brand_name)
     val showAdd = homeShowsHeaderAddBinding(ui)

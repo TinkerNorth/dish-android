@@ -9,6 +9,7 @@ import com.tinkernorth.dish.composer.AutoBindCandidate
 import com.tinkernorth.dish.composer.PlayCardLinkState
 import com.tinkernorth.dish.core.model.ScreenPlace
 import com.tinkernorth.dish.core.model.SoundRoute
+import com.tinkernorth.dish.core.net.DISH_PROTOCOL_SCREEN
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
 import com.tinkernorth.dish.ui.connections.SatelliteRow
 import com.tinkernorth.dish.ui.main.SlotInputType
@@ -75,7 +76,11 @@ internal fun MainShellController.handlePlayFix(
     connectionsUi: ConnectionsUiState,
 ) {
     val row = knownSatelliteRowForPlay(connectionId, connectionsUi) ?: return
+    val features = deps.hostFeatures[connectionId]
+    val needsSatelliteForScreen =
+        features != null && features.protocolVersion > 0 && features.protocolVersion < DISH_PROTOCOL_SCREEN
     when (playCardLinkStateFor(row)) {
+        PlayCardLinkState.NOT_CONNECTED,
         PlayCardLinkState.PC_IS_BUSY,
         PlayCardLinkState.CONNECTION_LOST,
         -> deps.hub.reconnectForThePerson(connectionId)
@@ -92,6 +97,15 @@ internal fun MainShellController.handlePlayFix(
                 deps.context.getString(R.string.url_github),
                 deps.context.getString(R.string.dish_update_dish),
             )
+        PlayCardLinkState.ONLINE ->
+            if (needsSatelliteForScreen) {
+                hooks.openExternalUrl(
+                    deps.context.getString(R.string.url_github),
+                    deps.context.getString(R.string.dish_how_to_update),
+                )
+            } else {
+                handleConnectionPrimary(connectionId, connectionsUi)
+            }
         else -> handleConnectionPrimary(connectionId, connectionsUi)
     }
 }

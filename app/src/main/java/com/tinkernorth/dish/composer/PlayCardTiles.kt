@@ -10,10 +10,12 @@ import com.tinkernorth.dish.core.model.ScreenState
 internal fun resolveAppsForTiles(
     liveApps: List<ScreenApp>?,
     rememberedApps: List<ScreenApp>,
+    allowEmpty: Boolean = false,
 ): List<ScreenApp> =
     when {
         !liveApps.isNullOrEmpty() -> liveApps
         rememberedApps.isNotEmpty() -> rememberedApps
+        allowEmpty -> emptyList()
         else -> listOf(DEFAULT_DESKTOP_APP)
     }
 

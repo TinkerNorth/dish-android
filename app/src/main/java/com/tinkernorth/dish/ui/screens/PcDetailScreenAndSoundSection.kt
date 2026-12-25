@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishChevronRight
@@ -40,6 +41,7 @@ import com.tinkernorth.dish.ui.kit.DishStatusUi
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTextButton
 import com.tinkernorth.dish.ui.kit.DishTonalButton
+import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.dishFocusRing
 import com.tinkernorth.dish.ui.kit.dishMinTouchTarget
 import com.tinkernorth.dish.ui.kit.drawDishSurface
@@ -179,10 +181,16 @@ private fun PcDetailAppRow(
     onClose: () -> Unit,
 ) {
     val colors = DishTheme.colors
+    val isTv = LocalIsTelevision.current
     val fill = if (app.selected) colors.primaryFill.compositeOver(colors.surfaceDim) else colors.surfaceDim
     val textColor = if (app.selected) colors.onPrimaryFill else colors.onSurface
     val glyphColor = if (app.selected) colors.onPrimaryFill else colors.brandGlyph
-    val selectedBar = if (app.selected) Modifier.drawSelectedLeadingBar(colors.primary) else Modifier
+    val selectedBar =
+        when {
+            !app.selected -> Modifier
+            isTv -> Modifier.drawSelectedLeadingBar(colors.primary, thickness = 4.dp, length = 40.dp)
+            else -> Modifier.drawSelectedLeadingBar(colors.primary)
+        }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,

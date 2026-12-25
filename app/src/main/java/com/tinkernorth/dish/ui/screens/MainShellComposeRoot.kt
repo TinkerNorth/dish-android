@@ -32,6 +32,7 @@ import com.tinkernorth.dish.ui.kit.DishSuspendCallback
 import com.tinkernorth.dish.ui.kit.DishUpdateChipUi
 import com.tinkernorth.dish.ui.kit.LocalDishHingeBounds
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
+import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.toDishList
 import com.tinkernorth.dish.ui.main.ConfigureBindingsViewModel
 import com.tinkernorth.dish.ui.main.MainViewModel
@@ -79,7 +80,10 @@ internal fun MainShellComposeRoot(
     LaunchedEffect(Unit) { onFirstStateRendered() }
 
     DishTheme(darkTheme = resolveDarkTheme(themeMode)) {
-        CompositionLocalProvider(LocalDishReduceMotion provides reduceMotion) {
+        CompositionLocalProvider(
+            LocalDishReduceMotion provides reduceMotion,
+            LocalIsTelevision provides sources.controller.deps.isTelevision,
+        ) {
             ShellChromeAndContentLeaf(sources = sources, postureFlow = posture)
             ShellOverlaysLeaf(sources = sources)
             DeepLinkHydrationLeaf(sources = sources)
@@ -138,7 +142,10 @@ private fun ShellChromeAndContentLeaf(
             }
         }
 
-    CompositionLocalProvider(LocalDishHingeBounds provides bookHingeBounds) {
+    CompositionLocalProvider(
+        LocalDishHingeBounds provides bookHingeBounds,
+        LocalTvShellDetailOpen provides (chromeState.selectedConnectionId != null),
+    ) {
         DishMainShell(
             place = chromeState.place,
             updateChip = updateChip,
@@ -175,13 +182,14 @@ private fun ShellOverlaysLeaf(sources: MainShellComposeSources) {
     if (overlay.showAddAddressSheet) {
         val prefill = overlay.addAddressPrefill
         val editing = prefill?.editingConnectionId != null
+        val isTv = LocalIsTelevision.current
         AddByAddressModalSheet(
-            initialKind = prefill?.kind ?: AddHostTargetKind.SATELLITE,
+            initialKind = if (isTv) AddHostTargetKind.SATELLITE else prefill?.kind ?: AddHostTargetKind.SATELLITE,
             initialHostPort = prefill?.host.orEmpty(),
             initialUdpPort = prefill?.udpPort.orEmpty(),
             titleRes = if (editing) R.string.edit_address_title else R.string.dish_custom_connection,
             submitLabelRes = if (editing) R.string.edit_address_save else R.string.dish_connect,
-            lockKind = editing,
+            lockKind = editing || isTv,
             onSubmitSatellite = onSubmitSatellite,
             onSubmitMoonlight = onSubmitMoonlight,
             onDismiss = { onIntent(ShellIntent.DismissAddAddressSheet) },

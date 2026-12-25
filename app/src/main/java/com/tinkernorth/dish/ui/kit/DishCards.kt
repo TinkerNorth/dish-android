@@ -289,6 +289,7 @@ private fun PcCardContent(
     statusSuffix: (@Composable () -> Unit)?,
     sessionTelemetry: (@Composable () -> Unit)?,
 ) {
+    val isTv = LocalIsTelevision.current
     val subtitle =
         remember(ui.kindLabel, ui.address) {
             if (ui.address.isNullOrBlank()) ui.kindLabel else "${ui.kindLabel} · ${ui.address}"
@@ -298,7 +299,7 @@ private fun PcCardContent(
         title = ui.name,
         subtitle = subtitle,
         subtitleOverflow = TextOverflow.MiddleEllipsis,
-        showChevron = true,
+        showChevron = !isTv,
         modifier = Modifier.semantics { traversalIndex = CARD_TRAVERSAL_SUMMARY },
     )
     CardStatusSummary(
@@ -306,14 +307,14 @@ private fun PcCardContent(
         suffix = statusSuffix,
         modifier = Modifier.padding(top = DishSpace.s4).semantics { traversalIndex = CARD_TRAVERSAL_SUMMARY },
     )
-    if (sessionTelemetry != null) {
+    if (!isTv && sessionTelemetry != null) {
         sessionTelemetry()
-    } else {
+    } else if (!isTv || ui.sessionFact.value.isNotBlank()) {
         DishCardFactRow(
             fact = ui.sessionFact,
             modifier = Modifier.padding(top = DishSpace.s4).semantics { traversalIndex = CARD_TRAVERSAL_SUMMARY },
         )
-        if (ui.showSlotMeter && ui.maxSlots > 0) {
+        if (!isTv && ui.showSlotMeter && ui.maxSlots > 0) {
             DishSlotMeter(
                 ownSlots = ui.ownSlots,
                 otherSlots = ui.otherSlots,
@@ -322,10 +323,12 @@ private fun PcCardContent(
             )
         }
     }
-    DishCardFactRow(
-        fact = ui.pointerFact,
-        modifier = Modifier.padding(top = DishSpace.rowGap).semantics { traversalIndex = CARD_TRAVERSAL_SUMMARY },
-    )
+    if (!isTv) {
+        DishCardFactRow(
+            fact = ui.pointerFact,
+            modifier = Modifier.padding(top = DishSpace.rowGap).semantics { traversalIndex = CARD_TRAVERSAL_SUMMARY },
+        )
+    }
     CardActionRow(
         primary = ui.primaryAction,
         secondary = ui.secondaryAction,

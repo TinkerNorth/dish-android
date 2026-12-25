@@ -7,6 +7,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -26,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishBlockerCard
 import com.tinkernorth.dish.ui.kit.DishCard
@@ -46,6 +49,9 @@ import com.tinkernorth.dish.ui.kit.DishTone
 import com.tinkernorth.dish.ui.kit.DishTwoPaneListDetailScaffold
 import com.tinkernorth.dish.ui.kit.DishWrapRow
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
+import com.tinkernorth.dish.ui.kit.LocalIsTelevision
+import com.tinkernorth.dish.ui.kit.TV_SAFE_HORIZONTAL
+import com.tinkernorth.dish.ui.kit.TV_SAFE_VERTICAL
 import com.tinkernorth.dish.ui.kit.classifyListDetailTransition
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
 import com.tinkernorth.dish.ui.kit.dishAnimateItem
@@ -88,7 +94,8 @@ fun ConnectionsScreen(
     statusSuffix: (@Composable (String) -> Unit)? = null,
     sessionTelemetry: (@Composable (DishPcCardUi) -> Unit)? = null,
 ) {
-    val twoPane = currentDishWindowMetrics().supportsTwoPane
+    val isTv = LocalIsTelevision.current
+    val twoPane = !isTv && currentDishWindowMetrics().supportsTwoPane
     val callbacks =
         ConnectionsListCallbacks(
             onScan = onScan,
@@ -165,6 +172,13 @@ private fun ConnectionsSinglePaneBody(
         if (animatedConnectionId != null) {
             detailPane(true, animatedConnectionId)
         } else {
+            val isTv = LocalIsTelevision.current
+            val paneModifier =
+                if (isTv) {
+                    Modifier.fillMaxSize()
+                } else {
+                    Modifier.widthIn(max = DishLayout.contentMaxReading).fillMaxSize()
+                }
             Box(contentAlignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize()) {
                 ConnectionsListPane(
                     ui = ui,
@@ -173,7 +187,7 @@ private fun ConnectionsSinglePaneBody(
                     extraBottomPadding = extraBottomPadding,
                     headerAccessory = headerAccessory,
                     callbacks = callbacks,
-                    modifier = Modifier.widthIn(max = DishLayout.contentMaxReading).fillMaxSize(),
+                    modifier = paneModifier,
                 )
             }
         }
@@ -190,6 +204,7 @@ private fun ConnectionsListPane(
     callbacks: ConnectionsListCallbacks,
     modifier: Modifier = Modifier,
 ) {
+    val isTv = LocalIsTelevision.current
     val metrics = currentDishWindowMetrics()
     val compact = metrics.isCompactHeight
     val shortLabel = ui.hasAnyCards || compact
@@ -198,6 +213,12 @@ private fun ConnectionsListPane(
     val inlineScan = compact && showTitle && scanLabel != null
     val title = stringResource(id = R.string.nav_connections)
     val pinUpdate = showTitle && !inlineScan && headerAccessory != null && dishCompactUpdateFits(title, DishType.heading)
+    val titlePadding =
+        if (isTv) {
+            Modifier.padding(top = TV_SAFE_VERTICAL, end = TV_SAFE_HORIZONTAL)
+        } else {
+            Modifier.padding(horizontal = metrics.listPanePageInset)
+        }
     Column(modifier = modifier.fillMaxSize()) {
         if (showTitle) {
             DishPinnedPageTitle(
@@ -205,7 +226,7 @@ private fun ConnectionsListPane(
                 compactHeight = compact,
                 compactStyle = DishType.heading,
                 wrapTrailingLabel = inlineScan,
-                modifier = Modifier.padding(horizontal = metrics.listPanePageInset),
+                modifier = titlePadding,
             ) {
                 if (inlineScan) {
                     DishLinearIndeterminateBar(label = scanLabel)
@@ -238,15 +259,33 @@ private fun ConnectionsListContent(
     extraBottomPadding: Dp,
     callbacks: ConnectionsListCallbacks,
 ) {
+    val isTv = LocalIsTelevision.current
     val reduceMotion = LocalDishReduceMotion.current
     val inset = currentDishWindowMetrics().listPanePageInset
     val verticalPad = if (compactHeight) DishSpace.s4 else DishSpace.s6
-    val contentPadding = rememberDishClearedContentPadding(inset, verticalPad, inset, verticalPad + extraBottomPadding)
-    val canRefresh = connectionsCanPullToRefresh(ui)
-    val refreshing = connectionsPullRefreshIndicatorActive(ui)
+    val standaloneHost = extraBottomPadding > 0.dp
+    val contentPadding =
+        if (isTv) {
+            rememberDishClearedContentPadding(
+                start = if (standaloneHost) TV_SAFE_HORIZONTAL else 0.dp,
+                top = if (standaloneHost) TV_SAFE_VERTICAL else DishSpace.s4,
+                end = TV_SAFE_HORIZONTAL,
+                baseBottom = TV_SAFE_VERTICAL + extraBottomPadding,
+            )
+        } else {
+            rememberDishClearedContentPadding(inset, verticalPad, inset, verticalPad + extraBottomPadding)
+        }
+    val canRefresh = !isTv && connectionsCanPullToRefresh(ui)
+    val refreshing = !isTv && connectionsPullRefreshIndicatorActive(ui)
     val pullState = rememberPullToRefreshState()
     if (showScanBelowTitle && scanLabel != null) {
-        DishLinearIndeterminateBar(label = scanLabel, modifier = Modifier.padding(horizontal = inset, vertical = DishSpace.s2))
+        val scanPad =
+            if (isTv) {
+                Modifier.padding(end = TV_SAFE_HORIZONTAL, top = DishSpace.s2, bottom = DishSpace.s2)
+            } else {
+                Modifier.padding(horizontal = inset, vertical = DishSpace.s2)
+            }
+        DishLinearIndeterminateBar(label = scanLabel, modifier = scanPad)
     }
     Box(
         modifier = Modifier.fillMaxSize().pullToRefresh(refreshing, pullState, enabled = canRefresh, onRefresh = callbacks.onScan),
@@ -275,7 +314,11 @@ private fun ConnectionsListContent(
                     tone = blocker.tone,
                 )
             }
-            connectionsListBodyItems(ui = ui, activeScan = scanLabel != null, reduceMotion = reduceMotion, callbacks = callbacks)
+            if (isTv) {
+                connectionsListBodyItemsForPlatform(ui, activeScan = scanLabel != null, isTv = true, reduceMotion, callbacks)
+            } else {
+                connectionsListBodyItems(ui = ui, activeScan = scanLabel != null, reduceMotion = reduceMotion, callbacks = callbacks)
+            }
         }
         if (canRefresh) {
             PullToRefreshDefaults.Indicator(
@@ -315,6 +358,14 @@ private fun LazyListScope.connectionsListBodyItems(
     activeScan: Boolean,
     reduceMotion: Boolean,
     callbacks: ConnectionsListCallbacks,
+) = connectionsListBodyItemsForPlatform(ui, activeScan, isTv = false, reduceMotion, callbacks)
+
+private fun LazyListScope.connectionsListBodyItemsForPlatform(
+    ui: ConnectionsScreenUi,
+    activeScan: Boolean,
+    isTv: Boolean,
+    reduceMotion: Boolean,
+    callbacks: ConnectionsListCallbacks,
 ) {
     if (ui.localNetworkNeedsPermission) {
         item(key = "local_network_primer", contentType = "primer_card") {
@@ -348,13 +399,46 @@ private fun LazyListScope.connectionsListBodyItems(
                 }
             ConnectionsBodySectionKind.PAIRED_CARDS, ConnectionsBodySectionKind.FOUND_CARDS -> {
                 val cards = if (section == ConnectionsBodySectionKind.PAIRED_CARDS) ui.pairedCards else ui.foundCards
-                items(items = cards, key = { it.id }, contentType = { "pc_card" }) { card ->
-                    ConnectionsCardRow(
-                        card = card,
-                        selected = card.id == ui.selectedConnectionId,
-                        callbacks = callbacks.card,
-                        modifier = Modifier.dishAnimateItem(this, reduceMotion),
-                    )
+                if (isTv) {
+                    val pairs = cards.chunked(2)
+                    val prefix = if (section == ConnectionsBodySectionKind.PAIRED_CARDS) "tv_paired" else "tv_found"
+                    items(
+                        items = pairs,
+                        key = { row -> homeCardRowKey(prefix, row[0].id, row.getOrNull(1)?.id) },
+                        contentType = { "tv_pc_card_row" },
+                    ) { pair ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(DishSpace.cardGap),
+                            modifier = Modifier.fillMaxWidth().dishAnimateItem(this, reduceMotion),
+                        ) {
+                            ConnectionsCardRow(
+                                card = pair[0],
+                                selected = pair[0].id == ui.selectedConnectionId,
+                                callbacks = callbacks.card,
+                                modifier = Modifier.weight(1f),
+                            )
+                            val right = pair.getOrNull(1)
+                            if (right != null) {
+                                ConnectionsCardRow(
+                                    card = right,
+                                    selected = right.id == ui.selectedConnectionId,
+                                    callbacks = callbacks.card,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            } else {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                } else {
+                    items(items = cards, key = { it.id }, contentType = { "pc_card" }) { card ->
+                        ConnectionsCardRow(
+                            card = card,
+                            selected = card.id == ui.selectedConnectionId,
+                            callbacks = callbacks.card,
+                            modifier = Modifier.dishAnimateItem(this, reduceMotion),
+                        )
+                    }
                 }
             }
         }
@@ -459,14 +543,15 @@ private fun ConnectionsEmptyDiscoveryCanvas(
                 color = DishTheme.colors.onSurface,
             )
         }
+        val isTv = LocalIsTelevision.current
         DishText(
             text =
                 stringResource(
                     id =
-                        if (supportsBluetoothHost) {
-                            R.string.connections_discovery_helper
-                        } else {
-                            R.string.connections_discovery_helper_no_bt
+                        when {
+                            isTv -> R.string.connections_empty_hint_tv
+                            supportsBluetoothHost -> R.string.connections_discovery_helper
+                            else -> R.string.connections_discovery_helper_no_bt
                         },
                 ),
             style = DishType.detail,

@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.ui.screens
 
 import android.content.Context
+import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.composer.PlayLayer
 import com.tinkernorth.dish.composer.shouldShowPlayCardFor
 import com.tinkernorth.dish.core.model.CastTarget
@@ -100,6 +101,7 @@ internal fun buildHomePlayCards(
     rememberedApps: Map<String, RememberedScreenApps>,
     playSessionState: PlaySessionUiState,
     playSession: PlaySessionCoordinator?,
+    isTelevision: Boolean = false,
 ): DishList<DishPlayCardUi> {
     val rows = connUi.satelliteRows.filterIsInstance<SatelliteRow.Known>()
     if (rows.isEmpty()) return emptyDishList()
@@ -108,11 +110,15 @@ internal fun buildHomePlayCards(
             val id = row.summary.id
             val screen = pcScreens[id]
             val visible =
-                shouldShowPlayCardFor(
-                    liveGrant = screen?.grant,
-                    rememberedGrant = rememberedGrants[id],
-                    shownInThisRun = id in playSessionState.shownInRun,
-                )
+                if (isTelevision) {
+                    row.summary.live != LinkState.Found
+                } else {
+                    shouldShowPlayCardFor(
+                        liveGrant = screen?.grant,
+                        rememberedGrant = rememberedGrants[id],
+                        shownInThisRun = id in playSessionState.shownInRun,
+                    )
+                }
             if (!visible) return@mapNotNull null
             playCardUiFor(
                 context = context,
@@ -122,6 +128,7 @@ internal fun buildHomePlayCards(
                 rememberedApps = rememberedApps[id]?.apps?.map(RememberedScreenApp::toScreenApp).orEmpty(),
                 localPictureEnding = playSession?.activeLocalEndingFor(id),
                 pendingTilePlay = id in playSessionState.pendingPlays,
+                isTelevision = isTelevision,
             )
         }.toDishList()
 }

@@ -32,6 +32,7 @@ import com.tinkernorth.dish.ui.kit.DishSpinner
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTextButton
 import com.tinkernorth.dish.ui.kit.DishWrapRow
+import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.dishFocusRing
 import com.tinkernorth.dish.ui.kit.drawDishSurface
 import com.tinkernorth.dish.ui.theme.DishColorRipple
@@ -80,8 +81,9 @@ private fun ShowOnPickerContent(
             enabled = true,
             onClick = onSelectOff,
         )
+        val thisDeviceRes = if (LocalIsTelevision.current) R.string.dish_this_tv else R.string.dish_this_phone
         ScreenChoiceRadioRow(
-            label = stringResource(id = R.string.dish_this_phone),
+            label = stringResource(id = thisDeviceRes),
             selected = ui.showOnChoice == PcDetailShowOnChoice.THIS_PHONE,
             enabled = true,
             onClick = onSelectThisPhone,
@@ -220,6 +222,7 @@ internal fun PcManagementCardWithTvNote(
     onIntent: (PcDetailIntent) -> Unit,
     onRequestForget: () -> Unit,
 ) {
+    val isTv = LocalIsTelevision.current
     DishCard {
         DishWrapRow(horizontalSpacing = DishSpace.s4, verticalSpacing = DishSpace.s3) {
             DishSecondaryButton(
@@ -233,7 +236,7 @@ internal fun PcManagementCardWithTvNote(
                     onClick = { onIntent(PcDetailIntent.EditAddress) },
                 )
             }
-            if (!ui.address.isNullOrBlank()) {
+            if (!isTv && !ui.address.isNullOrBlank()) {
                 DishSecondaryButton(
                     text = stringResource(id = R.string.pc_detail_copy_address),
                     onClick = { onIntent(PcDetailIntent.CopyAddress) },
@@ -260,13 +263,16 @@ internal fun PcManagementCardWithTvNote(
     }
 }
 
-internal fun screenAndSoundItemIndexFor(ui: PcDetailUi): Int? {
+internal fun screenAndSoundItemIndexFor(
+    ui: PcDetailUi,
+    isTelevision: Boolean = false,
+): Int? {
     if (ui.screenAndSound == null) return null
     var index = 0
     if (ui.identityChanged) index += 1
     index += 1
     if (ui.showLiveTelemetry) index += 1
-    index += 1
+    if (!isTelevision) index += 1
     return index
 }
 

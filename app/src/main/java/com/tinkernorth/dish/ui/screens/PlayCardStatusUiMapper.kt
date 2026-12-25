@@ -92,6 +92,7 @@ internal fun soundSpeakerIconRes(speaker: PlaySoundSpeaker): Int =
 
 internal fun playFixLabelRes(fix: PlayCardFix): Int =
     when (fix) {
+        PlayCardFix.CONNECT -> R.string.dish_connect
         PlayCardFix.TRY_AGAIN -> R.string.dish_try_again
         PlayCardFix.RECONNECT_NOW -> R.string.dish_reconnect_now
         PlayCardFix.PAIR_AGAIN_FILLED,

@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.ui.screens
 
 import android.content.Context
+import android.os.Build
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -20,6 +21,7 @@ import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
 import com.tinkernorth.dish.ui.kit.DishCardMenuItem
 import com.tinkernorth.dish.ui.kit.DishList
 import com.tinkernorth.dish.ui.kit.DishSessionBar
+import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.emptyDishList
 import com.tinkernorth.dish.ui.kit.toDishList
 import com.tinkernorth.dish.ui.main.ControllerRow
@@ -312,6 +314,7 @@ private fun ConnectionsPlaceHost(
     onIntent: (ShellIntent) -> Unit,
 ) {
     val context = LocalContext.current
+    val isTv = sources.controller.deps.isTelevision
     val connVm = sources.viewModels.connections
     val connUi by connVm.ui.collectAsStateWithLifecycle()
     val blockers by sources.blockerFeed.blockers.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -319,14 +322,24 @@ private fun ConnectionsPlaceHost(
     val needsLocalNetwork by sources.foregroundDiscovery.localNetworkNeedsPermission.collectAsStateWithLifecycle()
     val deniedLocalNetwork by sources.foregroundDiscovery.localNetworkDenied.collectAsStateWithLifecycle()
     val partitionedCards =
-        remember(context, connUi, selectedConnectionId) {
-            partitionedPcCardsFrom(context, connUi, selectedConnectionId, includeLiveTelemetry = false)
+        remember(context, connUi, selectedConnectionId, isTv) {
+            partitionedPcCardsForPlatform(context, connUi, selectedConnectionId, includeLiveTelemetry = false, isTelevision = isTv)
         }
-    val canPinShortcut = remember(context) { ShortcutManagerCompat.isRequestPinShortcutSupported(context) }
+    val canPinShortcut = remember(context, isTv) { !isTv && ShortcutManagerCompat.isRequestPinShortcutSupported(context) }
     val scrollToken = rememberScrollToScreenAndSoundToken(sources.controller)
     val manualScanning = connUi.scanning || connUi.moonlightScanning
+    val supportsBluetooth = !isTv && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
     val screenUi =
-        remember(partitionedCards, blockers, fgDiscovery, manualScanning, needsLocalNetwork, deniedLocalNetwork, selectedConnectionId) {
+        remember(
+            partitionedCards,
+            blockers,
+            fgDiscovery,
+            manualScanning,
+            needsLocalNetwork,
+            deniedLocalNetwork,
+            selectedConnectionId,
+            supportsBluetooth,
+        ) {
             ConnectionsScreenUi(
                 pairedCards = partitionedCards.paired,
                 foundCards = partitionedCards.found,
@@ -336,6 +349,7 @@ private fun ConnectionsPlaceHost(
                 localNetworkNeedsPermission = needsLocalNetwork,
                 localNetworkDenied = deniedLocalNetwork,
                 selectedConnectionId = selectedConnectionId,
+                supportsBluetoothHost = supportsBluetooth,
             )
         }
     val actions = connectionCardActions(connVm, onIntent)
@@ -353,10 +367,10 @@ private fun ConnectionsPlaceHost(
         onPrimaryAction = actions.onPrimaryAction,
         onSecondaryAction = actions.onSecondaryAction,
         headerAccessory = compactUpdateSlot,
-        onResolveMenuItems = actions.onResolveMenuItems,
+        onResolveMenuItems = if (isTv) null else actions.onResolveMenuItems,
         onCardMenuAction = actions.onCardMenuAction,
         statusSuffix = actions.statusSuffix,
-        sessionTelemetry = actions.sessionTelemetry,
+        sessionTelemetry = if (isTv) null else actions.sessionTelemetry,
         detailPane = { showBack, animatedConnectionId ->
             if (sources.controller.playSession != null) {
                 ConnectionsDetailPaneWithScreenLeaf(sources, connUi, animatedConnectionId, canPinShortcut, scrollToken, showBack, onIntent)
@@ -377,9 +391,12 @@ private fun ConnectionsDetailPaneLeaf(
     onIntent: (ShellIntent) -> Unit,
 ) {
     val context = LocalContext.current
+    val isTelevision = LocalIsTelevision.current
     val selectedPcDetail =
-        remember(context, connUi, animatedConnectionId, canPinShortcut) {
-            animatedConnectionId?.let { pcDetailUiFor(context, connUi, it, canPinShortcut = canPinShortcut) }
+        remember(context, connUi, animatedConnectionId, canPinShortcut, isTelevision) {
+            animatedConnectionId?.let {
+                pcDetailUiForPlatform(context, connUi, it, canPinShortcut = canPinShortcut, isTelevision = isTelevision)
+            }
         }
     if (selectedPcDetail == null) {
         EmptyDetailPane()

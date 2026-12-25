@@ -91,6 +91,13 @@ data class DishWindowMetrics(
 val LocalDishWindowMetrics = compositionLocalOf<DishWindowMetrics?> { null }
 
 /**
+ * True when running on a television form factor (Google TV, Android TV, Fire TV) per D-92.
+ * Supplied at each Activity Compose root so screens and kit controls adapt without changing
+ * baseline-profiled composable signatures.
+ */
+val LocalIsTelevision = compositionLocalOf { false }
+
+/**
  * Measured vertical space occluded by the overlaid floating bottom session dock (D-82) so
  * scrollable lists clear it completely at rest while scrolling right behind it mid-scroll.
  */

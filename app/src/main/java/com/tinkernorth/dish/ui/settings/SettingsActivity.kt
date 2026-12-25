@@ -14,12 +14,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.databinding.ActivitySettingsBinding
+import com.tinkernorth.dish.source.system.isTelevision
 import com.tinkernorth.dish.ui.common.BaseGamepadHostActivity
 import com.tinkernorth.dish.ui.common.DishNavigator
 import com.tinkernorth.dish.ui.common.NotificationsAsk
 import com.tinkernorth.dish.ui.common.NotificationsAsks
 import com.tinkernorth.dish.ui.common.setupDishToolbar
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
+import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.screens.DishSettingsViewModel
 import com.tinkernorth.dish.ui.screens.SettingsIntent
 import com.tinkernorth.dish.ui.screens.SettingsScreen
@@ -108,8 +110,12 @@ private fun SettingsActivityComposeBody(
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val reduceMotion = remember(context) { isReduceMotionEnabled(context) }
+    val isTv = remember(context) { context.isTelevision() }
     DishTheme(darkTheme = resolveDarkTheme(themeMode)) {
-        CompositionLocalProvider(LocalDishReduceMotion provides reduceMotion) {
+        CompositionLocalProvider(
+            LocalDishReduceMotion provides reduceMotion,
+            LocalIsTelevision provides isTv,
+        ) {
             SettingsActivityContentLeaf(viewModel = viewModel, onIntent = onIntent)
         }
     }

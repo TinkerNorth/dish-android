@@ -30,6 +30,7 @@ internal data class PcScreenAndSoundInput(
     val removedCastTargetIds: Set<String>,
     val viewerStatus: ViewerStatus?,
     val scrollToScreenAndSoundToken: Int = 0,
+    val isTelevision: Boolean = false,
 )
 
 @Immutable

@@ -66,7 +66,7 @@ internal fun buildPcScreenAndSoundUi(
     val allowed = rowStatus is PcDetailScreenRowStatus.Allowed
     val allowedSubStatus = (rowStatus as? PcDetailScreenRowStatus.Allowed)?.cardStatus?.let { playStatusUiFor(context, it) }
     val showRememberedOfflineApps = showOfflineAppsFor(allowed, cardInput.linkState, input.rememberedApps.isNotEmpty())
-    val (showOnChoice, showOnSummary, showOnCastId) = resolveShowOn(context, state?.video, holdsViewer)
+    val (showOnChoice, showOnSummary, showOnCastId) = resolveShowOn(context, state?.video, holdsViewer, input.isTelevision)
     val tail = if (allowedSubStatus != null && facts.tailSoundOff) context.getString(R.string.dish_sound_off) else null
     val figures = if (allowed && pictureHere) resolvePictureFigures(input.screen.viewing.picture, input.viewerStatus) else null
 
@@ -87,7 +87,7 @@ internal fun buildPcScreenAndSoundUi(
         castTargets = visibleCastTargetsFor(input),
         soundSupported = input.hostFeatures?.sound ?: true,
         soundChoice = resolveSoundChoice(state?.audio?.route, state?.audio?.on, holdsViewer),
-        offerSoundThisPhone = !pictureHere,
+        offerSoundThisPhone = !input.isTelevision && !pictureHere,
         offerSoundOff = pictureShowing,
         pictureFigures = figures,
     )
@@ -101,6 +101,7 @@ private fun cardInputOf(input: PcScreenAndSoundInput) =
         rememberedApps = input.rememberedApps,
         localPictureEnding = input.localPictureEnding,
         pendingTilePlay = input.pendingTilePlay,
+        isTelevision = input.isTelevision,
     )
 
 private fun showOfflineAppsFor(
@@ -197,11 +198,13 @@ private fun resolveShowOn(
     context: Context,
     video: ScreenPlace?,
     holdsViewer: Boolean,
+    isTelevision: Boolean,
 ): Triple<PcDetailShowOnChoice, String, String?> =
     when (video) {
         ScreenPlace.Here ->
             if (holdsViewer) {
-                Triple(PcDetailShowOnChoice.THIS_PHONE, context.getString(R.string.dish_this_phone), null)
+                val thisDeviceRes = if (isTelevision) R.string.dish_this_tv else R.string.dish_this_phone
+                Triple(PcDetailShowOnChoice.THIS_PHONE, context.getString(thisDeviceRes), null)
             } else {
                 Triple(PcDetailShowOnChoice.OFF, context.getString(R.string.dish_off), null)
             }

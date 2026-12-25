@@ -6,13 +6,16 @@ package com.tinkernorth.dish.ui.screens
 import android.content.Context
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.LinkState
+import com.tinkernorth.dish.composer.PHONE_PLAY_TILE_LIMIT
 import com.tinkernorth.dish.composer.PlayCardFacts
 import com.tinkernorth.dish.composer.PlayCardInput
 import com.tinkernorth.dish.composer.PlayCardLinkState
 import com.tinkernorth.dish.composer.PlayCardMenuAction
+import com.tinkernorth.dish.composer.PlayCardNoAppsLine
 import com.tinkernorth.dish.composer.PlayCardStatus
 import com.tinkernorth.dish.composer.PlayCardTileFact
 import com.tinkernorth.dish.composer.PlayTileDestination
+import com.tinkernorth.dish.composer.TV_PLAY_TILE_LIMIT
 import com.tinkernorth.dish.composer.playCardFactsFor
 import com.tinkernorth.dish.core.model.EndedViewing
 import com.tinkernorth.dish.core.model.HostFeatureSet
@@ -23,6 +26,7 @@ import com.tinkernorth.dish.core.net.DishProtocolCompat
 import com.tinkernorth.dish.source.connection.SatelliteConnection
 import com.tinkernorth.dish.source.screen.PcScreen
 import com.tinkernorth.dish.ui.connections.SatelliteRow
+import com.tinkernorth.dish.ui.connections.mapSatelliteKnownCard
 import com.tinkernorth.dish.ui.kit.DishActionUi
 import com.tinkernorth.dish.ui.kit.DishCardMenuItem
 import com.tinkernorth.dish.ui.kit.DishList
@@ -30,6 +34,7 @@ import com.tinkernorth.dish.ui.kit.DishPlayCardUi
 import com.tinkernorth.dish.ui.kit.DishPlaySoundActionUi
 import com.tinkernorth.dish.ui.kit.DishPlayTileUi
 import com.tinkernorth.dish.ui.kit.toDishList
+import com.tinkernorth.dish.ui.main.resolveCardText
 
 const val MENU_PLAY_OPEN = "play_open"
 const val MENU_PLAY_FIX = "play_fix"
@@ -76,6 +81,7 @@ internal fun playCardInputFor(
     rememberedApps: List<ScreenApp>,
     localPictureEnding: EndedViewing?,
     pendingTilePlay: Boolean,
+    isTelevision: Boolean = false,
 ): PlayCardInput =
     PlayCardInput(
         linkState = playCardLinkStateFor(row),
@@ -86,6 +92,8 @@ internal fun playCardInputFor(
         rememberedApps = rememberedApps,
         localPictureEnding = localPictureEnding,
         pendingTilePlay = pendingTilePlay,
+        tileLimit = if (isTelevision) TV_PLAY_TILE_LIMIT else PHONE_PLAY_TILE_LIMIT,
+        isTelevision = isTelevision,
     )
 
 internal fun playCardUiFor(
@@ -96,8 +104,9 @@ internal fun playCardUiFor(
     rememberedApps: List<ScreenApp>,
     localPictureEnding: EndedViewing?,
     pendingTilePlay: Boolean,
+    isTelevision: Boolean = false,
 ): DishPlayCardUi {
-    val input = playCardInputFor(row, screen, hostFeatures, rememberedApps, localPictureEnding, pendingTilePlay)
+    val input = playCardInputFor(row, screen, hostFeatures, rememberedApps, localPictureEnding, pendingTilePlay, isTelevision)
     val facts = playCardFactsFor(input)
     val offlineGlyph = input.linkState == PlayCardLinkState.OFFLINE || input.linkState == PlayCardLinkState.CONNECTION_LOST
     val pcName = row.summary.label
@@ -109,6 +118,7 @@ internal fun playCardUiFor(
     val where = if (address != null) "$kindLabel, $address" else kindLabel
     val disabledStatusWords = if (facts.tilesEnabled) null else statusUi.label
     val bar = buildPlayCardBarUi(context, pcName, facts, disabledStatusWords)
+    val noAppsLine = facts.noAppsLine?.let { resolveNoAppsLineText(context, it, row) }
 
     return DishPlayCardUi(
         id = row.summary.id,
@@ -128,8 +138,27 @@ internal fun playCardUiFor(
         stopSpokenDescription = bar.stopDescription,
         fixAction = bar.fixAction,
         fixSpokenDescription = bar.fixDescription,
+        noAppsLine = noAppsLine,
     )
 }
+
+private fun resolveNoAppsLineText(
+    context: Context,
+    line: PlayCardNoAppsLine,
+    row: SatelliteRow.Known,
+): String? =
+    when (line) {
+        PlayCardNoAppsLine.TURN_ON_SCREEN_IN_SATELLITE ->
+            context.getString(R.string.dish_turn_on_allow_screen_and_sound_in_satellite_on_the_pc)
+        PlayCardNoAppsLine.OPEN_SATELLITE_SETTINGS ->
+            context.getString(R.string.dish_open_settings_in_satellite_on_the_pc_to_see_why)
+        PlayCardNoAppsLine.UPDATE_SATELLITE_TO_PLAY ->
+            context.getString(R.string.dish_update_satellite_on_the_pc_to_play_it)
+        PlayCardNoAppsLine.PC_SESSION_DETAIL -> {
+            val fact = mapSatelliteKnownCard(row).session
+            fact.rawText ?: fact.text?.let { resolveCardText(context, it) }
+        }
+    }
 
 internal fun resolvePlayCardMenuItems(
     context: Context,

@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.ui.connections
 
+import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -20,9 +21,11 @@ import com.tinkernorth.dish.composer.ForegroundDiscoveryCoordinator
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.store.DeviceNameStore
 import com.tinkernorth.dish.source.store.ThemePreferenceStore
+import com.tinkernorth.dish.source.system.isTelevision
 import com.tinkernorth.dish.ui.kit.DishList
 import com.tinkernorth.dish.ui.kit.DishSuspendCallback
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
+import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.toDishList
 import com.tinkernorth.dish.ui.screens.AddAddressPrefill
 import com.tinkernorth.dish.ui.screens.AddByAddressModalSheet
@@ -50,8 +53,10 @@ import com.tinkernorth.dish.ui.screens.PendingForgetPrompt
 import com.tinkernorth.dish.ui.screens.isReduceMotionEnabled
 import com.tinkernorth.dish.ui.screens.isSatelliteConnectedInUi
 import com.tinkernorth.dish.ui.screens.pairingUiFor
+import com.tinkernorth.dish.ui.screens.partitionedPcCardsForPlatform
 import com.tinkernorth.dish.ui.screens.partitionedPcCardsFrom
 import com.tinkernorth.dish.ui.screens.pcDetailUiFor
+import com.tinkernorth.dish.ui.screens.pcDetailUiForPlatform
 import com.tinkernorth.dish.ui.screens.resolveBoundNamesForConnection
 import com.tinkernorth.dish.ui.screens.resolveDarkTheme
 import com.tinkernorth.dish.ui.screens.resolvePcCardMenuItems
@@ -172,9 +177,13 @@ internal fun ConnectionsActivityComposeBody(
     val themeMode by themePreferenceStore.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val reduceMotion = remember(context) { isReduceMotionEnabled(context) }
+    val isTv = remember(context) { context.isTelevision() }
 
     DishTheme(darkTheme = resolveDarkTheme(themeMode)) {
-        CompositionLocalProvider(LocalDishReduceMotion provides reduceMotion) {
+        CompositionLocalProvider(
+            LocalDishReduceMotion provides reduceMotion,
+            LocalIsTelevision provides isTv,
+        ) {
             ConnectionsActivityScreenLeaf(
                 viewModel = viewModel,
                 foregroundDiscovery = foregroundDiscovery,
@@ -245,13 +254,14 @@ private fun ConnectionsActivityOverlays(
         }
     if (holder.showAddSheet) {
         val editing = editingId != null
+        val isTv = LocalIsTelevision.current
         AddByAddressModalSheet(
-            initialKind = prefill?.kind ?: AddHostTargetKind.SATELLITE,
+            initialKind = if (isTv) AddHostTargetKind.SATELLITE else prefill?.kind ?: AddHostTargetKind.SATELLITE,
             initialHostPort = prefill?.host.orEmpty(),
             initialUdpPort = prefill?.udpPort.orEmpty(),
             titleRes = if (editing) R.string.edit_address_title else R.string.dish_custom_connection,
             submitLabelRes = if (editing) R.string.edit_address_save else R.string.dish_connect,
-            lockKind = editing,
+            lockKind = editing || isTv,
             onSubmitSatellite = submitSatellite,
             onSubmitMoonlight = submitMoonlight,
             onDismiss = holder::dismissAddressSheet,
@@ -289,12 +299,17 @@ private fun ConnectionsActivityScreenContent(
     holder: ConnectionsStandaloneModalHolder,
 ) {
     val context = LocalContext.current
+    val isTv = LocalIsTelevision.current
     val selectedId = holder.selectedId
     val manualScanning = state.scanning || state.moonlightScanning
-    val canPinShortcut = remember(context) { ShortcutManagerCompat.isRequestPinShortcutSupported(context) }
+    val canPinShortcut = remember(context) { !context.isTelevision() && ShortcutManagerCompat.isRequestPinShortcutSupported(context) }
     val partitioned =
         remember(context, state, selectedId) {
-            partitionedPcCardsFrom(context, state, selectedId, includeLiveTelemetry = false)
+            if (context.isTelevision()) {
+                partitionedPcCardsForPlatform(context, state, selectedId, includeLiveTelemetry = false, isTelevision = true)
+            } else {
+                partitionedPcCardsFrom(context, state, selectedId, includeLiveTelemetry = false)
+            }
         }
     val resolveMenu =
         remember(context, viewModel) { { connectionId: String -> resolvePcCardMenuItems(context, connectionId, viewModel.ui.value) } }
@@ -308,6 +323,7 @@ private fun ConnectionsActivityScreenContent(
             localNetworkNeedsPermission = localNetworkNeedsPermission,
             localNetworkDenied = localNetworkDenied,
             selectedConnectionId = selectedId,
+            supportsBluetoothHost = !isTv && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P,
         )
     ConnectionsScreen(
         ui = screenUi,
@@ -321,14 +337,14 @@ private fun ConnectionsActivityScreenContent(
         onSelectConnection = holder::selectConnection,
         onPrimaryAction = { id -> actions.primaryAction(id, state) },
         onSecondaryAction = holder::selectConnection,
-        onResolveMenuItems = resolveMenu,
+        onResolveMenuItems = if (isTv) null else resolveMenu,
         onCardMenuAction = { id, actionId -> holder.dispatchContextMenu(id, actionId, state) },
         statusSuffix = { connectionId -> PcStatusTelemetryLeaf(connectionId = connectionId, connections = viewModel) },
-        sessionTelemetry = { card -> PcSessionTelemetryLeaf(card = card, connections = viewModel) },
+        sessionTelemetry = if (isTv) null else { card -> PcSessionTelemetryLeaf(card = card, connections = viewModel) },
         showTitle = false,
         extraBottomPadding = STANDALONE_CONNECTIONS_PILL_CLEARANCE,
         detailPane = { showBack, animatedConnectionId ->
-            ConnectionsActivityDetailPane(viewModel, state, animatedConnectionId, canPinShortcut, showBack, holder)
+            ConnectionsActivityDetailPane(viewModel, state, animatedConnectionId, canPinShortcut, isTv, showBack, holder)
         },
     )
 }
@@ -339,13 +355,20 @@ private fun ConnectionsActivityDetailPane(
     state: ConnectionsUiState,
     animatedConnectionId: String?,
     canPinShortcut: Boolean,
+    isTelevision: Boolean,
     showBack: Boolean,
     holder: ConnectionsStandaloneModalHolder,
 ) {
     val context = LocalContext.current
     val detail =
         remember(context, state, animatedConnectionId, canPinShortcut) {
-            animatedConnectionId?.let { pcDetailUiFor(context, state, it, canPinShortcut = canPinShortcut) }
+            animatedConnectionId?.let {
+                if (isTelevision) {
+                    pcDetailUiForPlatform(context, state, it, canPinShortcut = canPinShortcut, isTelevision = true)
+                } else {
+                    pcDetailUiFor(context, state, it, canPinShortcut = canPinShortcut)
+                }
+            }
         }
     if (detail != null) {
         PcDetailScreen(

@@ -68,8 +68,9 @@ internal fun rememberHomePlayCards(
     val rememberedGrants by grantsFlow.collectAsStateWithLifecycle()
     val rememberedApps by appsFlow.collectAsStateWithLifecycle()
     val playSessionState by sessionFlow.collectAsStateWithLifecycle()
+    val isTelevision = sources.controller.deps.isTelevision
     val playCards =
-        remember(context, connUi, pcScreens, hostFeatures, rememberedGrants, rememberedApps, playSessionState, playSession) {
+        remember(context, connUi, pcScreens, hostFeatures, rememberedGrants, rememberedApps, playSessionState, playSession, isTelevision) {
             buildHomePlayCards(
                 context = context,
                 connUi = connUi,
@@ -79,6 +80,7 @@ internal fun rememberHomePlayCards(
                 rememberedApps = rememberedApps,
                 playSessionState = playSessionState,
                 playSession = playSession,
+                isTelevision = isTelevision,
             )
         }
     val visiblePlayIds = remember(playCards) { playCards.mapTo(hashSetOf()) { it.id } }
@@ -101,24 +103,28 @@ internal fun rememberResolvePlayMenu(
 ): (String) -> DishList<DishCardMenuItem> =
     remember(context, sources.viewModels.connections, sources.controller, sources.hostFeatures) {
         { connectionId: String ->
-            val row = knownSatelliteRowForPlay(connectionId, sources.viewModels.connections.ui.value)
-            if (row == null) {
+            if (sources.controller.deps.isTelevision) {
                 emptyDishList()
             } else {
-                val sc = sources.controller.screenController
-                val ps = sources.controller.playSession
-                val savedApps = sc?.rememberedApps?.value?.get(connectionId)
-                val pendingPlays = ps?.state?.value?.pendingPlays
-                val input =
-                    playCardInputFor(
-                        row = row,
-                        screen = sc?.screens?.screenOf(connectionId),
-                        hostFeatures = sources.hostFeatures.state.value[connectionId],
-                        rememberedApps = savedApps?.apps?.map(RememberedScreenApp::toScreenApp).orEmpty(),
-                        localPictureEnding = ps?.activeLocalEndingFor(connectionId),
-                        pendingTilePlay = pendingPlays?.containsKey(connectionId) == true,
-                    )
-                resolvePlayCardMenuItems(context, playCardFactsFor(input))
+                val row = knownSatelliteRowForPlay(connectionId, sources.viewModels.connections.ui.value)
+                if (row == null) {
+                    emptyDishList()
+                } else {
+                    val sc = sources.controller.screenController
+                    val ps = sources.controller.playSession
+                    val savedApps = sc?.rememberedApps?.value?.get(connectionId)
+                    val pendingPlays = ps?.state?.value?.pendingPlays
+                    val input =
+                        playCardInputFor(
+                            row = row,
+                            screen = sc?.screens?.screenOf(connectionId),
+                            hostFeatures = sources.hostFeatures.state.value[connectionId],
+                            rememberedApps = savedApps?.apps?.map(RememberedScreenApp::toScreenApp).orEmpty(),
+                            localPictureEnding = ps?.activeLocalEndingFor(connectionId),
+                            pendingTilePlay = pendingPlays?.containsKey(connectionId) == true,
+                        )
+                    resolvePlayCardMenuItems(context, playCardFactsFor(input))
+                }
             }
         }
     }
@@ -134,10 +140,14 @@ internal fun ConnectionsDetailPaneWithScreenLeaf(
     onIntent: (ShellIntent) -> Unit,
 ) {
     val context = LocalContext.current
+    val isTv = sources.controller.deps.isTelevision
     val detailInput = rememberPcScreenAndSoundInput(sources, connUi, animatedConnectionId, scrollToScreenAndSoundToken)
     val selectedPcDetail =
-        remember(context, connUi, animatedConnectionId, canPinShortcut, detailInput) {
-            val base = animatedConnectionId?.let { pcDetailUiFor(context, connUi, it, canPinShortcut = canPinShortcut) }
+        remember(context, connUi, animatedConnectionId, canPinShortcut, isTv, detailInput) {
+            val base =
+                animatedConnectionId?.let {
+                    pcDetailUiForPlatform(context, connUi, it, canPinShortcut = canPinShortcut, isTelevision = isTv)
+                }
             if (base != null && detailInput != null) base.withScreenAndSound(context, detailInput) else base
         }
     if (selectedPcDetail == null) {
@@ -173,6 +183,7 @@ private fun rememberPcScreenAndSoundInput(
     val pictureHere = animatedConnectionId != null && pcScreens[animatedConnectionId]?.viewing?.picture != null
     val viewerStatus = rememberViewerStatusWhilePictureHere(screenController, animatedConnectionId, pictureHere)
     val satRow = remember(connUi, animatedConnectionId) { knownSatelliteRowForPlay(animatedConnectionId, connUi) }
+    val isTv = sources.controller.deps.isTelevision
     return remember(
         satRow,
         pcScreens,
@@ -184,6 +195,7 @@ private fun rememberPcScreenAndSoundInput(
         castTargets,
         viewerStatus,
         scrollToScreenAndSoundToken,
+        isTv,
     ) {
         satRow?.let { row ->
             val id = row.summary.id
@@ -200,6 +212,7 @@ private fun rememberPcScreenAndSoundInput(
                 removedCastTargetIds = playState.removedCastTargets[id].orEmpty(),
                 viewerStatus = viewerStatus,
                 scrollToScreenAndSoundToken = scrollToScreenAndSoundToken,
+                isTelevision = isTv,
             )
         }
     }

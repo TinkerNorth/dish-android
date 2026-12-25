@@ -44,13 +44,36 @@ fun playCardFactsFor(input: PlayCardInput): PlayCardFacts {
             pendingTilePlay = input.pendingTilePlay,
         )
     val tilesEnabled = areTilesEnabled(input, knowsLiveState, falters, refusal)
-    val appsSource = resolveAppsForTiles(effectiveState?.apps, input.rememberedApps)
-    val tiles = buildPlayTiles(appsSource, effectiveState, pictureElsewhere, tilesEnabled, input.tileLimit)
-    val actions = resolveActionFacts(input.linkState, unreachable, falters, refusal, pictureElsewhere, soundHere, silent, noSound)
+    val effectiveTileLimit = if (input.isTelevision) TV_PLAY_TILE_LIMIT else input.tileLimit
+    val appsSource = resolveAppsForTiles(effectiveState?.apps, input.rememberedApps, allowEmpty = input.isTelevision && !knowsLiveState)
+    val tiles = buildPlayTiles(appsSource, effectiveState, pictureElsewhere, tilesEnabled, effectiveTileLimit)
+    val actions =
+        resolveActionFacts(
+            linkState = input.linkState,
+            unreachable = unreachable,
+            falters = falters,
+            refusal = refusal,
+            pictureElsewhere = pictureElsewhere,
+            soundHere = soundHere,
+            silent = silent,
+            noSound = noSound,
+            isTelevision = input.isTelevision,
+            hasTiles = tiles.isNotEmpty(),
+        )
     val tailSoundOff = silent && (status is PlayCardStatus.OnTv || status == PlayCardStatus.OnAnotherDevice)
-    val playsOn = resolveTileDestination(tilesEnabled, picturePlace)
+    val playsOn = if (input.isTelevision) PlayTileDestination.Here else resolveTileDestination(tilesEnabled, picturePlace)
     val menuActions =
-        buildMenuActions(actions.fix, !falters && knowsLiveState, pictureElsewhere, actions.showSoundHere, noSound, silent)
+        if (input.isTelevision) {
+            emptyList()
+        } else {
+            buildMenuActions(actions.fix, !falters && knowsLiveState, pictureElsewhere, actions.showSoundHere, noSound, silent)
+        }
+    val noAppsLine =
+        if (tiles.isEmpty() && status != PlayCardStatus.Connecting && status != PlayCardStatus.Starting) {
+            noAppsLineFor(status)
+        } else {
+            null
+        }
 
     return PlayCardFacts(
         status = status,
@@ -72,6 +95,7 @@ fun playCardFactsFor(input: PlayCardInput): PlayCardFacts {
         tailSoundOff = tailSoundOff,
         menuActions = menuActions,
         totalAppCount = appsSource.size,
+        noAppsLine = noAppsLine,
     )
 }
 
@@ -115,14 +139,27 @@ private fun resolveActionFacts(
     soundHere: Boolean,
     silent: Boolean,
     noSound: Boolean,
+    isTelevision: Boolean,
+    hasTiles: Boolean,
 ): PlayCardActionFacts {
-    val fix = if (unreachable) fixForLinkState(linkState) else null
+    val fix =
+        when {
+            unreachable ->
+                if (linkState == PlayCardLinkState.NOT_CONNECTED && !hasTiles) {
+                    PlayCardFix.CONNECT
+                } else {
+                    fixForLinkState(linkState)
+                }
+            refusal == PlayCardStatus.NeedsSatellite -> PlayCardFix.HOW_TO_UPDATE
+            else -> null
+        }
     val hasActions = !unreachable && refusal == null && (pictureElsewhere || soundHere)
+    val showSoundHere = !isTelevision && hasActions
     val showStop = hasActions && pictureElsewhere
-    val liveSound = hasActions && !falters
-    val soundOn = hasActions && soundHere && !noSound
+    val liveSound = showSoundHere && !falters
+    val soundOn = showSoundHere && soundHere && !noSound
     return PlayCardActionFacts(
-        showSoundHere = hasActions,
+        showSoundHere = showSoundHere,
         soundOn = soundOn,
         soundSpeaker = soundSpeakerFor(soundOn = soundOn, silent = silent),
         soundEnabled = liveSound && !noSound,
@@ -132,6 +169,16 @@ private fun resolveActionFacts(
         fix = fix,
     )
 }
+
+private fun noAppsLineFor(status: PlayCardStatus): PlayCardNoAppsLine =
+    when (status) {
+        PlayCardStatus.ScreenOffOnPc -> PlayCardNoAppsLine.TURN_ON_SCREEN_IN_SATELLITE
+        PlayCardStatus.ScreenNotSupported,
+        PlayCardStatus.ScreenNotAvailable,
+        -> PlayCardNoAppsLine.OPEN_SATELLITE_SETTINGS
+        PlayCardStatus.NeedsSatellite -> PlayCardNoAppsLine.UPDATE_SATELLITE_TO_PLAY
+        else -> PlayCardNoAppsLine.PC_SESSION_DETAIL
+    }
 
 private fun soundSpeakerFor(
     soundOn: Boolean,

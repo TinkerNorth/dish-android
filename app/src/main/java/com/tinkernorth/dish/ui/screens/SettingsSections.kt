@@ -118,15 +118,33 @@ internal fun settingsSetupAndHelpItems(
     notificationsActionText: String,
     onIntent: (SettingsIntent) -> Unit,
     canRequestQuickSettingsTile: Boolean = false,
+) = settingsSetupAndHelpItemsForPlatform(
+    scope = scope,
+    notificationsStateText = notificationsStateText,
+    notificationsActionText = notificationsActionText,
+    onIntent = onIntent,
+    canRequestQuickSettingsTile = canRequestQuickSettingsTile,
+    isTelevision = false,
+)
+
+internal fun settingsSetupAndHelpItemsForPlatform(
+    scope: LazyListScope,
+    notificationsStateText: String,
+    notificationsActionText: String,
+    onIntent: (SettingsIntent) -> Unit,
+    canRequestQuickSettingsTile: Boolean = false,
+    isTelevision: Boolean = false,
 ) {
-    scope.item(key = "s7_setup_wizard_card", contentType = "settings_action_card") {
-        SettingsActionCard(
-            title = stringResource(id = R.string.settings_setup_wizard_title),
-            subtitle = stringResource(id = R.string.settings_setup_wizard_body),
-            intent = SettingsIntent.OpenSetupWizard,
-            onIntent = onIntent,
-            groupPosition = DishCardGroupPosition.TOP,
-        )
+    if (!isTelevision) {
+        scope.item(key = "s7_setup_wizard_card", contentType = "settings_action_card") {
+            SettingsActionCard(
+                title = stringResource(id = R.string.settings_setup_wizard_title),
+                subtitle = stringResource(id = R.string.settings_setup_wizard_body),
+                intent = SettingsIntent.OpenSetupWizard,
+                onIntent = onIntent,
+                groupPosition = DishCardGroupPosition.TOP,
+            )
+        }
     }
     scope.item(key = "s7_help_card", contentType = "settings_action_card") {
         SettingsActionCard(
@@ -134,10 +152,10 @@ internal fun settingsSetupAndHelpItems(
             subtitle = stringResource(id = R.string.settings_help_body),
             intent = SettingsIntent.OpenHelp,
             onIntent = onIntent,
-            groupPosition = DishCardGroupPosition.MIDDLE,
+            groupPosition = if (isTelevision) DishCardGroupPosition.SINGLE else DishCardGroupPosition.MIDDLE,
         )
     }
-    if (canRequestQuickSettingsTile) {
+    if (!isTelevision && canRequestQuickSettingsTile) {
         scope.item(key = "s7_qs_tile_card", contentType = "settings_action_card") {
             SettingsActionCard(
                 title = stringResource(id = R.string.settings_qs_tile_title),
@@ -148,13 +166,15 @@ internal fun settingsSetupAndHelpItems(
             )
         }
     }
-    scope.item(key = "s7_notifications_card", contentType = "settings_notifications_card") {
-        SettingsNotificationsCard(
-            notificationsStateText = notificationsStateText,
-            notificationsActionText = notificationsActionText,
-            groupPosition = DishCardGroupPosition.BOTTOM,
-            onIntent = onIntent,
-        )
+    if (!isTelevision) {
+        scope.item(key = "s7_notifications_card", contentType = "settings_notifications_card") {
+            SettingsNotificationsCard(
+                notificationsStateText = notificationsStateText,
+                notificationsActionText = notificationsActionText,
+                groupPosition = DishCardGroupPosition.BOTTOM,
+                onIntent = onIntent,
+            )
+        }
     }
 }
 

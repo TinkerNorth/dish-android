@@ -61,6 +61,9 @@ import com.tinkernorth.dish.ui.kit.DishSlotText
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTextButton
 import com.tinkernorth.dish.ui.kit.DishWrapRow
+import com.tinkernorth.dish.ui.kit.LocalIsTelevision
+import com.tinkernorth.dish.ui.kit.TV_SAFE_HORIZONTAL
+import com.tinkernorth.dish.ui.kit.TV_SAFE_VERTICAL
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
 import com.tinkernorth.dish.ui.kit.dishSegmentOptionsOf
 import com.tinkernorth.dish.ui.kit.dishUsesMediumTopAppBar
@@ -205,8 +208,9 @@ fun SettingsScreen(
     extraBottomPadding: Dp = DishSpace.s0,
     headerAccessory: (@Composable () -> Unit)? = null,
 ) {
+    val isTv = LocalIsTelevision.current
     val metrics = currentDishWindowMetrics()
-    val useMediumTopBar = dishUsesMediumTopAppBar(metrics = metrics, showTitle = showTitle)
+    val useMediumTopBar = !isTv && dishUsesMediumTopAppBar(metrics = metrics, showTitle = showTitle)
     val title = stringResource(id = R.string.settings_title)
     if (useMediumTopBar) {
         DishMediumTopAppBarContainer(
@@ -253,34 +257,60 @@ private fun SettingsListBody(
     extraBottomPadding: Dp,
     onIntent: (SettingsIntent) -> Unit,
 ) {
+    val isTv = LocalIsTelevision.current
     val metrics = currentDishWindowMetrics()
     val verticalPad = if (metrics.isCompactHeight) DishSpace.s4 else DishSpace.s6
     val contentPadding =
-        rememberDishClearedContentPadding(
-            start = metrics.pageInset,
-            top = if (useMediumTopBar) 0.dp else verticalPad,
-            end = metrics.pageInset,
-            baseBottom = verticalPad + extraBottomPadding,
-        )
+        if (isTv) {
+            rememberDishClearedContentPadding(
+                start = if (showInlineTitle) 0.dp else TV_SAFE_HORIZONTAL,
+                top = TV_SAFE_VERTICAL,
+                end = TV_SAFE_HORIZONTAL,
+                baseBottom = TV_SAFE_VERTICAL + extraBottomPadding,
+            )
+        } else {
+            rememberDishClearedContentPadding(
+                start = metrics.pageInset,
+                top = if (useMediumTopBar) 0.dp else verticalPad,
+                end = metrics.pageInset,
+                baseBottom = verticalPad + extraBottomPadding,
+            )
+        }
     Box(contentAlignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(DishSpace.s1),
-            modifier = Modifier.widthIn(max = DishLayout.contentMaxReading).fillMaxSize(),
+            modifier =
+                if (isTv) {
+                    Modifier.fillMaxSize()
+                } else {
+                    Modifier.widthIn(max = DishLayout.contentMaxReading).fillMaxSize()
+                },
         ) {
             if (useMediumTopBar) {
                 item(key = "expanded_title", contentType = "expanded_title") {
                     DishCollapsingExpandedTitle(title = title, listState = listState)
                 }
             }
-            settingsSections(
-                ui = ui,
-                compactHeight = metrics.isCompactHeight,
-                showTitle = showInlineTitle,
-                headerAccessory = inlineHeaderAccessory,
-                onIntent = onIntent,
-            )
+            if (isTv) {
+                settingsSectionsForPlatform(
+                    ui = ui,
+                    compactHeight = metrics.isCompactHeight,
+                    showTitle = showInlineTitle,
+                    isTv = true,
+                    headerAccessory = inlineHeaderAccessory,
+                    onIntent = onIntent,
+                )
+            } else {
+                settingsSections(
+                    ui = ui,
+                    compactHeight = metrics.isCompactHeight,
+                    showTitle = showInlineTitle,
+                    headerAccessory = inlineHeaderAccessory,
+                    onIntent = onIntent,
+                )
+            }
         }
     }
 }
@@ -291,57 +321,86 @@ private fun LazyListScope.settingsSections(
     showTitle: Boolean,
     headerAccessory: (@Composable () -> Unit)?,
     onIntent: (SettingsIntent) -> Unit,
+) = settingsSectionsForPlatform(ui, compactHeight, showTitle, isTv = false, headerAccessory, onIntent)
+
+private fun LazyListScope.settingsSectionsForPlatform(
+    ui: SettingsScreenUi,
+    compactHeight: Boolean,
+    showTitle: Boolean,
+    isTv: Boolean,
+    headerAccessory: (@Composable () -> Unit)?,
+    onIntent: (SettingsIntent) -> Unit,
 ) {
     if (showTitle || headerAccessory != null) {
         item(key = "title", contentType = "settings_title") { SettingsHeaderRow(showTitle, compactHeight, headerAccessory) }
     }
-    item(key = "s1_device", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_this_device) }
+    item(key = "s1_device", contentType = "section_header") {
+        SettingsSectionEyebrow(if (isTv) R.string.dish_this_tv else R.string.settings_section_this_device)
+    }
     item(key = "s1_device_card", contentType = "settings_device_card") {
         SettingsThisDeviceCard(ui.deviceName, ui.defaultDeviceName, onIntent)
     }
     item(key = "s2_appearance", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_appearance) }
     item(key = "s2_appearance_card", contentType = "settings_chip_card") { SettingsAppearanceCard(ui.themeMode, onIntent) }
-    item(key = "s3_forwarded", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_forwarded_features) }
-    item(key = "s3_forwarded_card", contentType = "settings_forwarded_card") {
-        SettingsForwardedFeaturesCard(
-            ui.globalFeatures,
-            ui.anyPadHasMotion,
-            ui.anyPadHasRumble,
-            ui.anyPadHasTouchpad,
-            ui.anyPadHasLightBar,
-            onIntent,
-        )
-    }
-    item(key = "s4_power", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_power_screen) }
-    item(key = "s4_dim_card", contentType = "settings_filter_chips_card") {
-        SettingsPowerDimCard(ui.dimTimeout, DishCardGroupPosition.TOP, onIntent)
-    }
-    item(key = "s4_leave_card", contentType = "settings_chip_card") {
-        SettingsPowerLeaveCard(ui.leaveBehavior, ui.canFloatTile, ui.leaveDetailText, DishCardGroupPosition.BOTTOM, onIntent)
-    }
-    item(key = "s5_platform", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_platform_input) }
-    item(key = "s5_platform_card", contentType = "settings_platform_card") {
-        SettingsPlatformSection(ui.usbPreferences, onIntent)
-    }
-    item(key = "s6_updates", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_updates_and_db) }
-    if (ui.appUpdatesSupported) {
-        item(key = "s6_app_update_card", contentType = "settings_switch_card") {
-            SettingsAppUpdatesCard(
-                ui.appUpdateChecksEnabled,
-                ui.appUpdateTitle,
-                ui.appUpdateBody,
-                ui.appUpdateActionable,
+    if (!isTv) {
+        item(key = "s3_forwarded", contentType = "section_header") {
+            SettingsSectionEyebrow(R.string.settings_section_forwarded_features)
+        }
+        item(key = "s3_forwarded_card", contentType = "settings_forwarded_card") {
+            SettingsForwardedFeaturesCard(
+                ui.globalFeatures,
+                ui.anyPadHasMotion,
+                ui.anyPadHasRumble,
+                ui.anyPadHasTouchpad,
+                ui.anyPadHasLightBar,
                 onIntent,
-                DishCardGroupPosition.TOP,
             )
         }
+        item(key = "s4_power", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_power_screen) }
+        item(key = "s4_dim_card", contentType = "settings_filter_chips_card") {
+            SettingsPowerDimCard(ui.dimTimeout, DishCardGroupPosition.TOP, onIntent)
+        }
+        item(key = "s4_leave_card", contentType = "settings_chip_card") {
+            SettingsPowerLeaveCard(ui.leaveBehavior, ui.canFloatTile, ui.leaveDetailText, DishCardGroupPosition.BOTTOM, onIntent)
+        }
+        item(key = "s5_platform", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_platform_input) }
+        item(key = "s5_platform_card", contentType = "settings_platform_card") {
+            SettingsPlatformSection(ui.usbPreferences, onIntent)
+        }
     }
-    item(key = "s6_controller_db_card", contentType = "settings_switch_card") {
-        val dbPos = if (ui.appUpdatesSupported) DishCardGroupPosition.BOTTOM else DishCardGroupPosition.SINGLE
-        SettingsControllerDbCard(ui.controllerDbChecksEnabled, ui.controllerDbStatusText, ui.controllerDbCheckActionable, onIntent, dbPos)
+    if (!isTv || ui.appUpdatesSupported) {
+        item(key = "s6_updates", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_updates_and_db) }
+        if (ui.appUpdatesSupported) {
+            item(key = "s6_app_update_card", contentType = "settings_switch_card") {
+                SettingsAppUpdatesCard(
+                    ui.appUpdateChecksEnabled,
+                    ui.appUpdateTitle,
+                    ui.appUpdateBody,
+                    ui.appUpdateActionable,
+                    onIntent,
+                    if (isTv) DishCardGroupPosition.SINGLE else DishCardGroupPosition.TOP,
+                )
+            }
+        }
+        if (!isTv) {
+            item(key = "s6_controller_db_card", contentType = "settings_switch_card") {
+                val dbPos = if (ui.appUpdatesSupported) DishCardGroupPosition.BOTTOM else DishCardGroupPosition.SINGLE
+                SettingsControllerDbCard(
+                    ui.controllerDbChecksEnabled,
+                    ui.controllerDbStatusText,
+                    ui.controllerDbCheckActionable,
+                    onIntent,
+                    dbPos,
+                )
+            }
+        }
     }
     item(key = "s7_setup", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_setup) }
-    settingsSetupAndHelpItems(this, ui.notificationsStateText, ui.notificationsActionText, onIntent, ui.canRequestQuickSettingsTile)
+    if (isTv) {
+        settingsSetupAndHelpItemsForPlatform(this, ui.notificationsStateText, ui.notificationsActionText, onIntent, false, isTelevision = true)
+    } else {
+        settingsSetupAndHelpItems(this, ui.notificationsStateText, ui.notificationsActionText, onIntent, ui.canRequestQuickSettingsTile)
+    }
     item(key = "s8_diagnostics", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_diagnostics) }
     settingsDiagnosticsItems(this, ui.crashReportingEnabled, onIntent)
     item(key = "s9_about", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_about_and_support) }
