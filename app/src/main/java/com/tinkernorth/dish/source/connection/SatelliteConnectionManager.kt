@@ -150,25 +150,18 @@ class SatelliteConnectionManager
         }
 
         suspend fun sweepDiscoveryOnce() {
-            discoveryLock.withLock {
-                val servers = discoveryRepo.discoverServers(DISC_PORT, DISC_TIMEOUT_MS)
-                currentCoroutineContext().ensureActive()
-                store.refreshFromDiscovery(servers)
-                servers.forEach { server ->
-                    val conn = _connections.value[satelliteConnectionIdFor(server)]
-                    if (
-                        conn != null &&
-                        conn.state.value == SatelliteSessionState.Idle &&
-                        satelliteHostProjection(conn.server.value) != satelliteHostProjection(server)
-                    ) {
-                        conn.updateServer(server)
-                    }
+            val wakeTargets =
+                discoveryLock.withLock {
+                    val servers = discoveryRepo.discoverServers(DISC_PORT, DISC_TIMEOUT_MS)
+                    currentCoroutineContext().ensureActive()
+                    store.refreshFromDiscovery(servers)
+                    val targets = collectDiscoveredRetryTargets(servers, _connections.value, store, gate)
+                    val normalized =
+                        servers.sortedWith(compareBy(DiscoveredServer::name, DiscoveredServer::ip, DiscoveredServer::udpPort))
+                    if (satelliteHostsDiffer(_discoveredServers.value, normalized)) _discoveredServers.value = normalized
+                    targets
                 }
-                val normalized = servers.sortedWith(compareBy(DiscoveredServer::name, DiscoveredServer::ip, DiscoveredServer::udpPort))
-                if (satelliteHostsDiffer(_discoveredServers.value, normalized)) {
-                    _discoveredServers.value = normalized
-                }
-            }
+            wakeTargets.forEach { target -> connect(target, ConnectIntent.RETRY_AFTER_DEATH) }
         }
 
         private fun newConnection(
@@ -831,6 +824,27 @@ private class SessionPutOutcome(
     val descriptors: List<ControllerDescriptor>? = null,
     val error: ConnectionError? = null,
 )
+
+private fun collectDiscoveredRetryTargets(
+    servers: List<DiscoveredServer>,
+    connections: Map<String, SatelliteConnection>,
+    store: ConnectionStore,
+    gate: SatelliteTransitionGate,
+): List<DiscoveredServer> {
+    val wakeTargets = mutableListOf<DiscoveredServer>()
+    servers.forEach { server ->
+        val id = satelliteConnectionIdFor(server)
+        val conn = connections[id]
+        val idle = conn == null || conn.state.value == SatelliteSessionState.Idle
+        if (conn != null && idle && satelliteHostProjection(conn.server.value) != satelliteHostProjection(server)) {
+            conn.updateServer(server)
+        }
+        if (store.satelliteSharedKey(id) != null && idle && gate.wakePendingRetry(id)) {
+            wakeTargets += store.remembered().firstOrNull { it.id == id }?.toDiscovered() ?: server
+        }
+    }
+    return wakeTargets
+}
 
 private fun satelliteHostsDiffer(
     current: List<DiscoveredServer>,

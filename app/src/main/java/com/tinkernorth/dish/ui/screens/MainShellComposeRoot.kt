@@ -83,6 +83,7 @@ internal fun MainShellComposeRoot(
             ShellChromeAndContentLeaf(sources = sources, postureFlow = posture)
             ShellOverlaysLeaf(sources = sources)
             DeepLinkHydrationLeaf(sources = sources)
+            PlayPendingReconcilerLeaf(sources = sources)
             PairingSheetLeaf(
                 controller = sources.controller,
                 connections = vms.connections,
@@ -215,6 +216,7 @@ private fun ShellOverlaysLeaf(sources: MainShellComposeSources) {
         ConfirmForgetPcDialog(
             pcName = forgetPrompt.pcName,
             boundControllerNames = boundNames,
+            alsoStopsTvNote = forgetPrompt.alsoStopsTvNote,
             onDismiss = { onIntent(ShellIntent.DismissContextForget) },
             onConfirm = { onIntent(ShellIntent.ConfirmContextForget(forgetPrompt.connectionId)) },
         )

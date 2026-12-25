@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -101,6 +102,10 @@ data class PcDetailUi(
     val canBindController: Boolean = false,
     val canEditAddress: Boolean = false,
     val showLiveTelemetry: Boolean = false,
+    val screenAndSound: PcScreenAndSoundUi? = null,
+    val disconnectTvStaysNote: String? = null,
+    val forgetAlsoStopsTvNote: String? = null,
+    val scrollToScreenAndSoundToken: Int = 0,
 )
 
 @Immutable
@@ -128,6 +133,32 @@ sealed interface PcDetailIntent {
     data class OpenController(
         val slotId: String,
     ) : PcDetailIntent
+
+    data class PlayApp(
+        val appId: String,
+    ) : PcDetailIntent
+
+    data class CloseApp(
+        val appId: String,
+    ) : PcDetailIntent
+
+    data object OpenShowOnPicker : PcDetailIntent
+
+    data object CloseShowOnPicker : PcDetailIntent
+
+    data object SelectShowOnOff : PcDetailIntent
+
+    data object SelectShowOnThisPhone : PcDetailIntent
+
+    data class SelectShowOnCast(
+        val targetId: String,
+    ) : PcDetailIntent
+
+    data object SelectSoundWithScreen : PcDetailIntent
+
+    data object SelectSoundThisPhone : PcDetailIntent
+
+    data object SelectSoundOff : PcDetailIntent
 }
 
 /**
@@ -147,6 +178,13 @@ fun PcDetailScreen(
     var confirmForget by rememberSaveable { mutableStateOf(false) }
     val listState = remember(ui.id) { LazyListState() }
     val subtitle = if (ui.address.isNullOrBlank()) ui.kindLabel else "${ui.kindLabel} · ${ui.address}"
+    val screenAndSoundIndex = screenAndSoundItemIndexFor(ui)
+
+    LaunchedEffect(ui.id, ui.scrollToScreenAndSoundToken) {
+        if (ui.scrollToScreenAndSoundToken > 0 && screenAndSoundIndex != null) {
+            listState.animateScrollToItem(screenAndSoundIndex)
+        }
+    }
 
     DishPredictiveBackContainer(
         enabled = showBackButton,
@@ -181,11 +219,12 @@ fun PcDetailScreen(
         ConfirmForgetPcDialog(
             pcName = ui.name,
             boundControllerNames = boundNames,
+            alsoStopsTvNote = ui.forgetAlsoStopsTvNote,
             onDismiss = { confirmForget = false },
             onConfirm = {
-                confirmForgetAndClose(
+                closeAndInvoke(
                     dismiss = { confirmForget = false },
-                    onConfirm = { onIntent(PcDetailIntent.ForgetConfirmed) },
+                    action = { onIntent(PcDetailIntent.ForgetConfirmed) },
                 )
             },
         )
@@ -234,28 +273,47 @@ private fun PcDetailBody(
         item(key = "pointer", contentType = "pc_pointer_card") {
             PcPointerCard(ui = ui, onOpenMouse = { onIntent(PcDetailIntent.OpenMouse) })
         }
+        val screenAndSound = ui.screenAndSound
+        if (screenAndSound != null) {
+            item(key = "screen_and_sound", contentType = "pc_screen_and_sound_card") {
+                PcScreenAndSoundCard(ui = screenAndSound, onIntent = onIntent)
+            }
+        }
         if (ui.tofuFingerprint != null) {
             item(key = "security", contentType = "pc_security_card") {
                 PcSecurityCard(fingerprint = ui.tofuFingerprint)
             }
         }
         item(key = "actions", contentType = "pc_management_card") {
-            PcManagementCard(
-                canDisconnect = ui.canDisconnect,
-                disconnectLabelRes = ui.disconnectLabelRes,
-                canEditAddress = ui.canEditAddress,
-                canCopyAddress = !ui.address.isNullOrBlank(),
-                canForget = ui.canForget,
-                canPinShortcut = ui.canPinShortcut,
-                onDisconnect = { onIntent(PcDetailIntent.Disconnect) },
-                onEditAddress = { onIntent(PcDetailIntent.EditAddress) },
-                onCopyAddress = { onIntent(PcDetailIntent.CopyAddress) },
-                onInspect = { onIntent(PcDetailIntent.InspectHost) },
-                onPinShortcut = { onIntent(PcDetailIntent.PinToHomeScreen) },
-                onRequestForget = onRequestForget,
-            )
+            PcDetailManagementItem(ui = ui, onIntent = onIntent, onRequestForget = onRequestForget)
         }
     }
+}
+
+@Composable
+private fun PcDetailManagementItem(
+    ui: PcDetailUi,
+    onIntent: (PcDetailIntent) -> Unit,
+    onRequestForget: () -> Unit,
+) {
+    if (ui.disconnectTvStaysNote != null && ui.canDisconnect) {
+        PcManagementCardWithTvNote(ui, ui.disconnectTvStaysNote, onIntent, onRequestForget)
+        return
+    }
+    PcManagementCard(
+        canDisconnect = ui.canDisconnect,
+        disconnectLabelRes = ui.disconnectLabelRes,
+        canEditAddress = ui.canEditAddress,
+        canCopyAddress = !ui.address.isNullOrBlank(),
+        canForget = ui.canForget,
+        canPinShortcut = ui.canPinShortcut,
+        onDisconnect = { onIntent(PcDetailIntent.Disconnect) },
+        onEditAddress = { onIntent(PcDetailIntent.EditAddress) },
+        onCopyAddress = { onIntent(PcDetailIntent.CopyAddress) },
+        onInspect = { onIntent(PcDetailIntent.InspectHost) },
+        onPinShortcut = { onIntent(PcDetailIntent.PinToHomeScreen) },
+        onRequestForget = onRequestForget,
+    )
 }
 
 @Composable
@@ -487,8 +545,9 @@ internal fun ConfirmForgetPcDialog(
     boundControllerNames: DishList<String>,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
+    alsoStopsTvNote: String? = null,
 ) {
-    val body =
+    val baseBody =
         if (boundControllerNames.isEmpty()) {
             stringResource(id = R.string.pc_forget_confirm_body_plain, pcName)
         } else {
@@ -498,6 +557,7 @@ internal fun ConfirmForgetPcDialog(
                 boundControllerNames.joinToString(separator = ", "),
             )
         }
+    val body = if (alsoStopsTvNote != null) "$baseBody\n\n$alsoStopsTvNote" else baseBody
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { DishText(text = stringResource(id = R.string.pc_forget_confirm_title, pcName), style = DishType.heading) },
@@ -516,12 +576,4 @@ internal fun ConfirmForgetPcDialog(
             )
         },
     )
-}
-
-private fun confirmForgetAndClose(
-    dismiss: () -> Unit,
-    onConfirm: () -> Unit,
-) {
-    dismiss()
-    onConfirm()
 }

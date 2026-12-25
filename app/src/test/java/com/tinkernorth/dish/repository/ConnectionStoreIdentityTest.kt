@@ -16,7 +16,14 @@ class ConnectionStoreIdentityTest {
         val satellites = RememberedSatelliteRepository(ctx, json)
         val bt = RememberedBtRepository(ctx, json)
         val keys = SatelliteSharedKeyRepository(ctx, ReversingSealer())
-        return ConnectionStore(satellites, bt, keys, SatellitePinRepository(ctx), RememberedScreenGrantRepository(ctx, json))
+        return ConnectionStore(
+            satellites,
+            bt,
+            keys,
+            SatellitePinRepository(ctx),
+            RememberedScreenGrantRepository(ctx, json),
+            RememberedScreenAppsRepository(ctx, json),
+        )
     }
 
     private fun server(

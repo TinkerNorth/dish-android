@@ -5,7 +5,12 @@ package com.tinkernorth.dish.ui.screens
 
 import android.content.Context
 import androidx.compose.runtime.Immutable
+import com.tinkernorth.dish.R
+import com.tinkernorth.dish.composer.LeavingPcAct
+import com.tinkernorth.dish.composer.LeavingTvNote
 import com.tinkernorth.dish.composer.LinkState
+import com.tinkernorth.dish.composer.leavingTvNoteFor
+import com.tinkernorth.dish.core.model.ScreenPlace
 import com.tinkernorth.dish.source.usb.PathChoice
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
 import com.tinkernorth.dish.ui.kit.DishCardMenuItem
@@ -43,6 +48,7 @@ internal data class PendingForgetPrompt(
     val connectionId: String,
     val pcName: String,
     val boundControllerNames: List<String>,
+    val alsoStopsTvNote: String? = null,
 )
 
 @Immutable
@@ -187,6 +193,12 @@ internal fun MainShellController.handlePcContextMenu(
         MENU_PC_DISCONNECT -> disconnectOrCancelConnection(connectionId, connectionsUi)
         MENU_PC_FORGET -> {
             val (name, boundNames) = resolveBoundNamesForConnection(connectionId, connectionsUi) ?: return
+            val screen = screenController?.screens?.screenOf(connectionId)
+            val video = screen?.state?.video ?: ScreenPlace.Nowhere
+            val tvNote =
+                (leavingTvNoteFor(LeavingPcAct.FORGET, video) as? LeavingTvNote.AlsoStopsOn)?.let {
+                    deps.context.getString(R.string.dish_also_stops_the_screen_on_s, it.tvName)
+                }
             navViewModel.update {
                 it.copy(
                     pendingContextForget =
@@ -194,6 +206,7 @@ internal fun MainShellController.handlePcContextMenu(
                             connectionId = connectionId,
                             pcName = name,
                             boundControllerNames = boundNames,
+                            alsoStopsTvNote = tvNote,
                         ),
                 )
             }

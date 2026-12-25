@@ -44,6 +44,7 @@ import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.ForegroundDiscoveryCoordinator
 import com.tinkernorth.dish.composer.MicIndicatorCoordinator
 import com.tinkernorth.dish.composer.PhysicalReachabilityComposer
+import com.tinkernorth.dish.composer.PlayAutoBindUndoToken
 import com.tinkernorth.dish.composer.PlayComposer
 import com.tinkernorth.dish.core.model.DishNotification
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
@@ -57,6 +58,7 @@ import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionEvent
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.inputrate.FrameworkInputTimingStore
 import com.tinkernorth.dish.source.notification.DishNotifications
+import com.tinkernorth.dish.source.screen.ScreenController
 import com.tinkernorth.dish.source.store.DimTimeoutStore
 import com.tinkernorth.dish.source.store.OnboardingPreferenceStore
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
@@ -99,9 +101,12 @@ import com.tinkernorth.dish.ui.screens.MainShellController
 import com.tinkernorth.dish.ui.screens.MainShellDeps
 import com.tinkernorth.dish.ui.screens.MainShellNavigationViewModel
 import com.tinkernorth.dish.ui.screens.MainShellViewModels
+import com.tinkernorth.dish.ui.screens.PlaySessionCoordinator
+import com.tinkernorth.dish.ui.screens.PlayUiEvent
 import com.tinkernorth.dish.ui.screens.ShellSessionAction
 import com.tinkernorth.dish.ui.screens.UnboundUndoToken
 import com.tinkernorth.dish.ui.screens.buildDishKeyboardShortcutGroups
+import com.tinkernorth.dish.ui.screens.soundEndedStringRes
 import com.tinkernorth.dish.ui.system.requestAddDishQuickSettingsTile
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -184,6 +189,10 @@ class MainActivity :
     @Inject lateinit var btPermissionState: BluetoothPermissionStateObserver
 
     @Inject lateinit var benchFixtureSeeder: BenchFixtureSeeder
+
+    @Inject lateinit var screenController: ScreenController
+
+    @Inject lateinit var playSession: PlaySessionCoordinator
 
     private lateinit var gamepadHost: GamepadActivityHost
     private lateinit var streamTile: StreamTileController
@@ -284,6 +293,7 @@ class MainActivity :
                     ),
                 navViewModel = shellNavViewModel,
                 hooks = this,
+                playSession = playSession,
             )
         installComposeShell()
         observeActivityStreams()
@@ -388,6 +398,45 @@ class MainActivity :
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) { btPairingViewModel.events.collect(btPairingFlow::handleEvent) }
         }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) { playSession.events.collect(::handlePlayUiEvent) }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                screenController.screens.state.collect(playSession::flushSoundEndedMessagesWhileInView)
+            }
+        }
+    }
+
+    private fun handlePlayUiEvent(event: PlayUiEvent) {
+        when (event) {
+            is PlayUiEvent.OpenPlaySurface -> Unit
+            is PlayUiEvent.AutoBoundControllers -> showAutoBindUndoSnackbar(event.token)
+            PlayUiEvent.ShowSoundFailed -> showNoticeSnackbar(R.string.dish_couldn_t_play_the_sound)
+            is PlayUiEvent.ShowSoundEnded -> showNoticeSnackbar(soundEndedStringRes(event.message))
+        }
+    }
+
+    private fun showAutoBindUndoSnackbar(token: PlayAutoBindUndoToken) {
+        val count = token.boundSlots.size
+        if (count == 0) return
+        val message =
+            if (count == 1) {
+                getString(R.string.dish_s_bound_to_s, token.boundSlots.first().name, token.pcName)
+            } else {
+                resources.getQuantityString(R.plurals.dish_n_controllers_bound_to_s, count, count, token.pcName)
+            }
+        lifecycleScope.launch {
+            val result =
+                snackbarHostState.showSnackbar(
+                    message = message,
+                    actionLabel = getString(R.string.dish_undo),
+                    duration = SnackbarDuration.Short,
+                )
+            if (result == SnackbarResult.ActionPerformed) {
+                playSession.undoAutoBind(token)
+            }
+        }
     }
 
     private fun onConnectionsTabChanged(onConnectionsTab: Boolean) {
@@ -432,6 +481,7 @@ class MainActivity :
     override fun onStop() {
         shellStarted = false
         foregroundDiscovery.setMainActivityShellState(started = false, onConnectionsTab = false)
+        if (::playSession.isInitialized) playSession.onAppLeftForeground()
         super.onStop()
         if (::gamepadHost.isInitialized) gamepadHost.cancelDimOnStop()
     }

@@ -135,6 +135,30 @@ sealed interface ShellIntent {
 
     data class SelectConnection(
         val connectionId: String?,
+        val scrollToScreenAndSound: Boolean = false,
+    ) : ShellIntent
+
+    data class PlayTile(
+        val connectionId: String,
+        val appId: String,
+    ) : ShellIntent
+
+    data class PlaySoundToggle(
+        val connectionId: String,
+        val currentlyOn: Boolean,
+    ) : ShellIntent
+
+    data class PlayStop(
+        val connectionId: String,
+    ) : ShellIntent
+
+    data class PlayFix(
+        val connectionId: String,
+    ) : ShellIntent
+
+    data class PlayContextMenu(
+        val connectionId: String,
+        val actionId: String,
     ) : ShellIntent
 
     data class ConnectionPrimary(

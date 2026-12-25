@@ -33,6 +33,7 @@ import com.tinkernorth.dish.ui.kit.DishMediumTopAppBarContainer
 import com.tinkernorth.dish.ui.kit.DishNavChromeKind
 import com.tinkernorth.dish.ui.kit.DishPcCardUi
 import com.tinkernorth.dish.ui.kit.DishPinnedPageTitle
+import com.tinkernorth.dish.ui.kit.DishPlayCardUi
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
 import com.tinkernorth.dish.ui.kit.dishCompactUpdateFits
@@ -46,6 +47,7 @@ import com.tinkernorth.dish.ui.theme.DishType
 
 @Immutable
 data class HomeScreenUi(
+    val playCards: DishList<DishPlayCardUi> = emptyDishList(),
     val bindings: DishList<DishBindingCardUi> = emptyDishList(),
     val controllers: DishList<DishControllerCardUi> = emptyDishList(),
     val connections: DishList<DishPcCardUi> = emptyDishList(),
@@ -56,7 +58,7 @@ data class HomeScreenUi(
 )
 
 internal fun homeShowsHeaderAddBinding(ui: HomeScreenUi): Boolean =
-    ui.bindings.isNotEmpty() || ui.controllers.isNotEmpty() || ui.connections.isNotEmpty()
+    ui.playCards.isNotEmpty() || ui.bindings.isNotEmpty() || ui.controllers.isNotEmpty() || ui.connections.isNotEmpty()
 
 @Immutable
 sealed interface HomeIntent {
@@ -72,6 +74,33 @@ sealed interface HomeIntent {
         val slotId: String,
         val actionId: String,
     ) : HomeIntent
+
+    data class OpenPlayDetail(
+        val connectionId: String,
+    ) : HomeIntent
+
+    data class PlayTile(
+        val connectionId: String,
+        val appId: String,
+    ) : HomeIntent
+
+    data class PlaySoundToggle(
+        val connectionId: String,
+        val currentlyOn: Boolean,
+    ) : HomeIntent
+
+    data class PlayStop(
+        val connectionId: String,
+    ) : HomeIntent
+
+    data class PlayFix(
+        val connectionId: String,
+    ) : HomeIntent
+
+    data class PlayContextMenu(
+        val connectionId: String,
+        val actionId: String,
+    ) : HomeIntent
 }
 
 @Stable
@@ -79,6 +108,7 @@ internal data class HomeCardCallbacks(
     val controllers: ControllerCardCallbacks,
     val connections: ConnectionCardCallbacks,
     val onResolveBindingMenuItems: ((String) -> DishList<DishCardMenuItem>)? = null,
+    val onResolvePlayMenuItems: ((String) -> DishList<DishCardMenuItem>)? = null,
     val bindingBatteryBadge: (@Composable (String) -> Unit)? = null,
     val bindingTelemetryFooter: (@Composable (String) -> Unit)? = null,
 )

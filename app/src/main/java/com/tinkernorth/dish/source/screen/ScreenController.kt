@@ -7,11 +7,16 @@ import android.view.Surface
 import com.tinkernorth.dish.composer.ScreenAsk
 import com.tinkernorth.dish.core.jni.ControllerRepository
 import com.tinkernorth.dish.core.model.CastTargets
+import com.tinkernorth.dish.core.model.ScreenPlace
 import com.tinkernorth.dish.core.model.ScreenStream
+import com.tinkernorth.dish.core.model.SoundRoute
 import com.tinkernorth.dish.core.model.ViewerDto
 import com.tinkernorth.dish.core.net.ScreenAnswer
+import com.tinkernorth.dish.repository.RememberedScreenApps
+import com.tinkernorth.dish.repository.RememberedScreenAppsRepository
 import com.tinkernorth.dish.repository.RememberedScreenGrant
 import com.tinkernorth.dish.repository.RememberedScreenGrantRepository
+import com.tinkernorth.dish.repository.RememberedScreenMemory
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.SatelliteScreenApi
 import com.tinkernorth.dish.source.store.SatelliteScreenFacts
@@ -21,6 +26,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -31,17 +37,27 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
+internal class ScreenSessionStores(
+    val screens: PcScreenStore,
+    val notices: ScreenNoticeStore,
+    val rememberedApps: RememberedScreenAppsRepository?,
+)
+
 /** What one PC's session needs of the rest of the app. */
 internal class PcScreenLinks(
     val api: SatelliteScreenApi,
-    val screens: PcScreenStore,
-    val notices: ScreenNoticeStore,
+    private val stores: ScreenSessionStores,
     val viewers: ScreenViewers,
     val native: ControllerRepository,
     private val device: ViewerDeviceSource,
     private val satellites: SatelliteConnectionManager,
     private val scope: CoroutineScope,
+    private val onOpened: (String) -> Unit,
 ) {
+    val screens: PcScreenStore get() = stores.screens
+    val notices: ScreenNoticeStore get() = stores.notices
+    val rememberedApps: RememberedScreenAppsRepository? get() = stores.rememberedApps
+
     // Without the codecs whose decoder has already shown nothing. Null for a viewer that is closed.
     fun describe(held: HeldViewer): ViewerDto? {
         val salt = held.viewer.saltForThePc() ?: return null
@@ -61,6 +77,8 @@ internal class PcScreenLinks(
         if (codec != null && decoder == null) return null
         return ViewerOffer(peer.server.ip, peer.pairingKey, stream, decoder?.name.orEmpty(), device.soundBurstFrames())
     }
+
+    fun onStreamOpened(id: String) = onOpened(id)
 
     fun watch(
         session: PcScreenSession,
@@ -84,11 +102,27 @@ class ScreenController
         private val native: ControllerRepository,
         private val scope: CoroutineScope,
         val screens: PcScreenStore,
-        remembered: RememberedScreenGrantRepository,
+        private val memory: RememberedScreenMemory,
     ) {
+        internal constructor(
+            api: SatelliteScreenApi,
+            facts: SatelliteScreenFacts,
+            viewers: ScreenViewers,
+            device: ViewerDeviceSource,
+            satellites: SatelliteConnectionManager,
+            native: ControllerRepository,
+            scope: CoroutineScope,
+            screens: PcScreenStore,
+            remembered: RememberedScreenGrantRepository,
+        ) : this(api, facts, viewers, device, satellites, native, scope, screens, RememberedScreenMemory(remembered))
+
         // What each PC last answered when it was asked for its screen, from before any of them answers
         // in this run. The live answer is [PcScreen.grant].
-        val rememberedGrants: StateFlow<Map<String, RememberedScreenGrant>> = remembered.entries
+        val rememberedGrants: StateFlow<Map<String, RememberedScreenGrant>> = memory.grants.entries
+
+        // What apps each PC last offered, so tiles stay live while the PC reconnects.
+        val rememberedApps: StateFlow<Map<String, RememberedScreenApps>> =
+            memory.apps?.entries ?: MutableStateFlow(emptyMap())
 
         private val sessions = ConcurrentHashMap<String, PcScreenSession>()
 
@@ -117,7 +151,17 @@ class ScreenController
 
         private fun stageFor(id: String): ViewerStage = stages.computeIfAbsent(id) { ViewerStage() }
 
-        private fun links() = PcScreenLinks(api, screens, facts.notices, viewers, native, device, satellites, scope)
+        private fun links() =
+            PcScreenLinks(
+                api = api,
+                stores = ScreenSessionStores(screens, facts.notices, memory.apps),
+                viewers = viewers,
+                native = native,
+                device = device,
+                satellites = satellites,
+                scope = scope,
+                onOpened = ::onStreamOpenedOn,
+            )
 
         private suspend fun followAccess(
             id: String,
@@ -186,15 +230,85 @@ class ScreenController
         // Live numbers of the viewer on this device, null while it shows and plays nothing.
         fun viewerStatus(id: String): ViewerStatus? = sessions[id]?.status()
 
+        // Silences or restores sound locally during transient OS focus loss (e.g. a phone call)
+        // without telling the PC to drop the sound route.
+        fun setLocalSoundMuted(
+            id: String,
+            muted: Boolean,
+        ) {
+            sessions[id]?.setLocalSoundMuted(muted)
+        }
+
+        // Immediately stops every active picture and sound on this device without waiting for
+        // ACCESS_GRACE_MS (called by StreamingStop.stopEverything).
+        fun stopAllImmediately() {
+            val snapshot = screens.state.value
+            for ((id, screen) in snapshot) {
+                val viewing = screen.viewing ?: continue
+                val ask = if (viewing.picture != null) ScreenAsk.StopThePicture else ScreenAsk.SilenceTheSound
+                sessions[id]?.dropViewerImmediately()
+                scope.launch { perform(id, ask) }
+            }
+        }
+
         // The person has read why the last viewing ended.
         fun acknowledgeTheEnd(id: String) {
             sessions[id]?.acknowledgeTheEnd()
         }
 
+        private fun onStreamOpenedOn(openedId: String) {
+            scope.launch { yieldOtherPcsOnThisDevice(openedId) }
+        }
+
         private suspend fun perform(
             id: String,
             ask: ScreenAsk,
-        ): ScreenResult = onSession(id) { it.perform(ask) }
+        ): ScreenResult {
+            if (asksToLandOnThisDevice(id, ask)) {
+                yieldOtherPcsOnThisDevice(id)
+            }
+            return onSession(id) { it.perform(ask) }
+        }
+
+        private fun asksToLandOnThisDevice(
+            id: String,
+            ask: ScreenAsk,
+        ): Boolean =
+            when (ask) {
+                is ScreenAsk.PlayHere,
+                ScreenAsk.ShowHere,
+                ScreenAsk.TakeTheSoundHere,
+                -> true
+                is ScreenAsk.Play -> {
+                    val screen = screens.screenOf(id)
+                    val video = screen?.state?.video
+                    video == null || video == ScreenPlace.Nowhere || (video == ScreenPlace.Here && screen.viewing?.picture == null)
+                }
+                else -> false
+            }
+
+        // Amendment L4 / D-91: one PC's picture and one PC's sound at a time on this device. Taking
+        // another PC's picture or sound turns off the first PC's sound held alone (`audio: "none"`,
+        // never `"picture"`, so no other device starts playing by itself).
+        private suspend fun yieldOtherPcsOnThisDevice(activeId: String) {
+            val others =
+                screens.state.value.entries
+                    .filter { it.key != activeId }
+            for ((otherId, other) in others) {
+                val pictureHere = other.viewing?.picture != null
+                val soundAloneHere =
+                    !pictureHere &&
+                        (
+                            other.viewing?.sound == true ||
+                                (other.state?.audio?.route == SoundRoute.ONE_DEVICE && other.state.audio.on == ScreenPlace.Here)
+                        )
+                if (pictureHere) {
+                    onSession(otherId) { it.perform(ScreenAsk.StopThePicture) }
+                } else if (soundAloneHere) {
+                    onSession(otherId) { it.perform(ScreenAsk.SilenceTheSound) }
+                }
+            }
+        }
 
         // On the app's scope: a screen that closes mid-write must not lose the answer the PC gave.
         private suspend fun onSession(

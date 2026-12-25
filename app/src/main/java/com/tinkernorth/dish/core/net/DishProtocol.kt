@@ -44,6 +44,10 @@ const val DISH_PROTOCOL_SESSION_POINTER = 5
 // v6 adds the `screen` grant and everything behind it.
 const val DISH_PROTOCOL_SCREEN = 6
 
+// The Satellite release version that ships protocol 6 (screen, sound and apps), read by every
+// place that shows "Needs Satellite {v} or later". Set at release.
+const val SATELLITE_VERSION_FOR_SCREEN = "2.6"
+
 enum class DishProtocolCompat {
     UNKNOWN,
     CURRENT,

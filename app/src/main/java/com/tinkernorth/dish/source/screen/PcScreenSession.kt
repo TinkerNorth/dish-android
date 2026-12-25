@@ -20,6 +20,8 @@ import com.tinkernorth.dish.core.model.ScreenStream
 import com.tinkernorth.dish.core.model.ScreenWriteDto
 import com.tinkernorth.dish.core.model.ViewerDto
 import com.tinkernorth.dish.core.net.ScreenAnswer
+import com.tinkernorth.dish.repository.RememberedScreenApps
+import com.tinkernorth.dish.repository.toRememberedScreenApp
 import com.tinkernorth.dish.source.store.ScreenAccess
 import com.tinkernorth.dish.source.store.ScreenNotice
 import kotlinx.coroutines.delay
@@ -203,6 +205,9 @@ internal class PcScreenSession(
         lastEpoch = state.epoch
         val now = access
         if (now != null && now.grant.granted) links.native.setScreenEpoch(now.handle, true, state.epoch)
+        if (state.apps.isNotEmpty()) {
+            links.rememberedApps?.put(RememberedScreenApps(id, state.apps.map { it.toRememberedScreenApp() }))
+        }
         links.screens.update(id, now?.grant ?: ScreenGrant.NotAsked) { it.copy(state = state) }
         followTheStream(state.stream)
         showTheEnd(newestEnd(state.ended))
@@ -232,6 +237,7 @@ internal class PcScreenSession(
         ownEnd = null
         stage.note { it.copy(open = stream) }
         publish { Viewing(stream.id, stream.video, stream.hasSound) }
+        links.onStreamOpened(id)
         links.watch(this, stream.id)
     }
 
@@ -340,6 +346,20 @@ internal class PcScreenSession(
         }
 
     fun status(): ViewerStatus? = stage.held?.viewer?.status()
+
+    // Local-only mute/unmute for transient OS audio focus (e.g. an incoming phone call): does not
+    // tell the PC, so the stream keeps playing and sound returns as soon as the call finishes.
+    fun setLocalSoundMuted(muted: Boolean) {
+        val open = openStream ?: return
+        if (!open.hasSound) return
+        stage.held?.viewer?.setSound(!muted)
+    }
+
+    // Drops the local viewer and publishes cleared viewing synchronously without waiting for
+    // ACCESS_GRACE_MS (used by StreamingStop.stopEverything).
+    fun dropViewerImmediately() {
+        letGo()
+    }
 
     private fun releaseUnopened() {
         if (openStream == null) letGo()

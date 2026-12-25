@@ -143,6 +143,7 @@ private fun HomePlaceHost(
     val networkBlocked by sources.blockerFeed.isNetworkBlocked.collectAsStateWithLifecycle()
     val rows = remember(mainUi) { controllerRowsFrom(mainUi) }
     val rowsById = remember(rows) { rows.associateBy { it.slot.id } }
+    val playCards = rememberHomePlayCards(context, sources, connUi, hostFeatures)
     val bindingCards =
         remember(context, rows, hostFeatures, micPermissionGranted) {
             rows
@@ -157,14 +158,15 @@ private fun HomePlaceHost(
         }
     val availableConnections = remember(context, connUi, rowsById) { availableConnectionCards(context, connUi, rowsById) }
     val homeUi =
-        HomeScreenUi(
-            bindings = bindingCards,
-            controllers = availableControllers,
-            connections = availableConnections,
-            manualScanningConnections = connUi.scanning || connUi.moonlightScanning,
-            localNetworkNeedsPermission = needsLocalNetwork,
-            localNetworkDenied = deniedLocalNetwork,
-            discoveryBlockedByNetwork = networkBlocked,
+        homeScreenUiFor(
+            playCards,
+            bindingCards,
+            availableControllers,
+            availableConnections,
+            connUi,
+            needsLocalNetwork,
+            deniedLocalNetwork,
+            networkBlocked,
         )
     val resolveBindingMenu =
         remember(context, mainVm, sources.hostFeatures) {
@@ -173,15 +175,16 @@ private fun HomePlaceHost(
     HomeScreen(
         ui = homeUi,
         listState = listState,
-        onIntent = { home -> onIntent(mapHomeIntent(home)) },
+        onIntent = { onIntent(mapHomeIntent(it)) },
         headerAccessory = compactUpdateSlot,
         cards =
             HomeCardCallbacks(
-                controllers = controllerCardActions(mainVm, rowsById, onIntent),
-                connections = connectionCardActions(connVm, onIntent),
-                onResolveBindingMenuItems = resolveBindingMenu,
-                bindingBatteryBadge = { id -> ControllerBatteryLeaf(id, rowsById[id], mainVm) },
-                bindingTelemetryFooter = { id -> BindingRateLeaf(id, rowsById[id], mainVm) },
+                controllerCardActions(mainVm, rowsById, onIntent),
+                connectionCardActions(connVm, onIntent),
+                resolveBindingMenu,
+                rememberResolvePlayMenu(context, sources),
+                { id -> ControllerBatteryLeaf(id, rowsById[id], mainVm) },
+                { id -> BindingRateLeaf(id, rowsById[id], mainVm) },
             ),
     )
 }
@@ -320,6 +323,7 @@ private fun ConnectionsPlaceHost(
             partitionedPcCardsFrom(context, connUi, selectedConnectionId, includeLiveTelemetry = false)
         }
     val canPinShortcut = remember(context) { ShortcutManagerCompat.isRequestPinShortcutSupported(context) }
+    val scrollToken = rememberScrollToScreenAndSoundToken(sources.controller)
     val manualScanning = connUi.scanning || connUi.moonlightScanning
     val screenUi =
         remember(partitionedCards, blockers, fgDiscovery, manualScanning, needsLocalNetwork, deniedLocalNetwork, selectedConnectionId) {
@@ -354,7 +358,11 @@ private fun ConnectionsPlaceHost(
         statusSuffix = actions.statusSuffix,
         sessionTelemetry = actions.sessionTelemetry,
         detailPane = { showBack, animatedConnectionId ->
-            ConnectionsDetailPaneLeaf(connVm, connUi, animatedConnectionId, canPinShortcut, showBack, onIntent)
+            if (sources.controller.playSession != null) {
+                ConnectionsDetailPaneWithScreenLeaf(sources, connUi, animatedConnectionId, canPinShortcut, scrollToken, showBack, onIntent)
+            } else {
+                ConnectionsDetailPaneLeaf(connVm, connUi, animatedConnectionId, canPinShortcut, showBack, onIntent)
+            }
         },
     )
 }

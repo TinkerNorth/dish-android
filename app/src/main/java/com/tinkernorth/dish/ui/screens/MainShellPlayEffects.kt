@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+package com.tinkernorth.dish.ui.screens
+
+import android.content.Context
+import com.tinkernorth.dish.composer.shouldShowPlayCardFor
+import com.tinkernorth.dish.core.model.CastTarget
+import com.tinkernorth.dish.core.model.HostFeatureSet
+import com.tinkernorth.dish.core.net.ScreenAnswer
+import com.tinkernorth.dish.repository.RememberedScreenApp
+import com.tinkernorth.dish.repository.RememberedScreenApps
+import com.tinkernorth.dish.repository.RememberedScreenGrant
+import com.tinkernorth.dish.repository.toScreenApp
+import com.tinkernorth.dish.source.screen.PcScreen
+import com.tinkernorth.dish.source.screen.ScreenController
+import com.tinkernorth.dish.ui.connections.ConnectionsUiState
+import com.tinkernorth.dish.ui.connections.SatelliteRow
+import com.tinkernorth.dish.ui.kit.DishBindingCardUi
+import com.tinkernorth.dish.ui.kit.DishControllerCardUi
+import com.tinkernorth.dish.ui.kit.DishList
+import com.tinkernorth.dish.ui.kit.DishPcCardUi
+import com.tinkernorth.dish.ui.kit.DishPlayCardUi
+import com.tinkernorth.dish.ui.kit.emptyDishList
+import com.tinkernorth.dish.ui.kit.toDishList
+import kotlinx.coroutines.flow.combine
+
+internal suspend fun reconcilePendingPlaysStream(
+    sources: MainShellComposeSources,
+    playSession: PlaySessionCoordinator,
+    screenController: ScreenController,
+) {
+    combine(
+        sources.viewModels.connections.ui,
+        screenController.screens.state,
+        sources.hostFeatures.state,
+        ::Triple,
+    ).collect { (connUi, screens, features) ->
+        reconcilePendingPlaysSnapshot(sources.controller, playSession, connUi, screens, features)
+    }
+}
+
+private fun reconcilePendingPlaysSnapshot(
+    controller: MainShellController,
+    playSession: PlaySessionCoordinator,
+    connUi: ConnectionsUiState,
+    screens: Map<String, PcScreen>,
+    features: Map<String, HostFeatureSet>,
+) {
+    val linkStates =
+        connUi.satelliteRows
+            .filterIsInstance<SatelliteRow.Known>()
+            .associate { it.summary.id to playCardLinkStateFor(it) }
+    playSession.reconcilePendingPlays(
+        linkStates = linkStates,
+        screens = screens,
+        hostFeatures = features,
+        bindContextFor = { id -> controller.buildPlayAutoBindContext(id, connUi) },
+    )
+}
+
+internal suspend fun collectCastTargets(
+    screenController: ScreenController,
+    connectionId: String,
+    onResult: (List<CastTarget>?) -> Unit,
+) {
+    screenController.castTargets(connectionId).collect { answer ->
+        onResult((answer as? ScreenAnswer.Ok)?.value?.targets)
+    }
+}
+
+internal fun homeScreenUiFor(
+    playCards: DishList<DishPlayCardUi>,
+    bindings: DishList<DishBindingCardUi>,
+    controllers: DishList<DishControllerCardUi>,
+    connections: DishList<DishPcCardUi>,
+    connUi: ConnectionsUiState,
+    needsLocalNetwork: Boolean,
+    deniedLocalNetwork: Boolean,
+    networkBlocked: Boolean,
+): HomeScreenUi =
+    HomeScreenUi(
+        playCards = playCards,
+        bindings = bindings,
+        controllers = controllers,
+        connections = connections,
+        manualScanningConnections = connUi.scanning || connUi.moonlightScanning,
+        localNetworkNeedsPermission = needsLocalNetwork,
+        localNetworkDenied = deniedLocalNetwork,
+        discoveryBlockedByNetwork = networkBlocked,
+    )
+
+internal fun buildHomePlayCards(
+    context: Context,
+    connUi: ConnectionsUiState,
+    pcScreens: Map<String, PcScreen>,
+    hostFeatures: Map<String, HostFeatureSet>,
+    rememberedGrants: Map<String, RememberedScreenGrant>,
+    rememberedApps: Map<String, RememberedScreenApps>,
+    playSessionState: PlaySessionUiState,
+    playSession: PlaySessionCoordinator?,
+): DishList<DishPlayCardUi> {
+    val rows = connUi.satelliteRows.filterIsInstance<SatelliteRow.Known>()
+    if (rows.isEmpty()) return emptyDishList()
+    return rows
+        .mapNotNull { row ->
+            val id = row.summary.id
+            val screen = pcScreens[id]
+            val visible =
+                shouldShowPlayCardFor(
+                    liveGrant = screen?.grant,
+                    rememberedGrant = rememberedGrants[id],
+                    shownInThisRun = id in playSessionState.shownInRun,
+                )
+            if (!visible) return@mapNotNull null
+            playCardUiFor(
+                context = context,
+                row = row,
+                screen = screen,
+                hostFeatures = hostFeatures[id],
+                rememberedApps = rememberedApps[id]?.apps?.map(RememberedScreenApp::toScreenApp).orEmpty(),
+                localPictureEnding = playSession?.activeLocalEndingFor(id),
+                pendingTilePlay = id in playSessionState.pendingPlays,
+            )
+        }.toDishList()
+}

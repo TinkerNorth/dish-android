@@ -355,6 +355,7 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
             PcDetailIntent.BindController, PcDetailIntent.EditAddress -> Unit
             PcDetailIntent.CopyAddress -> copyConnectionAddress(connectionId, state)
             is PcDetailIntent.OpenController -> nav.toConfigureBindings(intent.slotId)
+            else -> Unit
         }
     }
 

@@ -172,6 +172,12 @@ internal fun mapHomeIntent(intent: HomeIntent): ShellIntent =
         HomeIntent.RefreshConnections -> ShellIntent.ScanConnections
         is HomeIntent.OpenBinding -> ShellIntent.OpenEditBinding(intent.slotId)
         is HomeIntent.BindingContextMenu -> ShellIntent.BindingContextMenu(intent.slotId, intent.actionId)
+        is HomeIntent.OpenPlayDetail -> ShellIntent.SelectConnection(intent.connectionId, scrollToScreenAndSound = true)
+        is HomeIntent.PlayTile -> ShellIntent.PlayTile(intent.connectionId, intent.appId)
+        is HomeIntent.PlaySoundToggle -> ShellIntent.PlaySoundToggle(intent.connectionId, intent.currentlyOn)
+        is HomeIntent.PlayStop -> ShellIntent.PlayStop(intent.connectionId)
+        is HomeIntent.PlayFix -> ShellIntent.PlayFix(intent.connectionId)
+        is HomeIntent.PlayContextMenu -> ShellIntent.PlayContextMenu(intent.connectionId, intent.actionId)
     }
 
 internal fun bookHingeBoundsFor(posture: Posture): DishHingeBounds =

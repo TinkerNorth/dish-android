@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+package com.tinkernorth.dish.ui.kit
+
+import androidx.annotation.DrawableRes
+import androidx.compose.runtime.Immutable
+import kotlin.math.ceil
+
+@Immutable
+data class DishPlayTileUi(
+    val id: String,
+    val label: String,
+    @param:DrawableRes val iconRes: Int,
+    val isOpenName: Boolean,
+    val isAllApps: Boolean,
+    val running: Boolean,
+    val selected: Boolean,
+    val enabled: Boolean,
+    val spokenLabel: String,
+    val spokenState: String? = null,
+)
+
+@Immutable
+data class DishPlaySoundActionUi(
+    val label: String,
+    @param:DrawableRes val iconRes: Int,
+    val on: Boolean,
+    val enabled: Boolean,
+    val spokenDescription: String,
+)
+
+@Immutable
+data class DishPlayCardUi(
+    val id: String,
+    val name: String,
+    val kindLabel: String,
+    @param:DrawableRes val glyphRes: Int,
+    val address: String? = null,
+    val status: DishStatusUi,
+    val statusPrefix: String? = null,
+    val statusDeviceName: String? = null,
+    val statusTailMuted: String? = null,
+    val spokenCardLabel: String,
+    val tiles: DishList<DishPlayTileUi>,
+    val knownTileNames: DishList<String>,
+    val soundAction: DishPlaySoundActionUi? = null,
+    val stopAction: DishActionUi? = null,
+    val stopSpokenDescription: String? = null,
+    val fixAction: DishActionUi? = null,
+    val fixSpokenDescription: String? = null,
+)
+
+internal fun playRowHeightPxForLines(
+    minTileHeightPx: Int,
+    topPadPx: Int,
+    glyphPx: Int,
+    gapPx: Int,
+    captionLineHeightPx: Float,
+    lines: Int,
+    bottomPadPx: Int,
+): Int = maxOf(minTileHeightPx, ceil(topPadPx + glyphPx + gapPx + lines * captionLineHeightPx + bottomPadPx).toInt())

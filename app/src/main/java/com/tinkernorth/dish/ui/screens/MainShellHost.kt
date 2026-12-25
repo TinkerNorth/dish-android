@@ -20,6 +20,7 @@ import com.tinkernorth.dish.source.connection.generatePin
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.notification.DishNotifications
+import com.tinkernorth.dish.source.screen.ScreenController
 import com.tinkernorth.dish.ui.common.DishNavigator
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
 import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
@@ -112,10 +113,15 @@ internal class MainShellController(
     internal val deps: MainShellDeps,
     internal val navViewModel: MainShellNavigationViewModel,
     internal val hooks: MainShellActivityHooks,
+    internal val playSession: PlaySessionCoordinator? = null,
 ) {
+    internal val screenController: ScreenController? get() = playSession?.screenController
     private val _scrollToTopEvents =
         MutableSharedFlow<DishPlace>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val scrollToTopEvents: SharedFlow<DishPlace> = _scrollToTopEvents.asSharedFlow()
+
+    private val _scrollToScreenAndSoundToken = MutableStateFlow(0)
+    val scrollToScreenAndSoundToken: StateFlow<Int> = _scrollToScreenAndSoundToken
 
     private var nextDeepLinkToken = 0L
 
@@ -287,7 +293,17 @@ internal class MainShellController(
             ShellIntent.AddBluetoothHost -> hooks.addBluetoothHost()
             ShellIntent.OpenGetSatellite -> hooks.openExternalUrl(deps.context.getString(R.string.url_github))
             is ShellIntent.BlockerAction -> hooks.onBlockerAction(intent.blockerId)
-            is ShellIntent.SelectConnection -> requestSelectConnection(intent.connectionId)
+            is ShellIntent.SelectConnection ->
+                if (intent.scrollToScreenAndSound && intent.connectionId != null) {
+                    requestSelectConnectionAtScreenAndSound(intent.connectionId)
+                } else {
+                    requestSelectConnection(intent.connectionId)
+                }
+            is ShellIntent.PlayTile -> handlePlayTile(intent.connectionId, intent.appId, connectionsUi)
+            is ShellIntent.PlaySoundToggle -> handlePlaySoundToggle(intent.connectionId, intent.currentlyOn)
+            is ShellIntent.PlayStop -> handlePlayStop(intent.connectionId)
+            is ShellIntent.PlayFix -> handlePlayFix(intent.connectionId, connectionsUi)
+            is ShellIntent.PlayContextMenu -> handlePlayContextMenu(intent.connectionId, intent.actionId, connectionsUi)
             is ShellIntent.ConnectionPrimary -> handleConnectionPrimary(intent.connectionId, connectionsUi)
             is ShellIntent.ConnectionSecondary -> requestSelectConnection(intent.connectionId)
             is ShellIntent.PcContextMenu -> handlePcContextMenu(intent.connectionId, intent.actionId, connectionsUi)
@@ -393,6 +409,7 @@ internal class MainShellController(
                     ),
             )
         }
+        notifyPlayNavigationChanged()
     }
 
     internal fun openGamepadFromDeepLink(
@@ -428,6 +445,7 @@ internal class MainShellController(
                 pendingNavigation = null,
             )
         }
+        notifyPlayNavigationChanged()
     }
 
     internal fun requestOpenEditBinding(
@@ -473,6 +491,7 @@ internal class MainShellController(
                 pendingBindControllerPicker = null,
             )
         }
+        notifyPlayNavigationChanged()
     }
 
     internal fun requestCloseEditBinding() {
@@ -494,6 +513,7 @@ internal class MainShellController(
                 pendingNavigation = null,
             )
         }
+        notifyPlayNavigationChanged()
     }
 
     internal fun requestSelectController(slotId: String?) {
@@ -541,6 +561,7 @@ internal class MainShellController(
                 pendingNavigation = null,
             )
         }
+        notifyPlayNavigationChanged()
     }
 
     internal fun requestSelectConnection(connectionId: String?) {
@@ -551,8 +572,30 @@ internal class MainShellController(
         selectConnection(connectionId)
     }
 
+    internal fun requestSelectConnectionAtScreenAndSound(connectionId: String) {
+        if (isEditBindingDirty()) {
+            navViewModel.update {
+                it.copy(pendingNavigation = ShellIntent.SelectConnection(connectionId, scrollToScreenAndSound = true))
+            }
+            return
+        }
+        selectConnectionAtScreenAndSound(connectionId)
+    }
+
     internal fun selectConnection(connectionId: String?) {
+        selectConnectionInternal(connectionId, scrollToScreenAndSound = false)
+    }
+
+    internal fun selectConnectionAtScreenAndSound(connectionId: String) {
+        selectConnectionInternal(connectionId, scrollToScreenAndSound = true)
+    }
+
+    private fun selectConnectionInternal(
+        connectionId: String?,
+        scrollToScreenAndSound: Boolean,
+    ) {
         if (state.value.editingBindingSlotId != null) deps.bindingViewModel.clear()
+        if (scrollToScreenAndSound) _scrollToScreenAndSoundToken.value += 1
         navViewModel.update {
             it.copy(
                 place = if (connectionId != null) DishPlace.CONNECTIONS else it.place,
@@ -564,6 +607,16 @@ internal class MainShellController(
                 pendingNavigation = null,
             )
         }
+        notifyPlayNavigationChanged()
+    }
+
+    private fun notifyPlayNavigationChanged() {
+        val current = state.value
+        playSession?.onNavigationChanged(
+            place = current.place,
+            selectedConnectionId = current.selectedConnectionId,
+            editingBinding = current.editingBindingSlotId != null,
+        )
     }
 
     private fun confirmDiscardAndNavigate() {
@@ -575,7 +628,12 @@ internal class MainShellController(
             ShellIntent.CloseEditBinding -> closeEditBindingImmediate()
             is ShellIntent.OpenEditBinding -> openEditBindingImmediate(pending.slotId, pending.preselectedHostId)
             is ShellIntent.SelectController -> selectControllerImmediate(pending.slotId)
-            is ShellIntent.SelectConnection -> selectConnection(pending.connectionId)
+            is ShellIntent.SelectConnection ->
+                if (pending.scrollToScreenAndSound && pending.connectionId != null) {
+                    selectConnectionAtScreenAndSound(pending.connectionId)
+                } else {
+                    selectConnection(pending.connectionId)
+                }
             is ShellIntent.OpenDeepLink ->
                 dispatchDeepLink(
                     deepLink = pending.deepLink,

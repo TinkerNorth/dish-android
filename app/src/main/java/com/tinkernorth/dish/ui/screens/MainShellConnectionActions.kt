@@ -108,6 +108,7 @@ internal fun MainShellController.handlePcDetail(
         PcDetailIntent.EditAddress -> openEditAddressForConnection(connectionId)
         PcDetailIntent.CopyAddress -> copyConnectionAddress(connectionId, connectionsUi)
         is PcDetailIntent.OpenController -> requestOpenEditBinding(intent.slotId)
+        else -> handlePcDetailPlayIntent(connectionId, intent, connectionsUi)
     }
 }
 
@@ -117,7 +118,7 @@ internal fun MainShellController.disconnectConnection(connectionId: String) {
     if (isBluetoothSessionId(connectionId)) deps.btRegistry.disconnect(connectionId)
 }
 
-private fun MainShellController.pairAgainConnection(connectionId: String) {
+internal fun MainShellController.pairAgainConnection(connectionId: String) {
     val rememberedSat = deps.satellite.remembered().firstOrNull { it.id == connectionId }
     if (rememberedSat != null) {
         openPairing(rememberedSat.toDiscovered())
