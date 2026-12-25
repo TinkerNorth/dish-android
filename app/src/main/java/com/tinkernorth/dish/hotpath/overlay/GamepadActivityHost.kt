@@ -45,6 +45,7 @@ class GamepadActivityHost(
     private val inputTiming: FrameworkInputTimingStore,
     reachability: PhysicalReachabilityComposer,
     capabilities: CapabilityComposer,
+    private val isTelevision: Boolean = false,
 ) {
     private val window = activity.window
 
@@ -86,8 +87,12 @@ class GamepadActivityHost(
     }
 
     fun install(notifications: DishNotifications? = null) {
-        padTouchpad.install()
-        activity.lifecycle.addObserver(padTouchpad)
+        if (!isTelevision) {
+            padTouchpad.install()
+            activity.lifecycle.addObserver(padTouchpad)
+        } else {
+            lowPowerManager.suppressStreamingHint()
+        }
         observeScreenHold()
         if (notifications != null) attachNotifications(notifications)
     }
@@ -122,6 +127,7 @@ class GamepadActivityHost(
     }
 
     fun dimNow() {
+        if (isTelevision) return
         lowPowerManager.dimNow()
     }
 
@@ -144,6 +150,7 @@ class GamepadActivityHost(
     }
 
     fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (isTelevision) return false
         if (!acceptsGamepadKey(event.source, event.deviceId, gamepadRegistry.knownPadIds())) return false
         if (inputTiming.enabled) inputTiming.record(event.deviceId, event.eventTime, SystemClock.uptimeMillis())
         PhysicalSlotNative.processGamepadKeyEvent(
@@ -156,6 +163,7 @@ class GamepadActivityHost(
     }
 
     fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (isTelevision) return false
         // A captured touchpad's fingers come this way too (see PadTouchpadCapture) and are
         // the pad's, never a stick: taken first, before the joystick fold below could read
         // their coordinates as axes.
@@ -220,13 +228,14 @@ class GamepadActivityHost(
     }
 
     private fun applyScreenPlan(plan: ScreenPlan) {
-        dims = plan.dims
-        if (plan.keepsScreenOn) {
+        dims = if (isTelevision) false else plan.dims
+        val keepsAwake = if (isTelevision) screenHold.value && !pictureStill.value else plan.keepsScreenOn
+        if (keepsAwake) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
-        lowPowerManager.onLockStateChanged(plan.dims, plan.streaming)
+        lowPowerManager.onLockStateChanged(dims, if (isTelevision) false else plan.streaming)
     }
 
     // Joystick MotionEvents are vsync-batched by default; unbuffered dispatch delivers each sample as it lands.

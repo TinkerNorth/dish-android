@@ -82,9 +82,16 @@ internal fun MainShellController.handlePlayFix(
         PlayCardLinkState.NEEDS_PAIRING,
         PlayCardLinkState.SECURITY_IDENTITY_CHANGED,
         -> pairAgainConnection(connectionId)
-        PlayCardLinkState.SATELLITE_UPDATE_NEEDED,
-        PlayCardLinkState.DISH_UPDATE_NEEDED,
-        -> hooks.openExternalUrl(deps.context.getString(R.string.url_github))
+        PlayCardLinkState.SATELLITE_UPDATE_NEEDED ->
+            hooks.openExternalUrl(
+                deps.context.getString(R.string.url_github),
+                deps.context.getString(R.string.dish_how_to_update),
+            )
+        PlayCardLinkState.DISH_UPDATE_NEEDED ->
+            hooks.openExternalUrl(
+                deps.context.getString(R.string.url_github),
+                deps.context.getString(R.string.dish_update_dish),
+            )
         else -> handleConnectionPrimary(connectionId, connectionsUi)
     }
 }

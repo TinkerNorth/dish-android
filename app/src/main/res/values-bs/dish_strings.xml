@@ -273,4 +273,11 @@
     <string name="dish_pc_sound">Zvuk računara</string>
     <string name="dish_dish_playing_sound">Dish · Reprodukuje zvuk</string>
     <string name="dish_sound_from_s">Zvuk sa %1$s</string>
+    <string name="dish_this_tv">Ovaj TV</string>
+    <string name="dish_nothing_to_play_yet">Još nema ništa za igranje</string>
+    <string name="dish_pair_a_pc_to_play_it_on_this_tv">Upari računar da ga igraš na ovom TV-u.</string>
+    <string name="dish_controllers_connect_through_dish_on_your_phone">Kontroleri se povezuju putem Disha na vašem telefonu.</string>
+    <string name="dish_update_satellite_on_the_pc_to_play_it">Ažurirajte Satellite na računaru da ga igrate.</string>
+    <string name="dish_scan_this_code_or_open_the_address_on_another_device">Skenirajte ovaj kod ili otvorite adresu na drugom uređaju.</string>
+    <string name="dish_qr_code_of_the_address">QR kod adrese</string>
 </resources>

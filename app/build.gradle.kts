@@ -41,6 +41,17 @@ if (firebaseEnabled) {
 // Default stays false so CI tasks, release.yml, and check-builds.sh keep exact single-APK paths.
 val abiSplitEnabled = providers.gradleProperty("dish.abiSplit").orNull == "true"
 
+// Dedicated Google Play Android TV bundle (`-Pdish.playFormFactor=tv`) vs the default Play mobile
+// bundle (`phone`). Uses the same com.tinkernorth.dish package with a non-colliding TV versionCode
+// (+100_000_000) and android.software.leanback required=true so Play's TV track is reviewed
+// independently of phone updates (D-92).
+val playFormFactor = providers.gradleProperty("dish.playFormFactor").orNull?.lowercase() ?: "phone"
+require(playFormFactor == "phone" || playFormFactor == "tv") {
+    "dish.playFormFactor must be 'phone' or 'tv', got '$playFormFactor'"
+}
+val isPlayTvBundle = playFormFactor == "tv"
+val playTvVersionCodeOffset = 100_000_000
+
 // Config-cache safe: git runs inside a ValueSource and env vars come from providers, so the version is
 // not read via process/exec state at configuration time the way System.getenv/ProcessBuilder would be.
 abstract class GitDescribeValueSource : ValueSource<String, ValueSourceParameters.None> {
@@ -149,6 +160,9 @@ android {
         }
         create("play") {
             dimension = "distribution"
+            if (isPlayTvBundle) {
+                versionCode = resolvedVersion.code + playTvVersionCodeOffset
+            }
         }
         create("amazon") {
             dimension = "distribution"
@@ -161,13 +175,18 @@ android {
         getByName("github") {
             kotlin.directories += "src/donate/java"
             res.directories += "src/donate/res"
+            manifest.srcFile("src/universalTv/AndroidManifest.xml")
         }
         getByName("play") {
             kotlin.directories += listOf("src/donate/java", "src/storeUpdates/java")
             res.directories += "src/donate/res"
+            if (isPlayTvBundle) {
+                manifest.srcFile("src/playTv/AndroidManifest.xml")
+            }
         }
         getByName("amazon") {
             kotlin.directories += "src/storeUpdates/java"
+            manifest.srcFile("src/universalTv/AndroidManifest.xml")
         }
         getByName("testGithub") {
             kotlin.directories += "src/testDonate/java"

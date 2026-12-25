@@ -56,6 +56,7 @@
         android:name=".DishApplication"
         android:allowBackup="true"
         android:appCategory="game"
+        android:banner="@drawable/tv_banner"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:enableOnBackInvokedCallback="true"
         android:fullBackupContent="@xml/backup_rules"
@@ -324,6 +325,14 @@
             android:configChanges="keyboardHidden"
             android:parentActivityName=".ui.settings.SettingsActivity"
             tools:targetApi="p" />
+
+        <activity
+            android:name=".ui.web.WebAddressActivity"
+            android:exported="false"
+            android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
+            android:theme="@style/Theme.Dish"
+            android:configChanges="keyboardHidden" />
 
         <service
             android:name=".composer.StreamingService"

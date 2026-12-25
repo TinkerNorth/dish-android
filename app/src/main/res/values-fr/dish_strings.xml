@@ -273,4 +273,11 @@
     <string name="dish_pc_sound">Son du PC</string>
     <string name="dish_dish_playing_sound">Dish · Son en cours</string>
     <string name="dish_sound_from_s">Son de %1$s</string>
+    <string name="dish_this_tv">Cette TV</string>
+    <string name="dish_nothing_to_play_yet">Rien à jouer pour le moment</string>
+    <string name="dish_pair_a_pc_to_play_it_on_this_tv">Associez un PC pour y jouer sur cette TV.</string>
+    <string name="dish_controllers_connect_through_dish_on_your_phone">Les manettes se connectent via Dish sur votre téléphone.</string>
+    <string name="dish_update_satellite_on_the_pc_to_play_it">Mettez à jour Satellite sur le PC pour y jouer.</string>
+    <string name="dish_scan_this_code_or_open_the_address_on_another_device">Scannez ce code ou ouvrez l\'adresse sur un autre appareil.</string>
+    <string name="dish_qr_code_of_the_address">Code QR de l\'adresse</string>
 </resources>

@@ -209,4 +209,11 @@
     <string name="deep_link_binding_missing">Diese Zuordnung ist nicht verfügbar.</string>
     <string name="pc_detail_copy_address">Adresse kopieren</string>
     <string name="pc_detail_address_copied">Adresse kopiert</string>
+    <string name="tv_pin_digit_1">Erste Ziffer von 4</string>
+    <string name="tv_pin_digit_2">Zweite Ziffer von 4</string>
+    <string name="tv_pin_digit_3">Dritte Ziffer von 4</string>
+    <string name="tv_pin_digit_4">Vierte Ziffer von 4</string>
+    <string name="tv_pin_digit_empty">Leer</string>
+    <string name="web_address_title_fallback">Webadresse</string>
+    <string name="connections_empty_hint_tv">Satellite-PCs in deinem Netzwerk erscheinen hier.</string>
 </resources>

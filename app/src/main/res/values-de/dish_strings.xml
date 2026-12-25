@@ -259,4 +259,11 @@
     <string name="dish_pc_sound">PC-Ton</string>
     <string name="dish_dish_playing_sound">Dish · Ton läuft</string>
     <string name="dish_sound_from_s">Ton von %1$s</string>
+    <string name="dish_this_tv">Dieser Fernseher</string>
+    <string name="dish_nothing_to_play_yet">Noch nichts zum Spielen</string>
+    <string name="dish_pair_a_pc_to_play_it_on_this_tv">Kopple einen PC, um ihn auf diesem Fernseher zu spielen.</string>
+    <string name="dish_controllers_connect_through_dish_on_your_phone">Controller verbinden sich über Dish auf deinem Smartphone.</string>
+    <string name="dish_update_satellite_on_the_pc_to_play_it">Aktualisiere Satellite auf dem PC, um ihn zu spielen.</string>
+    <string name="dish_scan_this_code_or_open_the_address_on_another_device">Scanne diesen Code oder öffne die Adresse auf einem anderen Gerät.</string>
+    <string name="dish_qr_code_of_the_address">QR-Code der Adresse</string>
 </resources>

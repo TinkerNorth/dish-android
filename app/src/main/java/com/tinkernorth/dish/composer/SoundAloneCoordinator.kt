@@ -14,6 +14,7 @@ import com.tinkernorth.dish.core.model.ScreenPlace
 import com.tinkernorth.dish.core.model.SoundRoute
 import com.tinkernorth.dish.source.screen.PcScreen
 import com.tinkernorth.dish.source.screen.ScreenController
+import com.tinkernorth.dish.source.system.TvFormFactor
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -99,7 +100,24 @@ class SoundAloneCoordinator
         private val mediaSession: SoundMediaSession,
         private val serviceLiveness: StreamingServiceLiveness,
         private val scope: CoroutineScope,
+        private val tvFormFactor: TvFormFactor,
     ) {
+        internal constructor(
+            context: Context,
+            screenController: ScreenController,
+            hub: ConnectionCoordinator,
+            mediaSession: SoundMediaSession,
+            serviceLiveness: StreamingServiceLiveness,
+            scope: CoroutineScope,
+        ) : this(
+            context = context,
+            screenController = screenController,
+            hub = hub,
+            mediaSession = mediaSession,
+            serviceLiveness = serviceLiveness,
+            scope = scope,
+            tvFormFactor = TvFormFactor(isTelevision = false),
+        )
         private val _state = MutableStateFlow<SoundAloneState>(SoundAloneState.Hidden)
         val state: StateFlow<SoundAloneState> = _state.asStateFlow()
 
@@ -107,7 +125,7 @@ class SoundAloneCoordinator
         private var job: Job? = null
 
         fun start() {
-            if (job != null) return
+            if (tvFormFactor.isTelevision || job != null) return
             mediaSession.setCallbacks(onPlay = ::playFromControl, onPause = ::pauseFromControl)
             job =
                 scope.launch {
@@ -115,9 +133,11 @@ class SoundAloneCoordinator
                 }
         }
 
-        fun syncSessionToken(current: SoundAloneState): MediaSession.Token? = mediaSession.sync(current)
+        fun syncSessionToken(current: SoundAloneState): MediaSession.Token? =
+            if (tvFormFactor.isTelevision) null else mediaSession.sync(current)
 
         fun togglePlayPauseFromNotification() {
+            if (tvFormFactor.isTelevision) return
             when (_state.value) {
                 is SoundAloneState.Playing -> pauseFromControl()
                 is SoundAloneState.Paused -> playFromControl()
@@ -126,11 +146,13 @@ class SoundAloneCoordinator
         }
 
         fun pauseFromControl() {
+            if (tvFormFactor.isTelevision) return
             val playing = _state.value as? SoundAloneState.Playing ?: return
             pause(playing.connectionId, playing.pcName)
         }
 
         fun pauseFromSystem(connectionId: String) {
+            if (tvFormFactor.isTelevision) return
             val playing = _state.value as? SoundAloneState.Playing
             if (playing != null && playing.connectionId == connectionId) {
                 pause(playing.connectionId, playing.pcName)
@@ -140,6 +162,7 @@ class SoundAloneCoordinator
         }
 
         fun playFromControl() {
+            if (tvFormFactor.isTelevision) return
             val paused = _state.value as? SoundAloneState.Paused ?: return
             pendingPauseStreamId = null
             scope.launch { screenController.takeTheSoundHere(paused.connectionId) }
@@ -192,6 +215,7 @@ class SoundAloneCoordinator
         }
 
         private fun reconcile(pair: Pair<Map<String, PcScreen>, List<ConnectionSummary>>) {
+            if (tvFormFactor.isTelevision) return
             val (screens, connections) = pair
             val ignoring = pendingPauseStreamId
             if (ignoring != null && screens.values.none { it.viewing?.streamId == ignoring }) {

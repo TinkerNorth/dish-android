@@ -97,6 +97,11 @@ abstract class BaseGamepadHostActivity : AppCompatActivity() {
 
     protected fun openExternalUrl(url: String) = openExternalLink(url, notifications)
 
+    protected fun openExternalUrl(
+        url: String,
+        title: String,
+    ) = openExternalLink(url, notifications, title = title)
+
     protected fun <B : ViewBinding> setScaffoldContent(inflate: (LayoutInflater, ViewGroup, Boolean) -> B): B {
         val scaffold = ScreenScaffoldBinding.inflate(layoutInflater)
         setContentView(scaffold.root)

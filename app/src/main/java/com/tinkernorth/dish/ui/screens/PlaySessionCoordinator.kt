@@ -21,6 +21,7 @@ import com.tinkernorth.dish.core.model.ScreenPlace
 import com.tinkernorth.dish.source.screen.PcScreen
 import com.tinkernorth.dish.source.screen.ScreenController
 import com.tinkernorth.dish.source.screen.ScreenResult
+import com.tinkernorth.dish.source.system.TvFormFactor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -112,13 +113,15 @@ class PlaySessionCoordinator internal constructor(
     private val hub: ConnectionCoordinator,
     private val scope: CoroutineScope,
     private val clockMs: () -> Long,
+    private val isTelevision: Boolean = false,
 ) {
     @Inject
     constructor(
         screenController: ScreenController,
         hub: ConnectionCoordinator,
         scope: CoroutineScope,
-    ) : this(screenController, hub, scope, System::currentTimeMillis)
+        tvFormFactor: TvFormFactor,
+    ) : this(screenController, hub, scope, System::currentTimeMillis, tvFormFactor.isTelevision)
 
     private val _state = MutableStateFlow(PlaySessionUiState())
     val state: StateFlow<PlaySessionUiState> = _state.asStateFlow()
@@ -263,14 +266,16 @@ class PlaySessionCoordinator internal constructor(
         clearLocalEnding(connectionId)
         clearPendingPlay(connectionId)
         scope.launch {
-            applyPlayAutoBind(
-                hub = hub,
-                connectionId = connectionId,
-                pcName = bindContext.pcName,
-                candidates = bindContext.candidates,
-                usedSlots = bindContext.usedSlots,
-                maxSlots = bindContext.maxSlots,
-            )
+            if (!isTelevision) {
+                applyPlayAutoBind(
+                    hub = hub,
+                    connectionId = connectionId,
+                    pcName = bindContext.pcName,
+                    candidates = bindContext.candidates,
+                    usedSlots = bindContext.usedSlots,
+                    maxSlots = bindContext.maxSlots,
+                )
+            }
             when (screenController.showHere(connectionId)) {
                 ScreenResult.DONE -> _events.tryEmit(PlayUiEvent.OpenPlaySurface(connectionId))
                 ScreenResult.NO_DECODER,
@@ -323,6 +328,7 @@ class PlaySessionCoordinator internal constructor(
         connectionId: String,
         currentlyOn: Boolean,
     ) {
+        if (isTelevision && screenController.screens.screenOf(connectionId)?.viewing?.picture == null) return
         scope.launch {
             val result =
                 if (currentlyOn) {
@@ -365,6 +371,7 @@ class PlaySessionCoordinator internal constructor(
      * one-shot tier-4 message once, and marks it acknowledged on [ScreenController].
      */
     fun flushSoundEndedMessagesWhileInView(screens: Map<String, PcScreen>) {
+        if (isTelevision) return
         for ((id, screen) in screens) {
             val message = soundEndedMessageFor(screen.ended) ?: continue
             screenController.acknowledgeTheEnd(id)
@@ -380,22 +387,36 @@ class PlaySessionCoordinator internal constructor(
         val before = screenController.screens.screenOf(connectionId)
         val videoBefore = before?.state?.video
         val willLandHere =
-            videoBefore == null ||
+            isTelevision ||
+                videoBefore == null ||
                 videoBefore == ScreenPlace.Nowhere ||
                 (videoBefore == ScreenPlace.Here && before.viewing?.picture == null)
         val undoToken =
-            applyPlayAutoBind(
-                hub = hub,
-                connectionId = connectionId,
-                pcName = bindContext.pcName,
-                candidates = bindContext.candidates,
-                usedSlots = bindContext.usedSlots,
-                maxSlots = bindContext.maxSlots,
-            )
-        when (screenController.play(connectionId, appId)) {
+            if (isTelevision) {
+                null
+            } else {
+                applyPlayAutoBind(
+                    hub = hub,
+                    connectionId = connectionId,
+                    pcName = bindContext.pcName,
+                    candidates = bindContext.candidates,
+                    usedSlots = bindContext.usedSlots,
+                    maxSlots = bindContext.maxSlots,
+                )
+            }
+        val result =
+            if (isTelevision) {
+                screenController.playHere(connectionId, appId)
+            } else {
+                screenController.play(connectionId, appId)
+            }
+        when (result) {
             ScreenResult.DONE -> {
                 val after = screenController.screens.screenOf(connectionId)
-                val openedHere = after?.viewing?.picture != null || (willLandHere && after?.state?.video == ScreenPlace.Here)
+                val openedHere =
+                    isTelevision ||
+                        after?.viewing?.picture != null ||
+                        (willLandHere && after?.state?.video == ScreenPlace.Here)
                 if (openedHere) {
                     _events.tryEmit(PlayUiEvent.OpenPlaySurface(connectionId))
                 } else if (undoToken != null) {

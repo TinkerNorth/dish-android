@@ -111,14 +111,14 @@ class HelpActivity : BaseGamepadHostActivity() {
         binding.cardRowHelpPrivacy.cardRowTitle.setText(R.string.help_view_privacy_policy)
         binding.cardRowHelpPrivacy.cardRowSubtitle.text = hostLabel(getString(R.string.url_privacy_policy))
         binding.cardHelpPrivacy.setOnClickListener {
-            openExternalUrl(getString(R.string.url_privacy_policy))
+            openExternalUrl(getString(R.string.url_privacy_policy), getString(R.string.help_view_privacy_policy))
         }
 
         binding.cardRowHelpGithub.cardRowIcon.setImageResource(R.drawable.ic_open_in_new)
         binding.cardRowHelpGithub.cardRowTitle.setText(R.string.help_view_github)
         binding.cardRowHelpGithub.cardRowSubtitle.text = hostLabel(getString(R.string.url_github))
         binding.cardHelpGithub.setOnClickListener {
-            openExternalUrl(getString(R.string.url_github))
+            openExternalUrl(getString(R.string.url_github), getString(R.string.help_view_github))
         }
     }
 

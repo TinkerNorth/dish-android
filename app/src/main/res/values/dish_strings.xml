@@ -289,4 +289,11 @@
     <string name="dish_pc_sound">PC sound</string>
     <string name="dish_dish_playing_sound">Dish · Playing sound</string>
     <string name="dish_sound_from_s">Sound from %1$s</string>
+    <string name="dish_this_tv">This TV</string>
+    <string name="dish_nothing_to_play_yet">Nothing to play yet</string>
+    <string name="dish_pair_a_pc_to_play_it_on_this_tv">Pair a PC to play it on this TV.</string>
+    <string name="dish_controllers_connect_through_dish_on_your_phone">Controllers connect through Dish on your phone.</string>
+    <string name="dish_update_satellite_on_the_pc_to_play_it">Update Satellite on the PC to play it.</string>
+    <string name="dish_scan_this_code_or_open_the_address_on_another_device">Scan this code or open the address on another device.</string>
+    <string name="dish_qr_code_of_the_address">QR code of the address</string>
 </resources>

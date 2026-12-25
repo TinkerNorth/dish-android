@@ -31,6 +31,7 @@ import com.tinkernorth.dish.ui.setup.EXTRA_CONNECTION_ID
 import com.tinkernorth.dish.ui.setup.EXTRA_INPUT_TYPE
 import com.tinkernorth.dish.ui.setup.EXTRA_SLOT_ID
 import com.tinkernorth.dish.ui.setup.SetupInputActivity
+import com.tinkernorth.dish.ui.web.WebAddressActivity
 
 // Activity destinations can't carry <action> children, so navigate by destination id, not action id.
 // Drives ActivityNavigator directly instead of NavController: setGraph() auto-navigates to the start
@@ -277,6 +278,19 @@ class DishNavigator(
 
     fun toNativeUnavailable() {
         go(R.id.nativeUnavailableActivity)
+    }
+
+    fun toWebAddress(
+        title: String,
+        url: String,
+    ) {
+        go(
+            R.id.webAddressActivity,
+            Bundle().apply {
+                putString(WebAddressActivity.EXTRA_TITLE, title)
+                putString(WebAddressActivity.EXTRA_URL, url)
+            },
+        )
     }
 }
 

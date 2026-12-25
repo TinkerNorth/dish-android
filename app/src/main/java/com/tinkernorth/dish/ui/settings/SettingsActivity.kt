@@ -91,7 +91,8 @@ class SettingsActivity : BaseGamepadHostActivity() {
             SettingsIntent.TurnOnNotifications -> notificationsAsk.turnOn()
             SettingsIntent.OpenDiagnostics -> nav.toDiagnostics()
             is SettingsIntent.SetCrashReporting -> viewModel.setCrashReporting(intent.enabled)
-            SettingsIntent.OpenPrivacyPolicy -> openExternalUrl(getString(R.string.url_privacy_policy))
+            SettingsIntent.OpenPrivacyPolicy ->
+                openExternalUrl(getString(R.string.url_privacy_policy), getString(R.string.menu_privacy_policy))
             SettingsIntent.OpenLicenses -> nav.toLicenses()
             SettingsIntent.OpenSupportDish -> nav.toDonate()
             else -> Unit

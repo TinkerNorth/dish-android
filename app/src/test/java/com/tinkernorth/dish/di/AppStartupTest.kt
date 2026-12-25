@@ -10,6 +10,7 @@ import com.tinkernorth.dish.composer.ScreenSoundFocus
 import com.tinkernorth.dish.composer.SoundAloneCoordinator
 import com.tinkernorth.dish.composer.StreamingActions
 import com.tinkernorth.dish.composer.StreamingLifecycle
+import com.tinkernorth.dish.composer.StreamingServiceController
 import com.tinkernorth.dish.source.audio.MicEngine
 import com.tinkernorth.dish.source.audio.SpeakerEngine
 import com.tinkernorth.dish.source.notification.NotificationAccessSource
@@ -18,9 +19,13 @@ import com.tinkernorth.dish.source.notification.StoppedNotice
 import com.tinkernorth.dish.source.screen.ScreenController
 import com.tinkernorth.dish.source.store.ThemePreferenceStore
 import com.tinkernorth.dish.source.system.BackgroundPlayLedger
+import com.tinkernorth.dish.source.system.DishShortcutsController
 import com.tinkernorth.dish.source.system.MicPermissionGate
 import com.tinkernorth.dish.source.system.PresenceSource
+import com.tinkernorth.dish.source.system.TvFormFactor
 import com.tinkernorth.dish.source.update.UpdateNotices
+import com.tinkernorth.dish.ui.system.DishTileStateObserver
+import com.tinkernorth.dish.ui.widget.DishWidgetUpdater
 import io.mockk.mockk
 import io.mockk.verify
 import io.mockk.verifyOrder
@@ -123,7 +128,7 @@ class AppStartupTest {
         val updates = mockk<UpdateNotices>(relaxed = true)
         val screens = mockk<Lifecycle>(relaxed = true)
 
-        ProcessDefaultsInitializer(theme, channels, access, stopped, crash, updates).install(screens)
+        ProcessDefaultsInitializer(theme, channels, access, stopped, crash, updates, TvFormFactor(isTelevision = false)).install(screens)
 
         verifyOrder {
             theme.applyPersistedMode()
@@ -206,6 +211,7 @@ class AppStartupTest {
             screen,
             soundAlone,
             soundFocus,
+            TvFormFactor(isTelevision = false),
         ).install(context)
 
         verify(exactly = 1) { screen.start() }
@@ -214,17 +220,75 @@ class AppStartupTest {
     }
 
     @Test
+    fun `TV startup omits soundAlone, notifications, background service, controller DB, and system ecosystem`() {
+        val tv = TvFormFactor(isTelevision = true)
+        val channels = mockk<NotificationChannels>(relaxed = true)
+        val access = mockk<NotificationAccessSource>(relaxed = true)
+        val stopped = mockk<StoppedNotice>(relaxed = true)
+        val screens = mockk<Lifecycle>(relaxed = true)
+        ProcessDefaultsInitializer(mockk(relaxed = true), channels, access, stopped, mockk(relaxed = true), mockk(relaxed = true), tv)
+            .install(screens)
+        verify(exactly = 0) { channels.declare() }
+        verify(exactly = 0) { access.install() }
+
+        val screen = mockk<ScreenController>(relaxed = true)
+        val soundAlone = mockk<SoundAloneCoordinator>(relaxed = true)
+        val soundFocus = mockk<ScreenSoundFocus>(relaxed = true)
+        val streaming = mockk<Lifecycle>(relaxed = true)
+        val ctx =
+            NativeStartupContext(
+                application = mockk<Application>(relaxed = true),
+                screens = screens,
+                streaming = streaming,
+                processScope = CoroutineScope(SupervisorJob()),
+            )
+        SessionObserversInitializer(
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            screen,
+            soundAlone,
+            soundFocus,
+            tv,
+        ).install(ctx)
+        verify(exactly = 1) { screen.start() }
+        verify(exactly = 0) { soundAlone.start() }
+
+        val serviceCtrl = mockk<StreamingServiceController>(relaxed = true)
+        BackgroundLifecycleInitializer(
+            mockk(relaxed = true),
+            serviceCtrl,
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            tv,
+        ).install(ctx)
+        verify(exactly = 0) { streaming.addObserver(serviceCtrl) }
+
+        val shortcuts = mockk<DishShortcutsController>(relaxed = true)
+        val tiles = mockk<DishTileStateObserver>(relaxed = true)
+        val widgets = mockk<DishWidgetUpdater>(relaxed = true)
+        SystemEcosystemInitializer(shortcuts, tiles, widgets, tv).install(ctx)
+        verify(exactly = 0) { shortcuts.start() }
+        verify(exactly = 0) { tiles.start() }
+        verify(exactly = 0) { widgets.start() }
+    }
+
+    @Test
     fun `real initializers declare strictly ordered phases`() {
+        val phone = TvFormFactor(isTelevision = false)
         val streamingCore = StreamingCoreInitializer(mockk(), mockk(), mockk(), mockk())
-        val sessions = SessionObserversInitializer(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk())
+        val sessions = SessionObserversInitializer(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), phone)
         val hardware = HardwareInputInitializer(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk())
         val inputLifecycle = InputLifecycleObserversInitializer(mockk(), mockk(), mockk(), mockk(), mockk())
-        val bluetooth = BluetoothObserversInitializer(mockk(), mockk(), mockk())
+        val bluetooth = BluetoothObserversInitializer(mockk(), mockk(), mockk(), phone)
         val audio = AudioEnginesInitializer(mockk(), mockk(), mockk())
         val bridges = NativeBridgesInitializer(mockk(), mockk(), mockk(), mockk(), mockk())
-        val background = BackgroundLifecycleInitializer(mockk(), mockk(), mockk(), mockk(), mockk())
-        val diagnostics = DiagnosticsAndDatabaseInitializer(mockk(), mockk(), mockk(), mockk(), mockk(), mockk())
-        val ecosystem = SystemEcosystemInitializer(mockk(), mockk(), mockk())
+        val background = BackgroundLifecycleInitializer(mockk(), mockk(), mockk(), mockk(), mockk(), phone)
+        val diagnostics = DiagnosticsAndDatabaseInitializer(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), phone)
+        val ecosystem = SystemEcosystemInitializer(mockk(), mockk(), mockk(), phone)
 
         val orders =
             listOf(

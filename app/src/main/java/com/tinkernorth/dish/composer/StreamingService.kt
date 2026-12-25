@@ -24,6 +24,7 @@ import com.tinkernorth.dish.source.notification.NotificationAccess
 import com.tinkernorth.dish.source.notification.NotificationAccessSource
 import com.tinkernorth.dish.source.notification.StoppedNotice
 import com.tinkernorth.dish.source.system.TileSupport
+import com.tinkernorth.dish.source.system.isTelevision
 import com.tinkernorth.dish.source.system.tileSupportFor
 import com.tinkernorth.dish.source.usb.UsbController
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
@@ -83,6 +84,10 @@ class StreamingService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        if (isTelevision()) {
+            stopSelf()
+            return
+        }
         cachedTileSupport =
             tileSupportFor(Build.VERSION.SDK_INT, packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE))
         handle.attach(this)

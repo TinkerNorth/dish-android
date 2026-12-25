@@ -273,4 +273,11 @@
     <string name="dish_pc_sound">Som do PC</string>
     <string name="dish_dish_playing_sound">Dish · Reproduzindo som</string>
     <string name="dish_sound_from_s">Som de %1$s</string>
+    <string name="dish_this_tv">Esta TV</string>
+    <string name="dish_nothing_to_play_yet">Nada para jogar ainda</string>
+    <string name="dish_pair_a_pc_to_play_it_on_this_tv">Emparelhe um PC para jogar nesta TV.</string>
+    <string name="dish_controllers_connect_through_dish_on_your_phone">Os controles se conectam pelo Dish no seu celular.</string>
+    <string name="dish_update_satellite_on_the_pc_to_play_it">Atualize o Satellite no PC para jogar.</string>
+    <string name="dish_scan_this_code_or_open_the_address_on_another_device">Escaneie este código ou abra o endereço em outro dispositivo.</string>
+    <string name="dish_qr_code_of_the_address">Código QR do endereço</string>
 </resources>

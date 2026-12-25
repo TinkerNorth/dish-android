@@ -486,6 +486,7 @@ nav.toPadArrange(skin = GamepadSkin.DualSense)
 | `licensesActivity` | `LicensesActivity` | none |
 | `nativeUnavailableActivity` | `NativeUnavailableActivity` | none |
 | `donateActivity` | `DonateActivity` (one per flavor) | none |
+| `webAddressActivity` | `WebAddressActivity` | `extra_web_title`, `extra_web_url` |
 
 **Deep links**: NOT declared in the graph. The navigation runtime's lint
 check (`DeepLinkInActivityDestination`) flags `<deepLink>` on `<activity>`

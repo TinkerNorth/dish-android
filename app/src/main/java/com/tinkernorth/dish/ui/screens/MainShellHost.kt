@@ -100,6 +100,7 @@ internal class MainShellDeps(
     val notifications: DishNotifications,
     val nav: DishNavigator,
     val localNetworkNeedsPermission: StateFlow<Boolean> = MutableStateFlow(false),
+    val isTelevision: Boolean = false,
 ) {
     val mainViewModel: MainViewModel get() = viewModels.main
     val connectionsViewModel: ConnectionsViewModel get() = viewModels.connections
@@ -290,8 +291,12 @@ internal class MainShellController(
             ShellIntent.OpenAddAddressSheet -> openAddAddressSheet()
             ShellIntent.DismissAddAddressSheet ->
                 navViewModel.update { it.copy(showAddAddressSheet = false, addAddressPrefill = null) }
-            ShellIntent.AddBluetoothHost -> hooks.addBluetoothHost()
-            ShellIntent.OpenGetSatellite -> hooks.openExternalUrl(deps.context.getString(R.string.url_github))
+            ShellIntent.AddBluetoothHost -> if (!deps.isTelevision) hooks.addBluetoothHost()
+            ShellIntent.OpenGetSatellite ->
+                hooks.openExternalUrl(
+                    deps.context.getString(R.string.url_github),
+                    deps.context.getString(R.string.connections_get_satellite),
+                )
             is ShellIntent.BlockerAction -> hooks.onBlockerAction(intent.blockerId)
             is ShellIntent.SelectConnection ->
                 if (intent.scrollToScreenAndSound && intent.connectionId != null) {
@@ -403,7 +408,7 @@ internal class MainShellController(
                 showAddAddressSheet = true,
                 addAddressPrefill =
                     AddAddressPrefill(
-                        kind = link.kind ?: AddHostTargetKind.SATELLITE,
+                        kind = if (deps.isTelevision) AddHostTargetKind.SATELLITE else link.kind ?: AddHostTargetKind.SATELLITE,
                         host = link.host.orEmpty(),
                         udpPort = link.udpPort.orEmpty(),
                     ),
@@ -802,6 +807,11 @@ internal interface MainShellActivityHooks {
     fun pairMoonlight(host: MoonlightHost)
 
     fun openExternalUrl(url: String)
+
+    fun openExternalUrl(
+        url: String,
+        title: String,
+    ) = openExternalUrl(url)
 
     fun showUnbindUndoToast(token: UnboundUndoToken)
 }

@@ -11,6 +11,7 @@ import androidx.lifecycle.LifecycleOwner
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.lowpower.LowPowerSignal
+import com.tinkernorth.dish.source.system.TvFormFactor
 import com.tinkernorth.dish.source.system.isGranted
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -126,6 +127,7 @@ class ForegroundDiscoveryCoordinator
         private val play: PlayComposer,
         private val lowPowerSignal: LowPowerSignal = LowPowerSignal(),
         private val localNetworkProbe: LocalNetworkProbe,
+        private val tvFormFactor: TvFormFactor = TvFormFactor(isTelevision = false),
     ) : DefaultLifecycleObserver {
         @Inject
         constructor(
@@ -135,6 +137,7 @@ class ForegroundDiscoveryCoordinator
             moonlight: MoonlightConnectionManager,
             play: PlayComposer,
             lowPowerSignal: LowPowerSignal,
+            tvFormFactor: TvFormFactor,
         ) : this(
             scope = scope,
             satellite = satellite,
@@ -142,6 +145,7 @@ class ForegroundDiscoveryCoordinator
             play = play,
             lowPowerSignal = lowPowerSignal,
             localNetworkProbe = AndroidLocalNetworkProbe(context),
+            tvFormFactor = tvFormFactor,
         )
 
         private var policy = initialPolicyState(localNetworkProbe, lowPowerSignal.state.value)
@@ -286,11 +290,13 @@ class ForegroundDiscoveryCoordinator
             return granted
         }
 
-        /** Triggers an immediate foreground probe across Satellite and Moonlight if permitted. */
+        /** Triggers an immediate foreground probe across Satellite (and Moonlight on handhelds) if permitted. */
         fun scanNow(): Boolean {
             if (!refreshPermission()) return false
             satellite.startDiscovery()
-            moonlight.startDiscovery()
+            if (tvFormFactor.policy.supportsMoonlight) {
+                moonlight.startDiscovery()
+            }
             return true
         }
 
@@ -325,7 +331,9 @@ class ForegroundDiscoveryCoordinator
             if (!shouldKeepRunning) {
                 jobToCancel?.cancel()
                 satellite.stopDiscovery()
-                moonlight.stopDiscovery()
+                if (tvFormFactor.policy.supportsMoonlight) {
+                    moonlight.stopDiscovery()
+                }
             }
         }
 
@@ -334,9 +342,14 @@ class ForegroundDiscoveryCoordinator
                 if (!refreshPermission()) return
                 coroutineScope {
                     val satJob = launch(start = CoroutineStart.UNDISPATCHED) { satellite.sweepDiscoveryOnce() }
-                    val mlJob = launch(start = CoroutineStart.UNDISPATCHED) { moonlight.sweepDiscoveryOnce() }
+                    val mlJob =
+                        if (tvFormFactor.policy.supportsMoonlight) {
+                            launch(start = CoroutineStart.UNDISPATCHED) { moonlight.sweepDiscoveryOnce() }
+                        } else {
+                            null
+                        }
                     satJob.join()
-                    mlJob.join()
+                    mlJob?.join()
                 }
                 delay(FOREGROUND_SWEEP_INTERVAL_MS)
             }

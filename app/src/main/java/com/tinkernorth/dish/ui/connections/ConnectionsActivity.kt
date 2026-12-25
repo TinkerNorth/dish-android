@@ -184,7 +184,8 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
         localNetworkPermissionLauncher.launch(PERMISSION)
     }
 
-    internal fun openGetSatellite() = openExternalLink(getString(R.string.url_github), notifications)
+    internal fun openGetSatellite() =
+        openExternalLink(getString(R.string.url_github), notifications, getString(R.string.connections_get_satellite))
 
     internal fun handleBlockerAction(blockerId: String) = btPairingFlow.handleBlockerAction(blockerId, blockerFeed)
 
@@ -399,7 +400,10 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
             PcActionKind.CANCEL -> satellite.disconnect(row.summary.id)
             PcActionKind.PAIR, PcActionKind.PAIR_AGAIN -> openPairingById(row.summary.id)
             PcActionKind.OPEN_MOUSE -> openMouseForRow(row)
-            PcActionKind.HOW_TO_UPDATE, PcActionKind.UPDATE_DISH -> openExternalLink(getString(R.string.url_github), notifications)
+            PcActionKind.HOW_TO_UPDATE ->
+                openExternalLink(getString(R.string.url_github), notifications, getString(R.string.dish_how_to_update))
+            PcActionKind.UPDATE_DISH ->
+                openExternalLink(getString(R.string.url_github), notifications, getString(R.string.dish_update_dish))
         }
     }
 

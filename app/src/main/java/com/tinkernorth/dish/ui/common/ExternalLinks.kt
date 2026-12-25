@@ -3,20 +3,35 @@
 package com.tinkernorth.dish.ui.common
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import androidx.core.net.toUri
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.source.notification.DishNotifications
+import com.tinkernorth.dish.source.system.isTelevision
 
-// The one place a browser intent is built. A device without a browser (a TV
-// box, a locked-down profile) throws on startActivity, and ExternalLinkGuardTest
-// pins every ACTION_VIEW under ui/ to this helper so that failure is always a
-// warning instead of a crash. Screens that are not a BaseGamepadHostActivity
-// (the main screen extends the game SDK's activity) call it directly.
+internal enum class ExternalLinkTarget {
+    TV_WEB_ADDRESS,
+    BROWSER,
+}
+
+internal fun externalLinkTargetFor(isTelevision: Boolean): ExternalLinkTarget =
+    if (isTelevision) ExternalLinkTarget.TV_WEB_ADDRESS else ExternalLinkTarget.BROWSER
+
+// The one place a browser intent is built. On a TV (Google TV, Android TV, Fire TV), Dish never
+// opens a browser and instead routes every external link to the in-app QR and web address screen
+// (D-92). On phones and tablets, ExternalLinkGuardTest pins every ACTION_VIEW under ui/ to this
+// helper so a device without a browser fails with a warning instead of a crash.
 fun Activity.openExternalLink(
     url: String,
     notifications: DishNotifications,
+    title: String? = null,
 ) {
+    if (externalLinkTargetFor(isTelevision()) == ExternalLinkTarget.TV_WEB_ADDRESS) {
+        val resolvedTitle = title?.takeIf { it.isNotBlank() } ?: defaultWebAddressTitleFor(this, url)
+        DishNavigator(this).toWebAddress(title = resolvedTitle, url = url)
+        return
+    }
     val intent =
         Intent(Intent.ACTION_VIEW, url.toUri())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -29,3 +44,14 @@ fun Activity.openExternalLink(
             )
         }
 }
+
+internal fun defaultWebAddressTitleFor(
+    context: Context,
+    url: String,
+): String =
+    when {
+        url == context.getString(R.string.url_privacy_policy) -> context.getString(R.string.menu_privacy_policy)
+        url.contains("/releases") -> context.getString(R.string.dish_how_to_update)
+        url == context.getString(R.string.url_github) -> context.getString(R.string.dish_how_to_update)
+        else -> context.getString(R.string.web_address_title_fallback)
+    }
