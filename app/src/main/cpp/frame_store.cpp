@@ -72,8 +72,9 @@ FrameStore::Slot* FrameStore::takeSlot(const uint32_t frame) noexcept {
     Slot* oldest = oldestPending();
     if (oldest == nullptr || !isNewer32(frame, oldest->frame)) return nullptr;
     uint32_t gap = 0;
-    if (holdsReference_ && givenUp_ == 0 && firstGapIn(settled_ + 1, oldest->frame, gap))
+    if (holdsReference_ && givenUp_ == 0 && firstGapIn(settled_ + 1, oldest->frame, gap)) {
         givenUp_ = gap;
+    }
     if (oldest->state == State::Complete) ++wholeGivenUp_;
     settled_ = oldest->frame;
     return oldest;
