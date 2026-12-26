@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <deque>
 #include <functional>
 #include <memory>
@@ -46,6 +47,19 @@ struct FakeDecoder {
     int moves = 0;
     bool refusesToMove = false;
     bool refusesToDecode = false;
+    std::condition_variable gateCv;
+    int32_t holdReleaseOutput = -1;
+    bool releaseHeld = false;
+    bool releaseGateOpen = false;
+    std::atomic<int> waitedOutputsDelivered{0};
+
+    void openReleaseGate() {
+        {
+            const std::lock_guard<std::mutex> lock(mutex);
+            releaseGateOpen = true;
+        }
+        gateCv.notify_all();
+    }
 
     template <typename T> T read(const std::function<T(const FakeDecoder&)>& what) const {
         const std::lock_guard<std::mutex> lock(mutex);
@@ -108,7 +122,12 @@ class FakePort : public PictureDecoder {
         return true;
     }
     bool release(const int32_t output, const bool show) override {
-        const std::lock_guard<std::mutex> lock(fake_.mutex);
+        std::unique_lock<std::mutex> lock(fake_.mutex);
+        if (output == fake_.holdReleaseOutput) {
+            fake_.releaseHeld = true;
+            fake_.gateCv.notify_all();
+            fake_.gateCv.wait(lock, [&] { return fake_.releaseGateOpen; });
+        }
         fake_.released.emplace_back(output, show);
         return true;
     }
@@ -127,13 +146,14 @@ class FakePort : public PictureDecoder {
 // The same decoder, waited on as those of Android 7 and 8 are.
 class FakeWaitingPort final : public WaitingCodec {
   public:
-    explicit FakeWaitingPort(FakeDecoder& fake) : port_(fake) {}
+    explicit FakeWaitingPort(FakeDecoder& fake) : fake_(fake), port_(fake) {}
     const std::string& name() const override { return port_.name(); }
     uint32_t steps() const override { return port_.steps(); }
     bool start(const uint32_t step, ANativeWindow* window) override {
         // A codec is made anew for each run and knows nothing of the one before.
         said_ = std::make_unique<DecoderEvents>();
         halted_ = false;
+        hadOutput_ = false;
         return port_.start(step, window, *said_);
     }
     int32_t waitForInput() override {
@@ -142,8 +162,15 @@ class FakeWaitingPort final : public WaitingCodec {
         return input;
     }
     DecoderOutput waitForOutput() override {
+        // The next waitForOutput() call runs strictly after WaitingDecoder::takeOutput() finished
+        // forwarding the previous output into PictureThread's queue.
+        if (hadOutput_) {
+            fake_.waitedOutputsDelivered.fetch_add(1, std::memory_order_release);
+            hadOutput_ = false;
+        }
         DecoderOutput output{NONE, 0, false};
         waitFor([&] { return said_->outputs.tryPop(output); });
+        hadOutput_ = output.index != NONE;
         return output;
     }
     bool moveTo(ANativeWindow* window) override { return port_.moveTo(window); }
@@ -163,9 +190,11 @@ class FakeWaitingPort final : public WaitingCodec {
         }
     }
 
+    FakeDecoder& fake_;
     FakePort port_;
     std::unique_ptr<DecoderEvents> said_;
     std::atomic<bool> halted_{true};
+    bool hadOutput_ = false;
 };
 
 // Everything below is held to both drivers.
@@ -192,6 +221,8 @@ class Pictures : public ::testing::TestWithParam<MediaPath> {
         letGo = 0;
         begin();
     }
+
+    void TearDown() override { fake.openReleaseGate(); }
 
     void begin() {
         thread = std::make_unique<PictureThread>(link, counters, clock, windows, driver(), ladder);
@@ -277,20 +308,34 @@ TEST_P(Pictures, FeedsEveryFrameInOrderAndGivesItsSlotBack) {
 TEST_P(Pictures, ShowsTheNewestOfThoseReadyAndNeverQueues) {
     show(windowAt(1));
     ASSERT_TRUE(eventually([&] { return fake.startCount() == 1; }));
+    // Hold the picture thread inside release(0) while outputs {1, 2, 3} all arrive in its queue so
+    // the test deterministically exercises draining multiple ready pictures under both drivers.
+    {
+        const std::lock_guard<std::mutex> lock(fake.mutex);
+        fake.holdReleaseOutput = 0;
+    }
+    outputs({0});
+    ASSERT_TRUE(eventually([&] {
+        return fake.read<bool>([](const FakeDecoder& d) { return d.releaseHeld; });
+    }));
     outputs({1, 2, 3});
-    ASSERT_TRUE(eventually([&] { return fake.releases().size() == 3; }));
+    if (GetParam() == MediaPath::Waits) {
+        ASSERT_TRUE(eventually(
+            [&] { return fake.waitedOutputsDelivered.load(std::memory_order_acquire) >= 4; }));
+    }
+    fake.openReleaseGate();
+    ASSERT_TRUE(eventually([&] { return fake.releases().size() == 4; }));
     const auto released = fake.releases();
-    EXPECT_EQ(released[2], (std::pair<int32_t, bool>{3, true}));
-    int shown = 0;
-    for (const auto& [index, isShown] : released) shown += isShown ? 1 : 0;
-    // The thread may have been awake for the first of them, never for a queue.
-    EXPECT_LE(shown, 2);
+    EXPECT_EQ(released[0], (std::pair<int32_t, bool>{0, true}));
+    EXPECT_EQ(released[1], (std::pair<int32_t, bool>{1, false}));
+    EXPECT_EQ(released[2], (std::pair<int32_t, bool>{2, false}));
+    EXPECT_EQ(released[3], (std::pair<int32_t, bool>{3, true}));
     DecodedFrame decoded;
-    for (uint32_t n = 1; n <= 3; ++n) {
+    for (uint32_t n = 0; n <= 3; ++n) {
         ASSERT_TRUE(eventually([&] { return link.decoded.tryPop(decoded); }));
         EXPECT_EQ(decoded.frame, n);
+        EXPECT_EQ(decoded.shown, n == 0 || n == 3);
     }
-    EXPECT_TRUE(decoded.shown);
 }
 
 TEST_P(Pictures, SaysWhetherAKeyframeCouldBeUsedAndTellsTheLaneWhenOneCan) {
