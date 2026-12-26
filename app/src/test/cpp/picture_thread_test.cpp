@@ -475,7 +475,10 @@ TEST_P(Pictures, PublishesDecodeTimeWhenFramesWaitAndClearsItOnStop) {
     }));
     std::this_thread::sleep_for(20ms);
     outputs({3});
-    ASSERT_TRUE(eventually([&] { return link.decode10us.load() > 0; }));
+    ASSERT_TRUE(eventually([&] {
+        DecodedFrame d;
+        return link.decoded.tryPop(d) && d.frame == 3;
+    }));
     EXPECT_GE(link.decode10us.load(), 1500u);
     show(nullptr);
     EXPECT_EQ(link.decode10us.load(), 0u);

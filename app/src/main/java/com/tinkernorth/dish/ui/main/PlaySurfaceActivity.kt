@@ -115,7 +115,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (connectionId.isBlank()) {
+        if (intent.getStringExtra(EXTRA_CONNECTION_ID).isNullOrBlank()) {
             finish()
             return
         }
