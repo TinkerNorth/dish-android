@@ -103,6 +103,8 @@ target_compile_definitions(sodium_static PRIVATE
 target_compile_options(sodium_static PRIVATE
     $<IF:$<CONFIG:Debug>,-O0,-O3>
     -fvisibility=hidden -Wno-unused-function -Wno-unused-variable)
+include(sodium_aes.cmake)
+dish_enable_sodium_aes(sodium_static)
 
 # ── libopus (built from source via FetchContent) ────────────────────────────
 # Controller audio: one 20 ms Opus packet per wire message in both directions
@@ -154,7 +156,27 @@ add_library(satellite SHARED
     usb_parser_steam.cpp
     usb_parser_generic.cpp
     usb_hid_descriptor.cpp
-    hotpath_latency.cpp)
+    hotpath_latency.cpp
+    screen_jni.cpp
+    media_crypto.cpp
+    viewer_identity.cpp
+    gf256.cpp
+    shard_rebuild.cpp
+    frame_store.cpp
+    lane_receiver.cpp
+    media_socket.cpp
+    media_receiver.cpp
+    sound_decoder.cpp
+    sound_thread.cpp
+    picture_thread.cpp
+    screen_viewer.cpp
+    platform_codec.cpp
+    codec_decoder.cpp
+    waiting_codec.cpp
+    waiting_decoder.cpp
+    aaudio_output.cpp
+    queue_output.cpp
+    opensl_output.cpp)
 
 include(controller_tables.cmake)
 dish_use_controller_tables(satellite)
@@ -182,9 +204,14 @@ target_link_options(satellite PRIVATE
     -Wl,--gc-sections
     $<$<NOT:$<CONFIG:Debug>>:-flto=thin>)
 
+# mediandk carries the picture decoder. Its asynchronous mode (Android 9) and all of AAudio
+# (Android 8) are newer than the oldest Android this builds for, so there is nothing to link them
+# against: codec_decoder.cpp and aaudio_output.cpp look them up when a stream opens. So does
+# opensl_output.cpp with OpenSL ES, which only Android 7 and 8 play through.
 target_link_libraries(satellite
     log
     android
+    mediandk
     sodium_static
     opus
     -Wl,--whole-archive

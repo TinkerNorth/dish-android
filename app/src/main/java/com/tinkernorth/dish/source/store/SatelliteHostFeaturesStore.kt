@@ -87,6 +87,16 @@ class SatelliteHostFeaturesStore
             setState { withControllerAudio(it, connectionId, mic, speaker, hapticAudio) }
         }
 
+        // The capabilities document is live and the catalog is cached, so its word on the screen and
+        // the sound stands over whichever read filled the entry first.
+        fun noteScreen(
+            connectionId: String,
+            screen: Boolean,
+            sound: Boolean,
+        ) {
+            setState { withScreen(it, connectionId, screen, sound) }
+        }
+
         fun noteHostRuntime(
             connectionId: String,
             mouseControlDenyReason: String?,
@@ -132,8 +142,8 @@ class SatelliteHostFeaturesStore
         }
     }
 
-// A host the store already holds keeps the audio verdict its capabilities probe read, the
-// haptics lane included: the catalog has no field for any of the three.
+// A host the store already holds keeps the audio verdict, screen/sound capabilities, and
+// negotiated protocol version its capabilities probe read: the catalog has no field for them.
 internal fun withCatalogFeatures(
     features: Map<String, HostFeatureSet>,
     connectionId: String,
@@ -148,6 +158,9 @@ internal fun withCatalogFeatures(
                 controllerMic = prior.controllerMic,
                 controllerSpeaker = prior.controllerSpeaker,
                 controllerHapticAudio = prior.controllerHapticAudio,
+                screen = catalog.screen || prior.screen,
+                sound = catalog.sound || prior.sound,
+                protocolVersion = if (catalog.protocolVersion > 0) catalog.protocolVersion else prior.protocolVersion,
                 mouseControlDenyReason = catalog.mouseControlDenyReason ?: prior.mouseControlDenyReason,
                 backendStatus = prior.backendStatus,
             )
@@ -182,6 +195,18 @@ internal fun withControllerAudio(
     if (isUnchanged) return features
     val moved = base.copy(controllerMic = mic, controllerSpeaker = speaker, controllerHapticAudio = hapticAudio)
     return features + (connectionId to moved)
+}
+
+internal fun withScreen(
+    features: Map<String, HostFeatureSet>,
+    connectionId: String,
+    screen: Boolean,
+    sound: Boolean,
+): Map<String, HostFeatureSet> {
+    val base = features[connectionId] ?: HostFeatureSet.SATELLITE_DEFAULT
+    val isUnchanged = base.screen == screen && base.sound == sound
+    if (isUnchanged) return features
+    return features + (connectionId to base.copy(screen = screen, sound = sound))
 }
 
 internal fun withHostRuntime(

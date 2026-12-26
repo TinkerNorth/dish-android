@@ -92,6 +92,20 @@ class SatelliteHostFeaturesStoreTest {
     }
 
     @Test
+    fun `a catalog write carries probed screen, sound, and protocol version forward`() {
+        // Probe first, catalog second: catalog has no screen/sound fields and may omit protocolVersion.
+        store.noteProtocolVersion("sat-A", 6)
+        store.noteScreen("sat-A", screen = true, sound = true)
+        store.setFeatures("sat-A", features.copy(mouseControl = false))
+
+        val merged = store.featuresFor("sat-A")
+        assertEquals(true, merged?.screen)
+        assertEquals(true, merged?.sound)
+        assertEquals(6, merged?.protocolVersion)
+        assertEquals(false, merged?.mouseControl)
+    }
+
+    @Test
     fun `a catalog write carries a probed audio verdict forward`() {
         // Probe first, catalog second: the catalog has no `audio` field to win with, so
         // its write must not erase the one document that did — in either direction.

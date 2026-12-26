@@ -37,6 +37,7 @@ import com.tinkernorth.dish.source.connection.moonlight.MoonlightManualAddResult
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.store.MouseSurfaceStore
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
+import com.tinkernorth.dish.source.system.isTelevision
 import com.tinkernorth.dish.ui.common.connectionErrorWords
 import com.tinkernorth.dish.ui.common.moonlightErrorText
 import com.tinkernorth.dish.ui.main.ContextStringLookup
@@ -100,6 +101,7 @@ class ConnectionsViewModel
 
         private val defaultVirtualName: String = context.getString(R.string.default_virtual_controller_name)
         private val effectiveComputeDispatcher: CoroutineDispatcher = resolveComputeDispatcher(viewModelScope)
+        private val isTelevision: Boolean = runCatching { context.isTelevision() }.getOrDefault(false)
 
         private data class SatBtSlice(
             val discovered: List<DiscoveredServer>,
@@ -385,40 +387,43 @@ class ConnectionsViewModel
             ml: MoonlightSlice,
             features: Map<String, HostFeatureSet>,
             ctxSlice: CardContextSlice,
-        ): ConnectionsUiState =
-            ConnectionsUiState(
-                satelliteRows =
-                    satelliteRows(
-                        conns = conns,
-                        discovered = slice.discovered,
-                        features = features,
-                        context =
-                            SatelliteRowsContext(
-                                padNames = ctxSlice.padNames,
-                                maxSlotsById = satelliteMaxSlots(conns),
-                                openMouseSlots = ctxSlice.openMouseSlots,
-                                pointerPadNamesById = satellitePointerPads(conns, ctxSlice),
-                                occupancyById = ctxSlice.liveSlice.occupancyById,
-                                diagnosticsById = ctxSlice.liveSlice.diagnosticsById,
-                            ),
-                    ),
-                bluetoothSummaries = bluetoothSummaries(conns),
-                moonlightRows =
-                    moonlightRows(
-                        conns = conns,
-                        discovered = ml.discovered,
-                        pairedIds = ml.pairedIds,
-                        verifiedIds = ml.verifiedIds,
-                        padNames = ctxSlice.padNames,
-                        rttMsById = moonlightRttMs(conns),
-                        takenOverIds = ml.takenOverIds,
-                    ),
-                rememberedBtIds = slice.rememberedBtIds,
-                scanning = slice.scanning,
-                moonlightScanning = ml.scanning,
-                lastScanAtMs = null,
-                padNames = ctxSlice.padNames,
-            )
+        ): ConnectionsUiState {
+            val base =
+                ConnectionsUiState(
+                    satelliteRows =
+                        satelliteRows(
+                            conns = conns,
+                            discovered = slice.discovered,
+                            features = features,
+                            context =
+                                SatelliteRowsContext(
+                                    padNames = ctxSlice.padNames,
+                                    maxSlotsById = satelliteMaxSlots(conns),
+                                    openMouseSlots = ctxSlice.openMouseSlots,
+                                    pointerPadNamesById = satellitePointerPads(conns, ctxSlice),
+                                    occupancyById = ctxSlice.liveSlice.occupancyById,
+                                    diagnosticsById = ctxSlice.liveSlice.diagnosticsById,
+                                ),
+                        ),
+                    bluetoothSummaries = bluetoothSummaries(conns),
+                    moonlightRows =
+                        moonlightRows(
+                            conns = conns,
+                            discovered = ml.discovered,
+                            pairedIds = ml.pairedIds,
+                            verifiedIds = ml.verifiedIds,
+                            padNames = ctxSlice.padNames,
+                            rttMsById = moonlightRttMs(conns),
+                            takenOverIds = ml.takenOverIds,
+                        ),
+                    rememberedBtIds = slice.rememberedBtIds,
+                    scanning = slice.scanning,
+                    moonlightScanning = ml.scanning,
+                    lastScanAtMs = null,
+                    padNames = ctxSlice.padNames,
+                )
+            return filterConnectionsUiForPlatform(base, isTelevision = isTelevision)
+        }
 
         private fun satelliteMaxSlots(conns: List<ConnectionSummary>): Map<String, Int> =
             conns
@@ -706,3 +711,19 @@ private const val PAIRING_COUNTDOWN_SECONDS = 120
 private const val PAIRING_COUNTDOWN_MS = PAIRING_COUNTDOWN_SECONDS * 1_000L
 private const val DEFAULT_SATELLITE_HTTP_PORT = 9443
 private const val DEFAULT_SATELLITE_UDP_PORT = 9876
+
+/** On a TV (D-92), Moonlight and Bluetooth hosts are omitted; only Satellite PCs appear. */
+internal fun filterConnectionsUiForPlatform(
+    ui: ConnectionsUiState,
+    isTelevision: Boolean,
+): ConnectionsUiState =
+    if (!isTelevision) {
+        ui
+    } else {
+        ui.copy(
+            bluetoothSummaries = emptyList(),
+            moonlightRows = emptyList(),
+            rememberedBtIds = emptySet(),
+            moonlightScanning = false,
+        )
+    }

@@ -213,4 +213,11 @@
     <string name="deep_link_binding_missing">Cette liaison n\'est pas disponible.</string>
     <string name="pc_detail_copy_address">Copier l\'adresse</string>
     <string name="pc_detail_address_copied">Adresse copiée</string>
+    <string name="tv_pin_digit_1">Premier chiffre sur 4</string>
+    <string name="tv_pin_digit_2">Deuxième chiffre sur 4</string>
+    <string name="tv_pin_digit_3">Troisième chiffre sur 4</string>
+    <string name="tv_pin_digit_4">Quatrième chiffre sur 4</string>
+    <string name="tv_pin_digit_empty">Vide</string>
+    <string name="web_address_title_fallback">Adresse web</string>
+    <string name="connections_empty_hint_tv">Les PC Satellite de votre réseau apparaissent ici.</string>
 </resources>

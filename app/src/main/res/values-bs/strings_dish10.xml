@@ -213,4 +213,11 @@
     <string name="deep_link_binding_missing">To povezivanje nije dostupno.</string>
     <string name="pc_detail_copy_address">Kopiraj adresu</string>
     <string name="pc_detail_address_copied">Adresa kopirana</string>
+    <string name="tv_pin_digit_1">Prva cifra od 4</string>
+    <string name="tv_pin_digit_2">Druga cifra od 4</string>
+    <string name="tv_pin_digit_3">Treća cifra od 4</string>
+    <string name="tv_pin_digit_4">Četvrta cifra od 4</string>
+    <string name="tv_pin_digit_empty">Prazno</string>
+    <string name="web_address_title_fallback">Web adresa</string>
+    <string name="connections_empty_hint_tv">Satellite računari na vašoj mreži pojavljuju se ovdje.</string>
 </resources>

@@ -104,6 +104,12 @@ internal fun GamepadLayout.controlAt(
     y: Float,
 ): PadControl? = PAD_DRAW_ORDER.lastOrNull { control -> shapeOf(control)?.holds(x, y) == true }
 
+// Visible controls only: touches outside visible controls over a PC's picture bring back the pill.
+internal fun GamepadLayout.visibleControlAt(
+    x: Float,
+    y: Float,
+): PadControl? = PAD_DRAW_ORDER.lastOrNull { control -> shows(control) && shapeOf(control)?.holds(x, y) == true }
+
 internal fun computeGamepadLayout(
     width: Int,
     height: Int,

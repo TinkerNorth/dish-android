@@ -250,6 +250,12 @@
         <item name="android:windowBackground">@color/colorSurface</item>
     </style>
 
+    <!-- The Play surface paints a PC's picture on true black in every theme (D-91). Extending
+         Theme.Dish.Overlay keeps the v28 / v30 cutout modes identical to the other overlays. -->
+    <style name="Theme.Dish.Overlay.Picture" parent="Theme.Dish.Overlay">
+        <item name="android:windowBackground">@color/dish_picture_ground</item>
+    </style>
+
     <!-- Filled button: cyan-dark background, dark navy text (colorOnPrimary).
          Sentence-case + no letter-tracking: M3 dropped the all-caps button
          convention universally. Strings supply their own capitalisation. -->

@@ -6,6 +6,7 @@ package com.tinkernorth.dish.ui.screens
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -14,6 +15,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -21,6 +23,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Measurable
@@ -35,7 +41,14 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
+import com.tinkernorth.dish.ui.kit.LocalIsTelevision
+import com.tinkernorth.dish.ui.kit.requestFocusWithRetry
 import com.tinkernorth.dish.ui.theme.DishMotion
+
+/** Whether the enclosing retained tab in [DishRetainedTabHost] is currently the active place. */
+internal val LocalTvTabActive = compositionLocalOf { true }
+
+private val LocalRetainedTabFocusRequesters = compositionLocalOf<RetainedTabFocusRequesters?> { null }
 
 /**
  * Zero-teardown lazy-instantiated tab host for Dish's 4 top-level places:
@@ -54,37 +67,50 @@ internal fun DishRetainedTabHost(
 ) {
     val saveableStateHolder = rememberSaveableStateHolder()
     val reduceMotion = LocalDishReduceMotion.current
+    val isTv = LocalIsTelevision.current
+    val drawerExpanded = LocalTvDrawerExpanded.current
+    val drawerClosedToken = LocalTvDrawerClosedToken.current
+    val tabFocusRequesters = remember { RetainedTabFocusRequesters(DishPlace.entries.associateWith { FocusRequester() }) }
     var visited by remember { mutableStateOf(setOf(activePlace)) }
     val effectiveVisited = if (activePlace in visited) visited else visited + activePlace
     SideEffect {
         if (visited != effectiveVisited) visited = effectiveVisited
     }
+    if (isTv) {
+        LaunchedEffect(activePlace, drawerExpanded, drawerClosedToken) {
+            if (!drawerExpanded && activePlace != DishPlace.HOME) {
+                tabFocusRequesters.of(activePlace).requestFocusWithRetry()
+            }
+        }
+    }
     val progress = remember { Animatable(1f) }
     val transition = rememberRetainedTabTransition(activePlace = activePlace, reduceMotion = reduceMotion, progress = progress)
     val effectiveOutgoing = transition.effectiveOutgoing
     val measurePolicy = remember(activePlace, effectiveOutgoing) { RetainedTabMeasurePolicy(activePlace, effectiveOutgoing) }
-    Layout(
-        content = {
-            for (tab in DishPlace.entries) {
-                if (tab in effectiveVisited) {
-                    key(tab) {
-                        RetainedTabSlot(
-                            tab = tab,
-                            isActive = tab == activePlace,
-                            activePlace = activePlace,
-                            outgoingPlace = effectiveOutgoing,
-                            pendingStart = transition.pendingStart,
-                            progressProvider = progress::value,
-                        ) {
-                            saveableStateHolder.SaveableStateProvider(key = tab) { content(tab) }
+    CompositionLocalProvider(LocalRetainedTabFocusRequesters provides tabFocusRequesters) {
+        Layout(
+            content = {
+                for (tab in DishPlace.entries) {
+                    if (tab in effectiveVisited) {
+                        key(tab) {
+                            RetainedTabSlot(
+                                tab = tab,
+                                isActive = tab == activePlace,
+                                activePlace = activePlace,
+                                outgoingPlace = effectiveOutgoing,
+                                pendingStart = transition.pendingStart,
+                                progressProvider = progress::value,
+                            ) {
+                                saveableStateHolder.SaveableStateProvider(key = tab) { content(tab) }
+                            }
                         }
                     }
                 }
-            }
-        },
-        measurePolicy = measurePolicy,
-        modifier = modifier.fillMaxSize(),
-    )
+            },
+            measurePolicy = measurePolicy,
+            modifier = modifier.fillMaxSize(),
+        )
+    }
 }
 
 @Composable
@@ -142,6 +168,13 @@ internal fun resolveRetainedTabTransition(
     }
 }
 
+@Immutable
+private class RetainedTabFocusRequesters(
+    private val byPlace: Map<DishPlace, FocusRequester>,
+) {
+    fun of(place: DishPlace): FocusRequester = byPlace.getValue(place)
+}
+
 @Composable
 private fun RetainedTabSlot(
     tab: DishPlace,
@@ -154,6 +187,7 @@ private fun RetainedTabSlot(
 ) {
     val parentLifecycle = LocalLifecycleOwner.current.lifecycle
     val tabOwner = remember(tab, parentLifecycle) { TabLifecycleOwner() }
+    val tabFocusRequester = LocalRetainedTabFocusRequesters.current?.of(tab) ?: remember { FocusRequester() }
 
     DisposableEffect(parentLifecycle, tabOwner) {
         val bridge = TabLifecycleBridge(tabOwner)
@@ -177,12 +211,27 @@ private fun RetainedTabSlot(
                 .graphicsLayer {
                     val effectiveProgress = if (pendingStart) 0f else progressProvider()
                     alpha = tabAlphaFor(tab, activePlace, outgoingPlace, effectiveProgress)
-                },
+                }.focusProperties {
+                    if (!isActive) {
+                        canFocus = false
+                        onEnter = { cancelFocusChange() }
+                    }
+                }.focusGroup(),
     ) {
-        CompositionLocalProvider(
-            LocalLifecycleOwner provides tabOwner,
-            content = content,
-        )
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .focusRequester(tabFocusRequester)
+                    .focusRestorer()
+                    .focusGroup(),
+        ) {
+            CompositionLocalProvider(
+                LocalLifecycleOwner provides tabOwner,
+                LocalTvTabActive provides isActive,
+                content = content,
+            )
+        }
     }
 }
 

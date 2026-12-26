@@ -14,7 +14,9 @@ import com.tinkernorth.dish.composer.IdleStopController
 import com.tinkernorth.dish.composer.LinkHistoryRecorder
 import com.tinkernorth.dish.composer.MoonlightBindingRestoreController
 import com.tinkernorth.dish.composer.MoonlightSessionController
+import com.tinkernorth.dish.composer.ScreenSoundFocus
 import com.tinkernorth.dish.composer.SlotTopologyController
+import com.tinkernorth.dish.composer.SoundAloneCoordinator
 import com.tinkernorth.dish.composer.StreamingActions
 import com.tinkernorth.dish.composer.StreamingLifecycle
 import com.tinkernorth.dish.composer.StreamingServiceController
@@ -42,6 +44,7 @@ import com.tinkernorth.dish.source.notification.LeaveAnnouncer
 import com.tinkernorth.dish.source.notification.NotificationAccessSource
 import com.tinkernorth.dish.source.notification.NotificationChannels
 import com.tinkernorth.dish.source.notification.StoppedNotice
+import com.tinkernorth.dish.source.screen.ScreenController
 import com.tinkernorth.dish.source.sensor.PhysicalBatterySource
 import com.tinkernorth.dish.source.sensor.PhysicalMotionSource
 import com.tinkernorth.dish.source.sensor.VirtualBatterySource
@@ -57,6 +60,7 @@ import com.tinkernorth.dish.source.system.DishShortcutsController
 import com.tinkernorth.dish.source.system.MicPermissionGate
 import com.tinkernorth.dish.source.system.NetworkStateObserver
 import com.tinkernorth.dish.source.system.PresenceSource
+import com.tinkernorth.dish.source.system.TvFormFactor
 import com.tinkernorth.dish.source.update.UpdateNotices
 import com.tinkernorth.dish.source.usb.PollRateSampler
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
@@ -93,6 +97,7 @@ class ProcessDefaultsInitializer
         private val stoppedNotice: StoppedNotice,
         private val crashReportingController: CrashReportingController,
         private val updateNotices: UpdateNotices,
+        private val tvFormFactor: TvFormFactor,
     ) : ProcessInitializer {
         override val order: Int = ORDER_PROCESS_DEFAULTS
 
@@ -100,11 +105,13 @@ class ProcessDefaultsInitializer
             // AppCompatDelegate default night mode is process-wide; apply here before any Activity
             // inflates so the first frame already matches the user's pick.
             themePreferenceStore.applyPersistedMode()
-            // Before anything can post: the channels, and whether Android shows what goes on them.
-            notificationChannels.declare()
-            notificationAccess.install()
-            screens.addObserver(notificationAccess)
-            screens.addObserver(stoppedNotice)
+            if (tvFormFactor.policy.postsNotifications) {
+                // Before anything can post: the channels, and whether Android shows what goes on them.
+                notificationChannels.declare()
+                notificationAccess.install()
+                screens.addObserver(notificationAccess)
+                screens.addObserver(stoppedNotice)
+            }
             // Must install before the native-load try so the opt-in applies even when load fails.
             screens.addObserver(crashReportingController)
             // The GitHub build's release check runs only while the app is on screen; the Play build
@@ -163,15 +170,30 @@ class SessionObserversInitializer
         private val slotTopologyController: SlotTopologyController,
         private val moonlightSessionController: MoonlightSessionController,
         private val moonlightBindingRestoreController: MoonlightBindingRestoreController,
+        private val screenController: ScreenController,
+        private val soundAloneCoordinator: SoundAloneCoordinator,
+        private val screenSoundFocus: ScreenSoundFocus,
+        private val tvFormFactor: TvFormFactor,
     ) : NativeStartupInitializer {
         override val order: Int = ORDER_SESSION_OBSERVERS
 
         override fun install(context: NativeStartupContext) {
+            val policy = tvFormFactor.policy
             context.screens.addObserver(connectionForegroundObserver)
             context.screens.addObserver(foregroundDiscoveryCoordinator)
-            context.streaming.addObserver(slotTopologyController)
-            context.screens.addObserver(moonlightSessionController)
-            context.screens.addObserver(moonlightBindingRestoreController)
+            if (policy.forwardsControllers) {
+                context.streaming.addObserver(slotTopologyController)
+            }
+            if (policy.supportsMoonlight) {
+                context.screens.addObserver(moonlightSessionController)
+                context.screens.addObserver(moonlightBindingRestoreController)
+            }
+            // Follows each PC that grants its screen; does nothing below the version it needs.
+            screenController.start()
+            if (policy.supportsSoundAlone) {
+                soundAloneCoordinator.start()
+            }
+            screenSoundFocus.start()
         }
     }
 
@@ -187,10 +209,12 @@ class HardwareInputInitializer
         private val inputRateStore: InputRateStore,
         private val padAudioRouteResolver: PadAudioRouteResolver,
         private val trackpadPickGateway: TrackpadPickGateway,
+        private val tvFormFactor: TvFormFactor,
     ) : NativeStartupInitializer {
         override val order: Int = ORDER_HARDWARE_INPUT
 
         override fun install(context: NativeStartupContext) {
+            if (!tvFormFactor.policy.forwardsControllers) return
             physicalGamepadRegistry.install()
             usbGamepadManager.install()
             steamBleManager.install()
@@ -211,14 +235,17 @@ class InputLifecycleObserversInitializer
         private val virtualBatterySource: VirtualBatterySource,
         private val physicalMotionSource: PhysicalMotionSource,
         private val wakeStateController: WakeStateController,
+        private val tvFormFactor: TvFormFactor,
     ) : NativeStartupInitializer {
         override val order: Int = ORDER_INPUT_LIFECYCLE
 
         override fun install(context: NativeStartupContext) {
-            context.streaming.addObserver(physicalSlotBindingObserver)
-            context.streaming.addObserver(physicalBatterySource)
-            context.screens.addObserver(virtualBatterySource)
-            context.screens.addObserver(physicalMotionSource)
+            if (tvFormFactor.policy.forwardsControllers) {
+                context.streaming.addObserver(physicalSlotBindingObserver)
+                context.streaming.addObserver(physicalBatterySource)
+                context.screens.addObserver(virtualBatterySource)
+                context.screens.addObserver(physicalMotionSource)
+            }
             context.streaming.addObserver(wakeStateController)
         }
     }
@@ -231,10 +258,12 @@ class BluetoothObserversInitializer
         private val bluetoothBondMonitor: BluetoothBondMonitor,
         private val bluetoothAdapterStateObserver: BluetoothAdapterStateObserver,
         private val bluetoothPermissionStateObserver: BluetoothPermissionStateObserver,
+        private val tvFormFactor: TvFormFactor,
     ) : NativeStartupInitializer {
         override val order: Int = ORDER_BLUETOOTH_OBSERVERS
 
         override fun install(context: NativeStartupContext) {
+            if (!tvFormFactor.policy.supportsBluetoothHosts) return
             context.screens.addObserver(bluetoothBondMonitor)
             context.screens.addObserver(bluetoothAdapterStateObserver)
             context.screens.addObserver(bluetoothPermissionStateObserver)
@@ -252,10 +281,12 @@ class AudioEnginesInitializer
         private val micPermissionGate: MicPermissionGate,
         private val micEngine: MicEngine,
         private val speakerEngine: SpeakerEngine,
+        private val tvFormFactor: TvFormFactor,
     ) : NativeStartupInitializer {
         override val order: Int = ORDER_AUDIO_ENGINES
 
         override fun install(context: NativeStartupContext) {
+            if (!tvFormFactor.policy.forwardsControllers) return
             context.screens.addObserver(micPermissionGate)
             context.screens.addObserver(micEngine)
             context.screens.addObserver(speakerEngine)
@@ -296,11 +327,13 @@ class BackgroundLifecycleInitializer
         private val idleStopController: IdleStopController,
         private val leaveAnnouncer: LeaveAnnouncer,
         private val awayMeter: AwayMeter,
+        private val tvFormFactor: TvFormFactor,
     ) : NativeStartupInitializer {
         override val order: Int = ORDER_BACKGROUND_LIFECYCLE
 
         override fun install(context: NativeStartupContext) {
             context.screens.addObserver(networkStateObserver)
+            if (!tvFormFactor.policy.startsBackgroundService) return
             context.streaming.addObserver(streamingServiceController)
             idleStopController.install()
             leaveAnnouncer.install()
@@ -319,6 +352,7 @@ class DiagnosticsAndDatabaseInitializer
         private val usbGamepadManager: UsbGamepadManager,
         private val physicalInputNative: PhysicalInputNative,
         private val latencyProfilingStore: LatencyProfilingStore,
+        private val tvFormFactor: TvFormFactor,
     ) : NativeStartupInitializer {
         override val order: Int = ORDER_DIAGNOSTICS_AND_DB
 
@@ -326,11 +360,13 @@ class DiagnosticsAndDatabaseInitializer
             HotPathBenchController.install(context.application, context.processScope)
             diagnosticsLogRecorder.install()
             linkHistoryRecorder.install()
-            // The controller database's active rows reach native, and its update checks start.
-            controllerDbUpdater.start()
-            // A pad attached at launch was classified before those rows reached native.
-            context.processScope.launch(Dispatchers.Main) {
-                controllerDbUpdater.active.filterNotNull().collect { usbGamepadManager.reconsiderUnclaimed() }
+            if (tvFormFactor.policy.showsControllerDatabase) {
+                // The controller database's active rows reach native, and its update checks start.
+                controllerDbUpdater.start()
+                // A pad attached at launch was classified before those rows reached native.
+                context.processScope.launch(Dispatchers.Main) {
+                    controllerDbUpdater.active.filterNotNull().collect { usbGamepadManager.reconsiderUnclaimed() }
+                }
             }
             // Re-arm latency profiling only if the user previously left it on (they accepted the
             // warning then). Default is false, so a fresh install keeps the hot path
@@ -347,10 +383,12 @@ class SystemEcosystemInitializer
         private val shortcutsController: DishShortcutsController,
         private val tileStateObserver: DishTileStateObserver,
         private val widgetUpdater: DishWidgetUpdater,
+        private val tvFormFactor: TvFormFactor,
     ) : NativeStartupInitializer {
         override val order: Int = ORDER_SYSTEM_ECOSYSTEM
 
         override fun install(context: NativeStartupContext) {
+            if (!tvFormFactor.policy.supportsSystemEcosystem) return
             shortcutsController.start()
             tileStateObserver.start()
             widgetUpdater.start()

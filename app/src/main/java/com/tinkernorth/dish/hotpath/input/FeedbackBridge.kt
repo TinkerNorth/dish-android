@@ -77,4 +77,13 @@ object FeedbackBridge {
     ) {
         router?.dispatchPointerRefused(sessionHandle, refused)
     }
+
+    /** Protocol 6 MSG_SCREEN_STATE (0x0018): the PC's screen epoch (u32) moved, on a live session handle. */
+    @JvmStatic
+    fun dispatchScreenState(
+        sessionHandle: Int,
+        epoch: Long,
+    ) {
+        router?.dispatchScreenState(sessionHandle, epoch)
+    }
 }

@@ -368,3 +368,23 @@ TEST_F(ReceivePath, PointerRefusedFlipsSessionFlagNotifiesSinkAndDropsUnknownSta
     ASSERT_EQ(sink.pointerRefusedSeen.size(), 2u);
     EXPECT_FALSE(sink.pointerRefusedSeen[1].refused);
 }
+
+TEST_F(ReceivePath, AScreenStateNoticeReachesASessionThatHoldsTheGrantAndNoOther) {
+    session->protocolVersion.store(dish_wire::PROTOCOL_VERSION_SCREEN);
+    EXPECT_EQ(deliver(fromSatellite(1, dish_wire::MSG_SCREEN_STATE, {0x89, 0xAB, 0xCD, 0xEF})), 1);
+    EXPECT_EQ(sink.calls(), 0u) << "no grant";
+
+    dish_session::setScreenEpoch(session, true, 0U);
+    EXPECT_EQ(deliver(fromSatellite(2, dish_wire::MSG_SCREEN_STATE, {0x89, 0xAB, 0xCD, 0xEF})), 1);
+    ASSERT_EQ(sink.screenStatesSeen.size(), 1u);
+    EXPECT_EQ(sink.screenStatesSeen[0].handle, session.handle);
+    EXPECT_EQ(sink.screenStatesSeen[0].epoch, 0x89ABCDEFu);
+
+    EXPECT_EQ(deliver(fromSatellite(3, dish_wire::MSG_SCREEN_STATE, {1, 2, 3})), 1);
+    EXPECT_EQ(deliver(fromSatellite(4, dish_wire::MSG_SCREEN_STATE, {1, 2, 3, 4, 5})), 1);
+    EXPECT_EQ(sink.calls(), 1u) << "a notice of another length is dropped";
+
+    dish_session::setScreenEpoch(session, false, 0U);
+    EXPECT_EQ(deliver(fromSatellite(5, dish_wire::MSG_SCREEN_STATE, {0, 0, 0, 9})), 1);
+    EXPECT_EQ(sink.calls(), 1u) << "the grant went away";
+}

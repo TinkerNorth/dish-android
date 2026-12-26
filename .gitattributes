@@ -3,3 +3,7 @@
 # never normalise its line endings.
 app/src/main/assets/controllers/** -text
 app/src/test/resources/controllerdb/** -text
+# The media lane's reference and its vectors are byte-identical to the Satellite's copies, and the
+# check compares bytes.
+tools/screen-reference/** -text
+app/src/test/cpp/screen-vectors/** -text

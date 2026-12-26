@@ -5,6 +5,7 @@ package com.tinkernorth.dish.ui.kit
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -217,6 +218,8 @@ private fun DishButtonBase(
     maxLines: Int = 1,
 ) {
     val colors = DishTheme.colors
+    val isTv = LocalIsTelevision.current
+    val interactionSource = if (isTv) remember { MutableInteractionSource() } else null
     val resolvedContainer = if (enabled) containerColor else disabledContainerColor
     val resolvedContent = if (enabled) contentColor else colors.disabled
     val ripple = remember(resolvedContent) { DishColorRipple(color = resolvedContent) }
@@ -226,6 +229,17 @@ private fun DishButtonBase(
         } else {
             Modifier
         }
+    val focusModifier =
+        if (interactionSource != null) {
+            Modifier.dishTvFocusVisual(
+                interactionSource = interactionSource,
+                cornerRadius = 10.dp,
+                scaleOnFocus = true,
+                ringColor = colors.primary,
+            )
+        } else {
+            Modifier.dishFocusRing(shape = shape, color = focusRingColor)
+        }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DishSpace.s2, Alignment.CenterHorizontally),
@@ -233,11 +247,11 @@ private fun DishButtonBase(
             modifier
                 .dishMinTouchTarget()
                 .defaultMinSize(minWidth = minWidth, minHeight = DISH_BUTTON_MIN_HEIGHT)
-                .dishFocusRing(shape = shape, color = focusRingColor)
+                .then(focusModifier)
                 .clip(shape)
                 .then(surfaceModifier)
                 .clickable(
-                    interactionSource = null,
+                    interactionSource = interactionSource,
                     indication = ripple,
                     enabled = enabled,
                     role = Role.Button,

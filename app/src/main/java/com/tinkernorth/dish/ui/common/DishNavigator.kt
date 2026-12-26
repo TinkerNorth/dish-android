@@ -12,6 +12,7 @@ import androidx.navigation.NavGraphNavigator
 import androidx.navigation.NavInflater
 import androidx.navigation.NavigatorProvider
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.composer.PlayLayer
 import com.tinkernorth.dish.core.model.GamepadSkin
 import com.tinkernorth.dish.ui.connections.ConnectionsActivity
 import com.tinkernorth.dish.ui.diagnostics.BindingInspectorViewModel
@@ -24,11 +25,13 @@ import com.tinkernorth.dish.ui.main.GamepadOverlayActivity
 import com.tinkernorth.dish.ui.main.MainActivity
 import com.tinkernorth.dish.ui.main.MouseOverlayActivity
 import com.tinkernorth.dish.ui.main.PadArrangeViewModel
+import com.tinkernorth.dish.ui.main.PlaySurfaceActivity
 import com.tinkernorth.dish.ui.main.TouchpadOverlayActivity
 import com.tinkernorth.dish.ui.setup.EXTRA_CONNECTION_ID
 import com.tinkernorth.dish.ui.setup.EXTRA_INPUT_TYPE
 import com.tinkernorth.dish.ui.setup.EXTRA_SLOT_ID
 import com.tinkernorth.dish.ui.setup.SetupInputActivity
+import com.tinkernorth.dish.ui.web.WebAddressActivity
 
 // Activity destinations can't carry <action> children, so navigate by destination id, not action id.
 // Drives ActivityNavigator directly instead of NavController: setGraph() auto-navigates to the start
@@ -252,6 +255,19 @@ class DishNavigator(
         )
     }
 
+    fun toPlaySurface(
+        connectionId: String,
+        initialLayer: PlayLayer = PlayLayer.NONE,
+    ) {
+        go(
+            R.id.playSurfaceActivity,
+            Bundle().apply {
+                putString(PlaySurfaceActivity.EXTRA_CONNECTION_ID, connectionId)
+                putString(PlaySurfaceActivity.EXTRA_PLAY_LAYER, initialLayer.name)
+            },
+        )
+    }
+
     // With no skin the arranger opens on the style the on-screen pad last played as.
     fun toPadArrange(skin: GamepadSkin? = null) {
         go(
@@ -262,6 +278,19 @@ class DishNavigator(
 
     fun toNativeUnavailable() {
         go(R.id.nativeUnavailableActivity)
+    }
+
+    fun toWebAddress(
+        title: String,
+        url: String,
+    ) {
+        go(
+            R.id.webAddressActivity,
+            Bundle().apply {
+                putString(WebAddressActivity.EXTRA_TITLE, title)
+                putString(WebAddressActivity.EXTRA_URL, url)
+            },
+        )
     }
 }
 

@@ -102,6 +102,29 @@ class OverlayPerformanceHintsTest {
     }
 
     @Test
+    fun `preferredDisplayModeIdForFps matches the picture rate at the current resolution when supported`() {
+        val sixty = mode(modeId = 1, width = 1080, height = 2400, hz = 60f)
+        val ninety = mode(modeId = 2, width = 1080, height = 2400, hz = 90f)
+        val oneTwenty = mode(modeId = 3, width = 1080, height = 2400, hz = 120f)
+        val modes = listOf(sixty, ninety, oneTwenty)
+
+        assertEquals(1, preferredDisplayModeIdForFps(modes, current = oneTwenty, targetFps = 60))
+        assertEquals(2, preferredDisplayModeIdForFps(modes, current = sixty, targetFps = 90))
+        assertEquals(0, preferredDisplayModeIdForFps(modes, current = sixty, targetFps = 60))
+    }
+
+    @Test
+    fun `preferredDisplayModeIdForFps falls back to highest rate when the picture rate is not available`() {
+        val sixty = mode(modeId = 1, width = 1080, height = 2400, hz = 60f)
+        val oneTwenty = mode(modeId = 3, width = 1080, height = 2400, hz = 120f)
+        val modes = listOf(sixty, oneTwenty)
+
+        assertEquals(3, preferredDisplayModeIdForFps(modes, current = sixty, targetFps = 48))
+        assertEquals(0, preferredDisplayModeIdForFps(modes, current = oneTwenty, targetFps = 48))
+        assertEquals(3, preferredDisplayModeIdForFps(modes, current = sixty, targetFps = null))
+    }
+
+    @Test
     fun `pure joystick source is a joystick motion source`() {
         assertTrue(isJoystickMotionSource(InputDevice.SOURCE_JOYSTICK))
     }

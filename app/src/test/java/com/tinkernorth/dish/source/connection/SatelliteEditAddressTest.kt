@@ -18,6 +18,8 @@ import com.tinkernorth.dish.repository.ConnectionStore
 import com.tinkernorth.dish.repository.RememberedBtRepository
 import com.tinkernorth.dish.repository.RememberedSatellite
 import com.tinkernorth.dish.repository.RememberedSatelliteRepository
+import com.tinkernorth.dish.repository.RememberedScreenAppsRepository
+import com.tinkernorth.dish.repository.RememberedScreenGrantRepository
 import com.tinkernorth.dish.repository.SatelliteAddressUpdateResult
 import com.tinkernorth.dish.repository.SatelliteCapabilitiesRepository
 import com.tinkernorth.dish.repository.SatelliteCatalogRepository
@@ -81,7 +83,16 @@ class SatelliteEditAddressTest {
                 every { repo.remove(any()) } answers { keys.remove(firstArg<String>()) }
             }
 
-        val store = ConnectionStore(satRepo, btRepo, keyRepo, pins)
+        private val grantPrefs = mapBackedPrefs().first
+        val store =
+            ConnectionStore(
+                satRepo,
+                btRepo,
+                keyRepo,
+                pins,
+                RememberedScreenGrantRepository(grantPrefs, Json),
+                RememberedScreenAppsRepository(grantPrefs, Json),
+            )
     }
 
     private fun fingerprintOf(held: HeldCertificate): String = sha256FingerprintHex(held.certificate.encoded)

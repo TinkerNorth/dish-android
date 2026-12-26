@@ -14,6 +14,7 @@ import com.tinkernorth.dish.source.store.LightBarEnabledStore
 import com.tinkernorth.dish.source.store.NO_FEEDBACK_VALUE
 import com.tinkernorth.dish.source.store.PointerRefusedStore
 import com.tinkernorth.dish.source.store.RumbleEnabledStore
+import com.tinkernorth.dish.source.store.ScreenNoticeStore
 import com.tinkernorth.dish.source.store.VirtualPadFeedbackStore
 import com.tinkernorth.dish.source.store.feedbackPair
 import com.tinkernorth.dish.source.store.feedbackRgb
@@ -69,6 +70,7 @@ class FeedbackRouter
         private val feedbackActivity: FeedbackActivityStore,
         private val frameworkLights: FrameworkLightGateway,
         private val pointerRefused: PointerRefusedStore,
+        private val screenNotices: ScreenNoticeStore,
         private val featureStores: FeedbackFeatureStores,
     ) {
         private val rumbleEnabled: RumbleEnabledStore get() = featureStores.rumbleEnabled
@@ -93,6 +95,7 @@ class FeedbackRouter
             feedbackActivity = feedbackActivity,
             frameworkLights = frameworkLights,
             pointerRefused = PointerRefusedStore(),
+            screenNotices = ScreenNoticeStore(),
             featureStores = FeedbackFeatureStores(rumbleEnabled, globalFeatures, lightBarEnabled),
         )
 
@@ -104,6 +107,13 @@ class FeedbackRouter
             refused: Boolean,
         ) {
             pointerRefused.setRefused(sessionHandle, refused)
+        }
+
+        fun dispatchScreenState(
+            sessionHandle: Int,
+            epoch: Long,
+        ) {
+            screenNotices.note(sessionHandle, epoch)
         }
 
         fun dispatchLightbar(

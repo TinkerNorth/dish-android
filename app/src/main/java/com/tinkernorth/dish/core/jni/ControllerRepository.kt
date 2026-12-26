@@ -52,6 +52,14 @@ class ControllerRepository
 
         fun isPointerRefused(handle: Int): Boolean = SessionNative.isPointerRefused(handle)
 
+        fun setScreenEpoch(
+            handle: Int,
+            granted: Boolean,
+            epoch: Long,
+        ) {
+            SessionNative.setScreenEpoch(handle, granted, epoch)
+        }
+
         fun getSessionCloseReason(handle: Int): Int = SessionNative.getSessionCloseReason(handle)
 
         fun getSendCounter(handle: Int): Long = SessionNative.getSendCounter(handle)

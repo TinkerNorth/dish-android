@@ -20,14 +20,13 @@ import com.tinkernorth.dish.source.connection.generatePin
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.notification.DishNotifications
+import com.tinkernorth.dish.source.screen.ScreenController
+import com.tinkernorth.dish.source.system.isTelevision
 import com.tinkernorth.dish.ui.common.DishNavigator
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
 import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
-import com.tinkernorth.dish.ui.connections.ParsedHostPort
-import com.tinkernorth.dish.ui.connections.ParsedSatelliteAddress
 import com.tinkernorth.dish.ui.connections.SatelliteRow
 import com.tinkernorth.dish.ui.main.ConfigureBindingsViewModel
-import com.tinkernorth.dish.ui.main.ControllerRow
 import com.tinkernorth.dish.ui.main.DishDeepLink
 import com.tinkernorth.dish.ui.main.LogicalControllerIdentity
 import com.tinkernorth.dish.ui.main.MainUiState
@@ -87,7 +86,16 @@ internal data class ShellNavigationState(
     val pendingContextUnbind: PendingUnbindPrompt? = null,
     val pendingContextForget: PendingForgetPrompt? = null,
     val pendingBindControllerPicker: PendingBindControllerPicker? = null,
-)
+) {
+    val hasOpenModal: Boolean
+        get() =
+            showAddAddressSheet ||
+                pendingNavigation != null ||
+                activePairing != null ||
+                pendingContextUnbind != null ||
+                pendingContextForget != null ||
+                pendingBindControllerPicker != null
+}
 
 internal class MainShellDeps(
     val context: Context,
@@ -100,6 +108,7 @@ internal class MainShellDeps(
     val nav: DishNavigator,
     val localNetworkNeedsPermission: StateFlow<Boolean> = MutableStateFlow(false),
 ) {
+    val isTelevision: Boolean get() = context.isTelevision()
     val mainViewModel: MainViewModel get() = viewModels.main
     val connectionsViewModel: ConnectionsViewModel get() = viewModels.connections
     val detailViewModel: ControllerDetailViewModel get() = viewModels.detail
@@ -112,10 +121,15 @@ internal class MainShellController(
     internal val deps: MainShellDeps,
     internal val navViewModel: MainShellNavigationViewModel,
     internal val hooks: MainShellActivityHooks,
+    internal val playSession: PlaySessionCoordinator? = null,
 ) {
+    internal val screenController: ScreenController? get() = playSession?.screenController
     private val _scrollToTopEvents =
         MutableSharedFlow<DishPlace>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val scrollToTopEvents: SharedFlow<DishPlace> = _scrollToTopEvents.asSharedFlow()
+
+    private val _scrollToScreenAndSoundToken = MutableStateFlow(0)
+    val scrollToScreenAndSoundToken: StateFlow<Int> = _scrollToScreenAndSoundToken
 
     private var nextDeepLinkToken = 0L
 
@@ -284,10 +298,26 @@ internal class MainShellController(
             ShellIntent.OpenAddAddressSheet -> openAddAddressSheet()
             ShellIntent.DismissAddAddressSheet ->
                 navViewModel.update { it.copy(showAddAddressSheet = false, addAddressPrefill = null) }
-            ShellIntent.AddBluetoothHost -> hooks.addBluetoothHost()
-            ShellIntent.OpenGetSatellite -> hooks.openExternalUrl(deps.context.getString(R.string.url_github))
+            ShellIntent.AddBluetoothHost -> if (!deps.isTelevision) hooks.addBluetoothHost()
+            ShellIntent.OpenGetSatellite ->
+                hooks.performSessionAction(
+                    ShellSessionAction.OpenExternalUrl(
+                        deps.context.getString(R.string.url_github),
+                        deps.context.getString(R.string.connections_get_satellite),
+                    ),
+                )
             is ShellIntent.BlockerAction -> hooks.onBlockerAction(intent.blockerId)
-            is ShellIntent.SelectConnection -> requestSelectConnection(intent.connectionId)
+            is ShellIntent.SelectConnection ->
+                if (intent.scrollToScreenAndSound && intent.connectionId != null) {
+                    requestSelectConnectionAtScreenAndSound(intent.connectionId)
+                } else {
+                    requestSelectConnection(intent.connectionId)
+                }
+            is ShellIntent.PlayTile -> handlePlayTile(intent.connectionId, intent.appId, connectionsUi)
+            is ShellIntent.PlaySoundToggle -> handlePlaySoundToggle(intent.connectionId, intent.currentlyOn)
+            is ShellIntent.PlayStop -> handlePlayStop(intent.connectionId)
+            is ShellIntent.PlayFix -> handlePlayFix(intent.connectionId, connectionsUi)
+            is ShellIntent.PlayContextMenu -> handlePlayContextMenu(intent.connectionId, intent.actionId, connectionsUi)
             is ShellIntent.ConnectionPrimary -> handleConnectionPrimary(intent.connectionId, connectionsUi)
             is ShellIntent.ConnectionSecondary -> requestSelectConnection(intent.connectionId)
             is ShellIntent.PcContextMenu -> handlePcContextMenu(intent.connectionId, intent.actionId, connectionsUi)
@@ -387,12 +417,13 @@ internal class MainShellController(
                 showAddAddressSheet = true,
                 addAddressPrefill =
                     AddAddressPrefill(
-                        kind = link.kind ?: AddHostTargetKind.SATELLITE,
+                        kind = if (deps.isTelevision) AddHostTargetKind.SATELLITE else link.kind ?: AddHostTargetKind.SATELLITE,
                         host = link.host.orEmpty(),
                         udpPort = link.udpPort.orEmpty(),
                     ),
             )
         }
+        notifyPlayNavigationChanged()
     }
 
     internal fun openGamepadFromDeepLink(
@@ -428,6 +459,7 @@ internal class MainShellController(
                 pendingNavigation = null,
             )
         }
+        notifyPlayNavigationChanged()
     }
 
     internal fun requestOpenEditBinding(
@@ -473,6 +505,7 @@ internal class MainShellController(
                 pendingBindControllerPicker = null,
             )
         }
+        notifyPlayNavigationChanged()
     }
 
     internal fun requestCloseEditBinding() {
@@ -494,6 +527,7 @@ internal class MainShellController(
                 pendingNavigation = null,
             )
         }
+        notifyPlayNavigationChanged()
     }
 
     internal fun requestSelectController(slotId: String?) {
@@ -541,6 +575,7 @@ internal class MainShellController(
                 pendingNavigation = null,
             )
         }
+        notifyPlayNavigationChanged()
     }
 
     internal fun requestSelectConnection(connectionId: String?) {
@@ -551,8 +586,30 @@ internal class MainShellController(
         selectConnection(connectionId)
     }
 
+    internal fun requestSelectConnectionAtScreenAndSound(connectionId: String) {
+        if (isEditBindingDirty()) {
+            navViewModel.update {
+                it.copy(pendingNavigation = ShellIntent.SelectConnection(connectionId, scrollToScreenAndSound = true))
+            }
+            return
+        }
+        selectConnectionAtScreenAndSound(connectionId)
+    }
+
     internal fun selectConnection(connectionId: String?) {
+        selectConnectionInternal(connectionId, scrollToScreenAndSound = false)
+    }
+
+    internal fun selectConnectionAtScreenAndSound(connectionId: String) {
+        selectConnectionInternal(connectionId, scrollToScreenAndSound = true)
+    }
+
+    private fun selectConnectionInternal(
+        connectionId: String?,
+        scrollToScreenAndSound: Boolean,
+    ) {
         if (state.value.editingBindingSlotId != null) deps.bindingViewModel.clear()
+        if (scrollToScreenAndSound) _scrollToScreenAndSoundToken.value += 1
         navViewModel.update {
             it.copy(
                 place = if (connectionId != null) DishPlace.CONNECTIONS else it.place,
@@ -564,6 +621,16 @@ internal class MainShellController(
                 pendingNavigation = null,
             )
         }
+        notifyPlayNavigationChanged()
+    }
+
+    private fun notifyPlayNavigationChanged() {
+        val current = state.value
+        playSession?.onNavigationChanged(
+            place = current.place,
+            selectedConnectionId = current.selectedConnectionId,
+            editingBinding = current.editingBindingSlotId != null,
+        )
     }
 
     private fun confirmDiscardAndNavigate() {
@@ -575,7 +642,12 @@ internal class MainShellController(
             ShellIntent.CloseEditBinding -> closeEditBindingImmediate()
             is ShellIntent.OpenEditBinding -> openEditBindingImmediate(pending.slotId, pending.preselectedHostId)
             is ShellIntent.SelectController -> selectControllerImmediate(pending.slotId)
-            is ShellIntent.SelectConnection -> selectConnection(pending.connectionId)
+            is ShellIntent.SelectConnection ->
+                if (pending.scrollToScreenAndSound && pending.connectionId != null) {
+                    selectConnectionAtScreenAndSound(pending.connectionId)
+                } else {
+                    selectConnection(pending.connectionId)
+                }
             is ShellIntent.OpenDeepLink ->
                 dispatchDeepLink(
                     deepLink = pending.deepLink,
@@ -587,121 +659,14 @@ internal class MainShellController(
         }
     }
 
-    internal fun openButtonRemapFor(slotId: String) {
-        navViewModel.update { it.copy(showingRemapForSlotId = slotId) }
-    }
-
     internal fun openAddAddressSheet(prefill: AddAddressPrefill? = null) {
         navViewModel.update { it.copy(showAddAddressSheet = true, addAddressPrefill = prefill) }
-    }
-
-    internal fun performUnbind(
-        slotId: String,
-        mainUi: MainUiState,
-    ) {
-        val row = findRow(slotId, mainUi)
-        val streaming = row != null && deps.detailViewModel.detailFor(row).isStreaming
-        val token = deps.detailViewModel.unbindWithUndo(slotId) ?: return
-        if (!streaming) hooks.showUnbindUndoToast(token)
-    }
-
-    suspend fun submitManualSatellite(address: ParsedSatelliteAddress): CustomConnectionSubmitResult {
-        val editingId = state.value.addAddressPrefill?.editingConnectionId
-        return if (editingId != null) {
-            deps.connectionsViewModel.updateRememberedSatelliteAddress(
-                connectionId = editingId,
-                address = address,
-                onHostIdChanged = ::repointSelectedConnectionId,
-                onPairingRequired = ::openPairing,
-            )
-        } else {
-            deps.connectionsViewModel.submitManualSatellite(address, onPairingRequired = ::openPairing)
-        }
-    }
-
-    suspend fun submitManualMoonlight(hostPort: ParsedHostPort): CustomConnectionSubmitResult {
-        val editingId = state.value.addAddressPrefill?.editingConnectionId
-        return if (editingId != null) {
-            deps.connectionsViewModel.updateRememberedMoonlightAddress(
-                connectionId = editingId,
-                hostPort = hostPort,
-                onHostIdChanged = ::repointSelectedConnectionId,
-                onPairMoonlight = hooks::pairMoonlight,
-            )
-        } else {
-            deps.connectionsViewModel.submitManualMoonlight(hostPort, onPairMoonlight = hooks::pairMoonlight)
-        }
-    }
-
-    private fun repointSelectedConnectionId(
-        expectedOldId: String,
-        newConnectionId: String,
-    ) {
-        navViewModel.update { current ->
-            if (current.selectedConnectionId == expectedOldId) {
-                current.copy(selectedConnectionId = newConnectionId)
-            } else {
-                current
-            }
-        }
-    }
-
-    private fun submitPairingPin(pin: String) {
-        val active = state.value.activePairing ?: return
-        navViewModel.update { it.copy(activePairing = active.copy(submittingPin = true, errorMessage = null)) }
-        deps.satellite.pairWithPin(active.server, pin)
-    }
-
-    private fun retryPairingApproval() {
-        val active = state.value.activePairing ?: return
-        val deadline = SystemClock.elapsedRealtime() + PAIRING_COUNTDOWN_MS
-        navViewModel.update {
-            it.copy(
-                activePairing =
-                    active.copy(
-                        awaitingApproval = true,
-                        expiresAtElapsedMs = deadline,
-                        errorMessage = null,
-                    ),
-            )
-        }
-        deps.satellite.requestApproval(active.server, active.clientPin)
     }
 
     internal fun openUpdateDownload() {
         val url = deps.settingsViewModel.checkOrDownloadUrl() ?: return
         hooks.openExternalUrl(url)
     }
-
-    internal fun openGamepadFor(
-        slotId: String,
-        mainUi: MainUiState,
-    ) {
-        val cid =
-            mainUi.slots.firstOrNull { it.id == slotId }?.boundConnectionId ?: run {
-                deps.notifications.info(
-                    glyph = R.drawable.ic_gamepad,
-                    title = deps.context.getString(R.string.notif_bind_first_title),
-                    key = "bind-first",
-                )
-                return
-            }
-        deps.nav.toGamepad(connectionId = cid, skin = deps.mainViewModel.gamepadSkinFor(slotId))
-    }
-
-    internal fun openTouchpadFor(
-        slotId: String,
-        mainUi: MainUiState,
-    ) {
-        val cid = mainUi.slots.firstOrNull { it.id == slotId }?.boundConnectionId ?: return
-        if (mainUi.pointerBySlot[slotId]?.touchpadOpenable != true) return
-        deps.nav.toTouchpad(connectionId = cid, slotId = slotId)
-    }
-
-    internal fun findRow(
-        slotId: String,
-        mainUi: MainUiState,
-    ): ControllerRow? = deps.mainViewModel.rowFor(slotId) ?: controllerRowsFrom(mainUi).firstOrNull { it.slot.id == slotId }
 }
 
 sealed interface ShellSessionAction {
@@ -723,6 +688,11 @@ sealed interface ShellSessionAction {
 
     data class ShowNotice(
         @param:StringRes val messageRes: Int,
+    ) : ShellSessionAction
+
+    data class OpenExternalUrl(
+        val url: String,
+        val title: String,
     ) : ShellSessionAction
 }
 

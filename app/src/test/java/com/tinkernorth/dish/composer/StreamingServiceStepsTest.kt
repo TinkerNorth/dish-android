@@ -22,7 +22,14 @@ class StreamingServiceStepsTest {
     // as the buttons' broadcasts, and none of them is taken for the controller's start.
     @Test
     fun `a button's action is handed to the buttons, not taken for a start`() {
-        for (command in listOf(StreamingCommand.STOP_ALL, StreamingCommand.TOGGLE_MIC, StreamingCommand.NOTE_DISMISSAL)) {
+        for (command in listOf(
+            StreamingCommand.STOP_ALL,
+            StreamingCommand.TOGGLE_MIC,
+            StreamingCommand.NOTE_DISMISSAL,
+            StreamingCommand.TOGGLE_SOUND_PLAY_PAUSE,
+            StreamingCommand.STOP_SOUND,
+            StreamingCommand.DISMISS_PAUSED_SOUND,
+        )) {
             assertEquals(command.name, ServiceAnswer.HAND_TO_THE_BUTTONS, serviceAnswerFor(command))
         }
     }
@@ -32,5 +39,8 @@ class StreamingServiceStepsTest {
         assertEquals(StreamingCommand.STOP_ALL, streamingCommandFor(StreamingService.ACTION_STOP_ALL))
         assertEquals(StreamingCommand.TOGGLE_MIC, streamingCommandFor(StreamingService.ACTION_TOGGLE_MIC))
         assertEquals(StreamingCommand.NOTE_DISMISSAL, streamingCommandFor(StreamingService.ACTION_NOTICE_DISMISSED))
+        assertEquals(StreamingCommand.TOGGLE_SOUND_PLAY_PAUSE, streamingCommandFor(StreamingService.ACTION_TOGGLE_SOUND_PLAY_PAUSE))
+        assertEquals(StreamingCommand.STOP_SOUND, streamingCommandFor(StreamingService.ACTION_STOP_SOUND))
+        assertEquals(StreamingCommand.DISMISS_PAUSED_SOUND, streamingCommandFor(StreamingService.ACTION_DISMISS_PAUSED_SOUND))
     }
 }

@@ -155,6 +155,11 @@ struct PointerRefused {
     bool refused;
 };
 
+struct ScreenState {
+    int handle;
+    uint32_t epoch;
+};
+
 class Feedback final : public dish_receive::FeedbackSink {
   public:
     void rumble(const int handle, const uint8_t ctrlIdx, const uint16_t strong, const uint16_t weak,
@@ -190,12 +195,16 @@ class Feedback final : public dish_receive::FeedbackSink {
         std::lock_guard<std::mutex> lock(mtx_);
         pointerRefusedSeen.push_back(PointerRefused{handle, refused});
     }
+    void screenState(const int handle, const uint32_t epoch) override {
+        std::lock_guard<std::mutex> lock(mtx_);
+        screenStatesSeen.push_back(ScreenState{handle, epoch});
+    }
 
     size_t calls() {
         std::lock_guard<std::mutex> lock(mtx_);
         return rumbles.size() + lightbars.size() + triggerEffectsSeen.size() +
                playerLedsSeen.size() + micLeds.size() + audioSeen.size() +
-               pointerRefusedSeen.size();
+               pointerRefusedSeen.size() + screenStatesSeen.size();
     }
 
     std::vector<Rumble> rumbles;
@@ -205,6 +214,7 @@ class Feedback final : public dish_receive::FeedbackSink {
     std::vector<dish_wire::MicLedPayload> micLeds;
     std::vector<Audio> audioSeen;
     std::vector<PointerRefused> pointerRefusedSeen;
+    std::vector<ScreenState> screenStatesSeen;
 
   private:
     std::mutex mtx_;

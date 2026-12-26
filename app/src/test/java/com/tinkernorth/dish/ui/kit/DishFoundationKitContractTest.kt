@@ -213,6 +213,8 @@ private val LEAN_KIT_FILES =
         "DishPrimitives.kt",
         "DishButtons.kt",
         "DishCards.kt",
+        "DishPlayCard.kt",
+        "DishPlayTile.kt",
         "DishSegmentedChoice.kt",
         "DishSessionChrome.kt",
         "DishUpdateChip.kt",

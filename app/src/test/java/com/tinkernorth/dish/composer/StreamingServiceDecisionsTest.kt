@@ -251,6 +251,31 @@ class StreamingServiceDecisionsTest {
         assertEquals(FOREGROUND_TYPE_NONE, foregroundServiceTypesForThisApi(Build.VERSION_CODES.P, micArmed = true))
     }
 
+    @Test
+    fun `tryDeclareFirstGranted returns false when every foreground mode fails`() {
+        val modes = foregroundModesFor(ForegroundMode(controllers = true, micArmed = true))
+        val tried = mutableListOf<ForegroundMode>()
+
+        assertFalse(
+            tryDeclareFirstGranted(modes) { mode ->
+                tried += mode
+                false
+            },
+        )
+        assertEquals(modes, tried)
+        assertTrue(tryDeclareFirstGranted(modes) { !it.micArmed })
+    }
+
+    @Test
+    fun `effectiveForegroundModeFor falls back to sound when soundAlone is paused without controllers`() {
+        val pausedOnly =
+            snapshot(streamingSlots = 0, directClaims = 0).copy(
+                soundAlone = SoundAloneState.Paused("pc-1", "Den PC"),
+            )
+        assertEquals(ForegroundMode(sound = true), effectiveForegroundModeFor(pausedOnly))
+        assertEquals(ForegroundMode(controllers = true), effectiveForegroundModeFor(snapshot(streamingSlots = 0, directClaims = 0)))
+    }
+
     private companion object {
         const val DIRECT_SLOT = "-1000"
         val AWAY = StreamingRun(running = true, presence = DishPresence.OFF_SCREEN)

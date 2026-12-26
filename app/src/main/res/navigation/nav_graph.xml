@@ -169,6 +169,20 @@
             app:argType="string" />
     </activity>
 
+    <activity
+        android:id="@+id/playSurfaceActivity"
+        android:name="com.tinkernorth.dish.ui.main.PlaySurfaceActivity"
+        android:label="@string/overlay_title_play">
+
+        <argument
+            android:name="extra_connection_id"
+            app:argType="string" />
+        <argument
+            android:name="extra_play_layer"
+            app:argType="string"
+            android:defaultValue="NONE" />
+    </activity>
+
     <!-- The on-screen pad's arranger. With no skin it opens on the style the pad last played
          as (LastPadSkinStore), which is how Settings opens it. -->
     <activity
@@ -255,4 +269,17 @@
         android:id="@+id/donateActivity"
         android:name="com.tinkernorth.dish.ui.donate.DonateActivity"
         android:label="@string/donate_title" />
+
+    <activity
+        android:id="@+id/webAddressActivity"
+        android:name="com.tinkernorth.dish.ui.web.WebAddressActivity"
+        android:label="@string/web_address_title_fallback">
+        <argument
+            android:name="extra_web_title"
+            app:argType="string"
+            android:defaultValue="" />
+        <argument
+            android:name="extra_web_url"
+            app:argType="string" />
+    </activity>
 </navigation>

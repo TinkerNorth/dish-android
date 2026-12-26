@@ -1,0 +1,361 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <!-- Picture ground: aspect-fitted SurfaceView centered on true black from Theme.Dish.Overlay.Picture (D-91). -->
+    <FrameLayout
+        android:id="@+id/pictureFrame"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
+        <SurfaceView
+            android:id="@+id/pictureSurfaceView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_gravity="center" />
+    </FrameLayout>
+
+    <!-- Zero-latency View touch layers switched live without recreating the SurfaceView. -->
+    <FrameLayout
+        android:id="@+id/layerContainer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
+        <com.tinkernorth.dish.ui.common.GamepadTouchView
+            android:id="@+id/playGamepadLayer"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:paddingHorizontal="@dimen/spacing_2xl"
+            android:paddingTop="@dimen/spacing_lg"
+            android:paddingBottom="@dimen/spacing_2xl"
+            android:visibility="gone" />
+
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:id="@+id/playTouchpadLayer"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:paddingHorizontal="@dimen/spacing_2xl"
+            android:paddingTop="@dimen/spacing_lg"
+            android:paddingBottom="@dimen/spacing_2xl"
+            android:visibility="gone">
+
+            <com.tinkernorth.dish.ui.common.HoldButtonView
+                android:id="@+id/playBtnPadClick"
+                style="@style/Widget.Dish.Button.Tonal"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_marginEnd="@dimen/spacing_md"
+                android:alpha="0.82"
+                android:gravity="center"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="@string/pointer_button_click"
+                app:icon="@drawable/ic_touchpad"
+                app:iconGravity="textTop"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toStartOf="@+id/playTouchpadMovePad"
+                app:layout_constraintHorizontal_weight="1"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+
+            <com.tinkernorth.dish.ui.common.TouchpadSurfaceView
+                android:id="@+id/playTouchpadMovePad"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_marginStart="@dimen/spacing_md"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintHorizontal_weight="2"
+                app:layout_constraintStart_toEndOf="@+id/playBtnPadClick"
+                app:layout_constraintTop_toTopOf="parent" />
+        </androidx.constraintlayout.widget.ConstraintLayout>
+
+        <LinearLayout
+            android:id="@+id/playMouseLayer"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/playMouseUipiBanner"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@color/dish_error_fill"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="@dimen/spacing_2xl"
+                android:paddingVertical="@dimen/spacing_md"
+                android:visibility="gone">
+
+                <ImageView
+                    android:layout_width="@dimen/dish_glyph_sm"
+                    android:layout_height="@dimen/dish_glyph_sm"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_warning"
+                    app:tint="@color/dish_error" />
+
+                <TextView
+                    style="@style/TextAppearance.Dish.BodySmall"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/spacing_md"
+                    android:layout_weight="1"
+                    android:text="@string/mouse_uipi_refused_banner"
+                    android:textColor="@color/dish_error" />
+            </LinearLayout>
+
+            <androidx.constraintlayout.widget.ConstraintLayout
+                android:id="@+id/playMouseSurfaceRoot"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:paddingHorizontal="@dimen/spacing_2xl"
+                android:paddingTop="@dimen/spacing_lg"
+                android:paddingBottom="@dimen/spacing_2xl">
+
+                <LinearLayout
+                    android:id="@+id/playMouseButtons"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:layout_marginEnd="@dimen/spacing_md"
+                    android:alpha="0.82"
+                    android:orientation="vertical"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintEnd_toStartOf="@+id/playMouseMovePad"
+                    app:layout_constraintHorizontal_weight="1"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintTop_toTopOf="parent">
+
+                    <com.tinkernorth.dish.ui.common.HoldButtonView
+                        android:id="@+id/playBtnMouseLeft"
+                        style="@style/Widget.Dish.Button.Tonal"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:gravity="center"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:text="@string/pointer_button_left" />
+
+                    <com.tinkernorth.dish.ui.common.ScrollStripView
+                        android:id="@+id/playScrollStrip"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_marginVertical="@dimen/spacing_md"
+                        android:layout_weight="1"
+                        android:contentDescription="@string/pointer_scroll_strip" />
+
+                    <com.tinkernorth.dish.ui.common.HoldButtonView
+                        android:id="@+id/playBtnMouseRight"
+                        style="@style/Widget.Dish.Button.Tonal"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:gravity="center"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:text="@string/pointer_button_right" />
+                </LinearLayout>
+
+                <com.tinkernorth.dish.ui.common.TouchpadSurfaceView
+                    android:id="@+id/playMouseMovePad"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:layout_marginStart="@dimen/spacing_md"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintEnd_toEndOf="parent"
+                    app:layout_constraintHorizontal_weight="2"
+                    app:layout_constraintStart_toEndOf="@+id/playMouseButtons"
+                    app:layout_constraintTop_toTopOf="parent" />
+            </androidx.constraintlayout.widget.ConstraintLayout>
+        </LinearLayout>
+    </FrameLayout>
+
+    <!-- Floating Play pill over a picture: Back, optional status, Menu. No Dim (D-91). -->
+    <LinearLayout
+        android:id="@+id/playPill"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="@dimen/spacing_lg"
+        android:background="@drawable/bg_play_pill"
+        android:elevation="@dimen/dish_elevation_floating"
+        android:gravity="center_vertical"
+        android:minHeight="@dimen/dish_target"
+        android:orientation="horizontal"
+        android:paddingHorizontal="@dimen/spacing_xs">
+
+        <ImageButton
+            android:id="@+id/btnPlayPillBack"
+            android:layout_width="@dimen/dish_target"
+            android:layout_height="@dimen/dish_target"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/overlay_title_play"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_chevron_left"
+            app:tint="@color/dish_on_surface" />
+
+        <LinearLayout
+            android:id="@+id/playPillStatusGroup"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="@dimen/spacing_md"
+            android:visibility="gone">
+
+            <ProgressBar
+                android:id="@+id/pbPlayPillProgress"
+                style="?android:attr/progressBarStyleSmall"
+                android:layout_width="@dimen/dish_glyph_sm"
+                android:layout_height="@dimen/dish_glyph_sm"
+                android:layout_marginEnd="@dimen/spacing_md"
+                android:indeterminate="true"
+                android:visibility="gone" />
+
+            <ImageView
+                android:id="@+id/ivPlayPillMark"
+                android:layout_width="@dimen/card_status_mark_size"
+                android:layout_height="@dimen/card_status_mark_size"
+                android:layout_marginEnd="@dimen/spacing_md"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_mark_triangle"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/tvPlayPillStatus"
+                style="@style/TextAppearance.Dish.BodySmall"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/dish_on_surface" />
+        </LinearLayout>
+
+        <ImageButton
+            android:id="@+id/btnPlayPillMenu"
+            android:layout_width="@dimen/dish_target"
+            android:layout_height="@dimen/dish_target"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/play_pill_menu"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_more_vert"
+            app:tint="@color/dish_on_surface" />
+    </LinearLayout>
+
+    <!-- Focusable TV Play pill menu: every row including Picture figures takes D-pad focus (D-92). -->
+    <LinearLayout
+        android:id="@+id/tvPlayPillMenu"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginHorizontal="@dimen/tv_safe_horizontal"
+        android:layout_marginTop="@dimen/tv_play_menu_top_margin"
+        android:background="@drawable/bg_tv_play_menu"
+        android:elevation="@dimen/dish_elevation_floating"
+        android:minWidth="@dimen/tv_play_menu_min_width"
+        android:orientation="vertical"
+        android:padding="@dimen/tv_play_menu_padding"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/tvMenuRowSoundHere"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_tv_menu_row"
+            android:clickable="true"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:gravity="center_vertical"
+            android:minHeight="@dimen/dish_target"
+            android:orientation="vertical"
+            android:paddingHorizontal="@dimen/tv_play_menu_row_padding_h"
+            android:paddingVertical="@dimen/tv_play_menu_row_padding_v"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/tvMenuSoundHereTitle"
+                style="@style/TextAppearance.Dish.Title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/dish_sound_here"
+                android:textColor="@color/dish_on_surface" />
+
+            <TextView
+                android:id="@+id/tvMenuSoundHereSubtitle"
+                style="@style/TextAppearance.Dish.BodySmall"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/dish_sound_not_supported"
+                android:textColor="@color/dish_muted"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/tvMenuRowPicture"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_tv_menu_row"
+            android:clickable="true"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:gravity="center_vertical"
+            android:minHeight="@dimen/dish_target"
+            android:orientation="vertical"
+            android:paddingHorizontal="@dimen/tv_play_menu_row_padding_h"
+            android:paddingVertical="@dimen/tv_play_menu_row_padding_v"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/tvMenuPictureTitle"
+                style="@style/TextAppearance.Dish.BodySmall"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/dish_picture"
+                android:textColor="@color/dish_muted" />
+
+            <TextView
+                android:id="@+id/tvMenuPictureFigures"
+                style="@style/TextAppearance.Dish.Body"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFeatureSettings="tnum"
+                android:textColor="@color/dish_on_surface"
+                android:typeface="monospace" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/tvMenuRowCloseApp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_tv_menu_row"
+            android:clickable="true"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:gravity="center_vertical"
+            android:minHeight="@dimen/dish_target"
+            android:orientation="vertical"
+            android:paddingHorizontal="@dimen/tv_play_menu_row_padding_h"
+            android:paddingVertical="@dimen/tv_play_menu_row_padding_v"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/tvMenuCloseAppTitle"
+                style="@style/TextAppearance.Dish.Title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/dish_close_app"
+                android:textColor="@color/dish_on_surface" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Scaffolding uniformity: dim and streaming pill are suppressed over a picture (D-91). -->
+    <include layout="@layout/overlay_low_power_chip" />
+
+    <include layout="@layout/overlay_mic_chip" />
+
+    <include layout="@layout/overlay_stream_tile" />
+</androidx.coordinatorlayout.widget.CoordinatorLayout>

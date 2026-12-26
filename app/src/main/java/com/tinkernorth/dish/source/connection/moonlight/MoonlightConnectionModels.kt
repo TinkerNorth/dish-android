@@ -241,4 +241,22 @@ internal class MoonlightHostEpochs {
     fun bump(hostId: String) {
         epochs.merge(hostId, 1, Int::plus)
     }
+
+    /**
+     * Runs [write] unless the host was forgotten since [epoch], and says whether it did. A forget that
+     * comes meanwhile erases what was written, because it erases under [alone] too.
+     */
+    inline fun writeUnlessForgotten(
+        hostId: String,
+        epoch: Int,
+        write: () -> Unit,
+    ): Boolean =
+        alone {
+            val mayWrite = !forgottenSince(hostId, epoch)
+            if (mayWrite) write()
+            mayWrite
+        }
+
+    /** One at a time: what is written about hosts, and what a forget erases. Nothing here waits for a host. */
+    inline fun <T> alone(change: () -> T): T = synchronized(this) { change() }
 }

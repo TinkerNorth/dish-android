@@ -81,6 +81,16 @@ inline constexpr int32_t heartbeatAckActiveBitmap(const uint64_t packed) {
     return static_cast<int32_t>(packed & HEARTBEAT_ACK_U16_MASK);
 }
 
+// Bit layout of Session::screenEpoch (0 = no grant, nothing read):
+//   bit 63     : granted (the session holds the `screen` host feature)
+//   bits 0..31 : the PC's screen epoch as last read, 0 before the first read
+inline constexpr uint64_t SCREEN_GRANTED_BIT = uint64_t{1} << 63U;
+
+struct ScreenEpoch {
+    bool granted = false;
+    uint32_t epoch = 0;
+};
+
 // One bound controller's audio working set: the outbound mic encoder with its
 // wrapping wire sequence, and the inbound speaker pair (reorder window feeding
 // the decoder whose gaps it declares). Allocated lazily on the slot's first
@@ -165,6 +175,9 @@ struct Session {
     // Protocol 5 MSG_POINTER_REFUSED: 1 = UIPI refused active, 0 = clear.
     std::atomic<int8_t> pointerRefused{0};
 
+    // Protocol 6: the `screen` grant and the epoch the heartbeat names, in one word.
+    std::atomic<uint64_t> screenEpoch{0};
+
     hotpath::RttStats rtt;
 
     dish::HeartbeatThread heartbeat;
@@ -204,6 +217,12 @@ Material readMaterial(const Session& s);
 // restart with it (contract §Crypto).
 void setConnectionParams(const SessionRef& ref, const uint8_t token[4], const uint8_t key[32],
                          int32_t protocolVersion);
+
+// The session's `screen` grant and the epoch its client last read. Nothing for a session that is
+// closed, whose entry may already be another's.
+void setScreenEpoch(const SessionRef& ref, bool granted, uint32_t epoch);
+
+ScreenEpoch screenEpochOf(const Session& s);
 
 // MAX_SESSIONS fixed entries and a packed line of their handles that find scans without a lock.
 class SessionTable {

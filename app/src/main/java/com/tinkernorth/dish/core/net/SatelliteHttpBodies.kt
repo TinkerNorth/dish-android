@@ -17,6 +17,7 @@ internal const val HEADER_ETAG = "ETag"
 internal const val MIME_JSON = "application/json"
 
 private const val PAIR_STATUS_PATH = "/api/pair/status"
+private const val SCREEN_REQUEST = ""","screen":true"""
 private const val LOWEST_PRINTABLE = ' '
 private const val UNICODE_ESCAPE = "\\u%04x"
 
@@ -40,19 +41,21 @@ private fun StringBuilder.appendJsonEscaped(c: Char) {
 }
 
 // PUT /api/connections: the declarative session upsert. `descriptorsJson` is the prebuilt
-// `[{...}, ...]` controllers array (ControllerDescriptor owns its shape).
+// `[{...}, ...]` controllers array (ControllerDescriptor owns its shape). `screen` is named only
+// when it is asked for: a body that asks for nothing new is the one every satellite has always read.
 internal fun sessionPutBody(
     deviceId: String,
     deviceName: String,
     protocolVersion: Int,
     descriptorsJson: String,
     requestMouseControl: Boolean,
+    requestScreen: Boolean = false,
 ): String =
     """{"deviceId":"${jsonEscape(deviceId)}",""" +
         """"deviceName":"${jsonEscape(deviceName)}",""" +
         """"protocolVersion":$protocolVersion,""" +
         """"controllers":$descriptorsJson,""" +
-        """"hostFeatures":{"mouseControl":$requestMouseControl}}"""
+        """"hostFeatures":{"mouseControl":$requestMouseControl${if (requestScreen) SCREEN_REQUEST else ""}}}"""
 
 // POST /api/pair. `pin` drives Path A (the dish entered the satellite's PIN); `clientPin` drives
 // Path B (the dish shows its own PIN for the operator to accept). Both ride in the body; the

@@ -150,11 +150,13 @@ internal class GamepadPadRenderer(
     }
 
     // A pad with a light bar tints its whole surface towards the bar's colour, which is the
-    // only way a flat drawing can show a light the phone does not have.
+    // only way a flat drawing can show a light the phone does not have. When drawn over a PC's
+    // picture, skip the opaque background fill so the SurfaceView shines through cleanly (D-91).
     private fun drawBackground(
         canvas: Canvas,
         view: GamepadTouchView,
     ) {
+        if (view.overPicture) return
         paintBg.color =
             view.lightbarColor
                 ?.takeIf { view.skin.hasLightbar }

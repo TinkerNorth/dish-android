@@ -7,7 +7,9 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
 import androidx.core.content.edit
+import com.tinkernorth.dish.R
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
+import com.tinkernorth.dish.source.system.isTelevision
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -29,7 +31,12 @@ class DeviceNameStore
             @ApplicationContext context: Context,
         ) : this(
             prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
-            fallbackModel = Build.MODEL ?: DEFAULT_FALLBACK,
+            fallbackModel =
+                if (context.isTelevision()) {
+                    context.getString(R.string.dish_this_tv)
+                } else {
+                    Build.MODEL ?: DEFAULT_FALLBACK
+                },
         )
 
         val defaultName: String get() = sanitizeDeviceName(fallbackModel).ifEmpty { DEFAULT_FALLBACK }

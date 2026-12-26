@@ -18,6 +18,7 @@ const val EXTRA_FLOAT_TILE = "com.tinkernorth.dish.extra.FLOAT_TILE"
 
 // The stop and the microphone toggle are the tile menu's own requests, so both surfaces hold the
 // same intents.
+private const val STREAMING_NOTIFICATION_GROUP = "dish.controllers"
 private const val OPEN_REQUEST = 0
 private const val STOP_REQUEST = 1
 private const val MIC_REQUEST = 2
@@ -69,6 +70,7 @@ private fun statusLine(
         .setOnlyAlertOnce(true)
         .setPriority(NotificationCompat.PRIORITY_LOW)
         .setCategory(NotificationCompat.CATEGORY_SERVICE)
+        .setGroup(STREAMING_NOTIFICATION_GROUP)
         .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
 
 // With nothing streaming and nothing waiting the service is alive only for held Direct claims, so

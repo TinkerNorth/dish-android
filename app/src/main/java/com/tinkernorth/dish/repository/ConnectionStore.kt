@@ -17,6 +17,8 @@ class ConnectionStore
         val bt: RememberedBtRepository,
         val satelliteKeys: SatelliteSharedKeyRepository,
         val satellitePins: SatellitePinRepository,
+        val screenGrants: RememberedScreenGrantRepository,
+        val screenApps: RememberedScreenAppsRepository,
     ) {
         // Observable projections so the connections composer derives purely from flows, with no
         // out-of-band prefs read that a remember/forget could leave stale.
@@ -95,6 +97,8 @@ class ConnectionStore
                     if (satelliteKeys.get(id) == null) {
                         satelliteKeys.get(ghost.id)?.let { satelliteKeys.put(id, it) }
                     }
+                    screenGrants.move(ghost.id, id)
+                    screenApps.move(ghost.id, id)
                     satelliteKeys.remove(ghost.id)
                     satellites.remove(ghost.id)
                 }
@@ -124,6 +128,8 @@ class ConnectionStore
                 if (satelliteKeys.get(newId) == null) {
                     satelliteKeys.get(id)?.let { satelliteKeys.put(newId, it) }
                 }
+                screenGrants.move(id, newId)
+                screenApps.move(id, newId)
                 satellites.put(updated)
                 satelliteKeys.remove(id)
                 satellites.remove(id)
@@ -186,7 +192,7 @@ class ConnectionStore
         ) {
             setOfNotNull(satellites.get(id)?.ip, reachedAt).forEach(satellitePins::forget)
             // Key first: a crash between removes leaves a re-pairable satellite, not an orphan key.
-            satelliteKeys.remove(id)
+            forgetSatelliteSharedKey(id)
             satellites.remove(id)
         }
 
@@ -199,8 +205,11 @@ class ConnectionStore
             satelliteKeys.put(id, keyHex)
         }
 
+        // What the PC granted this device goes with the pairing it granted it under.
         fun forgetSatelliteSharedKey(id: String) {
             satelliteKeys.remove(id)
+            screenGrants.remove(id)
+            screenApps.remove(id)
         }
 
         fun rememberedBt(): List<RememberedBt> = bt.all()

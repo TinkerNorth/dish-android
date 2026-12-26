@@ -5,7 +5,6 @@ package com.tinkernorth.dish.source.connection
 
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.net.DISH_PROTOCOL_CURRENT
-import com.tinkernorth.dish.core.net.DISH_PROTOCOL_SESSION_POINTER
 import com.tinkernorth.dish.core.net.DiscoveryGateway
 import com.tinkernorth.dish.core.net.HttpReply
 import com.tinkernorth.dish.repository.SatelliteCapabilitiesRepository
@@ -89,7 +88,7 @@ class SatelliteProtocolNegotiatorTest {
         runTest {
             val conn = SatelliteConnection("sat-1", server, this, mockk(relaxed = true))
             coEvery {
-                gateway.putSession(any(), any(), any(), any(), any(), any(), eq(true), eq(DISH_PROTOCOL_SESSION_POINTER))
+                gateway.putSession(any(), any(), any(), any(), any(), any(), eq(true), eq(DISH_PROTOCOL_CURRENT))
             } returns HttpReply(409, """{"error":"protocol version unsupported","supported":4}""", null)
             coEvery {
                 gateway.putSession(any(), any(), any(), any(), any(), any(), eq(false), eq(4))
@@ -100,7 +99,7 @@ class SatelliteProtocolNegotiatorTest {
             assertEquals(200, put?.reply?.status)
             assertEquals(4, put?.speak)
             coVerify(exactly = 1) {
-                gateway.putSession(any(), any(), any(), any(), any(), any(), eq(true), eq(DISH_PROTOCOL_SESSION_POINTER))
+                gateway.putSession(any(), any(), any(), any(), any(), any(), eq(true), eq(DISH_PROTOCOL_CURRENT))
             }
             coVerify(exactly = 1) {
                 gateway.putSession(any(), any(), any(), any(), any(), any(), eq(false), eq(4))

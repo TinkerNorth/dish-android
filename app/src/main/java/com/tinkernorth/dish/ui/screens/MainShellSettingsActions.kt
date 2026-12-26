@@ -41,7 +41,12 @@ private fun MainShellController.handleSettingsNavigationIntent(intent: SettingsI
         SettingsIntent.OpenDiagnostics -> deps.nav.toDiagnostics()
         is SettingsIntent.SetCrashReporting -> deps.settingsViewModel.setCrashReporting(intent.enabled)
         SettingsIntent.OpenPrivacyPolicy ->
-            hooks.openExternalUrl(deps.context.getString(R.string.url_privacy_policy))
+            hooks.performSessionAction(
+                ShellSessionAction.OpenExternalUrl(
+                    deps.context.getString(R.string.url_privacy_policy),
+                    deps.context.getString(R.string.menu_privacy_policy),
+                ),
+            )
         SettingsIntent.OpenLicenses -> deps.nav.toLicenses()
         SettingsIntent.OpenSupportDish -> deps.nav.toDonate()
         else -> Unit

@@ -17,6 +17,7 @@ import com.tinkernorth.dish.source.system.BluetoothPermissionStateObserver
 import com.tinkernorth.dish.source.system.NetworkState
 import com.tinkernorth.dish.source.system.NetworkStateObserver
 import com.tinkernorth.dish.source.system.evaluate
+import com.tinkernorth.dish.source.system.isTelevision
 import com.tinkernorth.dish.ui.kit.DishTone
 import com.tinkernorth.dish.ui.screens.ConnectionBlockerUi
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -58,11 +59,32 @@ internal fun buildConnectionBlockerDescriptors(
     staleBt: Map<String, BtStaleReason>,
     rememberedBt: List<RememberedBt>,
 ): List<ConnectionBlockerDescriptor> =
+    buildConnectionBlockerDescriptorsForPlatform(
+        network = network,
+        btAdapter = btAdapter,
+        btPermission = btPermission,
+        btBannerDismissed = btBannerDismissed,
+        staleBt = staleBt,
+        rememberedBt = rememberedBt,
+        includeBluetooth = true,
+    )
+
+internal fun buildConnectionBlockerDescriptorsForPlatform(
+    network: NetworkState,
+    btAdapter: BluetoothAdapterState,
+    btPermission: BluetoothPermissionState,
+    btBannerDismissed: Boolean,
+    staleBt: Map<String, BtStaleReason>,
+    rememberedBt: List<RememberedBt>,
+    includeBluetooth: Boolean,
+): List<ConnectionBlockerDescriptor> =
     buildList {
         networkBlockerFor(network)?.let(::add)
-        btPermissionBlockerFor(btPermission, btBannerDismissed)?.let(::add)
-        btAdapterBlockerFor(btAdapter)?.let(::add)
-        addAll(staleBtBlockers(staleBt, rememberedBt))
+        if (includeBluetooth) {
+            btPermissionBlockerFor(btPermission, btBannerDismissed)?.let(::add)
+            btAdapterBlockerFor(btAdapter)?.let(::add)
+            addAll(staleBtBlockers(staleBt, rememberedBt))
+        }
     }
 
 private fun networkBlockerFor(network: NetworkState): ConnectionBlockerDescriptor? =
@@ -240,13 +262,14 @@ class ConnectionsBlockerFeed
             network: NetworkState,
             bt: BtBlockerInputs,
         ): List<ConnectionBlockerDescriptor> =
-            buildConnectionBlockerDescriptors(
+            buildConnectionBlockerDescriptorsForPlatform(
                 network = network,
                 btAdapter = bt.btAdapter,
                 btPermission = bt.btPermission,
                 btBannerDismissed = bt.btBannerDismissed,
                 staleBt = bt.staleBt,
                 rememberedBt = bt.rememberedBt,
+                includeBluetooth = !context.isTelevision(),
             )
 
         private fun descriptorsToUi(descriptors: List<ConnectionBlockerDescriptor>): List<ConnectionBlockerUi> =

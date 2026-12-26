@@ -87,6 +87,9 @@ constexpr uint32_t loadLe32(const uint8_t* p) noexcept {
 constexpr uint32_t loadBe32(const uint8_t* p) noexcept {
     return (u32(p[0]) << 24U) | (u32(p[1]) << 16U) | (u32(p[2]) << 8U) | u32(p[3]);
 }
+constexpr uint64_t loadBe64(const uint8_t* p) noexcept {
+    return (u64(loadBe32(p)) << 32U) | u64(loadBe32(p + 4));
+}
 
 inline void storeLe16(uint8_t* p, const uint16_t v) noexcept {
     p[0] = byteOf(u32(v), 0U);
@@ -107,6 +110,10 @@ inline void storeBe32(uint8_t* p, const uint32_t v) noexcept {
     p[1] = byteOf(v, 2U);
     p[2] = byteOf(v, 1U);
     p[3] = byteOf(v, 0U);
+}
+inline void storeBe64(uint8_t* p, const uint64_t v) noexcept {
+    storeBe32(p, low32(v >> 32U));
+    storeBe32(p + 4, low32(v));
 }
 
 } // namespace dish_bits

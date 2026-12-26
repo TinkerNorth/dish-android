@@ -20,14 +20,23 @@ void BridgeQueue::pushPointerRefused(const int32_t handle, const bool refused) {
     wake_.notify();
 }
 
+void BridgeQueue::pushScreenState(const int32_t handle, const uint32_t epoch) {
+    (void)screenStates_.pushDroppingOldest(ScreenStateNotice{handle, epoch});
+    wake_.notify();
+}
+
+bool BridgeQueue::hasItems() const {
+    return !mutes_.empty() || !pointerRefused_.empty() || !screenStates_.empty() ||
+           !reports_.empty();
+}
+
 bool BridgeQueue::hasWork() const {
-    return stopping_.load(std::memory_order_seq_cst) || !mutes_.empty() ||
-           !pointerRefused_.empty() || !reports_.empty();
+    return stopping_.load(std::memory_order_seq_cst) || hasItems();
 }
 
 bool BridgeQueue::waitForWork() {
     wake_.sleepUnless([this] { return hasWork(); });
-    const bool drained = mutes_.empty() && pointerRefused_.empty() && reports_.empty();
+    const bool drained = !hasItems();
     return !(stopping_.load(std::memory_order_seq_cst) && drained);
 }
 
@@ -43,6 +52,12 @@ size_t BridgeQueue::drain(BridgeConsumer& consumer) {
         PointerRefusedEdge refused;
         if (pointerRefused_.tryPop(refused)) {
             consumer.pointerRefused(refused.handle, refused.refused);
+            handed++;
+            continue;
+        }
+        ScreenStateNotice notice;
+        if (screenStates_.tryPop(notice)) {
+            consumer.screenState(notice.handle, notice.epoch);
             handed++;
             continue;
         }

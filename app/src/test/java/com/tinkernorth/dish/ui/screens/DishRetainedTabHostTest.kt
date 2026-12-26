@@ -116,4 +116,27 @@ class DishRetainedTabHostTest {
         val source = File(mainDir, "java/com/tinkernorth/dish/ui/screens/DishRetainedTabHost.kt").readText()
         assertTrue(source.contains("remember(tab, parentLifecycle) { TabLifecycleOwner() }"))
     }
+
+    @Test
+    fun `RetainedTabSlot isolates inactive tab focus and DishTvDrawer avoids shared focusRestorer`() {
+        val tabHostSource = File(mainDir, "java/com/tinkernorth/dish/ui/screens/DishRetainedTabHost.kt").readText()
+        assertTrue(
+            "inactive retained tabs must block focus entry so focus never traps on an unplaced tab",
+            tabHostSource.contains("onEnter = { cancelFocusChange() }"),
+        )
+        assertTrue(
+            "each retained tab must own its own focusRestorer inside its active slot",
+            tabHostSource.contains(".focusRequester(tabFocusRequester)") &&
+                tabHostSource.contains(".focusRestorer()"),
+        )
+        assertTrue(
+            "TV tab switch must actively move focus into the active tab",
+            tabHostSource.contains("tabFocusRequesters.of(activePlace).requestFocusWithRetry()"),
+        )
+        val drawerSource = File(mainDir, "java/com/tinkernorth/dish/ui/screens/DishTvDrawer.kt").readText()
+        assertFalse(
+            "DishTvDrawer must not hold a single shared focusRestorer across retained tabs",
+            drawerSource.contains("focusRestorer("),
+        )
+    }
 }

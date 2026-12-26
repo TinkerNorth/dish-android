@@ -32,12 +32,14 @@ import com.tinkernorth.dish.ui.kit.DishSuspendCallback
 import com.tinkernorth.dish.ui.kit.DishUpdateChipUi
 import com.tinkernorth.dish.ui.kit.LocalDishHingeBounds
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
+import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.toDishList
 import com.tinkernorth.dish.ui.main.ConfigureBindingsViewModel
 import com.tinkernorth.dish.ui.main.MainViewModel
 import com.tinkernorth.dish.ui.theme.DishTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
@@ -79,10 +81,14 @@ internal fun MainShellComposeRoot(
     LaunchedEffect(Unit) { onFirstStateRendered() }
 
     DishTheme(darkTheme = resolveDarkTheme(themeMode)) {
-        CompositionLocalProvider(LocalDishReduceMotion provides reduceMotion) {
+        CompositionLocalProvider(
+            LocalDishReduceMotion provides reduceMotion,
+            LocalIsTelevision provides sources.controller.deps.isTelevision,
+        ) {
             ShellChromeAndContentLeaf(sources = sources, postureFlow = posture)
             ShellOverlaysLeaf(sources = sources)
             DeepLinkHydrationLeaf(sources = sources)
+            PlayPendingReconcilerLeaf(sources = sources)
             PairingSheetLeaf(
                 controller = sources.controller,
                 connections = vms.connections,
@@ -126,18 +132,21 @@ private fun ShellChromeAndContentLeaf(
     val hasOpenModal =
         remember(controller, sources.viewModels.btPairing) {
             {
-                val nav = controller.state.value
-                nav.showAddAddressSheet ||
-                    nav.pendingNavigation != null ||
-                    nav.activePairing != null ||
-                    nav.pendingContextUnbind != null ||
-                    nav.pendingContextForget != null ||
-                    nav.pendingBindControllerPicker != null ||
-                    sources.viewModels.btPairing.ui.value.open
+                controller.state.value.hasOpenModal || sources.viewModels.btPairing.ui.value.open
             }
         }
+    val modalOpenFlow =
+        remember(controller, sources.viewModels.btPairing) {
+            combine(controller.state, sources.viewModels.btPairing.ui) { nav, bt ->
+                nav.hasOpenModal || bt.open
+            }.distinctUntilChanged()
+        }
 
-    CompositionLocalProvider(LocalDishHingeBounds provides bookHingeBounds) {
+    CompositionLocalProvider(
+        LocalDishHingeBounds provides bookHingeBounds,
+        LocalTvShellDetailOpen provides isTvShellDetailOpen(chromeState.place, chromeState.selectedConnectionId),
+        LocalTvShellModalOpenFlow provides modalOpenFlow,
+    ) {
         DishMainShell(
             place = chromeState.place,
             updateChip = updateChip,
@@ -174,13 +183,14 @@ private fun ShellOverlaysLeaf(sources: MainShellComposeSources) {
     if (overlay.showAddAddressSheet) {
         val prefill = overlay.addAddressPrefill
         val editing = prefill?.editingConnectionId != null
+        val isTv = LocalIsTelevision.current
         AddByAddressModalSheet(
-            initialKind = prefill?.kind ?: AddHostTargetKind.SATELLITE,
+            initialKind = if (isTv) AddHostTargetKind.SATELLITE else prefill?.kind ?: AddHostTargetKind.SATELLITE,
             initialHostPort = prefill?.host.orEmpty(),
             initialUdpPort = prefill?.udpPort.orEmpty(),
             titleRes = if (editing) R.string.edit_address_title else R.string.dish_custom_connection,
             submitLabelRes = if (editing) R.string.edit_address_save else R.string.dish_connect,
-            lockKind = editing,
+            lockKind = editing || isTv,
             onSubmitSatellite = onSubmitSatellite,
             onSubmitMoonlight = onSubmitMoonlight,
             onDismiss = { onIntent(ShellIntent.DismissAddAddressSheet) },
@@ -215,6 +225,7 @@ private fun ShellOverlaysLeaf(sources: MainShellComposeSources) {
         ConfirmForgetPcDialog(
             pcName = forgetPrompt.pcName,
             boundControllerNames = boundNames,
+            alsoStopsTvNote = forgetPrompt.alsoStopsTvNote,
             onDismiss = { onIntent(ShellIntent.DismissContextForget) },
             onConfirm = { onIntent(ShellIntent.ConfirmContextForget(forgetPrompt.connectionId)) },
         )

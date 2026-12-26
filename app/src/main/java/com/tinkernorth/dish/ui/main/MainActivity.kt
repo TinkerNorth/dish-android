@@ -44,7 +44,10 @@ import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.ForegroundDiscoveryCoordinator
 import com.tinkernorth.dish.composer.MicIndicatorCoordinator
 import com.tinkernorth.dish.composer.PhysicalReachabilityComposer
+import com.tinkernorth.dish.composer.PlayAutoBindUndoToken
 import com.tinkernorth.dish.composer.PlayComposer
+import com.tinkernorth.dish.composer.PlayLayer
+import com.tinkernorth.dish.composer.initialPlayLayerFor
 import com.tinkernorth.dish.core.model.DishNotification
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.databinding.ActivityMainBinding
@@ -57,6 +60,7 @@ import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionEvent
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.inputrate.FrameworkInputTimingStore
 import com.tinkernorth.dish.source.notification.DishNotifications
+import com.tinkernorth.dish.source.screen.ScreenController
 import com.tinkernorth.dish.source.store.DimTimeoutStore
 import com.tinkernorth.dish.source.store.OnboardingPreferenceStore
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
@@ -64,6 +68,7 @@ import com.tinkernorth.dish.source.system.BackgroundPlayLedger
 import com.tinkernorth.dish.source.system.BluetoothPermissionStateObserver
 import com.tinkernorth.dish.source.system.PERMISSION
 import com.tinkernorth.dish.source.system.StoppedInBackground
+import com.tinkernorth.dish.source.system.TvFormFactor
 import com.tinkernorth.dish.source.system.requestPinPcShortcut
 import com.tinkernorth.dish.source.update.UpdateNotices
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
@@ -99,9 +104,12 @@ import com.tinkernorth.dish.ui.screens.MainShellController
 import com.tinkernorth.dish.ui.screens.MainShellDeps
 import com.tinkernorth.dish.ui.screens.MainShellNavigationViewModel
 import com.tinkernorth.dish.ui.screens.MainShellViewModels
+import com.tinkernorth.dish.ui.screens.PlaySessionCoordinator
+import com.tinkernorth.dish.ui.screens.PlayUiEvent
 import com.tinkernorth.dish.ui.screens.ShellSessionAction
 import com.tinkernorth.dish.ui.screens.UnboundUndoToken
 import com.tinkernorth.dish.ui.screens.buildDishKeyboardShortcutGroups
+import com.tinkernorth.dish.ui.screens.soundEndedStringRes
 import com.tinkernorth.dish.ui.system.requestAddDishQuickSettingsTile
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -185,6 +193,12 @@ class MainActivity :
 
     @Inject lateinit var benchFixtureSeeder: BenchFixtureSeeder
 
+    @Inject lateinit var screenController: ScreenController
+
+    @Inject lateinit var playSession: PlaySessionCoordinator
+
+    @Inject lateinit var tvFormFactor: TvFormFactor
+
     private lateinit var gamepadHost: GamepadActivityHost
     private lateinit var streamTile: StreamTileController
     private lateinit var notificationsAsk: NotificationsAsk
@@ -232,6 +246,7 @@ class MainActivity :
             dashboardRedirect(
                 nativeLoadFailed = DishApplication.nativeLoadFailed,
                 welcomeCompleted = onboarding.state.value.welcomeCompleted,
+                isTelevision = tvFormFactor.isTelevision,
             ) ?: return false
         splashHoldUntilFirstRender = false
         when (redirect) {
@@ -284,6 +299,7 @@ class MainActivity :
                     ),
                 navViewModel = shellNavViewModel,
                 hooks = this,
+                playSession = playSession,
             )
         installComposeShell()
         observeActivityStreams()
@@ -361,32 +377,97 @@ class MainActivity :
     }
 
     private fun observeActivityStreams() {
-        observeWhileStarted(dimTimeoutStore.state, gamepadHost::setDimTimeout)
-        observeWhileStarted(backgroundPlayLedger.state, ::tellOfAStopInTheBackground)
-        observeWhileStarted(awayMeter.state, ::tellOfTheTimeAway)
-        observeWhileStarted(connectionsViewModel.moonlightPin, moonlightPinHost::render)
+        val policy = tvFormFactor.policy
+        if (policy.supportsOledDim) {
+            observeWhileStarted(dimTimeoutStore.state, gamepadHost::setDimTimeout)
+        }
+        if (policy.startsBackgroundService) {
+            observeWhileStarted(backgroundPlayLedger.state, ::tellOfAStopInTheBackground)
+            observeWhileStarted(awayMeter.state, ::tellOfTheTimeAway)
+        }
+        if (policy.supportsMoonlight) {
+            observeWhileStarted(connectionsViewModel.moonlightPin, moonlightPinHost::render)
+        }
         observeWhileStarted(
             shellNavViewModel.state.map { it.place == DishPlace.CONNECTIONS }.distinctUntilChanged(),
             ::onConnectionsTabChanged,
         )
-        observeWhileStarted(btRegistry.errors, ::showBtRegistryError)
+        if (policy.supportsBluetoothHosts) {
+            observeWhileStarted(btRegistry.errors, ::showBtRegistryError)
+        }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.events.collect(::handleMainEvent) }
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) { satellite.events.collect(::handleSatelliteEvent) }
         }
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) { moonlight.events.collect(::handleMoonlightEvent) }
+        if (policy.supportsMoonlight) {
+            lifecycleScope.launch {
+                repeatOnLifecycle(Lifecycle.State.STARTED) { moonlight.events.collect(::handleMoonlightEvent) }
+            }
+        }
+        if (policy.forwardsControllers) {
+            lifecycleScope.launch {
+                repeatOnLifecycle(Lifecycle.State.STARTED) { bindingViewModel.applyState.collect(::handleBindingApplyState) }
+            }
+            lifecycleScope.launch {
+                repeatOnLifecycle(Lifecycle.State.STARTED) { bindingViewModel.micPermissionRequests.collect { requestMicPermission() } }
+            }
+        }
+        if (policy.supportsBluetoothHosts) {
+            lifecycleScope.launch {
+                repeatOnLifecycle(Lifecycle.State.STARTED) { btPairingViewModel.events.collect(btPairingFlow::handleEvent) }
+            }
         }
         lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) { bindingViewModel.applyState.collect(::handleBindingApplyState) }
+            repeatOnLifecycle(Lifecycle.State.STARTED) { playSession.events.collect(::handlePlayUiEvent) }
         }
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) { bindingViewModel.micPermissionRequests.collect { requestMicPermission() } }
+        if (policy.supportsSoundAlone) {
+            lifecycleScope.launch {
+                repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    screenController.screens.state.collect(playSession::flushSoundEndedMessagesWhileInView)
+                }
+            }
         }
+    }
+
+    private fun handlePlayUiEvent(event: PlayUiEvent) {
+        when (event) {
+            is PlayUiEvent.OpenPlaySurface ->
+                nav.toPlaySurface(
+                    connectionId = event.connectionId,
+                    initialLayer =
+                        if (tvFormFactor.isTelevision) {
+                            PlayLayer.NONE
+                        } else {
+                            initialPlayLayerFor(event.connectionId, hub.bindings.value)
+                        },
+                )
+            is PlayUiEvent.AutoBoundControllers -> if (!tvFormFactor.isTelevision) showAutoBindUndoSnackbar(event.token)
+            PlayUiEvent.ShowSoundFailed -> showNoticeSnackbar(R.string.dish_couldn_t_play_the_sound)
+            is PlayUiEvent.ShowSoundEnded -> if (!tvFormFactor.isTelevision) showNoticeSnackbar(soundEndedStringRes(event.message))
+        }
+    }
+
+    private fun showAutoBindUndoSnackbar(token: PlayAutoBindUndoToken) {
+        val count = token.boundSlots.size
+        if (count == 0) return
+        val message =
+            if (count == 1) {
+                getString(R.string.dish_s_bound_to_s, token.boundSlots.first().name, token.pcName)
+            } else {
+                resources.getQuantityString(R.plurals.dish_n_controllers_bound_to_s, count, count, token.pcName)
+            }
         lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) { btPairingViewModel.events.collect(btPairingFlow::handleEvent) }
+            val result =
+                snackbarHostState.showSnackbar(
+                    message = message,
+                    actionLabel = getString(R.string.dish_undo),
+                    duration = SnackbarDuration.Short,
+                )
+            if (result == SnackbarResult.ActionPerformed) {
+                playSession.undoAutoBind(token)
+            }
         }
     }
 
@@ -432,6 +513,7 @@ class MainActivity :
     override fun onStop() {
         shellStarted = false
         foregroundDiscovery.setMainActivityShellState(started = false, onConnectionsTab = false)
+        if (::playSession.isInitialized) playSession.onAppLeftForeground()
         super.onStop()
         if (::gamepadHost.isInitialized) gamepadHost.cancelDimOnStop()
     }
@@ -455,7 +537,7 @@ class MainActivity :
         if (::btPairingFlow.isInitialized) {
             btPairingViewModel.refreshEnvironment(btPairingFlow.shouldShowBtRationale())
         }
-        if (!DishApplication.nativeLoadFailed) {
+        if (!DishApplication.nativeLoadFailed && tvFormFactor.policy.forwardsControllers) {
             usbGamepadManager.reconcileForeground()
         }
         val wasMissingLocalNetwork = foregroundDiscovery.localNetworkNeedsPermission.value
@@ -599,6 +681,7 @@ class MainActivity :
             ShellSessionAction.RequestAddQsTile -> requestAddDishQuickSettingsTile(this)
             is ShellSessionAction.PinPcShortcut -> requestPinPcShortcut(this, action.connectionId, action.label, action.kind)
             is ShellSessionAction.ShowNotice -> showNoticeSnackbar(action.messageRes)
+            is ShellSessionAction.OpenExternalUrl -> openExternalLink(action.url, notifications, title = action.title)
         }
     }
 

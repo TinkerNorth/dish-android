@@ -159,6 +159,7 @@ class DiscoveryGateway
             descriptorsJson: String,
             requestMouseControl: Boolean,
             protocolVersion: Int = DISH_PROTOCOL_CURRENT,
+            requestScreen: Boolean = false,
         ): HttpReply =
             withContext(ioDispatcher) {
                 http.putSession(
@@ -170,6 +171,7 @@ class DiscoveryGateway
                     descriptorsJson,
                     requestMouseControl,
                     protocolVersion,
+                    requestScreen,
                 )
             }
 
@@ -293,6 +295,19 @@ class DiscoveryGateway
         ): HttpReply =
             withContext(ioDispatcher) {
                 http.getConnectionDiagnostics(ip, port, connectionId, deviceId, hmacProof, timeoutMs)
+            }
+
+        suspend fun screen(
+            ip: String,
+            port: Int,
+            route: ScreenRoute,
+            deviceId: String,
+            hmacProof: String,
+            acceptLanguage: String,
+            body: String? = null,
+        ): HttpReply =
+            withContext(ioDispatcher) {
+                http.screen(ip, port, route, deviceId, hmacProof, acceptLanguage, body)
             }
 
         private companion object {

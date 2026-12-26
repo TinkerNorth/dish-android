@@ -89,13 +89,14 @@ data class DishStatusColors(
     val errorFill: Color,
 )
 
-/** Support, brand glyph, scrim and state-wash colour roles. */
+/** Support, brand glyph, scrim, picture ground and state-wash colour roles. */
 @Immutable
 data class DishChromeColors(
     val pulse: Color,
     val pulseFill: Color,
     val brandGlyph: Color,
     val scrim: Color,
+    val pictureGround: Color,
     val hoverWash: Color,
     val pressWash: Color,
 )
@@ -164,6 +165,7 @@ data class DishColors(
     val pulseFill: Color get() = chrome.pulseFill
     val brandGlyph: Color get() = chrome.brandGlyph
     val scrim: Color get() = chrome.scrim
+    val pictureGround: Color get() = chrome.pictureGround
     val hoverWash: Color get() = chrome.hoverWash
     val pressWash: Color get() = chrome.pressWash
     val padFaceGreen: Color get() = gamepad.padFaceGreen
@@ -227,6 +229,7 @@ val DishDarkColors =
                 pulseFill = Color(0x1FFF6FB5),
                 brandGlyph = Color(0xFF8FCFE3),
                 scrim = Color(0xCC060818),
+                pictureGround = Color(0xFF000000),
                 hoverWash = Color(0x14E6ECFF),
                 pressWash = Color(0x1FE6ECFF),
             ),
@@ -297,6 +300,7 @@ val DishLightColors =
                 pulseFill = Color(0x1FB83B77),
                 brandGlyph = Color(0xFF2F7E96),
                 scrim = Color(0x8F060818),
+                pictureGround = Color(0xFF000000),
                 hoverWash = Color(0x140C1430),
                 pressWash = Color(0x1F0C1430),
             ),

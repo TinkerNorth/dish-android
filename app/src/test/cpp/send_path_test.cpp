@@ -235,6 +235,36 @@ TEST_F(SendPath, TheHeartbeatThreadSendsThePinnedPingAndCountsItMissedUntilAcked
     EXPECT_GE(s->missedAcks.load(), 1);
 }
 
+TEST_F(SendPath, AHeartbeatWithoutTheScreenGrantIsThePinnedPingAtEveryProtocol) {
+    for (int32_t version = 1; version <= dish_wire::PROTOCOL_VERSION_SCREEN; version++) {
+        counterAt(bytesOf(wire_vectors::kHeartbeatPing));
+        session->protocolVersion.store(version);
+        EXPECT_TRUE(dish_send::sendHeartbeat(session));
+        EXPECT_EQ(sentBytes(), std::vector<Bytes>{bytesOf(wire_vectors::kHeartbeatPing)})
+            << "protocol " << version;
+    }
+}
+
+TEST_F(SendPath, AHeartbeatWithTheScreenGrantCarriesTheEpochLastRead) {
+    session->protocolVersion.store(dish_wire::PROTOCOL_VERSION_SCREEN);
+    dish_session::setScreenEpoch(session, true, 0U);
+    EXPECT_TRUE(dish_send::sendHeartbeat(session));
+    dish_session::setScreenEpoch(session, true, 0x89ABCDEFu);
+    EXPECT_TRUE(dish_send::sendHeartbeat(session));
+    const std::vector<Bytes> sent = sentBytes();
+    ASSERT_EQ(sent.size(), 2u);
+    EXPECT_EQ(openAsTheSatellite(sent[0]), (Bytes{0x00, 0x02, 0x00, 0x04, 0, 0, 0, 0}));
+    EXPECT_EQ(openAsTheSatellite(sent[1]), (Bytes{0x00, 0x02, 0x00, 0x04, 0x89, 0xAB, 0xCD, 0xEF}));
+}
+
+TEST_F(SendPath, AGrantBelowProtocolSixChangesNoByte) {
+    counterAt(bytesOf(wire_vectors::kHeartbeatPing));
+    session->protocolVersion.store(dish_wire::PROTOCOL_VERSION_SESSION_POINTER);
+    dish_session::setScreenEpoch(session, true, 41U);
+    EXPECT_TRUE(dish_send::sendHeartbeat(session));
+    EXPECT_EQ(sentBytes(), std::vector<Bytes>{bytesOf(wire_vectors::kHeartbeatPing)});
+}
+
 TEST_F(SendPath, AHeartbeatWhoseSessionClosedEndsInsteadOfPingingTheNextOne) {
     const dish_session::SessionRef s = session;
     const std::atomic<int> intervalMs{kFastHeartbeatMs};

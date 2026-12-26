@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+package com.tinkernorth.dish.core.net
+
+import com.tinkernorth.dish.core.model.CastTargets
+import com.tinkernorth.dish.core.model.CastTargetsDto
+import com.tinkernorth.dish.core.model.ScreenErrorDto
+import com.tinkernorth.dish.core.model.ScreenState
+import com.tinkernorth.dish.core.model.ScreenStateDto
+import com.tinkernorth.dish.core.model.ScreenWriteDto
+import com.tinkernorth.dish.core.model.castTargetsOf
+import com.tinkernorth.dish.core.model.screenStateOf
+import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.json.Json
+import java.net.HttpURLConnection
+import java.net.URLEncoder
+
+private const val SCREEN_PATH = "/api/screen"
+private const val READ_TIMEOUT_MS = 5_000
+private const val HTTP_UNPROCESSABLE = 422
+
+// A write converges before it answers: the PC opens its capture and its encoder, or ends them.
+private const val WRITE_TIMEOUT_MS = 15_000
+
+// An app's id is the PC's own and opaque: whatever it holds, it stays one segment of the path.
+private fun asPathSegment(id: String): String = URLEncoder.encode(id, Charsets.UTF_8.name()).replace("+", "%20")
+
+sealed class ScreenRoute(
+    val method: String,
+    val path: String,
+    val timeoutMs: Int,
+) {
+    data object Read : ScreenRoute("GET", SCREEN_PATH, READ_TIMEOUT_MS)
+
+    data object Write : ScreenRoute("POST", SCREEN_PATH, WRITE_TIMEOUT_MS)
+
+    data class CloseApp(
+        val app: String,
+    ) : ScreenRoute("DELETE", "$SCREEN_PATH/apps/${asPathSegment(app)}", WRITE_TIMEOUT_MS)
+
+    data object Targets : ScreenRoute("GET", "$SCREEN_PATH/targets", READ_TIMEOUT_MS)
+}
+
+/** What a /api/screen route answered. */
+sealed interface ScreenAnswer<out T> {
+    data class Ok<T>(
+        val value: T,
+    ) : ScreenAnswer<T>
+
+    /** No live session of this device holds the grant (now): the session's own grant says why. */
+    data object NotGranted : ScreenAnswer<Nothing>
+
+    data object UnknownApp : ScreenAnswer<Nothing>
+
+    data object UnknownTarget : ScreenAnswer<Nothing>
+
+    /** The PC can serve nothing this device's description can play. Another description may do. */
+    data object NothingPlayable : ScreenAnswer<Nothing>
+
+    data object Unreachable : ScreenAnswer<Nothing>
+
+    /** Anything else, by its status; a 200 whose body does not read is one too. */
+    data class Refused(
+        val status: Int,
+    ) : ScreenAnswer<Nothing>
+}
+
+// Nulls are left out: each field on POST /api/screen is present only when the person changed it.
+private val writer =
+    Json {
+        encodeDefaults = true
+        explicitNulls = false
+    }
+
+internal fun screenWriteBody(write: ScreenWriteDto): String = writer.encodeToString(ScreenWriteDto.serializer(), write)
+
+internal fun screenStateAnswer(
+    json: Json,
+    reply: HttpReply,
+): ScreenAnswer<ScreenState> = answerOf(json, reply, ScreenStateDto.serializer(), ::screenStateOf)
+
+internal fun castTargetsAnswer(
+    json: Json,
+    reply: HttpReply,
+): ScreenAnswer<CastTargets> = answerOf(json, reply, CastTargetsDto.serializer(), ::castTargetsOf)
+
+private fun <D, T> answerOf(
+    json: Json,
+    reply: HttpReply,
+    body: DeserializationStrategy<D>,
+    read: (D) -> T,
+): ScreenAnswer<T> =
+    when {
+        reply.status == HttpURLConnection.HTTP_OK ->
+            runCatching { json.decodeFromString(body, reply.body) }
+                .getOrNull()
+                ?.let { ScreenAnswer.Ok(read(it)) }
+                ?: ScreenAnswer.Refused(reply.status)
+        reply.status == 0 -> ScreenAnswer.Unreachable
+        else -> refusalOf(reply.status, runCatching { json.decodeFromString(ScreenErrorDto.serializer(), reply.body) }.getOrNull())
+    }
+
+private fun refusalOf(
+    status: Int,
+    body: ScreenErrorDto?,
+): ScreenAnswer<Nothing> =
+    when {
+        status == HttpURLConnection.HTTP_FORBIDDEN && body?.code == "SCREEN_NOT_GRANTED" -> ScreenAnswer.NotGranted
+        status == HttpURLConnection.HTTP_NOT_FOUND && body?.error == "unknownApp" -> ScreenAnswer.UnknownApp
+        status == HttpURLConnection.HTTP_NOT_FOUND && body?.error == "unknownTarget" -> ScreenAnswer.UnknownTarget
+        status == HTTP_UNPROCESSABLE && body?.error == "nothingPlayable" -> ScreenAnswer.NothingPlayable
+        else -> ScreenAnswer.Refused(status)
+    }

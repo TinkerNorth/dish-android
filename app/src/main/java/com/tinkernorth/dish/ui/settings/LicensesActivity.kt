@@ -81,6 +81,6 @@ class LicensesActivity : BaseGamepadHostActivity() {
 
     private fun openLicenseUrl(entry: LicenseEntry) {
         val url = licenseLinkOf(entry) ?: return
-        openExternalUrl(url)
+        openExternalUrl(url, entry.name.orEmpty().ifBlank { getString(R.string.settings_open_source_licenses_title) })
     }
 }

@@ -27,6 +27,8 @@ internal const val IDLE_STOP_MINUTES = 15
 internal const val IDLE_STOP_MS = IDLE_STOP_MINUTES * 60_000L
 internal const val IDLE_LOOK_MS = 30_000L
 
+// Sound or a picture from a PC is use too: a person listens without touching a pad.
+//
 // What was sent as of the last look, and when a count last rose.
 internal data class IdleWatch(
     val counts: Map<String, Long>,
@@ -42,8 +44,10 @@ internal fun idleWatchAfter(
     watch: IdleWatch,
     counts: Map<String, Long>,
     nowMs: Long,
+    isViewing: Boolean = false,
 ): IdleWatch {
-    val lastInputAtMs = if (hasSentInputSince(watch.counts, counts)) nowMs else watch.lastInputAtMs
+    val isInUse = isViewing || hasSentInputSince(watch.counts, counts)
+    val lastInputAtMs = if (isInUse) nowMs else watch.lastInputAtMs
     return IdleWatch(counts, lastInputAtMs)
 }
 
@@ -87,7 +91,9 @@ class IdleStopController
 
         private suspend fun stopOnceIdle(nowMs: () -> Long) {
             val started = idleWatchStartedAt(sentNow(), nowMs())
-            looks().scan(started) { watch, _ -> idleWatchAfter(watch, sentNow(), nowMs()) }.first { hasIdledOut(it, nowMs()) }
+            looks().scan(started) { watch, _ -> idleWatchAfter(watch, sentNow(), nowMs(), play.state.value.isViewing) }.first {
+                hasIdledOut(it, nowMs())
+            }
             streaming.stopForIdle()
         }
 

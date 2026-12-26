@@ -256,6 +256,23 @@ internal class SatelliteTransitionGate {
         retry.invokeOnCompletion { pending -= retry }
     }
 
+    // Discovery saw a paired PC again while a silent retry was waiting out its backoff: cancel
+    // the timer and reset backoff so the manager dials at once. A PC the person disconnected,
+    // one that went stale, one whose identity changed, or one replaced by a newer session is
+    // never woken.
+    fun wakePendingRetry(id: String): Boolean =
+        synchronized(lock) {
+            if (id in _closedByThePerson.value || id in _staleSatelliteIds.value) return false
+            val diag = _diagnostics.value[id]
+            if (diag?.identityChanged == true || diag?.closeReason == SatelliteConnection.CLOSE_REASON_REPLACED) return false
+            val jobs = pendingRetries.remove(id)
+            if (jobs.isNullOrEmpty()) return false
+            jobs.forEach { it.cancel() }
+            retryAttempts.remove(id)
+            updateDiagnostics(id) { it.copy(retryAtMs = null) }
+            true
+        }
+
     fun markStale(id: String) {
         _staleSatelliteIds.update { if (id in it) it else it + id }
     }

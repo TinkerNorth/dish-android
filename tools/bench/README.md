@@ -390,7 +390,7 @@ To produce the same files by hand, from the repository root (everything lands un
 
 ```
 cmake -S app/src/test/cpp -B build/measure -DCMAKE_BUILD_TYPE=Release -DDISH_BENCH_LOCKSTATS=ON
-cmake --build build/measure --parallel --target bench_send_path bench_send_path_lockstats lock_laws_test
+cmake --build build/measure --parallel "$(nproc)" --target bench_send_path bench_send_path_lockstats lock_laws_test
 build/measure/lock_laws_test
 mkdir -p build/measurements-raw
 for bench in bench_send_path bench_send_path_lockstats; do

@@ -14,6 +14,7 @@ import javax.inject.Singleton
 
 // A person's choices for a channel hang on its id, so these never change.
 const val STREAMING_CHANNEL = "dish.streaming"
+const val SOUND_CHANNEL = "dish.sound"
 const val MOONLIGHT_CHANNEL = "dish.moonlight"
 internal const val LEAVING_CHANNEL = "dish.leaving"
 
@@ -34,6 +35,13 @@ internal val DISH_CHANNELS: List<ChannelSpec> =
             id = STREAMING_CHANNEL,
             nameRes = R.string.streaming_channel_name,
             descriptionRes = R.string.streaming_channel_description,
+            importance = NotificationManagerCompat.IMPORTANCE_LOW,
+            isSilent = false,
+        ),
+        ChannelSpec(
+            id = SOUND_CHANNEL,
+            nameRes = R.string.sound_channel_name,
+            descriptionRes = R.string.sound_channel_description,
             importance = NotificationManagerCompat.IMPORTANCE_LOW,
             isSilent = false,
         ),

@@ -213,4 +213,11 @@
     <string name="deep_link_binding_missing">Essa vinculação não está disponível.</string>
     <string name="pc_detail_copy_address">Copiar endereço</string>
     <string name="pc_detail_address_copied">Endereço copiado</string>
+    <string name="tv_pin_digit_1">Primeiro dígito de 4</string>
+    <string name="tv_pin_digit_2">Segundo dígito de 4</string>
+    <string name="tv_pin_digit_3">Terceiro dígito de 4</string>
+    <string name="tv_pin_digit_4">Quarto dígito de 4</string>
+    <string name="tv_pin_digit_empty">Vazio</string>
+    <string name="web_address_title_fallback">Endereço da web</string>
+    <string name="connections_empty_hint_tv">PCs com Satellite na sua rede aparecem aqui.</string>
 </resources>

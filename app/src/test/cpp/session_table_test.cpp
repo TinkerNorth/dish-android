@@ -189,3 +189,28 @@ TEST_F(SessionTable, ASessionInAReusedEntryStartsFresh) {
     EXPECT_EQ(s->audioHandle, second);
     EXPECT_TRUE(s->audio.empty());
 }
+
+TEST_F(SessionTable, TheScreenGrantAndItsEpochEndWithTheSessionsKeys) {
+    dish_session::SessionTable table;
+    const int handle = table.open("127.0.0.1", kSatellitePort);
+    const dish_session::SessionRef s = table.find(handle);
+    ASSERT_TRUE(s);
+    EXPECT_FALSE(dish_session::screenEpochOf(*s).granted);
+    dish_session::setScreenEpoch(s, true, 0xFFFFFFFFu);
+    EXPECT_TRUE(dish_session::screenEpochOf(*s).granted);
+    EXPECT_EQ(dish_session::screenEpochOf(*s).epoch, 0xFFFFFFFFu);
+
+    const uint8_t token[4] = {1, 2, 3, 4};
+    const uint8_t key[32] = {};
+    dish_session::setConnectionParams(s, token, key, dish_wire::PROTOCOL_VERSION_SCREEN);
+    EXPECT_FALSE(dish_session::screenEpochOf(*s).granted);
+    EXPECT_EQ(dish_session::screenEpochOf(*s).epoch, 0u);
+
+    dish_session::setScreenEpoch(s, true, 5U);
+    table.close(handle);
+    const int next = table.open("127.0.0.1", kSatellitePort);
+    EXPECT_FALSE(dish_session::screenEpochOf(*table.find(next)).granted);
+    dish_session::setScreenEpoch(s, true, 6U);
+    EXPECT_FALSE(dish_session::screenEpochOf(*table.find(next)).granted)
+        << "a reference to the closed session changes nothing";
+}

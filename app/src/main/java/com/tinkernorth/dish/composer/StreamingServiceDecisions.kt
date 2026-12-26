@@ -7,8 +7,9 @@ import com.tinkernorth.dish.source.audio.MicIndicatorState
 import com.tinkernorth.dish.source.system.DishPresence
 import com.tinkernorth.dish.source.system.TileSupport
 
-// One emission of everything the streaming service reads: the notification's facts and the
-// foreground declaration's.
+// One emission of everything the streaming service reads: controller work (connectedDevice /
+// microphone) and sound taken alone (mediaPlayback) stay cleanly separated so the controllers'
+// notification never changes because of sound (D-91).
 internal data class StreamingSnapshot(
     val streamingSlots: Int,
     val connections: List<ConnectionSummary>,
@@ -18,11 +19,18 @@ internal data class StreamingSnapshot(
     val away: AwayPlay = AwayPlay.NONE,
     val waitingHost: String? = null,
     val waitingSlots: Int = 0,
-)
+    val soundAlone: SoundAloneState = SoundAloneState.Hidden,
+) {
+    val hasControllerWork: Boolean
+        get() = streamingSlots > 0 || waitingSlots > 0 || directClaims > 0 || away.carriesOn
+
+    val hasSoundForeground: Boolean
+        get() = soundAlone is SoundAloneState.Playing
+}
 
 // What background play is doing while Dish is off screen: nothing of its own (Dish is visible, or
 // leaving paused the controllers), streaming, waiting for a host whose link dropped, or stopped
-// for want of input.
+// for want of input. Sound taken alone has its own notification and never drives this.
 internal enum class AwayPlay {
     NONE,
     STREAMING,
@@ -44,7 +52,8 @@ internal fun awayPlayFor(
         run.idle -> AwayPlay.IDLE_STOPPED
         !run.running -> AwayPlay.NONE
         play.playing.isNotEmpty() -> AwayPlay.STREAMING
-        else -> AwayPlay.RECONNECTING
+        play.waitingForTheLink.isNotEmpty() -> AwayPlay.RECONNECTING
+        else -> AwayPlay.NONE
     }
 }
 
@@ -63,20 +72,39 @@ internal fun waitingSlotsFor(
 
 internal enum class RefreshAction { STOP, REDECLARE, NOTIFY }
 
-// A held Direct claim keeps the service alive on its own for the pad's eventual restore, and a pad
-// waiting for its link keeps it for the link's return: a link re-keys the moment a controller is
-// first bound, and a service that stopped for that instant is not started again while the work
-// it saw vanish is still held. The microphone type only ever moves through another startForeground.
+internal fun desiredForegroundModeFor(snapshot: StreamingSnapshot): ForegroundMode =
+    ForegroundMode(
+        controllers = snapshot.hasControllerWork,
+        micArmed = snapshot.hasControllerWork && snapshot.micArmed,
+        sound = snapshot.hasSoundForeground,
+    )
+
+// A held Direct claim keeps the service alive on its own for the pad's eventual restore, a pad
+// waiting for its link keeps it for the link's return, and a PC's sound taken alone holds
+// mediaPlayback. Any change in active foreground duties (controllers, microphone, or sound) moves
+// through another startForeground call.
+internal fun refreshActionFor(
+    snapshot: StreamingSnapshot,
+    declared: ForegroundMode,
+): RefreshAction {
+    val desired = desiredForegroundModeFor(snapshot)
+    if (!desired.hasAny) return RefreshAction.STOP
+    return if (desired != declared) RefreshAction.REDECLARE else RefreshAction.NOTIFY
+}
+
 internal fun refreshActionFor(
     snapshot: StreamingSnapshot,
     micTypeHeld: Boolean,
-): RefreshAction {
-    val hasPadsAtWork = snapshot.streamingSlots > 0 || snapshot.waitingSlots > 0
-    val hasWork = hasPadsAtWork || snapshot.directClaims > 0 || snapshot.away.carriesOn
-    if (!hasWork) return RefreshAction.STOP
-    val micTypeMoved = snapshot.micArmed != micTypeHeld
-    return if (micTypeMoved) RefreshAction.REDECLARE else RefreshAction.NOTIFY
-}
+): RefreshAction =
+    refreshActionFor(
+        snapshot = snapshot,
+        declared =
+            ForegroundMode(
+                controllers = snapshot.hasControllerWork,
+                micArmed = micTypeHeld,
+                sound = snapshot.hasSoundForeground,
+            ),
+    )
 
 internal fun primaryLabelFor(connections: List<ConnectionSummary>): String? =
     connections.firstOrNull { it.live == LinkState.Connected }?.label

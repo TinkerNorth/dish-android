@@ -6,6 +6,8 @@ package com.tinkernorth.dish.composer
 import com.tinkernorth.dish.architecture.abstracts.AbstractComposer
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.input.slotNeedsTheWindow
+import com.tinkernorth.dish.source.screen.PcScreen
+import com.tinkernorth.dish.source.screen.PcScreenStore
 import com.tinkernorth.dish.source.store.DEFAULT_LEAVE_BEHAVIOR
 import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.store.LeaveBehaviorStore
@@ -22,6 +24,19 @@ import kotlinx.coroutines.flow.scan
 import javax.inject.Inject
 import javax.inject.Singleton
 
+// What this device shows or plays of a PC, whatever pads it has: a TV with none still holds what a
+// playing pad holds. The sound alone needs no lit screen.
+enum class ViewingHere { NOTHING, SOUND, PICTURE }
+
+internal fun viewingHereOf(screens: Collection<PcScreen>): ViewingHere {
+    val viewings = screens.mapNotNull(PcScreen::viewing)
+    return when {
+        viewings.isEmpty() -> ViewingHere.NOTHING
+        viewings.any { it.picture != null } -> ViewingHere.PICTURE
+        else -> ViewingHere.SOUND
+    }
+}
+
 // What the bound pads can do where Dish is now. A slot is in at most one of the three sets.
 data class PlayState(
     val presence: DishPresence = DishPresence.OFF_SCREEN,
@@ -32,7 +47,10 @@ data class PlayState(
     val waitingForTheWindow: Set<String> = emptySet(),
     // The pad can report here, but its link is down.
     val waitingForTheLink: Set<String> = emptySet(),
+    val viewing: ViewingHere = ViewingHere.NOTHING,
 ) {
+    val isViewing: Boolean get() = viewing != ViewingHere.NOTHING
+
     val playingWithoutTheWindow: Set<String> get() = playing.filterNotTo(mutableSetOf(), ::slotNeedsTheWindow)
     val playingThroughTheWindow: Set<String> get() = playing.filterTo(mutableSetOf(), ::slotNeedsTheWindow)
 
@@ -95,18 +113,18 @@ internal fun hostLabelOf(
 // Whatever was chosen for leaving: a Direct pad plays on off screen once someone leaves Dish, and
 // until then the dim takes over a screen left alone, instead of the phone's own screen timeout.
 internal fun holdsTheScreenOn(play: PlayState): Boolean {
-    if (play.playing.isEmpty()) return false
+    if (play.playing.isEmpty() && play.viewing != ViewingHere.PICTURE) return false
     return when (play.presence) {
         DishPresence.ON_SCREEN, DishPresence.TILE -> true
         DishPresence.OFF_SCREEN -> false
     }
 }
 
-// The CPU and the Wi-Fi radio: held for a pad that plays, and, off screen, for one whose link
+// The CPU and the Wi-Fi radio: held for a pad that plays, for a PC's picture or sound, and, off screen, for one whose link
 // dropped, so the reconnect it waits for can run.
 internal fun keepsThePhoneAwake(play: PlayState): Boolean {
     val isWaitingOffScreen = play.presence == DishPresence.OFF_SCREEN && play.waitingForTheLink.isNotEmpty()
-    return play.playing.isNotEmpty() || isWaitingOffScreen
+    return play.playing.isNotEmpty() || play.isViewing || isWaitingOffScreen
 }
 
 // What the composer last saw of where Dish is, what was chosen for leaving, and the Background taps.
@@ -137,7 +155,8 @@ private fun playStateIn(
     summaries: List<ConnectionSummary>,
     deviceIds: Set<Int>,
     where: Whereabouts,
-): PlayState = playStateFor(bindings, summaries, deviceIds, where.presence, where.leaveBehavior)
+    viewing: ViewingHere,
+): PlayState = playStateFor(bindings, summaries, deviceIds, where.presence, where.leaveBehavior).copy(viewing = viewing)
 
 @Singleton
 class PlayComposer
@@ -148,6 +167,7 @@ class PlayComposer
         private val presence: PresenceSource,
         private val leaveBehavior: LeaveBehaviorStore,
         private val backgroundAsks: BackgroundAskSource,
+        private val screens: PcScreenStore,
         scope: CoroutineScope,
     ) : AbstractComposer<PlayState>(scope, PlayState.Idle) {
         override fun upstream(): Flow<PlayState> =
@@ -156,6 +176,7 @@ class PlayComposer
                 hub.connections,
                 registry.devices.map { it.keys }.distinctUntilChanged(),
                 whereabouts(),
+                screens.state.map { viewingHereOf(it.values) }.distinctUntilChanged(),
                 ::playStateIn,
             ).distinctUntilChanged()
 

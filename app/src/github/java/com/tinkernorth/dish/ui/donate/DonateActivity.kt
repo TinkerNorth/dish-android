@@ -29,7 +29,9 @@ class DonateActivity : BaseGamepadHostActivity() {
     private fun bindCta() {
         binding.btnDonateCta.text =
             getString(R.string.donate_cta_recommended, getString(R.string.donate_rail_sponsors_name))
-        binding.btnDonateCta.setOnClickListener { openExternalUrl(getString(R.string.url_sponsors)) }
+        binding.btnDonateCta.setOnClickListener {
+            openExternalUrl(getString(R.string.url_sponsors), getString(R.string.donate_rail_sponsors_name))
+        }
     }
 
     private fun bindRails() {
@@ -78,7 +80,7 @@ class DonateActivity : BaseGamepadHostActivity() {
         row.donateRailPaysValue.setText(currenciesRes)
         row.donateRailVisit.text = getString(R.string.donate_visit, name)
         row.donateRailBadge.isVisible = recommended
-        row.root.setOnClickListener { openExternalUrl(getString(urlRes)) }
+        row.root.setOnClickListener { openExternalUrl(getString(urlRes), name) }
     }
 
     private fun bindWhy() {

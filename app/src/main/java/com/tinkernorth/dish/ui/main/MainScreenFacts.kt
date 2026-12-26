@@ -38,14 +38,21 @@ internal enum class DashboardRedirect { NATIVE_UNAVAILABLE, SETUP }
 
 // Where the dashboard hands off instead of drawing itself; null means it stays. A failed
 // native load outranks the welcome gate, since GameActivity loads native code on touch and
-// the fallback has to be chosen before the JNI surface is hit.
+// the fallback has to be chosen before the JNI surface is hit. On a TV there is no Setup
+// flow, so Dish opens straight on Home (D-92).
 internal fun dashboardRedirect(
     nativeLoadFailed: Boolean,
     welcomeCompleted: Boolean,
+): DashboardRedirect? = dashboardRedirect(nativeLoadFailed, welcomeCompleted, isTelevision = false)
+
+internal fun dashboardRedirect(
+    nativeLoadFailed: Boolean,
+    welcomeCompleted: Boolean,
+    isTelevision: Boolean,
 ): DashboardRedirect? =
     when {
         nativeLoadFailed -> DashboardRedirect.NATIVE_UNAVAILABLE
-        !welcomeCompleted -> DashboardRedirect.SETUP
+        !isTelevision && !welcomeCompleted -> DashboardRedirect.SETUP
         else -> null
     }
 

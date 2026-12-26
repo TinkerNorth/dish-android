@@ -6,6 +6,7 @@ import com.tinkernorth.dish.core.jni.ControllerRepository
 import com.tinkernorth.dish.core.model.ControllerApplyDto
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.HeartbeatAckSnapshot
+import com.tinkernorth.dish.core.model.ScreenGrant
 import com.tinkernorth.dish.core.model.SessionViewDto
 import com.tinkernorth.dish.core.model.stableKey
 import com.tinkernorth.dish.core.model.unpackHeartbeatAck
@@ -49,6 +50,7 @@ class SatelliteConnection(
     private val motionBackendStatusStore: SatelliteMotionBackendStatusStore? = null,
     private val pointerRefusedStore: PointerRefusedStore? = null,
     private val hostFeaturesStore: SatelliteHostFeaturesStore? = null,
+    private val screenSession: SatelliteScreenSession? = null,
 ) : TelemetrySink {
     /** What the owning manager lends a connection: descriptor-time lookups and REST sync hooks. */
     class Hooks(
@@ -74,6 +76,7 @@ class SatelliteConnection(
         val applied: List<ControllerApplyDto>,
         val descriptors: List<ControllerDescriptor> = emptyList(),
         val mouseControlGranted: Boolean = false,
+        val screen: ScreenGrant = ScreenGrant.NotAsked,
     )
 
     /**
@@ -198,6 +201,7 @@ class SatelliteConnection(
         live.set(session)
         lastAppliedEpoch = grant.epoch
         this.mouseControlGranted = grant.mouseControlGranted
+        screenSession?.begin(handle, grant.screen)
         applyResults(grant.applied, grant.descriptors, callbacks.onApplyFailures)
         _state.value = SatelliteSessionState.Live
         // The native receive thread drains the downstream socket (acks, feedback, close-notify)
@@ -304,6 +308,15 @@ class SatelliteConnection(
         lastAppliedEpoch = epoch
     }
 
+    // The view matched what is applied, so only its epoch and the grant the PC may move by itself
+    // are news.
+    internal fun adoptView(view: SessionViewDto) {
+        adoptEpoch(view.epoch)
+        screenSession?.adoptView(handle, view.hostFeatures.screen)
+    }
+
+    val screenGrant: ScreenGrant get() = screenSession?.grant ?: ScreenGrant.NotAsked
+
     internal fun markDisconnected() {
         // Null tuple before native teardown so concurrent sendReport bails instead of racing a half-closed handle.
         val snap =
@@ -319,6 +332,7 @@ class SatelliteConnection(
         mouseControlGranted = false
         if (snap != null) {
             pointerRefusedStore?.clearSession(snap.handle)
+            screenSession?.end(snap.handle)
             controllerRepo.stopHeartbeat(snap.handle)
             controllerRepo.closeSocket(snap.handle)
         }

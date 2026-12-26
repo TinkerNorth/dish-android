@@ -21,6 +21,30 @@ lockstep, and do not share a version number.
 
 ## [Unreleased]
 
+### Added
+
+- **Watch and play your PC's screen on Google TV, Android TV, and Amazon
+  Fire TV.** Dish now opens directly on Home on televisions with a D-pad
+  three-place drawer (*Home*, *Connections*, and *Settings*), horizontal
+  16:9 app lanes, a remote-friendly 4-digit PIN picker for pairing, a
+  full-screen play surface with low-latency display mode and a focusable
+  Play pill menu, and an on-screen QR code and web address whenever an
+  external link is opened so Dish never launches a TV browser. Leaving
+  Dish on a TV stops both picture and sound with no background service or
+  notification. Update Satellite too. `[wire-coordinated]`
+- **Play your PC's apps, screen, and sound on phones and tablets.** Paired
+  Satellite PCs that allow screen and sound now appear in a *Play* section
+  at the top of Home and in a *Screen and sound* section on the PC's page
+  under *Connections*. Tap an app tile to watch it on this device, send it
+  to a Cast TV, or switch apps where the picture already shows; playing
+  binds connected unbound physical controllers automatically (with *Undo*
+  when the card stays in view). Over a picture, switch live between no
+  controls, the on-screen gamepad, touchpad, or mouse without restarting
+  video, check live picture figures or close an app from the Play pill, or
+  take the PC's sound on its own to keep listening in the background with
+  its own notification and system media control. Update Satellite too.
+  `[wire-coordinated]`
+
 ### Changed
 
 - **Home shows your bindings, available controllers and connections.**
@@ -39,6 +63,12 @@ lockstep, and do not share a version number.
 
 ### Fixed
 
+- **A faulty USB controller can no longer freeze Dish while it connects.**
+  A controller that described its reports as impossibly long kept Dish
+  busy for many seconds. Dish now ignores the part that cannot be true.
+- **A Moonlight host you forget stays forgotten.** When Dish was asking
+  the host about itself at that moment, the host could come back to your
+  list as paired.
 - **Add a binding stays beside DISH** as soon as Home has equipment or
   bindings. When the label needs more room, use the plus button. In a
   narrow split screen, the update notice moves into the list so each

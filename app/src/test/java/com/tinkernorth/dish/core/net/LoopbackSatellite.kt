@@ -34,6 +34,9 @@ internal class LoopbackSatellite(
 
     val requestLines = CopyOnWriteArrayList<String>()
 
+    // The same requests whole, head and body.
+    val requests = CopyOnWriteArrayList<String>()
+
     val port: Int get() = server.localPort
 
     init {
@@ -53,8 +56,9 @@ internal class LoopbackSatellite(
             bestEffort {
                 val input = socket.inputStream
                 val head = readHead(input)
-                input.readNBytes(contentLength(head))
+                val sent = input.readNBytes(contentLength(head))
                 requestLines += head.substringBefore(CRLF)
+                requests += head + sent.toString(Charsets.UTF_8)
                 val payload = body.toByteArray(Charsets.UTF_8)
                 val response =
                     "$statusLine\r\nContent-Type: application/json\r\n" +

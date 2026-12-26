@@ -209,4 +209,11 @@
     <string name="deep_link_binding_missing">That binding is not available.</string>
     <string name="pc_detail_copy_address">Copy address</string>
     <string name="pc_detail_address_copied">Address copied</string>
+    <string name="tv_pin_digit_1">First digit of 4</string>
+    <string name="tv_pin_digit_2">Second digit of 4</string>
+    <string name="tv_pin_digit_3">Third digit of 4</string>
+    <string name="tv_pin_digit_4">Fourth digit of 4</string>
+    <string name="tv_pin_digit_empty">Empty</string>
+    <string name="web_address_title_fallback">Web address</string>
+    <string name="connections_empty_hint_tv">Satellite PCs on your network appear here.</string>
 </resources>

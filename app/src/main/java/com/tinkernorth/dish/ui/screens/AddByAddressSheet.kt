@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -32,6 +33,7 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,11 +45,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.connections.ParsedHostPort
 import com.tinkernorth.dish.ui.connections.ParsedSatelliteAddress
@@ -61,12 +68,18 @@ import com.tinkernorth.dish.ui.kit.DishSpinner
 import com.tinkernorth.dish.ui.kit.DishSuspendCallback
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTextButton
+import com.tinkernorth.dish.ui.kit.LocalIsTelevision
+import com.tinkernorth.dish.ui.kit.TV_SAFE_HORIZONTAL
+import com.tinkernorth.dish.ui.kit.TV_SAFE_VERTICAL
 import com.tinkernorth.dish.ui.kit.dishBoundedSheetHeight
 import com.tinkernorth.dish.ui.kit.dishConfirm
 import com.tinkernorth.dish.ui.kit.dishIsolateSheetScroll
 import com.tinkernorth.dish.ui.kit.dishReject
 import com.tinkernorth.dish.ui.kit.dishSegmentOptionsOf
+import com.tinkernorth.dish.ui.kit.drawDishSurface
+import com.tinkernorth.dish.ui.kit.requestFocusWithRetry
 import com.tinkernorth.dish.ui.theme.DishLayout
+import com.tinkernorth.dish.ui.theme.DishShape
 import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
@@ -93,6 +106,18 @@ fun AddByAddressModalSheet(
     onSubmitMoonlight: DishSuspendCallback<ParsedHostPort, CustomConnectionSubmitResult>,
     onDismiss: () -> Unit,
 ) {
+    if (LocalIsTelevision.current) {
+        TvAddByAddressDialog(
+            initialHostPort = initialHostPort,
+            initialUdpPort = initialUdpPort,
+            titleRes = titleRes,
+            submitLabelRes = submitLabelRes,
+            onSubmitSatellite = onSubmitSatellite,
+            onSubmitMoonlight = onSubmitMoonlight,
+            onDismiss = onDismiss,
+        )
+        return
+    }
     val sheetState =
         rememberBottomSheetState(
             initialValue = SheetValue.Hidden,
@@ -116,6 +141,53 @@ fun AddByAddressModalSheet(
             onSubmitMoonlight = onSubmitMoonlight,
             onDismiss = onDismiss,
         )
+    }
+}
+
+@Composable
+private fun TvAddByAddressDialog(
+    initialHostPort: String,
+    initialUdpPort: String,
+    @StringRes titleRes: Int,
+    @StringRes submitLabelRes: Int,
+    onSubmitSatellite: DishSuspendCallback<ParsedSatelliteAddress, CustomConnectionSubmitResult>,
+    onSubmitMoonlight: DishSuspendCallback<ParsedHostPort, CustomConnectionSubmitResult>,
+    onDismiss: () -> Unit,
+) {
+    val colors = DishTheme.colors
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = TV_SAFE_HORIZONTAL, vertical = TV_SAFE_VERTICAL),
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .widthIn(max = DishLayout.sheetMaxWidth)
+                        .fillMaxWidth()
+                        .drawDishSurface(
+                            shape = DishShape.card,
+                            fillColor = colors.surface,
+                            borderColor = colors.outline,
+                            borderWidth = 1.dp,
+                        ),
+            ) {
+                AddByAddressForm(
+                    initialKind = AddHostTargetKind.SATELLITE,
+                    initialHostPort = initialHostPort,
+                    initialUdpPort = initialUdpPort,
+                    titleRes = titleRes,
+                    submitLabelRes = submitLabelRes,
+                    lockKind = true,
+                    onSubmitSatellite = onSubmitSatellite,
+                    onSubmitMoonlight = onSubmitMoonlight,
+                    onDismiss = onDismiss,
+                )
+            }
+        }
     }
 }
 
@@ -349,6 +421,17 @@ private fun HostAddressSection(
     onSubmit: () -> Unit,
 ) {
     val errorRes = holder.hostErrorRes
+    val isTv = LocalIsTelevision.current
+    val hostFocusRequester = remember { FocusRequester() }
+    val textInputFocus = LocalDishTextInputFocusState.current
+    DisposableEffect(textInputFocus) {
+        onDispose { textInputFocus?.updateFocused(false) }
+    }
+    if (isTv) {
+        LaunchedEffect(Unit) {
+            hostFocusRequester.requestFocusWithRetry()
+        }
+    }
     OutlinedTextField(
         value = holder.hostPortText,
         onValueChange = holder::updateHostPort,
@@ -360,7 +443,11 @@ private fun HostAddressSection(
         placeholder = { DishSlotText(text = stringResource(id = R.string.add_host_address_placeholder)) },
         isError = errorRes != null,
         supportingText = errorRes?.let { res -> { DishSlotText(text = stringResource(id = res)) } },
-        modifier = Modifier.fillMaxWidth(),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .focusRequester(hostFocusRequester)
+                .onFocusChanged { textInputFocus?.updateFocused(it.isFocused) },
     )
 }
 

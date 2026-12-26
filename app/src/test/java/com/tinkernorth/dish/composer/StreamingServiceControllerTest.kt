@@ -25,12 +25,14 @@ import kotlin.random.Random
 class StreamingServiceControllerTest {
     private val scope = TestScope(StandardTestDispatcher())
     private val slots = MutableStateFlow(0)
+    private val viewing = MutableStateFlow(false)
     private val claims = MutableStateFlow<Map<UsbUnitKey, UsbController>>(emptyMap())
     private val liveness = StreamingServiceLiveness()
     private val crashReporting = mockk<CrashReportingController>(relaxed = true)
     private val wakeState =
         mockk<WakeStateController> {
             every { streamingSlotCount } returns slots
+            every { isPlayingSoundAlone } returns viewing
         }
     private val usbGamepadManager =
         mockk<UsbGamepadManager> {
@@ -104,6 +106,16 @@ class StreamingServiceControllerTest {
             settle()
 
             assertEquals(ServiceLife.GONE, liveness.state.value)
+        }
+
+    @Test
+    fun `a PC's stream starts the service on a device with no pad at all`() =
+        runTest(scope.testScheduler) {
+            val context = mockk<Context>(relaxed = true)
+            start(context)
+            viewing.value = true
+            settle()
+            verify(exactly = 1) { context.startService(any()) }
         }
 
     @Test

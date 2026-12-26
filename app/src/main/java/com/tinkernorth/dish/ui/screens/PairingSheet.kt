@@ -57,6 +57,7 @@ import com.tinkernorth.dish.ui.kit.DishSlotText
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTextButton
 import com.tinkernorth.dish.ui.kit.DishTone
+import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
 import com.tinkernorth.dish.ui.kit.dishBoundedSheetHeight
 import com.tinkernorth.dish.ui.kit.dishIsolateSheetScroll
@@ -104,6 +105,15 @@ fun PairingModalSheet(
     onSaveDeviceName: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    if (LocalIsTelevision.current) {
+        TvPairingCardDialog(
+            ui = ui,
+            onSubmitPin = onSubmitPin,
+            onRetryApproval = onRetryApproval,
+            onDismiss = onDismiss,
+        )
+        return
+    }
     val sheetState =
         rememberBottomSheetState(
             initialValue = SheetValue.Hidden,
@@ -187,7 +197,7 @@ private fun PairingModalBody(
 }
 
 @Composable
-private fun PairingModalHeader(pcName: String) {
+internal fun PairingModalHeader(pcName: String) {
     Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s1)) {
         DishText(
             text = stringResource(id = R.string.pair_dialog_title),

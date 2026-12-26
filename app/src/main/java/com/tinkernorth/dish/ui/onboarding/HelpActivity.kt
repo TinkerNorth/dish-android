@@ -8,6 +8,7 @@ import androidx.core.view.isVisible
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.databinding.ActivityHelpBinding
 import com.tinkernorth.dish.databinding.HelpFaqRowBinding
+import com.tinkernorth.dish.source.system.isTelevision
 import com.tinkernorth.dish.ui.common.BaseGamepadHostActivity
 import com.tinkernorth.dish.ui.common.DishNavigator
 import com.tinkernorth.dish.ui.common.animationsDisabled
@@ -38,6 +39,10 @@ class HelpActivity : BaseGamepadHostActivity() {
     }
 
     private fun bindRunSetupCard() {
+        if (isTelevision()) {
+            binding.cardRunSetup.isVisible = false
+            return
+        }
         binding.cardRowRunSetup.cardRowIcon.setImageResource(R.drawable.ic_route)
         binding.cardRowRunSetup.cardRowTitle.setText(R.string.help_run_setup_title)
         binding.cardRowRunSetup.cardRowSubtitle.setText(R.string.help_run_setup_body)
@@ -111,14 +116,14 @@ class HelpActivity : BaseGamepadHostActivity() {
         binding.cardRowHelpPrivacy.cardRowTitle.setText(R.string.help_view_privacy_policy)
         binding.cardRowHelpPrivacy.cardRowSubtitle.text = hostLabel(getString(R.string.url_privacy_policy))
         binding.cardHelpPrivacy.setOnClickListener {
-            openExternalUrl(getString(R.string.url_privacy_policy))
+            openExternalUrl(getString(R.string.url_privacy_policy), getString(R.string.help_view_privacy_policy))
         }
 
         binding.cardRowHelpGithub.cardRowIcon.setImageResource(R.drawable.ic_open_in_new)
         binding.cardRowHelpGithub.cardRowTitle.setText(R.string.help_view_github)
         binding.cardRowHelpGithub.cardRowSubtitle.text = hostLabel(getString(R.string.url_github))
         binding.cardHelpGithub.setOnClickListener {
-            openExternalUrl(getString(R.string.url_github))
+            openExternalUrl(getString(R.string.url_github), getString(R.string.help_view_github))
         }
     }
 

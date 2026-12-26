@@ -26,10 +26,15 @@ import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.overlay.GamepadActivityHost
 import com.tinkernorth.dish.source.inputrate.FrameworkInputTimingStore
 import com.tinkernorth.dish.source.notification.DishNotifications
+import com.tinkernorth.dish.source.system.isTelevision
 
 fun AppCompatActivity.setupDishToolbar(toolbar: Toolbar) {
     setSupportActionBar(toolbar)
-    toolbar.setNavigationOnClickListener { finish() }
+    if (isTelevision()) {
+        toolbar.navigationIcon = null
+    } else {
+        toolbar.setNavigationOnClickListener { finish() }
+    }
 }
 
 // micIndicator null means the screen suppresses the app-wide mic chip; every screen but the
@@ -45,12 +50,16 @@ fun AppCompatActivity.attachGamepadHost(
     inputTiming: FrameworkInputTimingStore,
     reachability: PhysicalReachabilityComposer,
     capabilities: CapabilityComposer,
-): GamepadActivityHost =
-    GamepadActivityHost(this, rootView, play, gamepadRegistry, inputTiming, reachability, capabilities).also {
+): GamepadActivityHost {
+    val isTv = isTelevision()
+    return GamepadActivityHost(this, rootView, play, gamepadRegistry, inputTiming, reachability, capabilities, isTelevision = isTv).also {
         it.install(notifications)
-        lowPowerDims.attach(this, it.lowPower)
-        if (micIndicator != null) MicChipController(this, rootView, micIndicator).install()
+        if (!isTv) {
+            lowPowerDims.attach(this, it.lowPower)
+            if (micIndicator != null) MicChipController(this, rootView, micIndicator).install()
+        }
     }
+}
 
 // SystemBarStyle.auto flips icon colour with the resolved uiMode; chosen over the theme-level
 // windowLightStatusBar / windowLightNavigationBar attrs (API 23 / 27 gated) so the bars track

@@ -5,6 +5,7 @@ package com.tinkernorth.dish.hotpath.overlay
 import android.view.InputDevice
 import android.view.MotionEvent
 import com.tinkernorth.dish.hotpath.input.KnownPadIds
+import kotlin.math.abs
 
 // Highest-refresh mode at the CURRENT physical resolution; switching resolution would force a reconfigure
 // and is not worth it. Returns 0 (no preference) when the current mode already has the best available rate.
@@ -18,6 +19,26 @@ internal fun highestRefreshRateModeId(
             .maxByOrNull { it.refreshRate }
             ?: return 0
     return if (best.refreshRate > current.refreshRate + REFRESH_RATE_EPSILON_HZ) best.modeId else 0
+}
+
+// While showing a PC's picture, ask the display for the picture's rate where the display has a
+// mode at the current resolution that matches it; otherwise fall back to its highest rate (D-91).
+// Returns 0 when the current mode already matches the chosen rate.
+internal fun preferredDisplayModeIdForFps(
+    modes: List<DisplayModeInfo>,
+    current: DisplayModeInfo,
+    targetFps: Int?,
+): Int {
+    if (targetFps == null || targetFps <= 0) return highestRefreshRateModeId(modes, current)
+    val sameRes = modes.filter { it.width == current.width && it.height == current.height }
+    val matched =
+        sameRes
+            .minByOrNull { abs(it.refreshRate - targetFps.toFloat()) }
+            ?.takeIf { abs(it.refreshRate - targetFps.toFloat()) <= REFRESH_RATE_EPSILON_HZ }
+    if (matched != null) {
+        return if (abs(current.refreshRate - matched.refreshRate) <= REFRESH_RATE_EPSILON_HZ) 0 else matched.modeId
+    }
+    return highestRefreshRateModeId(modes, current)
 }
 
 internal fun isJoystickMotionSource(source: Int): Boolean = (source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK

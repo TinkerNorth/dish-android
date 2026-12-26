@@ -17,6 +17,7 @@ import com.tinkernorth.dish.repository.ConnectionStore
 import com.tinkernorth.dish.repository.SatelliteCatalogRepository
 import com.tinkernorth.dish.source.connection.HeartbeatReader
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
+import com.tinkernorth.dish.source.screen.ScreenController
 import com.tinkernorth.dish.source.store.ControllerTypeStore
 import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.store.LeaveBehaviorStore
@@ -79,6 +80,9 @@ object AppSingletons {
     lateinit var serviceLiveness: StreamingServiceLiveness
         private set
 
+    lateinit var screenController: ScreenController
+        private set
+
     private var grabbed = false
 
     @Synchronized
@@ -130,6 +134,7 @@ object AppSingletons {
         play = activity.play
         streaming = activity.backgroundPlayLedger.fieldValue("streaming") as StreamingLifecycle
         heartbeats = activity.awayMeter.fieldValue("heartbeats") as HeartbeatReader
+        screenController = activity.screenController
     }
 
     // Android 17 asks a person before Dish reaches a host on the local network. Until they agree,
@@ -142,6 +147,7 @@ object AppSingletons {
 
     fun resetConnections() {
         grab()
+        screenController.stopAllImmediately()
         // Forget every id the manager knows about, from BOTH the live map and
         // the persisted list: a session that failed before it was remembered,
         // or one a death-retry re-added, would otherwise linger and flake the

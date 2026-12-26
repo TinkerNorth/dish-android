@@ -12,6 +12,7 @@ import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.ui.connections.BtRowUi
 import com.tinkernorth.dish.ui.connections.MoonlightRow
 import com.tinkernorth.dish.ui.connections.PcActionDisplay
+import com.tinkernorth.dish.ui.connections.PcActionKind
 import com.tinkernorth.dish.ui.connections.PcCardDisplay
 import com.tinkernorth.dish.ui.connections.PcFactValue
 import com.tinkernorth.dish.ui.connections.PcStatusDisplay
@@ -35,20 +36,42 @@ internal fun satelliteKnownCardUi(
     row: SatelliteRow.Known,
     selected: Boolean = false,
     includeLiveTelemetry: Boolean = true,
+): DishPcCardUi = satelliteKnownCardUiForPlatform(context, row, selected, includeLiveTelemetry, isTelevision = false)
+
+internal fun satelliteKnownCardUiForPlatform(
+    context: Context,
+    row: SatelliteRow.Known,
+    selected: Boolean = false,
+    includeLiveTelemetry: Boolean = true,
+    isTelevision: Boolean = false,
 ): DishPcCardUi {
     val display = mapSatelliteKnownCard(row)
     val online = row.summary.live == LinkState.Connected
-    return pcCardUiFromDisplay(
-        context = context,
-        id = row.summary.id,
-        display = display,
-        ownSlots = row.summary.registeredSlotIds.size,
-        otherSlots = row.otherSlots,
-        maxSlots = row.maxSlots,
-        showSlotMeter = online && row.maxSlots > 0,
-        selected = selected,
-        includeLiveTelemetry = includeLiveTelemetry,
-    )
+    val filteredAction =
+        if (isTelevision && display.action?.kind == PcActionKind.OPEN_MOUSE) {
+            null
+        } else {
+            display.action
+        }
+    val adjustedDisplay =
+        if (filteredAction === display.action) display else display.copy(action = filteredAction)
+    val base =
+        pcCardUiFromDisplay(
+            context = context,
+            id = row.summary.id,
+            display = adjustedDisplay,
+            ownSlots = if (isTelevision) 0 else row.summary.registeredSlotIds.size,
+            otherSlots = if (isTelevision) 0 else row.otherSlots,
+            maxSlots = if (isTelevision) 0 else row.maxSlots,
+            showSlotMeter = !isTelevision && online && row.maxSlots > 0,
+            selected = selected,
+            includeLiveTelemetry = includeLiveTelemetry,
+        )
+    return if (isTelevision && online) {
+        base.copy(sessionFact = DishFactRowUi(label = "", value = ""))
+    } else {
+        base
+    }
 }
 
 internal fun satelliteDiscoveredCardUi(

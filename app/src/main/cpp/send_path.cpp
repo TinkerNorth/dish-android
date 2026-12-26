@@ -280,12 +280,24 @@ bool sendMicFrame(const SessionRef& session, const uint8_t idx, const int16_t* p
     return sendEncrypted(session, dish_wire::MSG_MIC_AUDIO, payload, payloadLen);
 }
 
+bool sendHeartbeat(const SessionRef& session) {
+    if (!session) return false;
+    const dish_session::ScreenEpoch screen = dish_session::screenEpochOf(*session);
+    const bool namesTheEpoch =
+        screen.granted && session->protocolVersion.load(std::memory_order_relaxed) >=
+                              dish_wire::PROTOCOL_VERSION_SCREEN;
+    if (!namesTheEpoch) return sendEncrypted(session, dish_wire::MSG_HEARTBEAT_PING, nullptr, 0);
+    uint8_t payload[dish_wire::SCREEN_EPOCH_PAYLOAD_BYTES];
+    dish_wire::encodeScreenEpochPayload(payload, screen.epoch);
+    return sendEncrypted(session, dish_wire::MSG_HEARTBEAT_PING, payload, sizeof(payload));
+}
+
 // A heartbeat started for a session that closed before it began ends at its next ping instead of
 // pinging for whichever session takes the entry next.
 void runHeartbeat(const SessionRef& session, const std::atomic<int>& intervalMs) {
     Session& s = *session;
     while (s.heartbeat.running() && dish_session::readMaterial(s).handle == session.handle) {
-        sendEncrypted(session, dish_wire::MSG_HEARTBEAT_PING, nullptr, 0);
+        sendHeartbeat(session);
         s.rtt.pings.fetch_add(1, std::memory_order_relaxed);
         armLatencyPing(s);
 

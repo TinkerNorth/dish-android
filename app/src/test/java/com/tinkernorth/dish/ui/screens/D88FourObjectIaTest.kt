@@ -4,6 +4,8 @@
 package com.tinkernorth.dish.ui.screens
 
 import android.content.Context
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.content.res.Resources
 import androidx.lifecycle.SavedStateHandle
 import com.tinkernorth.dish.R
@@ -813,12 +815,15 @@ class D88FourObjectIaTest {
     private fun stubContext(): Context {
         val res =
             mockk<Resources> {
+                every { configuration } returns Configuration()
                 every { getQuantityString(any(), any(), *anyVararg()) } answers {
                     "plural:${firstArg<Int>()}:${secondArg<Int>()}"
                 }
             }
+        val pm = mockk<PackageManager>(relaxed = true)
         return mockk {
             every { resources } returns res
+            every { packageManager } returns pm
             every { getString(any()) } answers { "res:${firstArg<Int>()}" }
             every { getString(any(), *anyVararg()) } answers {
                 val args = secondArg<Array<Any?>>().joinToString(":")

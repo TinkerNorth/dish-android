@@ -138,6 +138,10 @@ data class HostFeatureSet(
     val controllerMic: Boolean = false,
     val controllerSpeaker: Boolean = false,
     val controllerHapticAudio: Boolean = false,
+    // The PC can show its screen and play its own sound. Off until a document says so: an older
+    // satellite names neither, and nothing may be offered on a guess.
+    val screen: Boolean = false,
+    val sound: Boolean = false,
     // The version the satellite advertised; 0 = never fetched.
     val protocolVersion: Int = 0,
     // Machine-readable mouse-control deny cause: "disabledByHost" (P17) vs "notSupported" (P25).
@@ -204,6 +208,8 @@ internal fun hostFeaturesFromCatalog(catalog: CatalogDto): HostFeatureSet {
         // No audio here: the catalog is cached on server version + locale, so an
         // install-time switch must not move it. SatelliteHostFeaturesStore carries
         // the probed directions across a catalog write instead.
+        screen = catalog.hostFeatures["screen"]?.supported == true,
+        sound = catalog.hostFeatures["sound"]?.supported == true,
         protocolVersion = catalog.protocolVersion,
         mouseControlDenyReason = denyReason,
     )
@@ -234,6 +240,8 @@ internal fun hostFeaturesFromServerCapabilities(caps: ServerCapabilitiesDto): Ho
         controllerMic = block?.let { it.enabled && it.mic } ?: perBackend,
         controllerSpeaker = block?.let { it.enabled && it.speaker } ?: perBackend,
         controllerHapticAudio = block?.let { it.enabled && it.hapticAudio } ?: false,
+        screen = caps.host.screen.supported,
+        sound = caps.host.sound.supported,
         protocolVersion = caps.protocolVersion,
         mouseControlDenyReason = denyReason,
         backendStatus = HostBackendStatus(probedUnavailable = backendDown),

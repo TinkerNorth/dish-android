@@ -22,6 +22,8 @@ import com.tinkernorth.dish.ui.kit.DishEmptyCard
 import com.tinkernorth.dish.ui.kit.DishIconButton
 import com.tinkernorth.dish.ui.kit.DishList
 import com.tinkernorth.dish.ui.kit.DishPcCardUi
+import com.tinkernorth.dish.ui.kit.DishPlayCard
+import com.tinkernorth.dish.ui.kit.DishPlayCardUi
 import com.tinkernorth.dish.ui.kit.DishTextButton
 import com.tinkernorth.dish.ui.kit.DishTooltip
 import com.tinkernorth.dish.ui.theme.DishTheme
@@ -85,6 +87,13 @@ internal fun LazyListScope.homeSections(
         }
         return
     }
+    homeCardSection("play", R.string.dish_play, ui.playCards, columns, reduceMotion, DishPlayCardUi::id) { card ->
+        HomePlayCardItem(
+            card = card,
+            onIntent = onIntent,
+            onResolveMenuItems = cards.onResolvePlayMenuItems,
+        )
+    }
     homeCardSection("bind", R.string.home_section_bindings, ui.bindings, columns, reduceMotion, DishBindingCardUi::id) { card ->
         HomeBindingCardItem(
             card = card,
@@ -107,6 +116,34 @@ internal fun LazyListScope.homeSections(
     homeCardSection("connection", R.string.home_section_connections, ui.connections, columns, reduceMotion, DishPcCardUi::id) { card ->
         ConnectionsCardRow(card = card, selected = false, callbacks = cards.connections)
     }
+}
+
+@Composable
+internal fun HomePlayCardItem(
+    card: DishPlayCardUi,
+    onIntent: (HomeIntent) -> Unit,
+    modifier: Modifier = Modifier,
+    onResolveMenuItems: ((String) -> DishList<DishCardMenuItem>)? = null,
+) {
+    val resolveMenu: (() -> DishList<DishCardMenuItem>)? =
+        if (onResolveMenuItems != null) {
+            remember(card.id, onResolveMenuItems) { { onResolveMenuItems(card.id) } }
+        } else {
+            null
+        }
+    DishPlayCard(
+        ui = card,
+        onOpenDetail = { onIntent(HomeIntent.OpenPlayDetail(card.id)) },
+        onTileClick = { appId -> onIntent(HomeIntent.PlayTile(card.id, appId)) },
+        onSoundToggle = { onIntent(HomeIntent.PlaySoundToggle(card.id, card.soundAction?.on == true)) },
+        onStopClick = { onIntent(HomeIntent.PlayStop(card.id)) },
+        onFixClick = { onIntent(HomeIntent.PlayFix(card.id)) },
+        hasContextMenu = resolveMenu != null,
+        onResolveMenuItems = resolveMenu,
+        menuActionLabel = stringResource(id = R.string.card_menu_more_actions),
+        onMenuItemClick = { onIntent(HomeIntent.PlayContextMenu(card.id, it)) },
+        modifier = modifier,
+    )
 }
 
 @Composable

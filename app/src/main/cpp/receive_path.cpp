@@ -188,6 +188,11 @@ int handleWith(const SessionRef& session, const Material& m, const uint8_t* buf,
         const bool refused = pr.state == dish_wire::POINTER_REFUSED_ACTIVE;
         s.pointerRefused.store(refused ? 1 : 0, std::memory_order_release);
         sink.pointerRefused(handle, refused);
+    } else if (msgType == dish_wire::MSG_SCREEN_STATE &&
+               msgLen == dish_wire::SCREEN_EPOCH_PAYLOAD_BYTES &&
+               decLen >= 4 + dish_wire::SCREEN_EPOCH_PAYLOAD_BYTES) {
+        if (!dish_session::screenEpochOf(s).granted) return 1;
+        sink.screenState(handle, dish_wire::decodeScreenEpochPayload(decrypted + 4));
     }
     return 1;
 }

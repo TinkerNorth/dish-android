@@ -377,6 +377,13 @@
     <!-- Foreground service notification. -->
     <string name="streaming_channel_name">Streaming session</string>
     <string name="streaming_channel_description">Keeps Dish running while a controller is streaming.</string>
+    <string name="sound_channel_name">PC sound</string>
+    <string name="sound_channel_description">Keeps Dish playing a PC\'s sound in the background.</string>
+    <string name="sound_notification_pause">Pause</string>
+    <string name="sound_notification_play">Play</string>
+    <string name="play_pill_menu">More options</string>
+    <string name="play_pill_back">Back</string>
+    <string name="overlay_title_play">Play</string>
     <string name="streaming_notification_title">Dish · Streaming</string>
     <string name="streaming_notification_title_reconnecting">Dish · Reconnecting</string>
     <string name="streaming_notification_title_paused">Dish · Paused</string>
@@ -1111,4 +1118,6 @@
     <string name="pad_skin_playstation" translatable="false">PlayStation</string>
     <string name="pad_skin_dualsense" translatable="false">DualSense</string>
     <string name="pad_skin_switch" translatable="false">Switch Pro</string>
+    <string name="settings_section_updates">UPDATES</string>
+    <string name="dish_rename_device">Rename</string>
 </resources>

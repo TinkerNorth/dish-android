@@ -27,12 +27,19 @@ struct PointerRefusedEdge {
     bool refused = false;
 };
 
+// The PC's screen epoch moved (protocol 6 MSG_SCREEN_STATE).
+struct ScreenStateNotice {
+    int32_t handle = 0;
+    uint32_t epoch = 0;
+};
+
 // What the bridge thread does with each item, in the order drain hands them over.
 class BridgeConsumer {
   public:
     virtual void report(const dish_slots::BridgeReport& report) = 0;
     virtual void micMute(int32_t deviceId, bool muted) = 0;
     virtual void pointerRefused(int32_t handle, bool refused) = 0;
+    virtual void screenState(int32_t handle, uint32_t epoch) = 0;
 
   protected:
     ~BridgeConsumer() = default;
@@ -46,6 +53,8 @@ class BridgeQueue final : public dish_slots::BridgeSink {
     static constexpr size_t MIC_MUTE_EDGES = 16;
     // Coalesced UIPI pointer-refused edges; dropping oldest keeps the receive thread wait-free.
     static constexpr size_t POINTER_REFUSED_EDGES = 16;
+    // Only the newest epoch matters and the heartbeat heals a lost one, so the oldest is dropped.
+    static constexpr size_t SCREEN_STATE_NOTICES = 16;
 
     BridgeQueue() = default;
     BridgeQueue(const BridgeQueue&) = delete;
@@ -60,8 +69,11 @@ class BridgeQueue final : public dish_slots::BridgeSink {
     // Wait-free for the receive thread: drops oldest edge if unconsumed.
     void pushPointerRefused(int32_t handle, bool refused);
 
+    // Wait-free for the receive thread: drops the oldest notice if unconsumed.
+    void pushScreenState(int32_t handle, uint32_t epoch);
+
     // The bridge thread: sleeps until there is something to drain or stop is called. False once
-    // stopped with both rings empty.
+    // stopped with every ring empty.
     bool waitForWork();
 
     // Hands over everything queued, each mute edge before any report queued with it, and answers
@@ -73,11 +85,13 @@ class BridgeQueue final : public dish_slots::BridgeSink {
     uint64_t droppedReports() const { return dropped_.load(std::memory_order_relaxed); }
 
   private:
+    bool hasItems() const;
     bool hasWork() const;
 
     dish_hot::MpmcRing<dish_slots::BridgeReport, REPORTS> reports_;
     dish_hot::MpmcRing<MicMuteEdge, MIC_MUTE_EDGES> mutes_;
     dish_hot::MpmcRing<PointerRefusedEdge, POINTER_REFUSED_EDGES> pointerRefused_;
+    dish_hot::MpmcRing<ScreenStateNotice, SCREEN_STATE_NOTICES> screenStates_;
     dish_hot::WorkerWake wake_;
     std::atomic<bool> stopping_{false};
     std::atomic<uint64_t> dropped_{0};

@@ -173,3 +173,16 @@ TEST(FuzzCorpus, ReceiveDatagramSeedsAndMutations) {
         dish_fuzz::fuzzReceiveDatagram(mutated.data(), mutated.size());
     }
 }
+
+TEST(FuzzCorpus, MediaLaneSeedsAndMutations) {
+    const auto seeds = loadCorpus("media");
+    for (const auto& seed : seeds) {
+        dish_fuzz::fuzzMediaLane(seed.data(), seed.size());
+    }
+    XorShift64 rng{0xD154'0004ULL};
+    for (int i = 0; i < 3000; ++i) {
+        const auto& base = seeds[rng.nextRange(seeds.size())];
+        const auto mutated = mutate(base, rng, 4096);
+        dish_fuzz::fuzzMediaLane(mutated.data(), mutated.size());
+    }
+}

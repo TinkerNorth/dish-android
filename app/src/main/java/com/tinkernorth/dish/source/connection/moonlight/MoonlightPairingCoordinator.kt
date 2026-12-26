@@ -69,9 +69,8 @@ internal class MoonlightPairingCoordinator(
         withContext(ioDispatcher) {
             val epoch = epochs.current(host.id)
             val plain = plainServerInfo(host)
-            if (epochs.forgottenSince(host.id, epoch)) return@withContext FORGOTTEN
-            plain?.let { hostFacts.note(host.id, it) }
-            plain?.let { callbacks.keepFirstUniqueId(host.id, it) }
+            val isKept = epochs.writeUnlessForgotten(host.id, epoch) { plain?.let { keepWhatItSaid(host.id, it) } }
+            if (!isKept) return@withContext FORGOTTEN
             // Holding a pairing is the paired flag, never a non-empty uniqueid: real hosts
             // publish no uniqueid TXT record at all.
             val record = store.get(host.id)?.takeIf { it.paired }
@@ -103,14 +102,26 @@ internal class MoonlightPairingCoordinator(
                     // Confirming trust is a pairing outcome and persists like one: a device that forgot
                     // a host the host still trusts is answered here without a PIN.
                     Log.i(TAG, "${host.address} already trusts this device; recording the pairing")
-                    callbacks.markVerified(host.id)
-                    callbacks.rememberPaired(check.answering, paired = true, answeredUniqueId = check.answering.uniqueId)
-                    events.emit(MoonlightConnectionEvent.Paired(check.answering))
-                    true
+                    val isKept = epochs.writeUnlessForgotten(host.id, epoch) { keepTheTrust(check.answering) }
+                    if (isKept) events.emit(MoonlightConnectionEvent.Paired(check.answering))
+                    isKept
                 }
                 else -> pair(check.answering, epoch)
             }
         }
+
+    private fun keepWhatItSaid(
+        hostId: String,
+        info: ServerInfo,
+    ) {
+        hostFacts.note(hostId, info)
+        callbacks.keepFirstUniqueId(hostId, info)
+    }
+
+    private fun keepTheTrust(host: MoonlightHost) {
+        callbacks.markVerified(host.id)
+        callbacks.rememberPaired(host, paired = true, answeredUniqueId = host.uniqueId)
+    }
 
     fun fetchAppList(host: MoonlightHost): List<MoonlightApp> {
         val reply = gateway.getHttps(appList(host.address, host.httpsPort, deviceId), host.id)
@@ -136,22 +147,23 @@ internal class MoonlightPairingCoordinator(
         // The plaintext PairStatus is not an answer about pairing: Sunshine computes it only
         // on the mutual-TLS route and hands every plaintext caller a 0.
         val secure = gateway.getHttps(serverInfoHttps(host.address, host.httpsPort, deviceId), host.id)
-        if (epochs.forgottenSince(host.id, epoch)) return FORGOTTEN
+        if (epochs.forgottenSince(host.id, epoch)) return forgottenWhileAsked(host.id)
         val untrusted = if (holdsAPairing) MoonlightTrustState.TRUST_LOST else MoonlightTrustState.NOT_PAIRED
         val info =
             if (!secure.ok) {
                 Log.i(TAG, "${host.address} refused mutual TLS (HTTP ${secure.status}): $untrusted")
                 null
             } else {
-                parseServerInfo(secure.body)?.also { hostFacts.note(host.id, it) }
+                parseServerInfo(secure.body)
             }
+        epochs.writeUnlessForgotten(host.id, epoch) { info?.let { hostFacts.note(host.id, it) } }
         if (info?.paired != true) {
             if (secure.ok) Log.i(TAG, "${host.address} answered mutual TLS unpaired: $untrusted")
             return MoonlightProbe(trust = untrusted)
         }
         val apps = runCatching { fetchAppList(host) }.getOrNull()
-        if (epochs.forgottenSince(host.id, epoch)) return FORGOTTEN
-        callbacks.markVerified(host.id)
+        val isKept = epochs.writeUnlessForgotten(host.id, epoch) { callbacks.markVerified(host.id) }
+        if (!isKept) return forgottenWhileAsked(host.id)
         return MoonlightProbe(
             trust = MoonlightTrustState.PAIRED,
             apps = apps.orEmpty(),
@@ -160,6 +172,13 @@ internal class MoonlightPairingCoordinator(
             ownSession = info.currentGame != 0,
             currentAppId = info.currentGame.takeIf { it != 0 }?.toString(),
         )
+    }
+
+    // Mutual TLS pins the certificate of whoever answers, on first use, so an answer that came after
+    // the forget left a pin. One with a record behind it belongs to a host added again since.
+    private fun forgottenWhileAsked(hostId: String): MoonlightProbe {
+        epochs.alone { if (store.get(hostId) == null) gateway.forgetPin(hostId) }
+        return FORGOTTEN
     }
 
     private class TrustCheck(
@@ -221,24 +240,32 @@ internal class MoonlightPairingCoordinator(
         // written: the hung-up phase would otherwise read as "the host did not accept the PIN".
         currentCoroutineContext().ensureActive()
         if (epochs.forgottenSince(host.id, epoch)) return false
-        return finishPairing(host, phases)
+        return finishPairing(host, phases, epoch)
     }
 
     private suspend fun finishPairing(
         host: MoonlightHost,
         phases: Result<X509Certificate>,
+        epoch: Int,
     ): Boolean {
         val proven = phases.getOrNull()
         if (proven != null) {
             Log.i(TAG, "paired with ${host.address}")
-            gateway.pinProven(host.id, proven)
-            callbacks.rememberPaired(host, paired = true, answeredUniqueId = host.uniqueId)
-            events.emit(MoonlightConnectionEvent.Paired(host))
-            return true
+            val isKept = epochs.writeUnlessForgotten(host.id, epoch) { keepThePairing(host, proven) }
+            if (isKept) events.emit(MoonlightConnectionEvent.Paired(host))
+            return isKept
         }
         val failure = checkNotNull(phases.exceptionOrNull())
         if (failure !is PairingRefused) Log.w(TAG, "pairing failed for ${host.address}: ${failure.message}", failure)
         return pairingRefused(host, failure.message ?: failure.javaClass.simpleName)
+    }
+
+    private fun keepThePairing(
+        host: MoonlightHost,
+        proven: X509Certificate,
+    ) {
+        gateway.pinProven(host.id, proven)
+        callbacks.rememberPaired(host, paired = true, answeredUniqueId = host.uniqueId)
     }
 
     // Phases 1 to 5 in order, on one line; any phase the host cuts short throws PairingRefused.
