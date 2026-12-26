@@ -636,27 +636,15 @@ jobs:
           name: android-test-apks
           path: app/build/outputs
 
-      - name: Resolve emulator environment
+      - name: Resolve Android SDK path
         id: emu-env
-        run: |
-          echo "android_home=${ANDROID_HOME}" >> "$GITHUB_OUTPUT"
-          cpu_vendor="$(awk -F: '/vendor_id/{gsub(/ /,"",$2); print $2; exit}' /proc/cpuinfo || echo unknown)"
-          echo "cpu_vendor=${cpu_vendor}" >> "$GITHUB_OUTPUT"
+        run: echo "android_home=${ANDROID_HOME}" >> "$GITHUB_OUTPUT"
 
       - name: Cache Android API 24 system image
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.emu-env.outputs.android_home }}/system-images/android-24/default/x86_64
           key: android-sysimg-24-default-x86_64-v1
-
-      - name: Cache Android API 24 AVD snapshot
-        id: avd-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.android/avd/*
-            ~/.android/adb*
-          key: avd-24-default-x86_64-pixel_6-4c-4g-${{ steps.emu-env.outputs.cpu_vendor }}-v1
 
       - name: Enable KVM
         run: |
@@ -665,36 +653,19 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Create API 24 AVD snapshot on cache miss
-        if: steps.avd-cache.outputs.cache-hit != 'true'
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
-        with:
-          api-level: 24
-          target: default
-          arch: x86_64
-          profile: pixel_6
-          avd-name: dish-api24
-          cores: 4
-          ram-size: 4096M
-          force-avd-creation: false
-          disable-animations: false
-          emulator-options: -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
-          script: echo "Generated API 24 AVD snapshot for caching."
-
       - name: Run the viewer test
-        # Android's error dialogs are hidden first, as on the API 35 lane.
+        # Android's error dialogs are hidden first, as on the API 35 lane. API 24 hangs when
+        # saving/loading QuickBoot snapshots, so keep cold boot (-no-snapshot) with the cached
+        # system image above.
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 24
           target: default
           arch: x86_64
           profile: pixel_6
-          avd-name: dish-api24
           cores: 4
-          ram-size: 4096M
-          force-avd-creation: false
           disable-animations: true
-          emulator-options: -no-snapshot-save -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
+          emulator-options: -no-snapshot -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
           script: |
             bash scripts/ci_system_dialogs.sh
             bash scripts/ci_run_orchestrator.sh --app-apk app/build/outputs/apk/github/debug/app-github-debug.apk --test-apk app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk --util-dir app/build/outputs/androidTestUtil --results-dir app/build/outputs/androidTest-results --suite-name github-api24-screen-viewer --class com.tinkernorth.dish.integration.ScreenViewerIntegrationTest
@@ -731,27 +702,15 @@ jobs:
           name: android-test-apks
           path: app/build/outputs
 
-      - name: Resolve emulator environment
+      - name: Resolve Android SDK path
         id: emu-env
-        run: |
-          echo "android_home=${ANDROID_HOME}" >> "$GITHUB_OUTPUT"
-          cpu_vendor="$(awk -F: '/vendor_id/{gsub(/ /,"",$2); print $2; exit}' /proc/cpuinfo || echo unknown)"
-          echo "cpu_vendor=${cpu_vendor}" >> "$GITHUB_OUTPUT"
+        run: echo "android_home=${ANDROID_HOME}" >> "$GITHUB_OUTPUT"
 
       - name: Cache Android API 28 system image
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.emu-env.outputs.android_home }}/system-images/android-28/google_apis/x86
           key: android-sysimg-28-google_apis-x86-v1
-
-      - name: Cache Android API 28 AVD snapshot
-        id: avd-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.android/avd/*
-            ~/.android/adb*
-          key: avd-28-google_apis-x86-pixel_6-4c-4g-${{ steps.emu-env.outputs.cpu_vendor }}-v1
 
       - name: Enable KVM
         run: |
@@ -760,36 +719,19 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Create API 28 AVD snapshot on cache miss
-        if: steps.avd-cache.outputs.cache-hit != 'true'
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
-        with:
-          api-level: 28
-          target: google_apis
-          arch: x86
-          profile: pixel_6
-          avd-name: dish-api28
-          cores: 4
-          ram-size: 4096M
-          force-avd-creation: false
-          disable-animations: false
-          emulator-options: -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
-          script: echo "Generated API 28 AVD snapshot for caching."
-
       - name: Run integration tests through ARM translation (shard ${{ matrix.shard }}/4)
-        # Android's error dialogs are hidden first, as on the API 35 lane.
+        # Android's error dialogs are hidden first, as on the API 35 lane. Avoid QuickBoot snapshot
+        # restore and 4 GB RAM on 32-bit x86 API 28 so SwiftShader surface recreation on rotation
+        # stays clean; the cached system image + 4-way sharding keep wall time short.
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 28
           target: google_apis
           arch: x86
           profile: pixel_6
-          avd-name: dish-api28
           cores: 4
-          ram-size: 4096M
-          force-avd-creation: false
           disable-animations: true
-          emulator-options: -no-snapshot-save -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
+          emulator-options: -no-snapshot -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
           script: |
             bash scripts/ci_system_dialogs.sh
             bash scripts/ci_arm_translation_proof.sh app/build/outputs/apk/amazon/debug/app-amazon-debug.apk
