@@ -7,6 +7,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -147,6 +148,7 @@ fun DishCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = DishTheme.colors
+    val isTv = LocalIsTelevision.current
     val bandColor = bandTone?.foreground(colors)
     val borderColor =
         when {
@@ -157,11 +159,29 @@ fun DishCard(
     val borderWidth = if (selected) 2.dp else 1.dp
     val cardShape = dishCardShapeFor(groupPosition)
     val isInteractive = onClick != null || onLongClick != null
+    val tvInteractionSource = if (isTv && onClick != null) remember { MutableInteractionSource() } else null
     val clipModifier = if (isInteractive || bandColor != null) Modifier.clip(cardShape) else Modifier
+    val interactionModifier =
+        if (tvInteractionSource != null && onClick != null) {
+            Modifier.clickable(
+                interactionSource = tvInteractionSource,
+                indication = LocalIndication.current,
+                onClick = onClick,
+            )
+        } else {
+            Modifier.dishCardInteractionModifier(
+                cardShape = cardShape,
+                focusColor = colors.primary,
+                onClick = onClick,
+                onLongClick = onLongClick,
+                onLongClickLabel = onLongClickLabel,
+            )
+        }
     Column(
         modifier =
             modifier
                 .fillMaxWidth()
+                .tvCardFocusVisual(tvInteractionSource)
                 .then(clipModifier)
                 .drawDishCardChrome(
                     shape = cardShape,
@@ -169,13 +189,8 @@ fun DishCard(
                     bandColor = bandColor,
                     borderColor = borderColor,
                     borderWidth = borderWidth,
-                ).dishCardInteractionModifier(
-                    cardShape = cardShape,
-                    focusColor = colors.primary,
-                    onClick = onClick,
-                    onLongClick = onLongClick,
-                    onLongClickLabel = onLongClickLabel,
-                ).padding(
+                ).then(interactionModifier)
+                .padding(
                     start = DishSpace.cardInset,
                     top = if (bandColor != null) DishSpace.cardInset + CARD_BAND_HEIGHT else DishSpace.cardInset,
                     end = DishSpace.cardInset,
@@ -275,6 +290,7 @@ fun DishSelectableRadioRow(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = DishTheme.colors
+    val isTv = LocalIsTelevision.current
     val borderColor = if (enabled && selected) colors.primary else colors.outline
     val borderWidth = if (enabled && selected) SELECTED_BORDER_WIDTH else 1.dp
     val backgroundColor =
@@ -283,7 +299,9 @@ fun DishSelectableRadioRow(
             selected -> colors.primaryFill
             else -> colors.surface
         }
-    val focusModifier = if (enabled) Modifier.dishFocusRing(shape = DishShape.card, color = colors.primary) else Modifier
+    val tvInteractionSource = if (isTv && enabled) remember { MutableInteractionSource() } else null
+    val innerFocusModifier =
+        if (enabled && tvInteractionSource == null) Modifier.dishFocusRing(shape = DishShape.card, color = colors.primary) else Modifier
     val haptics = LocalHapticFeedback.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -291,6 +309,7 @@ fun DishSelectableRadioRow(
         modifier =
             modifier
                 .fillMaxWidth()
+                .tvCardFocusVisual(tvInteractionSource)
                 .clip(DishShape.card)
                 .drawDishCardChrome(
                     shape = DishShape.card,
@@ -298,11 +317,11 @@ fun DishSelectableRadioRow(
                     bandColor = null,
                     borderColor = borderColor,
                     borderWidth = borderWidth,
-                ).then(focusModifier)
+                ).then(innerFocusModifier)
                 .selectable(
                     selected = selected,
                     enabled = enabled,
-                    interactionSource = null,
+                    interactionSource = tvInteractionSource,
                     indication = LocalIndication.current,
                     role = Role.RadioButton,
                     onClick = {

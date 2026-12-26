@@ -5,6 +5,7 @@ package com.tinkernorth.dish.ui.screens
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,6 +26,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishIcon
@@ -36,7 +38,9 @@ import com.tinkernorth.dish.ui.kit.DishTextButton
 import com.tinkernorth.dish.ui.kit.DishWrapRow
 import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.dishFocusRing
+import com.tinkernorth.dish.ui.kit.dishTvFocusVisual
 import com.tinkernorth.dish.ui.kit.drawDishSurface
+import com.tinkernorth.dish.ui.kit.tvLeftEdgeOpensDrawer
 import com.tinkernorth.dish.ui.theme.DishColorRipple
 import com.tinkernorth.dish.ui.theme.DishShape
 import com.tinkernorth.dish.ui.theme.DishSize
@@ -150,9 +154,21 @@ internal fun ScreenChoiceRadioRow(
     @DrawableRes iconRes: Int? = null,
 ) {
     val colors = DishTheme.colors
+    val isTv = LocalIsTelevision.current
+    val interactionSource = if (isTv && enabled) remember { MutableInteractionSource() } else null
     val ripple = remember(colors.onSurface) { DishColorRipple(color = colors.onSurface) }
     val fill = if (selected && enabled) colors.primaryFill else colors.controlFill
     val textColor = if (enabled) colors.onSurface else colors.muted
+    val focusModifier =
+        if (interactionSource != null) {
+            Modifier.dishTvFocusVisual(
+                interactionSource = interactionSource,
+                cornerRadius = SCREEN_CHOICE_CORNER_RADIUS,
+                scaleOnFocus = false,
+            )
+        } else {
+            Modifier.dishFocusRing(shape = DishShape.control, color = colors.primary)
+        }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DishSpace.s4),
@@ -160,14 +176,19 @@ internal fun ScreenChoiceRadioRow(
             Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = DishSize.target)
-                .dishFocusRing(shape = DishShape.control, color = colors.primary)
+                .then(focusModifier)
                 .clip(DishShape.control)
                 .drawDishSurface(
                     shape = DishShape.control,
                     fillColor = fill,
                     borderColor = if (selected && enabled) colors.primary else colors.outlineSubtle,
-                ).clickable(interactionSource = null, indication = ripple, enabled = enabled, role = Role.RadioButton, onClick = onClick)
-                .semantics { this.selected = selected }
+                ).clickable(
+                    interactionSource = interactionSource,
+                    indication = ripple,
+                    enabled = enabled,
+                    role = Role.RadioButton,
+                    onClick = onClick,
+                ).semantics { this.selected = selected }
                 .padding(horizontal = DishSpace.s6, vertical = DishSpace.s3),
     ) {
         DishRadioIndicator(
@@ -228,7 +249,7 @@ internal fun PcManagementCardWithTvNote(
     onRequestForget: () -> Unit,
 ) {
     val isTv = LocalIsTelevision.current
-    DishCard {
+    DishCard(modifier = Modifier.tvLeftEdgeOpensDrawer()) {
         DishWrapRow(horizontalSpacing = DishSpace.s4, verticalSpacing = DishSpace.s3) {
             DishSecondaryButton(
                 text = stringResource(id = ui.disconnectLabelRes),
@@ -288,3 +309,5 @@ internal fun closeAndInvoke(
     dismiss()
     action()
 }
+
+private val SCREEN_CHOICE_CORNER_RADIUS = 10.dp

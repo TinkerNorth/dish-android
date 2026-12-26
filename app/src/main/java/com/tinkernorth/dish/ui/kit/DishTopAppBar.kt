@@ -323,11 +323,12 @@ fun DishOverlayDetailTopAppBarContainer(
 ) {
     val compactHeight = currentDishWindowMetrics().isCompactHeight
     val state = remember(compactHeight, resetKey) { DishOverlayTopBarState(collapsible = compactHeight) }
+    val clipModifier = if (state.collapsible) Modifier.clipToBounds() else Modifier
     Box(
         modifier =
             modifier
                 .fillMaxSize()
-                .clipToBounds()
+                .then(clipModifier)
                 .nestedScroll(state.nestedScrollConnection),
     ) {
         content(DISH_TOP_BAR_HEIGHT)

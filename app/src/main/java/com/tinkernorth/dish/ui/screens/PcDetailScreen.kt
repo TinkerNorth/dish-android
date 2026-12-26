@@ -60,6 +60,7 @@ import com.tinkernorth.dish.ui.kit.dishFocusRing
 import com.tinkernorth.dish.ui.kit.drawDishSurface
 import com.tinkernorth.dish.ui.kit.rememberDishClearedContentPadding
 import com.tinkernorth.dish.ui.kit.toDishList
+import com.tinkernorth.dish.ui.kit.tvLeftEdgeOpensDrawer
 import com.tinkernorth.dish.ui.theme.DishColorRipple
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishShape
@@ -270,6 +271,7 @@ private fun PcDetailBody(
                     message = stringResource(id = R.string.dish_its_key_no_longer_matches),
                     actionLabel = stringResource(id = R.string.dish_pair_again),
                     onAction = { onIntent(PcDetailIntent.PairAgain) },
+                    modifier = Modifier.tvLeftEdgeOpensDrawer(),
                 )
             }
         }
@@ -335,7 +337,7 @@ private fun PcStatusAndSlotsCard(
     ui: PcDetailUi,
     onIntent: (PcDetailIntent) -> Unit,
 ) {
-    DishCard {
+    DishCard(modifier = Modifier.tvLeftEdgeOpensDrawer()) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(DishSpace.s3),
@@ -476,7 +478,7 @@ private fun PcManagementCard(
     onPinShortcut: () -> Unit,
     onRequestForget: () -> Unit,
 ) {
-    DishCard {
+    DishCard(modifier = Modifier.tvLeftEdgeOpensDrawer()) {
         DishWrapRow(
             horizontalSpacing = DishSpace.s4,
             verticalSpacing = DishSpace.s3,

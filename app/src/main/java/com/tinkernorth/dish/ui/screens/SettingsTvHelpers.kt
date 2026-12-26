@@ -39,6 +39,8 @@ import com.tinkernorth.dish.ui.kit.DishSlotText
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTextButton
 import com.tinkernorth.dish.ui.kit.DishTonalButton
+import com.tinkernorth.dish.ui.kit.requestFocusQuietly
+import com.tinkernorth.dish.ui.kit.tvLeftEdgeOpensDrawer
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
@@ -156,7 +158,7 @@ internal fun SettingsTvDeviceNameCard(
     LaunchedEffect(editing, restoreRenameFocus) {
         if (!editing && restoreRenameFocus) {
             restoreRenameFocus = false
-            requestFocusQuietly(renameFocusRequester)
+            renameFocusRequester.requestFocusQuietly()
         }
     }
     if (editing) {
@@ -186,7 +188,7 @@ private fun SettingsTvDeviceNameDisplay(
     onStartEdit: () -> Unit,
     onReset: () -> Unit,
 ) {
-    DishCard {
+    DishCard(modifier = Modifier.tvLeftEdgeOpensDrawer()) {
         DishText(
             text = stringResource(id = R.string.settings_device_name_label),
             style = DishType.caption,
@@ -227,7 +229,7 @@ private fun SettingsTvDeviceNameEditor(
     val focusManager = LocalFocusManager.current
     val textInputFocus = LocalDishTextInputFocusState.current
     DisposableEffect(textInputFocus) { onDispose { textInputFocus?.updateFocused(false) } }
-    LaunchedEffect(Unit) { requestFocusQuietly(focusRequester) }
+    LaunchedEffect(Unit) { focusRequester.requestFocusQuietly() }
     DishCard {
         OutlinedTextField(
             value = draft,

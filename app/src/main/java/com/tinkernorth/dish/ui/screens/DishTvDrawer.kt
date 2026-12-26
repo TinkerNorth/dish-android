@@ -6,7 +6,6 @@ package com.tinkernorth.dish.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,7 +40,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -63,9 +61,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tinkernorth.dish.ui.kit.DishIcon
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishToastHost
+import com.tinkernorth.dish.ui.kit.LocalTvOpenDrawer
 import com.tinkernorth.dish.ui.kit.TV_SAFE_HORIZONTAL
 import com.tinkernorth.dish.ui.kit.TV_SAFE_VERTICAL
 import com.tinkernorth.dish.ui.kit.dishTvFocusVisual
+import com.tinkernorth.dish.ui.kit.requestFocusQuietly
+import com.tinkernorth.dish.ui.kit.requestFocusWithRetry
 import com.tinkernorth.dish.ui.main.DishDeepLink
 import com.tinkernorth.dish.ui.theme.DishColorRipple
 import com.tinkernorth.dish.ui.theme.DishShape
@@ -137,26 +138,20 @@ internal fun DishTvDrawerShell(
 ) {
     val activePlace = if (selectedPlace in TV_NAV_PLACES) selectedPlace else DishPlace.HOME
     var drawerExpanded by remember { mutableStateOf(false) }
-    var wasDrawerExpanded by remember { mutableStateOf(false) }
     var drawerClosedToken by remember { mutableIntStateOf(0) }
     val drawerRequesters = remember { TvDrawerFocusRequesters(TV_NAV_PLACES.associateWith { FocusRequester() }) }
-    val contentFocusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
+    val textInputFocus = LocalDishTextInputFocusState.current
     val modalOpenFlow = LocalTvShellModalOpenFlow.current
     val modalOpen by modalOpenFlow.collectAsStateWithLifecycle(initialValue = hasOpenModal())
 
-    LaunchedEffect(drawerExpanded, activePlace) {
-        if (drawerExpanded) {
-            wasDrawerExpanded = true
-            requestFocusQuietly(drawerRequesters.of(activePlace))
-        } else if (wasDrawerExpanded) {
-            wasDrawerExpanded = false
-            drawerClosedToken += 1
-            if (!requestFocusQuietly(contentFocusRequester)) {
-                focusManager.moveFocus(FocusDirection.Right)
-            }
-        }
-    }
+    TvDrawerFocusEffects(
+        activePlace = activePlace,
+        drawerExpanded = drawerExpanded,
+        modalOpen = modalOpen,
+        drawerRequesters = drawerRequesters,
+        onContentFocusNeeded = { drawerClosedToken += 1 },
+    )
 
     val openDrawer = remember { { drawerExpanded = true } }
     val closeDrawerToContent = remember { { drawerExpanded = false } }
@@ -170,9 +165,10 @@ internal fun DishTvDrawerShell(
     }
 
     val contentKeyHandler =
-        remember(drawerExpanded, focusManager, openDrawer) {
+        remember(drawerExpanded, focusManager, textInputFocus, openDrawer) {
             TvContentLeftEdgeHandler(
                 isDrawerExpanded = { drawerExpanded },
+                isTextFieldFocused = { textInputFocus?.isFocused == true },
                 focusManager = focusManager,
                 onOpenDrawer = openDrawer,
             )
@@ -180,13 +176,15 @@ internal fun DishTvDrawerShell(
 
     val selectPlaceAndClose =
         remember(onSelectPlace, closeDrawerToContent) {
-            { place: DishPlace -> selectTvDrawerPlace(place, onSelectPlace, closeDrawerToContent) }
+            { place: DishPlace ->
+                onSelectPlace(place)
+                closeDrawerToContent()
+            }
         }
 
     TvDrawerShellLayout(
         visualState = TvDrawerVisualState(activePlace, drawerExpanded, drawerClosedToken),
         drawerRequesters = drawerRequesters,
-        contentFocusRequester = contentFocusRequester,
         contentKeyHandler = contentKeyHandler,
         snackbarHostState = snackbarHostState,
         onOpenDrawer = openDrawer,
@@ -194,6 +192,39 @@ internal fun DishTvDrawerShell(
         onSelectPlace = selectPlaceAndClose,
         content = content,
     )
+}
+
+@Composable
+private fun TvDrawerFocusEffects(
+    activePlace: DishPlace,
+    drawerExpanded: Boolean,
+    modalOpen: Boolean,
+    drawerRequesters: TvDrawerFocusRequesters,
+    onContentFocusNeeded: () -> Unit,
+) {
+    var wasDrawerExpanded by remember { mutableStateOf(false) }
+    var wasModalOpen by remember { mutableStateOf(false) }
+
+    LaunchedEffect(drawerExpanded, activePlace) {
+        if (drawerExpanded) {
+            wasDrawerExpanded = true
+            drawerRequesters.of(activePlace).requestFocusWithRetry()
+        } else if (wasDrawerExpanded) {
+            wasDrawerExpanded = false
+            onContentFocusNeeded()
+        }
+    }
+
+    LaunchedEffect(modalOpen, drawerExpanded) {
+        if (modalOpen) {
+            wasModalOpen = true
+        } else if (wasModalOpen) {
+            wasModalOpen = false
+            if (!drawerExpanded) {
+                onContentFocusNeeded()
+            }
+        }
+    }
 }
 
 @Immutable
@@ -207,7 +238,6 @@ private data class TvDrawerVisualState(
 private fun TvDrawerShellLayout(
     visualState: TvDrawerVisualState,
     drawerRequesters: TvDrawerFocusRequesters,
-    contentFocusRequester: FocusRequester,
     contentKeyHandler: TvContentLeftEdgeHandler,
     snackbarHostState: SnackbarHostState,
     onOpenDrawer: () -> Unit,
@@ -223,15 +253,13 @@ private fun TvDrawerShellLayout(
             LocalContentColor provides DishTheme.colors.onSurface,
             LocalTvDrawerExpanded provides drawerExpanded,
             LocalTvDrawerClosedToken provides drawerClosedToken,
+            LocalTvOpenDrawer provides contentKeyHandler::openFromLeft,
         ) {
             Box(
                 modifier =
                     Modifier
                         .fillMaxSize()
                         .padding(start = TV_DRAWER_CONTENT_START)
-                        .focusRequester(contentFocusRequester)
-                        .focusRestorer()
-                        .focusGroup()
                         .onKeyEvent(contentKeyHandler::handle),
             ) {
                 content()
@@ -374,15 +402,6 @@ private fun TvDrawerPlaceItem(
     }
 }
 
-private fun selectTvDrawerPlace(
-    place: DishPlace,
-    onSelectPlace: (DishPlace) -> Unit,
-    closeDrawerToContent: () -> Unit,
-) {
-    onSelectPlace(place)
-    closeDrawerToContent()
-}
-
 private fun handleDrawerItemFocus(
     focusState: FocusState,
     expanded: Boolean,
@@ -393,16 +412,27 @@ private fun handleDrawerItemFocus(
     }
 }
 
+internal fun shouldOpenTvDrawerOnLeft(
+    drawerExpanded: Boolean,
+    textFieldFocused: Boolean,
+): Boolean = !drawerExpanded && !textFieldFocused
+
 @Stable
 private class TvContentLeftEdgeHandler(
     private val isDrawerExpanded: () -> Boolean,
+    private val isTextFieldFocused: () -> Boolean,
     private val focusManager: FocusManager,
     private val onOpenDrawer: () -> Unit,
 ) {
-    fun handle(event: KeyEvent): Boolean {
-        if (isDrawerExpanded() || event.type != KeyEventType.KeyDown || event.key != Key.DirectionLeft) {
-            return false
+    fun openFromLeft() {
+        if (shouldOpenTvDrawerOnLeft(isDrawerExpanded(), isTextFieldFocused())) {
+            onOpenDrawer()
         }
+    }
+
+    fun handle(event: KeyEvent): Boolean {
+        if (event.type != KeyEventType.KeyDown || event.key != Key.DirectionLeft) return false
+        if (!shouldOpenTvDrawerOnLeft(isDrawerExpanded(), isTextFieldFocused())) return false
         val moved = focusManager.moveFocus(FocusDirection.Left)
         if (!moved) {
             onOpenDrawer()
@@ -434,12 +464,12 @@ private class TvDrawerRowKeyHandler(
             }
             Key.DirectionUp -> {
                 val prev = (index - 1).coerceAtLeast(0)
-                requestFocusQuietly(requesters.of(TV_NAV_PLACES[prev]))
+                requesters.of(TV_NAV_PLACES[prev]).requestFocusQuietly()
                 true
             }
             Key.DirectionDown -> {
                 val next = (index + 1).coerceAtMost(TV_NAV_PLACES.lastIndex)
-                requestFocusQuietly(requesters.of(TV_NAV_PLACES[next]))
+                requesters.of(TV_NAV_PLACES[next]).requestFocusQuietly()
                 true
             }
             Key.DirectionLeft -> true
@@ -458,14 +488,6 @@ private val TV_DRAWER_ROW_PADDING_H = 16.dp
 private val TV_DRAWER_ICON_LABEL_GAP = 12.dp
 private val TV_DRAWER_ICON_SIZE = 24.dp
 private val TV_DRAWER_OPEN_END_PADDING = 24.dp
-
-internal fun requestFocusQuietly(requester: FocusRequester): Boolean =
-    try {
-        requester.requestFocus()
-        true
-    } catch (_: IllegalStateException) {
-        false
-    }
 
 /** Whether a `dish://` deep link opens a place or surface that exists on a TV (D-92). */
 internal fun isDeepLinkAllowedOnTv(deepLink: DishDeepLink): Boolean =

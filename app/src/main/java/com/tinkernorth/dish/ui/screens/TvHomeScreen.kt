@@ -49,6 +49,8 @@ import com.tinkernorth.dish.ui.kit.DishTvEmptyHomeCard
 import com.tinkernorth.dish.ui.kit.DishTvPlayLane
 import com.tinkernorth.dish.ui.kit.TV_SAFE_HORIZONTAL
 import com.tinkernorth.dish.ui.kit.TV_SAFE_VERTICAL
+import com.tinkernorth.dish.ui.kit.requestFocusWithRetry
+import com.tinkernorth.dish.ui.kit.tvLeftEdgeOpensDrawer
 import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
@@ -82,7 +84,11 @@ internal fun TvHomeScreen(
     var focusedTarget by remember { mutableStateOf<TvHomeFocusTarget?>(null) }
     var userPressedKey by remember { mutableStateOf(false) }
 
-    LaunchedEffect(laneSpecs, ui.localNetworkNeedsPermission) {
+    val tabActive = LocalTvTabActive.current
+    val drawerExpanded = LocalTvDrawerExpanded.current
+    val drawerClosedToken = LocalTvDrawerClosedToken.current
+
+    LaunchedEffect(laneSpecs, ui.localNetworkNeedsPermission, tabActive, drawerExpanded) {
         val next =
             reconcileTvHomeFocus(
                 before = previousLaneSpecs,
@@ -94,14 +100,15 @@ internal fun TvHomeScreen(
         previousLaneSpecs = laneSpecs
         val needsFocusMove = focusedTarget == null || next != focusedTarget
         focusedTarget = next
-        if (needsFocusMove) {
+        if (needsFocusMove && tabActive && !drawerExpanded) {
             focusTargetInList(listState, next, laneSpecs, ui.localNetworkNeedsPermission, focusRegistry)
         }
     }
 
-    val drawerClosedToken = LocalTvDrawerClosedToken.current
-    LaunchedEffect(drawerClosedToken) {
-        if (drawerClosedToken > 0) {
+    LaunchedEffect(tabActive, drawerExpanded, drawerClosedToken) {
+        val canFocusHome = tabActive && !drawerExpanded
+        val needsRestore = drawerClosedToken > 0 || focusedTarget != null
+        if (canFocusHome && needsRestore) {
             val target = focusedTarget ?: tvHomeStart(laneSpecs, ui.localNetworkNeedsPermission)
             focusTargetInList(listState, target, laneSpecs, ui.localNetworkNeedsPermission, focusRegistry)
         }
@@ -154,6 +161,7 @@ private fun TvHomeList(
                     onAddConnection = { onIntent(HomeIntent.OpenConnections) },
                     actionFocusRequester = focusRegistry.requesterFor(TvHomeFocusTarget.EmptyAction),
                     onActionFocused = { onFocusedTarget(TvHomeFocusTarget.EmptyAction) },
+                    modifier = Modifier.tvLeftEdgeOpensDrawer(),
                 )
             }
         } else {
@@ -194,6 +202,7 @@ private fun TvHomePlayLaneItem(
         onTileClick = { appId -> onIntent(HomeIntent.PlayTile(card.id, appId)) },
         onStopClick = { onIntent(HomeIntent.PlayStop(card.id)) },
         onFixClick = { onIntent(HomeIntent.PlayFix(card.id)) },
+        modifier = Modifier.tvLeftEdgeOpensDrawer(),
         headerFocusRequester = focusRegistry.requesterFor(TvHomeFocusTarget.LaneHeader(card.id)),
         tileFocusRequesterFor = { index, tileId ->
             focusRegistry.requesterFor(TvHomeFocusTarget.LaneTile(card.id, index, tileId))
@@ -234,7 +243,7 @@ private fun TvLocalNetworkPrimerCard(
     val bodyRes = if (denied) R.string.local_network_denied_body else R.string.local_network_primer_body
     val primaryLabelRes = if (denied) R.string.local_network_open_settings else R.string.action_continue
     val onClick = if (denied) onOpenSettings else onGrant
-    DishCard(bandTone = DishTone.WARNING) {
+    DishCard(bandTone = DishTone.WARNING, modifier = Modifier.tvLeftEdgeOpensDrawer()) {
         Column(
             verticalArrangement = Arrangement.spacedBy(DishSpace.s4),
             modifier = Modifier.fillMaxWidth(),
@@ -325,7 +334,7 @@ private suspend fun focusTargetInList(
             listState.scrollToItem(itemIndex)
         }
     }
-    requestFocusQuietly(registry.requesterFor(target))
+    registry.requesterFor(target).requestFocusWithRetry()
 }
 
 private fun tvHomeLazyItemIndexFor(

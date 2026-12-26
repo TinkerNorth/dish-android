@@ -10,6 +10,7 @@ import com.tinkernorth.dish.ui.kit.reduceTvPinPickerKey
 import com.tinkernorth.dish.ui.kit.tvPinKeyActionFor
 import com.tinkernorth.dish.ui.kit.tvPinNeighbourAbove
 import com.tinkernorth.dish.ui.kit.tvPinNeighbourBelow
+import com.tinkernorth.dish.ui.screens.shouldOpenTvDrawerOnLeft
 import com.tinkernorth.dish.ui.tv.TvHomeFocusTarget
 import com.tinkernorth.dish.ui.tv.TvLaneActionKind
 import com.tinkernorth.dish.ui.tv.TvLaneFocusSpec
@@ -258,5 +259,13 @@ class TvHomeFocusAndPinPickerTest {
         assertEquals(0, steppedBack.state.activeCell)
         val atZero = reduceTvPinPickerKey(steppedBack.state, TvPinPickerKeyAction.Backspace)
         assertEquals(0, atZero.state.activeCell)
+    }
+
+    @Test
+    fun `shouldOpenTvDrawerOnLeft blocks drawer while drawer is already open or editing text`() {
+        assertTrue(shouldOpenTvDrawerOnLeft(drawerExpanded = false, textFieldFocused = false))
+        assertFalse(shouldOpenTvDrawerOnLeft(drawerExpanded = true, textFieldFocused = false))
+        assertFalse(shouldOpenTvDrawerOnLeft(drawerExpanded = false, textFieldFocused = true))
+        assertFalse(shouldOpenTvDrawerOnLeft(drawerExpanded = true, textFieldFocused = true))
     }
 }

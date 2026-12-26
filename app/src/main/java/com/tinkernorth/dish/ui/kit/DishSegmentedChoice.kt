@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.ui.kit
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -169,16 +170,29 @@ private fun SegmentOptionItem(
     ripple: DishColorRipple,
     onClick: () -> Unit,
 ) {
+    val isTv = LocalIsTelevision.current
+    val interactionSource = if (isTv) remember { MutableInteractionSource() } else null
+    val focusModifier =
+        if (interactionSource != null) {
+            Modifier.dishTvFocusVisual(
+                interactionSource = interactionSource,
+                cornerRadius = SEGMENT_CORNER_RADIUS,
+                scaleOnFocus = false,
+                ringColor = focusColor,
+            )
+        } else {
+            Modifier.dishFocusRing(shape = shape, color = focusColor)
+        }
     Box(
         contentAlignment = Alignment.Center,
         modifier =
             Modifier
                 .dishMinTouchTarget()
                 .defaultMinSize(minHeight = SEGMENT_VISUAL_MIN_HEIGHT)
-                .dishFocusRing(shape = shape, color = focusColor)
+                .then(focusModifier)
                 .clip(shape)
                 .clickable(
-                    interactionSource = null,
+                    interactionSource = interactionSource,
                     indication = ripple,
                     enabled = enabled,
                     role = Role.RadioButton,

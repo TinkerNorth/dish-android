@@ -5,16 +5,22 @@ package com.tinkernorth.dish.ui.kit
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusEnterExitScope
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -26,6 +32,29 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.tinkernorth.dish.ui.theme.DishMotion
 import com.tinkernorth.dish.ui.theme.DishTheme
+
+/** Callback provided by the TV drawer shell to open the leading drawer from a row's left edge. */
+val LocalTvOpenDrawer = compositionLocalOf<(() -> Unit)?> { null }
+
+/**
+ * Wraps a full-width TV row or card in a `focusGroup` whose left exit opens the leading TV drawer
+ * instead of jumping diagonally to an unindented control on another row.
+ */
+@Composable
+fun Modifier.tvLeftEdgeOpensDrawer(): Modifier {
+    val openDrawer = LocalTvOpenDrawer.current ?: return this
+    return this
+        .focusProperties {
+            onExit = { handleTvLeftEdgeExit(openDrawer) }
+        }.focusGroup()
+}
+
+private fun FocusEnterExitScope.handleTvLeftEdgeExit(openDrawer: () -> Unit) {
+    if (requestedFocusDirection == FocusDirection.Left) {
+        cancelFocusChange()
+        openDrawer()
+    }
+}
 
 /** Android TV overscan-safe margins (D-92): 48 dp horizontal, 27 dp vertical on 960 × 540 dp. */
 val TV_SAFE_HORIZONTAL: Dp = 48.dp
@@ -84,7 +113,7 @@ fun Modifier.dishTvFocusVisual(
         }
 
     return this
-        .zIndex(if (isFocused && scaleOnFocus) 1f else 0f)
+        .zIndex(if (isFocused) 1f else 0f)
         .graphicsLayer {
             scaleX = scale
             scaleY = scale
@@ -119,6 +148,22 @@ fun Modifier.dishTvFocusVisual(
         }
 }
 
+/** Applies non-scaling TV card focus ring when [interactionSource] is non-null. */
+@Composable
+internal fun Modifier.tvCardFocusVisual(
+    interactionSource: MutableInteractionSource?,
+    cornerRadius: Dp = 12.dp,
+): Modifier =
+    if (interactionSource != null) {
+        dishTvFocusVisual(
+            interactionSource = interactionSource,
+            cornerRadius = cornerRadius,
+            scaleOnFocus = false,
+        )
+    } else {
+        this
+    }
+
 /** Shared leading vertical selection bar with explicit [thickness] and [length] (`4 × 40 dp` on TV). */
 fun Modifier.drawSelectedLeadingBar(
     color: Color,
@@ -141,10 +186,23 @@ fun Modifier.drawSelectedLeadingBar(
 /** Requests focus without crashing if the target node is not yet attached or was detached. */
 fun FocusRequester.requestFocusQuietly(): Boolean =
     try {
-        requestFocus()
-        true
+        requestFocus(FocusDirection.Enter)
     } catch (_: IllegalStateException) {
         false
     }
 
+/**
+ * Requests focus immediately and retries across up to [maxFrames] vsync frames when a newly
+ * composed `LazyColumn` or `AnimatedContent` child has not completed its first layout pass yet.
+ */
+suspend fun FocusRequester.requestFocusWithRetry(maxFrames: Int = TV_FOCUS_RETRY_FRAMES): Boolean {
+    if (requestFocusQuietly()) return true
+    repeat(maxFrames) {
+        withFrameNanos {}
+        if (requestFocusQuietly()) return true
+    }
+    return false
+}
+
+private const val TV_FOCUS_RETRY_FRAMES = 3
 private val SELECTED_BAR_INSET = 3.dp

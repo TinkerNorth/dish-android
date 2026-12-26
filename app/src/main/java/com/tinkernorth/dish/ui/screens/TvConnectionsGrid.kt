@@ -4,19 +4,28 @@
 package com.tinkernorth.dish.ui.screens
 
 import android.os.Build
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -27,6 +36,8 @@ import com.tinkernorth.dish.ui.kit.TV_SAFE_HORIZONTAL
 import com.tinkernorth.dish.ui.kit.TV_SAFE_VERTICAL
 import com.tinkernorth.dish.ui.kit.dishAnimateItem
 import com.tinkernorth.dish.ui.kit.rememberDishClearedContentPadding
+import com.tinkernorth.dish.ui.kit.tvLeftEdgeOpensDrawer
+import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
 
 @Composable
@@ -147,7 +158,7 @@ private fun LazyListScope.tvConnectionsCardPairs(
     ) { pair ->
         Row(
             horizontalArrangement = Arrangement.spacedBy(DishSpace.cardGap),
-            modifier = Modifier.fillMaxWidth().dishAnimateItem(this, reduceMotion),
+            modifier = Modifier.fillMaxWidth().tvLeftEdgeOpensDrawer().dishAnimateItem(this, reduceMotion),
         ) {
             ConnectionsCardRow(
                 card = pair[0],
@@ -165,6 +176,58 @@ private fun LazyListScope.tvConnectionsCardPairs(
                 )
             } else {
                 Spacer(modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ConnectionsSinglePaneSlot(
+    isTv: Boolean,
+    paneActive: Boolean,
+    animatedConnectionId: String?,
+    listFocusRequester: FocusRequester,
+    detailFocusRequester: FocusRequester,
+    listContent: @Composable (Modifier) -> Unit,
+    detailPane: @Composable (showBackButton: Boolean, connectionId: String?) -> Unit,
+) {
+    val paneGateModifier =
+        if (isTv) {
+            Modifier
+                .fillMaxSize()
+                .focusProperties {
+                    if (!paneActive) {
+                        canFocus = false
+                        onEnter = { cancelFocusChange() }
+                    }
+                }.focusGroup()
+        } else {
+            Modifier.fillMaxSize()
+        }
+    Box(modifier = paneGateModifier) {
+        if (animatedConnectionId != null) {
+            val detailModifier =
+                if (isTv) {
+                    Modifier.fillMaxSize().focusRequester(detailFocusRequester).focusGroup()
+                } else {
+                    Modifier.fillMaxSize()
+                }
+            Box(modifier = detailModifier) {
+                detailPane(true, animatedConnectionId)
+            }
+        } else {
+            val paneModifier =
+                if (isTv) {
+                    Modifier
+                        .fillMaxSize()
+                        .focusRequester(listFocusRequester)
+                        .focusRestorer()
+                        .focusGroup()
+                } else {
+                    Modifier.widthIn(max = DishLayout.contentMaxReading).fillMaxSize()
+                }
+            Box(contentAlignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize()) {
+                listContent(paneModifier)
             }
         }
     }

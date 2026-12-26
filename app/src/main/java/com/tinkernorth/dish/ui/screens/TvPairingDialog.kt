@@ -52,6 +52,7 @@ import com.tinkernorth.dish.ui.kit.TV_SAFE_VERTICAL
 import com.tinkernorth.dish.ui.kit.TvPinFocusRequesters
 import com.tinkernorth.dish.ui.kit.TvPinPickerState
 import com.tinkernorth.dish.ui.kit.drawDishSurface
+import com.tinkernorth.dish.ui.kit.requestFocusQuietly
 import com.tinkernorth.dish.ui.theme.DishShape
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
@@ -74,7 +75,7 @@ internal fun TvPairingCardDialog(
     LaunchedEffect(ui.wrongPinCount) {
         if (ui.wrongPinCount > 0) {
             pinState = TvPinPickerState()
-            requestFocusQuietly(cellRequesters[0])
+            cellRequesters[0].requestFocusQuietly()
         }
     }
 
@@ -352,7 +353,7 @@ private fun focusControlAfterPinCells(
     cancelRequester: FocusRequester,
 ) {
     val nextRequester = if (tryAgainVisible) tryAgainRequester else cancelRequester
-    requestFocusQuietly(nextRequester)
+    nextRequester.requestFocusQuietly()
 }
 
 @Immutable
@@ -363,8 +364,8 @@ private class TvPairingUpHandler(
 ) {
     fun handle(event: KeyEvent): Boolean {
         if (event.type != KeyEventType.KeyDown || event.key != Key.DirectionUp) return false
-        if (preferredTarget != null && requestFocusQuietly(preferredTarget)) return true
-        return requestFocusQuietly(cellRequesters[activeCell.coerceIn(0, TV_PIN_LENGTH - 1)])
+        if (preferredTarget != null && preferredTarget.requestFocusQuietly()) return true
+        return cellRequesters[activeCell.coerceIn(0, TV_PIN_LENGTH - 1)].requestFocusQuietly()
     }
 }
 

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -21,10 +20,15 @@ import androidx.compose.material3.pulltorefresh.pullToRefresh
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import com.tinkernorth.dish.R
@@ -54,7 +58,8 @@ import com.tinkernorth.dish.ui.kit.classifyListDetailTransition
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
 import com.tinkernorth.dish.ui.kit.dishCompactUpdateFits
 import com.tinkernorth.dish.ui.kit.dishContentTransform
-import com.tinkernorth.dish.ui.theme.DishLayout
+import com.tinkernorth.dish.ui.kit.requestFocusWithRetry
+import com.tinkernorth.dish.ui.kit.tvLeftEdgeOpensDrawer
 import com.tinkernorth.dish.ui.theme.DishSize
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
@@ -155,6 +160,24 @@ private fun ConnectionsSinglePaneBody(
     detailPane: @Composable (showBackButton: Boolean, connectionId: String?) -> Unit,
 ) {
     val reduceMotion = LocalDishReduceMotion.current
+    val isTv = LocalIsTelevision.current
+    val tabActive = LocalTvTabActive.current
+    val drawerExpanded = LocalTvDrawerExpanded.current
+    val listFocusRequester = remember { FocusRequester() }
+    val detailFocusRequester = remember { FocusRequester() }
+    var previousSelection by remember { mutableStateOf(ui.selectedConnectionId) }
+
+    if (isTv) {
+        LaunchedEffect(ui.selectedConnectionId, tabActive, drawerExpanded) {
+            val changed = previousSelection != ui.selectedConnectionId
+            previousSelection = ui.selectedConnectionId
+            if (changed && tabActive && !drawerExpanded) {
+                val target = if (ui.selectedConnectionId != null) detailFocusRequester else listFocusRequester
+                target.requestFocusWithRetry()
+            }
+        }
+    }
+
     AnimatedContent(
         targetState = ui.selectedConnectionId,
         transitionSpec = {
@@ -166,17 +189,13 @@ private fun ConnectionsSinglePaneBody(
         label = "connections_list_detail",
         modifier = Modifier.fillMaxSize(),
     ) { animatedConnectionId ->
-        if (animatedConnectionId != null) {
-            detailPane(true, animatedConnectionId)
-        } else {
-            val isTv = LocalIsTelevision.current
-            val paneModifier =
-                if (isTv) {
-                    Modifier.fillMaxSize()
-                } else {
-                    Modifier.widthIn(max = DishLayout.contentMaxReading).fillMaxSize()
-                }
-            Box(contentAlignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize()) {
+        ConnectionsSinglePaneSlot(
+            isTv = isTv,
+            paneActive = animatedConnectionId == ui.selectedConnectionId,
+            animatedConnectionId = animatedConnectionId,
+            listFocusRequester = listFocusRequester,
+            detailFocusRequester = detailFocusRequester,
+            listContent = { paneModifier ->
                 ConnectionsListPane(
                     ui = ui,
                     listState = listState,
@@ -186,8 +205,9 @@ private fun ConnectionsSinglePaneBody(
                     callbacks = callbacks,
                     modifier = paneModifier,
                 )
-            }
-        }
+            },
+            detailPane = detailPane,
+        )
     }
 }
 
@@ -294,6 +314,7 @@ private fun ConnectionsListContent(
                     actionLabel = blocker.actionLabel,
                     onAction = { callbacks.onBlockerAction(blocker.id) },
                     tone = blocker.tone,
+                    modifier = Modifier.tvLeftEdgeOpensDrawer(),
                 )
             }
             connectionsListBodyItems(ui = ui, activeScan = scanLabel != null, reduceMotion = reduceMotion, callbacks = callbacks)
@@ -414,7 +435,7 @@ private fun ConnectionsLocalNetworkPrimerCard(
     val bodyRes = if (localNetworkDenied) R.string.local_network_denied_body else R.string.local_network_primer_body
     val primaryLabelRes = if (localNetworkDenied) R.string.local_network_open_settings else R.string.action_continue
     val primaryClick = if (localNetworkDenied) callbacks.onOpenLocalNetworkSettings else callbacks.onGrantLocalNetwork
-    DishCard(bandTone = DishTone.WARNING) {
+    DishCard(bandTone = DishTone.WARNING, modifier = Modifier.tvLeftEdgeOpensDrawer()) {
         Column(
             verticalArrangement = Arrangement.spacedBy(DishSpace.s5),
             modifier = Modifier.fillMaxWidth(),
@@ -460,7 +481,7 @@ private fun ConnectionsEmptyDiscoveryCanvas(
 ) {
     Column(
         verticalArrangement = Arrangement.spacedBy(DishSpace.s5),
-        modifier = Modifier.fillMaxWidth().padding(vertical = DishSpace.s6),
+        modifier = Modifier.fillMaxWidth().tvLeftEdgeOpensDrawer().padding(vertical = DishSpace.s6),
     ) {
         DishIcon(
             iconRes = R.drawable.ic_satellite,
@@ -503,7 +524,7 @@ private fun ConnectionsSearchingSectionHeader(
 ) {
     Column(
         verticalArrangement = Arrangement.spacedBy(DishSpace.s2),
-        modifier = Modifier.fillMaxWidth().padding(top = DishSpace.s2),
+        modifier = Modifier.fillMaxWidth().tvLeftEdgeOpensDrawer().padding(top = DishSpace.s2),
     ) {
         DishEyebrow(text = stringResource(id = R.string.connections_found_on_network))
         if (!activeScan && !hasResults) {
@@ -540,6 +561,7 @@ private fun ConnectionsHeaderBar(
         modifier =
             Modifier
                 .fillMaxWidth()
+                .tvLeftEdgeOpensDrawer()
                 .padding(top = if (callbacks.isTv) DishSpace.s2 else DishSpace.s0, bottom = DishSpace.s2),
     ) {
         if (showInlineAccessory) headerAccessory?.invoke()

@@ -122,6 +122,30 @@ class TvPlayAndNavigationIntegrationTest : DirectPadDeviceTest() {
                     "Forwarded features must be omitted on TV",
                     hasUiText(context.getString(R.string.settings_section_forwarded_features)),
                 )
+                assertTrue(
+                    "entering Settings on TV must move D-pad focus into Settings content",
+                    await { hasFocusedNodeInsideContent() },
+                )
+                shell("input keyevent KEYCODE_DPAD_DOWN")
+                assertTrue(
+                    "DPAD_DOWN on TV Settings must keep focus inside Settings content",
+                    await { hasFocusedNodeInsideContent() },
+                )
+                shell("input keyevent KEYCODE_DPAD_LEFT")
+                shell("input keyevent KEYCODE_DPAD_UP")
+                shell("input keyevent KEYCODE_DPAD_CENTER")
+                assertTrue(
+                    "entering Connections on TV must move D-pad focus into Connections content",
+                    await {
+                        hasUiText(context.getString(R.string.dish_custom_connection)) &&
+                            hasFocusedNodeInsideContent()
+                    },
+                )
+                shell("input keyevent KEYCODE_DPAD_RIGHT")
+                assertTrue(
+                    "DPAD_RIGHT on TV Connections must navigate across header actions",
+                    await { hasFocusedNodeInsideContent() },
+                )
             }
         } finally {
             prefs.edit().putBoolean("onboarding_welcome_completed", true).commit()
@@ -364,6 +388,22 @@ class TvPlayAndNavigationIntegrationTest : DirectPadDeviceTest() {
     }
 
     private fun hasUiText(text: String): Boolean = appWindowRoots().any { root -> hasVisibleText(root, text) }
+
+    private fun hasFocusedNodeInsideContent(): Boolean = appWindowRoots().any(::findFocusedContentNode)
+
+    private fun findFocusedContentNode(node: AccessibilityNodeInfo): Boolean {
+        val contentStartPx = (136f * context.resources.displayMetrics.density).toInt()
+        if (node.isFocused) {
+            val bounds = android.graphics.Rect()
+            node.getBoundsInScreen(bounds)
+            if (bounds.left >= contentStartPx) return true
+        }
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            if (findFocusedContentNode(child)) return true
+        }
+        return false
+    }
 
     private fun clickUiLabel(label: String) {
         assertTrue(

@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,6 +25,7 @@ import com.tinkernorth.dish.ui.kit.DishSegmentOption
 import com.tinkernorth.dish.ui.kit.DishSegmentedChoice
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.dishSegmentOptionsOf
+import com.tinkernorth.dish.ui.kit.tvLeftEdgeOpensDrawer
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
@@ -70,7 +72,7 @@ internal fun SettingsAppUpdatesCard(
     onIntent: (SettingsIntent) -> Unit,
     groupPosition: DishCardGroupPosition = DishCardGroupPosition.SINGLE,
 ) {
-    DishCard(groupPosition = groupPosition) {
+    DishCard(groupPosition = groupPosition, modifier = Modifier.tvLeftEdgeOpensDrawer()) {
         SettingsSwitchItem(
             title = stringResource(id = R.string.settings_update_checks_title),
             subtitle = stringResource(id = R.string.settings_update_checks_body),
@@ -225,7 +227,7 @@ private fun SettingsCrashReportingCard(
     groupPosition: DishCardGroupPosition,
     onIntent: (SettingsIntent) -> Unit,
 ) {
-    DishCard(groupPosition = groupPosition) {
+    DishCard(groupPosition = groupPosition, modifier = Modifier.tvLeftEdgeOpensDrawer()) {
         SettingsSwitchItem(
             title = stringResource(id = R.string.settings_crash_reporting_title),
             subtitle = stringResource(id = R.string.settings_crash_reporting_body),
@@ -301,9 +303,11 @@ internal fun SettingsActionCard(
     onIntent: (SettingsIntent) -> Unit,
     groupPosition: DishCardGroupPosition = DishCardGroupPosition.SINGLE,
 ) {
-    DishCard(onClick = { onIntent(intent) }, groupPosition = groupPosition) {
-        DishText(text = title, style = DishType.heading, color = DishTheme.colors.onSurface)
-        Spacer(modifier = Modifier.height(DishSpace.s1))
-        DishText(text = subtitle, style = DishType.caption, color = DishTheme.colors.muted)
+    Box(modifier = Modifier.tvLeftEdgeOpensDrawer()) {
+        DishCard(onClick = { onIntent(intent) }, groupPosition = groupPosition) {
+            DishText(text = title, style = DishType.heading, color = DishTheme.colors.onSurface)
+            Spacer(modifier = Modifier.height(DishSpace.s1))
+            DishText(text = subtitle, style = DishType.caption, color = DishTheme.colors.muted)
+        }
     }
 }

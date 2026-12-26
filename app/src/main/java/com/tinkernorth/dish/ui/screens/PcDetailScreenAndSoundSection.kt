@@ -49,6 +49,7 @@ import com.tinkernorth.dish.ui.kit.dishTvFocusVisual
 import com.tinkernorth.dish.ui.kit.drawDishSurface
 import com.tinkernorth.dish.ui.kit.drawSelectedLeadingBar
 import com.tinkernorth.dish.ui.kit.foreground
+import com.tinkernorth.dish.ui.kit.tvLeftEdgeOpensDrawer
 import com.tinkernorth.dish.ui.theme.DishColorRipple
 import com.tinkernorth.dish.ui.theme.DishShape
 import com.tinkernorth.dish.ui.theme.DishSize
@@ -64,7 +65,7 @@ internal fun PcScreenAndSoundCard(
 ) {
     var pendingCloseApp by remember { mutableStateOf<PcDetailAppRowUi?>(null) }
 
-    DishCard(modifier = modifier) {
+    DishCard(modifier = modifier.tvLeftEdgeOpensDrawer()) {
         DishEyebrow(text = stringResource(id = R.string.dish_screen_and_sound))
         Spacer(modifier = Modifier.height(DishSpace.s4))
         ScreenStatusSubsection(ui = ui)
@@ -305,7 +306,19 @@ private fun ShowOnSubsection(
     onOpenPicker: () -> Unit,
 ) {
     val colors = DishTheme.colors
+    val isTv = LocalIsTelevision.current
+    val interactionSource = if (isTv) remember { MutableInteractionSource() } else null
     val ripple = remember(colors.onSurface) { DishColorRipple(color = colors.onSurface) }
+    val focusModifier =
+        if (interactionSource != null) {
+            Modifier.dishTvFocusVisual(
+                interactionSource = interactionSource,
+                cornerRadius = TV_PLAY_BUTTON_CORNER_RADIUS,
+                scaleOnFocus = false,
+            )
+        } else {
+            Modifier.dishFocusRing(shape = DishShape.control, color = colors.primary)
+        }
     DishEyebrow(text = stringResource(id = R.string.dish_show_on))
     Spacer(modifier = Modifier.height(DishSpace.s3))
     Row(
@@ -315,11 +328,16 @@ private fun ShowOnSubsection(
             Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = DishSize.target)
-                .dishFocusRing(shape = DishShape.control, color = colors.primary)
+                .then(focusModifier)
                 .clip(DishShape.control)
                 .drawDishSurface(shape = DishShape.control, fillColor = colors.controlFill, borderColor = colors.outlineSubtle)
-                .clickable(interactionSource = null, indication = ripple, enabled = enabled, role = Role.Button, onClick = onOpenPicker)
-                .padding(horizontal = DishSpace.s6, vertical = DishSpace.s3),
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = ripple,
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClick = onOpenPicker,
+                ).padding(horizontal = DishSpace.s6, vertical = DishSpace.s3),
     ) {
         DishText(
             text = summary,

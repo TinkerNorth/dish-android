@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -246,8 +248,9 @@ fun DishPcCard(
     statusSuffix: (@Composable () -> Unit)? = null,
     sessionTelemetry: (@Composable () -> Unit)? = null,
 ) {
+    val isTv = LocalIsTelevision.current
     var openMenuItems by remember { mutableStateOf<DishList<DishCardMenuItem>?>(null) }
-    val canOpenMenu = hasContextMenu && onResolveMenuItems != null
+    val canOpenMenu = !isTv && hasContextMenu && onResolveMenuItems != null
     val openMenu: (() -> Unit)? =
         if (canOpenMenu) {
             { openMenuItems = onResolveMenuItems().takeIf { it.isNotEmpty() } }
@@ -257,18 +260,20 @@ fun DishPcCard(
     DishCard(
         selected = ui.selected,
         bandTone = if (ui.status.banded) ui.status.tone else null,
-        onClick = onOpenDetail,
+        onClick = if (isTv) null else onOpenDetail,
         onLongClick = openMenu,
         onLongClickLabel = menuActionLabel,
         modifier = modifier.semantics { isTraversalGroup = true },
     ) {
-        PcCardContent(
-            ui = ui,
-            onPrimaryAction = onPrimaryAction,
-            onSecondaryAction = onSecondaryAction,
-            statusSuffix = statusSuffix,
-            sessionTelemetry = sessionTelemetry,
-        )
+        CompositionLocalProvider(LocalTvPcHeaderClick provides if (isTv) onOpenDetail else null) {
+            PcCardContent(
+                ui = ui,
+                onPrimaryAction = onPrimaryAction,
+                onSecondaryAction = onSecondaryAction,
+                statusSuffix = statusSuffix,
+                sessionTelemetry = sessionTelemetry,
+            )
+        }
         val menuItems = openMenuItems
         if (menuItems != null) {
             DishCardContextMenu(
@@ -281,6 +286,8 @@ fun DishPcCard(
     }
 }
 
+private val LocalTvPcHeaderClick = compositionLocalOf<(() -> Unit)?> { null }
+
 @Composable
 private fun PcCardContent(
     ui: DishPcCardUi,
@@ -290,6 +297,7 @@ private fun PcCardContent(
     sessionTelemetry: (@Composable () -> Unit)?,
 ) {
     val isTv = LocalIsTelevision.current
+    val onTvHeaderClick = LocalTvPcHeaderClick.current
     val subtitle =
         remember(ui.kindLabel, ui.address) {
             if (ui.address.isNullOrBlank()) ui.kindLabel else "${ui.kindLabel} · ${ui.address}"
@@ -300,7 +308,7 @@ private fun PcCardContent(
         subtitle = subtitle,
         subtitleOverflow = TextOverflow.MiddleEllipsis,
         showChevron = !isTv,
-        modifier = Modifier.semantics { traversalIndex = CARD_TRAVERSAL_SUMMARY },
+        modifier = Modifier.tvCardHeaderClickable(onTvHeaderClick).semantics { traversalIndex = CARD_TRAVERSAL_SUMMARY },
     )
     CardStatusSummary(
         status = ui.status,

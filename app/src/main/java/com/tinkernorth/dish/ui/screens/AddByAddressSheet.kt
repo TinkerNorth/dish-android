@@ -33,6 +33,7 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +45,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -73,6 +77,7 @@ import com.tinkernorth.dish.ui.kit.dishIsolateSheetScroll
 import com.tinkernorth.dish.ui.kit.dishReject
 import com.tinkernorth.dish.ui.kit.dishSegmentOptionsOf
 import com.tinkernorth.dish.ui.kit.drawDishSurface
+import com.tinkernorth.dish.ui.kit.requestFocusWithRetry
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishShape
 import com.tinkernorth.dish.ui.theme.DishSize
@@ -416,6 +421,17 @@ private fun HostAddressSection(
     onSubmit: () -> Unit,
 ) {
     val errorRes = holder.hostErrorRes
+    val isTv = LocalIsTelevision.current
+    val hostFocusRequester = remember { FocusRequester() }
+    val textInputFocus = LocalDishTextInputFocusState.current
+    DisposableEffect(textInputFocus) {
+        onDispose { textInputFocus?.updateFocused(false) }
+    }
+    if (isTv) {
+        LaunchedEffect(Unit) {
+            hostFocusRequester.requestFocusWithRetry()
+        }
+    }
     OutlinedTextField(
         value = holder.hostPortText,
         onValueChange = holder::updateHostPort,
@@ -427,7 +443,11 @@ private fun HostAddressSection(
         placeholder = { DishSlotText(text = stringResource(id = R.string.add_host_address_placeholder)) },
         isError = errorRes != null,
         supportingText = errorRes?.let { res -> { DishSlotText(text = stringResource(id = res)) } },
-        modifier = Modifier.fillMaxWidth(),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .focusRequester(hostFocusRequester)
+                .onFocusChanged { textInputFocus?.updateFocused(it.isFocused) },
     )
 }
 

@@ -67,6 +67,7 @@ import com.tinkernorth.dish.ui.kit.dishSegmentOptionsOf
 import com.tinkernorth.dish.ui.kit.dishUsesMediumTopAppBar
 import com.tinkernorth.dish.ui.kit.rememberDishClearedContentPadding
 import com.tinkernorth.dish.ui.kit.toDishSegmentOptions
+import com.tinkernorth.dish.ui.kit.tvLeftEdgeOpensDrawer
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
@@ -278,7 +279,7 @@ private fun SettingsListBody(
         LazyColumn(
             state = listState,
             contentPadding = contentPadding,
-            verticalArrangement = Arrangement.spacedBy(DishSpace.s1),
+            verticalArrangement = Arrangement.spacedBy(if (isTv) DishSpace.s2 else DishSpace.s1),
             modifier =
                 if (isTv) {
                     Modifier.fillMaxSize()
@@ -458,7 +459,7 @@ private fun SettingsAppearanceCard(
                 DishSegmentOption(ThemeMode.LIGHT, lightLabel),
             )
         }
-    DishCard {
+    DishCard(modifier = Modifier.tvLeftEdgeOpensDrawer()) {
         DishText(text = stringResource(id = R.string.settings_appearance_title), style = DishType.heading)
         DishText(text = stringResource(id = R.string.settings_appearance_body), style = DishType.caption, color = DishTheme.colors.muted)
         Spacer(modifier = Modifier.height(DishSpace.s4))
