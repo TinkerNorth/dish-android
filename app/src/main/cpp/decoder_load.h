@@ -105,6 +105,14 @@ class DecoderLoad {
     }
 
     bool isBehind() const noexcept { return behind_; }
+    // How many frames waiting in the ready queue mean the decoder is already behind by the
+    // WAITING_AT_ANY_TIME rule, without waiting for the picture thread to wake up. SIZE_MAX while
+    // starting or already behind.
+    size_t behindAtReady() const noexcept {
+        if (!returnsPictures_ || behind_) return SIZE_MAX;
+        const size_t limit = static_cast<size_t>(keepsUpWith_) + WAITING_AT_ANY_TIME;
+        return limit > count_ ? limit - count_ : 1;
+    }
     // Whether this decoder has returned a picture at all.
     bool returnsPictures() const noexcept { return returnsPictures_; }
     // Frames went in and no picture has come out since, for longer than any decoder takes.

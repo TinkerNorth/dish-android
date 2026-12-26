@@ -27,23 +27,32 @@ error_dialogs() {
 }
 
 dismiss_error_dialogs() {
-  local found line pkg
-  found="$(error_dialogs)"
-  [ -n "$found" ] || return 0
-  while IFS= read -r line; do
-    pkg="${line##*: }"
-    echo "dismissing '${line}' by stopping ${pkg}"
-    adb shell am force-stop "$pkg"
-  done <<< "$found"
-  sleep 5
+  local attempt found line pkg
+  for attempt in 1 2 3 4 5; do
+    found="$(error_dialogs)"
+    [ -n "$found" ] || return 0
+    while IFS= read -r line; do
+      pkg="${line##*: }"
+      echo "dismissing '${line}' by stopping ${pkg} (attempt ${attempt}/5)"
+      adb shell am force-stop "$pkg"
+    done <<< "$found"
+    adb shell input keyevent KEYCODE_HOME >/dev/null 2>&1 || true
+    sleep 3
+  done
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   set -euo pipefail
   hide_error_dialogs
-  dismiss_error_dialogs
-  if [ -n "$(error_dialogs)" ]; then
-    echo "::error::a system error dialog is still up: $(error_dialogs)"
-    exit 1
-  fi
+  # After a QuickBoot snapshot resume, a launcher ANR queued before hide_error_dialogs took
+  # effect can surface right after the first check; re-check and dismiss if it appears.
+  found=""
+  for _ in 1 2 3; do
+    dismiss_error_dialogs
+    found="$(error_dialogs)"
+    [ -z "$found" ] && exit 0
+    sleep 2
+  done
+  echo "::error::a system error dialog is still up: ${found}"
+  exit 1
 fi

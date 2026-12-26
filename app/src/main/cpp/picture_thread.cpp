@@ -45,7 +45,9 @@ void PictureThread::stop() {
 bool PictureThread::hasWork() const noexcept {
     if (stopping_.load(std::memory_order_seq_cst) || windows_.hasNews()) return true;
     if (events_.hasFailed.load(std::memory_order_seq_cst) || !events_.outputs.empty()) return true;
-    return !link_.ready.empty() && (!running_ || !events_.inputs.empty());
+    const size_t ready = link_.ready.depth();
+    if (ready == 0) return false;
+    return !running_ || !events_.inputs.empty() || ready != lastJudgedReady_;
 }
 
 uint32_t PictureThread::sleepMs() const noexcept {
@@ -114,8 +116,11 @@ void PictureThread::showNewest() noexcept {
             load_.left(output.frame);
             // Judged once for those that left together, and before the last of them is passed on.
             if (isLast) {
-                load_.judge(link_.ready.depth(), now);
-                isNews = sayWhetherFramesWait(now) || load_.isBehind();
+                const size_t ready = link_.ready.depth();
+                const bool mayHaveTrippedReady = ready >= lastBehindAtReady_;
+                lastJudgedReady_ = ready;
+                load_.judge(ready, now);
+                isNews = sayWhetherFramesWait(now) || load_.isBehind() || mayHaveTrippedReady;
             }
             link_.decoded.tryPush(DecodedFrame{output.frame, show, now});
         }
@@ -173,22 +178,37 @@ void PictureThread::sayWhetherAKeyframeHelps() noexcept {
 }
 
 // True when BEHIND says something else than before. Always publishes decode10us beforehand so the
-// report that turns BEHIND off carries it too.
+// report that turns BEHIND off carries it too, and orders behindAtReady around behind so the
+// receive thread never observes a transient false between the two flags.
 bool PictureThread::sayWhetherFramesWait(const uint64_t nowUs) noexcept {
     const uint16_t decode = load_.decode10us(nowUs);
     if (decode != link_.decode10us.load(std::memory_order_relaxed)) {
         link_.decode10us.store(decode, std::memory_order_release);
     }
     const bool behind = load_.isBehind();
-    if (behind == link_.behind.load(std::memory_order_relaxed)) return false;
-    link_.behind.store(behind, std::memory_order_release);
-    return true;
+    const bool changed = behind != link_.behind.load(std::memory_order_relaxed);
+    const size_t behindAt = load_.behindAtReady();
+    if (behind) {
+        if (changed) link_.behind.store(true, std::memory_order_release);
+        if (behindAt != lastBehindAtReady_) {
+            lastBehindAtReady_ = behindAt;
+            link_.behindAtReady.store(behindAt, std::memory_order_release);
+        }
+    } else {
+        if (behindAt != lastBehindAtReady_) {
+            lastBehindAtReady_ = behindAt;
+            link_.behindAtReady.store(behindAt, std::memory_order_release);
+        }
+        if (changed) link_.behind.store(false, std::memory_order_release);
+    }
+    return changed;
 }
 
 void PictureThread::judgeTheLoad() noexcept {
     if (!running_) return;
     const uint64_t now = clock_.nowUs();
-    load_.judge(link_.ready.depth(), now);
+    lastJudgedReady_ = link_.ready.depth();
+    load_.judge(lastJudgedReady_, now);
     if (sayWhetherFramesWait(now)) laneHasNews_(context_);
 }
 
@@ -213,6 +233,7 @@ void PictureThread::stopDecoder() noexcept {
     decoder_->stop();
     running_ = false;
     counters_.decoderRunning.store(false, std::memory_order_relaxed);
+    lastJudgedReady_ = 0;
     load_.startOver();
     if (sayWhetherFramesWait(clock_.nowUs())) laneHasNews_(context_);
     // Nothing writes to these once the decoder has stopped, and nothing of this run is left for the

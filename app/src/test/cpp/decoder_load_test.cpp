@@ -275,3 +275,20 @@ TEST_F(Load, DecodeTimeIgnoresIdleGapsAfterTheDecoderDrains) {
     leave(510 * MS); // nothing waited when the previous picture left
     EXPECT_EQ(load.decode10us(510 * MS), 2500u);
 }
+
+TEST_F(Load, BehindAtReadyTracksRemainingRoomBeforeBehind) {
+    EXPECT_EQ(load.behindAtReady(), SIZE_MAX);
+    give(0);
+    EXPECT_EQ(load.behindAtReady(), SIZE_MAX);
+    leave(0);
+    EXPECT_EQ(load.behindAtReady(), DecoderLoad::WAITING_AT_ANY_TIME);
+    give(10 * MS, 2);
+    EXPECT_EQ(load.behindAtReady(), DecoderLoad::WAITING_AT_ANY_TIME - 2);
+    give(11 * MS, 2);
+    ASSERT_TRUE(load.isBehind());
+    EXPECT_EQ(load.behindAtReady(), SIZE_MAX);
+    // After 100 ms with no picture leaving, teach(4) raises keepsUpWith to 4 and leaves 4 ready slots.
+    load.judge(0, 111 * MS);
+    ASSERT_FALSE(load.isBehind());
+    EXPECT_EQ(load.behindAtReady(), DecoderLoad::WAITING_AT_ANY_TIME);
+}

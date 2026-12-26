@@ -37,6 +37,10 @@ struct DecoderLink {
     std::atomic<bool> takesKeyframe{false};
     // Whether frames wait in the decoder. Written before the picture that decided it is passed on.
     std::atomic<bool> behind{false};
+    // Ready-queue depth at which WAITING_AT_ANY_TIME is reached, so the receive thread can report
+    // BEHIND at once even while the picture thread is inside the codec. SIZE_MAX while starting or
+    // already behind.
+    std::atomic<size_t> behindAtReady{SIZE_MAX};
     // Mean decode time in units of 10 us, 0 when none. Written beside `behind`.
     std::atomic<uint16_t> decode10us{0};
 };

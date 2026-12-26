@@ -8,7 +8,7 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -16,38 +16,29 @@ permissions:
 # scripts/ci-local.sh runs the same gates, through the same scripts, in the same order; its header
 # says which jobs below it cannot run and why.
 jobs:
-  build:
-    name: Build, test, lint, format
+  fast-checks:
+    name: Format, metadata, locks, ktlint, detekt, native host tests
     runs-on: ubuntu-24.04
-    # A limit for a hang, not a budget for the build. When nothing the build reads has changed
-    # since main's last run, Gradle's build cache answers most tasks and this job takes about 10
-    # minutes; a change to the app's sources takes about 21; a new Android Gradle plugin
-    # invalidates every task, and that run was still building the release variants when a limit
-    # of 30 minutes cancelled it (2026-11-29).
-    timeout-minutes: 75
-
+    timeout-minutes: 25
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          java-version: "17"
-          distribution: temurin
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-
-      - name: Pre-install CMake 3.22.1
-        run: '"${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1"'
-
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+
+      - name: Set up Gradle and native test caches
+        uses: ./.github/actions/setup-android-sdk
+        with:
+          with-gradle: "true"
+          with-ndk: "false"
+          with-ccache: "true"
+          with-cmake-deps: "true"
+          ccache-scope: native-gradle
 
       # The formatter is pinned once, in scripts/tools.sh, with the other C++ repos of the fleet.
       - name: clang-format (JNI, check only)
@@ -65,9 +56,6 @@ jobs:
       - name: The media lane's vectors are what the reference writes
         run: python tools/screen-reference/screen_reference.py --check --dir app/src/test/cpp/screen-vectors
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
-
       - name: Dependency locks are current (app/gradle.lockfile)
         run: scripts/check-dependency-locks.sh
 
@@ -82,35 +70,208 @@ jobs:
       - name: detekt
         run: ./gradlew detekt
 
-      - name: Lint check
-        run: ./gradlew lintGithubDebug lintPlayDebug lintAmazonDebug
+      - name: Run native unit tests (:app:nativeTest)
+        run: >-
+          ./gradlew :app:nativeTest
+          -Pdish.ccache=true
+          -Pdish.cmakeGenerator=Ninja
+          "-Pdish.cmakeDepsCache=${DISH_CMAKE_DEPS_CACHE}"
 
-      - name: Run unit tests
-        run: ./gradlew testGithubDebugUnitTest testPlayDebugUnitTest testAmazonDebugUnitTest
+  lint:
+    name: Android lint (${{ matrix.flavor }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - flavor: github
+            task: lintGithubDebug
+          - flavor: play
+            task: lintPlayDebug
+          - flavor: amazon
+            task: lintAmazonDebug
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Gradle
+        uses: ./.github/actions/setup-android-sdk
+        with:
+          with-gradle: "true"
+          with-ndk: "false"
+
+      - name: Lint check (${{ matrix.flavor }})
+        run: ./gradlew ":app:${{ matrix.task }}"
+
+      - name: Upload lint results (${{ matrix.flavor }})
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lint-results-${{ matrix.flavor }}
+          path: app/build/reports/lint-results-*.html
+          retention-days: 7
+
+  unit-tests:
+    name: JVM unit tests (${{ matrix.flavor }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - flavor: github
+            task: testGithubDebugUnitTest
+            compose_metrics: true
+          - flavor: play
+            task: testPlayDebugUnitTest
+            compose_metrics: false
+          - flavor: amazon
+            task: testAmazonDebugUnitTest
+            compose_metrics: false
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Gradle
+        uses: ./.github/actions/setup-android-sdk
+        with:
+          with-gradle: "true"
+          with-ndk: "false"
+
+      - name: Run unit tests (${{ matrix.flavor }})
+        run: ./gradlew ":app:${{ matrix.task }}" -Pdish.testMaxParallelForks=2
 
       - name: Verify Compose compiler stability & skippability metrics
+        if: matrix.compose_metrics
         run: ./gradlew :app:verifyComposeMetrics -Pdish.composeMetrics=true -Pkotlin.incremental=false
 
-      - name: Run native unit tests
-        run: ./gradlew :app:nativeTest
+      - name: Upload test results (${{ matrix.flavor }})
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results-${{ matrix.flavor }}
+          path: app/build/reports/tests/
+          retention-days: 7
+
+  build-debug-apks:
+    name: Build debug APKs, androidTest APKs, baseline profile, clang-tidy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Set up Android SDK, NDK, Gradle, and native caches
+        uses: ./.github/actions/setup-android-sdk
+        with:
+          with-gradle: "true"
+          with-ndk: "true"
+          with-ccache: "true"
+          with-cmake-deps: "true"
+          ccache-scope: android-debug
 
       - name: Build the debug APKs (all three distribution flavors); each carries its flavor's ABIs
+        env:
+          GRADLE_FLAGS: -Pdish.ccache=true -Pdish.cmakeDepsCache=${{ env.DISH_CMAKE_DEPS_CACHE }}
         run: scripts/check-builds.sh debug
+
+      - name: Build androidTest APKs and Orchestrator util APKs
+        run: >-
+          ./gradlew
+          :app:assembleGithubDebugAndroidTest
+          :app:assemblePlayDebugAndroidTest
+          :app:assembleAmazonDebugAndroidTest
+          :app:copyAndroidTestUtilApks
+          -Pdish.ccache=true
+          "-Pdish.cmakeDepsCache=${DISH_CMAKE_DEPS_CACHE}"
+
+      # The manifest merger warns that app/src/androidTest/AndroidManifest.xml removes nothing. It
+      # removes the provider that kills the test process; this fails if it ever stops doing so.
+      - name: The test APKs declare no provider their own process cannot load
+        run: |
+          python3 scripts/check_test_apk_manifest.py \
+            app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk \
+            app/build/outputs/apk/androidTest/play/debug/app-play-debug-androidTest.apk \
+            app/build/outputs/apk/androidTest/amazon/debug/app-amazon-debug-androidTest.apk
+
+      - name: libsodium uses 128-bit arithmetic on 64-bit ABIs only (debug)
+        run: python3 scripts/check_sodium_ti_mode.py app/.cxx
 
       - name: Assemble baseline profile generator APK
         run: ./gradlew :baselineprofile:assembleBenchmarkRelease
 
-      # The pinned clang-tidy (scripts/tools.sh) over the JNI layer, against the compile database the debug
-      # build above just wrote, so it checks what the NDK compiles.
+      # The pinned clang-tidy (scripts/tools.sh) over the JNI layer, against the compile database
+      # the debug build above just wrote, so it checks what the NDK compiles.
       - name: clang-tidy (JNI)
         env:
           JOBS: 4
         run: scripts/check-tidy.sh
 
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: debug-apk
+          path: app/build/outputs/apk/*/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload emulator test APKs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-test-apks
+          path: |
+            app/build/outputs/apk/github/debug/app-github-debug.apk
+            app/build/outputs/apk/play/debug/app-play-debug.apk
+            app/build/outputs/apk/amazon/debug/app-amazon-debug.apk
+            app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk
+            app/build/outputs/apk/androidTest/play/debug/app-play-debug-androidTest.apk
+            app/build/outputs/apk/androidTest/amazon/debug/app-amazon-debug-androidTest.apk
+            app/build/outputs/androidTestUtil/*.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  build-release:
+    name: Build unsigned release variants, JNI keep checks, stage hardening bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Set up Android SDK, NDK, Gradle, and native caches
+        uses: ./.github/actions/setup-android-sdk
+        with:
+          with-gradle: "true"
+          with-ndk: "true"
+          with-ccache: "true"
+          with-cmake-deps: "true"
+          ccache-scope: android-release
+
       # Debug builds are not minified, so only a release build shows whether R8 kept every member
       # native code resolves by name. This builds what the tag builds, unsigned: the GitHub APK, the
       # Play APK and bundle, and the Amazon APK, each checked for its ABIs and for the kept members.
       - name: Build the release variants, unsigned; check their ABIs and kept members
+        env:
+          GRADLE_FLAGS: -Pdish.ccache=true -Pdish.cmakeDepsCache=${{ env.DISH_CMAKE_DEPS_CACHE }}
         run: scripts/check-builds.sh release
 
       - name: libsodium uses 128-bit arithmetic on 64-bit ABIs only
@@ -128,31 +289,42 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: debug-apk
-          path: app/build/outputs/apk/*/debug/*.apk
-          retention-days: 14
-
-      - name: Upload lint results
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: lint-results
-          path: app/build/reports/lint-results-*.html
-          retention-days: 7
-
-      - name: Upload test results
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: test-results
-          path: app/build/reports/tests/
-          retention-days: 7
+  # Branch-protection required check gate aggregating every parallel build, test, lint, and format leg.
+  build:
+    name: Build, test, lint, format
+    needs: [fast-checks, lint, unit-tests, build-debug-apks, build-release]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify all build, test, lint, and format legs passed
+        env:
+          FAST_CHECKS: ${{ needs.fast-checks.result }}
+          LINT: ${{ needs.lint.result }}
+          UNIT_TESTS: ${{ needs.unit-tests.result }}
+          BUILD_DEBUG: ${{ needs.build-debug-apks.result }}
+          BUILD_RELEASE: ${{ needs.build-release.result }}
+        run: |
+          set -euo pipefail
+          failed=0
+          for entry in \
+            "fast-checks:$FAST_CHECKS" \
+            "lint:$LINT" \
+            "unit-tests:$UNIT_TESTS" \
+            "build-debug-apks:$BUILD_DEBUG" \
+            "build-release:$BUILD_RELEASE"; do
+            name="${entry%%:*}"
+            result="${entry##*:}"
+            echo "${name}: ${result}"
+            if [ "$result" != "success" ]; then
+              echo "::error::Gate '${name}' did not succeed (result: ${result})"
+              failed=1
+            fi
+          done
+          exit "$failed"
 
   # Google Play ships Android TV on its own release track using -Pdish.playFormFactor=tv.
-  # Running it in its own job keeps the main build job's Gradle cache warm for the phone flavors.
+  # Running it in its own job keeps the main build jobs' Gradle cache warm for the phone flavors.
   play-tv:
     name: Google Play Android TV manifest and lint
     runs-on: ubuntu-24.04
@@ -163,20 +335,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - name: Set up Gradle
+        uses: ./.github/actions/setup-android-sdk
         with:
-          java-version: "17"
-          distribution: temurin
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-
-      - name: Pre-install CMake 3.22.1
-        run: '"${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1"'
-
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
+          with-gradle: "true"
+          with-ndk: "false"
 
       - name: Lint and manifest check (Google Play Android TV bundle)
         run: ./gradlew :app:processPlayReleaseMainManifest :app:lintPlayDebug -Pdish.playFormFactor=tv
@@ -186,7 +349,7 @@ jobs:
   # cannot exercise the keyless identity, the code-scanning upload or the SLSA generator.
   release-dry-run:
     name: Release hardening (dry run)
-    needs: [build]
+    needs: [build-release]
     permissions:
       contents: read
     uses: ./.github/workflows/_release_harden.yml
@@ -217,29 +380,48 @@ jobs:
       - name: The workflows' supply options are ones this fastlane has
         run: python3 scripts/check_fastlane_options.py
 
-  instrumented:
-    name: Integration tests (emulator)
+  instrumented-shard:
+    name: Integration tests (API 35, shard ${{ matrix.shard }}/4)
+    needs: [build-debug-apks]
     runs-on: ubuntu-24.04
-    # On main the job has taken from 30 minutes to 44 minutes 20 seconds, by the runner's speed. One
-    # suite spanned 28.5 minutes on one runner and 37.0 on the next, where a limit of 45 cut it off.
-    timeout-minutes: 75
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - name: Download pre-built app, test, and Orchestrator APKs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          java-version: "17"
-          distribution: temurin
+          name: android-test-apks
+          path: app/build/outputs
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - name: Resolve emulator environment
+        id: emu-env
+        run: |
+          echo "android_home=${ANDROID_HOME}" >> "$GITHUB_OUTPUT"
+          cpu_vendor="$(awk -F: '/vendor_id/{gsub(/ /,"",$2); print $2; exit}' /proc/cpuinfo || echo unknown)"
+          echo "cpu_vendor=${cpu_vendor}" >> "$GITHUB_OUTPUT"
 
-      - name: Pre-install CMake 3.22.1
-        run: '"${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1"'
+      - name: Cache Android API 35 system image
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.emu-env.outputs.android_home }}/system-images/android-35/google_apis/x86_64
+          key: android-sysimg-35-google_apis-x86_64-v1
+
+      - name: Cache Android API 35 AVD snapshot
+        id: avd-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-35-google_apis-x86_64-pixel_6-4c-4g-${{ steps.emu-env.outputs.cpu_vendor }}-v2
 
       - name: Enable KVM
         run: |
@@ -248,51 +430,70 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
-
-      - name: Build app + test APKs
-        run: ./gradlew :app:assembleGithubDebug :app:assembleGithubDebugAndroidTest :app:assemblePlayDebug :app:assemblePlayDebugAndroidTest
-
-      # The manifest merger warns that app/src/androidTest/AndroidManifest.xml removes nothing. It
-      # removes the provider that kills the test process; this fails if it ever stops doing so.
-      - name: The test APKs declare no provider their own process cannot load
-        run: |
-          python3 scripts/check_test_apk_manifest.py app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk
-          python3 scripts/check_test_apk_manifest.py app/build/outputs/apk/androidTest/play/debug/app-play-debug-androidTest.apk
-
-      - name: Run instrumented tests (GitHub full suite + Play flavor smoke)
-        # Same emulator path the screenshots workflow uses (google_apis, KVM):
-        # a known-good CI image for this app's GameActivity. Runs every
-        # instrumented test outside the per-locale screenshots harness. The
-        # pixel6Api34 managed device stays for local runs (scripts/ci-local.sh
-        # --with-gmd). Android's error dialogs are hidden first, and one the
-        # boot put up is dismissed, or it takes the tests' taps
-        # (scripts/ci_system_dialogs.sh).
+      - name: Create API 35 AVD snapshot on cache miss
+        if: steps.avd-cache.outputs.cache-hit != 'true'
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
           profile: pixel_6
+          avd-name: dish-api35
+          cores: 4
+          ram-size: 4096M
+          force-avd-creation: false
+          disable-animations: true
+          emulator-options: -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
+          script: bash scripts/ci_system_dialogs.sh
+
+      - name: Run instrumented tests (GitHub shard ${{ matrix.shard }}/4 + Play flavor smoke on shard 0)
+        # Same emulator path the screenshots workflow uses (google_apis, KVM): a known-good CI
+        # image for this app's GameActivity. Runs every instrumented test outside the per-locale
+        # screenshots harness, partitioned across 4 deterministic AndroidJUnitRunner shards via
+        # Android Test Orchestrator with clearPackageData=true.
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          avd-name: dish-api35
+          cores: 4
+          ram-size: 4096M
+          force-avd-creation: false
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
           script: |
             bash scripts/ci_system_dialogs.sh
-            ./gradlew :app:connectedGithubDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notPackage=com.tinkernorth.dish.screenshots
-            adb uninstall com.tinkernorth.dish || true
-            adb uninstall com.tinkernorth.dish.test || true
-            ./gradlew :app:connectedPlayDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.tinkernorth.dish.integration.DonationSurfacesTest,com.tinkernorth.dish.MainActivityLaunchTest
+            bash scripts/ci_run_orchestrator.sh --app-apk app/build/outputs/apk/github/debug/app-github-debug.apk --test-apk app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk --util-dir app/build/outputs/androidTestUtil --results-dir app/build/outputs/androidTest-results --suite-name "github-api35-shard-${{ matrix.shard }}" --not-package com.tinkernorth.dish.screenshots --num-shards 4 --shard-index "${{ matrix.shard }}"
+            if [ "${{ matrix.shard }}" = "0" ]; then adb uninstall com.tinkernorth.dish || true; adb uninstall com.tinkernorth.dish.test || true; bash scripts/ci_run_orchestrator.sh --app-apk app/build/outputs/apk/play/debug/app-play-debug.apk --test-apk app/build/outputs/apk/androidTest/play/debug/app-play-debug-androidTest.apk --util-dir app/build/outputs/androidTestUtil --results-dir app/build/outputs/androidTest-results --suite-name play-api35-smoke --class com.tinkernorth.dish.integration.DonationSurfacesTest,com.tinkernorth.dish.MainActivityLaunchTest; fi
 
-      - name: Upload instrumented test results
+      - name: Upload instrumented test results (shard ${{ matrix.shard }})
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: instrumented-test-results
-          path: |
-            app/build/reports/androidTests/
-            app/build/outputs/androidTest-results/
+          name: instrumented-test-results-shard-${{ matrix.shard }}
+          path: app/build/outputs/androidTest-results/
           retention-days: 7
+
+  # Branch-protection required check gate aggregating all 4 API 35 emulator shards.
+  instrumented:
+    name: Integration tests (emulator)
+    needs: [instrumented-shard]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify all API 35 emulator shards passed
+        env:
+          SHARDS: ${{ needs.instrumented-shard.result }}
+        run: |
+          set -euo pipefail
+          echo "instrumented-shard: ${SHARDS}"
+          if [ "$SHARDS" != "success" ]; then
+            echo "::error::One or more API 35 emulator shards did not succeed (result: ${SHARDS})"
+            exit 1
+          fi
 
   native-armv7:
     name: C++ host tests (32-bit ARM, qemu)
@@ -303,6 +504,15 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Set up native caches (ccache, Ninja, FetchContent)
+        uses: ./.github/actions/setup-android-sdk
+        with:
+          with-gradle: "false"
+          with-ndk: "false"
+          with-ccache: "true"
+          with-cmake-deps: "true"
+          ccache-scope: native-armv7
 
       - name: Install the armhf cross compiler and qemu-user
         run: |
@@ -324,30 +534,53 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up native caches (ccache, Ninja, FetchContent)
+        uses: ./.github/actions/setup-android-sdk
+        with:
+          with-gradle: "false"
+          with-ndk: "false"
+          with-ccache: "true"
+          with-cmake-deps: "true"
+          ccache-scope: native-x86_64
+
       - name: Build, run the host tests and the bench smoke, then the measurements report tests
         run: scripts/native-tests.sh host
 
   # The same C++ host tests and parser fuzz-corpus replay under AddressSanitizer + UBSan and
-  # ThreadSanitizer so memory errors, UB, and cross-thread data races fail every PR.
+  # ThreadSanitizer in parallel so memory errors, UB, and cross-thread data races fail every PR.
   native-sanitizers:
-    name: C++ host tests (ASan+UBSan and TSan)
+    name: C++ host tests (${{ matrix.label }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: host-asan
+            label: ASan+UBSan
+          - mode: host-tsan
+            label: TSan
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Build and run under ASan + UBSan
-        run: scripts/native-tests.sh host-asan
+      - name: Set up native caches (ccache, Ninja, FetchContent)
+        uses: ./.github/actions/setup-android-sdk
+        with:
+          with-gradle: "false"
+          with-ndk: "false"
+          with-ccache: "true"
+          with-cmake-deps: "true"
+          ccache-scope: ${{ matrix.mode }}
 
-      - name: Build and run under TSan
-        run: scripts/native-tests.sh host-tsan
+      - name: Build and run under ${{ matrix.label }}
+        run: scripts/native-tests.sh ${{ matrix.mode }}
 
   # The parsers and the lanes against inputs nobody wrote: every libFuzzer target mutates from the
-  # committed seeds for a few seconds, instrumented, so a target that goes red is seen on the pull
-  # request that made it red.
+  # committed seeds for a few seconds in parallel, instrumented, so a target that goes red is seen
+  # on the pull request that made it red.
   native-fuzz:
     name: C++ fuzz smoke (libFuzzer, bounded)
     runs-on: ubuntu-24.04
@@ -358,12 +591,21 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up native caches (ccache, Ninja, FetchContent)
+        uses: ./.github/actions/setup-android-sdk
+        with:
+          with-gradle: "false"
+          with-ndk: "false"
+          with-ccache: "true"
+          with-cmake-deps: "true"
+          ccache-scope: native-fuzz
+
       - name: Install clang and its fuzzer runtime
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang libclang-rt-18-dev
 
-      - name: Fuzz every target for 10 seconds
+      - name: Fuzz every target for 10 seconds (in parallel)
         run: scripts/native-tests.sh fuzz
 
       - name: Keep what was found
@@ -379,25 +621,30 @@ jobs:
   # image and the github APK are both x86_64: nothing is translated.
   instrumented-oldest-android:
     name: The PC's screen on the oldest Android (API 24)
+    needs: [build-debug-apks]
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - name: Download pre-built app, test, and Orchestrator APKs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          java-version: "17"
-          distribution: temurin
+          name: android-test-apks
+          path: app/build/outputs
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - name: Resolve Android SDK path
+        id: emu-env
+        run: echo "android_home=${ANDROID_HOME}" >> "$GITHUB_OUTPUT"
 
-      - name: Pre-install CMake 3.22.1
-        run: '"${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1"'
+      - name: Cache Android API 24 system image
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.emu-env.outputs.android_home }}/system-images/android-24/default/x86_64
+          key: android-sysimg-24-default-x86_64-v1
 
       - name: Enable KVM
         run: |
@@ -406,60 +653,64 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
-
-      - name: Build app + test APKs
-        run: ./gradlew :app:assembleGithubDebug :app:assembleGithubDebugAndroidTest
-
       - name: Run the viewer test
-        # Android's error dialogs are hidden first, as on the API 35 lane.
+        # Android's error dialogs are hidden first, as on the API 35 lane. API 24 hangs when
+        # saving/loading QuickBoot snapshots, so keep cold boot (-no-snapshot) with the cached
+        # system image above.
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 24
           target: default
           arch: x86_64
           profile: pixel_6
+          cores: 4
           disable-animations: true
-          emulator-options: -no-snapshot-save -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
+          emulator-options: -no-snapshot -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
           script: |
             bash scripts/ci_system_dialogs.sh
-            ./gradlew :app:connectedGithubDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.tinkernorth.dish.integration.ScreenViewerIntegrationTest
+            bash scripts/ci_run_orchestrator.sh --app-apk app/build/outputs/apk/github/debug/app-github-debug.apk --test-apk app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk --util-dir app/build/outputs/androidTestUtil --results-dir app/build/outputs/androidTest-results --suite-name github-api24-screen-viewer --class com.tinkernorth.dish.integration.ScreenViewerIntegrationTest
 
       - name: Upload instrumented test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: instrumented-oldest-android-results
-          path: |
-            app/build/reports/androidTests/
-            app/build/outputs/androidTest-results/
+          path: app/build/outputs/androidTest-results/
           retention-days: 7
 
   # The amazon APK has no 32-bit x86 library, so this x86 image (ABIs x86, armeabi-v7a, armeabi)
   # installs it as armeabi-v7a and runs libsatellite.so through its ARM translation, as on a 32-bit
   # Fire tablet.
-  instrumented-arm-translation:
-    name: Integration tests (API 28, armeabi-v7a through ARM translation)
+  instrumented-arm-translation-shard:
+    name: Integration tests (API 28 ARM, shard ${{ matrix.shard }}/4)
+    needs: [build-debug-apks]
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - name: Download pre-built app, test, and Orchestrator APKs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          java-version: "17"
-          distribution: temurin
+          name: android-test-apks
+          path: app/build/outputs
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - name: Resolve Android SDK path
+        id: emu-env
+        run: echo "android_home=${ANDROID_HOME}" >> "$GITHUB_OUTPUT"
 
-      - name: Pre-install CMake 3.22.1
-        run: '"${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1"'
+      - name: Cache Android API 28 system image
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.emu-env.outputs.android_home }}/system-images/android-28/google_apis/x86
+          key: android-sysimg-28-google_apis-x86-v1
 
       - name: Enable KVM
         run: |
@@ -468,39 +719,46 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
-
-      - name: Build app + test APKs (amazon flavor)
-        run: ./gradlew :app:assembleAmazonDebug :app:assembleAmazonDebugAndroidTest
-
-      - name: The APK carries no 32-bit x86 library
-        run: python3 scripts/check_apk_abis.py app/build/outputs/apk/amazon/debug/app-amazon-debug.apk armeabi-v7a arm64-v8a x86_64
-
-      - name: The test APK declares no provider its own process cannot load
-        run: python3 scripts/check_test_apk_manifest.py app/build/outputs/apk/androidTest/amazon/debug/app-amazon-debug-androidTest.apk
-
-      - name: Run integration tests through ARM translation
-        # Android's error dialogs are hidden first, as on the API 35 lane.
+      - name: Run integration tests through ARM translation (shard ${{ matrix.shard }}/4)
+        # Android's error dialogs are hidden first, as on the API 35 lane. Avoid QuickBoot snapshot
+        # restore and 4 GB RAM on 32-bit x86 API 28 so SwiftShader surface recreation on rotation
+        # stays clean; the cached system image + 4-way sharding keep wall time short.
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 28
           target: google_apis
           arch: x86
           profile: pixel_6
+          cores: 4
           disable-animations: true
-          emulator-options: -no-snapshot-save -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
+          emulator-options: -no-snapshot -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
           script: |
             bash scripts/ci_system_dialogs.sh
             bash scripts/ci_arm_translation_proof.sh app/build/outputs/apk/amazon/debug/app-amazon-debug.apk
-            ./gradlew :app:connectedAmazonDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notPackage=com.tinkernorth.dish.screenshots
+            bash scripts/ci_run_orchestrator.sh --app-apk app/build/outputs/apk/amazon/debug/app-amazon-debug.apk --test-apk app/build/outputs/apk/androidTest/amazon/debug/app-amazon-debug-androidTest.apk --util-dir app/build/outputs/androidTestUtil --results-dir app/build/outputs/androidTest-results --suite-name "amazon-api28-shard-${{ matrix.shard }}" --not-package com.tinkernorth.dish.screenshots --num-shards 4 --shard-index "${{ matrix.shard }}" --skip-app-install
 
-      - name: Upload instrumented test results
+      - name: Upload instrumented test results (shard ${{ matrix.shard }})
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: instrumented-arm-translation-results
-          path: |
-            app/build/reports/androidTests/
-            app/build/outputs/androidTest-results/
+          name: instrumented-arm-translation-results-shard-${{ matrix.shard }}
+          path: app/build/outputs/androidTest-results/
           retention-days: 7
+
+  instrumented-arm-translation:
+    name: Integration tests (API 28, armeabi-v7a through ARM translation)
+    needs: [instrumented-arm-translation-shard]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify all API 28 ARM translation shards passed
+        env:
+          SHARDS: ${{ needs.instrumented-arm-translation-shard.result }}
+        run: |
+          set -euo pipefail
+          echo "instrumented-arm-translation-shard: ${SHARDS}"
+          if [ "$SHARDS" != "success" ]; then
+            echo "::error::One or more API 28 ARM translation shards did not succeed (result: ${SHARDS})"
+            exit 1
+          fi

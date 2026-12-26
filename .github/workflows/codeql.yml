@@ -15,7 +15,7 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   actions: read
@@ -38,17 +38,16 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      # Never enable ccache or external FetchContent caching here: CodeQL's C++ extractor must
+      # observe every compile and see fetched third-party sources under app/.cxx/**/_deps/ so
+      # scripts/filter-sarif.py filters them against .github/codeql/codeql-config.yml.
+      - name: Set up Android build environment
+        uses: ./.github/actions/setup-android-sdk
         with:
-          java-version: "17"
-          distribution: temurin
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-
-      - name: Pre-install CMake 3.22.1
-        run: '"${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1"'
+          with-gradle: "true"
+          with-ndk: ${{ matrix.language == 'cpp' }}
+          with-ccache: "false"
+          with-cmake-deps: "false"
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
@@ -61,17 +60,25 @@ jobs:
       # (org.gradle.caching in gradle.properties; setup-gradle restores it with the Gradle user
       # home) hands back compiled classes for sources that did not change, the compiler never runs,
       # and the java-kotlin analysis fails with no code seen: a pull request that touched only
-      # workflows did that on 2026-11-24. So this build takes nothing from the build cache. The
-      # checkout is fresh, so every compile task then runs.
-      #
-      # It builds the debug variant of every distribution flavor, as the pull request's own build
-      # does: src/play (the Play Billing code), src/amazon and src/storeUpdates are compiled by the
-      # play and amazon flavors only, so the github flavor alone would leave them unread. The native
-      # build is one for all three.
-      - name: Build every flavor, taking nothing from the build cache
+      # workflows did that on 2026-11-24. So each leg takes nothing from the build cache and builds
+      # only the language it analyses:
+      # - java-kotlin compiles all three distribution flavors (github, play, amazon) without
+      #   running CMake/NDK or DEX/APK packaging.
+      # - cpp runs only the native CMake/NDK build (identical across all three flavors) without
+      #   running Kotlin/KSP/Java/DEX packaging.
+      - name: Build Java/Kotlin across every flavor, taking nothing from the build cache
+        if: matrix.language == 'java-kotlin'
         run: |
-          chmod +x gradlew
-          ./gradlew --no-daemon --no-build-cache --no-configuration-cache assembleDebug
+          ./gradlew --no-daemon --no-build-cache --no-configuration-cache \
+            :app:compileGithubDebugJavaWithJavac \
+            :app:compilePlayDebugJavaWithJavac \
+            :app:compileAmazonDebugJavaWithJavac
+
+      - name: Build native C++ (JNI), taking nothing from the build cache
+        if: matrix.language == 'cpp'
+        run: |
+          ./gradlew --no-daemon --no-build-cache --no-configuration-cache \
+            :app:externalNativeBuildGithubDebug
 
       - name: Stop the build's daemons
         # Their heaps would otherwise sit beside an analysis told it may take 14 GB of the runner's 16.

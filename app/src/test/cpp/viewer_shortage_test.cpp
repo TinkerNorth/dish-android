@@ -59,24 +59,48 @@ void* orThrow(void* const at) {
 
 } // namespace
 
-void* operator new(const size_t size) { return orThrow(take(size)); }
-void* operator new[](const size_t size) { return orThrow(take(size)); }
-void* operator new(const size_t size, const std::nothrow_t&) noexcept { return take(size); }
-void* operator new[](const size_t size, const std::nothrow_t&) noexcept { return take(size); }
-void* operator new(const size_t size, const std::align_val_t to) { return orThrow(take(size, to)); }
-void* operator new[](const size_t size, const std::align_val_t to) {
+// Keep every replacement operator new/delete out-of-line so the optimizer never inlines only one
+// side of a new/delete pair into a caller and triggers -Wmismatched-new-delete against malloc/free.
+[[gnu::noinline]] void* operator new(const size_t size) { return orThrow(take(size)); }
+[[gnu::noinline]] void* operator new[](const size_t size) { return orThrow(take(size)); }
+[[gnu::noinline]] void* operator new(const size_t size, const std::nothrow_t&) noexcept {
+    return take(size);
+}
+[[gnu::noinline]] void* operator new[](const size_t size, const std::nothrow_t&) noexcept {
+    return take(size);
+}
+[[gnu::noinline]] void* operator new(const size_t size, const std::align_val_t to) {
     return orThrow(take(size, to));
 }
-void operator delete(void* at) noexcept { std::free(at); }
-void operator delete[](void* at) noexcept { std::free(at); }
-void operator delete(void* at, size_t) noexcept { std::free(at); }
-void operator delete[](void* at, size_t) noexcept { std::free(at); }
-void operator delete(void* at, const std::nothrow_t&) noexcept { std::free(at); }
-void operator delete[](void* at, const std::nothrow_t&) noexcept { std::free(at); }
-void operator delete(void* at, std::align_val_t) noexcept { std::free(at); }
-void operator delete[](void* at, std::align_val_t) noexcept { std::free(at); }
-void operator delete(void* at, size_t, std::align_val_t) noexcept { std::free(at); }
-void operator delete[](void* at, size_t, std::align_val_t) noexcept { std::free(at); }
+[[gnu::noinline]] void* operator new[](const size_t size, const std::align_val_t to) {
+    return orThrow(take(size, to));
+}
+[[gnu::noinline]] void* operator new(const size_t size, const std::align_val_t to,
+                                     const std::nothrow_t&) noexcept {
+    return take(size, to);
+}
+[[gnu::noinline]] void* operator new[](const size_t size, const std::align_val_t to,
+                                       const std::nothrow_t&) noexcept {
+    return take(size, to);
+}
+[[gnu::noinline]] void operator delete(void* at) noexcept { std::free(at); }
+[[gnu::noinline]] void operator delete[](void* at) noexcept { std::free(at); }
+void operator delete(void* at, size_t) noexcept { ::operator delete(at); }
+void operator delete[](void* at, size_t) noexcept { ::operator delete[](at); }
+void operator delete(void* at, const std::nothrow_t&) noexcept { ::operator delete(at); }
+void operator delete[](void* at, const std::nothrow_t&) noexcept { ::operator delete[](at); }
+[[gnu::noinline]] void operator delete(void* at, std::align_val_t) noexcept { std::free(at); }
+[[gnu::noinline]] void operator delete[](void* at, std::align_val_t) noexcept { std::free(at); }
+void operator delete(void* at, size_t, std::align_val_t to) noexcept { ::operator delete(at, to); }
+void operator delete[](void* at, size_t, std::align_val_t to) noexcept {
+    ::operator delete[](at, to);
+}
+void operator delete(void* at, std::align_val_t to, const std::nothrow_t&) noexcept {
+    ::operator delete(at, to);
+}
+void operator delete[](void* at, std::align_val_t to, const std::nothrow_t&) noexcept {
+    ::operator delete[](at, to);
+}
 
 #ifndef THREADS_ARE_THE_SANITIZERS
 namespace {

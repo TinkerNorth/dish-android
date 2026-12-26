@@ -178,17 +178,43 @@ class KotlinMisreadingsTest(unittest.TestCase):
 class CodeqlBuildTest(unittest.TestCase):
     """CodeQL reads only what it watches a compiler compile."""
 
-    def gradle_command(self):
-        """The arguments of the workflow's first ./gradlew line, a trailing backslash joining the next line."""
-        return gradle_arguments(WORKFLOW)
+    JAVA_STEP = "Build Java/Kotlin across every flavor, taking nothing from the build cache"
+    CPP_STEP = "Build native C++ (JNI), taking nothing from the build cache"
 
-    def test_the_build_takes_nothing_from_the_build_cache(self):
-        self.assertIn("--no-build-cache", self.gradle_command())
+    def java_command(self):
+        return gradle_arguments(step(WORKFLOW, self.JAVA_STEP))
 
-    def test_the_build_compiles_every_distribution_flavor(self):
-        tasks = [word for word in self.gradle_command() if not word.startswith("-")]
+    def cpp_command(self):
+        return gradle_arguments(step(WORKFLOW, self.CPP_STEP))
 
-        self.assertEqual(["assembleDebug"], tasks)
+    def test_both_language_builds_take_nothing_from_the_build_cache(self):
+        for name, command in (("java-kotlin", self.java_command()), ("cpp", self.cpp_command())):
+            with self.subTest(language=name):
+                self.assertIn("--no-build-cache", command)
+                self.assertIn("--no-daemon", command)
+                self.assertIn("--no-configuration-cache", command)
+
+    def test_java_kotlin_build_compiles_every_distribution_flavor(self):
+        tasks = [word for word in self.java_command() if not word.startswith("-")]
+
+        self.assertEqual(
+            [
+                ":app:compileGithubDebugJavaWithJavac",
+                ":app:compilePlayDebugJavaWithJavac",
+                ":app:compileAmazonDebugJavaWithJavac",
+            ],
+            tasks,
+        )
+
+    def test_cpp_build_compiles_native_code_without_ccache_or_external_deps_cache(self):
+        tasks = [word for word in self.cpp_command() if not word.startswith("-")]
+        setup = step(WORKFLOW, "Set up Android build environment")
+
+        self.assertEqual([":app:externalNativeBuildGithubDebug"], tasks)
+        self.assertIn('with-ccache: "false"', setup)
+        self.assertIn('with-cmake-deps: "false"', setup)
+        self.assertNotIn("dish.ccache", WORKFLOW)
+        self.assertNotIn("dish.cmakeDepsCache", WORKFLOW)
 
 
 if __name__ == "__main__":
