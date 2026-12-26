@@ -731,3 +731,21 @@ TEST_F(Receiver, IdleDuringAPathWaitPauseKeepsStreamAliveWithoutGaps) {
         for (const ReadReport& r : takeReports()) EXPECT_FALSE(r.gap);
     }
 }
+
+TEST_F(Receiver, ReportsBehindAtOnceWhenReadyDepthReachesThreshold) {
+    frame(1, 0, 1000);
+    EXPECT_EQ(decode(1500), 1u);
+    takeReports();
+    decoder.behindAtReady.store(2, std::memory_order_release);
+    frame(2, 1, 2000);
+    std::vector<ReadReport> reports = takeReports();
+    ASSERT_EQ(reports.size(), 1u);
+    EXPECT_FALSE(reports[0].behind);
+    // Second queued frame reaches behindAtReady = 2: BEHIND is reported immediately without
+    // waiting for PictureThread to set decoder.behind.
+    frame(3, 2, 3000);
+    reports = takeReports();
+    ASSERT_EQ(reports.size(), 1u);
+    EXPECT_TRUE(reports[0].behind);
+    EXPECT_TRUE(counters.behind.load());
+}

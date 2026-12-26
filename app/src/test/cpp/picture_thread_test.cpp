@@ -47,6 +47,8 @@ struct FakeDecoder {
     int moves = 0;
     bool refusesToMove = false;
     bool refusesToDecode = false;
+    int initialInputs = 4;
+    bool holdInputs = false;
     std::condition_variable gateCv;
     int32_t holdReleaseOutput = -1;
     bool releaseHeld = false;
@@ -103,7 +105,7 @@ class FakePort : public PictureDecoder {
         }
         fake_.window = window;
         fake_.events = &events;
-        for (int32_t i = 0; i < 4; ++i) events.inputFree(i);
+        for (int32_t i = 0; i < fake_.initialInputs; ++i) events.inputFree(i);
         return true;
     }
     bool moveTo(ANativeWindow* window) override {
@@ -118,7 +120,7 @@ class FakePort : public PictureDecoder {
         if (fake_.refusesToDecode) return false;
         fake_.decoded.push_back(frame.frame);
         fake_.inputsUsed.push_back(input);
-        fake_.events->inputFree(input);
+        if (!fake_.holdInputs) fake_.events->inputFree(input);
         return true;
     }
     bool release(const int32_t output, const bool show) override {
@@ -527,6 +529,34 @@ TEST_P(Pictures, PublishesDecodeTimeWhenFramesWaitAndClearsItOnStop) {
     EXPECT_GE(link.decode10us.load(), 1500u);
     show(nullptr);
     EXPECT_EQ(link.decode10us.load(), 0u);
+}
+
+TEST_P(Pictures, WakesToReportBehindWhenAllInputsAreBusyAndReadyQueueGrows) {
+    {
+        const std::lock_guard<std::mutex> lock(fake.mutex);
+        fake.initialInputs = 2;
+    }
+    show(windowAt(1));
+    showOnePicture(1);
+    ASSERT_TRUE(eventually([&] { return link.behindAtReady.load() == 4u; }));
+    {
+        const std::lock_guard<std::mutex> lock(fake.mutex);
+        fake.holdInputs = true;
+    }
+    // Fill both decoder inputs without returning them; behindAtReady drops to 2.
+    frame(2);
+    frame(3);
+    ASSERT_TRUE(eventually([&] { return fake.decodedCount() == 3; }));
+    ASSERT_TRUE(eventually([&] { return link.behindAtReady.load() == 2u; }));
+    EXPECT_FALSE(link.behind.load());
+    // Push two more frames into link.ready while inputs stay empty; PictureThread must wake and
+    // publish behind promptly without sleeping for LONG_SLEEP_MS.
+    const auto began = std::chrono::steady_clock::now();
+    frame(4);
+    frame(5);
+    ASSERT_TRUE(eventually([&] { return link.behind.load(); }));
+    EXPECT_LT(std::chrono::steady_clock::now() - began, 500ms);
+    EXPECT_EQ(link.behindAtReady.load(), SIZE_MAX);
 }
 
 TEST_P(Pictures, AnotherWindowLosesNothing) {

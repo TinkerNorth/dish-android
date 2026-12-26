@@ -421,7 +421,7 @@ jobs:
           path: |
             ~/.android/avd/*
             ~/.android/adb*
-          key: avd-35-google_apis-x86_64-pixel_6-4c-4g-${{ steps.emu-env.outputs.cpu_vendor }}-v1
+          key: avd-35-google_apis-x86_64-pixel_6-4c-4g-${{ steps.emu-env.outputs.cpu_vendor }}-v2
 
       - name: Enable KVM
         run: |
@@ -442,9 +442,9 @@ jobs:
           cores: 4
           ram-size: 4096M
           force-avd-creation: false
-          disable-animations: false
+          disable-animations: true
           emulator-options: -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
-          script: echo "Generated API 35 AVD snapshot for caching."
+          script: bash scripts/ci_system_dialogs.sh
 
       - name: Run instrumented tests (GitHub shard ${{ matrix.shard }}/4 + Play flavor smoke on shard 0)
         # Same emulator path the screenshots workflow uses (google_apis, KVM): a known-good CI

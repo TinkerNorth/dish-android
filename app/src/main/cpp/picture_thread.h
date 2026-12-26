@@ -146,6 +146,8 @@ class PictureThread {
     // A frame of this life was handed over, so the receive thread counts on the decoder having it.
     bool isOwed_ = false;
     DecoderLoad load_;
+    size_t lastJudgedReady_ = 0;
+    size_t lastBehindAtReady_ = SIZE_MAX;
     uint64_t startedUs_ = 0;
     // No decoder is started before this, on the stream clock.
     uint64_t startAtUs_ = 0;

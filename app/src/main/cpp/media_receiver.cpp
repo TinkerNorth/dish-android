@@ -80,12 +80,13 @@ void MediaReceiver::run() noexcept {
         const uint64_t deadline = lane_.deadlineUs();
         const uint64_t now = clock_.nowUs();
         const uint64_t wait = deadline <= now ? 0 : deadline - now;
-        waitForMedia(sock_, wake_, deadline == UINT64_MAX ? UINT64_MAX : wait);
+        const bool woken = waitForMedia(sock_, wake_, deadline == UINT64_MAX ? UINT64_MAX : wait);
         if (stopPicture_.load(std::memory_order_acquire) &&
             !pictureStopped_.load(std::memory_order_relaxed)) {
             lane_.stopPicture();
             pictureStopped_.store(true, std::memory_order_release);
         }
+        if (woken) lane_.settle(clock_.nowUs());
         readAll();
     }
     pictureStopped_.store(true, std::memory_order_release);

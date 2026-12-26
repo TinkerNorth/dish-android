@@ -123,6 +123,8 @@ void LaneReceiver::onVideo(const uint8_t* inner, const size_t len, const uint64_
     if (!decodeVideo(inner, len, header, shard, shardLen)) return;
     echo(header.sendTimeUs, nowUs);
     counters_.cannotCapture.store(false, RELAXED);
+    uint8_t slot = 0;
+    while (decoder_.givenBack.tryPop(slot)) frames_.giveBack(slot);
     if (frames_.place(header, shard, shardLen, nowUs) != Placed::Completed) return;
     handOverReady();
     if (pathLate_ || frames_.completed() - completedAtReport_ >= reportEveryFrames_) {
@@ -196,7 +198,9 @@ void LaneReceiver::takeFromDecoder() noexcept {
     }
     // Read after the pictures, so what is said is never older than the picture that decided it.
     const bool wasBehind = behind_;
-    behind_ = decoder_.behind.load(std::memory_order_acquire);
+    const bool decoderBehind = decoder_.behind.load(std::memory_order_acquire);
+    const size_t behindAt = decoder_.behindAtReady.load(std::memory_order_acquire);
+    behind_ = decoderBehind || decoder_.ready.depth() >= behindAt;
     decode10us_ = decoder_.decode10us.load(std::memory_order_acquire);
     counters_.behind.store(behind_, RELAXED);
     if (behind_ != wasBehind || (behind_ && hasLeft)) reportNow_ = true;

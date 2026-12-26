@@ -35,6 +35,8 @@ private const val LARGEST_DATAGRAM = 1472
 private const val LARGEST_PROBE = 1472
 private const val LOSS_SEED = 7L
 private const val NS_PER_MS = 1_000_000L
+private const val SOCKET_BUFFER_BYTES = 1_048_576
+private const val SEND_TIMEOUT_NS = 5_000_000_000L
 private const val PROBE_BYTES = 12
 private const val PROBE_ACK = 0x83
 
@@ -131,6 +133,8 @@ class FakeScreenHost(
     private val channel =
         DatagramChannel.open().apply {
             configureBlocking(false)
+            socket().sendBufferSize = SOCKET_BUFFER_BYTES
+            socket().receiveBufferSize = SOCKET_BUFFER_BYTES
             socket().bind(InetSocketAddress(loopback, 0))
         }
     private val selector =
@@ -335,8 +339,15 @@ class FakeScreenHost(
     }
 
     private fun sendDatagram(bytes: ByteArray) {
-        val sent = channel.send(ByteBuffer.wrap(bytes), viewerAddress)
-        check(sent >= 0) { "failed to send datagram" }
+        val buffer = ByteBuffer.wrap(bytes)
+        val deadline = System.nanoTime() + SEND_TIMEOUT_NS
+        while (buffer.hasRemaining()) {
+            val sent = channel.send(buffer, viewerAddress)
+            if (sent > 0) break
+            check(System.nanoTime() < deadline) { "timed out sending datagram" }
+            Thread.yield()
+        }
+        check(!buffer.hasRemaining()) { "failed to send datagram" }
     }
 
     override fun close() {
