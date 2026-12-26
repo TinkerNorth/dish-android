@@ -20,6 +20,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.pullToRefresh
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -231,16 +232,18 @@ private fun ConnectionsListPane(
                 }
             }
         }
-        ConnectionsListContent(
-            ui = ui,
-            scanLabel = scanLabel,
-            listState = listState,
-            compactHeight = compact,
-            showScanBelowTitle = !inlineScan,
-            headerAccessory = if (pinUpdate) null else headerAccessory,
-            extraBottomPadding = extraBottomPadding,
-            callbacks = callbacks,
-        )
+        CompositionLocalProvider(LocalConnectionsStandaloneHost provides !showTitle) {
+            ConnectionsListContent(
+                ui = ui,
+                scanLabel = scanLabel,
+                listState = listState,
+                compactHeight = compact,
+                showScanBelowTitle = !inlineScan,
+                headerAccessory = if (pinUpdate) null else headerAccessory,
+                extraBottomPadding = extraBottomPadding,
+                callbacks = callbacks,
+            )
+        }
     }
 }
 
@@ -258,18 +261,13 @@ private fun ConnectionsListContent(
     val isTv = LocalIsTelevision.current
     val reduceMotion = LocalDishReduceMotion.current
     val inset = currentDishWindowMetrics().listPanePageInset
-    val contentPadding = rememberConnectionsListPadding(isTv, inset, compactHeight, extraBottomPadding)
+    val standaloneHost = LocalConnectionsStandaloneHost.current
+    val contentPadding = rememberConnectionsListPadding(isTv, inset, compactHeight, extraBottomPadding, standaloneHost)
     val canRefresh = !isTv && connectionsCanPullToRefresh(ui)
     val refreshing = !isTv && connectionsPullRefreshIndicatorActive(ui)
     val pullState = rememberPullToRefreshState()
     if (showScanBelowTitle && scanLabel != null) {
-        val scanPad =
-            if (isTv) {
-                Modifier.padding(end = TV_SAFE_HORIZONTAL, top = DishSpace.s2, bottom = DishSpace.s2)
-            } else {
-                Modifier.padding(horizontal = inset, vertical = DishSpace.s2)
-            }
-        DishLinearIndeterminateBar(label = scanLabel, modifier = scanPad)
+        DishLinearIndeterminateBar(label = scanLabel, modifier = Modifier.connectionsScanBarPadding(isTv, standaloneHost, inset))
     }
     Box(
         modifier = Modifier.fillMaxSize().pullToRefresh(refreshing, pullState, enabled = canRefresh, onRefresh = callbacks.onScan),
@@ -530,14 +528,24 @@ private fun ConnectionsHeaderBar(
     headerAccessory: (@Composable () -> Unit)?,
     callbacks: ConnectionsListCallbacks,
 ) {
+    val hGap = if (callbacks.isTv) DishSpace.s12 else DishSpace.s3
+    val vGap =
+        when {
+            callbacks.isTv -> DishSpace.s8
+            compactHeight -> DishSpace.s1
+            else -> DishSpace.s3
+        }
     Column(
         verticalArrangement = Arrangement.spacedBy(DishSpace.s4),
-        modifier = Modifier.fillMaxWidth().padding(bottom = DishSpace.s2),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(top = if (callbacks.isTv) DishSpace.s2 else DishSpace.s0, bottom = DishSpace.s2),
     ) {
         if (showInlineAccessory) headerAccessory?.invoke()
         DishWrapRow(
-            horizontalSpacing = DishSpace.s3,
-            verticalSpacing = if (compactHeight) DishSpace.s1 else DishSpace.s3,
+            horizontalSpacing = hGap,
+            verticalSpacing = vGap,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (headerActions.showCustomConnection) {

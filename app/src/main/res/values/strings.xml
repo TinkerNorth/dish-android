@@ -1118,4 +1118,6 @@
     <string name="pad_skin_playstation" translatable="false">PlayStation</string>
     <string name="pad_skin_dualsense" translatable="false">DualSense</string>
     <string name="pad_skin_switch" translatable="false">Switch Pro</string>
+    <string name="settings_section_updates">UPDATES</string>
+    <string name="dish_rename_device">Rename</string>
 </resources>

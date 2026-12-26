@@ -975,4 +975,6 @@
     <string name="pad_control_home">Home-Taste</string>
     <string name="pad_control_touchpad">Touchpad</string>
     <string name="pad_control_mic_mute">Stummtaste</string>
+    <string name="settings_section_updates">UPDATES</string>
+    <string name="dish_rename_device">Umbenennen</string>
 </resources>

@@ -994,4 +994,6 @@
     <string name="pad_control_home">Botón de inicio</string>
     <string name="pad_control_touchpad">Panel táctil</string>
     <string name="pad_control_mic_mute">Botón de silencio</string>
+    <string name="settings_section_updates">ACTUALIZACIONES</string>
+    <string name="dish_rename_device">Renombrar</string>
 </resources>

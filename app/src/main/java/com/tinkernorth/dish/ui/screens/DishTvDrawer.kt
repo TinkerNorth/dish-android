@@ -6,6 +6,7 @@ package com.tinkernorth.dish.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,6 +38,7 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.FocusState
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -105,27 +107,25 @@ internal fun DishTvDrawerShell(
 ) {
     val activePlace = if (selectedPlace in TV_NAV_PLACES) selectedPlace else DishPlace.HOME
     var drawerExpanded by remember { mutableStateOf(false) }
+    var wasDrawerExpanded by remember { mutableStateOf(false) }
     val drawerRequesters = remember { TvDrawerFocusRequesters(TV_NAV_PLACES.associateWith { FocusRequester() }) }
     val contentFocusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
 
     LaunchedEffect(drawerExpanded, activePlace) {
         if (drawerExpanded) {
+            wasDrawerExpanded = true
             requestFocusQuietly(drawerRequesters.of(activePlace))
+        } else if (wasDrawerExpanded) {
+            wasDrawerExpanded = false
+            if (!requestFocusQuietly(contentFocusRequester)) {
+                focusManager.moveFocus(FocusDirection.Right)
+            }
         }
     }
 
     val openDrawer = remember { { drawerExpanded = true } }
-    val closeDrawerToContent =
-        remember(contentFocusRequester, focusManager) {
-            {
-                drawerExpanded = false
-                if (!requestFocusQuietly(contentFocusRequester)) {
-                    focusManager.moveFocus(FocusDirection.Right)
-                }
-                Unit
-            }
-        }
+    val closeDrawerToContent = remember { { drawerExpanded = false } }
 
     // Back from top-level content opens the drawer; Back when already in the drawer exits Dish.
     BackHandler(enabled = !drawerExpanded && !hasOpenDetail && !hasOpenModal()) {
@@ -181,6 +181,7 @@ private fun TvDrawerShellLayout(
                         .fillMaxSize()
                         .padding(start = TV_DRAWER_CONTENT_START)
                         .focusRequester(contentFocusRequester)
+                        .focusGroup()
                         .onKeyEvent(contentKeyHandler::handle),
             ) {
                 content()
@@ -286,6 +287,7 @@ private fun TvDrawerPlaceItem(
             Modifier
                 .width(rowWidth)
                 .size(width = rowWidth, height = TV_DRAWER_ROW_HEIGHT)
+                .focusProperties { canFocus = expanded }
                 .focusRequester(focusRequester)
                 .onFocusChanged { handleDrawerItemFocus(it, expanded, onExpand) }
                 .onPreviewKeyEvent(onKeyEvent)

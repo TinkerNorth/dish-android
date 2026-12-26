@@ -991,4 +991,6 @@
     <string name="pad_control_home">Tipka Home</string>
     <string name="pad_control_touchpad">Dodirna ploča</string>
     <string name="pad_control_mic_mute">Tipka za utišavanje</string>
+    <string name="settings_section_updates">AŽURIRANJA</string>
+    <string name="dish_rename_device">Preimenuj</string>
 </resources>

@@ -993,4 +993,6 @@
     <string name="pad_control_home">Bouton Accueil</string>
     <string name="pad_control_touchpad">Pavé tactile</string>
     <string name="pad_control_mic_mute">Bouton de sourdine</string>
+    <string name="settings_section_updates">MISES À JOUR</string>
+    <string name="dish_rename_device">Renommer</string>
 </resources>

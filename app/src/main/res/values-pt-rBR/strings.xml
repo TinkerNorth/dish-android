@@ -994,4 +994,6 @@
     <string name="pad_control_home">Botão Home</string>
     <string name="pad_control_touchpad">Touchpad</string>
     <string name="pad_control_mic_mute">Botão de mudo</string>
+    <string name="settings_section_updates">ATUALIZAÇÕES</string>
+    <string name="dish_rename_device">Renomear</string>
 </resources>

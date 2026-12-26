@@ -166,4 +166,19 @@ class ConnectionsBlockersTest {
             netJob.cancel()
             blockersJob.cancel()
         }
+
+    @Test
+    fun `television connections suppress Bluetooth blockers while keeping network blockers`() {
+        val blockers =
+            buildConnectionBlockerDescriptorsForPlatform(
+                network = NetworkState.NONE,
+                btAdapter = BluetoothAdapterState.OFF,
+                btPermission = btMissingConnect,
+                btBannerDismissed = false,
+                staleBt = mapOf("bt:aa" to BtStaleReason.BOND_REMOVED),
+                rememberedBt = listOf(remembered),
+                includeBluetooth = false,
+            )
+        assertEquals(listOf(BLOCKER_NETWORK_NONE), blockers.map { it.id })
+    }
 }

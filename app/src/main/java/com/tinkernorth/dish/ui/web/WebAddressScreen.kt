@@ -74,7 +74,8 @@ fun WebAddressScreen(
     val titleFocusRequester = remember { FocusRequester() }
     val scrollStepPx = with(LocalDensity.current) { TV_SCROLL_STEP.toPx() }
     val qrMatrix = remember(url) { runCatching { encodeQrCode(url) }.getOrNull() }
-    val formattedUrl = remember(url) { wrappableWebAddress(displayWebAddress(url)) }
+    val displayUrl = remember(url) { displayWebAddress(url) }
+    val formattedUrl = remember(displayUrl) { wrappableWebAddress(displayUrl) }
     val isWide = currentDishWindowMetrics().width >= WIDE_LAYOUT_MIN_WIDTH
 
     LaunchedEffect(titleFocusRequester) {
@@ -114,6 +115,7 @@ fun WebAddressScreen(
             WebAddressBody(
                 isWide = isWide,
                 qrMatrix = qrMatrix,
+                displayUrl = displayUrl,
                 formattedUrl = formattedUrl,
             )
         }
@@ -124,6 +126,7 @@ fun WebAddressScreen(
 private fun WebAddressBody(
     isWide: Boolean,
     qrMatrix: QrCodeMatrix?,
+    displayUrl: String,
     formattedUrl: String,
 ) {
     if (isWide) {
@@ -136,6 +139,7 @@ private fun WebAddressBody(
                 WebAddressQrPlate(matrix = qrMatrix)
             }
             WebAddressDetails(
+                displayUrl = displayUrl,
                 formattedUrl = formattedUrl,
                 modifier = Modifier.weight(1f),
             )
@@ -148,7 +152,10 @@ private fun WebAddressBody(
             if (qrMatrix != null) {
                 WebAddressQrPlate(matrix = qrMatrix)
             }
-            WebAddressDetails(formattedUrl = formattedUrl)
+            WebAddressDetails(
+                displayUrl = displayUrl,
+                formattedUrl = formattedUrl,
+            )
         }
     }
 }
@@ -195,6 +202,7 @@ private fun WebAddressQrPlate(
 
 @Composable
 private fun WebAddressDetails(
+    displayUrl: String,
     formattedUrl: String,
     modifier: Modifier = Modifier,
 ) {
@@ -217,6 +225,7 @@ private fun WebAddressDetails(
             text = formattedUrl,
             style = monoUrlStyle,
             color = colors.onSurface,
+            modifier = Modifier.semantics { contentDescription = displayUrl },
         )
     }
 }

@@ -336,7 +336,11 @@ private fun LazyListScope.settingsSectionsForPlatform(
         SettingsSectionEyebrow(if (isTv) R.string.dish_this_tv else R.string.settings_section_this_device)
     }
     item(key = "s1_device_card", contentType = "settings_device_card") {
-        SettingsThisDeviceCard(ui.deviceName, ui.defaultDeviceName, onIntent)
+        if (isTv) {
+            SettingsTvDeviceNameCard(ui.deviceName, ui.defaultDeviceName, onIntent)
+        } else {
+            SettingsThisDeviceCard(ui.deviceName, ui.defaultDeviceName, onIntent)
+        }
     }
     item(key = "s2_appearance", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_appearance) }
     item(key = "s2_appearance_card", contentType = "settings_chip_card") { SettingsAppearanceCard(ui.themeMode, onIntent) }
@@ -363,7 +367,8 @@ private fun LazyListScope.settingsSectionsForPlatform(
         item(key = "s5_platform_card", contentType = "settings_platform_card") { SettingsPlatformSection(ui.usbPreferences, onIntent) }
     }
     if (!isTv || ui.appUpdatesSupported) {
-        item(key = "s6_updates", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_updates_and_db) }
+        val updatesHeader = if (isTv) R.string.settings_section_updates else R.string.settings_section_updates_and_db
+        item(key = "s6_updates", contentType = "section_header") { SettingsSectionEyebrow(updatesHeader) }
         if (ui.appUpdatesSupported) {
             item(key = "s6_app_update_card", contentType = "settings_switch_card") { SettingsAppUpdatesCardFromUi(ui, isTv, onIntent) }
         }

@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -69,15 +71,17 @@ internal fun rememberConnectionsPlaceUi(
     }
 }
 
+internal val LocalConnectionsStandaloneHost = compositionLocalOf { false }
+
 @Composable
 internal fun rememberConnectionsListPadding(
     isTv: Boolean,
     inset: Dp,
     compactHeight: Boolean,
     extraBottomPadding: Dp,
+    standaloneHost: Boolean = false,
 ): PaddingValues {
     val verticalPad = if (compactHeight) DishSpace.s4 else DishSpace.s6
-    val standaloneHost = extraBottomPadding > 0.dp
     return if (isTv) {
         rememberDishClearedContentPadding(
             start = if (standaloneHost) TV_SAFE_HORIZONTAL else 0.dp,
@@ -89,6 +93,22 @@ internal fun rememberConnectionsListPadding(
         rememberDishClearedContentPadding(inset, verticalPad, inset, verticalPad + extraBottomPadding)
     }
 }
+
+internal fun Modifier.connectionsScanBarPadding(
+    isTv: Boolean,
+    standaloneHost: Boolean,
+    inset: Dp,
+): Modifier =
+    if (isTv) {
+        padding(
+            start = if (standaloneHost) TV_SAFE_HORIZONTAL else DishSpace.s0,
+            end = TV_SAFE_HORIZONTAL,
+            top = DishSpace.s2,
+            bottom = DishSpace.s2,
+        )
+    } else {
+        padding(horizontal = inset, vertical = DishSpace.s2)
+    }
 
 internal fun LazyListScope.connectionsSectionCards(
     cards: List<DishPcCardUi>,
