@@ -3,8 +3,8 @@
 The protocol contract (REST surface, UDP streams, crypto, liveness, identity)
 lives in ONE place: **`satellite/docs/contract.md`** in the
 [TinkerNorth/satellite](https://github.com/TinkerNorth/satellite) repo. This
-client implements protocol 5 against it (`DISH_PROTOCOL_CURRENT` in
-`core/net/DishProtocol.kt`; it offers 5 and downgrades inside 1 to 5 on a
+client implements protocol 6 against it (`DISH_PROTOCOL_CURRENT` in
+`core/net/DishProtocol.kt`; it offers 6 and downgrades inside 1 to 6 on a
 Satellite's 409 echo); this file only records the Android-side mapping.
 
 What each protocol version added, as this client meets it:
@@ -23,6 +23,10 @@ What each protocol version added, as this client meets it:
   through `wire_encoders.h`, `send_path.cpp`, `receive_path.cpp`,
   `bridge_queue.cpp`, `FeedbackBridge`, `PointerRefusedStore`, and
   `MouseOverlayActivity`.
+- **6** added the PC's screen, sound and apps: the host feature `screen`,
+  `/api/screen`, `MSG_SCREEN_STATE` (`0x0018`), the screen epoch in the
+  heartbeat and its ack, and the media lane, a sealed UDP stream of its own.
+  See "The PC's screen, sound and apps" below.
 
 ## Where the contract lands in this app
 
@@ -42,6 +46,15 @@ What each protocol version added, as this client meets it:
 | Extended buttons (INPUT 0x0001, 17 B on a session settled at protocol 4) | the word is sourced per pad in `app/src/main/cpp/gamepad_input.cpp` and `usb_parsers.cpp`, held in `slot_table.cpp`, and framed by `send_path.cpp` from the session's settled version; the cap `extendedButtons` is written by `core/net/ControllerDescriptor.kt` |
 | Controller database (`https://dish.tinkernorth.com/controllers/v1/`) | the fleet's contract is `dish-website/docs/controller-db.md`; the bundled copy is `app/src/main/assets/controllers/v1/`, read through `core/controllerdb/`, fetched by `source/controllerdb/HttpsControllerDbGateway.kt` and `ControllerDbUpdater.kt`, and turned into the native tables at build time by `scripts/gen_controller_tables.py` |
 | Connection diagnostics (`GET /api/connections/{id}/diagnostics`, Satellite 2.3.0) | `core/net/SatelliteHttpClient.getConnectionDiagnostics`, asked for while a support report is prepared; the answer becomes the host's `snapshot` in `composer/BundleHostJson.kt` |
+| Host feature `screen`: the ask and the grant | `core/model/ScreenGrant.kt`, `source/connection/SatelliteScreenSession.kt`, `source/store/ScreenGrantStore.kt` |
+| What a PC last answered about its screen, across starts | `repository/RememberedScreenGrantRepository.kt`, kept and dropped with the pairing by `ConnectionStore.kt`, offered as `ScreenController.rememberedGrants` |
+| Screen epoch (HEARTBEAT, HEARTBEAT_ACK, SCREEN_STATE 0x0018) | `send_path.cpp` and `receive_path.cpp` → `source/store/ScreenNoticeStore.kt` |
+| `/api/screen` (GET, POST), `/api/screen/apps/{id}` (DELETE) and `/api/screen/targets` | `core/net/ScreenRoutes.kt`, `core/model/ScreenState.kt` and `ScreenWire.kt`, `source/connection/SatelliteScreenApi.kt` |
+| What a write asks for, and what a state does to the viewer | `composer/ScreenDecisions.kt`, `source/screen/PcScreenSession.kt` behind `ScreenController.kt`, with the viewer and its surface held by `ViewerStage.kt` |
+| Media lane: messages, keys, replay window | `app/src/main/cpp/screen_wire.h`, `viewer_identity.cpp`, `media_crypto.cpp`, `replay_window.h` |
+| Media lane: shards, parity, the five frame rules, reports | `gf256.cpp`, `shard_rebuild.cpp`, `frame_store.cpp`, `lane_receiver.cpp` |
+| A viewer that is behind (BEHIND) | `decoder_load.h`, judged by `picture_thread.cpp` and reported by `lane_receiver.cpp` |
+| Media lane: socket, decoder, sound | `media_receiver.cpp`, `picture_thread.cpp` and `codec_decoder.cpp`, `sound_thread.cpp` and `aaudio_output.cpp`, held together by `screen_viewer.cpp` |
 | Outbound telemetry destinations (satellite UDP vs Moonlight control stream) | `source/connection/TelemetrySink.kt`, resolved per slot by `composer/PhysicalReachabilityComposer.kt` |
 
 ## Extended buttons and the Steam Controller's extras
@@ -61,6 +74,84 @@ the pad with the most extras. Each trackpad has a per-slot pick, Right stick,
 Touchpad, Mouse or Off (`ui/common/TrackpadPickLabels.kt`); a click rides
 `extButtons` as `leftPadClick` or `rightPadClick` only when the pick does not
 consume it. The desktop clients never offer the Mouse pick.
+
+## The PC's screen, sound and apps
+
+`docs/ARCHITECTURE.md` ("Watching a PC") says how the viewer is built. What this
+client does where the contract leaves the choice to it:
+
+- It asks for `screen` with every session at protocol 6, on every Android version it runs on.
+- A frame counts as decoded, for `refFrame`, once it was handed to the decoder;
+  `ackFrame` and `ackMask` name the frames that left it.
+- `echoSendTimeUs`, `echoArrivalUs` and `holdUs` speak of the newest datagram
+  that carries a `sendTimeUs` (VIDEO, AUDIO, IDLE). With nothing to echo,
+  `echoSendTimeUs` and `echoArrivalUs` are 0 and `holdUs` is 65,535; an echo
+  held for 65,535 µs or longer keeps its real `echoArrivalUs`.
+- With no surface to draw on, no keyframe could be shown, so none is asked for:
+  frames are dropped as they come, and the reports leave NEED_KEYFRAME out until
+  there is a surface, then set it at once. A decoder that failed and is being made
+  anew still asks.
+- Every write (`POST /api/screen`) carries only the fields the person changed
+  (`composer/ScreenDecisions.kt`). A tile (`ScreenAsk.Play`) names `app` and adds
+  `video` `self` only when the picture is nowhere; `PlayHere` names `app` and
+  `video` `self`; `ShowHere`, `PlayOnCast` and `TakeTheSoundHere` name `desktop`
+  only when no app is current. Bringing the picture here adds `audio` `picture`
+  when the route read `none`; no other write touches a sound the person did not
+  change.
+- Closing an app asks for that and changes nothing here: the viewer runs until the
+  PC says the picture has gone.
+- Whether a PC granted its screen (or why it did not) and the list of apps it last
+  offered are remembered across starts of the app (`RememberedScreenGrantRepository`,
+  `RememberedScreenAppsRepository`) so Play cards stay live while reconnecting, and
+  never live screen contents. Both go with the pairing and stay excluded from cloud
+  backup.
+- It sends `keep` with every write while this device has a stream, except when a
+  picture joins a stream made for the sound alone (which gets a stream of its own,
+  because the first one was described and opened without a decoder). When a kept
+  stream drops its picture and carries sound alone, the native viewer stops its
+  `PictureThread` and frees its `FrameStore` buffers while audio keeps playing.
+- A viewer's salt is minted in native code when the viewer is made
+  (`viewer_identity.h`). It leaves only for the POST that asks for a stream, in a
+  `ViewerSalt` whose text hides it, and nothing keeps or logs it. The same class
+  refuses a stream whose `viewerTag` is another viewer's, one whose id or salt it has
+  derived keys for before, and every stream after its 256th: none is forgotten to
+  make room.
+- A stream is opened when its `viewerTag` is this viewer's and this viewer has not
+  opened it. A state that puts the picture or the sound on this device for a viewer the
+  app does not hold, as after the app was closed, is answered with a sparse write
+  taking off only what is here (`video` `none`, and `audio` `none` for a sound held
+  under the `device` route).
+- An `audio.route` or an `ended.what` this version does not know reads as not said.
+- An epoch the app has not read is read again whenever the PC repeats it, and sooner
+  after an answer that could not be had: after 250 ms, doubling to 2 s.
+- After END `restarted` the viewer and its socket stay for the 10 s the PC keeps a
+  stream nobody opened, and the read is tried again until the new stream is there.
+- BEHIND, `decode10us` (mean of the last four waiting-picture intervals within 2 s,
+  in units of 10 µs), and what a decoder holds by its nature are `decoder_load.h`.
+  When a decoder's first picture leaves, at most three frames still in it are taken
+  to be its nature; any more are taken to wait.
+- On a stream with a picture, `lane_receiver.cpp` tracks one-way delay against a 10 s
+  windowed minimum (`WindowedMinimum`) and reports at once when a datagram arrives
+  late by more than a frame interval and 10 ms, with each completed frame and at least
+  every frame interval while that lasts, and at once on the first datagram that is no
+  longer late.
+- A gap is reported only while a decoder could use what comes back, with a keyframe
+  that has begun to arrive as the one exception.
+- `pipelineUs` is 0 until a picture has left the decoder, as `ackFrame` is.
+- A decoder that cannot show the stream in any way it can be started is given up
+  ("Watching a PC" in `docs/ARCHITECTURE.md`): the app asks again without `keep` for the
+  other codec, and then takes the picture off this device and shows the ending of a
+  viewer that failed. No message tells the PC why.
+- `ended` is shown as it is read, and once a person has read it, not again: the PC
+  leaves out what this device asked for and lets an old ending lapse. A reason this
+  version does not know reads as `stopped`.
+- 422 `nothingPlayable` is an answer of its own (`ScreenAnswer.NothingPlayable`)
+  and ends nothing: the next ask may be served.
+
+The test vectors in `app/src/test/cpp/screen-vectors/` are the satellite's, byte
+for byte. `tools/screen-reference/screen_reference.py` writes them again from the
+contract's words, CI holds the two equal, and `scripts/screen_reference_test.py` pins
+the files to the satellite's commit.
 
 ## Controller database
 

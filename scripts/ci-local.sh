@@ -29,8 +29,8 @@
 # 32-bit ARM lane runs by default on Linux and with --with-armv7 elsewhere.
 #
 # CI only, because they need a Linux runner with KVM or a store credential:
-#   - the API 35 and API 28 (armeabi-v7a through ARM translation) emulator jobs; --with-instrumented
-#     is the local counterpart of the first
+#   - the API 35, API 28 (armeabi-v7a through ARM translation) and API 24 (the viewer test alone)
+#     emulator jobs; --with-instrumented is the local counterpart of the first
 #   - the pinned-source check of version-consistency.yml (python3 scripts/check_source_urls.py
 #     downloads every source the native build fetches; weekly and on a change to the pins)
 #   - CodeQL, and GitHub dependency review (runs on pull requests against the repository's
@@ -113,6 +113,9 @@ EXPECTED_VERSION_CODE="$code" python3 scripts/check_play_metadata.py
 
 step "Release script tests"
 python3 -m unittest discover -s scripts -p '*_test.py' -t scripts
+
+step "The media lane's vectors are what the reference writes"
+python3 tools/screen-reference/screen_reference.py --check --dir app/src/test/cpp/screen-vectors
 
 step "Action pins (40-character SHAs)"
 sh scripts/check-action-pins.sh

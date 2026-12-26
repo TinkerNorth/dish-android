@@ -60,6 +60,7 @@
 
 
     <string name="settings_section_setup">POSTAVLJANJE I POMOĆ</string>
+    <string name="settings_section_help">POMOĆ</string>
     <string name="settings_setup_wizard_title">Vodič za postavljanje</string>
     <string name="settings_setup_wizard_body">Prođite kroz opcije veze i kontrolera. Možete ponoviti u bilo kom trenutku.</string>
     <string name="settings_help_title">Pomoć i FAQ</string>

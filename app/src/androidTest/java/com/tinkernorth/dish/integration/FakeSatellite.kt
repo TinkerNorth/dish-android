@@ -60,6 +60,10 @@ class FakeSatellite(
 
     @Volatile var force401Code: String? = null
 
+    @Volatile var screenGranted: Boolean = false
+
+    @Volatile var screenHandler: ((method: String, path: String, body: String) -> Pair<String, String>)? = null
+
     @Volatile var ackEpochOverride: Int? = null
 
     @Volatile private var epoch = 1
@@ -316,7 +320,13 @@ class FakeSatellite(
             plainPath == CONNECTIONS_PATH -> routeConnections(method, headers, body)
             plainPath.startsWith(CONNECTION_PREFIX) -> routeConnection(method, plainPath, headers, body)
             method == "GET" && plainPath == "/api/catalog" -> catalog(headers)
-            method == "GET" && plainPath == "/api/server/capabilities" -> "200 OK" to CAPABILITIES_JSON
+            method == "GET" && plainPath == "/api/server/capabilities" -> "200 OK" to capabilitiesJson()
+            plainPath == "/api/screen" || plainPath.startsWith("/api/screen/") ->
+                if (!authorized(headers)) {
+                    UNAUTHORIZED
+                } else {
+                    screenHandler?.invoke(method, plainPath, body) ?: NOT_FOUND
+                }
             else -> NOT_FOUND
         }
 
@@ -459,6 +469,10 @@ class FakeSatellite(
         }
         val wantsMouse = json.optJSONObject("hostFeatures")?.optBoolean("mouseControl") ?: false
         lastMouseControlGranted = wantsMouse
+        val hostFeatures = JSONObject().put("mouseControl", JSONObject().put("granted", wantsMouse))
+        if (screenGranted) {
+            hostFeatures.put("screen", JSONObject().put("granted", true))
+        }
         val response =
             JSONObject()
                 .put("connectionId", "conn_fake01")
@@ -468,9 +482,11 @@ class FakeSatellite(
                 .put("maxControllers", 16)
                 .put("protocolVersion", json.optInt("protocolVersion", 1))
                 .put("controllers", applied)
-                .put("hostFeatures", JSONObject().put("mouseControl", JSONObject().put("granted", wantsMouse)))
+                .put("hostFeatures", hostFeatures)
         return "200 OK" to response.toString()
     }
+
+    private fun capabilitiesJson(): String = if (screenGranted) CAPABILITIES_WITH_SCREEN_JSON else CAPABILITIES_JSON
 
     private fun reconcile(
         headers: Map<String, String>,
@@ -490,12 +506,16 @@ class FakeSatellite(
                     .put("touchpadMode", ctrl.optString("touchpadMode", "off")),
             )
         }
+        val hostFeatures = JSONObject().put("mouseControl", JSONObject().put("granted", lastMouseControlGranted))
+        if (screenGranted) {
+            hostFeatures.put("screen", JSONObject().put("granted", true))
+        }
         val view =
             JSONObject()
                 .put("connectionId", connectionId)
                 .put("epoch", ackEpochOverride ?: epoch)
                 .put("controllers", controllers)
-                .put("hostFeatures", JSONObject().put("mouseControl", JSONObject().put("granted", lastMouseControlGranted)))
+                .put("hostFeatures", hostFeatures)
         return "200 OK" to view.toString()
     }
 
@@ -728,6 +748,20 @@ class FakeSatellite(
                      "mouseControl":{"supported":true,"available":true},
                      "keyboardControl":{"supported":false},
                      "rumble":{"supported":true,"available":true}}}
+            """.trimIndent()
+
+        val CAPABILITIES_WITH_SCREEN_JSON =
+            """
+            {"protocolVersion":$PROTOCOL_VERSION,"serverVersion":"2.6.0","maxControllers":16,
+             "backend":{"id":"fake","supported":true,"available":true,"errorCode":null},
+             "backends":[{"id":"fake","supported":true,"available":true,"errorCode":null,"audio":true}],
+             "motion":{"available":true},
+             "host":{"catalog":{"supported":true},
+                     "mouseControl":{"supported":true,"available":true},
+                     "keyboardControl":{"supported":false},
+                     "rumble":{"supported":true,"available":true},
+                     "screen":{"supported":true,"available":true},
+                     "sound":{"supported":true,"available":true}}}
             """.trimIndent()
 
         val CATALOG_JSON =

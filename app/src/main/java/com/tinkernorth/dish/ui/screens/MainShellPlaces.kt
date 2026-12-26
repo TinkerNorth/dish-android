@@ -20,6 +20,7 @@ import com.tinkernorth.dish.ui.connections.ConnectionsViewModel
 import com.tinkernorth.dish.ui.kit.DishCardMenuItem
 import com.tinkernorth.dish.ui.kit.DishList
 import com.tinkernorth.dish.ui.kit.DishSessionBar
+import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.emptyDishList
 import com.tinkernorth.dish.ui.kit.toDishList
 import com.tinkernorth.dish.ui.main.ControllerRow
@@ -143,6 +144,7 @@ private fun HomePlaceHost(
     val networkBlocked by sources.blockerFeed.isNetworkBlocked.collectAsStateWithLifecycle()
     val rows = remember(mainUi) { controllerRowsFrom(mainUi) }
     val rowsById = remember(rows) { rows.associateBy { it.slot.id } }
+    val playCards = rememberHomePlayCards(context, sources, connUi, hostFeatures)
     val bindingCards =
         remember(context, rows, hostFeatures, micPermissionGranted) {
             rows
@@ -157,14 +159,15 @@ private fun HomePlaceHost(
         }
     val availableConnections = remember(context, connUi, rowsById) { availableConnectionCards(context, connUi, rowsById) }
     val homeUi =
-        HomeScreenUi(
-            bindings = bindingCards,
-            controllers = availableControllers,
-            connections = availableConnections,
-            manualScanningConnections = connUi.scanning || connUi.moonlightScanning,
-            localNetworkNeedsPermission = needsLocalNetwork,
-            localNetworkDenied = deniedLocalNetwork,
-            discoveryBlockedByNetwork = networkBlocked,
+        homeScreenUiFor(
+            playCards,
+            bindingCards,
+            availableControllers,
+            availableConnections,
+            connUi,
+            needsLocalNetwork,
+            deniedLocalNetwork,
+            networkBlocked,
         )
     val resolveBindingMenu =
         remember(context, mainVm, sources.hostFeatures) {
@@ -173,15 +176,16 @@ private fun HomePlaceHost(
     HomeScreen(
         ui = homeUi,
         listState = listState,
-        onIntent = { home -> onIntent(mapHomeIntent(home)) },
+        onIntent = { onIntent(mapHomeIntent(it)) },
         headerAccessory = compactUpdateSlot,
         cards =
             HomeCardCallbacks(
-                controllers = controllerCardActions(mainVm, rowsById, onIntent),
-                connections = connectionCardActions(connVm, onIntent),
-                onResolveBindingMenuItems = resolveBindingMenu,
-                bindingBatteryBadge = { id -> ControllerBatteryLeaf(id, rowsById[id], mainVm) },
-                bindingTelemetryFooter = { id -> BindingRateLeaf(id, rowsById[id], mainVm) },
+                controllerCardActions(mainVm, rowsById, onIntent),
+                connectionCardActions(connVm, onIntent),
+                resolveBindingMenu,
+                rememberResolvePlayMenu(context, sources),
+                { id -> ControllerBatteryLeaf(id, rowsById[id], mainVm) },
+                { id -> BindingRateLeaf(id, rowsById[id], mainVm) },
             ),
     )
 }
@@ -309,31 +313,12 @@ private fun ConnectionsPlaceHost(
     onIntent: (ShellIntent) -> Unit,
 ) {
     val context = LocalContext.current
+    val isTv = sources.controller.deps.isTelevision
     val connVm = sources.viewModels.connections
     val connUi by connVm.ui.collectAsStateWithLifecycle()
-    val blockers by sources.blockerFeed.blockers.collectAsStateWithLifecycle(initialValue = emptyList())
-    val fgDiscovery by sources.foregroundDiscovery.foregroundDiscoveryActive.collectAsStateWithLifecycle()
-    val needsLocalNetwork by sources.foregroundDiscovery.localNetworkNeedsPermission.collectAsStateWithLifecycle()
-    val deniedLocalNetwork by sources.foregroundDiscovery.localNetworkDenied.collectAsStateWithLifecycle()
-    val partitionedCards =
-        remember(context, connUi, selectedConnectionId) {
-            partitionedPcCardsFrom(context, connUi, selectedConnectionId, includeLiveTelemetry = false)
-        }
-    val canPinShortcut = remember(context) { ShortcutManagerCompat.isRequestPinShortcutSupported(context) }
-    val manualScanning = connUi.scanning || connUi.moonlightScanning
-    val screenUi =
-        remember(partitionedCards, blockers, fgDiscovery, manualScanning, needsLocalNetwork, deniedLocalNetwork, selectedConnectionId) {
-            ConnectionsScreenUi(
-                pairedCards = partitionedCards.paired,
-                foundCards = partitionedCards.found,
-                blockers = blockers,
-                scanning = fgDiscovery || manualScanning,
-                manualScanning = manualScanning,
-                localNetworkNeedsPermission = needsLocalNetwork,
-                localNetworkDenied = deniedLocalNetwork,
-                selectedConnectionId = selectedConnectionId,
-            )
-        }
+    val canPinShortcut = remember(context, isTv) { !isTv && ShortcutManagerCompat.isRequestPinShortcutSupported(context) }
+    val scrollToken = rememberScrollToScreenAndSoundToken(sources.controller)
+    val screenUi = rememberConnectionsPlaceUi(sources, connUi, selectedConnectionId, isTv)
     val actions = connectionCardActions(connVm, onIntent)
     ConnectionsScreen(
         ui = screenUi,
@@ -349,12 +334,16 @@ private fun ConnectionsPlaceHost(
         onPrimaryAction = actions.onPrimaryAction,
         onSecondaryAction = actions.onSecondaryAction,
         headerAccessory = compactUpdateSlot,
-        onResolveMenuItems = actions.onResolveMenuItems,
+        onResolveMenuItems = if (isTv) null else actions.onResolveMenuItems,
         onCardMenuAction = actions.onCardMenuAction,
         statusSuffix = actions.statusSuffix,
-        sessionTelemetry = actions.sessionTelemetry,
+        sessionTelemetry = if (isTv) null else actions.sessionTelemetry,
         detailPane = { showBack, animatedConnectionId ->
-            ConnectionsDetailPaneLeaf(connVm, connUi, animatedConnectionId, canPinShortcut, showBack, onIntent)
+            if (sources.controller.playSession != null) {
+                ConnectionsDetailPaneWithScreenLeaf(sources, connUi, animatedConnectionId, canPinShortcut, scrollToken, showBack, onIntent)
+            } else {
+                ConnectionsDetailPaneLeaf(connVm, connUi, animatedConnectionId, canPinShortcut, showBack, onIntent)
+            }
         },
     )
 }
@@ -369,9 +358,12 @@ private fun ConnectionsDetailPaneLeaf(
     onIntent: (ShellIntent) -> Unit,
 ) {
     val context = LocalContext.current
+    val isTelevision = LocalIsTelevision.current
     val selectedPcDetail =
-        remember(context, connUi, animatedConnectionId, canPinShortcut) {
-            animatedConnectionId?.let { pcDetailUiFor(context, connUi, it, canPinShortcut = canPinShortcut) }
+        remember(context, connUi, animatedConnectionId, canPinShortcut, isTelevision) {
+            animatedConnectionId?.let {
+                pcDetailUiForPlatform(context, connUi, it, canPinShortcut = canPinShortcut, isTelevision = isTelevision)
+            }
         }
     if (selectedPcDetail == null) {
         EmptyDetailPane()

@@ -1,6 +1,6 @@
 # Dish for Android: Privacy Policy
 
-**Effective date:** 2026-12-04.
+**Effective date:** 2026-12-25.
 **Hosted copy:** [`https://dish.tinkernorth.com/privacy/dish-android/`](https://dish.tinkernorth.com/privacy/dish-android/).
 The hosted copy at that URL is the canonical version; this file mirrors it
 in-repo so the code and the policy ship together. Google Play points at the
@@ -17,11 +17,13 @@ policy, as do the desktop clients; do not read one as describing another.
 
 ## 1. Short version
 
-- Dish is a **LAN-only** wireless gamepad. Controller input goes from your
-  phone, over your Wi-Fi (encrypted) or Bluetooth, to your own PC: a
-  `satellite` server, a Moonlight host (Sunshine, Apollo, Wolf) or a
-  Bluetooth host you paired with. It does not stream to any
-  TinkerNorth-operated server.
+- Dish is a **LAN-only** wireless gamepad and PC screen viewer. Controller
+  input goes from your phone, over your Wi-Fi (encrypted) or Bluetooth, to
+  your own PC: a `satellite` server, a Moonlight host (Sunshine, Apollo,
+  Wolf) or a Bluetooth host you paired with. When a paired `satellite` PC
+  allows screen and sound, its picture and audio stream directly from that
+  PC to your device over the same local network, encrypted end to end.
+  Nothing is recorded, stored, or sent to any TinkerNorth-operated server.
 - **Every build** (GitHub, Google Play and Amazon Appstore) checks
   `dish.tinkernorth.com` for a newer list of the controllers it recognises,
   about ten seconds after launch and every six hours while it runs. The
@@ -74,7 +76,9 @@ The following data never leaves your phone except to your own
 | Data | Stored where | Used for |
 |---|---|---|
 | Remembered satellite servers (name, IP, port) | App-private SharedPreferences (`connection_store.xml`) | Reconnecting to known hosts. Excluded from cloud backup and device transfer. |
-| Libsodium-derived shared keys (one per paired satellite) | Same SharedPreferences | Encrypting the gamepad wire protocol (ChaCha20-Poly1305). Excluded from cloud backup and device transfer. |
+| Remembered satellite screen permissions and app lists | Same SharedPreferences (`connection_store.xml`) | Showing each allowed PC's Play card and app tiles while reconnecting. Cleared when you unpair, forget the PC, or its identity proof is rejected. Excluded from cloud backup and device transfer. |
+| Decoded PC video frames and PC audio while watching or listening | In-memory only | Shown on screen or played through your device's audio output, then discarded immediately. Never recorded, written to storage, or sent elsewhere. |
+| Libsodium-derived shared keys (one per paired satellite) | Same SharedPreferences | Encrypting the gamepad wire protocol (ChaCha20-Poly1305) and deriving per-stream media lane keys (HKDF-SHA256 / AES-256-GCM or ChaCha20-Poly1305). Excluded from cloud backup and device transfer. |
 | Remembered Bluetooth HID host MACs and labels | Same SharedPreferences | Reconnecting to known BT hosts. |
 | Remembered Moonlight hosts (name, address, ports, host id, the app last launched there, the controller type you chose) | Same SharedPreferences | Reconnecting to Moonlight hosts you paired with. |
 | Moonlight client identity: an RSA key pair with a self-signed certificate, plus a random client id | The private key in the Android Keystore, where it cannot be exported; the certificate and id in app-private storage | Proving to a Moonlight host that this is the phone it paired with. Sent only to Moonlight hosts you pair with, never to us. |
@@ -115,7 +119,16 @@ the moment Dish leaves the screen, and what it held is let go. With
 a Stop button, and the controller microphone and controller sound work only
 while Dish is visible, the tile included. Controllers that are not in Direct
 mode pause until Dish is back: Android delivers their input only to the app
-in front.
+in front. A PC's picture shown on this device (and any sound that came with
+it) stops as soon as you leave the play surface or Dish. On a phone or
+tablet, a PC's sound taken on its own plays on in the background whatever
+*Leaving Dish* says, with its own notification (*Dish · Playing sound*)
+and a system media control whose title and artist read *PC sound* and
+*Dish* so your PC's name is never exposed on a lock screen. On Google TV,
+Android TV and Amazon Fire TV, Dish does not forward controllers, never
+runs background sound, posts no notifications, stops both picture and
+sound as soon as you leave Dish, and shows external web addresses as a QR
+code and URL on screen instead of opening a browser.
 
 **Steam Controllers paired over Bluetooth.** While Dish is running, with
 Bluetooth on and the Bluetooth permission granted, it lists the devices
@@ -177,6 +190,14 @@ section 2.2, and nowhere else.
   same microphone for up to eight seconds when you start it, to show a level
   meter. What it hears is measured and dropped: never encoded, stored or
   sent.
+- **PC screen and sound.** When you allow screen and sound in Satellite on
+  your own PC, Dish exchanges screen state and app actions with that PC
+  over the paired local HTTPS channel (port 9443) and receives encrypted
+  UDP video and audio frames directly from that PC on your local network.
+  When you open *Show on* on a PC's detail page, Dish asks Satellite for
+  Cast devices on your local network only while that picker is open. Video
+  and audio frames are decoded and played transiently in memory, never
+  recorded or saved to disk, and never sent outside your local network.
 - **Moonlight hosts.** Dish can also be the controller for a Sunshine,
   Apollo or Wolf host, speaking the Moonlight (GameStream) protocol instead
   of the satellite one. Hosts are found over mDNS (`_nvstream._tcp`) or
@@ -235,6 +256,7 @@ Crashlytics **does not** receive:
   Bluetooth hosts you pair with.
 - Your gamepad input events.
 - Any microphone audio, or any audio at all.
+- Any PC screen video frames or PC sound streams.
 - Your Wi-Fi SSID or IP address.
 - Any contact information.
 
@@ -434,6 +456,7 @@ We use what you send only to look into the problem you wrote to us about.
 | `RECORD_AUDIO` | Acting as the emulated controller's own microphone, so voice chat on your PC hears you through the pad. | Runtime, when you switch Microphone on for a controller, choose *Allow* to restore access or start the inspector's microphone test. Declining leaves everything else working. |
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CONNECTED_DEVICE` | Showing the ongoing notification while a controller streams, keeping a controller claimed in Direct mode until it can be handed back, and keeping controllers in Direct mode streaming while Dish is not on screen: with *Background* under *Leaving Dish*, the default, or for the one time you leave by the streaming pill's *Background* button. With *Pause*, input stops when you leave the app. | Install-time. |
 | `FOREGROUND_SERVICE_MICROPHONE` | Telling Android that the streaming session carries a microphone while a controller's Microphone switch is on. Dish captures only while one of its screens is visible, the floating tile included, and stops when it is off screen. The microphone service type is claimed only while a controller with the Microphone switch on is streaming, never by default. | Install-time. |
+| `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | Telling Android that Dish is playing a paired PC's sound in the background when you take only its sound on this device. Claimed only while PC sound plays alone, paired with its own notification and system media control (`PC sound` / `Dish`), and released as soon as sound pauses or stops. | Install-time. |
 | `WAKE_LOCK` | Keeping the CPU awake while a controller is streaming, so input latency stays low. If you chose *Background*, that includes the time the screen is off. It is released when streaming stops, which in the background is at the latest 15 minutes after the last input. | Install-time. |
 | `VIBRATE` | Routing in-game rumble from the satellite to the phone's vibration motor. | Install-time. |
 

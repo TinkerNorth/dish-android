@@ -19,6 +19,7 @@ import com.tinkernorth.dish.source.notification.NotificationAccess
 import com.tinkernorth.dish.source.notification.NotificationAccessSource
 import com.tinkernorth.dish.source.store.NotificationAskStore
 import com.tinkernorth.dish.source.store.NotificationAsks
+import com.tinkernorth.dish.source.system.TvFormFactor
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -69,9 +70,11 @@ class NotificationsOffers
         private val notificationsAsks: NotificationsAsks,
         private val notifications: DishNotifications,
         private val hub: ConnectionCoordinator,
+        private val tvFormFactor: TvFormFactor,
     ) {
         // While the screen is being created, which is when it may still take a result callback.
         fun attach(activity: AppCompatActivity) {
+            if (!tvFormFactor.policy.postsNotifications) return
             NotificationsOfferHost(activity, play, access, asks, notifications, hub, notificationsAsks).install()
         }
     }

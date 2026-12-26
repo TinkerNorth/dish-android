@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +34,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishActionUi
 import com.tinkernorth.dish.ui.kit.DishCard
@@ -51,6 +53,9 @@ import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTextButton
 import com.tinkernorth.dish.ui.kit.DishTonalButton
 import com.tinkernorth.dish.ui.kit.DishWrapRow
+import com.tinkernorth.dish.ui.kit.LocalIsTelevision
+import com.tinkernorth.dish.ui.kit.TV_SAFE_HORIZONTAL
+import com.tinkernorth.dish.ui.kit.TV_SAFE_VERTICAL
 import com.tinkernorth.dish.ui.kit.dishFocusRing
 import com.tinkernorth.dish.ui.kit.drawDishSurface
 import com.tinkernorth.dish.ui.kit.rememberDishClearedContentPadding
@@ -101,6 +106,10 @@ data class PcDetailUi(
     val canBindController: Boolean = false,
     val canEditAddress: Boolean = false,
     val showLiveTelemetry: Boolean = false,
+    val screenAndSound: PcScreenAndSoundUi? = null,
+    val disconnectTvStaysNote: String? = null,
+    val forgetAlsoStopsTvNote: String? = null,
+    val scrollToScreenAndSoundToken: Int = 0,
 )
 
 @Immutable
@@ -128,6 +137,32 @@ sealed interface PcDetailIntent {
     data class OpenController(
         val slotId: String,
     ) : PcDetailIntent
+
+    data class PlayApp(
+        val appId: String,
+    ) : PcDetailIntent
+
+    data class CloseApp(
+        val appId: String,
+    ) : PcDetailIntent
+
+    data object OpenShowOnPicker : PcDetailIntent
+
+    data object CloseShowOnPicker : PcDetailIntent
+
+    data object SelectShowOnOff : PcDetailIntent
+
+    data object SelectShowOnThisPhone : PcDetailIntent
+
+    data class SelectShowOnCast(
+        val targetId: String,
+    ) : PcDetailIntent
+
+    data object SelectSoundWithScreen : PcDetailIntent
+
+    data object SelectSoundThisPhone : PcDetailIntent
+
+    data object SelectSoundOff : PcDetailIntent
 }
 
 /**
@@ -144,12 +179,20 @@ fun PcDetailScreen(
     modifier: Modifier = Modifier,
     liveTelemetryCard: (@Composable () -> Unit)? = null,
 ) {
+    val isTv = LocalIsTelevision.current
     var confirmForget by rememberSaveable { mutableStateOf(false) }
     val listState = remember(ui.id) { LazyListState() }
     val subtitle = if (ui.address.isNullOrBlank()) ui.kindLabel else "${ui.kindLabel} · ${ui.address}"
+    val screenAndSoundIndex = screenAndSoundItemIndexFor(ui, isTelevision = isTv)
+
+    LaunchedEffect(ui.id, ui.scrollToScreenAndSoundToken) {
+        if (ui.scrollToScreenAndSoundToken > 0 && screenAndSoundIndex != null) {
+            listState.animateScrollToItem(screenAndSoundIndex)
+        }
+    }
 
     DishPredictiveBackContainer(
-        enabled = showBackButton,
+        enabled = showBackButton && !LocalTvDrawerExpanded.current,
         onBack = onBack,
         modifier = modifier.fillMaxSize(),
     ) {
@@ -157,12 +200,17 @@ fun PcDetailScreen(
             DishOverlayDetailTopAppBarContainer(
                 title = ui.name,
                 subtitle = subtitle,
-                showBackButton = showBackButton,
+                showBackButton = showBackButton && !isTv,
                 backDescription = stringResource(id = R.string.action_back),
                 onBack = onBack,
                 resetKey = ui.id,
                 subtitleOverflow = TextOverflow.MiddleEllipsis,
-                modifier = Modifier.widthIn(max = DishLayout.contentMaxReading).fillMaxSize(),
+                modifier =
+                    if (isTv) {
+                        Modifier.fillMaxSize().padding(top = TV_SAFE_VERTICAL, end = TV_SAFE_HORIZONTAL)
+                    } else {
+                        Modifier.widthIn(max = DishLayout.contentMaxReading).fillMaxSize()
+                    },
             ) { topBarPadding ->
                 PcDetailBody(
                     ui = ui,
@@ -181,11 +229,12 @@ fun PcDetailScreen(
         ConfirmForgetPcDialog(
             pcName = ui.name,
             boundControllerNames = boundNames,
+            alsoStopsTvNote = ui.forgetAlsoStopsTvNote,
             onDismiss = { confirmForget = false },
             onConfirm = {
-                confirmForgetAndClose(
+                closeAndInvoke(
                     dismiss = { confirmForget = false },
-                    onConfirm = { onIntent(PcDetailIntent.ForgetConfirmed) },
+                    action = { onIntent(PcDetailIntent.ForgetConfirmed) },
                 )
             },
         )
@@ -201,12 +250,13 @@ private fun PcDetailBody(
     onIntent: (PcDetailIntent) -> Unit,
     onRequestForget: () -> Unit,
 ) {
+    val isTv = LocalIsTelevision.current
     val contentPadding =
         rememberDishClearedContentPadding(
-            start = DishSpace.s8,
+            start = if (isTv) 0.dp else DishSpace.s8,
             top = topBarPadding + DishSpace.s6,
-            end = DishSpace.s8,
-            baseBottom = DishSpace.s6,
+            end = if (isTv) 0.dp else DishSpace.s8,
+            baseBottom = if (isTv) TV_SAFE_VERTICAL else DishSpace.s6,
         )
     LazyColumn(
         state = listState,
@@ -231,8 +281,16 @@ private fun PcDetailBody(
                 liveTelemetryCard()
             }
         }
-        item(key = "pointer", contentType = "pc_pointer_card") {
-            PcPointerCard(ui = ui, onOpenMouse = { onIntent(PcDetailIntent.OpenMouse) })
+        if (!isTv) {
+            item(key = "pointer", contentType = "pc_pointer_card") {
+                PcPointerCard(ui = ui, onOpenMouse = { onIntent(PcDetailIntent.OpenMouse) })
+            }
+        }
+        val screenAndSound = ui.screenAndSound
+        if (screenAndSound != null) {
+            item(key = "screen_and_sound", contentType = "pc_screen_and_sound_card") {
+                PcScreenAndSoundCard(ui = screenAndSound, onIntent = onIntent)
+            }
         }
         if (ui.tofuFingerprint != null) {
             item(key = "security", contentType = "pc_security_card") {
@@ -240,22 +298,36 @@ private fun PcDetailBody(
             }
         }
         item(key = "actions", contentType = "pc_management_card") {
-            PcManagementCard(
-                canDisconnect = ui.canDisconnect,
-                disconnectLabelRes = ui.disconnectLabelRes,
-                canEditAddress = ui.canEditAddress,
-                canCopyAddress = !ui.address.isNullOrBlank(),
-                canForget = ui.canForget,
-                canPinShortcut = ui.canPinShortcut,
-                onDisconnect = { onIntent(PcDetailIntent.Disconnect) },
-                onEditAddress = { onIntent(PcDetailIntent.EditAddress) },
-                onCopyAddress = { onIntent(PcDetailIntent.CopyAddress) },
-                onInspect = { onIntent(PcDetailIntent.InspectHost) },
-                onPinShortcut = { onIntent(PcDetailIntent.PinToHomeScreen) },
-                onRequestForget = onRequestForget,
-            )
+            PcDetailManagementItem(ui = ui, onIntent = onIntent, onRequestForget = onRequestForget)
         }
     }
+}
+
+@Composable
+private fun PcDetailManagementItem(
+    ui: PcDetailUi,
+    onIntent: (PcDetailIntent) -> Unit,
+    onRequestForget: () -> Unit,
+) {
+    if (ui.disconnectTvStaysNote != null && ui.canDisconnect) {
+        PcManagementCardWithTvNote(ui, ui.disconnectTvStaysNote, onIntent, onRequestForget)
+        return
+    }
+    val isTv = LocalIsTelevision.current
+    PcManagementCard(
+        canDisconnect = ui.canDisconnect,
+        disconnectLabelRes = ui.disconnectLabelRes,
+        canEditAddress = ui.canEditAddress,
+        canCopyAddress = !isTv && !ui.address.isNullOrBlank(),
+        canForget = ui.canForget,
+        canPinShortcut = !isTv && ui.canPinShortcut,
+        onDisconnect = { onIntent(PcDetailIntent.Disconnect) },
+        onEditAddress = { onIntent(PcDetailIntent.EditAddress) },
+        onCopyAddress = { onIntent(PcDetailIntent.CopyAddress) },
+        onInspect = { onIntent(PcDetailIntent.InspectHost) },
+        onPinShortcut = { onIntent(PcDetailIntent.PinToHomeScreen) },
+        onRequestForget = onRequestForget,
+    )
 }
 
 @Composable
@@ -271,10 +343,12 @@ private fun PcStatusAndSlotsCard(
             DishStatusMark(mark = ui.status.mark, tone = ui.status.tone)
             DishText(text = ui.status.label, style = DishType.detail, color = DishTheme.colors.onSurface)
         }
-        Spacer(modifier = Modifier.height(DishSpace.s4))
-        DishEyebrow(text = stringResource(id = R.string.dish_session))
-        Spacer(modifier = Modifier.height(DishSpace.s2))
-        DishText(text = ui.sessionSummary, style = DishType.detail, color = DishTheme.colors.onSurface)
+        if (ui.sessionSummary.isNotBlank()) {
+            Spacer(modifier = Modifier.height(DishSpace.s4))
+            DishEyebrow(text = stringResource(id = R.string.dish_session))
+            Spacer(modifier = Modifier.height(DishSpace.s2))
+            DishText(text = ui.sessionSummary, style = DishType.detail, color = DishTheme.colors.onSurface)
+        }
         if (ui.showSlotMeter && ui.maxSlots > 0) {
             Spacer(modifier = Modifier.height(DishSpace.s4))
             DishSlotMeter(ownSlots = ui.ownSlots, otherSlots = ui.otherSlots, maxSlots = ui.maxSlots)
@@ -487,8 +561,9 @@ internal fun ConfirmForgetPcDialog(
     boundControllerNames: DishList<String>,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
+    alsoStopsTvNote: String? = null,
 ) {
-    val body =
+    val baseBody =
         if (boundControllerNames.isEmpty()) {
             stringResource(id = R.string.pc_forget_confirm_body_plain, pcName)
         } else {
@@ -498,6 +573,7 @@ internal fun ConfirmForgetPcDialog(
                 boundControllerNames.joinToString(separator = ", "),
             )
         }
+    val body = if (alsoStopsTvNote != null) "$baseBody\n\n$alsoStopsTvNote" else baseBody
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { DishText(text = stringResource(id = R.string.pc_forget_confirm_title, pcName), style = DishType.heading) },
@@ -516,12 +592,4 @@ internal fun ConfirmForgetPcDialog(
             )
         },
     )
-}
-
-private fun confirmForgetAndClose(
-    dismiss: () -> Unit,
-    onConfirm: () -> Unit,
-) {
-    dismiss()
-    onConfirm()
 }

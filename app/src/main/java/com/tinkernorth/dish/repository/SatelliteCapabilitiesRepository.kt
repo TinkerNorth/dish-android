@@ -104,6 +104,7 @@ class SatelliteCapabilitiesRepository
                 speaker = probed.controllerSpeaker,
                 hapticAudio = probed.controllerHapticAudio,
             )
+            hostFeaturesStore.noteScreen(satelliteId, screen = probed.screen, sound = probed.sound)
             hostFeaturesStore.noteHostRuntime(
                 satelliteId,
                 mouseControlDenyReason = probed.mouseControlDenyReason,

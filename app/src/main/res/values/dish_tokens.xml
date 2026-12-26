@@ -32,6 +32,7 @@
     <color name="dish_pulse_fill">#1FB83B77</color>
     <color name="dish_brand_glyph">#FF2F7E96</color>
     <color name="dish_scrim">#8F060818</color>
+    <color name="dish_picture_ground">#FF000000</color>
     <color name="dish_hover_wash">#140C1430</color>
     <color name="dish_press_wash">#1F0C1430</color>
     <color name="dish_dim_background">#FF000000</color>

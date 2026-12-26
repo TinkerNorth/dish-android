@@ -86,7 +86,7 @@ class HostCapabilitiesProbe
                 val handle = conn.handle
                 if (handle < 0 || handle == probedHandle) return
                 probedHandle = handle
-                capabilitiesRepo.refresh(conn.server.value, id)
+                if (capabilitiesRepo.refresh(conn.server.value, id) != null) satellite.askForTheScreenOnce(id)
             }
         }
     }

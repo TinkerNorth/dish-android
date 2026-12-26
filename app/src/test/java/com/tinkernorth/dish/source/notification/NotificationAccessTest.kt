@@ -46,14 +46,15 @@ class NotificationAccessTest {
 
     @Test
     fun `every channel has an id of its own, and they are the ids phones already hold`() {
-        assertEquals(listOf("dish.streaming", "dish.moonlight", "dish.leaving"), DISH_CHANNELS.map(ChannelSpec::id))
+        assertEquals(listOf("dish.streaming", "dish.sound", "dish.moonlight", "dish.leaving"), DISH_CHANNELS.map(ChannelSpec::id))
     }
 
     @Test
-    fun `the two session channels are quiet, and the leaving one pops up without a sound`() {
+    fun `the session channels are quiet, and the leaving one pops up without a sound`() {
         val byId = DISH_CHANNELS.associateBy(ChannelSpec::id)
 
         assertEquals(NotificationManager.IMPORTANCE_LOW, byId.getValue(STREAMING_CHANNEL).importance)
+        assertEquals(NotificationManager.IMPORTANCE_LOW, byId.getValue(SOUND_CHANNEL).importance)
         assertEquals(NotificationManager.IMPORTANCE_LOW, byId.getValue(MOONLIGHT_CHANNEL).importance)
         assertEquals(NotificationManager.IMPORTANCE_HIGH, byId.getValue(LEAVING_CHANNEL).importance)
         assertTrue(byId.getValue(LEAVING_CHANNEL).isSilent)

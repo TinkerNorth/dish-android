@@ -63,3 +63,12 @@ description = "The diagnostics bundle test holds a made-up pairing key, fingerpr
 paths = [
     '''^app/src/test/java/com/tinkernorth/dish/composer/DiagnosticsBundleTest\.kt$''',
 ]
+
+[[allowlists]]
+description = "The media lane's published test vectors: the two keys derived from the reference's counting pairing key (tools/screen-reference), as they are and as the branch's first commits had them. Scoped to the values, so any other key in that file is still reported."
+regexes = [
+    '''^f9ee8c26c0e673dfe2c46808bbcd8ce55423546ac2467947243f11e3c5a02acc$''',
+    '''^e248be039832766929b6a930dbe215fe5f1df2ce1e788bdd3797ae65065d5e5a$''',
+    '''^c4c2b0af90be914f70d0fe44bd177601b8c9d7acd2d7103bb640ed22c6f06e7c$''',
+    '''^7de7cdc440f47cd12f04464deedbb7dd14a5d6a75a388127925909534af80cfa$''',
+]

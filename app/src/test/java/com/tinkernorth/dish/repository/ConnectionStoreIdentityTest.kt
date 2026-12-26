@@ -16,7 +16,14 @@ class ConnectionStoreIdentityTest {
         val satellites = RememberedSatelliteRepository(ctx, json)
         val bt = RememberedBtRepository(ctx, json)
         val keys = SatelliteSharedKeyRepository(ctx, ReversingSealer())
-        return ConnectionStore(satellites, bt, keys, SatellitePinRepository(ctx))
+        return ConnectionStore(
+            satellites,
+            bt,
+            keys,
+            SatellitePinRepository(ctx),
+            RememberedScreenGrantRepository(ctx, json),
+            RememberedScreenAppsRepository(ctx, json),
+        )
     }
 
     private fun server(
@@ -34,6 +41,44 @@ class ConnectionStoreIdentityTest {
         assertEquals(1, store.remembered().size)
         assertEquals("satellite:mid:m1", store.remembered().single().id)
         assertEquals("10.0.0.99", store.remembered().single().ip)
+    }
+
+    private val granted = RememberedScreenGrant("satellite:mid:m1", granted = true)
+
+    @Test
+    fun `what a PC answered about its screen goes with its key and with its row`() {
+        val store = newStore()
+        store.screenGrants.put(granted)
+        store.screenGrants.put(granted.copy(id = "satellite:mid:m2"))
+        store.forgetSatelliteSharedKey("satellite:mid:m1")
+        assertEquals(setOf("satellite:mid:m2"), store.screenGrants.entries.value.keys)
+        store.forgetSatellite("satellite:mid:m2", reachedAt = null)
+        assertEquals(emptyMap<String, RememberedScreenGrant>(), store.screenGrants.entries.value)
+    }
+
+    @Test
+    fun `what a PC answered about its screen follows it to a new id`() {
+        val store = newStore()
+        store.rememberSatellite(server(machineId = "", ip = "10.0.0.5"))
+        val legacy = store.remembered().single().id
+        store.screenGrants.put(RememberedScreenGrant(legacy, granted = false, denyReason = "disabledByHost"))
+        store.rememberSatellite(server(machineId = "m1", ip = "10.0.0.5"))
+        val stable = "satellite:mid:m1"
+        assertEquals(
+            mapOf(stable to RememberedScreenGrant(stable, granted = false, denyReason = "disabledByHost")),
+            store.screenGrants.entries.value,
+        )
+    }
+
+    @Test
+    fun `what a PC answered about its screen follows an address typed by hand`() {
+        val store = newStore()
+        store.rememberSatellite(server(machineId = "", ip = "10.0.0.5"))
+        val before = store.remembered().single().id
+        store.screenGrants.put(RememberedScreenGrant(before, granted = true))
+        store.updateSatelliteAddress(before, "10.0.0.6", udpPort = 9876, httpPort = 9443, pairPort = 9443)
+        val after = store.remembered().single().id
+        assertEquals(mapOf(after to RememberedScreenGrant(after, granted = true)), store.screenGrants.entries.value)
     }
 
     @Test

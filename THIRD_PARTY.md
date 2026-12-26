@@ -13,9 +13,10 @@ C libraries `app/src/main/cpp/CMakeLists.txt` fetches and links statically into
 
 - **libopus** (`opus-1.6.1`, https://opus-codec.org): the controller-audio codec. The pad's
   microphone is encoded to Opus before it leaves the device and the pad's speaker stream is
-  decoded on arrival (satellite `docs/contract.md` §Controller audio). Licensed BSD-3-Clause.
+  decoded on arrival (satellite `docs/contract.md` §Controller audio), as is a PC's own sound.
+  Licensed BSD-3-Clause.
 - **libsodium** (`1.0.22`, https://libsodium.org): ChaCha20-Poly1305 for the encrypted UDP
-  wire protocol. Licensed ISC.
+  wire protocol, and AES-256-GCM for a PC's picture and sound where the CPU has the instructions. Licensed ISC.
 
 ```
 Copyright 2001-2023 Xiph.Org, Skype Limited, Octasic,

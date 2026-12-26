@@ -20,9 +20,11 @@ import com.tinkernorth.dish.di.MainDispatcher
 import com.tinkernorth.dish.source.audio.MicCapturePlan
 import com.tinkernorth.dish.source.audio.MicIndicatorState
 import com.tinkernorth.dish.source.audio.micIndicatorStateOf
+import com.tinkernorth.dish.source.notification.NotificationAccess
 import com.tinkernorth.dish.source.notification.NotificationAccessSource
 import com.tinkernorth.dish.source.notification.StoppedNotice
 import com.tinkernorth.dish.source.system.TileSupport
+import com.tinkernorth.dish.source.system.isTelevision
 import com.tinkernorth.dish.source.system.tileSupportFor
 import com.tinkernorth.dish.source.usb.UsbController
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
@@ -50,6 +52,8 @@ class StreamingService : Service() {
 
     @Inject lateinit var micCapture: MicCaptureComposer
 
+    @Inject lateinit var soundAlone: SoundAloneCoordinator
+
     @Inject lateinit var liveness: StreamingServiceLiveness
 
     @Inject lateinit var crashReporting: CrashReportingController
@@ -65,45 +69,31 @@ class StreamingService : Service() {
     @Inject @MainDispatcher
     lateinit var main: CoroutineDispatcher
 
-    // What the service watches, its snapshot observer: ended when it goes quiet, even when that
-    // happens inside the observer's first look, before the launch has returned.
     private val watching = Job()
 
-    // Everything below is read and written on the main thread, the snapshot observer included, so
-    // a stop and a post can never cross.
-
+    // Main-thread only state.
     private var phase = ServicePhase.STARTING
-
-    // The microphone type bit we last actually asserted. The service type only changes through
-    // another startForeground call, so this is what tells us when one is due.
-    private var micTypeHeld = false
-
-    // When background play began, for the notification's timer; null while there is none.
+    private var declaredMode = ForegroundMode.None
+    private var foregroundNotificationId: Int? = null
     private var awaySinceMs: Long? = null
-
-    // What the notification said when a person swiped it away; null while it has not been.
     private var swipedAwaySaying: StreamingBodyKind? = null
-
     private var cachedTileSupport: TileSupport? = null
+    private var lastPostedControllerKey: PostedControllerKey? = null
+    private var lastPostedSoundKey: Pair<SoundAloneState, NotificationAccess>? = null
+    private var lastNotificationAccess: NotificationAccess = NotificationAccess.ALLOWED
 
-    // Into the foreground before anything else on the main thread can reach this service: Stop
-    // must never find it still owing Android the foreground start the controller asked for, since
-    // Android crashes an app whose service ends before it answers one.
     override fun onCreate() {
         super.onCreate()
+        if (isTelevision()) {
+            stopSelf()
+            return
+        }
         cachedTileSupport =
             tileSupportFor(Build.VERSION.SDK_INT, packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE))
         handle.attach(this)
         enterTheForeground()
     }
 
-    // Held Direct claims keep the service up on their own: nothing streams once streaming has
-    // stopped, but a claimed pad still needs this process alive for its eventual device-side
-    // restore. Collected on the main thread for as long as the service is in the foreground, not
-    // while a screen is up, so a background unplug or release still reaches the stop in refresh;
-    // the process scope lends it only its error handling. A notification Android would not show
-    // is posted again the moment a person allows it: nothing else would put it in the shade until
-    // the stream next changed.
     private fun observeServiceSnapshot() {
         combine(
             play.state,
@@ -111,13 +101,22 @@ class StreamingService : Service() {
             hub.connections,
             usbGamepadManager.controllersByUnit,
             micCapture.state,
-            ::snapshotOf,
-        ).combine(notificationAccess.state) { snapshot, _ -> snapshot }
+            ::baseSnapshotOf,
+        ).combine(soundAlone.state) { base, sound -> base.copy(soundAlone = sound) }
+            .combine(notificationAccess.state, ::noteNotificationAccess)
             .onEach(::refresh)
             .launchIn(processScope() + main + watching)
     }
 
-    private fun snapshotOf(
+    private fun noteNotificationAccess(
+        snapshot: StreamingSnapshot,
+        access: NotificationAccess,
+    ): StreamingSnapshot {
+        lastNotificationAccess = access
+        return snapshot
+    }
+
+    private fun baseSnapshotOf(
         state: PlayState,
         run: StreamingRun,
         conns: List<ConnectionSummary>,
@@ -135,13 +134,13 @@ class StreamingService : Service() {
     )
 
     private fun snapshotNow(): StreamingSnapshot =
-        snapshotOf(
+        baseSnapshotOf(
             play.state.value,
             streaming.run.value,
             hub.connections.value,
             usbGamepadManager.controllersByUnit.value,
             micCapture.state.value,
-        )
+        ).copy(soundAlone = soundAlone.state.value)
 
     override fun onDestroy() {
         handle.detach(this)
@@ -162,11 +161,9 @@ class StreamingService : Service() {
             ServiceAnswer.PROMOTE -> reassert()
             ServiceAnswer.HAND_TO_THE_BUTTONS -> actions.handle(command)
         }
-        // START_NOT_STICKY: tightly coupled to process state; an OS-respawned bare service helps nobody.
         return START_NOT_STICKY
     }
 
-    // A refused declaration has already ended the service.
     private fun enterTheForeground() {
         if (!declare(snapshotNow())) return
         phase = servicePhaseAfter(phase, ServiceEvent.PROMOTED)
@@ -174,62 +171,170 @@ class StreamingService : Service() {
         observeServiceSnapshot()
     }
 
-    // The controller's start, answered again while the service is in the foreground, as every
-    // startForegroundService is owed; a stopping service has nothing left to declare.
     private fun reassert() {
         if (postsIn(phase)) declare(snapshotNow())
     }
 
-    // Stop's first step for the service, and its own end: nothing is posted after this, and the
-    // notification goes now, on purpose, not whenever Android tears the service down.
     internal fun quiet() {
         phase = servicePhaseAfter(phase, ServiceEvent.STOP)
         watching.cancel()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        val nm = notificationManager()
+        nm.cancel(STREAMING_NOTIFICATION_ID)
+        if (soundAlone.state.value == SoundAloneState.Hidden) {
+            nm.cancel(SOUND_NOTIFICATION_ID)
+        }
+        foregroundNotificationId = null
+        declaredMode = ForegroundMode.None
+        lastPostedControllerKey = null
+        lastPostedSoundKey = null
     }
 
     internal fun letGo() = stopSelf()
 
     internal fun noteDismissal() {
-        if (postsIn(phase)) swipedAwaySaying = noticeFor(snapshotNow()).kind
+        if (postsIn(phase)) {
+            swipedAwaySaying = noticeFor(snapshotNow()).kind
+            lastPostedControllerKey = null
+        }
     }
 
     private fun refresh(snapshot: StreamingSnapshot) {
         if (!postsIn(phase)) return
-        when (refreshActionFor(snapshot, micTypeHeld)) {
+        when (refreshActionFor(snapshot, declaredMode)) {
             RefreshAction.STOP -> stopSayingWhy(snapshot)
             RefreshAction.REDECLARE -> declare(snapshot)
             RefreshAction.NOTIFY -> postUnlessSwipedAway(snapshot)
         }
     }
 
-    // Declaring the foreground state shows the notification whatever was swiped before. A refused
-    // declaration ends the service the way Stop does, so nothing it posted before outlives it.
     private fun declare(snapshot: StreamingSnapshot): Boolean {
         swipedAwaySaying = null
-        val declared = startInForeground(notificationFor(snapshot), snapshot.micArmed)
+        lastPostedControllerKey = null
+        lastPostedSoundKey = null
+        val effective = effectiveForegroundModeFor(snapshot)
+        val token = soundAlone.syncSessionToken(snapshot.soundAlone)
+        val foregroundId = if (effective.controllers) STREAMING_NOTIFICATION_ID else SOUND_NOTIFICATION_ID
+        val controllerNotice = if (effective.controllers) noticeFor(snapshot) else null
+        val primaryNotification =
+            if (controllerNotice != null) {
+                streamingNotification(this, snapshot, controllerNotice)
+            } else {
+                soundNotification(this, snapshot.soundAlone, token)
+            }
+        val declared = startInForeground(foregroundId, primaryNotification, effective)
         if (!declared) {
             quiet()
             letGo()
+            return false
         }
-        return declared
+        if (controllerNotice != null) {
+            lastPostedControllerKey = controllerKeyFor(snapshot, controllerNotice)
+        } else {
+            lastPostedSoundKey = snapshot.soundAlone to lastNotificationAccess
+        }
+        reconcileSecondaryNotifications(snapshot, foregroundId, token)
+        return true
+    }
+
+    private fun reconcileSecondaryNotifications(
+        snapshot: StreamingSnapshot,
+        foregroundId: Int,
+        token: android.media.session.MediaSession.Token?,
+    ) {
+        val nm = notificationManager()
+        if (foregroundId != STREAMING_NOTIFICATION_ID) {
+            nm.cancel(STREAMING_NOTIFICATION_ID)
+            lastPostedControllerKey = null
+        }
+        if (foregroundId == SOUND_NOTIFICATION_ID) return
+        when (snapshot.soundAlone) {
+            SoundAloneState.Hidden -> {
+                nm.cancel(SOUND_NOTIFICATION_ID)
+                lastPostedSoundKey = null
+            }
+            is SoundAloneState.Playing,
+            is SoundAloneState.Paused,
+            -> {
+                nm.notify(SOUND_NOTIFICATION_ID, soundNotification(this, snapshot.soundAlone, token))
+                lastPostedSoundKey = snapshot.soundAlone to lastNotificationAccess
+            }
+        }
     }
 
     private fun postUnlessSwipedAway(snapshot: StreamingSnapshot) {
-        val notice = noticeFor(snapshot)
-        if (!postsAfterDismissal(swipedAwaySaying, notice.kind)) return
-        swipedAwaySaying = null
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.notify(STREAMING_NOTIFICATION_ID, streamingNotification(this, snapshot, notice))
+        val nm = notificationManager()
+        val token = soundAlone.syncSessionToken(snapshot.soundAlone)
+        if (snapshot.hasControllerWork) {
+            val notice = noticeFor(snapshot)
+            val key = controllerKeyFor(snapshot, notice)
+            if (postsAfterDismissal(swipedAwaySaying, notice.kind) && key != lastPostedControllerKey) {
+                swipedAwaySaying = null
+                lastPostedControllerKey = key
+                nm.notify(STREAMING_NOTIFICATION_ID, streamingNotification(this, snapshot, notice))
+            }
+        }
+        when (snapshot.soundAlone) {
+            SoundAloneState.Hidden -> {
+                if (lastPostedSoundKey != null) {
+                    nm.cancel(SOUND_NOTIFICATION_ID)
+                    lastPostedSoundKey = null
+                }
+            }
+            is SoundAloneState.Playing,
+            is SoundAloneState.Paused,
+            -> {
+                val soundKey = snapshot.soundAlone to lastNotificationAccess
+                if (soundKey != lastPostedSoundKey) {
+                    lastPostedSoundKey = soundKey
+                    nm.notify(SOUND_NOTIFICATION_ID, soundNotification(this, snapshot.soundAlone, token))
+                }
+            }
+        }
     }
+
+    private fun controllerKeyFor(
+        snapshot: StreamingSnapshot,
+        notice: StreamingNotice,
+    ): PostedControllerKey =
+        PostedControllerKey(
+            notice = notice,
+            streamingSlots = snapshot.streamingSlots,
+            waitingSlots = snapshot.waitingSlots,
+            primaryLabel = primaryLabelFor(snapshot.connections),
+            waitingHost = snapshot.waitingHost,
+            micState = snapshot.micState,
+            access = lastNotificationAccess,
+        )
 
     private fun stopSayingWhy(snapshot: StreamingSnapshot) {
         if (leavesAStoppedNotice(snapshot)) stoppedNotice.post()
-        quiet()
+        val paused = snapshot.soundAlone as? SoundAloneState.Paused
+        if (paused != null) {
+            detachForPausedSound(paused)
+        } else {
+            quiet()
+        }
         letGo()
     }
 
-    private fun notificationFor(snapshot: StreamingSnapshot): Notification = streamingNotification(this, snapshot, noticeFor(snapshot))
+    private fun detachForPausedSound(paused: SoundAloneState.Paused) {
+        phase = servicePhaseAfter(phase, ServiceEvent.STOP)
+        watching.cancel()
+        val nm = notificationManager()
+        if (foregroundNotificationId == SOUND_NOTIFICATION_ID) {
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_DETACH)
+        } else {
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        }
+        nm.cancel(STREAMING_NOTIFICATION_ID)
+        val token = soundAlone.syncSessionToken(paused)
+        nm.notify(SOUND_NOTIFICATION_ID, soundNotification(this, paused, token))
+        foregroundNotificationId = null
+        declaredMode = ForegroundMode.None
+        lastPostedControllerKey = null
+        lastPostedSoundKey = null
+    }
 
     private fun noticeFor(snapshot: StreamingSnapshot): StreamingNotice {
         awaySinceMs = awaySinceAfter(awaySinceMs, snapshot.away, System.currentTimeMillis())
@@ -241,61 +346,43 @@ class StreamingService : Service() {
             ?: tileSupportFor(Build.VERSION.SDK_INT, packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE))
                 .also { cachedTileSupport = it }
 
-    /**
-     * Declare (or re-declare) the foreground state with the types this service is entitled to hold
-     * right now.
-     *
-     * The microphone type is while-in-use: Android 12+ only lets it start while the app is in the
-     * foreground, and Android 14+ enforces that with an exception. Every path that arms a
-     * microphone here runs from the UI (the binding toggle, its permission prompt, the overlay's
-     * mute button), which is what satisfies the rule. A refusal is still reachable when a held
-     * Direct claim keeps the service alive in the background and a satellite reconnects there, so
-     * a refused microphone type falls back to the type this service can always hold rather than
-     * taking the session down with it.
-     */
     private fun startInForeground(
+        notificationId: Int,
         notification: Notification,
-        micArmed: Boolean,
+        desired: ForegroundMode,
     ): Boolean =
         try {
-            declareFirstGranted(notification, foregroundDeclarationsFor(micArmed))
-            true
+            tryDeclareFirstGranted(foregroundModesFor(desired)) { mode ->
+                declareForeground(notificationId, notification, mode)
+            }
         } catch (e: IllegalStateException) {
-            // A background-initiated FGS start can be refused on Android 12+; the service ends
-            // instead of crashing.
             Log.w(TAG, "foreground start refused: ${e.message}")
             crashReporting.recordNonFatal(e)
             false
         }
 
-    private fun declareFirstGranted(
-        notification: Notification,
-        declarations: List<ForegroundDeclaration>,
-    ) {
-        for (declaration in declarations) {
-            if (declareForeground(notification, declaration.micArmed)) return
-        }
-    }
-
-    /** Returns false when the requested type set was denied; throws only for a refused start. */
     private fun declareForeground(
+        notificationId: Int,
         notification: Notification,
-        micArmed: Boolean,
+        mode: ForegroundMode,
     ): Boolean =
         try {
             ServiceCompat.startForeground(
                 this,
-                STREAMING_NOTIFICATION_ID,
+                notificationId,
                 notification,
-                foregroundServiceTypesForThisApi(Build.VERSION.SDK_INT, micArmed),
+                foregroundServiceTypesForThisApi(Build.VERSION.SDK_INT, mode),
             )
-            micTypeHeld = micArmed
+            foregroundNotificationId = notificationId
+            declaredMode = mode
             true
         } catch (e: SecurityException) {
-            Log.w(TAG, "foreground type (mic=$micArmed) denied: ${e.message}")
+            Log.w(TAG, "foreground type ($mode) denied: ${e.message}")
             crashReporting.recordNonFatal(e)
             false
         }
+
+    private fun notificationManager(): NotificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
     private fun processScope(): CoroutineScope {
         val app = applicationContext as DishApplication
@@ -306,15 +393,31 @@ class StreamingService : Service() {
         const val ACTION_STOP_ALL = "com.tinkernorth.dish.action.STOP_ALL"
         const val ACTION_TOGGLE_MIC = "com.tinkernorth.dish.action.TOGGLE_MIC"
         const val ACTION_NOTICE_DISMISSED = "com.tinkernorth.dish.action.NOTICE_DISMISSED"
+        const val ACTION_TOGGLE_SOUND_PLAY_PAUSE = "com.tinkernorth.dish.action.TOGGLE_SOUND_PLAY_PAUSE"
+        const val ACTION_STOP_SOUND = "com.tinkernorth.dish.action.STOP_SOUND"
+        const val ACTION_DISMISS_PAUSED_SOUND = "com.tinkernorth.dish.action.DISMISS_PAUSED_SOUND"
         private const val TAG = "StreamingService"
     }
 }
+
+private data class PostedControllerKey(
+    val notice: StreamingNotice,
+    val streamingSlots: Int,
+    val waitingSlots: Int,
+    val primaryLabel: String?,
+    val waitingHost: String?,
+    val micState: MicIndicatorState,
+    val access: NotificationAccess,
+)
 
 /** What one start command asks of the service; every unknown action is a re-assert. */
 internal enum class StreamingCommand {
     STOP_ALL,
     TOGGLE_MIC,
     NOTE_DISMISSAL,
+    TOGGLE_SOUND_PLAY_PAUSE,
+    STOP_SOUND,
+    DISMISS_PAUSED_SOUND,
     REASSERT,
 }
 
@@ -323,26 +426,40 @@ internal fun streamingCommandFor(action: String?): StreamingCommand =
         StreamingService.ACTION_STOP_ALL -> StreamingCommand.STOP_ALL
         StreamingService.ACTION_TOGGLE_MIC -> StreamingCommand.TOGGLE_MIC
         StreamingService.ACTION_NOTICE_DISMISSED -> StreamingCommand.NOTE_DISMISSAL
+        StreamingService.ACTION_TOGGLE_SOUND_PLAY_PAUSE -> StreamingCommand.TOGGLE_SOUND_PLAY_PAUSE
+        StreamingService.ACTION_STOP_SOUND -> StreamingCommand.STOP_SOUND
+        StreamingService.ACTION_DISMISS_PAUSED_SOUND -> StreamingCommand.DISMISS_PAUSED_SOUND
         else -> StreamingCommand.REASSERT
     }
 
-// What the service does with a start: the controller's plain start asks it into the foreground; a
-// button's action, from an older build's notification, goes where the buttons' broadcasts go.
+internal fun effectiveForegroundModeFor(snapshot: StreamingSnapshot): ForegroundMode {
+    val desired = desiredForegroundModeFor(snapshot)
+    return when {
+        desired.hasAny -> desired
+        snapshot.soundAlone !is SoundAloneState.Hidden -> ForegroundMode(sound = true)
+        else -> ForegroundMode(controllers = true)
+    }
+}
+
+internal fun tryDeclareFirstGranted(
+    modes: List<ForegroundMode>,
+    attempt: (ForegroundMode) -> Boolean,
+): Boolean = modes.any(attempt)
+
 internal enum class ServiceAnswer { PROMOTE, HAND_TO_THE_BUTTONS }
 
 internal fun serviceAnswerFor(command: StreamingCommand): ServiceAnswer =
     when (command) {
         StreamingCommand.REASSERT -> ServiceAnswer.PROMOTE
-        StreamingCommand.STOP_ALL, StreamingCommand.TOGGLE_MIC, StreamingCommand.NOTE_DISMISSAL -> ServiceAnswer.HAND_TO_THE_BUTTONS
+        StreamingCommand.STOP_ALL,
+        StreamingCommand.TOGGLE_MIC,
+        StreamingCommand.NOTE_DISMISSAL,
+        StreamingCommand.TOGGLE_SOUND_PLAY_PAUSE,
+        StreamingCommand.STOP_SOUND,
+        StreamingCommand.DISMISS_PAUSED_SOUND,
+        -> ServiceAnswer.HAND_TO_THE_BUTTONS
     }
 
-/**
- * The notification's mic line and action for one indicator state, or null for none at all: a
- * session with no armed microphone must not mention one, since a mute control with nothing to
- * mute is exactly the unaccountable-microphone impression the service types work to avoid. The
- * action names what the tap DOES, the subtext what the mic IS, and the icon shows the state the
- * tap leads to.
- */
 internal data class MicNotificationUi(
     @param:StringRes val stateRes: Int,
     @param:StringRes val actionRes: Int,

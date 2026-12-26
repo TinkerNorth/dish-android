@@ -7,6 +7,7 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionKind
 import com.tinkernorth.dish.composer.ConnectionSummary
 import com.tinkernorth.dish.composer.LinkState
+import com.tinkernorth.dish.composer.PlayLayer
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.net.DISH_PROTOCOL_SESSION_POINTER
 import com.tinkernorth.dish.source.bluetooth.isBluetoothSessionId
@@ -77,8 +78,20 @@ private fun MainShellController.handleSatelliteAction(row: SatelliteRow.Known) {
             if (remembered != null) openPairing(remembered.toDiscovered())
         }
         PcActionKind.OPEN_MOUSE -> openMouseForSatellite(row)
-        PcActionKind.HOW_TO_UPDATE, PcActionKind.UPDATE_DISH ->
-            hooks.openExternalUrl(deps.context.getString(R.string.url_github))
+        PcActionKind.HOW_TO_UPDATE ->
+            hooks.performSessionAction(
+                ShellSessionAction.OpenExternalUrl(
+                    deps.context.getString(R.string.url_github),
+                    deps.context.getString(R.string.dish_how_to_update),
+                ),
+            )
+        PcActionKind.UPDATE_DISH ->
+            hooks.performSessionAction(
+                ShellSessionAction.OpenExternalUrl(
+                    deps.context.getString(R.string.url_github),
+                    deps.context.getString(R.string.dish_update_dish),
+                ),
+            )
     }
 }
 
@@ -108,6 +121,7 @@ internal fun MainShellController.handlePcDetail(
         PcDetailIntent.EditAddress -> openEditAddressForConnection(connectionId)
         PcDetailIntent.CopyAddress -> copyConnectionAddress(connectionId, connectionsUi)
         is PcDetailIntent.OpenController -> requestOpenEditBinding(intent.slotId)
+        else -> handlePcDetailPlayIntent(connectionId, intent, connectionsUi)
     }
 }
 
@@ -117,7 +131,7 @@ internal fun MainShellController.disconnectConnection(connectionId: String) {
     if (isBluetoothSessionId(connectionId)) deps.btRegistry.disconnect(connectionId)
 }
 
-private fun MainShellController.pairAgainConnection(connectionId: String) {
+internal fun MainShellController.pairAgainConnection(connectionId: String) {
     val rememberedSat = deps.satellite.remembered().firstOrNull { it.id == connectionId }
     if (rememberedSat != null) {
         openPairing(rememberedSat.toDiscovered())
@@ -137,7 +151,11 @@ internal fun MainShellController.openMouseForConnection(
     val liveConns = (connectionsFlow.value as? List<*>)?.filterIsInstance<ConnectionSummary>().orEmpty()
     if (liveConns.isNotEmpty()) {
         val (targetId, slotId) = resolveLiveMouseTarget(connectionId, liveConns, deps.hostFeatures) ?: return
-        deps.nav.toMouse(connectionId = targetId, slotId = slotId)
+        if (isShowingPictureHere(targetId)) {
+            deps.nav.toPlaySurface(connectionId = targetId, initialLayer = PlayLayer.MOUSE)
+        } else {
+            deps.nav.toMouse(connectionId = targetId, slotId = slotId)
+        }
         return
     }
     val target =
@@ -179,5 +197,9 @@ private fun MainShellController.openMouseForSatellite(row: SatelliteRow.Known) {
     val slotId =
         row.summary.boundSlotIds.firstOrNull()
             ?: if (row.sessionScopedPointer) MouseOverlayActivity.SLOT_SESSION_POINTER else return
-    deps.nav.toMouse(connectionId = row.summary.id, slotId = slotId)
+    if (isShowingPictureHere(row.summary.id)) {
+        deps.nav.toPlaySurface(connectionId = row.summary.id, initialLayer = PlayLayer.MOUSE)
+    } else {
+        deps.nav.toMouse(connectionId = row.summary.id, slotId = slotId)
+    }
 }

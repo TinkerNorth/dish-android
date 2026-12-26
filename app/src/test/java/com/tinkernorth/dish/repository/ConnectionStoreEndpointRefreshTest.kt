@@ -18,6 +18,8 @@ class ConnectionStoreEndpointRefreshTest {
             RememberedBtRepository(ctx, json),
             SatelliteSharedKeyRepository(ctx, ReversingSealer()),
             SatellitePinRepository(ctx),
+            RememberedScreenGrantRepository(ctx, json),
+            RememberedScreenAppsRepository(ctx, json),
         )
     }
 

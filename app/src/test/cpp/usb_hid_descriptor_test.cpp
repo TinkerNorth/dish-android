@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <initializer_list>
 #include <vector>
 
 using gamepad::DeviceState;
@@ -1278,6 +1279,104 @@ TEST(HidDescriptor, PushesNestAsDeepAsTheStackAndOneMoreEndsTheParse) {
     const HidLayout overflowed = parsed(tooDeep.data(), tooDeep.size());
     EXPECT_TRUE(overflowed.lx.present);
     EXPECT_FALSE(overflowed.ly.present);
+}
+
+// ---- What one report can hold ------------------------------------------------------------------
+
+namespace {
+
+constexpr uint32_t kLongestReportBits = 65535 * 8;
+
+void put(std::vector<uint8_t>& d, const std::initializer_list<int> bytes) {
+    for (const int b : bytes) d.push_back(static_cast<uint8_t>(b));
+}
+
+// Report Count with four data bytes, then an Input: constant padding, or data fields.
+void putInput(std::vector<uint8_t>& d, const uint32_t count, const bool isPadding) {
+    d.push_back(0x97);
+    for (uint32_t shift = 0; shift < 32; shift += 8) {
+        d.push_back(static_cast<uint8_t>((count >> shift) & 0xFFU));
+    }
+    put(d, {0x81, isPadding ? 0x03 : 0x02});
+}
+
+// Generic Desktop, bits 0..1, one bit a field, and X as the first field.
+std::vector<uint8_t> xInOneBit() {
+    std::vector<uint8_t> d;
+    put(d, {0x05, 0x01, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x09, 0x30});
+    putInput(d, 1, false);
+    return d;
+}
+
+void putY(std::vector<uint8_t>& d) {
+    put(d, {0x09, 0x31});
+    putInput(d, 1, false);
+}
+
+} // namespace
+
+TEST(HidDescriptor, AnInputLongerThanAnyReportEndsTheParseAndKeepsWhatCameBefore) {
+    for (const uint32_t count : {kLongestReportBits, 0xFFFFFFFFU}) {
+        std::vector<uint8_t> d = xInOneBit();
+        put(d, {0x09, 0x40});
+        putInput(d, count, false);
+        putY(d);
+        const HidLayout L = parsed(d.data(), d.size());
+        EXPECT_TRUE(L.lx.present) << count;
+        EXPECT_FALSE(L.ly.present) << count;
+    }
+}
+
+TEST(HidDescriptor, ASizeAndACountThatOverflowTogetherEndTheParse) {
+    std::vector<uint8_t> d = xInOneBit();
+    // 65,536 fields of 65,536 bits: a product that is 0 in 32 bits.
+    put(d, {0x77, 0x00, 0x00, 0x01, 0x00, 0x09, 0x40});
+    putInput(d, 0x10000, false);
+    put(d, {0x75, 0x01});
+    putY(d);
+    const HidLayout L = parsed(d.data(), d.size());
+    EXPECT_TRUE(L.lx.present);
+    EXPECT_FALSE(L.ly.present);
+}
+
+TEST(HidDescriptor, InputsThatTogetherOutgrowTheirReportEndTheParse) {
+    std::vector<uint8_t> d = xInOneBit();
+    putInput(d, kLongestReportBits - 1, true);
+    putY(d);
+    EXPECT_FALSE(parsed(d.data(), d.size()).ly.present);
+}
+
+TEST(HidDescriptor, ALongReportOfAnotherIdTakesNothingFromThisOne) {
+    std::vector<uint8_t> d;
+    put(d, {0x85, 0x01});
+    const std::vector<uint8_t> x = xInOneBit();
+    d.insert(d.end(), x.begin(), x.end());
+    put(d, {0x85, 0x02});
+    putInput(d, kLongestReportBits, true);
+    put(d, {0x85, 0x01});
+    putY(d);
+    const HidLayout L = parsed(d.data(), d.size());
+    ASSERT_TRUE(L.ly.present);
+    EXPECT_EQ(1, L.ly.bitOffset);
+}
+
+TEST(HidDescriptor, AFieldFartherInThanAnOffsetCanNameIsNotMapped) {
+    std::vector<uint8_t> d = xInOneBit();
+    putInput(d, 65534, true);
+    putY(d);
+    EXPECT_EQ(65535, parsed(d.data(), d.size()).ly.bitOffset);
+
+    d = xInOneBit();
+    putInput(d, 65535, true);
+    putY(d);
+    EXPECT_FALSE(parsed(d.data(), d.size()).ly.present);
+
+    // Neither are buttons, nor what follows them in the same Input.
+    d = xInOneBit();
+    putInput(d, 65535, true);
+    put(d, {0x05, 0x09, 0x19, 0x01, 0x29, 0x08});
+    putInput(d, 8, false);
+    EXPECT_EQ(0, parsed(d.data(), d.size()).buttonCount);
 }
 
 // ---- Extended usages (HID 1.11 §6.2.2.8): a four-byte Usage carries its own page --------------

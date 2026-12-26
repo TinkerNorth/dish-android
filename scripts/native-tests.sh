@@ -10,6 +10,10 @@
 #   scripts/native-tests.sh host-tsan  the host tests built with ThreadSanitizer
 #   scripts/native-tests.sh armv7      the tests as 32-bit ARM binaries under qemu-arm; needs
 #                                      g++-arm-linux-gnueabihf and qemu-user
+#   scripts/native-tests.sh fuzz       every libFuzzer target, mutating from its seeds for
+#                                      FUZZ_SECONDS (default 10) each, under ASan + UBSan; needs
+#                                      clang and libclang-rt-18-dev. What a target finds is left in
+#                                      build/native-fuzz/found
 #
 # scripts/native-tests-docker.sh runs this inside a container, for a host that is not Linux.
 set -euo pipefail
@@ -60,8 +64,25 @@ case "${1:-}" in
     file build/native-test-armv7/gamepad_input_test | grep -q 'ELF 32-bit LSB .* ARM'
     ctest --test-dir build/native-test-armv7 --output-on-failure --no-tests=error
     ;;
+  fuzz)
+    CC=clang CXX=clang++ cmake -S app/src/test/cpp -B build/native-fuzz \
+      -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+      -DDISH_FUZZ=ON \
+      -DDISH_BENCH=OFF
+    cmake --build build/native-fuzz --parallel "$JOBS" --target fuzz_seeds \
+      fuzz_hid_descriptor fuzz_usb_parsers fuzz_receive_datagram fuzz_media_lane
+    mkdir -p build/native-fuzz/found
+    for pair in hid_descriptor:hid usb_parsers:usb receive_datagram:wire media_lane:media; do
+      seeds="build/native-fuzz/seeds/${pair##*:}"
+      grown="build/native-fuzz/grown/${pair##*:}"
+      mkdir -p "$grown"
+      build/native-fuzz/"fuzz_${pair%%:*}" -max_total_time="${FUZZ_SECONDS:-10}" -timeout=5 \
+        -rss_limit_mb=2048 -print_final_stats=1 \
+        -artifact_prefix="build/native-fuzz/found/${pair%%:*}-" "$grown" "$seeds"
+    done
+    ;;
   *)
-    echo "usage: native-tests.sh host|host-asan|host-tsan|armv7" >&2
+    echo "usage: native-tests.sh host|host-asan|host-tsan|armv7|fuzz" >&2
     exit 2
     ;;
 esac

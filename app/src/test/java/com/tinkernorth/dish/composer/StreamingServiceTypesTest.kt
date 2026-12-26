@@ -3,6 +3,7 @@
 package com.tinkernorth.dish.composer
 
 import android.content.pm.ServiceInfo
+import android.os.Build
 import com.tinkernorth.dish.source.audio.MicCapturePlan
 import com.tinkernorth.dish.source.audio.MicCaptureTarget
 import org.junit.Assert.assertEquals
@@ -63,6 +64,41 @@ class StreamingServiceTypesTest {
         assertEquals(
             ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
             foregroundServiceTypes(micArmed = MicCapturePlan.IDLE.arming),
+        )
+    }
+
+    @Test
+    fun `sound taken alone uses mediaPlayback only on Q and up`() {
+        assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK, FOREGROUND_TYPE_MEDIA_PLAYBACK)
+        val soundOnly = ForegroundMode(controllers = false, micArmed = false, sound = true)
+        assertEquals(
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+            foregroundServiceTypesForThisApi(Build.VERSION_CODES.Q, soundOnly),
+        )
+        assertEquals(
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+            foregroundServiceTypesForThisApi(Build.VERSION_CODES.R, soundOnly),
+        )
+        assertEquals(FOREGROUND_TYPE_NONE, foregroundServiceTypesForThisApi(Build.VERSION_CODES.P, soundOnly))
+    }
+
+    @Test
+    fun `controllers and sound combine connectedDevice, mediaPlayback, and optional microphone with mic fallback`() {
+        val both = ForegroundMode(controllers = true, micArmed = true, sound = true)
+        assertEquals(
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+            foregroundServiceTypesForThisApi(Build.VERSION_CODES.R, both),
+        )
+        assertEquals(
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+            foregroundServiceTypesForThisApi(Build.VERSION_CODES.Q, both),
+        )
+        assertEquals(
+            listOf(both, ForegroundMode(controllers = true, micArmed = false, sound = true)),
+            foregroundModesFor(both),
         )
     }
 }

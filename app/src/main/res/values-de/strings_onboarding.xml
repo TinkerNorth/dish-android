@@ -60,6 +60,7 @@
 
 
     <string name="settings_section_setup">EINRICHTUNG &amp; HILFE</string>
+    <string name="settings_section_help">HILFE</string>
     <string name="settings_setup_wizard_title">Einrichtungsassistent</string>
     <string name="settings_setup_wizard_body">Verbindung und Controller-Optionen durchgehen. Jederzeit erneut ausführbar.</string>
     <string name="settings_help_title">Hilfe &amp; FAQ</string>

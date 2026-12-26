@@ -84,6 +84,7 @@ internal fun MainShellController.dispatchDeepLink(
     connectionsUi: ConnectionsUiState,
     skipDirtyGuard: Boolean = false,
 ) {
+    if (deps.isTelevision && !isDeepLinkAllowedOnTv(deepLink)) return
     if (!skipDirtyGuard && isEditBindingDirty()) {
         navViewModel.update { it.copy(pendingNavigation = ShellIntent.OpenDeepLink(deepLink)) }
         return
@@ -146,7 +147,9 @@ private fun MainShellController.openPcFromDeepLink(
     connectionsUi: ConnectionsUiState,
 ) {
     if (hasConnectionId(connectionId, connectionsUi)) {
-        reportPcShortcutUsed(deps.context, connectionId)
+        if (!deps.isTelevision) {
+            reportPcShortcutUsed(deps.context, connectionId)
+        }
         handle(ShellIntent.SelectConnection(connectionId))
     } else {
         navigatePlaceFromDeepLink(DishPlace.CONNECTIONS)

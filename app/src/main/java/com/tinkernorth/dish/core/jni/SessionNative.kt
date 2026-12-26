@@ -46,6 +46,14 @@ object SessionNative {
     // Protocol 5 MSG_POINTER_REFUSED state for this session (true while UIPI refusal is active).
     external fun isPointerRefused(handle: Int): Boolean
 
+    // Protocol 6: whether this session holds the `screen` grant, and the screen epoch (u32) last
+    // read. A granted session's heartbeat names the epoch, and only it is handed MSG_SCREEN_STATE.
+    external fun setScreenEpoch(
+        handle: Int,
+        granted: Boolean,
+        epoch: Long,
+    )
+
     // Starts the session's native receive thread, which drains acks, feedback and the close
     // notify until closeSocket stops it. A second call while it runs does nothing.
     external fun startReceive(handle: Int)

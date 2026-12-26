@@ -60,6 +60,7 @@
 
 
     <string name="settings_section_setup">CONFIGURAÇÃO E AJUDA</string>
+    <string name="settings_section_help">AJUDA</string>
     <string name="settings_setup_wizard_title">Guia de configuração</string>
     <string name="settings_setup_wizard_body">Veja as opções de conexão e controle. Pode rodar quantas vezes quiser.</string>
     <string name="settings_help_title">Ajuda e FAQ</string>

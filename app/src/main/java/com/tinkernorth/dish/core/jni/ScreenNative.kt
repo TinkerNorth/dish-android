@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+package com.tinkernorth.dish.core.jni
+
+/**
+ * The viewers of PCs' screens: each a bound socket behind a handle, with at most one stream on it.
+ * Every call is safe from any thread and for a handle already closed, and does nothing for one.
+ */
+object ScreenNative {
+    init {
+        System.loadLibrary("satellite")
+    }
+
+    // The slots readViewer fills, in screen_jni.cpp's order.
+    const val SLOT_PHASE = 0
+    const val SLOT_END_REASON = 1
+    const val SLOT_CANNOT_CAPTURE = 2
+    const val SLOT_DECODER_RUNNING = 3
+    const val SLOT_FRAMES_SHOWN = 4
+    const val SLOT_FRAMES_LOST = 5
+    const val SLOT_FRAMES_REPAIRED = 6
+    const val SLOT_ROUND_TRIP_US = 7
+    const val SLOT_LATENCY_US = 8
+    const val SLOT_BITS_PER_SECOND = 9
+    const val SLOT_DECODER_SPENT = 10
+    const val SLOT_BEHIND = 11
+    const val SLOT_SHOWN_PER_SECOND = 12
+    const val SLOT_COUNT = 13
+
+    // The numbers openStream takes, in screen_jni.cpp's order.
+    const val OPEN_REPORT_EVERY_FRAMES = 0
+    const val OPEN_MAX_FRAME_BYTES = 1
+    const val OPEN_IS_HEVC = 2
+    const val OPEN_WIDTH = 3
+    const val OPEN_HEIGHT = 4
+    const val OPEN_FPS = 5
+    const val OPEN_IS_AES = 6
+    const val OPEN_SOUND_BURST_FRAMES = 7
+    const val OPEN_COUNT = 8
+
+    // Whether this CPU runs AES-256-GCM in hardware, the only way it is ever run.
+    external fun hasHardwareAes(): Boolean
+
+    // 0 when no socket could be bound.
+    external fun bindViewer(): Int
+
+    external fun viewerPort(handle: Int): Int
+
+    // The viewer's secret, for the request that names the viewer to the PC and for nothing else: never
+    // kept, never logged. Null for a handle already closed, as is the tag.
+    external fun viewerSalt(handle: Int): String?
+
+    // What a PC writes on the streams it makes for this viewer.
+    external fun viewerTag(handle: Int): String?
+
+    // False for a stream that was made for another viewer, that this viewer was given before, or that
+    // finds no memory or thread. Ends the stream before it on the same viewer. `numbers` holds the
+    // OPEN_ slots; no frame bytes is a stream of sound alone, and then the decoder and the picture's
+    // size say nothing. Joins the old stream's threads: not for the main thread.
+    external fun openStream(
+        handle: Int,
+        hostIp: String,
+        hostPort: Int,
+        streamId: Long,
+        pairingKey: ByteArray,
+        streamSalt: ByteArray,
+        viewerTag: ByteArray,
+        decoderName: String,
+        numbers: IntArray,
+    ): Boolean
+
+    external fun setSound(
+        handle: Int,
+        on: Boolean,
+    )
+
+    // Stops the picture thread and frees FrameStore buffers on a kept stream that transitioned to
+    // sound-only, keeping audio flowing uninterrupted on the same socket.
+    external fun dropPicture(handle: Int)
+
+    // With null, returns once the decoder has let go of the surface, whatever becomes of the stream
+    // meanwhile, or after a second: what surfaceDestroyed asks of whoever draws on it. It takes an
+    // android.view.Surface or null and nothing else: `core` knows no view types, so
+    // ScreenViewer.setSurface is where it is typed.
+    external fun setSurface(
+        handle: Int,
+        surface: Any?,
+    )
+
+    // Fills `into` (SLOT_COUNT longs); a time not measured yet reads as -1.
+    external fun readViewer(
+        handle: Int,
+        into: LongArray,
+    )
+
+    external fun closeViewer(handle: Int)
+}

@@ -141,6 +141,8 @@ if(SODIUM_HOST_HAVE_TI_MODE)
     target_compile_definitions(sodium_host PRIVATE HAVE_TI_MODE=1)
 endif()
 target_compile_options(sodium_host PRIVATE -O3)
+include("${SATELLITE_CPP}/sodium_aes.cmake")
+dish_enable_sodium_aes(sodium_host)
 
 add_executable(gamepad_input_test
     gamepad_input_test.cpp
@@ -357,6 +359,66 @@ target_compile_options(byte_boundaries_test PRIVATE -Wall -Wextra -Wpedantic -We
 target_link_libraries(byte_boundaries_test PRIVATE GTest::gtest_main fake_satellite dish_core)
 dish_use_controller_tables(byte_boundaries_test)
 
+# The media lane (satellite docs/contract.md, "The media lane"), every unit held to the vectors the
+# reference in tools/screen-reference writes. screen_vectors.h reads its arrays through std::span,
+# so these targets alone are C++20. screen_sender.h is the PC's end, written from the contract
+# rather than from the units it feeds.
+set(SCREEN_SOURCES
+    "${SATELLITE_CPP}/media_crypto.cpp"
+    "${SATELLITE_CPP}/viewer_identity.cpp"
+    "${SATELLITE_CPP}/gf256.cpp"
+    "${SATELLITE_CPP}/shard_rebuild.cpp"
+    "${SATELLITE_CPP}/frame_store.cpp"
+    "${SATELLITE_CPP}/lane_receiver.cpp"
+    "${SATELLITE_CPP}/sound_decoder.cpp"
+    "${SATELLITE_CPP}/sound_thread.cpp"
+    "${SATELLITE_CPP}/picture_thread.cpp"
+    "${SATELLITE_CPP}/waiting_decoder.cpp"
+    "${SATELLITE_CPP}/queue_output.cpp"
+)
+# The socket and its thread sleep on ppoll and an eventfd and read with recvmmsg, as Android can.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    list(APPEND SCREEN_SOURCES
+        "${SATELLITE_CPP}/media_socket.cpp"
+        "${SATELLITE_CPP}/media_receiver.cpp"
+        "${SATELLITE_CPP}/screen_viewer.cpp")
+endif()
+add_library(dish_screen STATIC ${SCREEN_SOURCES})
+add_library(dish_screen_lockstats STATIC ${SCREEN_SOURCES})
+target_compile_definitions(dish_screen_lockstats PUBLIC DISH_LOCK_STATS)
+foreach(screen dish_screen dish_screen_lockstats)
+    target_include_directories(${screen} PUBLIC "${SATELLITE_CPP}")
+    target_compile_options(${screen} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    # Android's x86_64 ABI has SSSE3; a host x86-64 compiler has to be told.
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$" AND NOT MSVC)
+        target_compile_options(${screen} PRIVATE -mssse3)
+    endif()
+    target_link_libraries(${screen} PUBLIC sodium_host opus Threads::Threads)
+endforeach()
+set(SCREEN_UNIT_TESTS replay_window_test media_crypto_test screen_wire_test shard_rebuild_test
+    spsc_ring_test stream_clock_test frame_store_test lane_receiver_test
+    sound_playback_test sound_callbacks_test picture_thread_test decoder_load_test
+    viewer_behind_test viewer_identity_test codec_keys_test
+    media_path_test waiting_decoder_test queue_output_test)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    list(APPEND SCREEN_UNIT_TESTS media_loopback_test screen_viewer_test viewer_shortage_test)
+endif()
+foreach(unit_test ${SCREEN_UNIT_TESTS})
+    add_executable(${unit_test} ${unit_test}.cpp)
+    set_target_properties(${unit_test} PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+    target_include_directories(${unit_test} PRIVATE "${CMAKE_SOURCE_DIR}")
+    target_compile_options(${unit_test} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    target_link_libraries(${unit_test} PRIVATE GTest::gtest_main dish_screen)
+endforeach()
+# The locks and the heap, thread by thread, over a whole stream.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(viewer_laws_test viewer_laws_test.cpp counted_heap.cpp)
+    target_include_directories(viewer_laws_test PRIVATE "${CMAKE_SOURCE_DIR}")
+    target_compile_options(viewer_laws_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    target_link_libraries(viewer_laws_test PRIVATE GTest::gtest_main dish_screen_lockstats)
+    list(APPEND SCREEN_UNIT_TESTS viewer_laws_test)
+endif()
+
 # Deterministic parser fuzz corpus + mutation replay over HID descriptors, all USB/BLE controller
 # decoders, and raw + authenticated wire datagrams (always runs under normal, ASan+UBSan, TSan,
 # and ARMv7 builds).
@@ -369,14 +431,29 @@ target_include_directories(fuzz_corpus_test PRIVATE "${SATELLITE_CPP}" "${CMAKE_
 target_compile_definitions(fuzz_corpus_test PRIVATE
     DISH_FUZZ_CORPUS_DIR="${CMAKE_SOURCE_DIR}/fuzz/corpus")
 target_compile_options(fuzz_corpus_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
-target_link_libraries(fuzz_corpus_test PRIVATE GTest::gtest_main fake_satellite dish_core)
+target_link_libraries(fuzz_corpus_test PRIVATE GTest::gtest_main fake_satellite dish_core dish_screen)
 dish_use_controller_tables(fuzz_corpus_test)
 
 # Optional Clang libFuzzer harnesses for long-running local fuzzing campaigns:
-#   cmake -S app/src/test/cpp -B build/fuzz -DCMAKE_CXX_COMPILER=clang++ -DDISH_FUZZ=ON
+#   CC=clang CXX=clang++ cmake -S app/src/test/cpp -B build/fuzz -DDISH_FUZZ=ON
+#   cmake --build build/fuzz --target fuzz_media_lane fuzz_seeds
+#   build/fuzz/fuzz_media_lane -max_total_time=300 -timeout=5 found build/fuzz/seeds/media
+# The corpus is kept as hex, which means nothing to a target until fuzz_seeds has written its bytes.
 option(DISH_FUZZ "Build Clang libFuzzer targets for HID, USB, and wire parsers" OFF)
 if(DISH_FUZZ)
-    foreach(fuzz_target fuzz_hid_descriptor fuzz_usb_parsers fuzz_receive_datagram)
+    # The code under test is instrumented like the harness: without it the fuzzer sees no coverage
+    # in the libraries, and neither sanitizer looks at them.
+    foreach(fuzzed dish_core dish_screen fake_satellite)
+        target_compile_options(${fuzzed} PRIVATE
+            -fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=all
+            -fno-omit-frame-pointer -g)
+    endforeach()
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_custom_target(fuzz_seeds
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/fuzz/write_seeds.py"
+                "${CMAKE_SOURCE_DIR}/fuzz/corpus" "${CMAKE_BINARY_DIR}/seeds"
+        VERBATIM)
+    foreach(fuzz_target fuzz_hid_descriptor fuzz_usb_parsers fuzz_receive_datagram fuzz_media_lane)
         add_executable(${fuzz_target}
             "fuzz/${fuzz_target}.cpp"
             ${USB_PARSER_SOURCES}
@@ -384,9 +461,10 @@ if(DISH_FUZZ)
         )
         target_include_directories(${fuzz_target} PRIVATE "${SATELLITE_CPP}" "${CMAKE_SOURCE_DIR}")
         target_compile_options(${fuzz_target} PRIVATE
-            -Wall -Wextra -Wpedantic -Werror -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer -g)
+            -Wall -Wextra -Wpedantic -Werror
+            -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g)
         target_link_options(${fuzz_target} PRIVATE -fsanitize=fuzzer,address,undefined)
-        target_link_libraries(${fuzz_target} PRIVATE fake_satellite dish_core)
+        target_link_libraries(${fuzz_target} PRIVATE fake_satellite dish_core dish_screen)
         dish_use_controller_tables(${fuzz_target})
     endforeach()
 endif()
@@ -450,6 +528,9 @@ set(DISH_ALL_FIRST_PARTY_TARGETS
     byte_boundaries_test
     fuzz_corpus_test
     lock_laws_test
+    dish_screen
+    dish_screen_lockstats
+    ${SCREEN_UNIT_TESTS}
 )
 foreach(t ${DISH_ALL_FIRST_PARTY_TARGETS})
     dish_apply_sanitizers(${t})
@@ -498,3 +579,6 @@ gtest_discover_tests(audio_codec_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(bridge_connection_ids_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(byte_boundaries_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(fuzz_corpus_test DISCOVERY_MODE PRE_TEST)
+foreach(unit_test ${SCREEN_UNIT_TESTS})
+    gtest_discover_tests(${unit_test} DISCOVERY_MODE PRE_TEST)
+endforeach()

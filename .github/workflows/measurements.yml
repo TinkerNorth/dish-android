@@ -96,7 +96,7 @@ jobs:
         run: cmake -S app/src/test/cpp -B build/measure -DCMAKE_BUILD_TYPE=Release -DDISH_BENCH_LOCKSTATS=ON
 
       - name: Build the benches and the lock-law test
-        run: cmake --build build/measure --parallel --target bench_send_path bench_send_path_lockstats lock_laws_test
+        run: cmake --build build/measure --parallel "$(nproc)" --target bench_send_path bench_send_path_lockstats lock_laws_test
 
       - name: Lock laws
         run: build/measure/lock_laws_test

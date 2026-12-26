@@ -20,6 +20,7 @@ import com.tinkernorth.dish.source.controllerdb.ControllerDbStatus
 import com.tinkernorth.dish.source.store.DiagnosticsLogEntry
 import com.tinkernorth.dish.source.store.LatencyProfilingStore
 import com.tinkernorth.dish.source.system.WifiLink
+import com.tinkernorth.dish.source.system.isTelevision
 import com.tinkernorth.dish.source.system.wifiBandForFrequency
 import com.tinkernorth.dish.ui.common.BaseGamepadHostActivity
 import com.tinkernorth.dish.ui.common.DishNavigator
@@ -64,6 +65,7 @@ class DiagnosticsActivity : BaseGamepadHostActivity() {
         binding.sectionLatency.labelSection.setText(R.string.diagnostics_section_latency)
         binding.sectionEvents.labelSection.setText(R.string.diagnostics_section_events)
         binding.btnCopyEvents.setOnClickListener { copyEventsToClipboard() }
+        if (isTelevision()) applyTvDiagnosticsOmissions()
 
         // Seed the switch synchronously BEFORE the listener exists: the collector below runs
         // async (onStart), so with profiling already on, its first emission would flip a live
@@ -95,17 +97,33 @@ class DiagnosticsActivity : BaseGamepadHostActivity() {
 
     // ── Radios ──────────────────────────────────────────────────────────────
 
+    private fun applyTvDiagnosticsOmissions() {
+        binding.sectionControllerDb.root.visibility = View.GONE
+        binding.containerControllerDb.visibility = View.GONE
+        binding.btnControllerDbCheckNow.visibility = View.GONE
+        binding.sectionControllers.root.visibility = View.GONE
+        binding.containerControllers.visibility = View.GONE
+        binding.sectionLatency.root.visibility = View.GONE
+        binding.cardLatency.visibility = View.GONE
+    }
+
     private fun renderRadios(overview: Overview) {
         val specs =
-            listOf(
-                DiagCardSpec(key = "wifi", title = getString(R.string.diagnostics_wifi), lines = wifiLines(overview.radios)),
-                DiagCardSpec(
-                    key = "bluetooth",
-                    title = getString(R.string.overlay_connection_kind_bluetooth),
-                    lines = bluetoothLines(overview.radios, overview.controllers, overview.hosts),
-                ),
-                DiagCardSpec(key = "usb", title = getString(R.string.diagnostics_radio_usb), lines = usbLines(overview.controllers)),
-            )
+            if (isTelevision()) {
+                listOf(
+                    DiagCardSpec(key = "wifi", title = getString(R.string.diagnostics_wifi), lines = wifiLines(overview.radios)),
+                )
+            } else {
+                listOf(
+                    DiagCardSpec(key = "wifi", title = getString(R.string.diagnostics_wifi), lines = wifiLines(overview.radios)),
+                    DiagCardSpec(
+                        key = "bluetooth",
+                        title = getString(R.string.overlay_connection_kind_bluetooth),
+                        lines = bluetoothLines(overview.radios, overview.controllers, overview.hosts),
+                    ),
+                    DiagCardSpec(key = "usb", title = getString(R.string.diagnostics_radio_usb), lines = usbLines(overview.controllers)),
+                )
+            }
         binding.containerRadios.renderKeyedCards(specs)
     }
 

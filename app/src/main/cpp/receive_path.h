@@ -32,6 +32,7 @@ class FeedbackSink {
     virtual void audio(int handle, int lane, const dish_wire::AudioFrameHeader& header,
                        const uint8_t* opus, size_t opusLen) = 0;
     virtual void pointerRefused(int handle, bool refused) = 0;
+    virtual void screenState(int handle, uint32_t epoch) = 0;
 
   protected:
     ~FeedbackSink() = default;

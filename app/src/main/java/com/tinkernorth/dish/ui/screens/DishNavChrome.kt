@@ -64,6 +64,7 @@ import com.tinkernorth.dish.ui.kit.DishVerticalDivider
 import com.tinkernorth.dish.ui.kit.DishWindowMetrics
 import com.tinkernorth.dish.ui.kit.LocalDishBottomChromeClearance
 import com.tinkernorth.dish.ui.kit.LocalDishWindowMetrics
+import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.STANDARD_BOTTOM_BAR_HEIGHT
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
 import com.tinkernorth.dish.ui.kit.dishFocusRing
@@ -99,6 +100,7 @@ fun DishAppChrome(
     content: @Composable (compactUpdateSlot: (@Composable () -> Unit)?) -> Unit,
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
+        val isTv = LocalIsTelevision.current
         val metrics = currentDishWindowMetrics()
         val compactUpdateSlot =
             remember(updateChip, metrics.isCompactHeight, onOpenUpdate, onDismissUpdate) {
@@ -110,7 +112,16 @@ fun DishAppChrome(
                 )
             }
         CompositionLocalProvider(LocalDishWindowMetrics provides metrics) {
-            if (metrics.navChromeKind == DishNavChromeKind.NAVIGATION_RAIL) {
+            if (isTv) {
+                DishTvDrawerShell(
+                    selectedPlace = selectedPlace,
+                    snackbarHostState = snackbarHostState,
+                    hasOpenModal = LocalTvShellHasOpenModal.current,
+                    hasOpenDetail = LocalTvShellDetailOpen.current,
+                    onSelectPlace = onSelectPlace,
+                    content = { content(compactUpdateSlot) },
+                )
+            } else if (metrics.navChromeKind == DishNavChromeKind.NAVIGATION_RAIL) {
                 DishRailShell(
                     metrics = metrics,
                     selectedPlace = selectedPlace,

@@ -24,7 +24,7 @@ jobs:
     # minutes; a change to the app's sources takes about 21; a new Android Gradle plugin
     # invalidates every task, and that run was still building the release variants when a limit
     # of 30 minutes cancelled it (2026-11-29).
-    timeout-minutes: 60
+    timeout-minutes: 75
 
     steps:
       - name: Checkout code
@@ -61,6 +61,9 @@ jobs:
 
       - name: Release script tests
         run: python -m unittest discover -s scripts -p '*_test.py' -t scripts
+
+      - name: The media lane's vectors are what the reference writes
+        run: python tools/screen-reference/screen_reference.py --check --dir app/src/test/cpp/screen-vectors
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
@@ -148,6 +151,36 @@ jobs:
           path: app/build/reports/tests/
           retention-days: 7
 
+  # Google Play ships Android TV on its own release track using -Pdish.playFormFactor=tv.
+  # Running it in its own job keeps the main build job's Gradle cache warm for the phone flavors.
+  play-tv:
+    name: Google Play Android TV manifest and lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: "17"
+          distribution: temurin
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Pre-install CMake 3.22.1
+        run: '"${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1"'
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Lint and manifest check (Google Play Android TV bundle)
+        run: ./gradlew :app:processPlayReleaseMainManifest :app:lintPlayDebug -Pdish.playFormFactor=tv
+
   # The tag's scan, SBOM, checksum and signing path on the files just built: Grype, Syft, SHA256SUMS
   # and a Sigstore bundle per file, signed with a key made in the run (nothing is published). It
   # cannot exercise the keyless identity, the code-scanning upload or the SLSA generator.
@@ -187,7 +220,9 @@ jobs:
   instrumented:
     name: Integration tests (emulator)
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # On main the job has taken from 30 minutes to 44 minutes 20 seconds, by the runner's speed. One
+    # suite spanned 28.5 minutes on one runner and 37.0 on the next, where a limit of 45 cut it off.
+    timeout-minutes: 75
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -310,13 +345,104 @@ jobs:
       - name: Build and run under TSan
         run: scripts/native-tests.sh host-tsan
 
+  # The parsers and the lanes against inputs nobody wrote: every libFuzzer target mutates from the
+  # committed seeds for a few seconds, instrumented, so a target that goes red is seen on the pull
+  # request that made it red.
+  native-fuzz:
+    name: C++ fuzz smoke (libFuzzer, bounded)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install clang and its fuzzer runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang libclang-rt-18-dev
+
+      - name: Fuzz every target for 10 seconds
+        run: scripts/native-tests.sh fuzz
+
+      - name: Keep what was found
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-findings
+          path: build/native-fuzz/found/
+          retention-days: 7
+
+  # Android 7 and 8 have neither the asynchronous decoder nor the sound path the later versions show a
+  # PC's screen through, so the viewer runs on the oldest version the app installs on as well. The
+  # image and the github APK are both x86_64: nothing is translated.
+  instrumented-oldest-android:
+    name: The PC's screen on the oldest Android (API 24)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: "17"
+          distribution: temurin
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Pre-install CMake 3.22.1
+        run: '"${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1"'
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build app + test APKs
+        run: ./gradlew :app:assembleGithubDebug :app:assembleGithubDebugAndroidTest
+
+      - name: Run the viewer test
+        # Android's error dialogs are hidden first, as on the API 35 lane.
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 24
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
+          script: |
+            bash scripts/ci_system_dialogs.sh
+            ./gradlew :app:connectedGithubDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.tinkernorth.dish.integration.ScreenViewerIntegrationTest
+
+      - name: Upload instrumented test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: instrumented-oldest-android-results
+          path: |
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+          retention-days: 7
+
   # The amazon APK has no 32-bit x86 library, so this x86 image (ABIs x86, armeabi-v7a, armeabi)
   # installs it as armeabi-v7a and runs libsatellite.so through its ARM translation, as on a 32-bit
   # Fire tablet.
   instrumented-arm-translation:
     name: Integration tests (API 28, armeabi-v7a through ARM translation)
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

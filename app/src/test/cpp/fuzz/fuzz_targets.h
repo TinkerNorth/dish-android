@@ -13,8 +13,12 @@
 #include "audio_jitter.h"
 #include "fake_satellite.h"
 #include "gamepad_input.h"
+#include "lane_receiver.h"
+#include "media_crypto.h"
 #include "receive_path.h"
+#include "screen_sender.h"
 #include "session_table.h"
+#include "sound_decoder.h"
 #include "usb_hid_descriptor.h"
 #include "usb_parsers.h"
 #include "wire_encoders.h"
@@ -24,9 +28,7 @@ namespace dish_fuzz {
 inline constexpr uint8_t kFuzzToken[4] = {0x44, 0x49, 0x53, 0x48};
 
 inline void fillFuzzKey(uint8_t key[32]) {
-    for (uint8_t i = 0; i < 32; ++i) {
-        key[i] = static_cast<uint8_t>(0xA5U ^ i);
-    }
+    for (uint8_t i = 0; i < 32; ++i) { key[i] = static_cast<uint8_t>(0xA5U ^ i); }
 }
 
 class NullFeedbackSink final : public dish_receive::FeedbackSink {
@@ -38,6 +40,7 @@ class NullFeedbackSink final : public dish_receive::FeedbackSink {
     void micLed(int, const dish_wire::MicLedPayload&) override {}
     void audio(int, int, const dish_wire::AudioFrameHeader&, const uint8_t*, size_t) override {}
     void pointerRefused(int, bool) override {}
+    void screenState(int, uint32_t) override {}
 };
 
 // Exercises HID report descriptor parsing and layout-driven report decoding over arbitrary bytes.
@@ -69,9 +72,7 @@ inline void fuzzHidDescriptor(const uint8_t* data, const size_t size) {
             layout.order = order;
             gamepad::DeviceState state{};
             (void)usbhid::decodeFromLayout(report, reportLen, state, layout);
-            if (reportLen > 0) {
-                (void)usbhid::decodeFromLayout(report, 0, state, layout);
-            }
+            if (reportLen > 0) { (void)usbhid::decodeFromLayout(report, 0, state, layout); }
         }
     }
 
@@ -87,18 +88,12 @@ inline void fuzzHidDescriptor(const uint8_t* data, const size_t size) {
 // GIP ack builder, Switch reply classifier, and BLE report framer over arbitrary bytes.
 inline void fuzzUsbParsers(const uint8_t* data, const size_t size) {
     static constexpr usbparsers::Parser kParsers[] = {
-        usbparsers::Parser::XINPUT_360,
-        usbparsers::Parser::XBOX_ONE_GIP,
-        usbparsers::Parser::DUALSHOCK4,
-        usbparsers::Parser::DUALSENSE,
-        usbparsers::Parser::SWITCH_PRO_USB,
-        usbparsers::Parser::STADIA,
-        usbparsers::Parser::GENERIC_HID_GAMEPAD,
-        usbparsers::Parser::XINPUT_360_WIRELESS,
-        usbparsers::Parser::STEAM_CONTROLLER,
-        usbparsers::Parser::SWITCH_N64_USB,
-        usbparsers::Parser::STEAM_TRITON,
-        usbparsers::Parser::STEAM_CONTROLLER_BLE,
+        usbparsers::Parser::XINPUT_360,          usbparsers::Parser::XBOX_ONE_GIP,
+        usbparsers::Parser::DUALSHOCK4,          usbparsers::Parser::DUALSENSE,
+        usbparsers::Parser::SWITCH_PRO_USB,      usbparsers::Parser::STADIA,
+        usbparsers::Parser::GENERIC_HID_GAMEPAD, usbparsers::Parser::XINPUT_360_WIRELESS,
+        usbparsers::Parser::STEAM_CONTROLLER,    usbparsers::Parser::SWITCH_N64_USB,
+        usbparsers::Parser::STEAM_TRITON,        usbparsers::Parser::STEAM_CONTROLLER_BLE,
     };
 
     if (size < 3) {
@@ -120,8 +115,7 @@ inline void fuzzUsbParsers(const uint8_t* data, const size_t size) {
 
     usbparsers::ParserState parserState{};
     parserState.productId = (variant & 1U) ? 0x0DF2U : 0x0CE6U; // DualSense Edge vs DualSense
-    parserState.trackpadPick =
-        static_cast<gamepad::TrackpadPick>(mode % 3U);
+    parserState.trackpadPick = static_cast<gamepad::TrackpadPick>(mode % 3U);
 
     if ((variant & 2U) != 0 && payloadLen >= usbparsers::PS_CALIBRATION_REPORT_BYTES) {
         (void)usbparsers::parsePsCalibration(payload, usbparsers::PS_CALIBRATION_REPORT_BYTES,
@@ -171,7 +165,8 @@ inline void fuzzReceiveDatagram(const uint8_t* data, const size_t size) {
     const int handle = table.open("127.0.0.1", 9);
     if (handle <= 0) return;
     const dish_session::SessionRef session = table.find(handle);
-    dish_session::setConnectionParams(session, kFuzzToken, key, 4);
+    dish_session::setConnectionParams(session, kFuzzToken, key, dish_wire::PROTOCOL_VERSION_SCREEN);
+    dish_session::setScreenEpoch(session, true, 0U);
 
     NullFeedbackSink sink;
 
@@ -204,6 +199,140 @@ inline void fuzzReceiveDatagram(const uint8_t* data, const size_t size) {
     }
 
     table.close(handle);
+}
+
+// A frame as a PC cuts it, from ten bytes: what is lost of it, the order the rest comes in and the
+// sizes are the fuzzer's. Any size a stream may have, so of several blocks too.
+inline std::vector<screen_sender::Bytes> framesDatagrams(const uint8_t* in, uint32_t& newest,
+                                                         const uint32_t mostBytes) {
+    const uint32_t frame = newest + (in[0] & 3U);
+    newest = std::max(newest, frame);
+    const bool isKey = (in[0] & 4U) != 0;
+    const uint32_t bytes = 1 + dish_bits::loadBe16(in + 1) % mostBytes;
+    const uint32_t shardLimit = 16 + in[3] % 48U;
+    const screen_sender::CutFrame cut =
+        screen_sender::cut(screen_sender::pattern(bytes, frame), shardLimit);
+    const uint32_t parity = std::min<uint32_t>(in[4] % 48U, cut.dataShards);
+    const screen_sender::VideoFields fields{static_cast<uint8_t>((isKey ? 1 : 0) | (in[0] & 2U)),
+                                            frame, isKey ? 0 : frame - 1 - in[5] % 4U, 0, 0};
+    const uint32_t total = cut.dataShards + parity;
+    // A step with no factor in common with the count visits each once; another visits some twice.
+    const uint32_t step = 1 + dish_bits::loadBe16(in + 6) % total;
+    std::vector<screen_sender::Bytes> out;
+    for (uint32_t i = 0, shard = in[8] % total; i < total; ++i, shard = (shard + step) % total) {
+        if ((i * 31U + in[9]) % 16U < in[9] % 8U) continue;
+        out.push_back(screen_sender::video(
+            fields, cut, parity, shard,
+            shard < cut.dataShards ? cut.data[shard] : cut.parity(shard - cut.dataShards)));
+    }
+    return out;
+}
+
+// Exercises the media lane's receiving end, a stream at a time: the bytes as one raw datagram, then
+// as a run of messages the PC sealed, so every decoder of the lane, the frame store with its
+// rebuilding, the reports and the sound decoder all see malformed lengths, sizes and orders. Each
+// message is behind two bytes. The low 14 bits are its length, cut to what a datagram holds. The
+// high two say how it travels: as it is, overtaken by the next one, twice, or as the recipe of a
+// whole frame.
+inline void fuzzMediaLane(const uint8_t* data, const size_t size) {
+    using namespace dish_screen;
+    static const bool kSodiumReady = (sodium_init() >= 0);
+    if (!kSodiumReady) return;
+    static const screen_sender::Bytes kPairing = screen_sender::pattern(32, 1);
+    static const screen_sender::Bytes kSalt = screen_sender::pattern(16, 2);
+    static const screen_sender::Bytes kViewerSalt = screen_sender::pattern(16, 3);
+    constexpr uint32_t kStream = 7;
+    constexpr uint32_t kMaxFrameBytes = 20000;
+    // Three blocks of the smallest shards.
+    constexpr uint32_t kMostCutBytes = 6000;
+    static const screen_sender::Lane kLane(kPairing, kSalt, kViewerSalt, kStream, false);
+
+    StreamOffer offer;
+    offer.streamId = kStream;
+    offer.maxFrameBytes = kMaxFrameBytes;
+    StreamKeys keys;
+    const auto derive = [](const uint8_t direction, MediaKey& into) {
+        const screen_sender::Bytes key =
+            screen_sender::Lane::deriveKey(kPairing, kSalt, kViewerSalt, kStream, direction);
+        std::copy(key.begin(), key.end(), into.data());
+    };
+    derive(0, keys.up);
+    derive(1, keys.down);
+    DecoderLink decoder;
+    decoder.takesKeyframe.store(true);
+    SoundLink sound;
+    ViewerCounters counters;
+    LanePort port;
+    port.send = [](void*, const uint8_t*, size_t) {};
+    port.frameReady = [](void*) {};
+    port.soundReady = [](void*) {};
+    LaneReceiver receiver(offer, keys, decoder, sound, counters, port);
+    PlaybackBuffer buffer;
+    SoundDecoder soundDecoder(buffer);
+
+    uint64_t nowUs = 0;
+    uint64_t number = 0;
+    std::vector<uint8_t> raw(data, data + size);
+    receiver.onDatagram(raw.data(), raw.size(), nowUs);
+
+    // Opening one works in place, so each delivery is a copy.
+    const auto deliver = [&](screen_sender::Bytes sealed) {
+        nowUs += 700;
+        receiver.onDatagram(sealed.data(), sealed.size(), nowUs);
+        receiver.settle(nowUs);
+        ReadyFrame ready;
+        while (decoder.ready.tryPop(ready)) {
+            // Every byte handed to a decoder is readable.
+            volatile uint8_t last = ready.bytes[ready.len - 1];
+            (void)last;
+            decoder.givenBack.tryPush(ready.slot);
+            decoder.decoded.tryPush(DecodedFrame{ready.frame, (ready.frame & 1U) != 0, nowUs});
+            if (ready.frame % 5 == 0) decoder.life.fetch_add(1);
+            decoder.takesKeyframe.store(ready.frame % 3 != 0);
+            decoder.behind.store(ready.frame % 7 > 3);
+        }
+        SoundPacket packet;
+        while (sound.packets.tryPop(packet)) soundDecoder.take(packet);
+    };
+
+    enum : uint8_t { AS_IT_IS, OVERTAKEN, TWICE, WHOLE_FRAME };
+    constexpr size_t kRecipeBytes = 10;
+    // A frame costs its cutting and sealing, so a run of them would only make the fuzzer slow.
+    int framesLeft = 12;
+    uint32_t newestFrame = 1;
+    screen_sender::Bytes overtaken;
+    size_t at = 0;
+    while (at + 2 < size) {
+        const uint16_t head = dish_bits::loadBe16(data + at);
+        at += 2;
+        const size_t len =
+            std::min({static_cast<size_t>(head & 0x3FFFU), size - at, MAX_INNER_BYTES});
+        if (len == 0) continue;
+        const uint8_t* const message = data + at;
+        at += len;
+        const uint32_t way = head >> 14U;
+        if (way == WHOLE_FRAME) {
+            if (len < kRecipeBytes || framesLeft-- <= 0) continue;
+            for (const screen_sender::Bytes& inner :
+                 framesDatagrams(message, newestFrame, kMostCutBytes)) {
+                deliver(kLane.sealDown(number++, inner));
+            }
+            continue;
+        }
+        const screen_sender::Bytes sealed =
+            kLane.sealDown(number++, screen_sender::Bytes(message, message + len));
+        if (way == OVERTAKEN && overtaken.empty()) {
+            overtaken = sealed;
+            continue;
+        }
+        deliver(sealed);
+        if (way == TWICE) deliver(sealed);
+        if (!overtaken.empty()) {
+            deliver(overtaken);
+            overtaken.clear();
+        }
+    }
+    receiver.settle(nowUs + 2'000'000);
 }
 
 } // namespace dish_fuzz

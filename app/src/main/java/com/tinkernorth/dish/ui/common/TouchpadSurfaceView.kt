@@ -28,6 +28,14 @@ class TouchpadSurfaceView
 
         var listener: Listener? = null
 
+        var overPicture: Boolean = false
+            set(value) {
+                if (field == value) return
+                field = value
+                bgPaint.alpha = if (value) OVER_PICTURE_BG_ALPHA else FULL_BG_ALPHA
+                invalidate()
+            }
+
         private val fingers = TouchpadFingerTracker()
 
         var clickWhenTouched: Boolean
@@ -203,5 +211,7 @@ class TouchpadSurfaceView
             private const val LABEL_LIFT_DP: Float = 4f
             private const val HINT_GAP_DP: Float = 6f
             private const val FINGER_RADIUS_DP: Float = 14f
+            private const val FULL_BG_ALPHA: Int = 0xFF
+            private const val OVER_PICTURE_BG_ALPHA: Int = 0x38
         }
     }

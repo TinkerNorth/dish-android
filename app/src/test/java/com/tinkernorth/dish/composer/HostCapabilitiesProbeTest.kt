@@ -3,10 +3,12 @@
 package com.tinkernorth.dish.composer
 
 import com.tinkernorth.dish.core.model.DiscoveredServer
+import com.tinkernorth.dish.core.model.ServerCapabilitiesDto
 import com.tinkernorth.dish.repository.SatelliteCapabilitiesRepository
 import com.tinkernorth.dish.source.connection.SatelliteConnection
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.SatelliteSessionState
+import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
@@ -58,6 +60,18 @@ class HostCapabilitiesProbeTest {
         session.value = SatelliteSessionState.Live
         scope.testScheduler.advanceUntilIdle()
         coVerify(exactly = 1) { capabilitiesRepo.refresh(server, HOST) }
+    }
+
+    @Test
+    fun `a PC that answered is asked for its screen, and one that did not is not`() {
+        coEvery { capabilitiesRepo.refresh(any(), HOST) } returns ServerCapabilitiesDto()
+        coEvery { capabilitiesRepo.refresh(any(), "satellite:mute") } returns null
+        connsFlow.value =
+            listOf(HOST, "satellite:mute").associateWith { conn(it, MutableStateFlow(SatelliteSessionState.Live)) }
+        startProbe()
+        scope.testScheduler.advanceUntilIdle()
+        coVerify(exactly = 1) { satellite.askForTheScreenOnce(HOST) }
+        coVerify(exactly = 0) { satellite.askForTheScreenOnce("satellite:mute") }
     }
 
     @Test

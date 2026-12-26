@@ -338,6 +338,36 @@ jobs:
           python3 scripts/sbom.py write dist/dish-android-components.spdx.json --version "$VERSION_NAME"
           python3 scripts/sbom.py check dist/dish-android-components.spdx.json
 
+      # Build the dedicated Play Android TV bundle (-Pdish.playFormFactor=tv)
+      # after staging the phone bundle so both share com.tinkernorth.dish with
+      # non-colliding version codes (+100_000_000 on TV) and distinct manifests.
+      - name: Build and stage the Play Android TV bundle
+        env:
+          DISH_KEYSTORE_FILE: ${{ steps.keystore.outputs.path }}
+          DISH_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          DISH_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          DISH_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          DISH_VERSION_CODE: ${{ steps.ver.outputs.code }}
+          DISH_VERSION_NAME: ${{ steps.ver.outputs.name }}
+          TAG_INPUT: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          ./gradlew bundlePlayRelease -Pdish.playFormFactor=tv
+          mkdir -p dist-play-tv
+          suffix=""
+          if [ "${{ steps.keystore.outputs.present }}" != "true" ]; then
+            suffix="-unsigned"
+          fi
+          tag="${TAG_INPUT:-${GITHUB_REF_NAME}}"
+          tv_aab=$(find app/build/outputs/bundle/playRelease -name '*.aab' | head -1)
+          [ -n "$tv_aab" ] || { echo "::error::no Play Android TV bundle was built"; exit 1; }
+          cp "$tv_aab" "dist-play-tv/dish-${tag}${suffix}-tv.aab"
+          tv_mapping=$(find app/build/outputs/mapping/playRelease -name 'mapping.txt' | head -1)
+          [ -n "$tv_mapping" ] && cp "$tv_mapping" "dist-play-tv/dish-${tag}${suffix}-play-tv-mapping.txt"
+          tv_symbols=$(find app/build/outputs/native-debug-symbols/playRelease -name 'native-debug-symbols.zip' 2>/dev/null | head -1)
+          [ -n "$tv_symbols" ] && cp "$tv_symbols" "dist-play-tv/dish-${tag}${suffix}-play-tv-native-debug-symbols.zip"
+          ls -l dist-play-tv/
+
       # The Amazon Appstore build goes up through Amazon's App Submission API
       # (publish-amazon) or by hand in the developer console, never through
       # GitHub: it stays out of dist/, is never dish.apk, and never appears in
@@ -369,6 +399,7 @@ jobs:
           set -euo pipefail
           python3 scripts/check_apk_abis.py dist/dish.apk armeabi-v7a arm64-v8a x86_64
           python3 scripts/check_apk_abis.py "$(find dist -maxdepth 1 -name '*.aab' | head -1)" armeabi-v7a arm64-v8a x86_64
+          python3 scripts/check_apk_abis.py "$(find dist-play-tv -maxdepth 1 -name '*-tv.aab' | head -1)" armeabi-v7a arm64-v8a x86_64
           python3 scripts/check_apk_abis.py "$(find dist-amazon -maxdepth 1 -name '*-amazon.apk' | head -1)" armeabi-v7a arm64-v8a x86_64
 
       # R8 removes what no Kotlin code calls, which is every upcall native code makes; a build
@@ -378,6 +409,7 @@ jobs:
           set -euo pipefail
           python3 scripts/check_jni_keeps.py dist/dish.apk
           python3 scripts/check_jni_keeps.py "$(find dist -maxdepth 1 -name '*.aab' | head -1)"
+          python3 scripts/check_jni_keeps.py "$(find dist-play-tv -maxdepth 1 -name '*-tv.aab' | head -1)"
           python3 scripts/check_jni_keeps.py "$(find dist-amazon -maxdepth 1 -name '*-amazon.apk' | head -1)"
 
       # Auto-update manifest, fetched by the GitHub build of the app from the
@@ -427,6 +459,13 @@ jobs:
         with:
           name: android
           path: dist/
+
+      - name: Upload the Play Android TV bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: play-tv
+          path: dist-play-tv/
+          retention-days: 90
 
       - name: Upload the Amazon Appstore build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -543,6 +582,13 @@ jobs:
           name: android
           path: dist
 
+      - name: Download Play Android TV artifacts
+        if: ${{ steps.gate.outputs.enabled == 'true' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: play-tv
+          path: dist-play-tv
+
       - name: Download fresh screenshots
         if: ${{ steps.gate.outputs.enabled == 'true' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -607,15 +653,15 @@ jobs:
           EXPECTED_VERSION_CODE: ${{ needs.release.outputs.version_code }}
         run: python3 scripts/check_play_metadata.py
 
-      - name: Flatten feature graphics and icon for Supply
+      - name: Flatten feature graphics, TV banners, and icon for Supply
         if: ${{ steps.gate.outputs.enabled == 'true' && steps.artifacts.outputs.ready == 'true' }}
         shell: bash
-        # Supply expects flat images/featureGraphic.png and images/icon.png;
-        # the repo keeps the active file as a named PNG inside
-        # images/featureGraphic/ and images/icon/.
+        # Supply expects flat images/featureGraphic.png, images/tvBanner.png, and
+        # images/icon.png; the repo keeps the active file as a named PNG inside
+        # images/featureGraphic/, images/tvBanner/, and images/icon/.
         run: |
           set -euo pipefail
-          for dir in play/metadata/android/*/images/featureGraphic play/metadata/android/*/images/icon; do
+          for dir in play/metadata/android/*/images/featureGraphic play/metadata/android/*/images/tvBanner play/metadata/android/*/images/icon; do
             [ -d "$dir" ] || continue
             active=$(find "$dir" -maxdepth 1 -name '*.png' | LC_ALL=C sort | head -1)
             if [ -n "$active" ]; then
@@ -651,6 +697,48 @@ jobs:
             --skip_upload_metadata false \
             --skip_upload_images false \
             --skip_upload_screenshots false \
+            --skip_upload_apk true
+
+      # The dedicated Android TV bundle (versionCode = base + 100_000_000) goes
+      # to Play's tv:<track> release track ONLY once the owner has turned on the
+      # Android TV release track in Play Console and set PLAY_TV_TRACK_ENABLED=true.
+      - name: Upload Android TV bundle to Play TV track (when enabled)
+        if: ${{ steps.gate.outputs.enabled == 'true' && steps.artifacts.outputs.ready == 'true' }}
+        env:
+          PLAY_TV_TRACK_ENABLED: ${{ vars.PLAY_TV_TRACK_ENABLED }}
+          PLAY_TRACK: ${{ inputs.play_track || vars.PLAY_TRACK || 'production' }}
+          PLAY_RELEASE_STATUS: ${{ inputs.play_release_status || 'completed' }}
+          BASE_VERSION_CODE: ${{ needs.release.outputs.version_code }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${PLAY_TV_TRACK_ENABLED:-}" != "true" ]; then
+            echo "::notice::PLAY_TV_TRACK_ENABLED is not 'true'. Skipping upload of the Android TV bundle to tv:${PLAY_TRACK} until the Android TV release track is turned on in Play Console."
+            exit 0
+          fi
+          tv_aab=$(find dist-play-tv -maxdepth 1 -name '*-tv.aab' | head -1)
+          [ -n "$tv_aab" ] || { echo "::error::No signed Android TV AAB found in dist-play-tv."; exit 1; }
+          tv_mapping=$(find dist-play-tv -maxdepth 1 -name '*-play-tv-mapping.txt' | head -1)
+          tv_code=$((BASE_VERSION_CODE + 100000000))
+          for locdir in play/metadata/android/*/; do
+            base_notes="${locdir}changelogs/${BASE_VERSION_CODE}.txt"
+            if [ -f "$base_notes" ]; then
+              cp "$base_notes" "${locdir}changelogs/${tv_code}.txt"
+            fi
+          done
+          mapping_args=()
+          [ -n "${tv_mapping}" ] && mapping_args=(--mapping "${tv_mapping}")
+          bundle exec fastlane supply \
+            --json_key "${RUNNER_TEMP}/play-key.json" \
+            --package_name com.tinkernorth.dish \
+            --track "tv:${PLAY_TRACK}" \
+            --release_status "${PLAY_RELEASE_STATUS}" \
+            --aab "${tv_aab}" \
+            "${mapping_args[@]}" \
+            --metadata_path play/metadata/android \
+            --skip_upload_metadata true \
+            --skip_upload_images true \
+            --skip_upload_screenshots true \
             --skip_upload_apk true
 
   publish-amazon:

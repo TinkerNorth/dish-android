@@ -120,6 +120,18 @@ class GamepadTouchView
                 invalidate()
             }
 
+        // True when drawn as a transparent control layer over a PC's picture (D-91).
+        var overPicture: Boolean = false
+            set(value) {
+                if (field == value) return
+                field = value
+                alpha = if (value) OVER_PICTURE_ALPHA else FULL_ALPHA
+                invalidate()
+            }
+
+        // Invoked when overPicture is true and a touch lands outside any visible control.
+        var onBackgroundTouch: (() -> Unit)? = null
+
         var selected: PadControl? = null
             set(value) {
                 if (field == value) return
@@ -313,6 +325,10 @@ class GamepadTouchView
                 arrangeWith(event)
                 return true
             }
+            if (overPicture && event.actionMasked == MotionEvent.ACTION_DOWN && l.visibleControlAt(event.x, event.y) == null) {
+                onBackgroundTouch?.invoke()
+                return false
+            }
             requestUnbufferedOnFirstDown(event)
             recognizer.onTouchEvent(event, l) {
                 listener?.onGamepadStateChanged(recognizer.state)
@@ -404,3 +420,5 @@ class GamepadTouchView
     }
 
 private const val MIC_PULSE_FRAME_MS = 33L
+private const val FULL_ALPHA = 1.0f
+private const val OVER_PICTURE_ALPHA = 0.82f

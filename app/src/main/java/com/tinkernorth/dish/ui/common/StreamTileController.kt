@@ -47,6 +47,7 @@ import com.tinkernorth.dish.source.notification.DishNotifications
 import com.tinkernorth.dish.source.system.BackgroundAskSource
 import com.tinkernorth.dish.source.system.DishPresence
 import com.tinkernorth.dish.source.system.PresenceSource
+import com.tinkernorth.dish.source.system.isTelevision
 import com.tinkernorth.dish.source.system.tileSupportFor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -95,8 +96,17 @@ class StreamTiles
             activity: AppCompatActivity,
             rootView: View,
         ): StreamTileController =
-            StreamTileController(activity, rootView, play, presence, hub, mic, sentInput, notifications, backgroundAsks)
-                .also { it.install() }
+            StreamTileController(
+                activity = activity,
+                root = rootView,
+                play = play,
+                presence = presence,
+                hub = hub,
+                mic = mic,
+                sentInput = sentInput,
+                notifications = notifications,
+                backgroundAsks = backgroundAsks,
+            ).also { it.install() }
     }
 
 // Whether an intent asks for the tile, answered once: the ask is taken off the intent, so a
@@ -143,6 +153,7 @@ class StreamTileController internal constructor(
     private val notifications: DishNotifications,
     private val backgroundAsks: BackgroundAskSource,
 ) : DefaultLifecycleObserver {
+    private val isTelevision: Boolean = activity.isTelevision()
     private val tile = OverlayStreamTileBinding.bind(root)
     private val pill = OverlayLowPowerChipBinding.bind(root)
     private val mainShell: View? = root.findViewById(R.id.composeMainShell)
@@ -174,6 +185,11 @@ class StreamTileController internal constructor(
     private var plan = TilePlan(floatsOnLeave = false, actions = listOf(TileAction.STOP))
 
     internal fun install() {
+        if (isTelevision) {
+            tile.llStreamTile.visibility = View.GONE
+            pill.llPillActions.visibility = View.GONE
+            return
+        }
         activity.lifecycle.addObserver(this)
         activity.addOnPictureInPictureModeChangedListener(tileChanges)
         root.addOnLayoutChangeListener(rootResized)
@@ -237,11 +253,13 @@ class StreamTileController internal constructor(
     // is counted before Dish stops, which Android does only after this returns, so the departure
     // it starts already keeps playing.
     fun keepPlayingInTheBackground() {
+        if (isTelevision) return
         if (activity.moveTaskToBack(true)) backgroundAsks.ask()
     }
 
     // Android throws at a request to float a screen it has already stopped, so one is not asked.
     fun float() {
+        if (isTelevision) return
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !support.canFloat) return
         if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         val isFloating = activity.enterPictureInPictureMode(paramsFor(plan))

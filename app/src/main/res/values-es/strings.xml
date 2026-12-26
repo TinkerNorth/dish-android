@@ -322,6 +322,13 @@
     <!-- Notificación del servicio en primer plano. -->
     <string name="streaming_channel_name">Sesión de transmisión</string>
     <string name="streaming_channel_description">Mantiene Dish activo mientras un mando transmite.</string>
+    <string name="sound_channel_name">Sonido del PC</string>
+    <string name="sound_channel_description">Mantiene a Dish reproduciendo el sonido de un PC en segundo plano.</string>
+    <string name="sound_notification_pause">Pausar</string>
+    <string name="sound_notification_play">Reproducir</string>
+    <string name="play_pill_menu">Más opciones</string>
+    <string name="play_pill_back">Atrás</string>
+    <string name="overlay_title_play">Jugar</string>
     <string name="streaming_notification_title">Dish · Transmitiendo</string>
     <string name="streaming_notification_title_reconnecting">Dish · Reconectando</string>
     <string name="streaming_notification_title_paused">Dish · En pausa</string>
@@ -987,4 +994,6 @@
     <string name="pad_control_home">Botón de inicio</string>
     <string name="pad_control_touchpad">Panel táctil</string>
     <string name="pad_control_mic_mute">Botón de silencio</string>
+    <string name="settings_section_updates">ACTUALIZACIONES</string>
+    <string name="dish_rename_device">Renombrar</string>
 </resources>

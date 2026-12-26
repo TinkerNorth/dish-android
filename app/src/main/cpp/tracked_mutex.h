@@ -29,6 +29,11 @@ enum class ThreadRole : uint8_t {
     Battery,
     Resend,
     Binding,
+    MediaReceive,
+    PictureDecode,
+    PictureWait,
+    SoundDecode,
+    SoundPlay,
     Other,
 };
 
@@ -58,6 +63,16 @@ constexpr const char* threadRoleName(ThreadRole role) {
         return "Resend";
     case ThreadRole::Binding:
         return "Binding";
+    case ThreadRole::MediaReceive:
+        return "MediaReceive";
+    case ThreadRole::PictureDecode:
+        return "PictureDecode";
+    case ThreadRole::PictureWait:
+        return "PictureWait";
+    case ThreadRole::SoundDecode:
+        return "SoundDecode";
+    case ThreadRole::SoundPlay:
+        return "SoundPlay";
     case ThreadRole::Other:
         return "Other";
     }
