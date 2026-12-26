@@ -88,5 +88,6 @@ data class PcScreenAndSoundUi(
     val soundChoice: PcDetailSoundChoice = PcDetailSoundChoice.WITH_THE_SCREEN,
     val offerSoundThisPhone: Boolean = true,
     val offerSoundOff: Boolean = false,
+    val actionsEnabled: Boolean = true,
     val pictureFigures: String? = null,
 )

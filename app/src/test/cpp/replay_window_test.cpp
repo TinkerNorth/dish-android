@@ -73,3 +73,17 @@ TEST(ReplayWindow, LooksForGapsNoFurtherBackThanTheWindow) {
     EXPECT_EQ(window.longestGapSince(0), ReplayWindow::SPAN);
     EXPECT_EQ(window.longestGapSince(100000), 0u);
 }
+
+TEST(ReplayWindow, TerminatesCleanlyAtUint64MaxWithoutWrapping) {
+    ReplayWindow window;
+    window.accept(0);
+    window.accept(UINT64_MAX);
+    EXPECT_EQ(window.longestGapSince(0), ReplayWindow::SPAN);
+    EXPECT_EQ(window.longestGapSince(UINT64_MAX - 10), 9u);
+    EXPECT_EQ(window.longestGapSince(UINT64_MAX), 0u);
+
+    ReplayWindow fullEnd;
+    for (uint64_t n = UINT64_MAX - 127; n != UINT64_MAX; ++n) fullEnd.accept(n);
+    fullEnd.accept(UINT64_MAX);
+    EXPECT_EQ(fullEnd.longestGapSince(UINT64_MAX - 127), 0u);
+}

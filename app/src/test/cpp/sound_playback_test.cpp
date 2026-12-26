@@ -327,6 +327,36 @@ TEST(SoundThread, OpensTheDeviceForTheFirstPacketAndAnotherWhenItGoes) {
     EXPECT_EQ(seen.stops.load(), 2);
 }
 
+TEST(SoundThread, DefersReopenBrieflyAfterDeviceLossSoNoisyMuteWins) {
+    SoundLink link;
+    FakeOutput::Seen seen;
+    SoundThread sound(link, std::make_unique<FakeOutput>(seen));
+    ASSERT_TRUE(sound.start(true));
+    Tone tone;
+    uint32_t seq = 0;
+    const auto send = [&] {
+        link.packets.tryPush(packetOf(++seq, tone.next()));
+        sound.wake();
+    };
+    send();
+    ASSERT_TRUE(eventually([&] { return seen.buffer.load() != nullptr; }));
+    seen.lost = true;
+    seen.wake.load()->notify();
+    ASSERT_TRUE(eventually([&] { return seen.stops.load() == 1; }));
+    // Packets arriving right after disconnect must not immediately reopen on the loudspeaker.
+    for (int i = 0; i < 6; ++i) {
+        send();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    EXPECT_EQ(seen.starts.load(), 1);
+    sound.setOn(false);
+    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    send();
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    EXPECT_EQ(seen.starts.load(), 1);
+    sound.stop();
+}
+
 TEST(SoundThread, PlaysNothingWhileTurnedOff) {
     SoundLink link;
     FakeOutput::Seen seen;

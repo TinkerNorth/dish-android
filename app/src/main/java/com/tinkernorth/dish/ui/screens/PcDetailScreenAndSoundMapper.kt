@@ -89,6 +89,7 @@ internal fun buildPcScreenAndSoundUi(
         soundChoice = resolveSoundChoice(state?.audio?.route, state?.audio?.on, holdsViewer),
         offerSoundThisPhone = !input.isTelevision && !pictureHere,
         offerSoundOff = pictureShowing,
+        actionsEnabled = cardInput.linkState != PlayCardLinkState.STOPPED_RESPONDING,
         pictureFigures = figures,
     )
 }

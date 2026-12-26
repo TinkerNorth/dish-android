@@ -28,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -40,6 +41,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -57,6 +59,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tinkernorth.dish.ui.kit.DishIcon
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishToastHost
@@ -68,6 +71,8 @@ import com.tinkernorth.dish.ui.theme.DishColorRipple
 import com.tinkernorth.dish.ui.theme.DishShape
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 /** The three TV places in fixed order (`D-92`): Home, Connections, Settings (no Controllers). */
 internal val TV_NAV_PLACES: List<DishPlace> =
@@ -82,6 +87,31 @@ internal val TV_DRAWER_CONTENT_START: Dp = 140.dp
 
 internal val LocalTvShellDetailOpen = compositionLocalOf { false }
 internal val LocalTvShellHasOpenModal = compositionLocalOf<() -> Boolean> { { false } }
+internal val LocalTvShellModalOpenFlow = compositionLocalOf<Flow<Boolean>> { flowOf(false) }
+internal val LocalTvDrawerExpanded = compositionLocalOf { false }
+internal val LocalTvDrawerClosedToken = compositionLocalOf { 0 }
+
+internal fun isTvShellDetailOpen(
+    place: DishPlace,
+    selectedConnectionId: String?,
+): Boolean = place == DishPlace.CONNECTIONS && selectedConnectionId != null
+
+internal enum class TvDrawerBackAction {
+    OPEN_DRAWER,
+    CLOSE_DRAWER,
+    PASS_THROUGH,
+}
+
+internal fun tvDrawerBackActionFor(
+    drawerExpanded: Boolean,
+    hasOpenDetail: Boolean,
+    hasOpenModal: Boolean,
+): TvDrawerBackAction =
+    when {
+        drawerExpanded && hasOpenDetail -> TvDrawerBackAction.CLOSE_DRAWER
+        !drawerExpanded && !hasOpenDetail && !hasOpenModal -> TvDrawerBackAction.OPEN_DRAWER
+        else -> TvDrawerBackAction.PASS_THROUGH
+    }
 
 /**
  * TV 3-place modal navigation drawer built directly on Compose Foundation primitives (D-92):
@@ -108,9 +138,12 @@ internal fun DishTvDrawerShell(
     val activePlace = if (selectedPlace in TV_NAV_PLACES) selectedPlace else DishPlace.HOME
     var drawerExpanded by remember { mutableStateOf(false) }
     var wasDrawerExpanded by remember { mutableStateOf(false) }
+    var drawerClosedToken by remember { mutableIntStateOf(0) }
     val drawerRequesters = remember { TvDrawerFocusRequesters(TV_NAV_PLACES.associateWith { FocusRequester() }) }
     val contentFocusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
+    val modalOpenFlow = LocalTvShellModalOpenFlow.current
+    val modalOpen by modalOpenFlow.collectAsStateWithLifecycle(initialValue = hasOpenModal())
 
     LaunchedEffect(drawerExpanded, activePlace) {
         if (drawerExpanded) {
@@ -118,6 +151,7 @@ internal fun DishTvDrawerShell(
             requestFocusQuietly(drawerRequesters.of(activePlace))
         } else if (wasDrawerExpanded) {
             wasDrawerExpanded = false
+            drawerClosedToken += 1
             if (!requestFocusQuietly(contentFocusRequester)) {
                 focusManager.moveFocus(FocusDirection.Right)
             }
@@ -127,9 +161,12 @@ internal fun DishTvDrawerShell(
     val openDrawer = remember { { drawerExpanded = true } }
     val closeDrawerToContent = remember { { drawerExpanded = false } }
 
-    // Back from top-level content opens the drawer; Back when already in the drawer exits Dish.
-    BackHandler(enabled = !drawerExpanded && !hasOpenDetail && !hasOpenModal()) {
-        drawerExpanded = true
+    // Back from top-level content opens the drawer; Back over PC Detail while the drawer is open
+    // closes only the drawer without popping PC Detail underneath; Back in the drawer at top-level
+    // falls through so Android exits Dish cleanly.
+    val backAction = tvDrawerBackActionFor(drawerExpanded, hasOpenDetail, modalOpen)
+    BackHandler(enabled = backAction != TvDrawerBackAction.PASS_THROUGH) {
+        drawerExpanded = backAction == TvDrawerBackAction.OPEN_DRAWER
     }
 
     val contentKeyHandler =
@@ -147,8 +184,7 @@ internal fun DishTvDrawerShell(
         }
 
     TvDrawerShellLayout(
-        activePlace = activePlace,
-        drawerExpanded = drawerExpanded,
+        visualState = TvDrawerVisualState(activePlace, drawerExpanded, drawerClosedToken),
         drawerRequesters = drawerRequesters,
         contentFocusRequester = contentFocusRequester,
         contentKeyHandler = contentKeyHandler,
@@ -160,10 +196,16 @@ internal fun DishTvDrawerShell(
     )
 }
 
+@Immutable
+private data class TvDrawerVisualState(
+    val activePlace: DishPlace,
+    val drawerExpanded: Boolean,
+    val drawerClosedToken: Int,
+)
+
 @Composable
 private fun TvDrawerShellLayout(
-    activePlace: DishPlace,
-    drawerExpanded: Boolean,
+    visualState: TvDrawerVisualState,
     drawerRequesters: TvDrawerFocusRequesters,
     contentFocusRequester: FocusRequester,
     contentKeyHandler: TvContentLeftEdgeHandler,
@@ -173,14 +215,22 @@ private fun TvDrawerShellLayout(
     onSelectPlace: (DishPlace) -> Unit,
     content: @Composable () -> Unit,
 ) {
+    val activePlace = visualState.activePlace
+    val drawerExpanded = visualState.drawerExpanded
+    val drawerClosedToken = visualState.drawerClosedToken
     Box(modifier = Modifier.fillMaxSize()) {
-        CompositionLocalProvider(LocalContentColor provides DishTheme.colors.onSurface) {
+        CompositionLocalProvider(
+            LocalContentColor provides DishTheme.colors.onSurface,
+            LocalTvDrawerExpanded provides drawerExpanded,
+            LocalTvDrawerClosedToken provides drawerClosedToken,
+        ) {
             Box(
                 modifier =
                     Modifier
                         .fillMaxSize()
                         .padding(start = TV_DRAWER_CONTENT_START)
                         .focusRequester(contentFocusRequester)
+                        .focusRestorer()
                         .focusGroup()
                         .onKeyEvent(contentKeyHandler::handle),
             ) {

@@ -60,6 +60,7 @@
 
 
     <string name="settings_section_setup">CONFIGURACIÓN Y AYUDA</string>
+    <string name="settings_section_help">AYUDA</string>
     <string name="settings_setup_wizard_title">Guía de configuración</string>
     <string name="settings_setup_wizard_body">Recorre las opciones de conexión y mando. Repítela cuando quieras.</string>
     <string name="settings_help_title">Ayuda y preguntas frecuentes</string>

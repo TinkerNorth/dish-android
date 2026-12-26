@@ -129,6 +129,19 @@ class SatelliteConnectionManager
         // Where a live satellite answers and what proves this device to it; null without a session.
         fun peerFor(id: String): SatellitePeer? = mutations.peerFor(get(id))
 
+        // Drops the live session and stored pairing key when a /api/screen* route returns a
+        // terminal 401 (NOT_PAIRED / BAD_PROOF) for the current proof.
+        internal fun onScreenCredentialsRejected(
+            id: String,
+            rejectedProof: String,
+        ) {
+            if (mutations.credentialsFor(id)?.proof != rejectedProof) return
+            val conn = _connections.value[id] ?: return
+            val connectionId = conn.connectionId ?: return
+            val ticket = SessionTicket(gate.generationOf(id), connectionId, conn.handle)
+            dropRejectedSession(conn, ticket)
+        }
+
         fun remembered(): List<RememberedSatellite> = store.remembered()
 
         fun startDiscovery() {

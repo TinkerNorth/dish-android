@@ -128,6 +128,19 @@ void ScreenViewer::setSound(const bool isOn) {
     if (stream_ && stream_->sound) stream_->sound->setOn(isOn);
 }
 
+void ScreenViewer::dropPicture() {
+    const Lock turn(turn_);
+    const std::shared_ptr<Stream> stream = current();
+    if (!stream || !stream->picture) return;
+    if (stream->receiver) stream->receiver->dropPicture();
+    stream->picture->stop();
+}
+
+bool ScreenViewer::holdsFrameBuffers() {
+    const std::shared_ptr<Stream> stream = current();
+    return stream && stream->receiver && stream->receiver->holdsFrameBuffers();
+}
+
 void ScreenViewer::setWindow(ANativeWindow* window) {
     const uint32_t ticket = windows_.post(window);
     const std::shared_ptr<Stream> stream = current();

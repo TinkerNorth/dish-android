@@ -50,9 +50,13 @@ void SoundThread::run() noexcept {
 
 void SoundThread::mindTheDevice() noexcept {
     if (!playing_) return;
+    const bool isLost = output_->isLost();
     const bool isUnwanted = !on_.load(std::memory_order_seq_cst);
     const bool isQuiet = link_.packets.empty() && Clock::now() - lastPacket_ >= QUIET_AFTER;
-    if (output_->isLost() || isUnwanted || isQuiet) quit();
+    if (isLost || isUnwanted || isQuiet) {
+        quit();
+        if (isLost) nextTry_ = Clock::now() + LOST_REOPEN_DELAY;
+    }
 }
 
 void SoundThread::takePackets() noexcept {

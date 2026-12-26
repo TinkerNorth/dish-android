@@ -71,6 +71,12 @@ class ScreenViewer {
 
     void setSound(bool isOn);
 
+    // Stops the picture thread and frees FrameStore buffers when a kept stream transitions to
+    // sound-only, keeping audio uninterrupted on the same socket.
+    void dropPicture();
+
+    bool holdsFrameBuffers();
+
     // Takes over one reference to the window. Null takes the picture away, and does not return
     // until the decoder has let go of the window, whatever else is happening to the stream. Only a
     // decoder that takes longer than a second to let go is not waited for; the reference it holds

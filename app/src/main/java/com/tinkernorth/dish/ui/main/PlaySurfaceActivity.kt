@@ -14,6 +14,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.addCallback
+import androidx.core.app.PictureInPictureModeChangedInfo
+import androidx.core.util.Consumer
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
@@ -87,6 +89,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
 
     private val surfaceCallback = PictureSurfaceCallback()
     private val pictureLayoutListener = PictureContainerLayoutListener()
+    private val pipChangeListener = Consumer<PictureInPictureModeChangedInfo> { info -> handlePipChange(info.isInPictureInPictureMode) }
     private val gamepadNoticeGate = TvGamepadNoticeGate()
 
     private var basePillTopMargin: Int = 0
@@ -112,6 +115,10 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (connectionId.isBlank()) {
+            finish()
+            return
+        }
         binding = ActivityPlaySurfaceBinding.inflate(layoutInflater)
         setContentView(binding.root)
         installBaseScaffolding()
@@ -121,24 +128,34 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
             if (tvFormFactor.isTelevision) {
                 PlayLayer.NONE
             } else {
-                parsePlayLayer(intent.getStringExtra(EXTRA_PLAY_LAYER))
+                val savedLayer = savedInstanceState?.getString(STATE_PLAY_LAYER)
+                parsePlayLayer(savedLayer ?: intent.getStringExtra(EXTRA_PLAY_LAYER))
             }
         installPill(initialLayer)
         installLayers(initialLayer)
         installPictureGround()
+        addOnPictureInPictureModeChangedListener(pipChangeListener)
         onBackPressedDispatcher.addCallback(this) { onPlaySurfaceBackPressed() }
         observeScreenAndViewer()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (::layers.isInitialized) {
+            outState.putString(STATE_PLAY_LAYER, layers.activeLayer.name)
+        }
+    }
+
     override fun onStart() {
         super.onStart()
+        if (!::layers.isInitialized) return
         if (tvFormFactor.isTelevision) setTvLowLatencyMode(true)
         layers.onStart()
     }
 
     override fun onStop() {
-        pill.dismissPopups()
-        layers.onStop()
+        if (::pill.isInitialized) pill.dismissPopups()
+        if (::layers.isInitialized) layers.onStop()
         val leaving = !isChangingConfigurations
         if (tvFormFactor.isTelevision) setTvLowLatencyMode(false)
         if (leaving) {
@@ -148,11 +165,14 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
     }
 
     override fun onDestroy() {
+        removeOnPictureInPictureModeChangedListener(pipChangeListener)
         if (tvFormFactor.isTelevision) setTvLowLatencyMode(false)
-        binding.pictureSurfaceView.holder.removeCallback(surfaceCallback)
-        binding.pictureFrame.removeOnLayoutChangeListener(pictureLayoutListener)
+        if (::binding.isInitialized) {
+            binding.pictureSurfaceView.holder.removeCallback(surfaceCallback)
+            binding.pictureFrame.removeOnLayoutChangeListener(pictureLayoutListener)
+        }
         detachSurface()
-        pill.dispose()
+        if (::pill.isInitialized) pill.dispose()
         super.onDestroy()
     }
 
@@ -424,12 +444,40 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         }
     }
 
+    private fun handlePipChange(inPictureInPicture: Boolean) {
+        when (playSurfacePipActionFor(inPictureInPicture, surfaceClosed)) {
+            PlaySurfacePipAction.STOP_PICTURE_KEEP_TILE -> stopPictureForPipTile()
+            PlaySurfacePipAction.FINISH_AFTER_PIP -> if (!isFinishing) finish()
+            PlaySurfacePipAction.NONE -> Unit
+        }
+    }
+
+    // D-91: Leaving Dish (including auto-PiP for a Direct controller under LeaveBehavior.TILE)
+    // always stops the PC picture and its attached sound immediately while leaving the PiP status
+    // tile alive until the user returns.
+    private fun stopPictureForPipTile() {
+        if (surfaceClosed) return
+        surfaceClosed = true
+        if (tvFormFactor.isTelevision) setTvLowLatencyMode(false)
+        if (::pill.isInitialized) pill.dismissPopups()
+        if (::layers.isInitialized) layers.onStop()
+        detachSurface()
+        if (::binding.isInitialized) {
+            binding.pictureSurfaceView.visibility = View.INVISIBLE
+            binding.layerContainer.visibility = View.GONE
+            binding.playPill.visibility = View.GONE
+        }
+        if (connectionId.isNotEmpty()) {
+            screenController.stopThePictureAsync(connectionId)
+        }
+    }
+
     private fun leaveAndStopPicture() {
         if (surfaceClosed) return
         surfaceClosed = true
         if (tvFormFactor.isTelevision) setTvLowLatencyMode(false)
         detachSurface()
-        binding.pictureSurfaceView.visibility = View.INVISIBLE
+        if (::binding.isInitialized) binding.pictureSurfaceView.visibility = View.INVISIBLE
         if (connectionId.isNotEmpty()) {
             screenController.stopThePictureAsync(connectionId)
         }
@@ -441,7 +489,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         surfaceClosed = true
         if (tvFormFactor.isTelevision) setTvLowLatencyMode(false)
         detachSurface()
-        binding.pictureSurfaceView.visibility = View.INVISIBLE
+        if (::binding.isInitialized) binding.pictureSurfaceView.visibility = View.INVISIBLE
         if (!isFinishing) finish()
     }
 
@@ -467,8 +515,10 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
             height: Int,
         ) {
             if (surfaceClosed || connectionId.isEmpty()) return
-            attachedSurface = holder.surface
-            screenController.setSurface(connectionId, holder.surface)
+            if (attachedSurface !== holder.surface) {
+                attachedSurface = holder.surface
+                screenController.setSurface(connectionId, holder.surface)
+            }
             applySurfaceFrameRate(holder.surface, currentVideo?.fps)
         }
 
@@ -498,6 +548,23 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         const val EXTRA_CONNECTION_ID = BaseInputOverlayActivity.EXTRA_CONNECTION_ID
         const val EXTRA_PLAY_LAYER = "extra_play_layer"
 
+        private const val STATE_PLAY_LAYER = "state_play_layer"
         private const val VIEWER_POLL_MS = 500L
     }
 }
+
+internal enum class PlaySurfacePipAction {
+    NONE,
+    STOP_PICTURE_KEEP_TILE,
+    FINISH_AFTER_PIP,
+}
+
+internal fun playSurfacePipActionFor(
+    inPictureInPicture: Boolean,
+    surfaceClosed: Boolean,
+): PlaySurfacePipAction =
+    when {
+        inPictureInPicture && !surfaceClosed -> PlaySurfacePipAction.STOP_PICTURE_KEEP_TILE
+        !inPictureInPicture && surfaceClosed -> PlaySurfacePipAction.FINISH_AFTER_PIP
+        else -> PlaySurfacePipAction.NONE
+    }

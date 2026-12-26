@@ -492,6 +492,16 @@ TEST_P(Pictures, AnotherWindowLosesNothing) {
     EXPECT_EQ(fake.startCount(), 1);
 }
 
+TEST_P(Pictures, PostingTheSameWindowAgainSkipsMoveAndRestart) {
+    show(windowAt(1));
+    ASSERT_TRUE(eventually([&] { return fake.startCount() == 1; }));
+    show(windowAt(1));
+    EXPECT_EQ(fake.read<int>([](const FakeDecoder& d) { return d.moves; }), 0);
+    EXPECT_EQ(fake.startCount(), 1);
+    EXPECT_EQ(link.life.load(), 0u);
+    EXPECT_EQ(letGo.load(), 1);
+}
+
 TEST_P(Pictures, AWindowTheDecoderCannotMoveToGetsADecoderOfItsOwn) {
     show(windowAt(1));
     ASSERT_TRUE(eventually([&] { return fake.startCount() == 1; }));

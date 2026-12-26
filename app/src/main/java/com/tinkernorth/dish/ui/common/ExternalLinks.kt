@@ -13,6 +13,12 @@ import com.tinkernorth.dish.source.system.isTelevision
 internal fun externalLinkTargetFor(isTelevision: Boolean): ExternalLinkTarget =
     if (isTelevision) ExternalLinkTarget.TV_WEB_ADDRESS else ExternalLinkTarget.BROWSER
 
+internal fun isAllowedWebUrl(url: String): Boolean {
+    val trimmed = url.trim()
+    return trimmed.startsWith("https://", ignoreCase = true) ||
+        trimmed.startsWith("http://", ignoreCase = true)
+}
+
 // The one place a browser intent is built. On a TV (Google TV, Android TV, Fire TV), Dish never
 // opens a browser and instead routes every external link to the in-app QR and web address screen
 // (D-92). On phones and tablets, ExternalLinkGuardTest pins every ACTION_VIEW under ui/ to this
@@ -22,19 +28,28 @@ fun Activity.openExternalLink(
     notifications: DishNotifications,
     title: String? = null,
 ) {
+    val trimmed = url.trim()
+    if (!isAllowedWebUrl(trimmed)) {
+        notifications.warn(
+            title = getString(R.string.error_open_url),
+            body = trimmed,
+            key = "external-url-failed",
+        )
+        return
+    }
     if (externalLinkTargetFor(isTelevision()) == ExternalLinkTarget.TV_WEB_ADDRESS) {
-        val resolvedTitle = title?.takeIf { it.isNotBlank() } ?: defaultWebAddressTitleFor(this, url)
-        DishNavigator(this).toWebAddress(title = resolvedTitle, url = url)
+        val resolvedTitle = title?.takeIf { it.isNotBlank() } ?: defaultWebAddressTitleFor(this, trimmed)
+        DishNavigator(this).toWebAddress(title = resolvedTitle, url = trimmed)
         return
     }
     val intent =
-        Intent(Intent.ACTION_VIEW, url.toUri())
+        Intent(Intent.ACTION_VIEW, trimmed.toUri())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     runCatching { startActivity(intent) }
         .onFailure {
             notifications.warn(
                 title = getString(R.string.error_open_url),
-                body = url,
+                body = trimmed,
                 key = "external-url-failed",
             )
         }

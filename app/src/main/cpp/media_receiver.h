@@ -43,6 +43,11 @@ class MediaReceiver {
     // The decoder lost what it held and the PC should hear of it now. From any thread.
     void wake() const noexcept { writeWake(wake_); }
 
+    // Stops video reception on the receive thread and frees the frame buffers on the caller thread
+    // while keeping audio flowing on the same stream.
+    void dropPicture() noexcept;
+    bool holdsFrameBuffers() const noexcept { return lane_.holdsFrameBuffers(); }
+
   private:
     void run() noexcept;
     void readAll() noexcept;
@@ -57,6 +62,8 @@ class MediaReceiver {
     int wake_;
     DatagramBatch batch_;
     std::atomic<bool> stopping_{false};
+    std::atomic<bool> stopPicture_{false};
+    std::atomic<bool> pictureStopped_{false};
     std::thread thread_;
 };
 

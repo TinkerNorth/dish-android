@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -78,7 +79,29 @@ internal fun TvPairingCardDialog(
     }
 
     val tryAgainVisible = !ui.awaitingApproval || remainingSec <= 0
-    val moveBackToCells = remember(cellRequesters, pinState.activeCell) { TvPairingUpToCellsHandler(cellRequesters, pinState.activeCell) }
+    val moveBackToCells =
+        remember(cellRequesters, pinState.activeCell) {
+            TvPairingUpHandler(preferredTarget = null, cellRequesters = cellRequesters, activeCell = pinState.activeCell)
+        }
+    val moveUpFromCancel =
+        remember(tryAgainVisible, tryAgainRequester, cellRequesters, pinState.activeCell) {
+            TvPairingUpHandler(
+                preferredTarget = if (tryAgainVisible) tryAgainRequester else null,
+                cellRequesters = cellRequesters,
+                activeCell = pinState.activeCell,
+            )
+        }
+
+    val focusPlan =
+        remember(cellRequesters, tryAgainRequester, cancelRequester, moveBackToCells, moveUpFromCancel) {
+            TvPairingFocusPlan(
+                cellRequesters = cellRequesters,
+                tryAgainRequester = tryAgainRequester,
+                cancelRequester = cancelRequester,
+                moveUpFromTryAgain = moveBackToCells,
+                moveUpFromCancel = moveUpFromCancel,
+            )
+        }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -94,10 +117,7 @@ internal fun TvPairingCardDialog(
                 onPinStateChange = { pinState = it },
                 remainingSec = remainingSec,
                 tryAgainVisible = tryAgainVisible,
-                cellRequesters = cellRequesters,
-                tryAgainRequester = tryAgainRequester,
-                cancelRequester = cancelRequester,
-                moveBackToCells = moveBackToCells,
+                focusPlan = focusPlan,
                 onSubmitPin = onSubmitPin,
                 onRetryApproval = onRetryApproval,
                 onDismiss = onDismiss,
@@ -131,6 +151,19 @@ private fun rememberTvPairingCountdown(
     return remainingSec
 }
 
+@Immutable
+private class TvPairingFocusPlan(
+    val cellRequesters: TvPinFocusRequesters,
+    val tryAgainRequester: FocusRequester,
+    val cancelRequester: FocusRequester,
+    val moveUpFromTryAgain: TvPairingUpHandler,
+    val moveUpFromCancel: TvPairingUpHandler,
+) {
+    fun movePastPinCells(tryAgainVisible: Boolean) {
+        focusControlAfterPinCells(tryAgainVisible, tryAgainRequester, cancelRequester)
+    }
+}
+
 @Composable
 private fun TvPairingCardSurface(
     ui: PairingSheetUi,
@@ -138,10 +171,7 @@ private fun TvPairingCardSurface(
     onPinStateChange: (TvPinPickerState) -> Unit,
     remainingSec: Int,
     tryAgainVisible: Boolean,
-    cellRequesters: TvPinFocusRequesters,
-    tryAgainRequester: FocusRequester,
-    cancelRequester: FocusRequester,
-    moveBackToCells: TvPairingUpToCellsHandler,
+    focusPlan: TvPairingFocusPlan,
     onSubmitPin: (String) -> Unit,
     onRetryApproval: () -> Unit,
     onDismiss: () -> Unit,
@@ -181,24 +211,24 @@ private fun TvPairingCardSurface(
                 pinState = pinState,
                 onPinStateChange = onPinStateChange,
                 onSubmitPin = onSubmitPin,
-                onMoveFocusPastEnd = { focusControlAfterPinCells(tryAgainVisible, tryAgainRequester, cancelRequester) },
-                cellRequesters = cellRequesters,
+                onMoveFocusPastEnd = { focusPlan.movePastPinCells(tryAgainVisible) },
+                cellRequesters = focusPlan.cellRequesters,
                 modifier = Modifier.weight(1f),
             )
             TvPairingPathBColumn(
                 clientPin = ui.clientPin,
                 remainingSec = remainingSec,
                 tryAgainVisible = tryAgainVisible,
-                tryAgainRequester = tryAgainRequester,
-                onUpToCells = moveBackToCells::handle,
+                tryAgainRequester = focusPlan.tryAgainRequester,
+                onUpToCells = focusPlan.moveUpFromTryAgain::handle,
                 onRetryApproval = onRetryApproval,
                 modifier = Modifier.weight(1f),
             )
         }
         TvPairingCardFooter(
             deviceName = ui.deviceName,
-            cancelRequester = cancelRequester,
-            onUpToCells = moveBackToCells::handle,
+            cancelRequester = focusPlan.cancelRequester,
+            onUpFromCancel = focusPlan.moveUpFromCancel::handle,
             onDismiss = onDismiss,
         )
     }
@@ -291,7 +321,7 @@ private fun TvPairingPathBColumn(
 private fun TvPairingCardFooter(
     deviceName: String,
     cancelRequester: FocusRequester,
-    onUpToCells: (KeyEvent) -> Boolean,
+    onUpFromCancel: (KeyEvent) -> Boolean,
     onDismiss: () -> Unit,
 ) {
     Row(
@@ -311,7 +341,7 @@ private fun TvPairingCardFooter(
             modifier =
                 Modifier
                     .focusRequester(cancelRequester)
-                    .onPreviewKeyEvent(onUpToCells),
+                    .onPreviewKeyEvent(onUpFromCancel),
         )
     }
 }
@@ -325,16 +355,16 @@ private fun focusControlAfterPinCells(
     requestFocusQuietly(nextRequester)
 }
 
-private class TvPairingUpToCellsHandler(
+@Immutable
+private class TvPairingUpHandler(
+    private val preferredTarget: FocusRequester?,
     private val cellRequesters: TvPinFocusRequesters,
     private val activeCell: Int,
 ) {
     fun handle(event: KeyEvent): Boolean {
-        if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
-            requestFocusQuietly(cellRequesters[activeCell.coerceIn(0, TV_PIN_LENGTH - 1)])
-            return true
-        }
-        return false
+        if (event.type != KeyEventType.KeyDown || event.key != Key.DirectionUp) return false
+        if (preferredTarget != null && requestFocusQuietly(preferredTarget)) return true
+        return requestFocusQuietly(cellRequesters[activeCell.coerceIn(0, TV_PIN_LENGTH - 1)])
     }
 }
 

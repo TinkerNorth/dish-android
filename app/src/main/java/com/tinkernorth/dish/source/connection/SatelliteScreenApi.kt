@@ -5,6 +5,7 @@ package com.tinkernorth.dish.source.connection
 
 import com.tinkernorth.dish.core.model.CastTargets
 import com.tinkernorth.dish.core.model.DiscoveredServer
+import com.tinkernorth.dish.core.model.ScreenErrorDto
 import com.tinkernorth.dish.core.model.ScreenState
 import com.tinkernorth.dish.core.model.ScreenWriteDto
 import com.tinkernorth.dish.core.net.DiscoveryGateway
@@ -15,6 +16,7 @@ import com.tinkernorth.dish.core.net.castTargetsAnswer
 import com.tinkernorth.dish.core.net.screenStateAnswer
 import com.tinkernorth.dish.core.net.screenWriteBody
 import kotlinx.serialization.json.Json
+import java.net.HttpURLConnection
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -61,6 +63,12 @@ class SatelliteScreenApi
                 replyOrNull {
                     gateway.screen(peer.server.ip, peer.server.httpPort, route, peer.deviceId, peer.proof, language, body)
                 }
+            if (reply != null && reply.status == HttpURLConnection.HTTP_UNAUTHORIZED) {
+                val code = runCatching { json.decodeFromString(ScreenErrorDto.serializer(), reply.body).code }.getOrNull()
+                if (rejectsOurCredentials(code)) {
+                    satellites.onScreenCredentialsRejected(id, peer.proof)
+                }
+            }
             return reply ?: HttpReply(0, "", null)
         }
     }

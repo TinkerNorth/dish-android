@@ -81,15 +81,19 @@ void PictureThread::takeWindow() noexcept {
     ANativeWindow* next = nullptr;
     uint32_t ticket = 0;
     if (windows_.take(next, ticket)) {
-        const bool moved = running_ && next != nullptr && decoder_->moveTo(next);
-        const bool isLost = running_ && !moved;
-        if (isLost) stopDecoder();
-        windows_.letGo(window_);
-        window_ = next;
-        startAtUs_ = 0;
-        pauseUs_ = 0;
-        sayWhetherAKeyframeHelps();
-        if (isLost) raiseLife();
+        if (next == window_) {
+            windows_.letGo(next);
+        } else {
+            const bool moved = running_ && next != nullptr && decoder_->moveTo(next);
+            const bool isLost = running_ && !moved;
+            if (isLost) stopDecoder();
+            windows_.letGo(window_);
+            window_ = next;
+            startAtUs_ = 0;
+            pauseUs_ = 0;
+            sayWhetherAKeyframeHelps();
+            if (isLost) raiseLife();
+        }
     }
     windows_.served(ticket);
 }

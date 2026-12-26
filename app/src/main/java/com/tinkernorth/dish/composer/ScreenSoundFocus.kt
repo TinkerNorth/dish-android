@@ -63,27 +63,38 @@ internal fun activeSoundTargetOf(screens: Map<String, PcScreen>): ActiveSoundTar
  *   leaves the media control paused so one tap resumes live.
  */
 @Singleton
-class ScreenSoundFocus
+class ScreenSoundFocus internal constructor(
+    private val context: Context,
+    private val screenController: ScreenController,
+    private val soundAlone: SoundAloneCoordinator,
+    private val serviceLiveness: StreamingServiceLiveness,
+    private val scope: CoroutineScope,
+    private val sdkInt: () -> Int,
+) {
     @Inject
     constructor(
-        @param:ApplicationContext private val context: Context,
-        private val screenController: ScreenController,
-        private val soundAlone: SoundAloneCoordinator,
-        private val serviceLiveness: StreamingServiceLiveness,
-        private val scope: CoroutineScope,
-    ) {
-        private val audioManager: AudioManager? by lazy {
-            context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-        }
-        private val focusListener = FocusChangeListener()
-        private val noisyReceiver = BecomingNoisyReceiver()
-        private var focusRequest: AudioFocusRequest? = null
-        private var hasAudioFocus = false
-        private var noisyRegistered = false
-        private var activeTarget: ActiveSoundTarget? = null
-        private var job: Job? = null
+        @ApplicationContext context: Context,
+        screenController: ScreenController,
+        soundAlone: SoundAloneCoordinator,
+        serviceLiveness: StreamingServiceLiveness,
+        scope: CoroutineScope,
+    ) : this(context, screenController, soundAlone, serviceLiveness, scope, { Build.VERSION.SDK_INT })
 
-        fun start() {
+    private val lock = Any()
+    private val audioManager: AudioManager? by lazy {
+        context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    }
+    private val focusListener = FocusChangeListener()
+    private val noisyReceiver = BecomingNoisyReceiver()
+    private var focusRequest: AudioFocusRequest? = null
+    private var legacyFocusRequested = false
+    private var hasAudioFocus = false
+    private var noisyRegistered = false
+    private var activeTarget: ActiveSoundTarget? = null
+    private var job: Job? = null
+
+    fun start() {
+        synchronized(lock) {
             if (job != null) return
             job =
                 scope.launch {
@@ -96,110 +107,166 @@ class ScreenSoundFocus
                 serviceLiveness.state.collect(::onServiceLifeChanged)
             }
         }
+    }
 
-        private fun onServiceLifeChanged(life: ServiceLife) {
-            val needsRetry = life == ServiceLife.LIVE && activeTarget != null && !hasAudioFocus
-            if (needsRetry && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                requestFocusApi26()
-            }
-        }
-
-        internal fun onSoundTargetChanged(next: ActiveSoundTarget?) {
-            val previous = activeTarget
-            activeTarget = next
-            when {
-                previous == null && next != null -> acquireAudioFocusAndNoisy()
-                previous != null && next == null -> releaseAudioFocusAndNoisy()
-            }
-        }
-
-        internal fun handleFocusChange(focusChange: Int) {
-            val target = activeTarget ?: return
-            when (soundFocusActionFor(focusChange)) {
-                SoundFocusAction.MUTE_LOCALLY -> screenController.setLocalSoundMuted(target.connectionId, true)
-                SoundFocusAction.UNMUTE_LOCALLY -> screenController.setLocalSoundMuted(target.connectionId, false)
-                SoundFocusAction.STOP_SOUND_HERE -> stopSoundFromSystem(target)
-                SoundFocusAction.NONE -> Unit
-            }
-        }
-
-        internal fun handleBecomingNoisy() {
-            val target = activeTarget ?: return
-            stopSoundFromSystem(target)
-        }
-
-        private fun stopSoundFromSystem(target: ActiveSoundTarget) {
-            if (target.withPicture) {
-                scope.launch { screenController.silenceTheSound(target.connectionId) }
-            } else {
-                soundAlone.pauseFromSystem(target.connectionId)
-            }
-        }
-
-        private fun acquireAudioFocusAndNoisy() {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                requestFocusApi26()
-            }
-            if (!noisyRegistered) {
-                ContextCompat.registerReceiver(
-                    context,
-                    noisyReceiver,
-                    IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
-                    ContextCompat.RECEIVER_NOT_EXPORTED,
-                )
-                noisyRegistered = true
-            }
-        }
-
-        private fun releaseAudioFocusAndNoisy() {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                abandonFocusApi26()
-            }
-            if (noisyRegistered) {
-                context.unregisterReceiver(noisyReceiver)
-                noisyRegistered = false
-            }
-        }
-
-        @RequiresApi(Build.VERSION_CODES.O)
-        private fun requestFocusApi26() {
-            val manager = audioManager ?: return
-            val attributes =
-                AudioAttributes
-                    .Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_UNKNOWN)
-                    .build()
-            val request =
-                AudioFocusRequest
-                    .Builder(AudioManager.AUDIOFOCUS_GAIN)
-                    .setAudioAttributes(attributes)
-                    .setOnAudioFocusChangeListener(focusListener)
-                    .build()
-            focusRequest = request
-            hasAudioFocus = manager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-        }
-
-        @RequiresApi(Build.VERSION_CODES.O)
-        private fun abandonFocusApi26() {
-            val request = focusRequest ?: return
-            focusRequest = null
-            hasAudioFocus = false
-            audioManager?.abandonAudioFocusRequest(request)
-        }
-
-        private inner class FocusChangeListener : AudioManager.OnAudioFocusChangeListener {
-            override fun onAudioFocusChange(focusChange: Int) = handleFocusChange(focusChange)
-        }
-
-        private inner class BecomingNoisyReceiver : BroadcastReceiver() {
-            override fun onReceive(
-                context: Context,
-                intent: Intent,
-            ) {
-                if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
-                    handleBecomingNoisy()
-                }
+    internal fun onServiceLifeChanged(life: ServiceLife) {
+        synchronized(lock) {
+            if (life == ServiceLife.LIVE && activeTarget != null && !hasAudioFocus) {
+                requestFocusLocked()
             }
         }
     }
+
+    internal fun onSoundTargetChanged(next: ActiveSoundTarget?) {
+        synchronized(lock) {
+            val previous = activeTarget
+            activeTarget = next
+            when {
+                previous == null && next != null -> acquireAudioFocusAndNoisyLocked()
+                previous != null && next == null -> releaseAudioFocusAndNoisyLocked()
+            }
+        }
+    }
+
+    internal fun handleFocusChange(focusChange: Int) {
+        val target = synchronized(lock) { activeTarget } ?: return
+        when (soundFocusActionFor(focusChange)) {
+            SoundFocusAction.MUTE_LOCALLY -> screenController.setLocalSoundMuted(target.connectionId, true)
+            SoundFocusAction.UNMUTE_LOCALLY -> screenController.setLocalSoundMuted(target.connectionId, false)
+            SoundFocusAction.STOP_SOUND_HERE -> stopSoundFromSystem(target)
+            SoundFocusAction.NONE -> Unit
+        }
+    }
+
+    internal fun handleBecomingNoisy() {
+        val target = synchronized(lock) { activeTarget } ?: return
+        stopSoundFromSystem(target)
+    }
+
+    private fun stopSoundFromSystem(target: ActiveSoundTarget) {
+        screenController.setLocalSoundMuted(target.connectionId, true)
+        if (target.withPicture) {
+            scope.launch { screenController.silenceTheSound(target.connectionId) }
+        } else {
+            soundAlone.pauseFromSystem(target.connectionId)
+        }
+    }
+
+    private fun acquireAudioFocusAndNoisyLocked() {
+        requestFocusLocked()
+        if (!noisyRegistered) {
+            ContextCompat.registerReceiver(
+                context,
+                noisyReceiver,
+                IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            noisyRegistered = true
+        }
+    }
+
+    private fun releaseAudioFocusAndNoisyLocked() {
+        abandonFocusLocked()
+        if (noisyRegistered) {
+            try {
+                context.unregisterReceiver(noisyReceiver)
+            } catch (_: IllegalArgumentException) {
+                // Already unregistered by the platform.
+            }
+            noisyRegistered = false
+        }
+    }
+
+    private fun requestFocusLocked() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && sdkInt() >= Build.VERSION_CODES.O) {
+            requestFocusApi26Locked()
+        } else {
+            requestFocusPre26Locked()
+        }
+    }
+
+    private fun abandonFocusLocked() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && sdkInt() >= Build.VERSION_CODES.O) {
+            abandonFocusApi26Locked()
+        } else {
+            abandonFocusPre26Locked()
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun requestFocusApi26Locked() {
+        val manager = audioManager ?: return
+        val attributes =
+            AudioAttributes
+                .Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_UNKNOWN)
+                .build()
+        val request =
+            AudioFocusRequest
+                .Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(attributes)
+                .setOnAudioFocusChangeListener(focusListener)
+                .build()
+        focusRequest = request
+        hasAudioFocus = manager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun abandonFocusApi26Locked() {
+        val request = focusRequest ?: return
+        focusRequest = null
+        hasAudioFocus = false
+        audioManager?.abandonAudioFocusRequest(request)
+    }
+
+    private fun requestFocusPre26Locked() {
+        val manager = audioManager ?: return
+        val granted =
+            runCatching {
+                val method =
+                    AudioManager::class.java.getMethod(
+                        "requestAudioFocus",
+                        AudioManager.OnAudioFocusChangeListener::class.java,
+                        Int::class.javaPrimitiveType,
+                        Int::class.javaPrimitiveType,
+                    )
+                method.invoke(manager, focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN) ==
+                    AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            }.getOrDefault(false)
+        legacyFocusRequested = true
+        hasAudioFocus = granted
+    }
+
+    private fun abandonFocusPre26Locked() {
+        if (!legacyFocusRequested) return
+        legacyFocusRequested = false
+        hasAudioFocus = false
+        val manager = audioManager ?: return
+        try {
+            val method =
+                AudioManager::class.java.getMethod(
+                    "abandonAudioFocus",
+                    AudioManager.OnAudioFocusChangeListener::class.java,
+                )
+            method.invoke(manager, focusListener)
+        } catch (_: ReflectiveOperationException) {
+            // AudioManager contract unavailable in host unit test stubs.
+        }
+    }
+
+    private inner class FocusChangeListener : AudioManager.OnAudioFocusChangeListener {
+        override fun onAudioFocusChange(focusChange: Int) = handleFocusChange(focusChange)
+    }
+
+    private inner class BecomingNoisyReceiver : BroadcastReceiver() {
+        override fun onReceive(
+            context: Context,
+            intent: Intent,
+        ) {
+            if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                handleBecomingNoisy()
+            }
+        }
+    }
+}

@@ -192,7 +192,7 @@ fun PcDetailScreen(
     }
 
     DishPredictiveBackContainer(
-        enabled = showBackButton,
+        enabled = showBackButton && !LocalTvDrawerExpanded.current,
         onBack = onBack,
         modifier = modifier.fillMaxSize(),
     ) {

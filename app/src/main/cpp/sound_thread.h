@@ -48,6 +48,9 @@ class SoundThread {
   private:
     using Clock = std::chrono::steady_clock;
     static constexpr std::chrono::milliseconds RETRY_AFTER{500};
+    // Brief cooldown after an output disconnect so ACTION_AUDIO_BECOMING_NOISY can mute playback
+    // before AAudio reopens on the phone loudspeaker.
+    static constexpr std::chrono::milliseconds LOST_REOPEN_DELAY{200};
     static constexpr std::chrono::milliseconds QUIET_AFTER{60'000};
 
     void run() noexcept;

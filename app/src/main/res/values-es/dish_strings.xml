@@ -268,8 +268,8 @@
     <string name="dish_no_controls">Sin controles</string>
     <string name="dish_gamepad">Mando</string>
     <string name="dish_mouse">Ratón</string>
-    <string name="dish_still_running">Sigue abierto</string>
-    <string name="dish_the_picture_stops_here_the_app_keeps_running">La imagen se detiene aquí. La aplicación sigue abierta.</string>
+    <string name="dish_still_running">Sigue abierta</string>
+    <string name="dish_the_picture_stops_here_the_app_keeps_running">La imagen se detiene aquí. La app sigue abierta.</string>
     <string name="dish_pc_sound">Sonido del PC</string>
     <string name="dish_dish_playing_sound">Dish · Reproduciendo sonido</string>
     <string name="dish_sound_from_s">Sonido de %1$s</string>

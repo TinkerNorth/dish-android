@@ -103,12 +103,12 @@ data class DishPlatformPolicy(
     /** Web links: a TV never opens a browser; every external URL shows a QR code and address page. */
     val supportsExternalBrowser: Boolean get() = !isTelevision
 
-    /** Play card app tile limit: 4 tiles per lane on TV vs 5 tiles on phone/tablet. */
+    /** Play card app tile limit: 4 tiles per lane on TV vs 3 tiles on phone/tablet. */
     val playTileLimit: Int get() = if (isTelevision) TV_PLAY_TILE_LIMIT else PHONE_PLAY_TILE_LIMIT
 
     companion object {
         const val TV_PLAY_TILE_LIMIT = 4
-        const val PHONE_PLAY_TILE_LIMIT = 5
+        const val PHONE_PLAY_TILE_LIMIT = 3
 
         val Phone = DishPlatformPolicy(isTelevision = false)
         val Television = DishPlatformPolicy(isTelevision = true)

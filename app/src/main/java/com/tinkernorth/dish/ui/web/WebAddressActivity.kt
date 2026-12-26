@@ -15,6 +15,7 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.databinding.ActivityWebAddressBinding
 import com.tinkernorth.dish.source.store.ThemePreferenceStore
 import com.tinkernorth.dish.ui.common.BaseGamepadHostActivity
+import com.tinkernorth.dish.ui.common.isAllowedWebUrl
 import com.tinkernorth.dish.ui.kit.LocalDishReduceMotion
 import com.tinkernorth.dish.ui.screens.isReduceMotionEnabled
 import com.tinkernorth.dish.ui.screens.resolveDarkTheme
@@ -38,7 +39,7 @@ class WebAddressActivity : BaseGamepadHostActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val url = intent.getStringExtra(EXTRA_URL).orEmpty().trim()
-        if (url.isEmpty()) {
+        if (!isAllowedWebUrl(url)) {
             finish()
             return
         }

@@ -26,8 +26,9 @@ data class RememberedScreenGrant(
     val denyReason: String? = null,
 )
 
-// The one fact of a PC's screen that outlives the app's process: whether it was granted. Never its
-// apps, and never what was on it. In the file of the pairing it belongs to, which no backup takes.
+// Remembers across starts whether a PC granted its screen (or why it did not); the last-offered
+// app list lives alongside it in RememberedScreenAppsRepository, never live screen contents. Stored
+// in the pairing's own file, which no backup takes.
 @Singleton
 class RememberedScreenGrantRepository
     @Inject

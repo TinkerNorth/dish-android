@@ -54,9 +54,11 @@ import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
 import com.tinkernorth.dish.ui.tv.TvHomeFocusTarget
+import com.tinkernorth.dish.ui.tv.TvLaneActionKind
 import com.tinkernorth.dish.ui.tv.TvLaneFocusSpec
 import com.tinkernorth.dish.ui.tv.TvLaneTileSpec
 import com.tinkernorth.dish.ui.tv.reconcileTvHomeFocus
+import com.tinkernorth.dish.ui.tv.tvHomeStart
 
 /**
  * TV Home screen (`D-92`, `dish-design/renderers/home_screens.py#_render_androidtv`):
@@ -94,6 +96,14 @@ internal fun TvHomeScreen(
         focusedTarget = next
         if (needsFocusMove) {
             focusTargetInList(listState, next, laneSpecs, ui.localNetworkNeedsPermission, focusRegistry)
+        }
+    }
+
+    val drawerClosedToken = LocalTvDrawerClosedToken.current
+    LaunchedEffect(drawerClosedToken) {
+        if (drawerClosedToken > 0) {
+            val target = focusedTarget ?: tvHomeStart(laneSpecs, ui.localNetworkNeedsPermission)
+            focusTargetInList(listState, target, laneSpecs, ui.localNetworkNeedsPermission, focusRegistry)
         }
     }
 
@@ -172,6 +182,12 @@ private fun TvHomePlayLaneItem(
     onFocusedTarget: (TvHomeFocusTarget) -> Unit,
     onIntent: (HomeIntent) -> Unit,
 ) {
+    val actionKind =
+        when {
+            card.fixAction != null -> TvLaneActionKind.FIX
+            card.stopAction != null -> TvLaneActionKind.STOP
+            else -> null
+        }
     DishTvPlayLane(
         ui = card,
         onOpenDetail = { onIntent(HomeIntent.OpenPlayDetail(card.id)) },
@@ -183,12 +199,12 @@ private fun TvHomePlayLaneItem(
             focusRegistry.requesterFor(TvHomeFocusTarget.LaneTile(card.id, index, tileId))
         },
         actionFocusRequester =
-            (card.fixAction ?: card.stopAction)?.let { action ->
-                focusRegistry.requesterFor(TvHomeFocusTarget.LaneAction(card.id, action.label))
+            actionKind?.let { kind ->
+                focusRegistry.requesterFor(TvHomeFocusTarget.LaneAction(card.id, kind))
             },
         onHeaderFocused = { onFocusedTarget(TvHomeFocusTarget.LaneHeader(card.id)) },
         onTileFocused = { index, tileId -> onFocusedTarget(TvHomeFocusTarget.LaneTile(card.id, index, tileId)) },
-        onActionFocused = { label -> onFocusedTarget(TvHomeFocusTarget.LaneAction(card.id, label)) },
+        onActionFocused = actionKind?.let { kind -> { onFocusedTarget(TvHomeFocusTarget.LaneAction(card.id, kind)) } },
     )
 }
 
@@ -291,7 +307,6 @@ internal fun tvLaneFocusSpecsFrom(playCards: DishList<DishPlayCardUi>): List<TvL
                     )
                 },
             hasFix = card.fixAction != null,
-            fixLabel = card.fixAction?.label,
             hasStop = card.stopAction != null,
         )
     }

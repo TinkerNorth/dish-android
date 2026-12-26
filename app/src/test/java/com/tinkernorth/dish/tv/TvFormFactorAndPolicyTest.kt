@@ -50,18 +50,25 @@ import com.tinkernorth.dish.source.system.isTelevisionDevice
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
 import com.tinkernorth.dish.ui.common.ExternalLinkTarget
 import com.tinkernorth.dish.ui.common.externalLinkTargetFor
+import com.tinkernorth.dish.ui.common.isAllowedWebUrl
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
 import com.tinkernorth.dish.ui.connections.MoonlightRow
 import com.tinkernorth.dish.ui.connections.SatelliteRow
 import com.tinkernorth.dish.ui.connections.filterConnectionsUiForPlatform
 import com.tinkernorth.dish.ui.main.DashboardRedirect
 import com.tinkernorth.dish.ui.main.DishDeepLink
+import com.tinkernorth.dish.ui.main.PlaySurfacePipAction
 import com.tinkernorth.dish.ui.main.dashboardRedirect
+import com.tinkernorth.dish.ui.main.playSurfacePipActionFor
+import com.tinkernorth.dish.ui.screens.DishPlace
 import com.tinkernorth.dish.ui.screens.PendingPlayOrigin
 import com.tinkernorth.dish.ui.screens.PlayAutoBindContext
 import com.tinkernorth.dish.ui.screens.PlaySessionCoordinator
 import com.tinkernorth.dish.ui.screens.PlayUiEvent
+import com.tinkernorth.dish.ui.screens.TvDrawerBackAction
 import com.tinkernorth.dish.ui.screens.isDeepLinkAllowedOnTv
+import com.tinkernorth.dish.ui.screens.isTvShellDetailOpen
+import com.tinkernorth.dish.ui.screens.tvDrawerBackActionFor
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -112,7 +119,7 @@ class TvFormFactorAndPolicyTest {
         assertTrue(tv.isTelevision)
         assertFalse(phone.isTelevision)
         assertEquals(4, tv.playTileLimit)
-        assertEquals(5, phone.playTileLimit)
+        assertEquals(3, phone.playTileLimit)
 
         assertFalse(tv.showsControllersPlace)
         assertFalse(tv.runsFirstRunSetup)
@@ -186,9 +193,67 @@ class TvFormFactorAndPolicyTest {
     }
 
     @Test
-    fun `external links route to in-app QR address screen on TV and never browser`() {
+    fun `external links route to in-app QR address screen on TV, never browser, and enforce http or https schemes`() {
         assertEquals(ExternalLinkTarget.TV_WEB_ADDRESS, externalLinkTargetFor(isTelevision = true))
         assertEquals(ExternalLinkTarget.BROWSER, externalLinkTargetFor(isTelevision = false))
+
+        assertTrue(isAllowedWebUrl("https://github.com/TinkerNorth"))
+        assertTrue(isAllowedWebUrl("http://example.org"))
+        assertTrue(isAllowedWebUrl("  HTTPS://dish.tinkernorth.com/privacy  "))
+        assertFalse(isAllowedWebUrl("javascript:alert(1)"))
+        assertFalse(isAllowedWebUrl("file:///etc/passwd"))
+        assertFalse(isAllowedWebUrl("content://com.example/secret"))
+        assertFalse(isAllowedWebUrl("intent://foo"))
+        assertFalse(isAllowedWebUrl(""))
+    }
+
+    @Test
+    fun `TV drawer back scoping keeps Home and Settings top-level after visiting PC Detail and closes drawer over PC Detail`() {
+        assertFalse(isTvShellDetailOpen(DishPlace.HOME, selectedConnectionId = "pc-1"))
+        assertFalse(isTvShellDetailOpen(DishPlace.SETTINGS, selectedConnectionId = "pc-1"))
+        assertFalse(isTvShellDetailOpen(DishPlace.CONNECTIONS, selectedConnectionId = null))
+        assertTrue(isTvShellDetailOpen(DishPlace.CONNECTIONS, selectedConnectionId = "pc-1"))
+
+        assertEquals(
+            TvDrawerBackAction.OPEN_DRAWER,
+            tvDrawerBackActionFor(drawerExpanded = false, hasOpenDetail = false, hasOpenModal = false),
+        )
+        assertEquals(
+            TvDrawerBackAction.PASS_THROUGH,
+            tvDrawerBackActionFor(drawerExpanded = true, hasOpenDetail = false, hasOpenModal = false),
+        )
+        assertEquals(
+            TvDrawerBackAction.CLOSE_DRAWER,
+            tvDrawerBackActionFor(drawerExpanded = true, hasOpenDetail = true, hasOpenModal = false),
+        )
+        assertEquals(
+            TvDrawerBackAction.PASS_THROUGH,
+            tvDrawerBackActionFor(drawerExpanded = false, hasOpenDetail = true, hasOpenModal = false),
+        )
+        assertEquals(
+            TvDrawerBackAction.PASS_THROUGH,
+            tvDrawerBackActionFor(drawerExpanded = false, hasOpenDetail = false, hasOpenModal = true),
+        )
+    }
+
+    @Test
+    fun `PlaySurface auto-PiP stops PC picture while keeping status tile and finishes when PiP exits`() {
+        assertEquals(
+            PlaySurfacePipAction.STOP_PICTURE_KEEP_TILE,
+            playSurfacePipActionFor(inPictureInPicture = true, surfaceClosed = false),
+        )
+        assertEquals(
+            PlaySurfacePipAction.NONE,
+            playSurfacePipActionFor(inPictureInPicture = true, surfaceClosed = true),
+        )
+        assertEquals(
+            PlaySurfacePipAction.FINISH_AFTER_PIP,
+            playSurfacePipActionFor(inPictureInPicture = false, surfaceClosed = true),
+        )
+        assertEquals(
+            PlaySurfacePipAction.NONE,
+            playSurfacePipActionFor(inPictureInPicture = false, surfaceClosed = false),
+        )
     }
 
     @Test
@@ -365,6 +430,11 @@ class TvFormFactorAndPolicyTest {
             coordinator.onSoundHereToggle("pc-1", currentlyOn = false)
             advanceUntilIdle()
             coVerify(exactly = 0) { screenController.takeTheSoundHere(any()) }
+
+            coEvery { screenController.playOnCast("pc-1", "tv-2") } returns ScreenResult.DONE
+            coordinator.onShowOnCast("pc-1", "tv-2", PlayAutoBindContext("Den PC", listOf(pad), usedSlots = 0, maxSlots = 16))
+            advanceUntilIdle()
+            verify(exactly = 0) { hub.bind(any(), any(), any()) }
             collector.cancel()
         }
 

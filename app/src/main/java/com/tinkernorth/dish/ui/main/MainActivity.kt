@@ -537,7 +537,7 @@ class MainActivity :
         if (::btPairingFlow.isInitialized) {
             btPairingViewModel.refreshEnvironment(btPairingFlow.shouldShowBtRationale())
         }
-        if (!DishApplication.nativeLoadFailed) {
+        if (!DishApplication.nativeLoadFailed && tvFormFactor.policy.forwardsControllers) {
             usbGamepadManager.reconcileForeground()
         }
         val wasMissingLocalNetwork = foregroundDiscovery.localNetworkNeedsPermission.value

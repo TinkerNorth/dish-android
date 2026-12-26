@@ -37,3 +37,10 @@ internal fun screenPlanFor(
         streaming = play.playing.isNotEmpty(),
     )
 }
+
+// On TV, play.playing is always empty so plan.keepsScreenOn stays true while showing a moving PC
+// picture (and releases after 10 minutes of still picture), while OLED dim and streaming pill stay off.
+internal fun effectiveScreenPlanFor(
+    plan: ScreenPlan,
+    isTelevision: Boolean,
+): ScreenPlan = if (isTelevision) plan.copy(dims = false, streaming = false) else plan

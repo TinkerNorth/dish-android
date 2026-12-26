@@ -11,6 +11,8 @@ import com.tinkernorth.dish.composer.SoundAloneCoordinator
 import com.tinkernorth.dish.composer.StreamingActions
 import com.tinkernorth.dish.composer.StreamingLifecycle
 import com.tinkernorth.dish.composer.StreamingServiceController
+import com.tinkernorth.dish.composer.WakeStateController
+import com.tinkernorth.dish.hotpath.input.PhysicalSlotBindingObserver
 import com.tinkernorth.dish.source.audio.MicEngine
 import com.tinkernorth.dish.source.audio.SpeakerEngine
 import com.tinkernorth.dish.source.notification.NotificationAccessSource
@@ -24,6 +26,7 @@ import com.tinkernorth.dish.source.system.MicPermissionGate
 import com.tinkernorth.dish.source.system.PresenceSource
 import com.tinkernorth.dish.source.system.TvFormFactor
 import com.tinkernorth.dish.source.update.UpdateNotices
+import com.tinkernorth.dish.source.usb.UsbGamepadManager
 import com.tinkernorth.dish.ui.system.DishTileStateObserver
 import com.tinkernorth.dish.ui.widget.DishWidgetUpdater
 import io.mockk.mockk
@@ -180,7 +183,7 @@ class AppStartupTest {
                 processScope = CoroutineScope(SupervisorJob()),
             )
 
-        AudioEnginesInitializer(gate, mic, speaker).install(context)
+        AudioEnginesInitializer(gate, mic, speaker, TvFormFactor(isTelevision = false)).install(context)
 
         verifyOrder {
             screens.addObserver(gate)
@@ -277,14 +280,51 @@ class AppStartupTest {
     }
 
     @Test
+    fun `TV startup omits USB gamepad, physical binding observers, and audio engines but keeps wake state`() {
+        val tv = TvFormFactor(isTelevision = true)
+        val screens = mockk<Lifecycle>(relaxed = true)
+        val streaming = mockk<Lifecycle>(relaxed = true)
+        val ctx =
+            NativeStartupContext(
+                application = mockk<Application>(relaxed = true),
+                screens = screens,
+                streaming = streaming,
+                processScope = CoroutineScope(SupervisorJob()),
+            )
+        val usb = mockk<UsbGamepadManager>(relaxed = true)
+        HardwareInputInitializer(
+            mockk(relaxed = true),
+            usb,
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            tv,
+        ).install(ctx)
+        verify(exactly = 0) { usb.install() }
+
+        val slotObs = mockk<PhysicalSlotBindingObserver>(relaxed = true)
+        val wakeState = mockk<WakeStateController>(relaxed = true)
+        InputLifecycleObserversInitializer(slotObs, mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), wakeState, tv)
+            .install(ctx)
+        verify(exactly = 0) { streaming.addObserver(slotObs) }
+        verify(exactly = 1) { streaming.addObserver(wakeState) }
+
+        val micEngine = mockk<MicEngine>(relaxed = true)
+        AudioEnginesInitializer(mockk(relaxed = true), micEngine, mockk(relaxed = true), tv).install(ctx)
+        verify(exactly = 0) { screens.addObserver(micEngine) }
+    }
+
+    @Test
     fun `real initializers declare strictly ordered phases`() {
         val phone = TvFormFactor(isTelevision = false)
         val streamingCore = StreamingCoreInitializer(mockk(), mockk(), mockk(), mockk())
         val sessions = SessionObserversInitializer(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), phone)
-        val hardware = HardwareInputInitializer(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk())
-        val inputLifecycle = InputLifecycleObserversInitializer(mockk(), mockk(), mockk(), mockk(), mockk())
+        val hardware = HardwareInputInitializer(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), phone)
+        val inputLifecycle = InputLifecycleObserversInitializer(mockk(), mockk(), mockk(), mockk(), mockk(), phone)
         val bluetooth = BluetoothObserversInitializer(mockk(), mockk(), mockk(), phone)
-        val audio = AudioEnginesInitializer(mockk(), mockk(), mockk())
+        val audio = AudioEnginesInitializer(mockk(), mockk(), mockk(), phone)
         val bridges = NativeBridgesInitializer(mockk(), mockk(), mockk(), mockk(), mockk())
         val background = BackgroundLifecycleInitializer(mockk(), mockk(), mockk(), mockk(), mockk(), phone)
         val diagnostics = DiagnosticsAndDatabaseInitializer(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), phone)

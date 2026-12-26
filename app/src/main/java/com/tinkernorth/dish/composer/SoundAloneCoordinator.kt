@@ -14,6 +14,7 @@ import com.tinkernorth.dish.core.model.ScreenPlace
 import com.tinkernorth.dish.core.model.SoundRoute
 import com.tinkernorth.dish.source.screen.PcScreen
 import com.tinkernorth.dish.source.screen.ScreenController
+import com.tinkernorth.dish.source.screen.ScreenResult
 import com.tinkernorth.dish.source.system.TvFormFactor
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -119,27 +120,31 @@ class SoundAloneCoordinator
             tvFormFactor = TvFormFactor(isTelevision = false),
         )
 
+        private val lock = Any()
         private val _state = MutableStateFlow<SoundAloneState>(SoundAloneState.Hidden)
         val state: StateFlow<SoundAloneState> = _state.asStateFlow()
 
-        @Volatile private var pendingPauseStreamId: Long? = null
+        private var pendingPauseStreamId: Long? = null
+        private var pendingResumeConnectionId: String? = null
         private var job: Job? = null
 
         fun start() {
-            if (tvFormFactor.isTelevision || job != null) return
-            mediaSession.setCallbacks(onPlay = ::playFromControl, onPause = ::pauseFromControl)
-            job =
-                scope.launch {
-                    combine(screenController.screens.state, hub.connections, ::Pair).collect(::reconcile)
-                }
+            synchronized(lock) {
+                if (tvFormFactor.isTelevision || job != null) return
+                mediaSession.setCallbacks(onPlay = ::playFromControl, onPause = ::pauseFromControl)
+                job =
+                    scope.launch {
+                        combine(screenController.screens.state, hub.connections, ::Pair).collect(::reconcile)
+                    }
+            }
         }
 
         fun syncSessionToken(current: SoundAloneState): MediaSession.Token? =
-            if (tvFormFactor.isTelevision) null else mediaSession.sync(current)
+            if (tvFormFactor.isTelevision) null else synchronized(lock) { mediaSession.sync(current) }
 
         fun togglePlayPauseFromNotification() {
             if (tvFormFactor.isTelevision) return
-            when (_state.value) {
+            when (synchronized(lock) { _state.value }) {
                 is SoundAloneState.Playing -> pauseFromControl()
                 is SoundAloneState.Paused -> playFromControl()
                 SoundAloneState.Hidden -> Unit
@@ -148,13 +153,14 @@ class SoundAloneCoordinator
 
         fun pauseFromControl() {
             if (tvFormFactor.isTelevision) return
-            val playing = _state.value as? SoundAloneState.Playing ?: return
+            val playing = synchronized(lock) { _state.value as? SoundAloneState.Playing } ?: return
             pause(playing.connectionId, playing.pcName)
         }
 
         fun pauseFromSystem(connectionId: String) {
             if (tvFormFactor.isTelevision) return
-            val playing = _state.value as? SoundAloneState.Playing
+            screenController.setLocalSoundMuted(connectionId, true)
+            val playing = synchronized(lock) { _state.value as? SoundAloneState.Playing }
             if (playing != null && playing.connectionId == connectionId) {
                 pause(playing.connectionId, playing.pcName)
                 return
@@ -164,83 +170,182 @@ class SoundAloneCoordinator
 
         fun playFromControl() {
             if (tvFormFactor.isTelevision) return
-            val paused = _state.value as? SoundAloneState.Paused ?: return
-            pendingPauseStreamId = null
-            scope.launch { screenController.takeTheSoundHere(paused.connectionId) }
+            val paused = startResumeFromPausedLocked() ?: return
+            scope.launch {
+                val result = screenController.takeTheSoundHere(paused.connectionId)
+                finishResumeAttempt(paused.connectionId, result)
+            }
+        }
+
+        private fun startResumeFromPausedLocked(): SoundAloneState.Paused? =
+            synchronized(lock) {
+                val paused = _state.value as? SoundAloneState.Paused ?: return null
+                pendingPauseStreamId = null
+                val playing = SoundAloneState.Playing(paused.connectionId, paused.pcName)
+                // Start the foreground service inside the MediaSession/notification allowlist window
+                // before awaiting the HTTP write so Android 15+ never refuses background promotion.
+                if (serviceLiveness.state.value == ServiceLife.GONE) {
+                    pendingResumeConnectionId = paused.connectionId
+                    _state.value = playing
+                    mediaSession.sync(playing)
+                    if (!startServiceForSound()) {
+                        pendingResumeConnectionId = null
+                        _state.value = paused
+                        val token = mediaSession.sync(paused)
+                        syncDetachedNotification(paused, token)
+                        return null
+                    }
+                } else {
+                    pendingResumeConnectionId = paused.connectionId
+                    _state.value = playing
+                    mediaSession.sync(playing)
+                }
+                paused
+            }
+
+        private fun finishResumeAttempt(
+            connectionId: String,
+            result: ScreenResult,
+        ) {
+            synchronized(lock) {
+                if (pendingResumeConnectionId == connectionId) {
+                    pendingResumeConnectionId = null
+                }
+                if (result != ScreenResult.DONE) {
+                    val current = _state.value as? SoundAloneState.Playing
+                    if (current != null && current.connectionId == connectionId) {
+                        val reverted = SoundAloneState.Paused(connectionId, current.pcName)
+                        _state.value = reverted
+                        val token = mediaSession.sync(reverted)
+                        if (serviceLiveness.state.value == ServiceLife.GONE) {
+                            syncDetachedNotification(reverted, token)
+                        }
+                    }
+                }
+            }
+            reconcile(screenController.screens.state.value to hub.connections.value)
         }
 
         fun stopSoundAlone() {
             val id =
-                when (val current = _state.value) {
-                    is SoundAloneState.Playing -> current.connectionId
-                    is SoundAloneState.Paused -> current.connectionId
-                    SoundAloneState.Hidden -> null
+                synchronized(lock) {
+                    val targetId =
+                        when (val current = _state.value) {
+                            is SoundAloneState.Playing -> current.connectionId
+                            is SoundAloneState.Paused -> current.connectionId
+                            SoundAloneState.Hidden -> null
+                        }
+                    pendingPauseStreamId = null
+                    pendingResumeConnectionId = null
+                    _state.value = SoundAloneState.Hidden
+                    mediaSession.release()
+                    cancelSoundNotification()
+                    targetId
                 }
-            pendingPauseStreamId = null
-            _state.value = SoundAloneState.Hidden
-            mediaSession.release()
-            cancelSoundNotification()
             if (id != null) {
+                screenController.setLocalSoundMuted(id, true)
                 scope.launch { screenController.silenceTheSound(id) }
             }
         }
 
         fun dismissPaused() {
-            if (_state.value !is SoundAloneState.Paused) return
-            pendingPauseStreamId = null
-            _state.value = SoundAloneState.Hidden
-            mediaSession.release()
-            cancelSoundNotification()
+            synchronized(lock) {
+                if (_state.value !is SoundAloneState.Paused) return
+                pendingPauseStreamId = null
+                pendingResumeConnectionId = null
+                _state.value = SoundAloneState.Hidden
+                mediaSession.release()
+                cancelSoundNotification()
+            }
         }
 
         fun clearOnStopAll() {
-            pendingPauseStreamId = null
-            _state.value = SoundAloneState.Hidden
-            mediaSession.release()
-            cancelSoundNotification()
+            synchronized(lock) {
+                pendingPauseStreamId = null
+                pendingResumeConnectionId = null
+                _state.value = SoundAloneState.Hidden
+                mediaSession.release()
+                cancelSoundNotification()
+            }
         }
 
         private fun pause(
             connectionId: String,
             pcName: String,
         ) {
-            pendingPauseStreamId =
-                screenController.screens
-                    .screenOf(connectionId)
-                    ?.viewing
-                    ?.streamId
-            val next = SoundAloneState.Paused(connectionId, pcName)
-            _state.value = next
-            mediaSession.sync(next)
+            screenController.setLocalSoundMuted(connectionId, true)
+            synchronized(lock) {
+                pendingResumeConnectionId = null
+                pendingPauseStreamId =
+                    screenController.screens
+                        .screenOf(connectionId)
+                        ?.viewing
+                        ?.streamId
+                val next = SoundAloneState.Paused(connectionId, pcName)
+                _state.value = next
+                mediaSession.sync(next)
+            }
             scope.launch { screenController.silenceTheSound(connectionId) }
         }
 
         private fun reconcile(pair: Pair<Map<String, PcScreen>, List<ConnectionSummary>>) {
             if (tvFormFactor.isTelevision) return
-            val (screens, connections) = pair
-            val ignoring = pendingPauseStreamId
-            if (ignoring != null && screens.values.none { it.viewing?.streamId == ignoring }) {
-                pendingPauseStreamId = null
-            }
-            val previous = _state.value
-            val next = soundAloneStateAfter(previous, screens, connections, ignoringStreamId = pendingPauseStreamId)
-            if (next == previous) return
-            _state.value = next
-            val token = mediaSession.sync(next)
-            if (next is SoundAloneState.Playing && serviceLiveness.state.value == ServiceLife.GONE) {
-                startServiceForSound()
-            } else if (serviceLiveness.state.value == ServiceLife.GONE) {
-                syncDetachedNotification(next, token)
+            val silenceAfterRefusal = reconcileLocked(pair)
+            if (silenceAfterRefusal != null) {
+                screenController.setLocalSoundMuted(silenceAfterRefusal, true)
+                scope.launch { screenController.silenceTheSound(silenceAfterRefusal) }
             }
         }
 
-        private fun startServiceForSound() {
+        private fun reconcileLocked(pair: Pair<Map<String, PcScreen>, List<ConnectionSummary>>): String? =
+            synchronized(lock) {
+                val (screens, connections) = pair
+                val ignoring = pendingPauseStreamId
+                if (ignoring != null && screens.values.none { it.viewing?.streamId == ignoring }) {
+                    pendingPauseStreamId = null
+                }
+                val previous = _state.value
+                val resumingId = pendingResumeConnectionId
+                if (resumingId != null && previous is SoundAloneState.Playing && previous.connectionId == resumingId) {
+                    val liveHere = screens[resumingId]?.viewing?.let { it.picture == null && it.sound } == true
+                    if (!liveHere) return null
+                    pendingResumeConnectionId = null
+                }
+                val next = soundAloneStateAfter(previous, screens, connections, ignoringStreamId = pendingPauseStreamId)
+                if (next == previous) return null
+                applyReconciledStateLocked(next, screens)
+            }
+
+        private fun applyReconciledStateLocked(
+            next: SoundAloneState,
+            screens: Map<String, PcScreen>,
+        ): String? {
+            _state.value = next
+            val token = mediaSession.sync(next)
+            if (next is SoundAloneState.Playing && serviceLiveness.state.value == ServiceLife.GONE) {
+                if (!startServiceForSound()) {
+                    pendingPauseStreamId = screens[next.connectionId]?.viewing?.streamId
+                    val reverted = SoundAloneState.Paused(next.connectionId, next.pcName)
+                    _state.value = reverted
+                    val pausedToken = mediaSession.sync(reverted)
+                    syncDetachedNotification(reverted, pausedToken)
+                    return next.connectionId
+                }
+            } else if (serviceLiveness.state.value == ServiceLife.GONE) {
+                syncDetachedNotification(next, token)
+            }
+            return null
+        }
+
+        private fun startServiceForSound(): Boolean {
             serviceLiveness.markStarting()
-            try {
+            return try {
                 ContextCompat.startForegroundService(context, Intent(context, StreamingService::class.java))
+                true
             } catch (e: IllegalStateException) {
                 Log.w(TAG, "foreground service start refused for sound: ${e.message}")
                 serviceLiveness.markGone()
+                false
             }
         }
 

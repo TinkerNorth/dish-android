@@ -118,6 +118,28 @@ TEST_F(WholeViewer, PlaysSoundOnlyWhenAskedToEvenIfAskedBeforeTheStream) {
     soundOnly.output = std::make_unique<NoSound>(seen);
     ASSERT_TRUE(viewer->open(stream.offer(0, 1), host.address(), std::move(soundOnly)));
     ASSERT_TRUE(host.waitForViewer());
+    EXPECT_FALSE(viewer->holdsFrameBuffers());
+    host.sound(1, screen_sender::Bytes{0xE4, 0xFF, 0xFE});
+    EXPECT_TRUE(eventually([&] { return seen.soundStarts.load() == 1; }));
+}
+
+TEST_F(WholeViewer, DroppingPictureFreesFrameBuffersWhileSoundContinues) {
+    const Stream stream = streamFor();
+    const screen_sender::Lane lane = stream.lane();
+    Host host(lane, viewer->port(), Path{}, 0);
+    viewer->setWindow(windowAt(1));
+    viewer->setSound(true);
+    ASSERT_TRUE(viewer->open(stream.offer(MAX_FRAME, 1), host.address(), parts()));
+    ASSERT_TRUE(host.waitForViewer());
+    ASSERT_TRUE(eventually([&] { return seen.window.load() == windowAt(1); }));
+    EXPECT_TRUE(viewer->holdsFrameBuffers());
+    host.frame(4000, 8ms);
+    ASSERT_TRUE(eventually([&] { return viewer->read().framesShown == 1; }));
+
+    viewer->dropPicture();
+    EXPECT_FALSE(viewer->holdsFrameBuffers());
+    EXPECT_FALSE(viewer->read().decoderRunning);
+    // Sound keeps playing on the same stream after the picture is dropped.
     host.sound(1, screen_sender::Bytes{0xE4, 0xFF, 0xFE});
     EXPECT_TRUE(eventually([&] { return seen.soundStarts.load() == 1; }));
 }

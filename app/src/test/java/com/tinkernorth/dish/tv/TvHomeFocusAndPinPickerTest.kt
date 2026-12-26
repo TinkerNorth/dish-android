@@ -3,12 +3,15 @@
 
 package com.tinkernorth.dish.tv
 
+import androidx.compose.ui.input.key.Key
 import com.tinkernorth.dish.ui.kit.TvPinPickerKeyAction
 import com.tinkernorth.dish.ui.kit.TvPinPickerState
 import com.tinkernorth.dish.ui.kit.reduceTvPinPickerKey
+import com.tinkernorth.dish.ui.kit.tvPinKeyActionFor
 import com.tinkernorth.dish.ui.kit.tvPinNeighbourAbove
 import com.tinkernorth.dish.ui.kit.tvPinNeighbourBelow
 import com.tinkernorth.dish.ui.tv.TvHomeFocusTarget
+import com.tinkernorth.dish.ui.tv.TvLaneActionKind
 import com.tinkernorth.dish.ui.tv.TvLaneFocusSpec
 import com.tinkernorth.dish.ui.tv.TvLaneTileSpec
 import com.tinkernorth.dish.ui.tv.reconcileTvHomeFocus
@@ -38,14 +41,13 @@ class TvHomeFocusAndPinPickerTest {
                 id = "pc-1",
                 tiles = listOf(tile("desktop", "Desktop", enabled = false), tile("bp", "Steam Big Picture", enabled = false)),
                 hasFix = true,
-                fixLabel = "Reconnect now",
             )
         assertEquals(
             listOf(
                 TvHomeFocusTarget.LaneHeader("pc-1"),
                 TvHomeFocusTarget.LaneTile("pc-1", 0, "desktop"),
                 TvHomeFocusTarget.LaneTile("pc-1", 1, "bp"),
-                TvHomeFocusTarget.LaneAction("pc-1", "Reconnect now"),
+                TvHomeFocusTarget.LaneAction("pc-1", TvLaneActionKind.FIX),
             ),
             tvLaneOrder(lane),
         )
@@ -67,9 +69,8 @@ class TvHomeFocusAndPinPickerTest {
                 id = "pc-2",
                 tiles = listOf(tile("desktop", "Desktop", enabled = false)),
                 hasFix = true,
-                fixLabel = "Pair again",
             )
-        assertEquals(TvHomeFocusTarget.LaneAction("pc-2", "Pair again"), tvLaneStart(needsFix))
+        assertEquals(TvHomeFocusTarget.LaneAction("pc-2", TvLaneActionKind.FIX), tvLaneStart(needsFix))
 
         val offline =
             TvLaneFocusSpec(
@@ -83,15 +84,47 @@ class TvHomeFocusAndPinPickerTest {
     @Test
     fun `tvHomeStart prioritizes primer then first playable lane then first fix then first header then empty A0`() {
         val offline = TvLaneFocusSpec("pc-off", listOf(tile("desktop", enabled = false)), hasFix = false)
-        val needsFix = TvLaneFocusSpec("pc-fix", emptyList(), hasFix = true, fixLabel = "Connect")
+        val needsFix = TvLaneFocusSpec("pc-fix", emptyList(), hasFix = true)
         val ready = TvLaneFocusSpec("pc-ok", listOf(tile("desktop", enabled = true)), hasFix = false)
 
         assertEquals(TvHomeFocusTarget.Primer, tvHomeStart(listOf(ready), primerVisible = true))
         assertEquals(TvHomeFocusTarget.Primer, tvHomeStart(emptyList(), primerVisible = true))
         assertEquals(TvHomeFocusTarget.EmptyAction, tvHomeStart(emptyList(), primerVisible = false))
         assertEquals(TvHomeFocusTarget.LaneTile("pc-ok", 0, "desktop"), tvHomeStart(listOf(offline, needsFix, ready)))
-        assertEquals(TvHomeFocusTarget.LaneAction("pc-fix", "Connect"), tvHomeStart(listOf(offline, needsFix)))
+        assertEquals(TvHomeFocusTarget.LaneAction("pc-fix", TvLaneActionKind.FIX), tvHomeStart(listOf(offline, needsFix)))
         assertEquals(TvHomeFocusTarget.LaneHeader("pc-off"), tvHomeStart(listOf(offline)))
+    }
+
+    @Test
+    fun `reconcileTvHomeFocus retains Stop focus across updates regardless of locale`() {
+        val activeLane =
+            TvLaneFocusSpec(
+                id = "pc-1",
+                tiles = listOf(tile("desktop", "Desktop"), tile("bp", "Steam Big Picture")),
+                hasFix = false,
+                hasStop = true,
+            )
+        val stopTarget = TvHomeFocusTarget.LaneAction("pc-1", TvLaneActionKind.STOP)
+        assertTrue(stopTarget in tvLaneOrder(activeLane))
+        assertEquals(
+            stopTarget,
+            reconcileTvHomeFocus(
+                before = listOf(activeLane),
+                after = listOf(activeLane),
+                current = stopTarget,
+                userPressedKey = true,
+            ),
+        )
+        // Once Stop disappears, focus returns to the lane's start tile.
+        assertEquals(
+            TvHomeFocusTarget.LaneTile("pc-1", 0, "desktop"),
+            reconcileTvHomeFocus(
+                before = listOf(activeLane),
+                after = listOf(activeLane.copy(hasStop = false)),
+                current = stopTarget,
+                userPressedKey = true,
+            ),
+        )
     }
 
     @Test
@@ -209,5 +242,21 @@ class TvHomeFocusAndPinPickerTest {
         val gapOutcome = reduceTvPinPickerKey(gapState, TvPinPickerKeyAction.Select)
         assertNull(gapOutcome.submitPin)
         assertEquals(1, gapOutcome.state.activeCell)
+
+        // Backspace and Delete map cleanly and clear the active cell, or step left and clear when empty.
+        assertEquals(TvPinPickerKeyAction.Backspace, tvPinKeyActionFor(Key.Backspace))
+        assertEquals(TvPinPickerKeyAction.Backspace, tvPinKeyActionFor(Key.Delete))
+        val clearedCurrent =
+            reduceTvPinPickerKey(
+                TvPinPickerState(digits = listOf(4, 2, null, null), activeCell = 1),
+                TvPinPickerKeyAction.Backspace,
+            )
+        assertEquals(listOf(4, null, null, null), clearedCurrent.state.digits)
+        assertEquals(1, clearedCurrent.state.activeCell)
+        val steppedBack = reduceTvPinPickerKey(clearedCurrent.state, TvPinPickerKeyAction.Backspace)
+        assertEquals(listOf(null, null, null, null), steppedBack.state.digits)
+        assertEquals(0, steppedBack.state.activeCell)
+        val atZero = reduceTvPinPickerKey(steppedBack.state, TvPinPickerKeyAction.Backspace)
+        assertEquals(0, atZero.state.activeCell)
     }
 }

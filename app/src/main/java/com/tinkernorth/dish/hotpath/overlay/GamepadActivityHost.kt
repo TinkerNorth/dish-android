@@ -228,14 +228,14 @@ class GamepadActivityHost(
     }
 
     private fun applyScreenPlan(plan: ScreenPlan) {
-        dims = if (isTelevision) false else plan.dims
-        val keepsAwake = if (isTelevision) screenHold.value && !pictureStill.value else plan.keepsScreenOn
-        if (keepsAwake) {
+        val effective = effectiveScreenPlanFor(plan, isTelevision)
+        dims = effective.dims
+        if (effective.keepsScreenOn) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
-        lowPowerManager.onLockStateChanged(dims, if (isTelevision) false else plan.streaming)
+        lowPowerManager.onLockStateChanged(effective.dims, effective.streaming)
     }
 
     // Joystick MotionEvents are vsync-batched by default; unbuffered dispatch delivers each sample as it lands.

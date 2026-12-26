@@ -21,6 +21,7 @@ import com.tinkernorth.dish.di.NativeStartupInitializer
 import com.tinkernorth.dish.di.ProcessInitializer
 import com.tinkernorth.dish.di.StartupRunner
 import com.tinkernorth.dish.source.notification.NotificationChannels
+import com.tinkernorth.dish.source.system.TvFormFactor
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import javax.inject.Inject
@@ -50,6 +51,8 @@ class DishApplication : Application() {
     @Inject lateinit var streamingLifecycle: Provider<StreamingLifecycle>
 
     @Inject lateinit var notificationChannels: NotificationChannels
+
+    @Inject lateinit var tvFormFactor: TvFormFactor
 
     // Exposed so StreamingService and MoonlightSessionService (framework-owned lifecycles) can
     // reuse the Hilt singleton scope.
@@ -85,7 +88,9 @@ class DishApplication : Application() {
     // A change of language is a change of configuration: the channels' names follow it.
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        notificationChannels.declare()
+        if (tvFormFactor.policy.postsNotifications) {
+            notificationChannels.declare()
+        }
     }
 
     // Missing ABI on sideloaded builds throws UnsatisfiedLinkError on the first native ref; route

@@ -36,7 +36,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -320,27 +322,74 @@ class PlaySessionCoordinatorTest {
         }
 
     @Test
-    fun `local endings map UNKNOWN_APP and NO_DECODER, expire after 10 min, and clear on next play`() =
+    fun `local endings map UNKNOWN_APP and NO_DECODER, expire via timer without composition mutation, and clear on next play`() =
         runTest {
             val h = Harness(this, initialTimeMs = 1_000L)
             h.putScreen("pc-1", readyPcScreen(video = ScreenPlace.Nowhere))
 
             coEvery { h.screenController.play("pc-1", "steam") } returns ScreenResult.UNKNOWN_APP
             h.coordinator.onTileOrAppPlay("pc-1", "steam", PlayCardLinkState.ONLINE, PendingPlayOrigin.Home, padContext())
-            advanceUntilIdle()
+            runCurrent()
             assertEquals(EndReason.LAUNCH_FAILED, h.coordinator.activeLocalEndingFor("pc-1")?.reason)
+            assertTrue("pc-1" in h.coordinator.state.value.localEndings)
 
+            // Advancing clock past TTL makes activeLocalEndingFor return null purely (without mutating state),
+            // and the scheduled timer prunes _state outside composition.
             h.nowMs += LOCAL_ENDING_TTL_MS + 1L
             assertNull(h.coordinator.activeLocalEndingFor("pc-1"))
+            assertTrue("pc-1" in h.coordinator.state.value.localEndings)
+            advanceTimeBy(LOCAL_ENDING_TTL_MS + 1L)
+            runCurrent()
+            assertFalse("pc-1" in h.coordinator.state.value.localEndings)
 
             coEvery { h.screenController.showHere("pc-1") } returns ScreenResult.NO_DECODER
             h.coordinator.onShowHere("pc-1", padContext())
-            advanceUntilIdle()
+            runCurrent()
             assertEquals(EndReason.VIEWER_FAILED, h.coordinator.activeLocalEndingFor("pc-1")?.reason)
 
             coEvery { h.screenController.play("pc-1", "desktop") } returns ScreenResult.DONE
             h.coordinator.onTileOrAppPlay("pc-1", "desktop", PlayCardLinkState.ONLINE, PendingPlayOrigin.Home, padContext())
+            runCurrent()
             assertNull(h.coordinator.activeLocalEndingFor("pc-1"))
+        }
+
+    @Test
+    fun `auto-bind does not mutate bindings when play, showHere, or playOnCast fails`() =
+        runTest {
+            val h = Harness(this)
+            val pad = AutoBindCandidate("pad-1", "DualSense", isPhysical = true, isDisconnecting = false, boundConnectionId = null)
+            h.putScreen("pc-1", readyPcScreen(video = ScreenPlace.Nowhere))
+
+            coEvery { h.screenController.play("pc-1", "gone") } returns ScreenResult.UNKNOWN_APP
+            h.coordinator.onTileOrAppPlay(
+                "pc-1",
+                "gone",
+                PlayCardLinkState.ONLINE,
+                PendingPlayOrigin.Home,
+                padContext(pads = listOf(pad)),
+            )
+            runCurrent()
+            assertTrue(h.bindings.value.isEmpty())
+
+            coEvery { h.screenController.showHere("pc-1") } returns ScreenResult.NO_VIEWER
+            h.coordinator.onShowHere("pc-1", padContext(pads = listOf(pad)))
+            runCurrent()
+            assertTrue(h.bindings.value.isEmpty())
+
+            coEvery { h.screenController.playOnCast("pc-1", "tv-gone") } returns ScreenResult.UNKNOWN_TARGET
+            h.coordinator.onShowOnCast("pc-1", "tv-gone", padContext(pads = listOf(pad)))
+            runCurrent()
+            assertTrue(h.bindings.value.isEmpty())
+
+            // Cancel any pending local-ending expiry timer cleanly.
+            h.coordinator.onTileOrAppPlay(
+                "pc-1",
+                "desktop",
+                PlayCardLinkState.ONLINE,
+                PendingPlayOrigin.Home,
+                padContext(),
+            )
+            advanceUntilIdle()
         }
 
     @Test

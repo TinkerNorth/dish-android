@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.ui.screens
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,6 +45,7 @@ import com.tinkernorth.dish.ui.kit.DishTonalButton
 import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.dishFocusRing
 import com.tinkernorth.dish.ui.kit.dishMinTouchTarget
+import com.tinkernorth.dish.ui.kit.dishTvFocusVisual
 import com.tinkernorth.dish.ui.kit.drawDishSurface
 import com.tinkernorth.dish.ui.kit.drawSelectedLeadingBar
 import com.tinkernorth.dish.ui.kit.foreground
@@ -78,7 +80,11 @@ internal fun PcScreenAndSoundCard(
 
         if (ui.allowed) {
             Spacer(modifier = Modifier.height(DishSpace.s6))
-            ShowOnSubsection(summary = ui.showOnSummary, onOpenPicker = { onIntent(PcDetailIntent.OpenShowOnPicker) })
+            ShowOnSubsection(
+                summary = ui.showOnSummary,
+                enabled = ui.actionsEnabled,
+                onOpenPicker = { onIntent(PcDetailIntent.OpenShowOnPicker) },
+            )
             Spacer(modifier = Modifier.height(DishSpace.s6))
             SoundSubsection(ui = ui, onIntent = onIntent)
             if (ui.pictureFigures != null) {
@@ -211,6 +217,7 @@ private fun PcDetailAppRow(
             DishTextButton(
                 text = stringResource(id = R.string.dish_close),
                 contentColor = if (app.selected) colors.onPrimaryFill else colors.mutedStrong,
+                enabled = app.enabled,
                 onClick = onClose,
             )
         }
@@ -254,9 +261,21 @@ private fun SurfacePlayRowButton(
     onClick: () -> Unit,
 ) {
     val colors = DishTheme.colors
+    val isTv = LocalIsTelevision.current
     val container = if (enabled) colors.surface else colors.disabledFill
     val content = if (enabled) colors.onPrimaryFill else colors.disabled
+    val interactionSource = remember { MutableInteractionSource() }
     val ripple = remember(content) { DishColorRipple(color = content) }
+    val focusModifier =
+        if (isTv) {
+            Modifier.dishTvFocusVisual(
+                interactionSource = interactionSource,
+                cornerRadius = TV_PLAY_BUTTON_CORNER_RADIUS,
+                scaleOnFocus = true,
+            )
+        } else {
+            Modifier.dishFocusRing(shape = DishShape.control, color = colors.primary)
+        }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
@@ -264,11 +283,16 @@ private fun SurfacePlayRowButton(
             Modifier
                 .dishMinTouchTarget()
                 .defaultMinSize(minWidth = DishSize.target, minHeight = DishSpace.s20)
-                .dishFocusRing(shape = DishShape.control, color = colors.primary)
+                .then(focusModifier)
                 .clip(DishShape.control)
                 .drawDishSurface(shape = DishShape.control, fillColor = container)
-                .clickable(interactionSource = null, indication = ripple, enabled = enabled, role = Role.Button, onClick = onClick)
-                .padding(horizontal = DishSpace.s6, vertical = DishSpace.s4),
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = ripple,
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClick = onClick,
+                ).padding(horizontal = DishSpace.s6, vertical = DishSpace.s4),
     ) {
         DishText(text = label, style = DishType.buttonLabel, color = content, maxLines = 1)
     }
@@ -277,6 +301,7 @@ private fun SurfacePlayRowButton(
 @Composable
 private fun ShowOnSubsection(
     summary: String,
+    enabled: Boolean,
     onOpenPicker: () -> Unit,
 ) {
     val colors = DishTheme.colors
@@ -293,18 +318,18 @@ private fun ShowOnSubsection(
                 .dishFocusRing(shape = DishShape.control, color = colors.primary)
                 .clip(DishShape.control)
                 .drawDishSurface(shape = DishShape.control, fillColor = colors.controlFill, borderColor = colors.outlineSubtle)
-                .clickable(interactionSource = null, indication = ripple, role = Role.Button, onClick = onOpenPicker)
+                .clickable(interactionSource = null, indication = ripple, enabled = enabled, role = Role.Button, onClick = onOpenPicker)
                 .padding(horizontal = DishSpace.s6, vertical = DishSpace.s3),
     ) {
         DishText(
             text = summary,
             style = DishType.detail,
-            color = colors.onSurface,
+            color = if (enabled) colors.onSurface else colors.disabled,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        DishChevronRight(color = colors.muted)
+        DishChevronRight(color = if (enabled) colors.muted else colors.disabled)
     }
 }
 
@@ -330,14 +355,14 @@ private fun SoundSubsection(
         ScreenChoiceRadioRow(
             label = stringResource(id = R.string.dish_with_the_screen),
             selected = ui.soundChoice == PcDetailSoundChoice.WITH_THE_SCREEN,
-            enabled = true,
+            enabled = ui.actionsEnabled,
             onClick = { onIntent(PcDetailIntent.SelectSoundWithScreen) },
         )
         if (ui.offerSoundThisPhone) {
             ScreenChoiceRadioRow(
                 label = stringResource(id = R.string.dish_this_phone),
                 selected = ui.soundChoice == PcDetailSoundChoice.THIS_PHONE,
-                enabled = true,
+                enabled = ui.actionsEnabled,
                 onClick = { onIntent(PcDetailIntent.SelectSoundThisPhone) },
             )
         }
@@ -345,7 +370,7 @@ private fun SoundSubsection(
             ScreenChoiceRadioRow(
                 label = stringResource(id = R.string.dish_off),
                 selected = ui.soundChoice == PcDetailSoundChoice.OFF,
-                enabled = true,
+                enabled = ui.actionsEnabled,
                 onClick = { onIntent(PcDetailIntent.SelectSoundOff) },
             )
         }
@@ -366,3 +391,5 @@ private fun PictureSubsection(figures: String) {
     Spacer(modifier = Modifier.height(DishSpace.s2))
     DishText(text = figures, style = DishType.mono, color = DishTheme.colors.onSurface)
 }
+
+private val TV_PLAY_BUTTON_CORNER_RADIUS = 10.dp

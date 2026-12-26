@@ -116,6 +116,7 @@ void LaneReceiver::notePathDelay(const uint32_t sendTimeUs, const uint64_t nowUs
 }
 
 void LaneReceiver::onVideo(const uint8_t* inner, const size_t len, const uint64_t nowUs) noexcept {
+    if (!hasPicture_) return;
     VideoHeader header;
     const uint8_t* shard = nullptr;
     size_t shardLen = 0;
@@ -245,19 +246,21 @@ void LaneReceiver::noteDecoded(const DecodedFrame& decoded) noexcept {
 
 void LaneReceiver::settle(const uint64_t nowUs) noexcept {
     rollBuckets(nowUs);
-    takeFromDecoder();
-    noteTheDecoder();
-    counters_.framesLost.store(frames_.lost(), RELAXED);
-    counters_.framesRepaired.store(frames_.repaired(), RELAXED);
+    if (hasPicture_) {
+        takeFromDecoder();
+        noteTheDecoder();
+        counters_.framesLost.store(frames_.lost(), RELAXED);
+        counters_.framesRepaired.store(frames_.repaired(), RELAXED);
+    }
     if (ended_) return;
-    if (frames_.advanceLate(nowUs) && mayReportGaps()) reportNow_ = true;
+    if (hasPicture_ && frames_.advanceLate(nowUs) && mayReportGaps()) reportNow_ = true;
     if (nowUs >= nextPingUs_) sendPing(nowUs);
     if (window_.any() && (reportNow_ || nowUs >= nextReportUs_)) sendReport(nowUs);
 }
 
 uint64_t LaneReceiver::deadlineUs() const noexcept {
     if (ended_) return UINT64_MAX;
-    uint64_t next = std::min(nextPingUs_, frames_.nextLateUs());
+    uint64_t next = hasPicture_ ? std::min(nextPingUs_, frames_.nextLateUs()) : nextPingUs_;
     if (window_.any()) next = std::min({next, nextReportUs_, nextBucketUs_});
     return next;
 }
@@ -305,7 +308,7 @@ void LaneReceiver::sendReport(const uint64_t nowUs) noexcept {
     report.behind = behind_;
     report.ackFrame = ackFrame_;
     report.ackMask = ackMask_;
-    report.highestFrame = frames_.highestFrame();
+    report.highestFrame = hasPicture_ ? frames_.highestFrame() : 0U;
     report.highestPacket = dish_bits::low32(window_.highest());
     report.receivedPackets = received_;
     report.echoSendTimeUs = echoSendTimeUs_;
@@ -318,18 +321,20 @@ void LaneReceiver::sendReport(const uint64_t nowUs) noexcept {
         saturate16(window_.longestGapSince(bucketHighest_[(bucket_ + 1) % BUCKETS]));
     report.pipelineUs = pipelineUs_;
     report.decode10us = decode10us_;
-    fillTimings(report);
-    Gap gap;
-    if (mayReportGaps() && frames_.oldestGap(gap)) {
-        report.gapFrame = gap.frame;
-        report.neededCount = gap.neededCount;
-        report.needed = gap.needed;
+    if (hasPicture_) {
+        fillTimings(report);
+        Gap gap;
+        if (mayReportGaps() && frames_.oldestGap(gap)) {
+            report.gapFrame = gap.frame;
+            report.neededCount = gap.neededCount;
+            report.needed = gap.needed;
+        }
     }
     reportNow_ = false;
     hasReported_ = true;
     lastReportUs_ = nowUs;
     nextReportUs_ = nowUs + REPORT_FLOOR_US;
-    completedAtReport_ = frames_.completed();
+    completedAtReport_ = hasPicture_ ? frames_.completed() : 0U;
     send(inner_.data(), encodeReport(inner_.data(), report));
 }
 

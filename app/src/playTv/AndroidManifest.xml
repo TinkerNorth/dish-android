@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Dedicated Google Play Android TV bundle (`-Pdish.playFormFactor=tv`) shipped on Play's
          tv:production track under the shared com.tinkernorth.dish package with a non-colliding
@@ -14,7 +15,10 @@
         android:name="android.hardware.wifi"
         android:required="false" />
 
-    <application android:banner="@drawable/tv_banner">
+    <application
+        android:allowBackup="false"
+        android:banner="@drawable/tv_banner"
+        tools:replace="android:allowBackup">
         <activity
             android:name=".ui.main.MainActivity"
             android:exported="true">

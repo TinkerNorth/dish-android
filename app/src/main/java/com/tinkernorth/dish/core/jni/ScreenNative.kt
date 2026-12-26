@@ -75,6 +75,10 @@ object ScreenNative {
         on: Boolean,
     )
 
+    // Stops the picture thread and frees FrameStore buffers on a kept stream that transitioned to
+    // sound-only, keeping audio flowing uninterrupted on the same socket.
+    external fun dropPicture(handle: Int)
+
     // With null, returns once the decoder has let go of the surface, whatever becomes of the stream
     // meanwhile, or after a second: what surfaceDestroyed asks of whoever draws on it. It takes an
     // android.view.Surface or null and nothing else: `core` knows no view types, so

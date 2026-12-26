@@ -376,7 +376,8 @@ private fun LazyListScope.settingsSectionsForPlatform(
             item(key = "s6_controller_db_card", contentType = "settings_switch_card") { SettingsControllerDbCardFromUi(ui, onIntent) }
         }
     }
-    item(key = "s7_setup", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_setup) }
+    val setupHeader = if (isTv) R.string.settings_section_help else R.string.settings_section_setup
+    item(key = "s7_setup", contentType = "section_header") { SettingsSectionEyebrow(setupHeader) }
     settingsSetupSectionItems(this, ui, isTv, onIntent)
     item(key = "s8_diagnostics", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_diagnostics) }
     settingsDiagnosticsItems(this, ui.crashReportingEnabled, onIntent)

@@ -14,7 +14,9 @@ import com.tinkernorth.dish.core.net.loopbackCertificate
 import com.tinkernorth.dish.repository.SatellitePinRepository
 import com.tinkernorth.dish.repository.mapBackedPrefs
 import io.mockk.every
+import io.mockk.justRun
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -35,6 +37,7 @@ class SatelliteScreenApiTest {
         mockk<SatelliteConnectionManager> {
             every { peerFor(PC) } returns SatellitePeer(server, "dev-1", "proof-1", ByteArray(32))
             every { peerFor("satellite:gone") } returns null
+            justRun { onScreenCredentialsRejected(any(), any()) }
         }
     private val api = SatelliteScreenApi(satellites, gateway, Json { ignoreUnknownKeys = true })
 
@@ -72,5 +75,34 @@ class SatelliteScreenApiTest {
         runTest {
             assertEquals(ScreenAnswer.Unreachable, api.read("satellite:gone"))
             assertEquals(emptyList<String>(), satellite.requestLines)
+        }
+
+    @Test
+    fun `terminal 401 NOT_PAIRED or BAD_PROOF notifies SatelliteConnectionManager to drop the key`() =
+        runTest {
+            val rejected =
+                LoopbackSatellite(
+                    loopbackCertificate(),
+                    statusLine = "HTTP/1.1 401 Unauthorized",
+                    body = """{"error":"unauthorized","code":"NOT_PAIRED"}""",
+                )
+            try {
+                val rejectedGateway =
+                    DiscoveryGateway(
+                        mockk(relaxed = true),
+                        SatelliteHttpClient(SatellitePinRepository(mapBackedPrefs().first)),
+                        Dispatchers.IO,
+                    )
+                val rejectedApi = SatelliteScreenApi(satellites, rejectedGateway, Json { ignoreUnknownKeys = true })
+                val rejectedServer =
+                    DiscoveredServer(name = "Pc", ip = LoopbackSatellite.ADDRESS, udpPort = 9876, httpPort = rejected.port)
+                every { satellites.peerFor("satellite:unpaired") } returns
+                    SatellitePeer(rejectedServer, "dev-1", "proof-stale", ByteArray(32))
+
+                assertEquals(ScreenAnswer.Refused(401), rejectedApi.read("satellite:unpaired"))
+                verify(exactly = 1) { satellites.onScreenCredentialsRejected("satellite:unpaired", "proof-stale") }
+            } finally {
+                rejected.close()
+            }
         }
 }

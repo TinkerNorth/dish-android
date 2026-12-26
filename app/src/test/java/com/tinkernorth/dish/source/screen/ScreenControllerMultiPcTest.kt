@@ -256,7 +256,7 @@ class ScreenControllerMultiPcTest {
             controller.setLocalSoundMuted(PC_A, muted = true)
             controller.setLocalSoundMuted(PC_A, muted = false)
 
-            assertEquals(listOf(false, true), viewersBound.first().soundCalls)
+            assertEquals(listOf(true, false, true), viewersBound.first().soundCalls)
             assertEquals(emptyList<ScreenWriteDto>(), putsA)
         }
 

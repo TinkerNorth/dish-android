@@ -45,6 +45,7 @@ import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.job
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -53,6 +54,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 private const val PC = "satellite:m1"
 private const val HANDLE = 5
@@ -72,6 +76,7 @@ private class FakeViewer(
     private val salt = ViewerSalt("%032x".format(number))
     val opened = mutableListOf<ViewerOffer>()
     val sounds = mutableListOf<Boolean>()
+    var dropPictureCalls = 0
     var shownOn: Surface? = null
     var status = ViewerStatus(ViewerPhase.OPENING)
     var opens = true
@@ -88,6 +93,10 @@ private class FakeViewer(
 
     override fun setSound(on: Boolean) {
         sounds += on
+    }
+
+    override fun dropPicture() {
+        dropPictureCalls += 1
     }
 
     override fun setSurface(surface: Surface?) {
@@ -218,10 +227,10 @@ class ScreenControllerTest {
         }
 
     @Test
-    fun `a read that could not be had is tried again after a growing pause, whatever stood in the way`() =
+    fun `a read that could not be had is tried again after a growing pause, and stops on terminal 401 or 403`() =
         run {
             val answers =
-                listOf(ScreenAnswer.Unreachable, ScreenAnswer.NotGranted, ScreenAnswer.Refused(500), ScreenAnswer.NotGranted)
+                listOf(ScreenAnswer.Unreachable, ScreenAnswer.Refused(503), ScreenAnswer.Refused(500), ScreenAnswer.Unreachable)
             coEvery { api.read(PC) } returnsMany answers + ScreenAnswer.Ok(idle(9))
             grantAccess()
             coVerify(exactly = 1) { api.read(PC) }
@@ -232,6 +241,20 @@ class ScreenControllerTest {
             assertEquals(9L, screens.screenOf(PC)?.state?.epoch)
             testScheduler.advanceTimeBy(60_000)
             coVerify(exactly = 5) { api.read(PC) }
+        }
+
+    @Test
+    fun `readUntilAnswered exits immediately on terminal 403 SCREEN_NOT_GRANTED and 401`() =
+        run {
+            coEvery { api.read(PC) } returns ScreenAnswer.NotGranted
+            grantAccess()
+            testScheduler.advanceTimeBy(60_000)
+            coVerify(exactly = 1) { api.read(PC) }
+
+            coEvery { api.read(PC) } returns ScreenAnswer.Refused(401)
+            notices.note(HANDLE, 55)
+            testScheduler.advanceTimeBy(60_000)
+            coVerify(exactly = 2) { api.read(PC) }
         }
 
     @Test
@@ -285,15 +308,123 @@ class ScreenControllerTest {
         }
 
     @Test
-    fun `a write that leaves this device viewing keeps its stream`() =
+    fun `a write that leaves this device viewing keeps its stream and drops picture buffers when becoming sound-only`() =
         run {
             val viewer = playStream(7)
+            assertEquals(listOf(true), viewer.sounds)
             writesAnswer(ScreenAnswer.Ok(viewingState(3, stream(7, sound = false))))
             controller.playHere(PC, "playnite")
             assertEquals(7L, puts.last().keep)
             assertEquals(1, viewer.opened.size)
-            assertEquals(listOf(false), viewer.sounds)
+            assertEquals(listOf(true, false), viewer.sounds)
+            assertEquals(0, viewer.dropPictureCalls)
             assertEquals(false, screens.screenOf(PC)?.viewing?.sound)
+
+            // Transitioning a kept picture stream to sound-only releases picture resources and enables sound.
+            val soundOnlyKept =
+                viewingState(4, stream(7, sound = true).copy(video = null))
+                    .copy(video = ScreenPlace.Cast("cast:1", "TV"), audio = ScreenSound(ScreenPlace.Here, SoundRoute.ONE_DEVICE))
+            writesAnswer(ScreenAnswer.Ok(soundOnlyKept))
+            controller.playOnCast(PC, "cast:1")
+            assertEquals(1, viewer.dropPictureCalls)
+            assertEquals(listOf(true, false, true), viewer.sounds)
+            assertNull(screens.screenOf(PC)?.viewing?.picture)
+            assertEquals(true, screens.screenOf(PC)?.viewing?.sound)
+        }
+
+    @Test
+    fun `newly opened streams immediately enable or mute sound to match hasSound`() =
+        run {
+            hostSays(idle(1))
+            grantAccess()
+            val soundOnly =
+                viewingState(2, stream(10, sound = true).copy(video = null))
+                    .copy(video = ScreenPlace.Nowhere, audio = ScreenSound(ScreenPlace.Here, SoundRoute.ONE_DEVICE))
+            writesAnswer(ScreenAnswer.Ok(soundOnly))
+            assertEquals(ScreenResult.DONE, controller.takeTheSoundHere(PC))
+            assertEquals(listOf(true), bound.single().sounds)
+
+            // Replacing with a silent video-only stream must explicitly setSound(false) so sound does not leak.
+            writesAnswer(ScreenAnswer.Ok(viewingState(3, stream(11, sound = false))))
+            assertEquals(ScreenResult.DONE, controller.playHere(PC, "desktop"))
+            assertEquals(listOf(true, false), bound.single().sounds)
+        }
+
+    private class BlockingCloseViewer(
+        private val closeStarted: CountDownLatch,
+        private val allowCloseFinish: CountDownLatch,
+        private val detachedWhileClosing: AtomicBoolean,
+    ) : ScreenViewer {
+        override val port = PORT
+        override val tag = tagOf(1)
+
+        override fun saltForThePc(): ViewerSalt = ViewerSalt("00".repeat(16))
+
+        override fun open(offer: ViewerOffer): Boolean = true
+
+        override fun setSound(on: Boolean) = Unit
+
+        override fun setSurface(surface: Surface?) {
+            if (surface == null) detachedWhileClosing.set(true)
+        }
+
+        override fun status(): ViewerStatus = ViewerStatus(ViewerPhase.STREAMING)
+
+        override fun close() {
+            closeStarted.countDown()
+            allowCloseFinish.await(5, TimeUnit.SECONDS)
+        }
+    }
+
+    @Test
+    fun `ViewerStage detaches surface on an in-flight closing viewer before show(null) returns`() {
+        val stage = ViewerStage()
+        val closeStarted = CountDownLatch(1)
+        val allowCloseFinish = CountDownLatch(1)
+        val detachedWhileClosing = AtomicBoolean(false)
+        val slowViewer = BlockingCloseViewer(closeStarted, allowCloseFinish, detachedWhileClosing)
+        stage.hold(slowViewer)
+        val closer = Thread { stage.letGo() }
+        closer.start()
+        assertEquals(true, closeStarted.await(5, TimeUnit.SECONDS))
+        stage.show(null)
+        assertEquals(true, detachedWhileClosing.get())
+        allowCloseFinish.countDown()
+        closer.join(5_000)
+    }
+
+    @Test
+    fun `stopAllImmediately mutes and clears synchronously while offloading viewer close off caller thread`() =
+        run {
+            val closeDispatcher = StandardTestDispatcher(testScheduler)
+            val asyncController =
+                ScreenController(
+                    api,
+                    facts,
+                    viewers,
+                    device,
+                    satellites,
+                    native,
+                    ScreenControllerWork(scope, closeDispatcher),
+                    screens,
+                    remembered,
+                )
+            hostSays(idle(1))
+            asyncController.start()
+            grants.setAccess(PC, GRANTED)
+            writesAnswer(ScreenAnswer.Ok(viewingState(2, stream(7))))
+            assertEquals(ScreenResult.DONE, asyncController.playHere(PC, "desktop"))
+            val viewer = bound.single()
+            writesAnswer(ScreenAnswer.Ok(idle(3)))
+
+            asyncController.stopAllImmediately()
+            // Synchronously muted and viewing cleared without blocking caller on native close().
+            assertEquals(false, viewer.closed)
+            assertEquals(listOf(true, false), viewer.sounds)
+            assertNull(screens.screenOf(PC)?.viewing)
+
+            testScheduler.runCurrent()
+            assertEquals(true, viewer.closed)
         }
 
     @Test

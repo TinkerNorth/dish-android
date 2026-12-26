@@ -67,8 +67,13 @@ ViewerTable& viewers() {
 }
 
 std::string textOf(JNIEnv* env, jstring value) {
+    if (value == nullptr) return {};
     const char* chars = env->GetStringUTFChars(value, nullptr);
     if (chars == nullptr) return {};
+    if (env->ExceptionCheck() != JNI_FALSE) {
+        env->ReleaseStringUTFChars(value, chars);
+        return {};
+    }
     std::string text(chars);
     env->ReleaseStringUTFChars(value, chars);
     return text;
@@ -76,10 +81,11 @@ std::string textOf(JNIEnv* env, jstring value) {
 
 // For the arrays and the secrets that hold bytes. False when the length is another.
 template <typename Bytes> bool bytesOf(JNIEnv* env, jbyteArray value, Bytes& out) {
+    if (value == nullptr) return false;
     const auto len = static_cast<jsize>(out.size());
     if (env->GetArrayLength(value) != len) return false;
     env->GetByteArrayRegion(value, 0, len, reinterpret_cast<jbyte*>(out.data()));
-    return true;
+    return env->ExceptionCheck() == JNI_FALSE;
 }
 
 // The text lives in a buffer that wipes itself, since one of these is a secret.
@@ -192,7 +198,8 @@ JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_openS
         const auto viewer = viewers().find(handle);
         sockaddr_in host{};
         StreamOffer offer;
-        if (!viewer || !dish_net::ipv4Destination(textOf(env, hostIp).c_str(), hostPort, host) ||
+        if (!viewer || numbers == nullptr ||
+            !dish_net::ipv4Destination(textOf(env, hostIp).c_str(), hostPort, host) ||
             !bytesOf(env, pairingKey, offer.pairingKey) || !bytesOf(env, streamSalt, offer.salt) ||
             !bytesOf(env, viewerTag, offer.viewerTag) ||
             env->GetArrayLength(numbers) != static_cast<jsize>(OPEN_COUNT)) {
@@ -200,6 +207,11 @@ JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_openS
         }
         std::array<jint, OPEN_COUNT> in{};
         env->GetIntArrayRegion(numbers, 0, static_cast<jsize>(OPEN_COUNT), in.data());
+        if (env->ExceptionCheck() != JNI_FALSE) return JNI_FALSE;
+        if (in[OPEN_MAX_FRAME_BYTES] < 0 ||
+            static_cast<uint32_t>(in[OPEN_MAX_FRAME_BYTES]) > MAX_FRAME_BYTES) {
+            return JNI_FALSE;
+        }
         offer.streamId = static_cast<uint32_t>(streamId);
         offer.cipher =
             in[OPEN_IS_AES] != 0 ? MediaCipher::Aes256Gcm : MediaCipher::ChaCha20Poly1305;
@@ -229,6 +241,11 @@ JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_setSound(
     if (const auto viewer = viewers().find(handle)) viewer->setSound(on != JNI_FALSE);
 }
 
+JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_dropPicture(JNIEnv*, jobject,
+                                                                                   jint handle) {
+    if (const auto viewer = viewers().find(handle)) viewer->dropPicture();
+}
+
 JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_setSurface(JNIEnv* env,
                                                                                   jobject,
                                                                                   jint handle,
@@ -243,7 +260,9 @@ JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_readViewe
                                                                                   jint handle,
                                                                                   jlongArray into) {
     const auto viewer = viewers().find(handle);
-    if (!viewer || env->GetArrayLength(into) < static_cast<jsize>(SLOT_COUNT)) return;
+    if (!viewer || into == nullptr || env->GetArrayLength(into) < static_cast<jsize>(SLOT_COUNT)) {
+        return;
+    }
     const ViewerReading r = viewer->read();
     std::array<jlong, SLOT_COUNT> out{};
     out[SLOT_PHASE] = static_cast<jlong>(r.phase);

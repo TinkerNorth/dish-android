@@ -207,8 +207,11 @@ TEST(CodecOutput, ItsTimeSaysWhichFrameItIs) {
         EXPECT_EQ(outputOf(3, time, 100, false).frame, frame);
     }
     EXPECT_TRUE(outputOf(3, 1000, 100, false).isPicture);
-    EXPECT_FALSE(outputOf(3, 1000, 0, false).isPicture);
+    // Surface-mode decoders may report size == 0 on valid rendered frames.
+    EXPECT_TRUE(outputOf(3, 1000, 0, false).isPicture);
     EXPECT_FALSE(outputOf(3, 1000, 100, true).isPicture);
+    EXPECT_FALSE(outputOf(3, 1000, 0, false, true).isPicture);
+    EXPECT_FALSE(outputOf(-1, 1000, 0, false, false).isPicture);
 }
 
 TEST(WaitingDequeue, BoundedRetriesExitWhenHaltedWithoutDeadlocking) {

@@ -86,7 +86,16 @@ internal data class ShellNavigationState(
     val pendingContextUnbind: PendingUnbindPrompt? = null,
     val pendingContextForget: PendingForgetPrompt? = null,
     val pendingBindControllerPicker: PendingBindControllerPicker? = null,
-)
+) {
+    val hasOpenModal: Boolean
+        get() =
+            showAddAddressSheet ||
+                pendingNavigation != null ||
+                activePairing != null ||
+                pendingContextUnbind != null ||
+                pendingContextForget != null ||
+                pendingBindControllerPicker != null
+}
 
 internal class MainShellDeps(
     val context: Context,

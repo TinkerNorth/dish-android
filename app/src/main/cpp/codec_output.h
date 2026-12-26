@@ -18,11 +18,13 @@ constexpr uint64_t timeOfFrame(const uint32_t frame) {
 }
 
 constexpr DecoderOutput outputOf(const int32_t index, const int64_t timeUs, const int32_t size,
-                                 const bool isConfig) {
+                                 const bool isConfig, const bool isEndOfStream = false) {
     DecoderOutput output;
     output.index = index;
     output.frame = static_cast<uint32_t>(timeUs / US_PER_FRAME_NUMBER);
-    output.isPicture = !isConfig && size != 0;
+    // Surface-mode decoders deliver opaque graphic buffers where info.size may be 0 on valid
+    // frames; only codec config buffers and empty end-of-stream markers are non-pictures.
+    output.isPicture = index >= 0 && !isConfig && (!isEndOfStream || size != 0);
     return output;
 }
 

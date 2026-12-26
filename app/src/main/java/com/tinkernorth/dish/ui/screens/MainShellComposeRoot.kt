@@ -39,6 +39,7 @@ import com.tinkernorth.dish.ui.main.MainViewModel
 import com.tinkernorth.dish.ui.theme.DishTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
@@ -131,20 +132,20 @@ private fun ShellChromeAndContentLeaf(
     val hasOpenModal =
         remember(controller, sources.viewModels.btPairing) {
             {
-                val nav = controller.state.value
-                nav.showAddAddressSheet ||
-                    nav.pendingNavigation != null ||
-                    nav.activePairing != null ||
-                    nav.pendingContextUnbind != null ||
-                    nav.pendingContextForget != null ||
-                    nav.pendingBindControllerPicker != null ||
-                    sources.viewModels.btPairing.ui.value.open
+                controller.state.value.hasOpenModal || sources.viewModels.btPairing.ui.value.open
             }
+        }
+    val modalOpenFlow =
+        remember(controller, sources.viewModels.btPairing) {
+            combine(controller.state, sources.viewModels.btPairing.ui) { nav, bt ->
+                nav.hasOpenModal || bt.open
+            }.distinctUntilChanged()
         }
 
     CompositionLocalProvider(
         LocalDishHingeBounds provides bookHingeBounds,
-        LocalTvShellDetailOpen provides (chromeState.selectedConnectionId != null),
+        LocalTvShellDetailOpen provides isTvShellDetailOpen(chromeState.place, chromeState.selectedConnectionId),
+        LocalTvShellModalOpenFlow provides modalOpenFlow,
     ) {
         DishMainShell(
             place = chromeState.place,

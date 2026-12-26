@@ -26,17 +26,25 @@ internal data class HeldViewer(
 internal class ViewerStage {
     private val lock = Any()
     private var surface: Surface? = null
+    private val closing = mutableSetOf<ScreenViewer>()
 
     @Volatile
     var held: HeldViewer? = null
         private set
 
-    // Hands the surface to the held viewer without blocking behind a viewer that is already closing.
-    fun show(on: Surface?) =
-        synchronized(lock) {
-            surface = on
-            held?.viewer?.setSurface(on) ?: Unit
+    // Hands the surface to the held viewer. When detaching (on == null), also detaches any viewer
+    // currently closing so surfaceDestroyed never returns while PictureThread still holds the Surface.
+    fun show(on: Surface?) {
+        val closingNow: List<ScreenViewer> =
+            synchronized(lock) {
+                surface = on
+                held?.viewer?.setSurface(on)
+                if (on == null) closing.toList() else emptyList()
+            }
+        for (viewer in closingNow) {
+            viewer.setSurface(null)
         }
+    }
 
     fun hold(fresh: ScreenViewer): HeldViewer =
         synchronized(lock) {
@@ -46,11 +54,24 @@ internal class ViewerStage {
 
     fun note(change: (HeldViewer) -> HeldViewer) = synchronized(lock) { held = held?.let(change) }
 
+    fun detachForClose(): ScreenViewer? =
+        synchronized(lock) {
+            val gone = held?.viewer
+            held = null
+            if (gone != null) closing += gone
+            gone
+        }
+
+    fun finishClose(viewer: ScreenViewer) {
+        try {
+            viewer.close()
+        } finally {
+            synchronized(lock) { closing -= viewer }
+        }
+    }
+
     fun letGo() {
-        val gone =
-            synchronized(lock) {
-                held.also { held = null }
-            }
-        gone?.viewer?.close()
+        val gone = detachForClose() ?: return
+        finishClose(gone)
     }
 }

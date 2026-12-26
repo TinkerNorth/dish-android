@@ -80,6 +80,12 @@ class LaneReceiver {
     // When settle is next wanted, if nothing arrives first.
     uint64_t deadlineUs() const noexcept;
 
+    // Stops accepting or reporting video frames on the receive thread once a kept stream drops its
+    // picture. Call releaseFrames() from the control thread afterwards to free the frame buffers.
+    void stopPicture() noexcept { hasPicture_ = false; }
+    void releaseFrames() noexcept { frames_.release(); }
+    bool holdsFrameBuffers() const noexcept { return frames_.holdsBuffers(); }
+
   private:
     static constexpr uint64_t BUCKET_US = 100'000;
     static constexpr size_t BUCKETS = 10;

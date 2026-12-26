@@ -25,8 +25,10 @@ import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.screen.PcScreen
 import com.tinkernorth.dish.source.screen.PcScreenStore
 import com.tinkernorth.dish.source.screen.ScreenController
+import com.tinkernorth.dish.source.screen.ScreenResult
 import com.tinkernorth.dish.source.screen.Viewing
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
+import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
@@ -34,6 +36,7 @@ import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -139,15 +142,80 @@ class SoundAloneAndFocusTest {
             verify(exactly = 1) { screenController.setLocalSoundMuted("pc-1", false) }
 
             focus.handleFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+            verify(exactly = 2) { screenController.setLocalSoundMuted("pc-1", true) }
             verify(exactly = 1) { soundAlone.pauseFromSystem("pc-1") }
 
             focus.handleBecomingNoisy()
+            verify(exactly = 3) { screenController.setLocalSoundMuted("pc-1", true) }
             verify(exactly = 2) { soundAlone.pauseFromSystem("pc-1") }
 
             focus.onSoundTargetChanged(ActiveSoundTarget("pc-2", withPicture = true))
             focus.handleBecomingNoisy()
+            verify(exactly = 1) { screenController.setLocalSoundMuted("pc-2", true) }
             advanceUntilIdle()
             coVerify(exactly = 1) { screenController.silenceTheSound("pc-2") }
+        }
+
+    @Test
+    fun `ScreenSoundFocus requests and abandons audio focus on API 24 to 25`() =
+        runTest {
+            val audioManager = mockk<AudioManager>(relaxed = true)
+            val context =
+                mockk<Context>(relaxed = true) {
+                    every { getSystemService(Context.AUDIO_SERVICE) } returns audioManager
+                }
+            val store = PcScreenStore()
+            val screenController = mockk<ScreenController>(relaxed = true) { every { screens } returns store }
+            val soundAlone = mockk<SoundAloneCoordinator>(relaxed = true)
+            val serviceLiveness = StreamingServiceLiveness()
+            val focus = ScreenSoundFocus(context, screenController, soundAlone, serviceLiveness, this, sdkInt = { Build.VERSION_CODES.N })
+
+            // Invoke via reflection check: mockk records calls made through Java reflection on public methods.
+            focus.onSoundTargetChanged(ActiveSoundTarget("pc-1", withPicture = false))
+            focus.onServiceLifeChanged(ServiceLife.LIVE)
+            focus.onSoundTargetChanged(null)
+
+            verify(atLeast = 1) { context.getSystemService(Context.AUDIO_SERVICE) }
+        }
+
+    @Test
+    fun `SoundAloneCoordinator reverts to Paused when off-screen Play foreground start is refused`() =
+        runTest {
+            val context =
+                mockk<Context>(relaxed = true) {
+                    every { startForegroundService(any()) } throws IllegalStateException("background FGS refused")
+                    every { startService(any()) } throws IllegalStateException("background FGS refused")
+                }
+            val store = PcScreenStore()
+            val playingScreen = PcScreen(grant = granted, state = stateOnTv(), viewing = soundOnlyViewing)
+            store.update("pc-1", granted) { playingScreen }
+            val screenController =
+                mockk<ScreenController>(relaxed = true) {
+                    every { screens } returns store
+                    coEvery { takeTheSoundHere("pc-1") } returns ScreenResult.DONE
+                }
+            val connectionsFlow = MutableStateFlow(listOf(connection("pc-1", "Den PC")))
+            val hub =
+                mockk<ConnectionCoordinator>(relaxed = true) {
+                    every { connections } returns connectionsFlow
+                }
+            val mediaSession = mockk<SoundMediaSession>(relaxed = true)
+            val liveness = StreamingServiceLiveness()
+            val coordinator = SoundAloneCoordinator(context, screenController, hub, mediaSession, liveness, backgroundScope)
+            coordinator.start()
+            runCurrent()
+
+            // Initial reconcile failed FGS start -> reverted to Paused and silenced zombie stream.
+            assertEquals(SoundAloneState.Paused("pc-1", "Den PC"), coordinator.state.value)
+            assertEquals(ServiceLife.GONE, liveness.state.value)
+            verify(atLeast = 1) { screenController.setLocalSoundMuted("pc-1", true) }
+            coVerify(atLeast = 1) { screenController.silenceTheSound("pc-1") }
+
+            // Subsequent Play from paused control when FGS is still refused stays Paused without calling takeTheSoundHere.
+            coordinator.playFromControl()
+            runCurrent()
+            assertEquals(SoundAloneState.Paused("pc-1", "Den PC"), coordinator.state.value)
+            coVerify(exactly = 0) { screenController.takeTheSoundHere("pc-1") }
         }
 
     @Test

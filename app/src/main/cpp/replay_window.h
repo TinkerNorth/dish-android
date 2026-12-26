@@ -45,7 +45,7 @@ class ReplayWindow {
         if (highest_ - after > SPAN) number = highest_ - SPAN;
         uint32_t longest = 0;
         uint32_t run = 0;
-        while (number <= highest_) {
+        while (true) {
             const bool isWordStart = (number % WORD_BITS) == 0;
             if (isWordStart && highest_ - number >= WORD_BITS) {
                 const uint64_t word = words_[wordOf(number)];
@@ -57,6 +57,7 @@ class ReplayWindow {
             }
             run = isMarked(number) ? 0 : run + 1;
             if (run > longest) longest = run;
+            if (number == highest_) break;
             ++number;
         }
         return longest;

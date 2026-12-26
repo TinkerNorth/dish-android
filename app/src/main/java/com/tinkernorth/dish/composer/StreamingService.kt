@@ -212,10 +212,7 @@ class StreamingService : Service() {
         swipedAwaySaying = null
         lastPostedControllerKey = null
         lastPostedSoundKey = null
-        val desired = desiredForegroundModeFor(snapshot)
-        // Always answer startForeground on creation even if work vanished in flight; refresh()
-        // immediately stops afterwards.
-        val effective = if (desired.hasAny) desired else ForegroundMode(controllers = true)
+        val effective = effectiveForegroundModeFor(snapshot)
         val token = soundAlone.syncSessionToken(snapshot.soundAlone)
         val foregroundId = if (effective.controllers) STREAMING_NOTIFICATION_ID else SOUND_NOTIFICATION_ID
         val controllerNotice = if (effective.controllers) noticeFor(snapshot) else null
@@ -355,23 +352,14 @@ class StreamingService : Service() {
         desired: ForegroundMode,
     ): Boolean =
         try {
-            declareFirstGranted(notificationId, notification, foregroundModesFor(desired))
-            true
+            tryDeclareFirstGranted(foregroundModesFor(desired)) { mode ->
+                declareForeground(notificationId, notification, mode)
+            }
         } catch (e: IllegalStateException) {
             Log.w(TAG, "foreground start refused: ${e.message}")
             crashReporting.recordNonFatal(e)
             false
         }
-
-    private fun declareFirstGranted(
-        notificationId: Int,
-        notification: Notification,
-        modes: List<ForegroundMode>,
-    ) {
-        for (mode in modes) {
-            if (declareForeground(notificationId, notification, mode)) return
-        }
-    }
 
     private fun declareForeground(
         notificationId: Int,
@@ -443,6 +431,20 @@ internal fun streamingCommandFor(action: String?): StreamingCommand =
         StreamingService.ACTION_DISMISS_PAUSED_SOUND -> StreamingCommand.DISMISS_PAUSED_SOUND
         else -> StreamingCommand.REASSERT
     }
+
+internal fun effectiveForegroundModeFor(snapshot: StreamingSnapshot): ForegroundMode {
+    val desired = desiredForegroundModeFor(snapshot)
+    return when {
+        desired.hasAny -> desired
+        snapshot.soundAlone !is SoundAloneState.Hidden -> ForegroundMode(sound = true)
+        else -> ForegroundMode(controllers = true)
+    }
+}
+
+internal fun tryDeclareFirstGranted(
+    modes: List<ForegroundMode>,
+    attempt: (ForegroundMode) -> Boolean,
+): Boolean = modes.any(attempt)
 
 internal enum class ServiceAnswer { PROMOTE, HAND_TO_THE_BUTTONS }
 

@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
@@ -74,7 +76,10 @@ private fun ShowOnPickerContent(
     onSelectThisPhone: () -> Unit,
     onSelectCast: (String) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s2)) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(DishSpace.s2),
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+    ) {
         ScreenChoiceRadioRow(
             label = stringResource(id = R.string.dish_off),
             selected = ui.showOnChoice == PcDetailShowOnChoice.OFF,

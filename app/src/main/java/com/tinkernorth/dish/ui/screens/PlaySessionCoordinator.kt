@@ -23,7 +23,9 @@ import com.tinkernorth.dish.source.screen.ScreenController
 import com.tinkernorth.dish.source.screen.ScreenResult
 import com.tinkernorth.dish.source.system.TvFormFactor
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -32,6 +34,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -126,6 +129,8 @@ class PlaySessionCoordinator internal constructor(
     private val _state = MutableStateFlow(PlaySessionUiState())
     val state: StateFlow<PlaySessionUiState> = _state.asStateFlow()
 
+    private val localEndingExpiryJobs = ConcurrentHashMap<String, Job>()
+
     private val _events =
         MutableSharedFlow<PlayUiEvent>(
             replay = 0,
@@ -142,13 +147,10 @@ class PlaySessionCoordinator internal constructor(
         }
     }
 
+    // Pure read safe to call inside Compose remember blocks; expiry pruning runs via scheduled jobs.
     fun activeLocalEndingFor(connectionId: String): EndedViewing? {
         val entry = _state.value.localEndings[connectionId] ?: return null
-        if (clockMs() - entry.recordedAtMs > LOCAL_ENDING_TTL_MS) {
-            _state.update { it.copy(localEndings = it.localEndings - connectionId) }
-            return null
-        }
-        return entry.ending
+        return if (clockMs() - entry.recordedAtMs > LOCAL_ENDING_TTL_MS) null else entry.ending
     }
 
     fun openShowOnPicker(connectionId: String) {
@@ -266,18 +268,11 @@ class PlaySessionCoordinator internal constructor(
         clearLocalEnding(connectionId)
         clearPendingPlay(connectionId)
         scope.launch {
-            if (!isTelevision) {
-                applyPlayAutoBind(
-                    hub = hub,
-                    connectionId = connectionId,
-                    pcName = bindContext.pcName,
-                    candidates = bindContext.candidates,
-                    usedSlots = bindContext.usedSlots,
-                    maxSlots = bindContext.maxSlots,
-                )
-            }
             when (screenController.showHere(connectionId)) {
-                ScreenResult.DONE -> _events.tryEmit(PlayUiEvent.OpenPlaySurface(connectionId))
+                ScreenResult.DONE -> {
+                    if (!isTelevision) applyAutoBind(connectionId, bindContext)
+                    _events.tryEmit(PlayUiEvent.OpenPlaySurface(connectionId))
+                }
                 ScreenResult.NO_DECODER,
                 ScreenResult.NOTHING_PLAYABLE,
                 ScreenResult.NO_VIEWER,
@@ -295,17 +290,9 @@ class PlaySessionCoordinator internal constructor(
         clearLocalEnding(connectionId)
         clearPendingPlay(connectionId)
         scope.launch {
-            val undoToken =
-                applyPlayAutoBind(
-                    hub = hub,
-                    connectionId = connectionId,
-                    pcName = bindContext.pcName,
-                    candidates = bindContext.candidates,
-                    usedSlots = bindContext.usedSlots,
-                    maxSlots = bindContext.maxSlots,
-                )
             when (screenController.playOnCast(connectionId, targetId)) {
                 ScreenResult.DONE -> {
+                    val undoToken = if (isTelevision) null else applyAutoBind(connectionId, bindContext)
                     closeShowOnPicker()
                     if (undoToken != null) _events.tryEmit(PlayUiEvent.AutoBoundControllers(undoToken))
                 }
@@ -396,19 +383,6 @@ class PlaySessionCoordinator internal constructor(
                 videoBefore == null ||
                 videoBefore == ScreenPlace.Nowhere ||
                 (videoBefore == ScreenPlace.Here && before.viewing?.picture == null)
-        val undoToken =
-            if (isTelevision) {
-                null
-            } else {
-                applyPlayAutoBind(
-                    hub = hub,
-                    connectionId = connectionId,
-                    pcName = bindContext.pcName,
-                    candidates = bindContext.candidates,
-                    usedSlots = bindContext.usedSlots,
-                    maxSlots = bindContext.maxSlots,
-                )
-            }
         val result =
             if (isTelevision) {
                 screenController.playHere(connectionId, appId)
@@ -417,6 +391,7 @@ class PlaySessionCoordinator internal constructor(
             }
         when (result) {
             ScreenResult.DONE -> {
+                val undoToken = if (isTelevision) null else applyAutoBind(connectionId, bindContext)
                 val after = screenController.screens.screenOf(connectionId)
                 val openedHere =
                     isTelevision ||
@@ -437,6 +412,19 @@ class PlaySessionCoordinator internal constructor(
         }
     }
 
+    private fun applyAutoBind(
+        connectionId: String,
+        bindContext: PlayAutoBindContext,
+    ): PlayAutoBindUndoToken? =
+        applyPlayAutoBind(
+            hub = hub,
+            connectionId = connectionId,
+            pcName = bindContext.pcName,
+            candidates = bindContext.candidates,
+            usedSlots = bindContext.usedSlots,
+            maxSlots = bindContext.maxSlots,
+        )
+
     private fun recordLocalEnding(
         connectionId: String,
         reason: EndReason,
@@ -445,12 +433,26 @@ class PlaySessionCoordinator internal constructor(
         val currentScreen = screenController.screens.screenOf(connectionId)
         val currentEpoch = currentScreen?.state?.epoch ?: 0L
         val ending = EndedViewing(reason = reason, what = EndedPart.PICTURE, app = app, epoch = currentEpoch + 1L)
+        val entry = LocalPictureEnding(ending, clockMs())
         _state.update {
-            it.copy(localEndings = it.localEndings + (connectionId to LocalPictureEnding(ending, clockMs())))
+            it.copy(localEndings = it.localEndings + (connectionId to entry))
         }
+        localEndingExpiryJobs.remove(connectionId)?.cancel()
+        localEndingExpiryJobs[connectionId] =
+            scope.launch {
+                delay(LOCAL_ENDING_TTL_MS + 1L)
+                _state.update { current ->
+                    if (current.localEndings[connectionId] == entry) {
+                        current.copy(localEndings = current.localEndings - connectionId)
+                    } else {
+                        current
+                    }
+                }
+            }
     }
 
     private fun clearLocalEnding(connectionId: String) {
+        localEndingExpiryJobs.remove(connectionId)?.cancel()
         if (connectionId !in _state.value.localEndings) return
         _state.update { it.copy(localEndings = it.localEndings - connectionId) }
     }

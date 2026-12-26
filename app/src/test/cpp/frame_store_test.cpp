@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <random>
 #include <set>
+#include <stdexcept>
 
 #include "screen_sender.h"
 
@@ -398,4 +399,33 @@ TEST_F(Frames, RemembersTheLastFourCompletedNewestFirst) {
     EXPECT_EQ(store.recent(1)->frame, 3u);
     EXPECT_EQ(store.recent(2)->frame, 1u);
     EXPECT_EQ(store.recent(3), nullptr);
+}
+
+TEST(FrameStoreLimits, RejectsMaxFrameBytesAboveLaneLimit) {
+    EXPECT_THROW(FrameStore(MAX_FRAME_BYTES + 1), std::invalid_argument);
+    EXPECT_THROW(FrameStore(UINT32_MAX), std::invalid_argument);
+    EXPECT_THROW(FrameStore(0xFFFFF800U), std::invalid_argument);
+    FrameStore soundOnly(0);
+    EXPECT_FALSE(soundOnly.holdsBuffers());
+}
+
+TEST_F(Frames, ModularWrapAheadOfLateThroughProducesNoFalseGap) {
+    giveAll(Sent(1, 0, 3000, 0), 1);
+    EXPECT_EQ(take(), 1u);
+    // Advance past 2^31 and across the 32-bit wrap in valid forward steps (< 2^31 each) without
+    // triggering late raises in between; lateThrough_ must advance so firstGapIn never wraps.
+    for (const uint32_t next : {0x40000002U, 0x80000005U, 0xC0000008U, 0x0000000AU}) {
+        giveAll(Sent(next, 0, 3000, 0), 2);
+        EXPECT_EQ(take(), next);
+        EXPECT_FALSE(hasGap());
+    }
+}
+
+TEST_F(Frames, ReleaseDropsSlotBuffersAndIgnoresLaterVideo) {
+    EXPECT_TRUE(store.holdsBuffers());
+    store.release();
+    EXPECT_FALSE(store.holdsBuffers());
+    const Sent key(1, 0, 3000, 0);
+    EXPECT_EQ(give(key, 0, 10), Placed::Ignored);
+    EXPECT_EQ(take(), 0u);
 }

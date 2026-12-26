@@ -32,7 +32,9 @@ void onInput(AMediaCodec*, void* userdata, const int32_t index) {
 
 void onOutput(AMediaCodec*, void* userdata, const int32_t index, AMediaCodecBufferInfo* info) {
     const bool isConfig = (info->flags & AMEDIACODEC_BUFFER_FLAG_CODEC_CONFIG) != 0;
-    eventsOf(userdata).outputReady(outputOf(index, info->presentationTimeUs, info->size, isConfig));
+    const bool isEndOfStream = (info->flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM) != 0;
+    eventsOf(userdata).outputReady(
+        outputOf(index, info->presentationTimeUs, info->size, isConfig, isEndOfStream));
 }
 
 // The picture is scaled to its window by whoever shows it, so a new format changes nothing here.

@@ -73,6 +73,11 @@ class FrameStore {
     // The decoder lost everything it held. Nothing is decodable until a keyframe.
     void startOver(uint32_t life) noexcept;
 
+    // Releases the frame buffers once a kept stream drops its picture and carries sound alone.
+    void release() noexcept { slots_.reset(); }
+
+    bool holdsBuffers() const noexcept { return slots_ != nullptr; }
+
     // Moves time on. True when a frame has just turned late.
     bool advanceLate(uint64_t nowUs) noexcept;
     // When advanceLate next has something to say; UINT64_MAX for never.

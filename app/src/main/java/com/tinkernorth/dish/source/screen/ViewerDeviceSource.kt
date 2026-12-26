@@ -52,8 +52,8 @@ class ViewerDeviceSource
         }
 
         fun link(): ViewerLink {
-            val network = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-            val active = network.activeNetwork?.let(network::getNetworkCapabilities) ?: return ViewerLink.WIFI
+            val network = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return ViewerLink.WIFI
+            val active = runCatching { network.activeNetwork?.let(network::getNetworkCapabilities) }.getOrNull() ?: return ViewerLink.WIFI
             return viewerLinkOf(
                 ethernet = active.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET),
                 usb = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && active.hasTransport(NetworkCapabilities.TRANSPORT_USB),
@@ -79,11 +79,10 @@ class ViewerDeviceSource
             codec: VideoCodec,
             panel: PanelFacts,
         ): DecoderFacts? {
-            val capabilities = info.getCapabilitiesForType(codec.mime)
+            val capabilities = runCatching { info.getCapabilitiesForType(codec.mime) }.getOrNull() ?: return null
             val video = capabilities.videoCapabilities ?: return null
             val securePlayback =
-                capabilities.isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_SecurePlayback) ||
-                    capabilities.isFeatureRequired(MediaCodecInfo.CodecCapabilities.FEATURE_SecurePlayback)
+                capabilities.isFeatureRequired(MediaCodecInfo.CodecCapabilities.FEATURE_SecurePlayback)
             val tunneledRequired =
                 capabilities.isFeatureRequired(MediaCodecInfo.CodecCapabilities.FEATURE_TunneledPlayback)
             val excluded = isExcludedDecoder(info.name, securePlayback, tunneledRequired)

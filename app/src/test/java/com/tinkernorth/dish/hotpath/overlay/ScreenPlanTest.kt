@@ -86,6 +86,41 @@ class ScreenPlanTest {
         )
     }
 
+    @Test
+    fun `TV keeps the screen awake while showing a moving picture and releases after still timeout`() {
+        val movingPicture =
+            screenPlanFor(
+                PlayState(presence = DishPresence.ON_SCREEN, viewing = ViewingHere.PICTURE),
+                screenHeld = false,
+                pictureStill = false,
+            )
+        val stillPicture =
+            screenPlanFor(
+                PlayState(presence = DishPresence.ON_SCREEN, viewing = ViewingHere.PICTURE),
+                screenHeld = false,
+                pictureStill = true,
+            )
+        val idleTv =
+            screenPlanFor(
+                PlayState(presence = DishPresence.ON_SCREEN),
+                screenHeld = false,
+                pictureStill = false,
+            )
+
+        assertEquals(
+            ScreenPlan(keepsScreenOn = true, dims = false, streaming = false),
+            effectiveScreenPlanFor(movingPicture, isTelevision = true),
+        )
+        assertEquals(
+            ScreenPlan(keepsScreenOn = false, dims = false, streaming = false),
+            effectiveScreenPlanFor(stillPicture, isTelevision = true),
+        )
+        assertEquals(
+            ScreenPlan(keepsScreenOn = false, dims = false, streaming = false),
+            effectiveScreenPlanFor(idleTv, isTelevision = true),
+        )
+    }
+
     private companion object {
         const val DIRECT_SLOT = "-1000"
     }

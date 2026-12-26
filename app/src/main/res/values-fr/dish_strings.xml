@@ -243,7 +243,7 @@
     <string name="dish_show_here">Afficher ici</string>
     <string name="dish_show_on">Afficher sur</string>
     <string name="dish_sound">Son</string>
-    <string name="dish_sound_connection_lost">Connexion audio perdue</string>
+    <string name="dish_sound_connection_lost">Connexion du son perdue</string>
     <string name="dish_sound_here">Son ici</string>
     <string name="dish_sound_not_supported">Son non pris en charge</string>
     <string name="dish_sound_off">Son coupé</string>
@@ -269,7 +269,7 @@
     <string name="dish_gamepad">Manette</string>
     <string name="dish_mouse">Souris</string>
     <string name="dish_still_running">Toujours ouverte</string>
-    <string name="dish_the_picture_stops_here_the_app_keeps_running">L\'image s\'arrête ici. L\'application reste ouverte.</string>
+    <string name="dish_the_picture_stops_here_the_app_keeps_running">L\'image s\'arrête ici. L\'app reste ouverte.</string>
     <string name="dish_pc_sound">Son du PC</string>
     <string name="dish_dish_playing_sound">Dish · Son en cours</string>
     <string name="dish_sound_from_s">Son de %1$s</string>

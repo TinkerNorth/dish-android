@@ -3,6 +3,7 @@
 
 #include "media_receiver.h"
 
+#include <chrono>
 #include <unistd.h>
 
 #include "viewer_thread.h"
@@ -53,16 +54,41 @@ void MediaReceiver::stop() {
     thread_.join();
 }
 
+void MediaReceiver::dropPicture() noexcept {
+    stopPicture_.store(true, std::memory_order_release);
+    if (thread_.joinable()) {
+        wake();
+        while (!pictureStopped_.load(std::memory_order_acquire)) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    } else {
+        lane_.stopPicture();
+        pictureStopped_.store(true, std::memory_order_release);
+    }
+    lane_.releaseFrames();
+}
+
 void MediaReceiver::run() noexcept {
     enterViewerThread("media-receive", ThreadRole::MediaReceive);
     while (!stopping_.load(std::memory_order_acquire)) {
+        if (stopPicture_.load(std::memory_order_acquire) &&
+            !pictureStopped_.load(std::memory_order_relaxed)) {
+            lane_.stopPicture();
+            pictureStopped_.store(true, std::memory_order_release);
+        }
         lane_.settle(clock_.nowUs());
         const uint64_t deadline = lane_.deadlineUs();
         const uint64_t now = clock_.nowUs();
         const uint64_t wait = deadline <= now ? 0 : deadline - now;
         waitForMedia(sock_, wake_, deadline == UINT64_MAX ? UINT64_MAX : wait);
+        if (stopPicture_.load(std::memory_order_acquire) &&
+            !pictureStopped_.load(std::memory_order_relaxed)) {
+            lane_.stopPicture();
+            pictureStopped_.store(true, std::memory_order_release);
+        }
         readAll();
     }
+    pictureStopped_.store(true, std::memory_order_release);
 }
 
 // Settles after every batch, so a socket that never runs dry still lets the reports out.

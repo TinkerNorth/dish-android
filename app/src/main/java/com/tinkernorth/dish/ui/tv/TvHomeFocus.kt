@@ -17,11 +17,16 @@ data class TvLaneTileSpec(
 )
 
 @Immutable
+enum class TvLaneActionKind {
+    FIX,
+    STOP,
+}
+
+@Immutable
 data class TvLaneFocusSpec(
     val id: String,
     val tiles: List<TvLaneTileSpec>,
     val hasFix: Boolean,
-    val fixLabel: String? = null,
     val hasStop: Boolean = false,
 )
 
@@ -46,7 +51,7 @@ sealed interface TvHomeFocusTarget {
     @Immutable
     data class LaneAction(
         val laneId: String,
-        val label: String,
+        val kind: TvLaneActionKind,
     ) : TvHomeFocusTarget
 }
 
@@ -60,14 +65,14 @@ fun tvLaneOrder(lane: TvLaneFocusSpec): List<TvHomeFocusTarget> =
         lane.tiles.forEachIndexed { index, tile ->
             add(TvHomeFocusTarget.LaneTile(laneId = lane.id, tileIndex = index, tileId = tile.id))
         }
-        val barLabel =
+        val kind =
             when {
-                lane.hasFix -> lane.fixLabel ?: "fix"
-                lane.hasStop -> "Stop"
+                lane.hasFix -> TvLaneActionKind.FIX
+                lane.hasStop -> TvLaneActionKind.STOP
                 else -> null
             }
-        if (barLabel != null) {
-            add(TvHomeFocusTarget.LaneAction(laneId = lane.id, label = barLabel))
+        if (kind != null) {
+            add(TvHomeFocusTarget.LaneAction(laneId = lane.id, kind = kind))
         }
     }
 
@@ -79,7 +84,7 @@ fun tvLaneStart(lane: TvLaneFocusSpec): TvHomeFocusTarget {
         return TvHomeFocusTarget.LaneTile(laneId = lane.id, tileIndex = firstEnabledIndex, tileId = tile.id)
     }
     if (lane.hasFix) {
-        return TvHomeFocusTarget.LaneAction(laneId = lane.id, label = lane.fixLabel ?: "fix")
+        return TvHomeFocusTarget.LaneAction(laneId = lane.id, kind = TvLaneActionKind.FIX)
     }
     return TvHomeFocusTarget.LaneHeader(lane.id)
 }

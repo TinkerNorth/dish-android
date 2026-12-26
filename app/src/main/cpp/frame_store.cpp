@@ -4,6 +4,7 @@
 #include "frame_store.h"
 
 #include <cstring>
+#include <stdexcept>
 
 #include "shard_rebuild.h"
 
@@ -32,8 +33,12 @@ bool fits(const ShardPlan& plan, const uint32_t shard, const size_t len) noexcep
 
 // The memory is asked for once, in pieces no larger than a frame, and left as it comes: a frame
 // touches only the part it fills.
-FrameStore::FrameStore(const uint32_t maxFrameBytes)
-    : maxFrameBytes_(maxFrameBytes), slots_(std::make_unique<std::array<Slot, SLOTS>>()) {
+FrameStore::FrameStore(const uint32_t maxFrameBytes) : maxFrameBytes_(maxFrameBytes) {
+    if (maxFrameBytes > MAX_FRAME_BYTES) {
+        throw std::invalid_argument("maxFrameBytes exceeds lane limit");
+    }
+    if (maxFrameBytes == 0) return;
+    slots_ = std::make_unique<std::array<Slot, SLOTS>>();
     const size_t half = size_t{maxFrameBytes} + PADDING_BYTES;
     for (Slot& slot : *slots_) {
         slot.data.reset(new uint8_t[half]);
@@ -42,6 +47,7 @@ FrameStore::FrameStore(const uint32_t maxFrameBytes)
 }
 
 FrameStore::Slot* FrameStore::slotOf(const uint32_t frame) noexcept {
+    if (!slots_) return nullptr;
     for (Slot& slot : *slots_) {
         if (slot.isPending() && slot.frame == frame) return &slot;
     }
@@ -49,6 +55,7 @@ FrameStore::Slot* FrameStore::slotOf(const uint32_t frame) noexcept {
 }
 
 const FrameStore::Slot* FrameStore::slotOf(const uint32_t frame) const noexcept {
+    if (!slots_) return nullptr;
     for (const Slot& slot : *slots_) {
         if (slot.isPending() && slot.frame == frame) return &slot;
     }
@@ -56,6 +63,7 @@ const FrameStore::Slot* FrameStore::slotOf(const uint32_t frame) const noexcept 
 }
 
 FrameStore::Slot* FrameStore::oldestPending() noexcept {
+    if (!slots_) return nullptr;
     Slot* oldest = nullptr;
     for (Slot& slot : *slots_) {
         if (!slot.isPending()) continue;
@@ -66,6 +74,7 @@ FrameStore::Slot* FrameStore::oldestPending() noexcept {
 
 // A free slot, or the oldest waiting frame's when it is older than this one.
 FrameStore::Slot* FrameStore::takeSlot(const uint32_t frame) noexcept {
+    if (!slots_) return nullptr;
     for (Slot& slot : *slots_) {
         if (slot.state == State::Free) return &slot;
     }
@@ -77,6 +86,7 @@ FrameStore::Slot* FrameStore::takeSlot(const uint32_t frame) noexcept {
     }
     if (oldest->state == State::Complete) ++wholeGivenUp_;
     settled_ = oldest->frame;
+    if (isNewer32(settled_, lateThrough_)) lateThrough_ = settled_;
     return oldest;
 }
 
@@ -110,6 +120,7 @@ FrameStore::Slot* FrameStore::slotFor(const VideoHeader& header, const ShardPlan
 
 Placed FrameStore::place(const VideoHeader& header, const uint8_t* shard, const size_t len,
                          const uint64_t nowUs) noexcept {
+    if (!slots_) return Placed::Ignored;
     ShardPlan plan;
     if (!makesSense(header, maxFrameBytes_)) return Placed::Ignored;
     if (!planFrame(header.frameBytes, header.dataShards, plan)) return Placed::Ignored;
@@ -239,6 +250,7 @@ bool FrameStore::canNeverDecode(const Slot& slot) const noexcept {
 }
 
 uint32_t FrameStore::dropOlderThan(const uint32_t frame) noexcept {
+    if (!slots_) return 0;
     uint32_t dropped = 0;
     for (Slot& slot : *slots_) {
         if (!slot.isPending() || !isNewer32(frame, slot.frame)) continue;
@@ -264,11 +276,13 @@ void FrameStore::handOver(Slot& slot) noexcept {
     newestDecoded_ = slot.frame;
     holdsReference_ = true;
     settled_ = slot.frame;
+    if (isNewer32(settled_, lateThrough_)) lateThrough_ = settled_;
     givenUp_ = 0;
     slot.state = State::WithDecoder;
 }
 
 bool FrameStore::nextReady(ReadyFrame& out) noexcept {
+    if (!slots_) return false;
     Slot* next = nullptr;
     for (Slot& slot : *slots_) {
         if (!isDecodable(slot)) continue;
@@ -286,7 +300,7 @@ bool FrameStore::nextReady(ReadyFrame& out) noexcept {
 }
 
 void FrameStore::giveBack(const uint8_t slot) noexcept {
-    if (slot < SLOTS && (*slots_)[slot].state == State::WithDecoder) {
+    if (slots_ && slot < SLOTS && (*slots_)[slot].state == State::WithDecoder) {
         (*slots_)[slot].state = State::Free;
     }
 }
@@ -320,6 +334,7 @@ uint64_t FrameStore::nextLateUs() const noexcept {
 // Ends at the first frame nothing was seen of, so it looks at no more frames than there are slots.
 bool FrameStore::firstGapIn(const uint32_t from, const uint32_t through,
                             uint32_t& frame) const noexcept {
+    if (from != through && !isNewer32(through, from)) return false;
     if (!holdsReference_) return firstUnfinishedKeyframeIn(from, through, frame);
     for (uint32_t f = from; !isNewer32(f, through); ++f) {
         const Slot* slot = slotOf(f);
@@ -332,6 +347,7 @@ bool FrameStore::firstGapIn(const uint32_t from, const uint32_t through,
 
 bool FrameStore::firstUnfinishedKeyframeIn(const uint32_t from, const uint32_t through,
                                            uint32_t& frame) const noexcept {
+    if (!slots_) return false;
     bool isFound = false;
     for (const Slot& slot : *slots_) {
         if (slot.state != State::Filling || !slot.keyframe) continue;

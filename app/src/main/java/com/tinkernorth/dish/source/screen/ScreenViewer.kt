@@ -81,6 +81,10 @@ interface ScreenViewer {
 
     fun setSound(on: Boolean)
 
+    // Releases video buffers and stops the picture thread when a kept stream drops its picture
+    // while continuing sound-only playback.
+    fun dropPicture() = Unit
+
     // Null takes the picture off the screen; the stream lives on without one.
     fun setSurface(surface: Surface?)
 

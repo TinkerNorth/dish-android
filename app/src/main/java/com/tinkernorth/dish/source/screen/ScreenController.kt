@@ -12,6 +12,7 @@ import com.tinkernorth.dish.core.model.ScreenStream
 import com.tinkernorth.dish.core.model.SoundRoute
 import com.tinkernorth.dish.core.model.ViewerDto
 import com.tinkernorth.dish.core.net.ScreenAnswer
+import com.tinkernorth.dish.di.IoDispatcher
 import com.tinkernorth.dish.repository.RememberedScreenApps
 import com.tinkernorth.dish.repository.RememberedScreenAppsRepository
 import com.tinkernorth.dish.repository.RememberedScreenGrant
@@ -21,6 +22,7 @@ import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.SatelliteScreenApi
 import com.tinkernorth.dish.source.store.SatelliteScreenFacts
 import com.tinkernorth.dish.source.store.ScreenNoticeStore
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -36,6 +38,20 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
+
+@Singleton
+class ScreenControllerWork internal constructor(
+    val scope: CoroutineScope,
+    val closeContext: CoroutineContext = EmptyCoroutineContext,
+) {
+    @Inject
+    constructor(
+        scope: CoroutineScope,
+        @IoDispatcher ioDispatcher: CoroutineDispatcher,
+    ) : this(scope, ioDispatcher as CoroutineContext)
+}
 
 internal class ScreenSessionStores(
     val screens: PcScreenStore,
@@ -100,7 +116,7 @@ class ScreenController
         private val device: ViewerDeviceSource,
         private val satellites: SatelliteConnectionManager,
         private val native: ControllerRepository,
-        private val scope: CoroutineScope,
+        private val work: ScreenControllerWork,
         val screens: PcScreenStore,
         private val memory: RememberedScreenMemory,
     ) {
@@ -113,8 +129,44 @@ class ScreenController
             native: ControllerRepository,
             scope: CoroutineScope,
             screens: PcScreenStore,
+            memory: RememberedScreenMemory,
+        ) : this(api, facts, viewers, device, satellites, native, ScreenControllerWork(scope), screens, memory)
+
+        internal constructor(
+            api: SatelliteScreenApi,
+            facts: SatelliteScreenFacts,
+            viewers: ScreenViewers,
+            device: ViewerDeviceSource,
+            satellites: SatelliteConnectionManager,
+            native: ControllerRepository,
+            scope: CoroutineScope,
+            screens: PcScreenStore,
             remembered: RememberedScreenGrantRepository,
-        ) : this(api, facts, viewers, device, satellites, native, scope, screens, RememberedScreenMemory(remembered))
+        ) : this(
+            api,
+            facts,
+            viewers,
+            device,
+            satellites,
+            native,
+            ScreenControllerWork(scope),
+            screens,
+            RememberedScreenMemory(remembered),
+        )
+
+        internal constructor(
+            api: SatelliteScreenApi,
+            facts: SatelliteScreenFacts,
+            viewers: ScreenViewers,
+            device: ViewerDeviceSource,
+            satellites: SatelliteConnectionManager,
+            native: ControllerRepository,
+            work: ScreenControllerWork,
+            screens: PcScreenStore,
+            remembered: RememberedScreenGrantRepository,
+        ) : this(api, facts, viewers, device, satellites, native, work, screens, RememberedScreenMemory(remembered))
+
+        private val scope: CoroutineScope get() = work.scope
 
         // What each PC last answered when it was asked for its screen, from before any of them answers
         // in this run. The live answer is [PcScreen.grant].
@@ -246,14 +298,19 @@ class ScreenController
         }
 
         // Immediately stops every active picture and sound on this device without waiting for
-        // ACCESS_GRACE_MS (called by StreamingStop.stopEverything).
+        // ACCESS_GRACE_MS (called by StreamingStop.stopEverything on Main Thread). Detaches and
+        // mutes synchronously, then joins native threads off Main Thread via [ScreenControllerWork.closeContext].
         fun stopAllImmediately() {
             val snapshot = screens.state.value
             for ((id, screen) in snapshot) {
                 val viewing = screen.viewing ?: continue
                 val ask = if (viewing.picture != null) ScreenAsk.StopThePicture else ScreenAsk.SilenceTheSound
-                sessions[id]?.dropViewerImmediately()
-                scope.launch { perform(id, ask) }
+                val session = sessions[id]
+                val gone = session?.detachViewerImmediately()
+                scope.launch(work.closeContext) {
+                    if (gone != null) session.finishDetachedClose(gone)
+                    perform(id, ask)
+                }
             }
         }
 

@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import java.net.HttpURLConnection
 
 /** What became of one thing a person asked of a PC's screen. */
 enum class ScreenResult {
@@ -106,13 +107,26 @@ internal class PcScreenSession(
             .distinctUntilChanged()
 
     // Whatever kept the state from being read, a grant that stays as it is brings no news of its own.
+    // Exits immediately on terminal 401 (credentials rejected) or 403 SCREEN_NOT_GRANTED.
     private suspend fun readUntilAnswered() {
         var pause = FIRST_READ_PAUSE_MS
-        while (read() != ScreenResult.DONE) {
+        while (!readSettlingTerminal()) {
             delay(pause)
             pause = minOf(pause * 2, LONGEST_READ_PAUSE_MS)
         }
     }
+
+    private suspend fun readSettlingTerminal(): Boolean =
+        turn.withLock {
+            val answer = links.api.read(id)
+            putRightAfter(settle(answer))
+            isTerminalReadAnswer(answer)
+        }
+
+    private fun isTerminalReadAnswer(answer: ScreenAnswer<ScreenState>): Boolean =
+        answer is ScreenAnswer.Ok ||
+            answer === ScreenAnswer.NotGranted ||
+            (answer is ScreenAnswer.Refused && answer.status == HttpURLConnection.HTTP_UNAUTHORIZED)
 
     suspend fun read(): ScreenResult = turn.withLock { putRightAfter(settle(links.api.read(id))) }
 
@@ -226,6 +240,7 @@ internal class PcScreenSession(
 
     private fun keep(stream: ScreenStream) {
         if (stream.hasSound != openStream?.hasSound) stage.held?.viewer?.setSound(stream.hasSound)
+        if (openStream?.video != null && stream.video == null) stage.held?.viewer?.dropPicture()
         stage.note { it.copy(open = stream) }
         publish { it?.copy(picture = stream.video, sound = stream.hasSound) }
     }
@@ -233,7 +248,10 @@ internal class PcScreenSession(
     private fun open(stream: ScreenStream) {
         stage.note { it.copy(opened = it.opened + stream.id) }
         val offer = links.offerFor(id, stream)
-        if (offer == null || stage.held?.viewer?.open(offer) != true) return failTheViewing(stream)
+        val viewer = stage.held?.viewer
+        if (offer == null || viewer == null) return failTheViewing(stream)
+        viewer.setSound(stream.hasSound)
+        if (!viewer.open(offer)) return failTheViewing(stream)
         ownEnd = null
         stage.note { it.copy(open = stream) }
         publish { Viewing(stream.id, stream.video, stream.hasSound) }
@@ -355,10 +373,20 @@ internal class PcScreenSession(
         stage.held?.viewer?.setSound(!muted)
     }
 
-    // Drops the local viewer and publishes cleared viewing synchronously without waiting for
-    // ACCESS_GRACE_MS (used by StreamingStop.stopEverything).
-    fun dropViewerImmediately() {
-        letGo()
+    // Synchronously mutes local audio, detaches the viewer from ViewerStage, and clears viewing so
+    // Main Thread never blocks joining native media threads (used by StreamingStop.stopEverything).
+    fun detachViewerImmediately(): ScreenViewer? {
+        val gone = stage.detachForClose()
+        gone?.setSound(false)
+        publish { null }
+        return gone
+    }
+
+    suspend fun finishDetachedClose(viewer: ScreenViewer) {
+        turn.withLock {
+            stage.finishClose(viewer)
+            if (stage.held == null) publish { null }
+        }
     }
 
     private fun releaseUnopened() {

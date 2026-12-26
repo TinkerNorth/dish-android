@@ -209,10 +209,12 @@ class HardwareInputInitializer
         private val inputRateStore: InputRateStore,
         private val padAudioRouteResolver: PadAudioRouteResolver,
         private val trackpadPickGateway: TrackpadPickGateway,
+        private val tvFormFactor: TvFormFactor,
     ) : NativeStartupInitializer {
         override val order: Int = ORDER_HARDWARE_INPUT
 
         override fun install(context: NativeStartupContext) {
+            if (!tvFormFactor.policy.forwardsControllers) return
             physicalGamepadRegistry.install()
             usbGamepadManager.install()
             steamBleManager.install()
@@ -233,14 +235,17 @@ class InputLifecycleObserversInitializer
         private val virtualBatterySource: VirtualBatterySource,
         private val physicalMotionSource: PhysicalMotionSource,
         private val wakeStateController: WakeStateController,
+        private val tvFormFactor: TvFormFactor,
     ) : NativeStartupInitializer {
         override val order: Int = ORDER_INPUT_LIFECYCLE
 
         override fun install(context: NativeStartupContext) {
-            context.streaming.addObserver(physicalSlotBindingObserver)
-            context.streaming.addObserver(physicalBatterySource)
-            context.screens.addObserver(virtualBatterySource)
-            context.screens.addObserver(physicalMotionSource)
+            if (tvFormFactor.policy.forwardsControllers) {
+                context.streaming.addObserver(physicalSlotBindingObserver)
+                context.streaming.addObserver(physicalBatterySource)
+                context.screens.addObserver(virtualBatterySource)
+                context.screens.addObserver(physicalMotionSource)
+            }
             context.streaming.addObserver(wakeStateController)
         }
     }
@@ -276,10 +281,12 @@ class AudioEnginesInitializer
         private val micPermissionGate: MicPermissionGate,
         private val micEngine: MicEngine,
         private val speakerEngine: SpeakerEngine,
+        private val tvFormFactor: TvFormFactor,
     ) : NativeStartupInitializer {
         override val order: Int = ORDER_AUDIO_ENGINES
 
         override fun install(context: NativeStartupContext) {
+            if (!tvFormFactor.policy.forwardsControllers) return
             context.screens.addObserver(micPermissionGate)
             context.screens.addObserver(micEngine)
             context.screens.addObserver(speakerEngine)

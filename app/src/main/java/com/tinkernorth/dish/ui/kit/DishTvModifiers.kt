@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -135,6 +136,15 @@ fun Modifier.drawSelectedLeadingBar(
             size = Size(width = barW, height = barH),
             cornerRadius = CornerRadius(radius, radius),
         )
+    }
+
+/** Requests focus without crashing if the target node is not yet attached or was detached. */
+fun FocusRequester.requestFocusQuietly(): Boolean =
+    try {
+        requestFocus()
+        true
+    } catch (_: IllegalStateException) {
+        false
     }
 
 private val SELECTED_BAR_INSET = 3.dp

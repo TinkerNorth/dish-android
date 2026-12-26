@@ -99,7 +99,7 @@ internal fun buildInterleavedCodewords(
     return result
 }
 
-private fun rsGeneratorPoly(degree: Int): IntArray {
+internal fun rsGeneratorPoly(degree: Int): IntArray {
     var poly = intArrayOf(1)
     var root = 1
     repeat(degree) {
@@ -114,7 +114,7 @@ private fun rsGeneratorPoly(degree: Int): IntArray {
     return poly
 }
 
-private fun rsRemainder(
+internal fun rsRemainder(
     data: IntArray,
     generator: IntArray,
 ): IntArray {
@@ -130,18 +130,19 @@ private fun rsRemainder(
     return rem
 }
 
-private fun gfMultiply(
+internal fun gfMultiply(
     x: Int,
     y: Int,
 ): Int {
-    var a = x
-    var b = y
+    var a = x and 0xFF
+    var b = y and 0xFF
     var z = 0
     repeat(8) {
         if ((b and 1) != 0) z = z xor a
         val carry = (a and 0x80) != 0
-        a = (a shl 1) and 0xFF
+        a = a shl 1
         if (carry) a = a xor GF_PRIMITIVE_POLY
+        a = a and 0xFF
         b = b ushr 1
     }
     return z

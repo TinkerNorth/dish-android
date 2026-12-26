@@ -54,6 +54,8 @@ private class NativeScreenViewer(
 
     override fun setSound(on: Boolean) = ScreenNative.setSound(handle, on)
 
+    override fun dropPicture() = ScreenNative.dropPicture(handle)
+
     override fun setSurface(surface: Surface?) = ScreenNative.setSurface(handle, surface)
 
     override fun status(): ViewerStatus {

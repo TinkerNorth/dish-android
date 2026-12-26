@@ -100,11 +100,16 @@ client does where the contract leaves the choice to it:
   change.
 - Closing an app asks for that and changes nothing here: the viewer runs until the
   PC says the picture has gone.
-- Whether a PC granted its screen, or why it did not, is remembered across starts of
-  the app, and nothing else of its screen is. It goes with the pairing.
+- Whether a PC granted its screen (or why it did not) and the list of apps it last
+  offered are remembered across starts of the app (`RememberedScreenGrantRepository`,
+  `RememberedScreenAppsRepository`) so Play cards stay live while reconnecting, and
+  never live screen contents. Both go with the pairing and stay excluded from cloud
+  backup.
 - It sends `keep` with every write while this device has a stream, except when a
   picture joins a stream made for the sound alone (which gets a stream of its own,
-  because the first one was described and opened without a decoder).
+  because the first one was described and opened without a decoder). When a kept
+  stream drops its picture and carries sound alone, the native viewer stops its
+  `PictureThread` and frees its `FrameStore` buffers while audio keeps playing.
 - A viewer's salt is minted in native code when the viewer is made
   (`viewer_identity.h`). It leaves only for the POST that asks for a stream, in a
   `ViewerSalt` whose text hides it, and nothing keeps or logs it. The same class

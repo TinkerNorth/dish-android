@@ -85,6 +85,9 @@ jobs:
       - name: Lint check
         run: ./gradlew lintGithubDebug lintPlayDebug lintAmazonDebug
 
+      - name: Lint and manifest check (Google Play Android TV bundle)
+        run: ./gradlew :app:processPlayReleaseMainManifest :app:lintPlayDebug -Pdish.playFormFactor=tv
+
       - name: Run unit tests
         run: ./gradlew testGithubDebugUnitTest testPlayDebugUnitTest testAmazonDebugUnitTest
 

@@ -78,6 +78,8 @@ sealed interface TvPinPickerKeyAction {
 
     data object Select : TvPinPickerKeyAction
 
+    data object Backspace : TvPinPickerKeyAction
+
     data class Digit(
         val value: Int,
     ) : TvPinPickerKeyAction
@@ -116,14 +118,14 @@ fun reduceTvPinPickerKey(
         TvPinPickerKeyAction.Down -> {
             val nextDigit = tvPinNeighbourBelow(current)
             TvPinPickerKeyOutcome(
-                state = state.copy(digits = state.digits.withIndexReplaced(idx, nextDigit)),
+                state = state.copy(digits = state.digits.mapIndexed { i, d -> if (i == idx) nextDigit else d }),
                 consumed = true,
             )
         }
         TvPinPickerKeyAction.Up -> {
             val nextDigit = tvPinNeighbourAbove(current)
             TvPinPickerKeyOutcome(
-                state = state.copy(digits = state.digits.withIndexReplaced(idx, nextDigit)),
+                state = state.copy(digits = state.digits.mapIndexed { i, d -> if (i == idx) nextDigit else d }),
                 consumed = true,
             )
         }
@@ -139,12 +141,35 @@ fun reduceTvPinPickerKey(
                 TvPinPickerKeyOutcome(state = state, consumed = true, moveFocusPastEnd = true)
             }
         TvPinPickerKeyAction.Select -> advanceOrSubmitFrom(state, idx)
+        TvPinPickerKeyAction.Backspace -> backspacePinCell(state, idx, current)
         is TvPinPickerKeyAction.Digit -> {
-            val updated = state.copy(digits = state.digits.withIndexReplaced(idx, action.value.coerceIn(0, 9)))
+            val digit = action.value.coerceIn(0, 9)
+            val updated = state.copy(digits = state.digits.mapIndexed { i, d -> if (i == idx) digit else d })
             advanceOrSubmitFrom(updated, idx)
         }
     }
 }
+
+private fun backspacePinCell(
+    state: TvPinPickerState,
+    idx: Int,
+    current: Int?,
+): TvPinPickerKeyOutcome =
+    when {
+        current != null ->
+            TvPinPickerKeyOutcome(
+                state = state.copy(digits = state.digits.mapIndexed { i, d -> if (i == idx) null else d }),
+                consumed = true,
+            )
+        idx > 0 -> {
+            val prev = idx - 1
+            TvPinPickerKeyOutcome(
+                state = state.copy(digits = state.digits.mapIndexed { i, d -> if (i == prev) null else d }, activeCell = prev),
+                consumed = true,
+            )
+        }
+        else -> TvPinPickerKeyOutcome(state = state, consumed = true)
+    }
 
 private fun advanceOrSubmitFrom(
     state: TvPinPickerState,
@@ -163,11 +188,6 @@ private fun advanceOrSubmitFrom(
     val firstEmpty = state.firstEmptyIndex() ?: 0
     return TvPinPickerKeyOutcome(state = state.copy(activeCell = firstEmpty), consumed = true)
 }
-
-private fun List<Int?>.withIndexReplaced(
-    index: Int,
-    value: Int?,
-): List<Int?> = List(size) { i -> if (i == index) value else this[i] }
 
 /** Stable wrapper for the 4 TV PIN picker cell focus requesters (Compose stability gate). */
 @Immutable
@@ -197,9 +217,9 @@ fun DishTvPinPicker(
     autoFocusOnOpen: Boolean = true,
     cellFocusRequesters: TvPinFocusRequesters = remember { TvPinFocusRequesters() },
 ) {
-    LaunchedEffect(autoFocusOnOpen) {
-        if (autoFocusOnOpen) {
-            cellFocusRequesters[0].requestFocus()
+    LaunchedEffect(autoFocusOnOpen, enabled) {
+        if (autoFocusOnOpen && enabled) {
+            cellFocusRequesters[0].requestFocusQuietly()
         }
     }
 
@@ -282,7 +302,7 @@ private fun TvPinCellColumn(
             valueSpoken = valueSpoken,
             focusRequester = focusRequester,
             interactionSource = interactionSource,
-            onFocusChanged = { syncActivePinCell(it, index, state, onStateChange) },
+            onFocusChanged = keyHandler::handleFocus,
             onKeyEvent = keyHandler::handle,
         )
         DishText(
@@ -341,17 +361,6 @@ private fun TvPinCellBox(
     }
 }
 
-private fun syncActivePinCell(
-    focus: FocusState,
-    index: Int,
-    state: TvPinPickerState,
-    onStateChange: (TvPinPickerState) -> Unit,
-) {
-    if (focus.isFocused && state.activeCell != index) {
-        onStateChange(state.copy(activeCell = index))
-    }
-}
-
 private class TvPinCellKeyHandler(
     private val index: Int,
     private val state: TvPinPickerState,
@@ -361,6 +370,12 @@ private class TvPinCellKeyHandler(
     private val onSubmit: (String) -> Unit,
     private val onMoveFocusPastEnd: () -> Unit,
 ) {
+    fun handleFocus(focus: FocusState) {
+        if (focus.isFocused && state.activeCell != index) {
+            onStateChange(state.copy(activeCell = index))
+        }
+    }
+
     fun handle(event: KeyEvent): Boolean {
         if (!enabled || event.type != KeyEventType.KeyDown) return false
         val action = tvPinKeyActionFor(event.key) ?: return false
@@ -371,20 +386,21 @@ private class TvPinCellKeyHandler(
         if (outcome.moveFocusPastEnd) {
             onMoveFocusPastEnd()
         } else if (outcome.state.activeCell != index) {
-            allFocusRequesters[outcome.state.activeCell].requestFocus()
+            allFocusRequesters[outcome.state.activeCell].requestFocusQuietly()
         }
         outcome.submitPin?.let(onSubmit)
         return true
     }
 }
 
-private fun tvPinKeyActionFor(key: Key): TvPinPickerKeyAction? =
+internal fun tvPinKeyActionFor(key: Key): TvPinPickerKeyAction? =
     when (key) {
         Key.DirectionUp -> TvPinPickerKeyAction.Up
         Key.DirectionDown -> TvPinPickerKeyAction.Down
         Key.DirectionLeft -> TvPinPickerKeyAction.Left
         Key.DirectionRight -> TvPinPickerKeyAction.Right
         Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> TvPinPickerKeyAction.Select
+        Key.Backspace, Key.Delete -> TvPinPickerKeyAction.Backspace
         Key.Zero, Key.NumPad0 -> TvPinPickerKeyAction.Digit(0)
         Key.One, Key.NumPad1 -> TvPinPickerKeyAction.Digit(1)
         Key.Two, Key.NumPad2 -> TvPinPickerKeyAction.Digit(2)

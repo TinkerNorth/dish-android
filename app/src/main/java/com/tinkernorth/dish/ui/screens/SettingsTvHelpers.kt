@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -135,17 +136,28 @@ internal fun SettingsTvDeviceNameCard(
 ) {
     var editing by rememberSaveable { mutableStateOf(false) }
     var draft by rememberSaveable(deviceName) { mutableStateOf(deviceName) }
+    var restoreRenameFocus by remember { mutableStateOf(false) }
+    val renameFocusRequester = remember { FocusRequester() }
     val saveEdit = {
         onIntent(SettingsIntent.SetDeviceName(draft))
+        restoreRenameFocus = true
         editing = false
     }
     val cancelEdit = {
         draft = deviceName
+        restoreRenameFocus = true
         editing = false
     }
     val startEdit = {
         draft = deviceName
         editing = true
+    }
+    BackHandler(enabled = editing) { cancelEdit() }
+    LaunchedEffect(editing, restoreRenameFocus) {
+        if (!editing && restoreRenameFocus) {
+            restoreRenameFocus = false
+            requestFocusQuietly(renameFocusRequester)
+        }
     }
     if (editing) {
         SettingsTvDeviceNameEditor(
@@ -159,6 +171,7 @@ internal fun SettingsTvDeviceNameCard(
         SettingsTvDeviceNameDisplay(
             deviceName = deviceName,
             defaultDeviceName = defaultDeviceName,
+            renameFocusRequester = renameFocusRequester,
             onStartEdit = startEdit,
             onReset = { onIntent(SettingsIntent.ResetDeviceName) },
         )
@@ -169,6 +182,7 @@ internal fun SettingsTvDeviceNameCard(
 private fun SettingsTvDeviceNameDisplay(
     deviceName: String,
     defaultDeviceName: String,
+    renameFocusRequester: FocusRequester,
     onStartEdit: () -> Unit,
     onReset: () -> Unit,
 ) {
@@ -188,7 +202,11 @@ private fun SettingsTvDeviceNameDisplay(
         )
         Spacer(modifier = Modifier.height(DishSpace.s4))
         Row(horizontalArrangement = Arrangement.spacedBy(DishSpace.s10)) {
-            DishTonalButton(text = stringResource(id = R.string.dish_rename_device), onClick = onStartEdit)
+            DishTonalButton(
+                text = stringResource(id = R.string.dish_rename_device),
+                onClick = onStartEdit,
+                modifier = Modifier.focusRequester(renameFocusRequester),
+            )
             if (deviceName != defaultDeviceName) {
                 DishTextButton(text = stringResource(id = R.string.action_reset_default), onClick = onReset)
             }

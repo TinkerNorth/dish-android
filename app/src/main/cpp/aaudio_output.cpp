@@ -157,6 +157,7 @@ class AAudioOutput final : public SoundOutput {
   private:
     static aaudio_data_callback_result_t onData(AAudioStream*, void* callbacks, void* samples,
                                                 const int32_t frames) {
+        if (frames <= 0) return AAUDIO_CALLBACK_RESULT_CONTINUE;
         setThreadRole(ThreadRole::SoundPlay);
         static_cast<SoundCallbacks*>(callbacks)->onData(static_cast<int16_t*>(samples),
                                                         static_cast<size_t>(frames));

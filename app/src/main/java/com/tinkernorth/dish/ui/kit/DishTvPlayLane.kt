@@ -24,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -68,7 +67,7 @@ fun DishTvPlayLane(
     actionFocusRequester: FocusRequester? = null,
     onHeaderFocused: (() -> Unit)? = null,
     onTileFocused: ((index: Int, tileId: String) -> Unit)? = null,
-    onActionFocused: ((label: String) -> Unit)? = null,
+    onActionFocused: (() -> Unit)? = null,
 ) {
     val colors = DishTheme.colors
     val hasBar = ui.fixAction != null || ui.stopAction != null
@@ -286,7 +285,15 @@ private fun TvLaneStatusWords(
                 modifier = Modifier.weight(1f, fill = false),
             )
         } else {
-            DishText(text = label, style = DishType.buttonLabel, color = wordsColor, maxLines = 2)
+            val labelModifier = if (tailMuted != null) Modifier.weight(1f, fill = false) else Modifier
+            DishText(
+                text = label,
+                style = DishType.buttonLabel,
+                color = wordsColor,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = labelModifier,
+            )
         }
         if (tailMuted != null) {
             DishText(text = " · $tailMuted", style = DishType.buttonLabel, color = mutedColor, maxLines = 1)
@@ -300,13 +307,12 @@ private fun TvLaneActionBar(
     onStopClick: () -> Unit,
     onFixClick: () -> Unit,
     focusRequester: FocusRequester?,
-    onFocused: ((String) -> Unit)?,
+    onFocused: (() -> Unit)?,
 ) {
     val action = ui.fixAction ?: ui.stopAction ?: return
     val isFix = ui.fixAction != null
     val spokenDesc = if (isFix) ui.fixSpokenDescription else ui.stopSpokenDescription
     val onClick = if (isFix) onFixClick else onStopClick
-    val label = action.label
 
     Spacer(modifier = Modifier.height(TV_BAR_TOP_GAP))
     Row(
@@ -319,20 +325,12 @@ private fun TvLaneActionBar(
             modifier =
                 Modifier
                     .maybeFocusRequester(focusRequester)
-                    .onFocusChanged { notifyFocusedWithLabel(it, label, onFocused) }
+                    .onFocusChanged { notifyFocused(it, onFocused) }
                     .semantics {
                         spokenDesc?.let { stateDescription = it }
                     },
         )
     }
-}
-
-private fun notifyFocusedWithLabel(
-    state: FocusState,
-    label: String,
-    onFocused: ((String) -> Unit)?,
-) {
-    if (state.isFocused) onFocused?.invoke(label)
 }
 
 private val TvHeaderShape = RoundedCornerShape(8.dp)

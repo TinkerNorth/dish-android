@@ -78,7 +78,7 @@ The following data never leaves your phone except to your own
 | Remembered satellite servers (name, IP, port) | App-private SharedPreferences (`connection_store.xml`) | Reconnecting to known hosts. Excluded from cloud backup and device transfer. |
 | Remembered satellite screen permissions and app lists | Same SharedPreferences (`connection_store.xml`) | Showing each allowed PC's Play card and app tiles while reconnecting. Cleared when you unpair, forget the PC, or its identity proof is rejected. Excluded from cloud backup and device transfer. |
 | Decoded PC video frames and PC audio while watching or listening | In-memory only | Shown on screen or played through your device's audio output, then discarded immediately. Never recorded, written to storage, or sent elsewhere. |
-| Libsodium-derived shared keys (one per paired satellite) | Same SharedPreferences | Encrypting the gamepad wire protocol (ChaCha20-Poly1305). Excluded from cloud backup and device transfer. |
+| Libsodium-derived shared keys (one per paired satellite) | Same SharedPreferences | Encrypting the gamepad wire protocol (ChaCha20-Poly1305) and deriving per-stream media lane keys (HKDF-SHA256 / AES-256-GCM or ChaCha20-Poly1305). Excluded from cloud backup and device transfer. |
 | Remembered Bluetooth HID host MACs and labels | Same SharedPreferences | Reconnecting to known BT hosts. |
 | Remembered Moonlight hosts (name, address, ports, host id, the app last launched there, the controller type you chose) | Same SharedPreferences | Reconnecting to Moonlight hosts you paired with. |
 | Moonlight client identity: an RSA key pair with a self-signed certificate, plus a random client id | The private key in the Android Keystore, where it cannot be exported; the certificate and id in app-private storage | Proving to a Moonlight host that this is the phone it paired with. Sent only to Moonlight hosts you pair with, never to us. |
@@ -256,6 +256,7 @@ Crashlytics **does not** receive:
   Bluetooth hosts you pair with.
 - Your gamepad input events.
 - Any microphone audio, or any audio at all.
+- Any PC screen video frames or PC sound streams.
 - Your Wi-Fi SSID or IP address.
 - Any contact information.
 

@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.ui.main
 
 import android.content.Context
+import android.content.DialogInterface
 import android.content.res.ColorStateList
 import android.text.SpannableString
 import android.text.Spanned
@@ -475,14 +476,18 @@ internal class PlaySurfacePillController(
                 append("\n\n")
                 append(activity.getString(R.string.dish_the_picture_stops_on_every_device_when_it_has_closed))
             }
-        closeDialog =
+        val dialog =
             MaterialAlertDialogBuilder(activity)
                 .setTitle(activity.getString(R.string.dish_close_s, app.name))
                 .setMessage(body)
                 .setNegativeButton(R.string.dish_cancel, null)
-                .setPositiveButton(R.string.dish_close) { _, _ -> startClosingApp(app) }
+                .setPositiveButton(R.string.dish_close_app) { _, _ -> startClosingApp(app) }
                 .setOnDismissListener { closeDialog = null }
                 .show()
+        if (isTelevision) {
+            dialog.getButton(DialogInterface.BUTTON_NEGATIVE)?.requestFocus()
+        }
+        closeDialog = dialog
     }
 
     private fun startClosingApp(app: ScreenApp) {

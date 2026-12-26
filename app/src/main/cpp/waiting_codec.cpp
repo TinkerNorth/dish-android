@@ -51,7 +51,8 @@ class PlatformWaitingCodec final : public WaitingCodec {
             },
             isOnlyNews);
         const bool isConfig = (info.flags & AMEDIACODEC_BUFFER_FLAG_CODEC_CONFIG) != 0;
-        return outputOf(index, info.presentationTimeUs, info.size, isConfig);
+        const bool isEndOfStream = (info.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM) != 0;
+        return outputOf(index, info.presentationTimeUs, info.size, isConfig, isEndOfStream);
     }
     bool moveTo(ANativeWindow* window) override { return codec_.moveTo(window); }
     bool decode(const int32_t input, const ReadyFrame& frame) override {
