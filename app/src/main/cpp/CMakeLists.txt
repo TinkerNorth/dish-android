@@ -22,11 +22,14 @@ FetchContent_MakeAvailable(libsodium)
 # Build the minimal subset we need as a static library.
 set(SODIUM_SRC ${libsodium_SOURCE_DIR}/src/libsodium)
 
-# Generate version.h (normally created by ./configure)
-file(WRITE ${SODIUM_SRC}/include/sodium/version.h
+# Generate version.h into the per-ABI build directory (normally created by ./configure) so a
+# shared FetchContent source cache stays read-only across concurrent ABI configures.
+set(SODIUM_GENERATED_INCLUDE "${CMAKE_CURRENT_BINARY_DIR}/generated/sodium_include")
+file(MAKE_DIRECTORY "${SODIUM_GENERATED_INCLUDE}/sodium")
+file(WRITE "${SODIUM_GENERATED_INCLUDE}/sodium/version.h"
 "#ifndef sodium_version_H\n\
 #define sodium_version_H\n\
-#include \"export.h\"\n\
+#include \"sodium/export.h\"\n\
 #define SODIUM_VERSION_STRING \"1.0.22\"\n\
 #define SODIUM_LIBRARY_VERSION_MAJOR 26\n\
 #define SODIUM_LIBRARY_VERSION_MINOR 4\n\
@@ -72,8 +75,8 @@ check_sodium_ti_mode()
 
 add_library(sodium_static STATIC ${SODIUM_SOURCES})
 target_include_directories(sodium_static SYSTEM
-    PUBLIC  ${SODIUM_SRC}/include
-    PRIVATE ${SODIUM_SRC}/include/sodium
+    PUBLIC  "${SODIUM_GENERATED_INCLUDE}" "${SODIUM_SRC}/include"
+    PRIVATE "${SODIUM_GENERATED_INCLUDE}/sodium" "${SODIUM_SRC}/include/sodium"
 )
 if(SODIUM_HAVE_TI_MODE)
     target_compile_definitions(sodium_static PRIVATE HAVE_TI_MODE=1)

@@ -39,6 +39,43 @@ else
   while IFS= read -r file; do files+=("$file"); done < <(find app/src/main/cpp -maxdepth 1 -name '*.cpp' | LC_ALL=C sort)
 fi
 
+tidy_db="$database"
+tidy_tmp=""
+cleanup_tidy() {
+  if [ -n "$tidy_tmp" ]; then
+    rm -rf "$tidy_tmp"
+  fi
+}
+trap cleanup_tidy EXIT
+
+# CMake writes the compiler launcher (ccache) as argv[0] in compile_commands.json when -Pdish.ccache=true
+# is used; strip only that wrapper into a temporary database so clang-tidy sees the real compiler command.
+if grep -q 'ccache' "$database/compile_commands.json"; then
+  tidy_tmp="$(mktemp -d)"
+  python3 - "$database/compile_commands.json" "$tidy_tmp/compile_commands.json" <<'PY'
+import json
+import os
+import shlex
+import sys
+
+src, dst = sys.argv[1], sys.argv[2]
+with open(src, encoding="utf-8") as f:
+    entries = json.load(f)
+for entry in entries:
+    args = entry.get("arguments")
+    if args and os.path.basename(args[0]) == "ccache":
+        entry["arguments"] = args[1:]
+    command = entry.get("command")
+    if command:
+        parts = shlex.split(command)
+        if parts and os.path.basename(parts[0]) == "ccache":
+            entry["command"] = shlex.join(parts[1:])
+with open(dst, "w", encoding="utf-8") as f:
+    json.dump(entries, f, indent=2)
+PY
+  tidy_db="$tidy_tmp"
+fi
+
 echo "clang-tidy $CLANG_TIDY_VERSION over ${#files[@]} files, database $database"
 printf '%s\0' "${files[@]}" \
-  | xargs -0 -n1 -P"${JOBS:-4}" "$CLANG_TIDY" -p "$database" --quiet --warnings-as-errors='*'
+  | xargs -0 -n1 -P"${JOBS:-4}" "$CLANG_TIDY" -p "$tidy_db" --quiet --warnings-as-errors='*'

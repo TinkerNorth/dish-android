@@ -126,6 +126,33 @@ android {
         // Gates the opt-in hot-path latency instrumentation (HotPathBenchController).
         // Off for release; turned on for debug and the benchmark build type below.
         buildConfigField("boolean", "HOTPATH_BENCH", "false")
+
+        // Opt-in native compiler cache (-Pdish.ccache=true) and pre-populated FetchContent source
+        // cache (-Pdish.cmakeDepsCache=<dir>) for CI builds. Never enabled in CodeQL so CodeQL's
+        // C++ extractor traces every compile and filters app/.cxx/**/_deps/ third-party sources.
+        val useCcache = providers.gradleProperty("dish.ccache").orNull == "true"
+        val cmakeDepsCache = providers.gradleProperty("dish.cmakeDepsCache").orNull?.takeIf { it.isNotBlank() }
+        if (useCcache || cmakeDepsCache != null) {
+            externalNativeBuild {
+                cmake {
+                    if (useCcache) {
+                        arguments +=
+                            listOf(
+                                "-DCMAKE_C_COMPILER_LAUNCHER=ccache",
+                                "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache",
+                            )
+                    }
+                    if (cmakeDepsCache != null) {
+                        val depsDir = File(cmakeDepsCache)
+                        arguments +=
+                            listOf(
+                                "-DFETCHCONTENT_SOURCE_DIR_LIBSODIUM=${File(depsDir, "libsodium-src").absolutePath}",
+                                "-DFETCHCONTENT_SOURCE_DIR_OPUS=${File(depsDir, "opus-src").absolutePath}",
+                            )
+                    }
+                }
+            }
+        }
     }
 
     if (abiSplitEnabled) {
@@ -497,17 +524,37 @@ val nativeTestConfigure =
                 rootProject.layout.projectDirectory.file("scripts/gen_controller_tables.py"),
             ).withPathSensitivity(PathSensitivity.RELATIVE)
         outputs.dir(nativeTestBuildDir)
-        // Ninja on Windows (no make in a stock environment); Make everywhere else, matching CI.
-        val generator =
+        // Ninja on Windows (no make in a stock environment) or when requested via -Pdish.cmakeGenerator=Ninja;
+        // Make everywhere else by default.
+        val defaultGenerator =
             if (System.getProperty("os.name").startsWith("Windows")) "Ninja" else "Unix Makefiles"
+        val generator =
+            providers.gradleProperty("dish.cmakeGenerator").orNull?.takeIf { it.isNotBlank() } ?: defaultGenerator
+        val useCcache = providers.gradleProperty("dish.ccache").orNull == "true"
+        val cmakeDepsCache = providers.gradleProperty("dish.cmakeDepsCache").orNull?.takeIf { it.isNotBlank() }
+        val args =
+            mutableListOf(
+                "cmake",
+                "-S",
+                nativeTestSrcDir.asFile.absolutePath,
+                "-B",
+                nativeTestBuildDir.get().asFile.absolutePath,
+                "-G",
+                generator,
+                "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
+            )
+        if (useCcache) {
+            args += "-DCMAKE_C_COMPILER_LAUNCHER=ccache"
+            args += "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache"
+        }
+        if (cmakeDepsCache != null) {
+            val depsDir = File(cmakeDepsCache)
+            args += "-DFETCHCONTENT_SOURCE_DIR_LIBSODIUM=${File(depsDir, "libsodium-src").absolutePath}"
+            args += "-DFETCHCONTENT_SOURCE_DIR_OPUS=${File(depsDir, "opus-src").absolutePath}"
+            args += "-DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=${File(depsDir, "googletest-src").absolutePath}"
+        }
         commandLine(
-            "cmake",
-            "-S",
-            nativeTestSrcDir.asFile.absolutePath,
-            "-B",
-            nativeTestBuildDir.get().asFile.absolutePath,
-            "-G",
-            generator,
+            args,
         )
     }
 
@@ -531,7 +578,20 @@ tasks.register<Exec>("nativeTest") {
     description = "Run host unit tests for the pure gamepad-input layer."
     dependsOn(nativeTestBuild)
     workingDir = nativeTestBuildDir.get().asFile
-    commandLine("ctest", "--output-on-failure", "--no-tests=error")
+    commandLine(
+        "ctest",
+        "--output-on-failure",
+        "--no-tests=error",
+        "--parallel",
+        Runtime.getRuntime().availableProcessors().toString(),
+    )
+}
+
+tasks.register<Copy>("copyAndroidTestUtilApks") {
+    group = "verification"
+    description = "Copy Android Test Orchestrator and test-services APKs for pre-built CI emulator shards."
+    from(configurations.named("androidTestUtil"))
+    into(layout.buildDirectory.dir("outputs/androidTestUtil"))
 }
 
 tasks.named("check") {
@@ -603,6 +663,14 @@ tasks.withType<Test>().configureEach {
         ).withPropertyName("documentedFacts")
         .withPathSensitivity(PathSensitivity.RELATIVE)
     maxHeapSize = "1g"
+    val configuredMaxParallelForks =
+        providers
+            .gradleProperty("dish.testMaxParallelForks")
+            .orNull
+            ?.toIntOrNull()
+            ?.coerceAtLeast(1)
+    maxParallelForks =
+        configuredMaxParallelForks ?: (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
     // An OOM in a test worker must kill the worker loudly, not wedge the
     // JVM mid-instrumentation and hang the build until a CI timeout.
     jvmArgs("-XX:+ExitOnOutOfMemoryError")

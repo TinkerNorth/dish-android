@@ -1,0 +1,122 @@
+name: Set up Android and native build environment
+description: >-
+  Configures JDK 17, Gradle (with fork-safe read-only caching), optional Android NDK 28.2.13676358
+  and CMake 3.22.1 SDK caching, optional ccache + Ninja caching, and optional verified FetchContent
+  source caching. The repository must be checked out before calling this action.
+
+inputs:
+  with-gradle:
+    description: "Set up JDK 17, Gradle caching, and gradlew executable bit"
+    required: false
+    default: "true"
+  with-ndk:
+    description: "Cache and ensure Android NDK 28.2.13676358 and CMake 3.22.1"
+    required: false
+    default: "false"
+  with-ccache:
+    description: "Install ccache and ninja-build and restore/save ccache"
+    required: false
+    default: "false"
+  with-cmake-deps:
+    description: "Cache and pre-populate verified CMake FetchContent sources"
+    required: false
+    default: "false"
+  ccache-scope:
+    description: "Cache key scope for ccache (isolates debug/release/host/armv7/sanitizer caches)"
+    required: false
+    default: "android"
+
+runs:
+  using: composite
+  steps:
+    - name: Set up JDK 17
+      if: inputs.with-gradle == 'true'
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        java-version: "17"
+        distribution: temurin
+
+    - name: Setup Gradle
+      if: inputs.with-gradle == 'true'
+      uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      with:
+        cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork }}
+
+    - name: Grant execute permission for gradlew
+      if: inputs.with-gradle == 'true'
+      shell: bash
+      run: chmod +x gradlew
+
+    - name: Resolve Android SDK root
+      if: inputs.with-ndk == 'true'
+      id: sdk-env
+      shell: bash
+      run: echo "android_home=${ANDROID_HOME}" >> "$GITHUB_OUTPUT"
+
+    - name: Cache Android NDK 28.2.13676358 and CMake 3.22.1
+      if: inputs.with-ndk == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ${{ steps.sdk-env.outputs.android_home }}/ndk/28.2.13676358
+          ${{ steps.sdk-env.outputs.android_home }}/cmake/3.22.1
+        key: android-sdk-native-${{ runner.os }}-ndk-28.2.13676358-cmake-3.22.1-v1
+
+    - name: Ensure Android NDK 28.2.13676358 and CMake 3.22.1
+      if: inputs.with-ndk == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        pkgs=()
+        [ -d "${ANDROID_HOME}/ndk/28.2.13676358" ] || pkgs+=("ndk;28.2.13676358")
+        [ -d "${ANDROID_HOME}/cmake/3.22.1" ] || pkgs+=("cmake;3.22.1")
+        if [ "${#pkgs[@]}" -gt 0 ]; then
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "${pkgs[@]}"
+        fi
+
+    - name: Install ccache and Ninja
+      if: inputs.with-ccache == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        missing=()
+        command -v ccache >/dev/null 2>&1 || missing+=(ccache)
+        command -v ninja >/dev/null 2>&1 || missing+=(ninja-build)
+        if [ "${#missing[@]}" -gt 0 ]; then
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends "${missing[@]}"
+        fi
+        mkdir -p "${HOME}/.cache/dish-ccache"
+        {
+          echo "CCACHE_DIR=${HOME}/.cache/dish-ccache"
+          echo "CCACHE_MAXSIZE=1G"
+          echo "CCACHE_COMPRESS=1"
+          echo "CCACHE_BASEDIR=${GITHUB_WORKSPACE}"
+          echo "CCACHE_NOHASHDIR=1"
+          echo "DISH_CCACHE=1"
+        } >> "$GITHUB_ENV"
+
+    - name: Cache ccache (${{ inputs.ccache-scope }})
+      if: inputs.with-ccache == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/dish-ccache
+        key: ccache-${{ runner.os }}-${{ inputs.ccache-scope }}-${{ github.sha }}
+        restore-keys: |
+          ccache-${{ runner.os }}-${{ inputs.ccache-scope }}-
+
+    - name: Cache verified FetchContent sources
+      if: inputs.with-cmake-deps == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/dish-cmake-deps
+        key: cmake-deps-${{ runner.os }}-${{ hashFiles('app/src/main/cpp/CMakeLists.txt', 'app/src/test/cpp/CMakeLists.txt') }}-v1
+
+    - name: Ensure verified FetchContent sources are populated
+      if: inputs.with-cmake-deps == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        deps_dir="${HOME}/.cache/dish-cmake-deps"
+        python3 scripts/populate_cmake_deps.py "$deps_dir"
+        echo "DISH_CMAKE_DEPS_CACHE=${deps_dir}" >> "$GITHUB_ENV"

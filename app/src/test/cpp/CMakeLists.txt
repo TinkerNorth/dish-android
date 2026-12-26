@@ -73,10 +73,12 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(libsodium)
 set(SODIUM_SRC ${libsodium_SOURCE_DIR}/src/libsodium)
-file(WRITE ${SODIUM_SRC}/include/sodium/version.h
+set(SODIUM_GENERATED_INCLUDE "${CMAKE_CURRENT_BINARY_DIR}/generated/sodium_include")
+file(MAKE_DIRECTORY "${SODIUM_GENERATED_INCLUDE}/sodium")
+file(WRITE "${SODIUM_GENERATED_INCLUDE}/sodium/version.h"
 "#ifndef sodium_version_H\n\
 #define sodium_version_H\n\
-#include \"export.h\"\n\
+#include \"sodium/export.h\"\n\
 #define SODIUM_VERSION_STRING \"1.0.22\"\n\
 #define SODIUM_LIBRARY_VERSION_MAJOR 26\n\
 #define SODIUM_LIBRARY_VERSION_MINOR 4\n\
@@ -88,8 +90,8 @@ SODIUM_EXPORT int sodium_library_minimal(void);\n\
 file(GLOB_RECURSE SODIUM_SOURCES ${SODIUM_SRC}/*.c)
 add_library(sodium_host STATIC ${SODIUM_SOURCES})
 target_include_directories(sodium_host SYSTEM
-    PUBLIC  ${SODIUM_SRC}/include
-    PRIVATE ${SODIUM_SRC}/include/sodium
+    PUBLIC  "${SODIUM_GENERATED_INCLUDE}" "${SODIUM_SRC}/include"
+    PRIVATE "${SODIUM_GENERATED_INCLUDE}/sodium" "${SODIUM_SRC}/include/sodium"
 )
 target_compile_definitions(sodium_host
     PUBLIC  SODIUM_STATIC=1
@@ -483,6 +485,7 @@ if(DISH_BENCH)
     target_link_libraries(bench_send_path PRIVATE fake_satellite dish_core)
     add_test(NAME send_path_bench_smoke
              COMMAND bench_send_path --smoke --json "${CMAKE_BINARY_DIR}/send_path_bench_smoke.json")
+    set_tests_properties(send_path_bench_smoke PROPERTIES RUN_SERIAL TRUE)
 endif()
 if(DISH_BENCH_LOCKSTATS)
     add_executable(bench_send_path_lockstats send_path_bench.cpp)
@@ -490,6 +493,7 @@ if(DISH_BENCH_LOCKSTATS)
     add_test(NAME send_path_bench_lockstats_smoke
              COMMAND bench_send_path_lockstats --smoke
                      --json "${CMAKE_BINARY_DIR}/send_path_bench_lockstats_smoke.json")
+    set_tests_properties(send_path_bench_lockstats_smoke PROPERTIES RUN_SERIAL TRUE)
 endif()
 foreach(bench bench_send_path bench_send_path_lockstats)
     if(TARGET ${bench})
@@ -571,7 +575,7 @@ gtest_discover_tests(usb_device_table_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(usb_output_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(tracked_mutex_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(tracked_mutex_stats_test DISCOVERY_MODE PRE_TEST)
-gtest_discover_tests(lock_laws_test DISCOVERY_MODE PRE_TEST)
+gtest_discover_tests(lock_laws_test DISCOVERY_MODE PRE_TEST PROPERTIES RUN_SERIAL TRUE)
 gtest_discover_tests(audio_jitter_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(heartbeat_thread_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(hotpath_latency_test DISCOVERY_MODE PRE_TEST)
@@ -579,6 +583,11 @@ gtest_discover_tests(audio_codec_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(bridge_connection_ids_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(byte_boundaries_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(fuzz_corpus_test DISCOVERY_MODE PRE_TEST)
+set(SERIAL_SCREEN_TESTS media_loopback_test screen_viewer_test viewer_laws_test)
 foreach(unit_test ${SCREEN_UNIT_TESTS})
-    gtest_discover_tests(${unit_test} DISCOVERY_MODE PRE_TEST)
+    if(unit_test IN_LIST SERIAL_SCREEN_TESTS)
+        gtest_discover_tests(${unit_test} DISCOVERY_MODE PRE_TEST PROPERTIES RUN_SERIAL TRUE)
+    else()
+        gtest_discover_tests(${unit_test} DISCOVERY_MODE PRE_TEST)
+    endif()
 endforeach()

@@ -6,11 +6,14 @@ package com.tinkernorth.dish.integration
 import android.os.Build
 import android.util.Log
 import java.io.IOException
-import java.net.DatagramPacket
-import java.net.DatagramSocket
 import java.net.InetAddress
-import java.net.SocketTimeoutException
+import java.net.InetSocketAddress
 import java.nio.ByteBuffer
+import java.nio.channels.ClosedChannelException
+import java.nio.channels.ClosedSelectorException
+import java.nio.channels.DatagramChannel
+import java.nio.channels.SelectionKey
+import java.nio.channels.Selector
 import java.security.SecureRandom
 import java.security.spec.AlgorithmParameterSpec
 import java.util.Random
@@ -124,9 +127,27 @@ class FakeScreenHost(
     )
 
     private val loopback = InetAddress.getByName("127.0.0.1")
-    private val socket = DatagramSocket(0, loopback)
+    private val viewerAddress = InetSocketAddress(loopback, viewerPort)
+    private val channel =
+        DatagramChannel.open().apply {
+            configureBlocking(false)
+            socket().bind(InetSocketAddress(loopback, 0))
+        }
+    private val selector =
+        Selector.open().also { sel ->
+            channel.register(sel, SelectionKey.OP_READ)
+        }
+    private val receiveBuffer = ByteBuffer.allocate(LARGEST_DATAGRAM)
     private val up = mediaKey(pairingKey, salts.host + salts.viewer, 0)
     private val down = mediaKey(pairingKey, salts.host + salts.viewer, 1)
+    private val transformation = if (aes) "AES/GCM/NoPadding" else "ChaCha20/Poly1305/NoPadding"
+    private val keyAlgorithm = if (aes) "AES" else "ChaCha20"
+    private val upKeySpec = SecretKeySpec(up, keyAlgorithm)
+    private val downKeySpec = SecretKeySpec(down, keyAlgorithm)
+    private val encryptCipher =
+        if (aes || Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) Cipher.getInstance(transformation) else null
+    private val decryptCipher =
+        if (aes || Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) Cipher.getInstance(transformation) else null
     private val began = System.nanoTime()
     private val chance = Random(LOSS_SEED)
     private val kept = HashMap<Int, Sent>()
@@ -138,7 +159,7 @@ class FakeScreenHost(
     private val tokens = SecureRandom()
     private val probes = HashMap<Long, Int>()
 
-    val port: Int get() = socket.localPort
+    val port: Int get() = channel.socket().localPort
     val reports = mutableListOf<ScreenReport>()
     var pace: HostPace? = null
     var bitsPerSecond: Long = 0L
@@ -222,6 +243,8 @@ class FakeScreenHost(
         for (shard in 0 until sent.dataShards) sayShard(frame, sent, shard, sent.data(shard), 0)
         for (parity in 0 until PARITY_SHARDS * sent.blocks) sayParity(frame, sent, parity, 0)
         pace?.sentThrough((packets - 1).toInt())
+        drainIncoming()
+        drainInFlight()
     }
 
     fun idle() =
@@ -249,46 +272,84 @@ class FakeScreenHost(
 
     fun end(reason: Int) = repeat(3) { say(ByteBuffer.allocate(4).put(0x06).put(reason.toByte())) }
 
+    /** Reads and handles every datagram already waiting on the socket without blocking. */
+    fun drainIncoming() {
+        val drained = drainIncomingCount()
+        if (drained > 0) drainInFlight()
+    }
+
     /** Answers the viewer for that long, and whatever already waits even when there is no time left. */
     fun listenFor(ms: Long) {
         val until = System.nanoTime() + ms * NS_PER_MS
         do {
             drainInFlight()
-            val remainingMs = (until - System.nanoTime()) / NS_PER_MS
-            val nextSendMs = inFlight.firstOrNull()?.let { maxOf((it.deliverAtUs - nowUs() + 999L) / 1000L, 1L) }
-            val waitMs = maxOf(minOf(remainingMs, nextSendMs ?: remainingMs), 1L)
-            val heard = hearOne(waitMs)
+            var heard = drainIncomingCount() > 0
             drainInFlight()
+            val remainingNs = until - System.nanoTime()
+            if (!heard && remainingNs > 0L) {
+                val remainingMs = (remainingNs + NS_PER_MS - 1L) / NS_PER_MS
+                val nextSendMs = inFlight.firstOrNull()?.let { maxOf((it.deliverAtUs - nowUs() + 999L) / 1000L, 1L) }
+                val waitMs = maxOf(minOf(remainingMs, nextSendMs ?: remainingMs), 1L)
+                heard = waitForIncoming(waitMs)
+                drainInFlight()
+            }
         } while (heard || System.nanoTime() < until)
     }
 
     fun drainInFlight() {
         val now = nowUs()
         while (inFlight.isNotEmpty() && inFlight.first().deliverAtUs <= now) {
-            val next = inFlight.removeFirst().bytes
-            socket.send(DatagramPacket(next, next.size, loopback, viewerPort))
+            sendDatagram(inFlight.removeFirst().bytes)
         }
     }
 
-    private fun hearOne(waitMs: Long): Boolean {
-        socket.soTimeout = waitMs.toInt()
-        val datagram = DatagramPacket(ByteArray(LARGEST_DATAGRAM), LARGEST_DATAGRAM)
-        try {
-            socket.receive(datagram)
-        } catch (_: SocketTimeoutException) {
-            return false
+    private fun drainIncomingCount(): Int {
+        var count = 0
+        while (true) {
+            receiveBuffer.clear()
+            if (channel.receive(receiveBuffer) == null) return count
+            receiveBuffer.flip()
+            val data = ByteArray(receiveBuffer.remaining())
+            receiveBuffer.get(data)
+            hear(data)
+            count++
         }
-        hear(datagram)
-        return true
     }
 
-    override fun close() = socket.close()
+    private fun requireOpen() {
+        if (!channel.isOpen) throw ClosedChannelException()
+    }
 
-    private fun hear(datagram: DatagramPacket) {
-        val header = ByteBuffer.wrap(datagram.data, 0, HEADER_BYTES)
+    private fun waitForIncoming(waitMs: Long): Boolean {
+        requireOpen()
+        val ready =
+            try {
+                selector.select(waitMs)
+            } catch (_: ClosedSelectorException) {
+                throw ClosedChannelException()
+            }
+        requireOpen()
+        if (ready == 0) return false
+        selector.selectedKeys().clear()
+        return drainIncomingCount() > 0
+    }
+
+    private fun sendDatagram(bytes: ByteArray) {
+        val sent = channel.send(ByteBuffer.wrap(bytes), viewerAddress)
+        check(sent >= 0) { "failed to send datagram" }
+    }
+
+    override fun close() {
+        channel.close()
+        selector.wakeup()
+        selector.close()
+    }
+
+    private fun hear(data: ByteArray) {
+        val header = ByteBuffer.wrap(data, 0, HEADER_BYTES)
         check(header.getInt(0) == streamId) { "a datagram of stream ${header.getInt(0)}" }
-        val sealed = datagram.data.copyOfRange(HEADER_BYTES, datagram.length)
-        val inner = ByteBuffer.wrap(crypt(Cipher.DECRYPT_MODE, up, header.getLong(4), datagram.data.copyOf(HEADER_BYTES), sealed))
+        val sealed = data.copyOfRange(HEADER_BYTES, data.size)
+        val inner = ByteBuffer.wrap(crypt(Cipher.DECRYPT_MODE, header.getLong(4), data.copyOf(HEADER_BYTES), sealed))
         isHeard = true
         when (inner[0].toInt() and 0xFF) {
             0x81 -> answerPing(inner)
@@ -362,7 +423,7 @@ class FakeScreenHost(
                 .putInt(streamId)
                 .putLong(number)
                 .array()
-        val datagram = header + crypt(Cipher.ENCRYPT_MODE, down, number, header, inner.array())
+        val datagram = header + crypt(Cipher.ENCRYPT_MODE, number, header, inner.array())
         if (mayBeLost && chance.nextDouble() < loss) {
             datagramsLost++
             return
@@ -370,7 +431,7 @@ class FakeScreenHost(
         val bps = bitsPerSecond
         drainInFlight()
         if (bps <= 0L && inFlight.isEmpty()) {
-            socket.send(DatagramPacket(datagram, datagram.size, loopback, viewerPort))
+            sendDatagram(datagram)
             return
         }
         val now = nowUs()
@@ -383,22 +444,24 @@ class FakeScreenHost(
 
     private fun crypt(
         mode: Int,
-        key: ByteArray,
         number: Long,
         header: ByteArray,
         text: ByteArray,
     ): ByteArray {
         val nonce = ByteBuffer.allocate(12).putLong(4, number).array()
+        val key = if (mode == Cipher.ENCRYPT_MODE) down else up
         if (!aes && Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
             val chaCha = ChaChaPoly(key, nonce)
             return if (mode == Cipher.ENCRYPT_MODE) chaCha.seal(header, text) else chaCha.open(header, text)
         }
-        val transformation = if (aes) "AES/GCM/NoPadding" else "ChaCha20/Poly1305/NoPadding"
+        val cipher = checkNotNull(if (mode == Cipher.ENCRYPT_MODE) encryptCipher else decryptCipher)
+        val keySpec = if (mode == Cipher.ENCRYPT_MODE) downKeySpec else upKeySpec
         val spec: AlgorithmParameterSpec = if (aes) GCMParameterSpec(TAG_BITS, nonce) else IvParameterSpec(nonce)
-        val cipher = Cipher.getInstance(transformation)
-        cipher.init(mode, SecretKeySpec(key, if (aes) "AES" else "ChaCha20"), spec)
-        cipher.updateAAD(header)
-        return cipher.doFinal(text)
+        return synchronized(cipher) {
+            cipher.init(mode, keySpec, spec)
+            cipher.updateAAD(header)
+            cipher.doFinal(text)
+        }
     }
 
     private fun mediaKey(

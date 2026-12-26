@@ -1,10 +1,11 @@
 name: Measurements
 
-# Runs the host bench (tools/bench/README.md, "Host bench") and its lock-statistics twin on a
-# hosted runner and turns their JSON into measurements-<version>.md (the job summary) and
-# measurements-<version>.json through scripts/measurements_report.py. release.yml runs it beside
-# the build and its publish job attaches both files to the GitHub release; the next release's
-# run compares against them. Host numbers: the phone's own stage 1 is still measured by hand.
+# Runs the host bench (tools/bench/README.md, "Host bench") and its lock-statistics twin on
+# isolated hosted runners and turns their JSON into measurements-<version>.md (the job summary)
+# and measurements-<version>.json through scripts/measurements_report.py. release.yml runs it
+# beside the build and its publish job attaches both files to the GitHub release; the next
+# release's run compares against them. Host numbers: the phone's own stage 1 is still measured
+# by hand.
 
 on:
   workflow_call:
@@ -49,17 +50,18 @@ on:
       - "scripts/measurements_report_test.py"
       - ".github/workflows/measurements.yml"
 
+concurrency:
+  group: measurements-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
 jobs:
-  measure:
-    name: Measure (host bench, ubuntu-24.04)
+  build-benches:
+    name: Build host benches (Release)
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    concurrency:
-      group: measurements-${{ github.event_name }}-${{ github.ref }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    timeout-minutes: 20
     steps:
       - name: Check the inputs
         env:
@@ -71,6 +73,113 @@ jobs:
             exit 1
           fi
 
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Set up native caches (ccache, Ninja, FetchContent)
+        uses: ./.github/actions/setup-android-sdk
+        with:
+          with-gradle: "false"
+          with-ndk: "false"
+          with-ccache: "true"
+          with-cmake-deps: "true"
+          ccache-scope: measurements-release
+
+      # One tree builds both benches: bench_send_path links the plain dish_core either way, and
+      # DISH_BENCH_LOCKSTATS only adds its twin on dish_core_lockstats.
+      - name: Configure (Release)
+        run: >-
+          cmake -S app/src/test/cpp -B build/measure
+          -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DDISH_BENCH_LOCKSTATS=ON
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          "-DFETCHCONTENT_SOURCE_DIR_LIBSODIUM=${DISH_CMAKE_DEPS_CACHE}/libsodium-src"
+          "-DFETCHCONTENT_SOURCE_DIR_OPUS=${DISH_CMAKE_DEPS_CACHE}/opus-src"
+          "-DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=${DISH_CMAKE_DEPS_CACHE}/googletest-src"
+
+      - name: Build the benches and the lock-law test
+        run: cmake --build build/measure --parallel "$(nproc)" --target bench_send_path bench_send_path_lockstats lock_laws_test
+
+      - name: Lock laws
+        run: build/measure/lock_laws_test
+
+      - name: Upload built bench binaries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: measure-binaries
+          path: |
+            build/measure/bench_send_path
+            build/measure/bench_send_path_lockstats
+          if-no-files-found: error
+          retention-days: 1
+
+  # Each bench runs on its own isolated runner in parallel so no two benches contend on the same host.
+  run-bench:
+    name: Run ${{ matrix.label }}
+    needs: [build-benches]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: bench_send_path
+            target: bench_send_path
+            mic_hz: ""
+            output: bench_send_path.json
+          - label: bench_send_path (mic 1000 Hz)
+            target: bench_send_path
+            mic_hz: "1000"
+            output: bench_send_path-mic1000.json
+          - label: bench_send_path_lockstats
+            target: bench_send_path_lockstats
+            mic_hz: ""
+            output: bench_send_path_lockstats.json
+          - label: bench_send_path_lockstats (mic 1000 Hz)
+            target: bench_send_path_lockstats
+            mic_hz: "1000"
+            output: bench_send_path_lockstats-mic1000.json
+    steps:
+      - name: Download built bench binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: measure-binaries
+          path: build/measure
+
+      - name: Run ${{ matrix.label }}
+        env:
+          TARGET: ${{ matrix.target }}
+          MIC_HZ: ${{ matrix.mic_hz }}
+          OUTPUT: ${{ matrix.output }}
+        run: |
+          set -euo pipefail
+          chmod +x "build/measure/${TARGET}"
+          mkdir -p build/measurements-raw
+          extra=()
+          if [ -n "$MIC_HZ" ]; then
+            extra=(--mic-hz "$MIC_HZ")
+          fi
+          "build/measure/${TARGET}" ${extra[@]+"${extra[@]}"} --json "build/measurements-raw/${OUTPUT}"
+
+      - name: Upload raw bench JSON
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: measurements-raw-${{ matrix.output }}
+          path: build/measurements-raw/${{ matrix.output }}
+          if-no-files-found: error
+          retention-days: 1
+
+  measure:
+    name: Measure (host bench, ubuntu-24.04)
+    needs: [run-bench]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -90,16 +199,12 @@ jobs:
           fi
           echo "MEASURE_VERSION=$version" >> "$GITHUB_ENV"
 
-      # One tree builds both benches: bench_send_path links the plain dish_core either way, and
-      # DISH_BENCH_LOCKSTATS only adds its twin on dish_core_lockstats.
-      - name: Configure (Release)
-        run: cmake -S app/src/test/cpp -B build/measure -DCMAKE_BUILD_TYPE=Release -DDISH_BENCH_LOCKSTATS=ON
-
-      - name: Build the benches and the lock-law test
-        run: cmake --build build/measure --parallel "$(nproc)" --target bench_send_path bench_send_path_lockstats lock_laws_test
-
-      - name: Lock laws
-        run: build/measure/lock_laws_test
+      - name: Download raw bench JSONs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: measurements-raw-*
+          merge-multiple: true
+          path: build/measurements-raw
 
       - name: Fetch the previous release's measurements
         env:
@@ -111,39 +216,14 @@ jobs:
             echo "::notice::No earlier release carries measurements; the trend comparison is skipped."
           fi
 
-      # Each bench at its defaults, and again with a 1 kHz mic. The runs go one after another:
-      # two benches at once would measure each other.
-      - name: Run the benches
-        id: bench
-        run: |
-          set -uo pipefail
-          mkdir -p build/measurements-raw
-          failures=()
-          for target in bench_send_path bench_send_path_lockstats; do
-            exe="build/measure/$target"
-            echo "::group::$target"
-            "$exe" --json "build/measurements-raw/$target.json" || failures+=("$target exited with $?")
-            echo "::endgroup::"
-            echo "::group::$target --mic-hz 1000"
-            "$exe" --mic-hz 1000 --json "build/measurements-raw/$target-mic1000.json" \
-              || failures+=("$target --mic-hz 1000 exited with $?")
-            echo "::endgroup::"
-          done
-          if [ "${#failures[@]}" -gt 0 ]; then
-            printf '::error::%s\n' "${failures[@]}"
-            exit 1
-          fi
-
       # The report's own tests first, against what the benches just wrote.
       - name: Test the report script
-        if: ${{ !cancelled() && steps.bench.outcome != 'skipped' }}
         env:
           DISH_BENCH_JSON: build/measurements-raw/bench_send_path.json:build/measurements-raw/bench_send_path_lockstats.json
         run: python3 -m unittest discover -s scripts -p 'measurements_report_test.py' -t scripts
 
       - name: Build the report and check the gates
         id: report
-        if: ${{ !cancelled() && steps.bench.outcome != 'skipped' }}
         run: |
           set -euo pipefail
           python3 scripts/measurements_report.py \

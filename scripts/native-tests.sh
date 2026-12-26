@@ -19,39 +19,81 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-JOBS="${JOBS:-$(nproc)}"
+JOBS="${JOBS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu)}"
+
+cmake_common_args() {
+  local build_dir="$1"
+  CMAKE_ARGS=()
+  if [ ! -f "$build_dir/CMakeCache.txt" ] && command -v ninja >/dev/null 2>&1; then
+    CMAKE_ARGS+=(-G Ninja)
+  fi
+  if [ "${DISH_CCACHE:-0}" = "1" ] && command -v ccache >/dev/null 2>&1; then
+    CMAKE_ARGS+=(
+      -DCMAKE_C_COMPILER_LAUNCHER=ccache
+      -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+    )
+  fi
+  if [ -n "${DISH_CMAKE_DEPS_CACHE:-}" ]; then
+    if [ -d "${DISH_CMAKE_DEPS_CACHE}/libsodium-src" ]; then
+      CMAKE_ARGS+=("-DFETCHCONTENT_SOURCE_DIR_LIBSODIUM=${DISH_CMAKE_DEPS_CACHE}/libsodium-src")
+    fi
+    if [ -d "${DISH_CMAKE_DEPS_CACHE}/opus-src" ]; then
+      CMAKE_ARGS+=("-DFETCHCONTENT_SOURCE_DIR_OPUS=${DISH_CMAKE_DEPS_CACHE}/opus-src")
+    fi
+    if [ -d "${DISH_CMAKE_DEPS_CACHE}/googletest-src" ]; then
+      CMAKE_ARGS+=("-DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=${DISH_CMAKE_DEPS_CACHE}/googletest-src")
+    fi
+  fi
+}
 
 case "${1:-}" in
   host)
-    cmake -S app/src/test/cpp -B build/native-test -DDISH_BENCH_LOCKSTATS=ON
+    cmake_common_args build/native-test
+    cmake -S app/src/test/cpp -B build/native-test \
+      ${CMAKE_ARGS[@]+"${CMAKE_ARGS[@]}"} \
+      -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+      -DDISH_BENCH_LOCKSTATS=ON
     cmake --build build/native-test --parallel "$JOBS"
-    ctest --test-dir build/native-test --output-on-failure --no-tests=error
+    ctest --test-dir build/native-test --output-on-failure --no-tests=error --parallel "$JOBS"
     build/native-test/bench_send_path --smoke
     # measurements.yml's report, also read against the JSON both smokes under ctest wrote.
     DISH_BENCH_JSON="build/native-test/send_path_bench_smoke.json:build/native-test/send_path_bench_lockstats_smoke.json" \
       python3 -m unittest discover -s scripts -p 'measurements_report_test.py' -t scripts
     ;;
   host-asan)
+    cmake_common_args build/native-test-asan
     cmake -S app/src/test/cpp -B build/native-test-asan \
+      ${CMAKE_ARGS[@]+"${CMAKE_ARGS[@]}"} \
+      -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+      -DCMAKE_C_FLAGS_RELWITHDEBINFO="-O1 -g -DNDEBUG" \
+      -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O1 -g -DNDEBUG" \
       -DDISH_SANITIZERS=asan_ubsan \
       -DDISH_BENCH=OFF
     cmake --build build/native-test-asan --parallel "$JOBS"
     ASAN_OPTIONS="detect_leaks=1:strict_string_checks=1:detect_stack_use_after_return=1:abort_on_error=1" \
     UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1" \
-      ctest --test-dir build/native-test-asan --output-on-failure --no-tests=error
+      ctest --test-dir build/native-test-asan --output-on-failure --no-tests=error --parallel "$JOBS"
     ;;
   host-tsan)
+    cmake_common_args build/native-test-tsan
     cmake -S app/src/test/cpp -B build/native-test-tsan \
+      ${CMAKE_ARGS[@]+"${CMAKE_ARGS[@]}"} \
+      -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+      -DCMAKE_C_FLAGS_RELWITHDEBINFO="-O1 -g -DNDEBUG" \
+      -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O1 -g -DNDEBUG" \
       -DDISH_SANITIZERS=tsan \
       -DDISH_BENCH=OFF
     cmake --build build/native-test-tsan --parallel "$JOBS"
     TSAN_OPTIONS="halt_on_error=1:second_deadlock_stack=1" \
-      ctest --test-dir build/native-test-tsan --output-on-failure --no-tests=error
+      ctest --test-dir build/native-test-tsan --output-on-failure --no-tests=error --parallel "$JOBS"
     ;;
   armv7)
     # NEON is part of Android's armeabi-v7a baseline, but this compiler defaults to VFPv3-D16
     # alone, which opus's NEON sources cannot build against.
+    cmake_common_args build/native-test-armv7
     cmake -S app/src/test/cpp -B build/native-test-armv7 \
+      ${CMAKE_ARGS[@]+"${CMAKE_ARGS[@]}"} \
+      -DCMAKE_BUILD_TYPE=RelWithDebInfo \
       -DCMAKE_SYSTEM_NAME=Linux \
       -DCMAKE_SYSTEM_PROCESSOR=arm \
       -DCMAKE_C_COMPILER=arm-linux-gnueabihf-gcc \
@@ -62,24 +104,43 @@ case "${1:-}" in
     cmake --build build/native-test-armv7 --parallel "$JOBS"
     file build/native-test-armv7/gamepad_input_test
     file build/native-test-armv7/gamepad_input_test | grep -q 'ELF 32-bit LSB .* ARM'
-    ctest --test-dir build/native-test-armv7 --output-on-failure --no-tests=error
+    ctest --test-dir build/native-test-armv7 --output-on-failure --no-tests=error --parallel "$JOBS"
     ;;
   fuzz)
+    cmake_common_args build/native-fuzz
     CC=clang CXX=clang++ cmake -S app/src/test/cpp -B build/native-fuzz \
+      ${CMAKE_ARGS[@]+"${CMAKE_ARGS[@]}"} \
       -DCMAKE_BUILD_TYPE=RelWithDebInfo \
       -DDISH_FUZZ=ON \
       -DDISH_BENCH=OFF
     cmake --build build/native-fuzz --parallel "$JOBS" --target fuzz_seeds \
       fuzz_hid_descriptor fuzz_usb_parsers fuzz_receive_datagram fuzz_media_lane
-    mkdir -p build/native-fuzz/found
+    mkdir -p build/native-fuzz/found build/native-fuzz/logs
+    pids=()
+    names=()
     for pair in hid_descriptor:hid usb_parsers:usb receive_datagram:wire media_lane:media; do
+      name="${pair%%:*}"
       seeds="build/native-fuzz/seeds/${pair##*:}"
       grown="build/native-fuzz/grown/${pair##*:}"
       mkdir -p "$grown"
-      build/native-fuzz/"fuzz_${pair%%:*}" -max_total_time="${FUZZ_SECONDS:-10}" -timeout=5 \
+      build/native-fuzz/"fuzz_${name}" -max_total_time="${FUZZ_SECONDS:-10}" -timeout=5 \
         -rss_limit_mb=2048 -print_final_stats=1 \
-        -artifact_prefix="build/native-fuzz/found/${pair%%:*}-" "$grown" "$seeds"
+        -artifact_prefix="build/native-fuzz/found/${name}-" "$grown" "$seeds" \
+        >"build/native-fuzz/logs/${name}.log" 2>&1 &
+      pids+=("$!")
+      names+=("$name")
     done
+    fuzz_fail=0
+    for i in "${!pids[@]}"; do
+      rc=0
+      wait "${pids[$i]}" || rc=$?
+      echo "=== fuzz_${names[$i]} (exit $rc) ==="
+      cat "build/native-fuzz/logs/${names[$i]}.log"
+      if [ "$rc" -ne 0 ]; then
+        fuzz_fail=1
+      fi
+    done
+    exit "$fuzz_fail"
     ;;
   *)
     echo "usage: native-tests.sh host|host-asan|host-tsan|armv7|fuzz" >&2

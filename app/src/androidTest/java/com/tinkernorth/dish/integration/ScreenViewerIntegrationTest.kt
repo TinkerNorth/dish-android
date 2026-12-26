@@ -481,6 +481,7 @@ class ScreenViewerIntegrationTest {
         host: FakeScreenHost,
         pace: HostPace,
     ) {
+        host.drainIncoming()
         val until = SystemClock.uptimeMillis() + LONGEST_HOLD_MS
         var lastIdleUs = host.nowUs()
         while (!pace.mayOrder(host.nowUs())) {
