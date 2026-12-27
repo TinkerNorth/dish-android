@@ -126,14 +126,17 @@ fun resolvePlayHudAudioState(
 }
 
 /**
- * Formats the D-96 Live Telemetry HUD in tabular monospace (`Locale.ROOT` numbers):
+ * Formats the D-96 / D-101 Live Telemetry HUD in tabular monospace (`Locale.ROOT` numbers):
+ * - Compact 2-line layout (mobile-friendly):
+ *   1. `1920×1080 · 60 fps · HEVC · Virtual` (plus `HDR10` / `4:4:4` when active)
+ *   2. `14 ms · 24.5 Mbps · 0.0% loss`
  * - Full 4-line layout (tablet, landscape, Google TV):
  *   1. `1920×1080 · 60 fps`
  *   2. `HEVC · Virtual`
  *   3. `14 ms · RTT 2 ms · dec 3 ms` (unmeasured sub-fields omitted)
  *   4. `24.5 Mbps · 0.0% loss · Sound on`
- * - Condensed 2-line layout (phone portrait):
- *   1. `1920×1080 · 60 fps · HEVC`
+ * - Condensed Full 2-line layout (phone portrait):
+ *   1. `1920×1080 · 60 fps · HEVC · Virtual`
  *   2. `14 ms · 24.5 Mbps · 0.0% loss · Sound on`
  */
 fun formatPlayTelemetryHud(
@@ -190,24 +193,27 @@ fun formatPlayTelemetryHud(
     val bitrateLine = formatBitrateLine(mbps, lossText, audioText)
 
     return when {
-        mode == PlayTelemetryHudMode.COMPACT -> formatCompactHud(fpsText, e2eMs, mbps, lossText)
+        mode == PlayTelemetryHudMode.COMPACT -> formatCompactHud(resLine, codecLine, e2eMs, mbps, lossText)
         condensed -> formatCondensedHud(resLine, codecLine, e2eMs, mbps, lossText, audioText)
         else -> "$resLine\n$codecLine\n$latencyLine\n$bitrateLine"
     }
 }
 
 private fun formatCompactHud(
-    fpsText: String,
+    resLine: String,
+    codecLine: String,
     e2eMs: Long?,
     mbps: Double?,
     lossText: String,
-): String =
-    buildList {
-        add(fpsText)
-        if (e2eMs != null) add(String.format(Locale.ROOT, "%d ms", e2eMs))
-        if (mbps != null) add(String.format(Locale.ROOT, "%.1f Mbps", mbps))
-        add(lossText)
-    }.joinToString(separator = " \u00B7 ")
+): String {
+    val line2Parts =
+        buildList {
+            if (e2eMs != null) add(String.format(Locale.ROOT, "%d ms", e2eMs))
+            if (mbps != null) add(String.format(Locale.ROOT, "%.1f Mbps", mbps))
+            add(lossText)
+        }
+    return "$resLine \u00B7 $codecLine\n${line2Parts.joinToString(separator = " \u00B7 ")}"
+}
 
 private fun formatCondensedHud(
     resLine: String,

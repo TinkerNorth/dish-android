@@ -112,7 +112,10 @@ class WakeOnLanQuickSettingsAndDiagnosticsTest {
                 mode = PlayTelemetryHudMode.COMPACT,
                 audioChannels = 6,
             )
-        assertEquals("120 fps \u00B7 9 ms \u00B7 85.0 Mbps \u00B7 0.0% loss", compact)
+        assertEquals(
+            "3840\u00D72160 \u00B7 120 fps \u00B7 AV1 \u00B7 HDR10 \u00B7 4:4:4 \u00B7 Virtual\n9 ms \u00B7 85.0 Mbps \u00B7 0.0% loss",
+            compact,
+        )
 
         val full =
             formatPlayTelemetryHud(
