@@ -81,6 +81,9 @@ class OpusStreamDecoder {
     // FEC data is an encoder-side decision made per packet).
     size_t decodeFec(const uint8_t* opus, size_t opusLen, int16_t* pcm, size_t maxFrames);
 
+    // Resets filter and concealment history for a fresh stream without reallocating the codec.
+    void reset() noexcept;
+
     int channels() const { return channels_; }
 
   private:
@@ -100,6 +103,9 @@ class OpusStreamEncoder {
     static std::unique_ptr<OpusStreamEncoder> create(Stream stream);
 
     size_t encode(const int16_t* pcm, size_t frames, uint8_t* out, size_t maxOut);
+
+    // Resets encoder history for a fresh stream without reallocating or clearing bitrate/FEC ctls.
+    void reset() noexcept;
 
     int channels() const { return channels_; }
 

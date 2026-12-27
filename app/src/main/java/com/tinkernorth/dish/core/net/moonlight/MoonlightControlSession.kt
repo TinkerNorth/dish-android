@@ -14,21 +14,17 @@ import com.tinkernorth.dish.core.net.moonlight.enet.EnetClient
  * a swappable [Transport] so the whole lifecycle unit-tests with a fake
  * transport and a controllable clock; production plugs in a UDP socket.
  *
- * The hot paths ([sendControllerState], [sendControllerTouch] and the mouse
- * sends) encode and seal in the sealer's reused buffers. A connected send cannot
- * be allocation-free: the cipher re-inits for every packet's IV, and ENet keeps
- * each reliable command, as sent, until the host acks it, so the pump thread's
+ * The hot paths ([sendControllerState], [sendControllerTouch], [sendControllerMotion]
+ * and the mouse sends) encode and seal in the sealer's reused buffers. A connected
+ * send cannot be allocation-free: the cipher re-inits for every packet's IV, and ENet
+ * keeps each reliable command, as sent, until the host acks it, so the pump thread's
  * retransmit has an immutable copy whatever the input thread sends next. Each
- * packet's own frame is that copy. A send dropped while not connected builds
- * nothing.
+ * packet's own frame is that copy. A send dropped while not connected builds nothing.
  *
- * ONE LOCK OVER THE WHOLE PROTOCOL STATE, and it has to be. Input arrives on the
- * dispatch thread while [pump] runs the receive/ping loop on an IO thread, and
- * both reach the same [EnetClient] and the same [MoonlightHotSealer]. Neither is
- * thread-safe, and the sealer's counter is the AES-GCM IV: two threads sealing at
- * once can hand the same IV to two packets, which is a real key-recovery bug and
- * not merely a lost input. The blocking receive is deliberately left OUTSIDE the
- * lock, so a quiet link never stalls the input thread behind a socket timeout.
+ * ONE LOCK OVER THE PROTOCOL STATE ONLY: [enet], [sealer], [opener], and [state].
+ * Every socket I/O call ([Transport.send], [Transport.receive], [Transport.close])
+ * runs strictly OUTSIDE [lock], so a stalled Wi-Fi send or quiet receive never blocks
+ * any other thread.
  */
 class MoonlightControlSession(
     rikey: ByteArray,
@@ -50,6 +46,7 @@ class MoonlightControlSession(
 
     enum class State { IDLE, CONNECTING, CONNECTED, CLOSED }
 
+    @Volatile
     var state: State = State.IDLE
         private set
 
@@ -57,7 +54,7 @@ class MoonlightControlSession(
     private val sealer = MoonlightHotSealer(rikey)
     private val opener = MoonlightControlPacket(rikey)
 
-    /** Guards [enet], [sealer], [opener] and [state]; see the class comment. */
+    /** Guards [enet], [sealer], [opener] and [state]; never held across transport I/O. */
     private val lock = Any()
 
     private var lastPingMs = 0L
@@ -86,10 +83,12 @@ class MoonlightControlSession(
     }
 
     private fun beginHandshake() {
-        synchronized(lock) {
-            state = State.CONNECTING
-            transport.send(enet.connect())
-        }
+        val connectDatagram =
+            synchronized(lock) {
+                state = State.CONNECTING
+                enet.connect()
+            }
+        transport.send(connectDatagram)
     }
 
     // A quiet poll still ticks, so a dropped connect request is retransmitted rather than waited
@@ -97,10 +96,11 @@ class MoonlightControlSession(
     private fun pumpUntilHandshakeSettles(deadline: Long) {
         while (nowMs() < deadline && enetState() == EnetClient.State.CONNECTING) {
             val datagram = transport.receive(HANDSHAKE_POLL_MS)
-            synchronized(lock) {
-                val outgoing = if (datagram == null) enet.tick() else enet.onDatagram(datagram)
-                outgoing.forEach(transport::send)
-            }
+            val outgoing =
+                synchronized(lock) {
+                    if (datagram == null) enet.tick() else enet.onDatagram(datagram)
+                }
+            for (i in outgoing.indices) transport.send(outgoing[i])
         }
     }
 
@@ -114,10 +114,8 @@ class MoonlightControlSession(
     private fun enetState(): EnetClient.State = synchronized(lock) { enet.state }
 
     /**
-     * HOT PATH: seal and send the controller state on channel 0. Nothing is built
-     * beyond the sealed frame and what ENet keeps for a retransmit (see the class
-     * comment). Silently drops when not connected so a dead session never blocks
-     * the input thread.
+     * HOT PATH: seal and send the controller state on channel 0. Silently drops when
+     * not connected so a dead session never blocks the input thread.
      */
     fun sendControllerState(
         controllerNumber: Int,
@@ -157,20 +155,19 @@ class MoonlightControlSession(
         capabilities: Int,
         supportedButtons: Int,
     ) {
-        synchronized(lock) {
-            sendControlPlaintextLocked(
-                controllerArrival(controllerNumber, emulatedType, capabilities, supportedButtons),
-            )
-        }
+        val datagram =
+            synchronized(lock) {
+                buildControlPlaintextLocked(
+                    controllerArrival(controllerNumber, emulatedType, capabilities, supportedButtons),
+                )
+            } ?: return
+        transport.send(datagram)
     }
 
     /**
-     * Plug [controllerNumber] back in as [emulatedType]. Wolf skips a CONTROLLER_ARRIVAL for a
-     * number it still holds, and drops the pad on the CONTROLLER_MULTI that names its number
-     * with its bit cleared from the active mask, so this sends that unplug ([otherPadsMask] is
-     * every other pad the session holds) and then the arrival. Both go under one hold of the
-     * lock: an input frame for the number landing between them would make Wolf plug a default
-     * Xbox pad for it, and the arrival would then be skipped.
+     * Plug [controllerNumber] back in as [emulatedType]. Both ENet commands are framed under one
+     * hold of [lock] so no input frame lands between unplug and arrival, then both datagrams are
+     * transmitted outside [lock].
      */
     fun sendControllerReplug(
         controllerNumber: Int,
@@ -179,41 +176,53 @@ class MoonlightControlSession(
         capabilities: Int,
         supportedButtons: Int,
     ) {
+        var unplugDatagram: ByteArray? = null
+        var arrivalDatagram: ByteArray? = null
         synchronized(lock) {
             if (state != State.CONNECTED) return
-            sendSealedLocked(sealer.sealControllerMulti(controllerNumber, otherPadsMask, 0, 0, 0, 0, 0, 0, 0))
-            sendControlPlaintextLocked(controllerArrival(controllerNumber, emulatedType, capabilities, supportedButtons))
+            unplugDatagram = enet.sendReliable(sealer.sealControllerMulti(controllerNumber, otherPadsMask, 0, 0, 0, 0, 0, 0, 0))
+            arrivalDatagram =
+                buildControlPlaintextLocked(
+                    controllerArrival(controllerNumber, emulatedType, capabilities, supportedButtons),
+                )
         }
+        unplugDatagram?.let(transport::send)
+        arrivalDatagram?.let(transport::send)
     }
 
     // The mouse sends run per touch frame, so they seal in the sealer's reused buffers like
-    // the controller state rather than building a plaintext first. The state check comes
-    // before the seal, as on the cold path, so a dropped send never spends a seq.
+    // the controller state rather than building a plaintext first.
     fun sendMouseMoveRel(
         deltaX: Int,
         deltaY: Int,
     ) {
-        synchronized(lock) {
-            if (state != State.CONNECTED) return
-            sendSealedLocked(sealer.sealMouseMoveRel(deltaX, deltaY))
-        }
+        val datagram =
+            synchronized(lock) {
+                if (state != State.CONNECTED) return
+                enet.sendReliable(sealer.sealMouseMoveRel(deltaX, deltaY))
+            } ?: return
+        transport.send(datagram)
     }
 
     fun sendMouseButton(
         down: Boolean,
         button: Int,
     ) {
-        synchronized(lock) {
-            if (state != State.CONNECTED) return
-            sendSealedLocked(sealer.sealMouseButton(down, button))
-        }
+        val datagram =
+            synchronized(lock) {
+                if (state != State.CONNECTED) return
+                enet.sendReliable(sealer.sealMouseButton(down, button))
+            } ?: return
+        transport.send(datagram)
     }
 
     fun sendMouseScroll(amount: Int) {
-        synchronized(lock) {
-            if (state != State.CONNECTED) return
-            sendSealedLocked(sealer.sealMouseScroll(amount))
-        }
+        val datagram =
+            synchronized(lock) {
+                if (state != State.CONNECTED) return
+                enet.sendReliable(sealer.sealMouseScroll(amount))
+            } ?: return
+        transport.send(datagram)
     }
 
     // A touch event is per pad-touch frame too, so it seals in the sealer's reused buffers like the
@@ -226,10 +235,12 @@ class MoonlightControlSession(
         y: Float,
         pressure: Float,
     ) {
-        synchronized(lock) {
-            if (state != State.CONNECTED) return
-            sendSealedLocked(sealer.sealControllerTouch(controllerNumber, eventType, pointerId, x, y, pressure))
-        }
+        val datagram =
+            synchronized(lock) {
+                if (state != State.CONNECTED) return
+                enet.sendReliable(sealer.sealControllerTouch(controllerNumber, eventType, pointerId, x, y, pressure))
+            } ?: return
+        transport.send(datagram)
     }
 
     fun sendControllerMotion(
@@ -239,11 +250,12 @@ class MoonlightControlSession(
         y: Float,
         z: Float,
     ) {
-        synchronized(lock) {
-            sendControlPlaintextLocked(
-                controllerMotion(controllerNumber, motionType, x, y, z),
-            )
-        }
+        val datagram =
+            synchronized(lock) {
+                if (state != State.CONNECTED) return
+                enet.sendReliable(sealer.sealControllerMotion(controllerNumber, motionType, x, y, z))
+            } ?: return
+        transport.send(datagram)
     }
 
     fun sendControllerBattery(
@@ -251,11 +263,13 @@ class MoonlightControlSession(
         batteryState: Int,
         percentage: Int,
     ) {
-        synchronized(lock) {
-            sendControlPlaintextLocked(
-                controllerBattery(controllerNumber, batteryState, percentage),
-            )
-        }
+        val datagram =
+            synchronized(lock) {
+                buildControlPlaintextLocked(
+                    controllerBattery(controllerNumber, batteryState, percentage),
+                )
+            } ?: return
+        transport.send(datagram)
     }
 
     /**
@@ -280,21 +294,28 @@ class MoonlightControlSession(
         var handled = 0
         while (handled < budget) {
             val datagram = transport.receive(RECEIVE_POLL_MS) ?: break
-            synchronized(lock) {
-                enet.onDatagram(datagram).forEach(transport::send)
-                drainEventsLocked(events)
-            }
+            val outgoing =
+                synchronized(lock) {
+                    val out = enet.onDatagram(datagram)
+                    drainEventsLocked(events)
+                    out
+                }
+            for (i in outgoing.indices) transport.send(outgoing[i])
             handled += 1
         }
     }
 
     private fun tickAndObserveClose() {
+        val tickOutgoing: List<ByteArray>
+        val pingDatagram: ByteArray?
         synchronized(lock) {
-            enet.tick().forEach(transport::send)
-            maybePingLocked()
+            tickOutgoing = enet.tick()
+            pingDatagram = buildPingIfDueLocked()
             val peerGaveUp = enet.state == EnetClient.State.DISCONNECTED && state == State.CONNECTED
             if (peerGaveUp) state = State.CLOSED
         }
+        for (i in tickOutgoing.indices) transport.send(tickOutgoing[i])
+        pingDatagram?.let(transport::send)
     }
 
     private fun drainEventsLocked(into: MutableList<MoonlightEvent>) {
@@ -310,36 +331,36 @@ class MoonlightControlSession(
      * host that hears nothing at this layer ends the session even while the ENet
      * layer underneath is healthy.
      */
-    private fun maybePingLocked() {
+    private fun buildPingIfDueLocked(): ByteArray? {
         val now = nowMs()
         if (state == State.CONNECTED && now - lastPingMs >= PING_INTERVAL_MS) {
             lastPingMs = now
-            sendControlPlaintextLocked(periodicPing())
+            return buildControlPlaintextLocked(periodicPing())
         }
+        return null
     }
 
-    private fun sendControlPlaintextLocked(plaintext: ByteArray) {
-        if (state != State.CONNECTED) return
+    private fun buildControlPlaintextLocked(plaintext: ByteArray): ByteArray? {
+        if (state != State.CONNECTED) return null
         // Route every outbound packet through the sealer so the whole control
         // stream shares one seq, the one the host derives each packet's IV from.
-        sendSealedLocked(sealer.seal(plaintext))
+        return enet.sendReliable(sealer.seal(plaintext))
     }
 
-    private fun sendSealedLocked(sealed: ByteArray) {
-        val datagram = enet.sendReliable(sealed) ?: return
-        transport.send(datagram)
-    }
-
-    /** Graceful teardown: TERMINATION then ENet disconnect. */
+    /** Graceful teardown: TERMINATION then ENet disconnect, sent and closed outside [lock]. */
     fun stop() {
+        var termDatagram: ByteArray? = null
+        var disconnectDatagram: ByteArray? = null
         synchronized(lock) {
             if (state == State.CONNECTED) {
-                bestEffort { sendControlPlaintextLocked(termination()) }
+                termDatagram = runCatching { buildControlPlaintextLocked(termination()) }.getOrNull()
             }
-            bestEffort { enet.disconnect()?.let(transport::send) }
-            bestEffort { transport.close() }
+            disconnectDatagram = runCatching { enet.disconnect() }.getOrNull()
             state = State.CLOSED
         }
+        termDatagram?.let { bestEffort { transport.send(it) } }
+        disconnectDatagram?.let { bestEffort { transport.send(it) } }
+        bestEffort { transport.close() }
     }
 
     private companion object {

@@ -17,20 +17,52 @@ internal data class StickAxes(
     val axisY: Short,
 )
 
-internal fun computeStickAxes(
+// Mutable scratch populated on every ACTION_MOVE so stick tracking allocates nothing per event.
+internal class StickAxesScratch {
+    var dx: Float = 0f
+    var dy: Float = 0f
+    var axisX: Short = 0
+    var axisY: Short = 0
+}
+
+internal fun writeStickAxes(
     rawDx: Float,
     rawDy: Float,
-): StickAxes {
+    out: StickAxesScratch,
+) {
     val d = hypot(rawDx, rawDy).coerceAtMost(1f)
     val angle = atan2(rawDy, rawDx)
     val dx = d * cos(angle)
     val dy = d * sin(angle)
     val max = Short.MAX_VALUE.toFloat()
+    out.dx = dx
+    out.dy = dy
+    out.axisX = (dx * max).toInt().toShort()
+    out.axisY = (-dy * max).toInt().toShort()
+}
+
+internal fun writeStickAxesAt(
+    x: Float,
+    y: Float,
+    stick: Circle,
+    out: StickAxesScratch,
+) {
+    val fromCentreX = (x - stick.cx) / stick.radius
+    val fromCentreY = (y - stick.cy) / stick.radius
+    writeStickAxes(fromCentreX, fromCentreY, out)
+}
+
+internal fun computeStickAxes(
+    rawDx: Float,
+    rawDy: Float,
+): StickAxes {
+    val scratch = StickAxesScratch()
+    writeStickAxes(rawDx, rawDy, scratch)
     return StickAxes(
-        dx = dx,
-        dy = dy,
-        axisX = (dx * max).toInt().toShort(),
-        axisY = (-dy * max).toInt().toShort(),
+        dx = scratch.dx,
+        dy = scratch.dy,
+        axisX = scratch.axisX,
+        axisY = scratch.axisY,
     )
 }
 

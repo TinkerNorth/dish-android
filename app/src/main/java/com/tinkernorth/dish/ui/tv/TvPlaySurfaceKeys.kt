@@ -6,22 +6,26 @@ package com.tinkernorth.dish.ui.tv
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
+import com.tinkernorth.dish.composer.PlayOverlayAction
+import com.tinkernorth.dish.composer.PlayOverlaySpec
 import com.tinkernorth.dish.composer.PlayPillMenuSpec
 
 /**
- * Pure key classification on a TV's play surface (`docs/platforms/android.md#keys-on-the-play-surface`, D-92).
- * Decided strictly by key code, never by device source: a `KEYCODE_BACK` from a gamepad still
- * leaves, while every `KEYCODE_BUTTON_*` is swallowed so Android never synthesizes Back from B.
+ * Pure key classification on a TV's play surface (D-96 amending D-92):
+ * - At rest (zero chrome over video): `KEYCODE_BACK`, `DPAD_CENTER`, `ENTER`, `NUMPAD_ENTER`,
+ *   `KEYCODE_MENU`, `KEYCODE_GUIDE`, and D-pad directional keys summon the Command Overlay
+ *   with initial focus safely on `Leave stream` (NEVER silently killing the stream on one Back).
+ * - `KEYCODE_MEDIA_STOP` leaves the stream immediately.
+ * - Every `KEYCODE_BUTTON_*` is swallowed with the one-shot phone-controller hint.
  */
 enum class TvPlayKeyAction {
     LEAVE,
-    OPEN_MENU,
-    REVEAL_PILL,
+    SUMMON_OVERLAY,
     SWALLOW_GAMEPAD,
     PASS_THROUGH,
 }
 
-/** Key classification while the TV Play pill menu is open. */
+/** Key classification while the TV Command Overlay is open. */
 enum class TvMenuKeyAction {
     CLOSE_MENU,
     LEAVE_SURFACE,
@@ -30,7 +34,7 @@ enum class TvMenuKeyAction {
     PASS_THROUGH,
 }
 
-/** Rows shown in the TV Play pill menu, in D-92 order (no Controls row on TV). */
+/** Legacy row enum retained for focus reconciliation unit coverage. */
 enum class TvPlayMenuRow {
     SOUND_HERE,
     PICTURE_FIGURES,
@@ -40,13 +44,9 @@ enum class TvPlayMenuRow {
 fun classifyTvPlayKey(keyCode: Int): TvPlayKeyAction =
     when {
         isTvSystemPassThroughKey(keyCode) -> TvPlayKeyAction.PASS_THROUGH
-        keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_MEDIA_STOP -> TvPlayKeyAction.LEAVE
-        keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
-            keyCode == KeyEvent.KEYCODE_ENTER ||
-            keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
-            keyCode == KeyEvent.KEYCODE_MENU -> TvPlayKeyAction.OPEN_MENU
+        keyCode == KeyEvent.KEYCODE_MEDIA_STOP -> TvPlayKeyAction.LEAVE
         isGamepadButtonKeyCode(keyCode) -> TvPlayKeyAction.SWALLOW_GAMEPAD
-        else -> TvPlayKeyAction.REVEAL_PILL
+        else -> TvPlayKeyAction.SUMMON_OVERLAY
     }
 
 fun classifyTvMenuKey(keyCode: Int): TvMenuKeyAction =
@@ -112,6 +112,26 @@ fun tvPlayMenuRowsFor(spec: PlayPillMenuSpec): List<TvPlayMenuRow> =
         if (spec.pictureFigures != null) add(TvPlayMenuRow.PICTURE_FIGURES)
         if (spec.closeableApp != null) add(TvPlayMenuRow.CLOSE_APP)
     }
+
+/** Computes the D-96 TV Command Overlay horizontal action bar and initial focus (`Leave stream`). */
+fun tvOverlayActionsFor(spec: PlayOverlaySpec): List<PlayOverlayAction> = spec.actions.filter { it != PlayOverlayAction.CONTROLS }
+
+/** Moves horizontal D-pad focus along the TV Command Overlay bar without wrapping into Close app accidentally. */
+fun nextTvOverlayAction(
+    actions: List<PlayOverlayAction>,
+    current: PlayOverlayAction?,
+    keyCode: Int,
+): PlayOverlayAction? {
+    if (actions.isEmpty()) return null
+    val idx = actions.indexOf(current).let { if (it < 0) actions.indexOf(PlayOverlayAction.LEAVE_STREAM).coerceAtLeast(0) else it }
+    val nextIdx =
+        when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> (idx - 1).coerceAtLeast(0)
+            KeyEvent.KEYCODE_DPAD_RIGHT -> (idx + 1).coerceAtMost(actions.lastIndex)
+            else -> idx
+        }
+    return actions[nextIdx]
+}
 
 /** One-shot gate for the TV viewing's gamepad hint (`Controllers connect through Dish on your phone.`). */
 class TvGamepadNoticeGate {

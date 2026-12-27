@@ -7,6 +7,7 @@ import android.content.Context
 import android.os.SystemClock
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.ConnectionKind
@@ -15,6 +16,7 @@ import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
+import com.tinkernorth.dish.source.connection.ConnectionError
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.generatePin
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
@@ -55,7 +57,25 @@ internal data class ActivePairingState(
     val submittingPin: Boolean = false,
     val wrongPinCount: Int = 0,
     val errorMessage: String? = null,
-)
+) {
+    fun isActiveFor(
+        targetId: String,
+        nowElapsedMs: Long,
+    ): Boolean =
+        awaitingApproval &&
+            satelliteConnectionIdFor(server) == targetId &&
+            (expiresAtElapsedMs ?: 0L) > nowElapsedMs
+}
+
+internal val LocalActivePairingState = compositionLocalOf<ActivePairingState?> { null }
+
+internal fun PcDetailUi.withActivePairingPin(activePairing: ActivePairingState?): PcDetailUi {
+    val pin =
+        activePairing
+            ?.takeIf { it.awaitingApproval && satelliteConnectionIdFor(it.server) == id }
+            ?.clientPin
+    return if (pin == activePairingPin) this else copy(activePairingPin = pin)
+}
 
 @Immutable
 internal data class ShellOverlayState(
@@ -162,8 +182,11 @@ internal class MainShellController(
     }
 
     fun openPairing(server: DiscoveredServer) {
+        val targetId = satelliteConnectionIdFor(server)
+        val now = SystemClock.elapsedRealtime()
+        if (state.value.activePairing?.isActiveFor(targetId, now) == true) return
         val pin = generatePin()
-        val deadline = SystemClock.elapsedRealtime() + PAIRING_COUNTDOWN_MS
+        val deadline = now + PAIRING_COUNTDOWN_MS
         navViewModel.update {
             it.copy(
                 activePairing =
@@ -177,19 +200,13 @@ internal class MainShellController(
         deps.satellite.requestApproval(server, pin)
     }
 
-    fun onPairingError(message: String) {
+    fun onPairingError(
+        message: String,
+        error: ConnectionError? = null,
+    ) {
         navViewModel.update { current ->
             val active = current.activePairing ?: return@update current
-            current.copy(
-                activePairing =
-                    active.copy(
-                        expiresAtElapsedMs = null,
-                        submittingPin = false,
-                        awaitingApproval = false,
-                        wrongPinCount = active.wrongPinCount + 1,
-                        errorMessage = message,
-                    ),
-            )
+            current.copy(activePairing = reducePairingError(active, message, error))
         }
     }
 
@@ -747,3 +764,43 @@ internal fun isSatelliteConnectedInUi(
     connections.satelliteRows.any {
         it is SatelliteRow.Known && it.summary.id == connectionId && it.summary.live == LinkState.Connected
     }
+
+internal fun isPathBTerminalPairingError(error: ConnectionError?): Boolean =
+    when (error) {
+        ConnectionError.ApprovalDeclined,
+        ConnectionError.ApprovalTimedOut,
+        ConnectionError.IdentityChanged,
+        ConnectionError.SatelliteUpdateRequired,
+        ConnectionError.AppUpdateRequired,
+        -> true
+        else -> false
+    }
+
+/**
+ * Isolates Path A PIN submission errors from the active Path B approval countdown: a wrong PIN
+ * reports the error and clears `submittingPin` while keeping `awaitingApproval` and
+ * `expiresAtElapsedMs` intact so confirming the code on the PC still succeeds.
+ */
+internal fun reducePairingError(
+    active: ActivePairingState,
+    message: String,
+    error: ConnectionError? = null,
+): ActivePairingState {
+    val isPinAttemptError =
+        error is ConnectionError.PairingRefused ||
+            error is ConnectionError.PairingFailed ||
+            (active.submittingPin && !isPathBTerminalPairingError(error))
+    if (isPinAttemptError) {
+        return active.copy(
+            submittingPin = false,
+            wrongPinCount = active.wrongPinCount + 1,
+            errorMessage = message,
+        )
+    }
+    return active.copy(
+        expiresAtElapsedMs = null,
+        submittingPin = false,
+        awaitingApproval = false,
+        errorMessage = message,
+    )
+}

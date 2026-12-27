@@ -76,9 +76,10 @@ bool armReportCapture(int32_t deviceId);
 // [{"ageMs","hex"}] of the reports the pad's capture kept so far, oldest first.
 std::string capturedReportsJson(int32_t deviceId);
 
-void sendRumble(int32_t syntheticDeviceId, uint16_t strong, uint16_t weak);
+void sendRumble(int32_t syntheticDeviceId, uint16_t strong, uint16_t weak, uint16_t durationMs = 0);
 
-void sendTriggerRumble(int32_t syntheticDeviceId, uint16_t left, uint16_t right);
+void sendTriggerRumble(int32_t syntheticDeviceId, uint16_t left, uint16_t right,
+                       uint16_t durationMs = 0);
 
 void sendLightbar(int32_t syntheticDeviceId, uint8_t r, uint8_t g, uint8_t b);
 

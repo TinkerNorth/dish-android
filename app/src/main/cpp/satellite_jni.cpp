@@ -32,6 +32,7 @@
 #include "bridge_connection_ids.h"
 #include "bridge_queue.h"
 #include "dispatch.h"
+#include "feedback_queue.h"
 #include "gamepad_input.h"
 #include "hotpath_latency.h"
 #include "receive_path.h"
@@ -85,17 +86,20 @@ static jclass g_steamBleBridgeClass = nullptr;
 static jmethodID g_steamBleWriteMethod = nullptr;
 
 // The input threads hand Bluetooth and Moonlight reports and the pads' mic-mute edges to the
-// bridge thread, and the receive thread hands speaker audio to the audio dispatch thread, through
-// the lock-free queues of bridge_queue.h and speaker_queue.h.
+// bridge thread, and the receive thread hands speaker audio and controller feedback to their own
+// dispatch threads, through lock-free queues (bridge_queue.h, speaker_queue.h, feedback_queue.h).
 static dish_bridge::BridgeQueue g_bridgeQueue;
 static dish_session::SessionTable g_sessionTable;
 static dish_slots::SlotTable g_slotTable(g_sessionTable, g_bridgeQueue);
 static dish_receive::SpeakerQueue g_speakerQueue;
+static dish_receive::FeedbackQueue g_feedbackQueue;
 
 static std::thread g_bridgeDispatchThread;
 static std::atomic<bool> g_bridgeDispatchRunning{false};
 static std::thread g_audioDispatchThread;
 static std::atomic<bool> g_audioDispatchRunning{false};
+static std::thread g_feedbackDispatchThread;
+static std::atomic<bool> g_feedbackDispatchRunning{false};
 
 static void callMicMuteUpcall(JNIEnv* env, const int32_t deviceId, const bool muted) {
     if (g_micMuteBridgeClass == nullptr || g_micMutePadMethod == nullptr) return;
@@ -253,38 +257,34 @@ static void startBridgeDispatchThread() {
     g_bridgeDispatchThread = std::thread(bridgeDispatchLoop);
 }
 
-static void deliverSpeakerPcm(JNIEnv* env, int handle, uint8_t ctrlIdx, int lane,
-                              const int16_t* pcm, bool concealed) {
-    if (g_speakerAudioBridgeClass == nullptr || g_speakerAudioFrameMethod == nullptr) return;
-    // A fresh array per 20 ms frame: 3.8 KB of short-lived garbage 50 times a
-    // second is far below what a pinned reusable buffer would cost in JNI
-    // critical sections, and the samples have to be copied into the JVM heap
-    // either way.
-    jshortArray samples = env->NewShortArray(dish_audio::AUDIO_SPEAKER_FRAME_SAMPLES);
-    if (samples == nullptr) {
-        if (env->ExceptionCheck() != JNI_FALSE) env->ExceptionClear();
+static void deliverSpeakerPcm(JNIEnv* env, jshortArray reusableBuffer, int handle, uint8_t ctrlIdx,
+                              int lane, const int16_t* pcm, bool concealed) {
+    if (g_speakerAudioBridgeClass == nullptr || g_speakerAudioFrameMethod == nullptr ||
+        reusableBuffer == nullptr) {
         return;
     }
-    env->SetShortArrayRegion(samples, 0, dish_audio::AUDIO_SPEAKER_FRAME_SAMPLES,
+    // SpeakerEngine writes the window synchronously to AudioTrack without retaining the array, so
+    // the audio dispatch thread reuses a single global jshortArray with zero per-frame allocation.
+    env->SetShortArrayRegion(reusableBuffer, 0, dish_audio::AUDIO_SPEAKER_FRAME_SAMPLES,
                              reinterpret_cast<const jshort*>(pcm));
     env->CallStaticVoidMethod(g_speakerAudioBridgeClass, g_speakerAudioFrameMethod, (jint)handle,
-                              (jint)ctrlIdx, (jint)lane, samples, (jboolean)concealed);
-    env->DeleteLocalRef(samples);
+                              (jint)ctrlIdx, (jint)lane, reusableBuffer, (jboolean)concealed);
     if (env->ExceptionCheck() != JNI_FALSE) env->ExceptionClear();
 }
 
 // Decoded speaker and haptic audio, made into the Kotlin upcalls on the audio dispatch thread.
 class JniSpeakerSink final : public dish_receive::SpeakerSink {
   public:
-    explicit JniSpeakerSink(JNIEnv* env) : env_(env) {}
+    JniSpeakerSink(JNIEnv* env, jshortArray reusableBuffer) : env_(env), buffer_(reusableBuffer) {}
 
     void pcm(const int handle, const uint8_t ctrlIdx, const int lane, const int16_t* pcm,
              const bool concealed) override {
-        deliverSpeakerPcm(env_, handle, ctrlIdx, lane, pcm, concealed);
+        deliverSpeakerPcm(env_, buffer_, handle, ctrlIdx, lane, pcm, concealed);
     }
 
   private:
     JNIEnv* const env_;
+    jshortArray const buffer_;
 };
 
 static void audioDispatchLoop() {
@@ -294,9 +294,18 @@ static void audioDispatchLoop() {
     // Named for its first caller; the value it sets is URGENT_AUDIO niceness, which is exactly
     // what a 20 ms decode cadence wants.
     dish::elevateCurrentThreadToInputPriority();
+    jshortArray localBuf = env->NewShortArray(dish_audio::AUDIO_SPEAKER_FRAME_SAMPLES);
+    jshortArray globalBuf = nullptr;
+    if (localBuf != nullptr) {
+        globalBuf = static_cast<jshortArray>(env->NewGlobalRef(localBuf));
+        env->DeleteLocalRef(localBuf);
+    } else if (env->ExceptionCheck() != JNI_FALSE) {
+        env->ExceptionClear();
+    }
     LOGI("Speaker audio dispatch thread started");
-    JniSpeakerSink sink(env);
+    JniSpeakerSink sink(env, globalBuf);
     while (g_speakerQueue.waitForWork()) g_speakerQueue.drain(g_sessionTable, sink);
+    if (globalBuf != nullptr) env->DeleteGlobalRef(globalBuf);
     g_jvm->DetachCurrentThread();
     LOGI("Speaker audio dispatch thread stopped");
 }
@@ -307,11 +316,23 @@ static void startAudioDispatchThread() {
     g_audioDispatchThread = std::thread(audioDispatchLoop);
 }
 
-// The receive path's feedback, made into the Kotlin upcalls on the receive thread; audio is only
-// copied onto the speaker queue. A bridge Kotlin has not installed drops it.
-class JniFeedbackSink final : public dish_receive::FeedbackSink {
+// The feedback dispatch thread's consumer: runs all rumble/lightbar/trigger-effect/LED JNI upcalls
+// off the URGENT_AUDIO receive thread. Trigger-effect arrays are kept immutable so DirectSurfaces
+// can retain the array reference without copying; unchanged payloads reuse the last global array
+// for zero allocations in steady state.
+class JniFeedbackConsumer final : public dish_receive::FeedbackConsumer {
   public:
-    explicit JniFeedbackSink(JNIEnv* env) : env_(env) {}
+    explicit JniFeedbackConsumer(JNIEnv* env) : env_(env) {}
+
+    ~JniFeedbackConsumer() {
+        if (lastTriggerArray_ != nullptr) {
+            env_->DeleteGlobalRef(lastTriggerArray_);
+            lastTriggerArray_ = nullptr;
+        }
+    }
+
+    JniFeedbackConsumer(const JniFeedbackConsumer&) = delete;
+    JniFeedbackConsumer& operator=(const JniFeedbackConsumer&) = delete;
 
     void rumble(const int handle, const uint8_t ctrlIdx, const uint16_t strong, const uint16_t weak,
                 const uint16_t durationMs) override {
@@ -330,16 +351,10 @@ class JniFeedbackSink final : public dish_receive::FeedbackSink {
 
     void triggerEffects(const int handle, const uint8_t ctrlIdx, const uint8_t* blocks) override {
         if (g_feedbackBridgeClass == nullptr || g_feedbackTriggerEffectsMethod == nullptr) return;
-        jbyteArray array = env_->NewByteArray(dish_wire::TRIGGER_EFFECTS_PAYLOAD_BYTES);
-        if (array == nullptr) {
-            if (env_->ExceptionCheck() != JNI_FALSE) env_->ExceptionClear();
-            return;
-        }
-        env_->SetByteArrayRegion(array, 0, dish_wire::TRIGGER_EFFECTS_PAYLOAD_BYTES,
-                                 (const jbyte*)blocks);
+        jbyteArray array = arrayForTriggerBlocks(blocks);
+        if (array == nullptr) return;
         env_->CallStaticVoidMethod(g_feedbackBridgeClass, g_feedbackTriggerEffectsMethod,
                                    (jint)handle, (jint)ctrlIdx, array);
-        env_->DeleteLocalRef(array);
         if (env_->ExceptionCheck() != JNI_FALSE) env_->ExceptionClear();
     }
 
@@ -357,6 +372,86 @@ class JniFeedbackSink final : public dish_receive::FeedbackSink {
         if (env_->ExceptionCheck() != JNI_FALSE) env_->ExceptionClear();
     }
 
+  private:
+    jbyteArray arrayForTriggerBlocks(const uint8_t* blocks) {
+        if (lastTriggerArray_ != nullptr &&
+            memcmp(lastTriggerBlocks_, blocks, sizeof(lastTriggerBlocks_)) == 0) {
+            return lastTriggerArray_;
+        }
+        jbyteArray local = env_->NewByteArray(dish_wire::TRIGGER_EFFECTS_PAYLOAD_BYTES);
+        if (local == nullptr) {
+            if (env_->ExceptionCheck() != JNI_FALSE) env_->ExceptionClear();
+            return nullptr;
+        }
+        env_->SetByteArrayRegion(local, 0, dish_wire::TRIGGER_EFFECTS_PAYLOAD_BYTES,
+                                 reinterpret_cast<const jbyte*>(blocks));
+        auto* global = static_cast<jbyteArray>(env_->NewGlobalRef(local));
+        env_->DeleteLocalRef(local);
+        if (global == nullptr) {
+            if (env_->ExceptionCheck() != JNI_FALSE) env_->ExceptionClear();
+            return nullptr;
+        }
+        if (lastTriggerArray_ != nullptr) env_->DeleteGlobalRef(lastTriggerArray_);
+        lastTriggerArray_ = global;
+        memcpy(lastTriggerBlocks_, blocks, sizeof(lastTriggerBlocks_));
+        return lastTriggerArray_;
+    }
+
+    JNIEnv* const env_;
+    jbyteArray lastTriggerArray_ = nullptr;
+    uint8_t lastTriggerBlocks_[dish_wire::TRIGGER_EFFECTS_PAYLOAD_BYTES] = {};
+};
+
+static void feedbackDispatchLoop() {
+    const ScopedThreadRole role(ThreadRole::Feedback);
+    JNIEnv* env = attachDispatchThread("feedbackDispatchLoop");
+    if (env == nullptr) return;
+    dish::elevateCurrentThreadToInputPriority();
+    LOGI("Feedback dispatch thread started");
+    {
+        JniFeedbackConsumer consumer(env);
+        while (g_feedbackQueue.waitForWork()) g_feedbackQueue.drain(consumer);
+    }
+    g_jvm->DetachCurrentThread();
+    LOGI("Feedback dispatch thread stopped");
+}
+
+static void startFeedbackDispatchThread() {
+    bool was = g_feedbackDispatchRunning.exchange(true, std::memory_order_relaxed);
+    if (was) return;
+    g_feedbackDispatchThread = std::thread(feedbackDispatchLoop);
+}
+
+// The receive path's sink: pure lock-free copy-in to the feedback, speaker, and bridge queues.
+// Zero JNI calls ever execute on the receive thread.
+class JniFeedbackSink final : public dish_receive::FeedbackSink {
+  public:
+    void rumble(const int handle, const uint8_t ctrlIdx, const uint16_t strong, const uint16_t weak,
+                const uint16_t durationMs) override {
+        if (g_rumbleBridgeClass == nullptr) return;
+        g_feedbackQueue.pushRumble(handle, ctrlIdx, strong, weak, durationMs);
+    }
+
+    void lightbar(const int handle, const dish_wire::LightbarPayload& lb) override {
+        if (g_feedbackBridgeClass == nullptr) return;
+        g_feedbackQueue.pushLightbar(handle, lb);
+    }
+
+    void triggerEffects(const int handle, const uint8_t ctrlIdx, const uint8_t* blocks) override {
+        if (g_feedbackBridgeClass == nullptr) return;
+        g_feedbackQueue.pushTriggerEffects(handle, ctrlIdx, blocks);
+    }
+
+    void playerLeds(const int handle, const dish_wire::PlayerLedsPayload& leds) override {
+        if (g_feedbackBridgeClass == nullptr) return;
+        g_feedbackQueue.pushPlayerLeds(handle, leds);
+    }
+
+    void micLed(const int handle, const dish_wire::MicLedPayload& led) override {
+        if (g_feedbackBridgeClass == nullptr) return;
+        g_feedbackQueue.pushMicLed(handle, led);
+    }
+
     // With no playback engine installed there is nothing to decode FOR, so the frame is dropped
     // before it costs a copy.
     void audio(const int handle, const int lane, const dish_wire::AudioFrameHeader& header,
@@ -372,9 +467,6 @@ class JniFeedbackSink final : public dish_receive::FeedbackSink {
     void screenState(const int handle, const uint32_t epoch) override {
         g_bridgeQueue.pushScreenState(handle, epoch);
     }
-
-  private:
-    JNIEnv* const env_;
 };
 
 namespace dispatch {
@@ -411,12 +503,42 @@ class JvmAttachment {
     JvmAttachment& operator=(const JvmAttachment&) = delete;
 
     ~JvmAttachment() {
+        if (env_ != nullptr && bleScratch_ != nullptr) {
+            env_->DeleteGlobalRef(bleScratch_);
+            bleScratch_ = nullptr;
+        }
         if (attachedHere_) g_jvm->DetachCurrentThread();
     }
 
     JNIEnv* env() {
         if (env_ == nullptr) attach();
         return env_;
+    }
+
+    // Reused global jbyteArray for Bluetooth LE writes on this thread so 25 Hz rumble refreshes
+    // allocate nothing on the JVM heap once sized.
+    jbyteArray bleBuffer(const jsize len) {
+        JNIEnv* const current = env();
+        if (current == nullptr) return nullptr;
+        if (bleScratch_ != nullptr && bleScratchLen_ == len) return bleScratch_;
+        if (bleScratch_ != nullptr) {
+            current->DeleteGlobalRef(bleScratch_);
+            bleScratch_ = nullptr;
+            bleScratchLen_ = 0;
+        }
+        jbyteArray local = current->NewByteArray(len);
+        if (local == nullptr) {
+            current->ExceptionClear();
+            return nullptr;
+        }
+        bleScratch_ = static_cast<jbyteArray>(current->NewGlobalRef(local));
+        current->DeleteLocalRef(local);
+        if (bleScratch_ == nullptr) {
+            current->ExceptionClear();
+            return nullptr;
+        }
+        bleScratchLen_ = len;
+        return bleScratch_;
     }
 
   private:
@@ -436,11 +558,13 @@ class JvmAttachment {
 
     JNIEnv* env_ = nullptr;
     bool attachedHere_ = false;
+    jbyteArray bleScratch_ = nullptr;
+    jsize bleScratchLen_ = 0;
 };
 
-JNIEnv* envOfThisThread() {
+JvmAttachment& attachmentOfThisThread() {
     thread_local JvmAttachment attachment;
-    return attachment.env();
+    return attachment;
 }
 
 } // namespace
@@ -449,19 +573,17 @@ namespace dispatch {
 
 bool writeBlePad(const int32_t padId, const uint8_t target, const uint8_t* bytes,
                  const size_t len) {
-    JNIEnv* env = envOfThisThread();
+    JvmAttachment& attachment = attachmentOfThisThread();
+    JNIEnv* env = attachment.env();
     const bool bridged =
         env != nullptr && g_steamBleBridgeClass != nullptr && g_steamBleWriteMethod != nullptr;
     if (!bridged) return false;
-    jbyteArray value = env->NewByteArray((jsize)len);
-    if (value == nullptr) {
-        env->ExceptionClear();
-        return false;
-    }
-    env->SetByteArrayRegion(value, 0, (jsize)len, reinterpret_cast<const jbyte*>(bytes));
+    jbyteArray value = attachment.bleBuffer(static_cast<jsize>(len));
+    if (value == nullptr) return false;
+    env->SetByteArrayRegion(value, 0, static_cast<jsize>(len),
+                            reinterpret_cast<const jbyte*>(bytes));
     const jboolean written = env->CallStaticBooleanMethod(
         g_steamBleBridgeClass, g_steamBleWriteMethod, (jint)padId, (jint)target, value);
-    env->DeleteLocalRef(value);
     if (env->ExceptionCheck() != JNI_FALSE) {
         env->ExceptionClear();
         return false;
@@ -528,16 +650,14 @@ static ThreadRole uiOrResend() {
     return gettid() == getpid() ? ThreadRole::UiInput : ThreadRole::Resend;
 }
 
-// The session's receive thread: attached to the JVM once for the feedback upcalls, at input
-// priority, draining the socket until closeSocket stops it.
+// The session's receive thread: pure native, never attaches to the JVM, draining the socket at
+// input priority until closeSocket stops it and handing feedback/audio/notices onto lock-free
+// queues.
 static void receiveThread(const dish_session::SessionRef& s) {
     const ScopedThreadRole role(ThreadRole::Receive);
-    JNIEnv* env = attachDispatchThread("receiveThread");
-    if (env == nullptr) return;
     dish::elevateCurrentThreadToInputPriority();
-    JniFeedbackSink sink(env);
+    JniFeedbackSink sink;
     dish_receive::runReceiveLoop(g_sessionTable, s, sink);
-    g_jvm->DetachCurrentThread();
 }
 
 static void heartbeatThread(const dish_session::SessionRef& s) {
@@ -1040,6 +1160,7 @@ Java_com_tinkernorth_dish_hotpath_input_RumbleBridge_nativeInstall(JNIEnv* env, 
         g_rumbleDispatchMethod = resolveStaticMethod(env, g_rumbleBridgeClass, "RumbleBridge",
                                                      "dispatchRumble", "(IIIII)V");
     }
+    startFeedbackDispatchThread();
 }
 
 // The claim is a Kotlin UsbInterfaceClaim; its fields are read by name (proguard-rules.pro
@@ -1145,9 +1266,9 @@ JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_SteamBleNative_process
 }
 
 JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_UsbDirectNative_sendUsbRumble(
-    JNIEnv*, jobject, jint syntheticDeviceId, jint strong, jint weak) {
+    JNIEnv*, jobject, jint syntheticDeviceId, jint strong, jint weak, jint durationMs) {
     usbhost::sendRumble((int32_t)syntheticDeviceId, dish_bits::low16(strong),
-                        dish_bits::low16(weak));
+                        dish_bits::low16(weak), dish_bits::low16(durationMs));
 }
 
 JNIEXPORT void JNICALL
@@ -1180,6 +1301,7 @@ Java_com_tinkernorth_dish_hotpath_input_FeedbackBridge_nativeInstall(JNIEnv* env
             env, g_feedbackBridgeClass, "FeedbackBridge", "dispatchScreenState", "(IJ)V");
     }
     startBridgeDispatchThread();
+    startFeedbackDispatchThread();
 }
 
 // A Bluetooth LE Steam Controller's writes, going UP to the app's own GATT client from the pad's
@@ -1226,9 +1348,9 @@ Java_com_tinkernorth_dish_hotpath_audio_SpeakerAudioBridge_nativeInstall(JNIEnv*
 }
 
 JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_UsbDirectNative_sendUsbTriggerRumble(
-    JNIEnv*, jobject, jint syntheticDeviceId, jint leftMag, jint rightMag) {
+    JNIEnv*, jobject, jint syntheticDeviceId, jint leftMag, jint rightMag, jint durationMs) {
     usbhost::sendTriggerRumble((int32_t)syntheticDeviceId, dish_bits::low16(leftMag),
-                               dish_bits::low16(rightMag));
+                               dish_bits::low16(rightMag), dish_bits::low16(durationMs));
 }
 
 JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_UsbDirectNative_sendUsbLightbar(

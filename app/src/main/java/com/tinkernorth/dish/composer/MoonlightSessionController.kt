@@ -134,10 +134,7 @@ class MoonlightSessionController
                     is MoonlightEvent.RgbLed -> event.controllerNumber
                     else -> return
                 }
-            val slotId =
-                conn.pads.value.values
-                    .firstOrNull { it.number == controllerNumber }
-                    ?.slotId ?: return
+            val slotId = conn.slotIdForNumber(controllerNumber) ?: return
             when (event) {
                 // Low frequency is the large motor, which the routers call strong. A
                 // Moonlight rumble has no duration: it holds until the host sends the

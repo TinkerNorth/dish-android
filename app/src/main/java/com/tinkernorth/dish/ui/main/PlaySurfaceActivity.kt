@@ -11,7 +11,6 @@ import android.view.MotionEvent
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.View
-import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.addCallback
 import androidx.core.app.PictureInPictureModeChangedInfo
@@ -40,17 +39,16 @@ import com.tinkernorth.dish.source.store.LastPadSkinStore
 import com.tinkernorth.dish.source.store.MicMuteStore
 import com.tinkernorth.dish.source.store.MouseSurfaceStore
 import com.tinkernorth.dish.source.store.PadArrangementStore
+import com.tinkernorth.dish.source.store.PlayTelemetryPreferenceStore
 import com.tinkernorth.dish.source.store.PointerRefusedStore
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.store.VirtualPadFeedbackStore
 import com.tinkernorth.dish.source.system.TvFormFactor
-import com.tinkernorth.dish.ui.screens.resolvePictureFigures
 import com.tinkernorth.dish.ui.tv.TvGamepadNoticeGate
 import com.tinkernorth.dish.ui.tv.TvMenuKeyAction
 import com.tinkernorth.dish.ui.tv.TvPlayKeyAction
 import com.tinkernorth.dish.ui.tv.classifyTvMenuKey
 import com.tinkernorth.dish.ui.tv.classifyTvPlayKey
-import com.tinkernorth.dish.ui.tv.isTvPointerHoverEvent
 import com.tinkernorth.dish.ui.tv.shouldSwallowTvPlayMotion
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.delay
@@ -59,9 +57,10 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * Full-screen play surface hosting a PC's picture on a [android.view.SurfaceView] centered on
- * true black (`dish_picture_ground`) with zero or one zero-latency View touch layer over it and
- * the floating Play pill (D-91).
+ * Full-screen video-player play surface (D-91, D-96) hosting a PC's picture on a
+ * [android.view.SurfaceView] centered on true black (`dish_picture_ground`) with zero persistent
+ * chrome at rest, optional zero-latency View touch layers, translucent Command Overlay, and
+ * opt-in 2 Hz Live Telemetry HUD.
  */
 @AndroidEntryPoint
 class PlaySurfaceActivity : BaseInputOverlayActivity() {
@@ -81,18 +80,19 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
 
     @Inject lateinit var pointerRefusedStore: PointerRefusedStore
 
+    @Inject lateinit var telemetryPreferenceStore: PlayTelemetryPreferenceStore
+
     @Inject lateinit var tvFormFactor: TvFormFactor
 
     private lateinit var binding: ActivityPlaySurfaceBinding
     private lateinit var layers: PlaySurfaceInputLayers
-    private lateinit var pill: PlaySurfacePillController
+    private lateinit var overlay: PlaySurfacePillController
 
     private val surfaceCallback = PictureSurfaceCallback()
     private val pictureLayoutListener = PictureContainerLayoutListener()
     private val pipChangeListener = Consumer<PictureInPictureModeChangedInfo> { info -> handlePipChange(info.isInPictureInPictureMode) }
     private val gamepadNoticeGate = TvGamepadNoticeGate()
 
-    private var basePillTopMargin: Int = 0
     private var currentVideo: StreamVideo? = null
     private var attachedSurface: Surface? = null
     private var hadPicture: Boolean = false
@@ -131,7 +131,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
                 val savedLayer = savedInstanceState?.getString(STATE_PLAY_LAYER)
                 parsePlayLayer(savedLayer ?: intent.getStringExtra(EXTRA_PLAY_LAYER))
             }
-        installPill(initialLayer)
+        installOverlay(initialLayer)
         installLayers(initialLayer)
         installPictureGround()
         addOnPictureInPictureModeChangedListener(pipChangeListener)
@@ -154,7 +154,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
     }
 
     override fun onStop() {
-        if (::pill.isInitialized) pill.dismissPopups()
+        if (::overlay.isInitialized) overlay.dismissPopups()
         if (::layers.isInitialized) layers.onStop()
         val leaving = !isChangingConfigurations
         if (tvFormFactor.isTelevision) setTvLowLatencyMode(false)
@@ -172,7 +172,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
             binding.pictureFrame.removeOnLayoutChangeListener(pictureLayoutListener)
         }
         detachSurface()
-        if (::pill.isInitialized) pill.dispose()
+        if (::overlay.isInitialized) overlay.dispose()
         super.onDestroy()
     }
 
@@ -184,55 +184,58 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-        if (tvFormFactor.isTelevision) {
-            if (shouldSwallowTvPlayMotion(event.source)) return true
-            if (isTvPointerHoverEvent(event.source, event.action)) pill.reveal()
-            return super.dispatchGenericMotionEvent(event)
+        if (tvFormFactor.isTelevision && shouldSwallowTvPlayMotion(event.source)) {
+            return true
         }
         return super.dispatchGenericMotionEvent(event)
     }
 
+    // D-96: Back never silently kills the stream. Precedence: close dialog -> dismiss overlay ->
+    // summon overlay (focused on Leave stream on TV).
     private fun onPlaySurfaceBackPressed() {
-        if (tvFormFactor.isTelevision && pill.isMenuOpen) {
-            pill.closeMenu()
+        if (overlay.isDialogOpen) return
+        if (overlay.isOverlayOpen) {
+            overlay.dismissOverlay()
         } else {
-            leaveAndStopPicture()
+            overlay.summonOverlay()
         }
     }
 
     private fun handleTvKeyEvent(event: KeyEvent): Boolean {
-        if (pill.isCloseDialogOpen) return super.dispatchKeyEvent(event)
-        if (pill.isMenuOpen) return handleTvMenuKeyEvent(event)
+        if (overlay.isDialogOpen) return super.dispatchKeyEvent(event)
+        if (overlay.isOverlayOpen) return handleTvOverlayKeyEvent(event)
         val firstDown = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
         return when (classifyTvPlayKey(event.keyCode)) {
             TvPlayKeyAction.PASS_THROUGH -> super.dispatchKeyEvent(event)
             TvPlayKeyAction.LEAVE -> consumeTvKey { if (firstDown) leaveAndStopPicture() }
-            TvPlayKeyAction.OPEN_MENU -> consumeTvKey { if (firstDown) pill.openMenu() }
-            TvPlayKeyAction.REVEAL_PILL -> consumeTvKey { if (event.action == KeyEvent.ACTION_DOWN) pill.reveal() }
+            TvPlayKeyAction.SUMMON_OVERLAY -> consumeTvKey { if (firstDown) overlay.summonOverlay() }
             TvPlayKeyAction.SWALLOW_GAMEPAD -> consumeTvKey { notifyGamepadSwallowed(firstDown) }
         }
     }
 
-    private fun handleTvMenuKeyEvent(event: KeyEvent): Boolean {
+    private fun handleTvOverlayKeyEvent(event: KeyEvent): Boolean {
         val firstDown = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
         return when (classifyTvMenuKey(event.keyCode)) {
-            TvMenuKeyAction.CLOSE_MENU -> consumeTvKey { if (firstDown) pill.closeMenu() }
+            TvMenuKeyAction.CLOSE_MENU -> consumeTvKey { if (firstDown) overlay.dismissOverlay() }
             TvMenuKeyAction.LEAVE_SURFACE ->
                 consumeTvKey {
                     if (firstDown) {
-                        pill.closeMenu()
+                        overlay.dismissOverlay()
                         leaveAndStopPicture()
                     }
                 }
             TvMenuKeyAction.SWALLOW_GAMEPAD -> consumeTvKey { notifyGamepadSwallowed(firstDown) }
-            TvMenuKeyAction.MOVE_FOCUS -> consumeTvKey { if (event.action == KeyEvent.ACTION_DOWN) pill.handleTvMenuDpad(event.keyCode) }
+            TvMenuKeyAction.MOVE_FOCUS ->
+                consumeTvKey {
+                    if (event.action == KeyEvent.ACTION_DOWN) overlay.handleTvOverlayDpad(event.keyCode)
+                }
             TvMenuKeyAction.PASS_THROUGH -> super.dispatchKeyEvent(event)
         }
     }
 
     private fun notifyGamepadSwallowed(firstDown: Boolean) {
         if (firstDown && gamepadNoticeGate.consumeFirstNotice()) {
-            pill.showGamepadNotice()
+            overlay.showGamepadNotice()
         }
     }
 
@@ -249,37 +252,44 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
 
     override fun resendOneIfReady() = layers.resendIfReady(::resendDue)
 
-    private fun installPill(initialLayer: PlayLayer) {
-        pill =
+    private fun installOverlay(initialLayer: PlayLayer) {
+        overlay =
             PlaySurfacePillController(
                 activity = this,
                 binding = binding,
                 actions =
                     PlayPillActions(
-                        onBack = ::leaveAndStopPicture,
+                        onLeaveStream = ::leaveAndStopPicture,
                         onSelectLayer = ::switchLayer,
-                        onSoundHere = ::requestSoundHere,
+                        onMuteSound = ::muteSoundHere,
+                        onRestoreSound = ::requestSoundHere,
+                        onToggleTelemetry = telemetryPreferenceStore::toggle,
                         onCloseAppConfirmed = ::closeAppOnPc,
                     ),
                 isTelevision = tvFormFactor.isTelevision,
             )
-        pill.install(initialLayer)
-        basePillTopMargin = (binding.playPill.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin ?: 0
+        overlay.install(
+            initialLayer = initialLayer,
+            initialTelemetryEnabled = telemetryPreferenceStore.isEnabled,
+            pcName = hub.summary(connectionId)?.label.orEmpty(),
+        )
         if (!tvFormFactor.isTelevision) {
-            ViewCompat.setOnApplyWindowInsetsListener(binding.playPill, ::applyPillCutoutInsets)
+            ViewCompat.setOnApplyWindowInsetsListener(binding.root, ::applyOverlayCutoutInsets)
         }
     }
 
-    private fun applyPillCutoutInsets(
+    private fun applyOverlayCutoutInsets(
         view: View,
         insets: WindowInsetsCompat,
     ): WindowInsetsCompat {
-        val topInset = insets.getInsets(WindowInsetsCompat.Type.displayCutout()).top
-        val lp = view.layoutParams as? ViewGroup.MarginLayoutParams
-        if (lp != null) {
-            lp.topMargin = basePillTopMargin + topInset
-            view.layoutParams = lp
-        }
+        val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+        val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+        val startPx = if (view.layoutDirection == View.LAYOUT_DIRECTION_RTL) cutout.right else cutout.left
+        overlay.applyCutoutInsets(
+            topPx = cutout.top,
+            startPx = startPx,
+            bottomPx = maxOf(cutout.bottom, nav.bottom),
+        )
         return insets
     }
 
@@ -296,14 +306,14 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
                 mouseSurfaceStore = mouseSurfaceStore,
                 pointerRefusedStore = pointerRefusedStore,
             )
-        layers = PlaySurfaceInputLayers(this, binding, connectionId, deps, onBackgroundTouch = pill::reveal)
+        layers = PlaySurfaceInputLayers(this, binding, connectionId, deps, onBackgroundTouch = overlay::toggleOverlay)
         layers.install(initialLayer)
     }
 
     private fun installPictureGround() {
         binding.pictureSurfaceView.holder.addCallback(surfaceCallback)
         binding.pictureFrame.addOnLayoutChangeListener(pictureLayoutListener)
-        binding.pictureFrame.setOnClickListener { pill.reveal() }
+        binding.pictureFrame.setOnClickListener { overlay.toggleOverlay() }
     }
 
     private fun observeScreenAndViewer() {
@@ -324,6 +334,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
 
     private fun handleScreenSnapshot(screen: PcScreen?) {
         if (surfaceClosed) return
+        hub.summary(connectionId)?.label?.let(overlay::updatePcName)
         val viewing = screen?.viewing
         val picture = viewing?.picture
         if (picture != null) {
@@ -339,7 +350,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
             return
         }
         val status = screenController.viewerStatus(connectionId)
-        updatePillFrom(screen, status)
+        updateOverlayFrom(screen, status)
     }
 
     private fun trackSoundNotices(screen: PcScreen) {
@@ -350,14 +361,14 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
             checkedInitialSound = true
             hadSoundWithPicture = viewing.sound
             when {
-                !viewing.sound && state?.audio?.route == SoundRoute.OFF -> pill.showSoundOff()
+                !viewing.sound && state?.audio?.route == SoundRoute.OFF -> overlay.showSoundOff()
                 !viewing.sound && features?.sound != false && state?.audio?.route == SoundRoute.WITH_THE_PICTURE ->
-                    pill.showSoundFailed()
+                    overlay.showSoundFailed()
             }
             return
         }
         if (hadSoundWithPicture && !viewing.sound && state?.audio?.route == SoundRoute.OFF) {
-            pill.showSoundOff()
+            overlay.showSoundOff()
         }
         hadSoundWithPicture = viewing.sound
     }
@@ -374,24 +385,25 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         }
         val stillLongEnough = hasShownFirstPicture && (nowMs - lastFrameChangeMs) >= STILL_PICTURE_SLEEP_MS
         setPictureStill(stillLongEnough)
-        updatePillFrom(screen, status)
+        updateOverlayFrom(screen, status, nowMs)
     }
 
-    private fun updatePillFrom(
+    private fun updateOverlayFrom(
         screen: PcScreen?,
         status: ViewerStatus?,
+        nowMs: Long = SystemClock.uptimeMillis(),
     ) {
         val viewing = screen?.viewing
         val phase = status?.phase ?: viewing?.phase ?: ViewerPhase.OPENING
         val hostHides = status?.hostHidesItsScreen ?: viewing?.hostHidesItsScreen ?: false
-        val figures = viewing?.picture?.let { resolvePictureFigures(it, status) }
-        pill.updateState(
+        overlay.updateState(
             screen = screen,
             features = hostFeaturesStore.featuresFor(connectionId),
+            status = status,
             phase = phase,
             hasFirstPicture = hasShownFirstPicture || (status?.numbers?.framesShown ?: 0L) > 0L,
             hostHidesScreen = hostHides,
-            pictureFigures = figures,
+            nowMs = nowMs,
         )
     }
 
@@ -426,21 +438,30 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
 
     private fun switchLayer(layer: PlayLayer) {
         layers.setLayer(layer)
-        pill.onLayerChanged(layer)
+        overlay.onLayerChanged(layer)
+    }
+
+    private fun muteSoundHere() {
+        lifecycleScope.launch {
+            screenController.silenceTheSound(connectionId)
+        }
     }
 
     private fun requestSoundHere() {
         lifecycleScope.launch {
             val result = screenController.giveTheSoundBack(connectionId)
             if (result == ScreenResult.NOTHING_PLAYABLE) {
-                pill.showSoundFailed()
+                overlay.showSoundFailed()
             }
         }
     }
 
-    private fun closeAppOnPc(app: ScreenApp) {
+    private fun closeAppOnPc(
+        app: ScreenApp,
+        force: Boolean,
+    ) {
         lifecycleScope.launch {
-            screenController.closeApp(connectionId, app.id)
+            screenController.closeApp(connectionId, app.id, force = force)
         }
     }
 
@@ -459,13 +480,16 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         if (surfaceClosed) return
         surfaceClosed = true
         if (tvFormFactor.isTelevision) setTvLowLatencyMode(false)
-        if (::pill.isInitialized) pill.dismissPopups()
+        if (::overlay.isInitialized) overlay.dismissPopups()
         if (::layers.isInitialized) layers.onStop()
         detachSurface()
         if (::binding.isInitialized) {
             binding.pictureSurfaceView.visibility = View.INVISIBLE
             binding.layerContainer.visibility = View.GONE
-            binding.playPill.visibility = View.GONE
+            binding.playStatusBanner.visibility = View.GONE
+            binding.playTelemetryHud.visibility = View.GONE
+            binding.playSummonHandle.visibility = View.GONE
+            binding.playCommandOverlay.visibility = View.GONE
         }
         if (connectionId.isNotEmpty()) {
             screenController.stopThePictureAsync(connectionId)

@@ -4,13 +4,11 @@
 #include "text_format.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <ctime>
-#include <memory>
-#include <mutex>
-#include <unordered_map>
 #include <vector>
 
 namespace hotpath {
@@ -18,19 +16,21 @@ namespace {
 
 constexpr int64_t kNsPerSec = 1000000000LL;
 constexpr double kNsPerUs = 1000.0;
+constexpr uint64_t kEmptyNs = UINT64_MAX;
 
 // A ping every 2 s in steady state, 4/s in probe mode: 64 samples spans ~2 min
 // idle and ~16 s while the diagnostics panel probes.
 constexpr size_t kRttWindow = 64;
 // A ping unanswered past this is lost, not in flight (matches the ack-side cap).
 constexpr int64_t kRttMaxNs = 5 * kNsPerSec;
-constexpr double kRttMaxUs = (double)kRttMaxNs / kNsPerUs;
 // A stage-1 reading past this is a stalled poller, not a hot-path measurement.
-constexpr double kStage1MaxUs = 1e6;
+constexpr int64_t kStage1MaxNs = kNsPerSec;
 // Gaps above this are stream pauses (idle pad, replug), not polling jitter; recording them
 // would drown the tail the metric exists to expose.
-constexpr double kUrbGapMaxUs = 100000.0;
+constexpr int64_t kUrbGapMaxNs = 100000000LL;
 constexpr size_t kDeviceWindow = 512;
+constexpr size_t kAccumulateCap = 262144;
+constexpr size_t kMaxTrackedDevices = 32;
 // How many raw samples the diagnostics sparkline plots.
 constexpr size_t kRecentSamples = 32;
 
@@ -42,6 +42,13 @@ constexpr size_t kNumberScratch = 32;
 constexpr size_t kPctlScratch = 256;
 constexpr size_t kTallyScratch = 64;
 
+constexpr uint64_t kSlotFree = 0;
+constexpr uint64_t kSlotClaiming = 1;
+
+uint64_t deviceTag(const int32_t deviceId) {
+    return (uint64_t{1} << 32U) | static_cast<uint32_t>(deviceId);
+}
+
 std::atomic<bool> g_enabled{false};
 
 int64_t nowNs() {
@@ -50,106 +57,172 @@ int64_t nowNs() {
     return (int64_t)ts.tv_sec * kNsPerSec + ts.tv_nsec;
 }
 
-double elapsedUs(const int64_t fromNs, const int64_t toNs) {
-    return (double)(toNs - fromNs) / kNsPerUs;
-}
-
-// The URB-reap timestamp lives on the poller thread: reap -> parse -> dedupe ->
-// encrypt -> sendto all run synchronously on that one thread, so a thread_local
-// needs no synchronisation and never crosses sessions.
+// The URB-reap timestamp lives on the poller thread until either markGamepadSentAt() runs on the
+// same thread or takePendingStage1() hands it to the session's TX ring.
 thread_local int64_t t_reapNs = 0;
 // Previous reap on the same poller thread, for the inter-arrival (jitter) ring.
 thread_local int64_t t_prevReapNs = 0;
 thread_local int32_t t_deviceId = 0;
 
-// One bounded ring per metric. A mutex per sample is cheap next to the syscall
-// the send already does, and only taken while benchmarking.
-class Ring {
+// Lock-free accumulating sample array: stores up to Cap nanosecond samples without ever taking a
+// lock or entering the heap on the hot path.
+template <size_t Cap> class AccumulatingRing {
   public:
-    // ~262k samples (~2 MB) so an offline "arm, unplug cable, play, replug, dump"
-    // session at 1 kHz captures minutes, not seconds, before it stops growing.
-    static constexpr size_t kCap = 262144;
+    AccumulatingRing() noexcept {
+        for (auto& slot : slots_) slot.store(kEmptyNs, std::memory_order_relaxed);
+    }
 
-    // 0 = accumulate to kCap (bench-dump semantics); >0 = sliding window of the
-    // last N samples so percentiles answer "now", not "since arming".
-    explicit Ring(const size_t window = 0) noexcept : window_(window) {}
-
-    void add(const double v) {
-        std::lock_guard<std::mutex> lk(mtx_);
-        const bool slides = window_ > 0;
-        if (slides) {
-            addSliding(v);
-        } else {
-            addUntilCap(v);
+    void add(const uint64_t ns) noexcept {
+        uint64_t idx = writeIdx_.load(std::memory_order_relaxed);
+        while (idx < Cap) {
+            if (writeIdx_.compare_exchange_weak(idx, idx + 1, std::memory_order_acq_rel,
+                                                std::memory_order_relaxed)) {
+                slots_[static_cast<size_t>(idx)].store(ns, std::memory_order_release);
+                return;
+            }
         }
     }
 
-    void clear() {
-        std::lock_guard<std::mutex> lk(mtx_);
-        us_.clear();
+    void clear() noexcept {
+        const uint64_t prev =
+            std::min<uint64_t>(writeIdx_.exchange(0, std::memory_order_acq_rel), Cap);
+        for (size_t i = 0; i < prev; ++i) slots_[i].store(kEmptyNs, std::memory_order_relaxed);
     }
 
-    // A copy of the window, emptied under the same lock when asked.
     std::vector<double> snapshot(const bool clearAfter) {
-        std::lock_guard<std::mutex> lk(mtx_);
-        std::vector<double> copy = us_;
-        if (clearAfter) us_.clear();
-        return copy;
+        const uint64_t raw = clearAfter ? writeIdx_.exchange(0, std::memory_order_acq_rel)
+                                        : writeIdx_.load(std::memory_order_acquire);
+        const size_t n = static_cast<size_t>(std::min<uint64_t>(raw, Cap));
+        std::vector<double> out;
+        out.reserve(n);
+        for (size_t i = 0; i < n; ++i) {
+            const uint64_t ns = clearAfter ? slots_[i].exchange(kEmptyNs, std::memory_order_acquire)
+                                           : slots_[i].load(std::memory_order_acquire);
+            if (ns != kEmptyNs) out.push_back(static_cast<double>(ns) / kNsPerUs);
+        }
+        return out;
     }
 
   private:
-    void addSliding(const double v) {
-        if (us_.size() >= window_) us_.erase(us_.begin());
-        us_.push_back(v);
-    }
-
-    void addUntilCap(const double v) {
-        if (us_.size() < kCap) us_.push_back(v);
-    }
-
-    std::mutex mtx_;
-    std::vector<double> us_; // sample window, microseconds
-    const size_t window_;
+    std::array<std::atomic<uint64_t>, Cap> slots_{};
+    std::atomic<uint64_t> writeIdx_{0};
 };
 
-Ring g_stage1;          // URB reap -> gamepad sent
-Ring g_rtt{kRttWindow}; // heartbeat ping -> ack, sliding
-Ring g_urbGap;          // URB inter-arrival gap (polling jitter)
+// Lock-free sliding ring of the latest Cap nanosecond samples (Cap must be a power of two).
+template <size_t Cap> class SlidingRing {
+    static_assert((Cap & (Cap - 1)) == 0, "sliding ring capacity must be a power of two");
 
-struct DeviceRings {
-    Ring stage1{kDeviceWindow};
-    Ring urbGap{kDeviceWindow};
+  public:
+    SlidingRing() noexcept {
+        for (auto& slot : slots_) slot.store(kEmptyNs, std::memory_order_relaxed);
+    }
+
+    void add(const uint64_t ns) noexcept {
+        const uint64_t pos = writePos_.fetch_add(1, std::memory_order_acq_rel);
+        slots_[static_cast<size_t>(pos & (Cap - 1))].store(ns, std::memory_order_release);
+    }
+
+    void clear() noexcept {
+        basePos_.store(writePos_.load(std::memory_order_acquire), std::memory_order_release);
+    }
+
+    std::vector<double> snapshot(const bool clearAfter) {
+        const uint64_t end = writePos_.load(std::memory_order_acquire);
+        const uint64_t base = clearAfter ? basePos_.exchange(end, std::memory_order_acq_rel)
+                                         : basePos_.load(std::memory_order_acquire);
+        if (end <= base) return {};
+        const uint64_t avail = end - base;
+        const uint64_t take = std::min<uint64_t>(avail, Cap);
+        const uint64_t start = end - take;
+        std::vector<double> out;
+        out.reserve(static_cast<size_t>(take));
+        for (uint64_t p = start; p < end; ++p) {
+            const uint64_t ns =
+                slots_[static_cast<size_t>(p & (Cap - 1))].load(std::memory_order_acquire);
+            if (ns != kEmptyNs) out.push_back(static_cast<double>(ns) / kNsPerUs);
+        }
+        return out;
+    }
+
+  private:
+    std::array<std::atomic<uint64_t>, Cap> slots_{};
+    std::atomic<uint64_t> writePos_{0};
+    std::atomic<uint64_t> basePos_{0};
 };
 
-std::mutex g_devMtx;
-std::unordered_map<int32_t, std::unique_ptr<DeviceRings>> g_dev;
+AccumulatingRing<kAccumulateCap> g_stage1; // URB reap -> gamepad sent
+SlidingRing<kRttWindow> g_rtt;             // heartbeat ping -> ack, sliding
+AccumulatingRing<kAccumulateCap> g_urbGap; // URB inter-arrival gap (polling jitter)
 
-DeviceRings& ringsFor(const int32_t deviceId) {
-    std::lock_guard<std::mutex> lk(g_devMtx);
-    auto& slot = g_dev[deviceId];
-    if (!slot) slot = std::make_unique<DeviceRings>();
-    return *slot;
+struct DeviceSlot {
+    std::atomic<uint64_t> tag{kSlotFree};
+    SlidingRing<kDeviceWindow> stage1;
+    SlidingRing<kDeviceWindow> urbGap;
+};
+
+std::array<DeviceSlot, kMaxTrackedDevices> g_devices{};
+
+DeviceSlot* findDeviceSlot(const int32_t deviceId) noexcept {
+    const uint64_t wanted = deviceTag(deviceId);
+    for (DeviceSlot& slot : g_devices) {
+        if (slot.tag.load(std::memory_order_acquire) == wanted) return &slot;
+    }
+    return nullptr;
 }
 
-// Both rings are copied under g_devMtx so the JSON is built with no lock held at all. An unknown
-// device leaves both empty, which reads as a device with no samples yet.
+DeviceSlot* findOrClaimDeviceSlot(const int32_t deviceId) noexcept {
+    if (DeviceSlot* existing = findDeviceSlot(deviceId)) return existing;
+    const uint64_t wanted = deviceTag(deviceId);
+    for (DeviceSlot& slot : g_devices) {
+        uint64_t expected = kSlotFree;
+        if (slot.tag.compare_exchange_strong(expected, kSlotClaiming, std::memory_order_acq_rel,
+                                             std::memory_order_acquire)) {
+            slot.stage1.clear();
+            slot.urbGap.clear();
+            slot.tag.store(wanted, std::memory_order_release);
+            return &slot;
+        }
+        if (expected == wanted) return &slot;
+    }
+    return nullptr;
+}
+
+void clearAllDevices() noexcept {
+    for (DeviceSlot& slot : g_devices) {
+        uint64_t cur = slot.tag.load(std::memory_order_acquire);
+        if (cur <= kSlotClaiming) continue;
+        if (slot.tag.compare_exchange_strong(cur, kSlotClaiming, std::memory_order_acq_rel,
+                                             std::memory_order_acquire)) {
+            slot.stage1.clear();
+            slot.urbGap.clear();
+            slot.tag.store(kSlotFree, std::memory_order_release);
+        }
+    }
+}
+
 void copyDeviceRings(const int32_t deviceId, std::vector<double>& stage1,
                      std::vector<double>& gap) {
-    std::lock_guard<std::mutex> lk(g_devMtx);
-    const auto it = g_dev.find(deviceId);
-    if (it == g_dev.end()) return;
-    stage1 = it->second->stage1.snapshot(false);
-    gap = it->second->urbGap.snapshot(false);
+    DeviceSlot* const slot = findDeviceSlot(deviceId);
+    if (slot == nullptr) return;
+    stage1 = slot->stage1.snapshot(false);
+    gap = slot->urbGap.snapshot(false);
 }
 
 std::vector<double> rttWindowInOrder(RttStats& session) {
-    std::lock_guard<std::mutex> lk(session.mtx);
+    const uint64_t end = session.writePos.load(std::memory_order_acquire);
+    const uint64_t base = session.basePos.load(std::memory_order_acquire);
+    if (end <= base) return {};
+    const uint64_t avail = end - base;
+    const uint64_t take = std::min<uint64_t>(avail, RttStats::kWindow);
+    const uint64_t start = end - take;
     std::vector<double> ordered;
-    ordered.reserve(session.count);
-    const bool hasWrapped = session.count >= RttStats::kWindow;
-    const size_t oldest = hasWrapped ? session.next : 0;
-    for (size_t i = 0; i < session.count; i++) {
-        ordered.push_back(session.us[(oldest + i) % RttStats::kWindow]);
+    ordered.reserve(static_cast<size_t>(take));
+    for (uint64_t p = start; p < end; ++p) {
+        const uint64_t sampleNs =
+            session.ns[static_cast<size_t>(p % RttStats::kWindow)].load(std::memory_order_acquire);
+        if (sampleNs != RttStats::kEmptyNs) {
+            ordered.push_back(static_cast<double>(sampleNs) / kNsPerUs);
+        }
     }
     return ordered;
 }
@@ -193,7 +266,8 @@ void appendPctlValues(std::string& out, const char* name, std::vector<double> v)
         percentileAt(v, kP99), v.back(), mean);
 }
 
-void appendPctl(std::string& out, const char* name, Ring& r, const bool reset) {
+template <typename RingT>
+void appendPctl(std::string& out, const char* name, RingT& r, const bool reset) {
     appendPctlValues(out, name, r.snapshot(reset));
 }
 
@@ -206,8 +280,7 @@ void setEnabled(const bool on) {
     g_stage1.clear();
     g_rtt.clear();
     g_urbGap.clear();
-    std::lock_guard<std::mutex> lk(g_devMtx);
-    g_dev.clear();
+    clearAllDevices();
 }
 
 bool enabled() { return g_enabled.load(std::memory_order_relaxed); }
@@ -218,11 +291,13 @@ void markInputRead(const int32_t deviceId) {
     const bool hasAPreviousReap = t_prevReapNs != 0;
     const bool isTheSameDevice = t_deviceId == deviceId;
     if (hasAPreviousReap && isTheSameDevice) {
-        const double us = elapsedUs(t_prevReapNs, now);
-        const bool isPollingJitter = us >= 0 && us < kUrbGapMaxUs;
-        if (isPollingJitter) {
-            g_urbGap.add(us);
-            ringsFor(deviceId).urbGap.add(us);
+        const int64_t diffNs = now - t_prevReapNs;
+        if (diffNs >= 0 && diffNs < kUrbGapMaxNs) {
+            const auto sampleNs = static_cast<uint64_t>(diffNs);
+            g_urbGap.add(sampleNs);
+            if (DeviceSlot* const slot = findOrClaimDeviceSlot(deviceId)) {
+                slot->urbGap.add(sampleNs);
+            }
         }
     }
     t_deviceId = deviceId;
@@ -230,19 +305,30 @@ void markInputRead(const int32_t deviceId) {
     t_reapNs = now;
 }
 
+bool takePendingStage1(int32_t& deviceId, int64_t& reapNs) {
+    if (!g_enabled.load(std::memory_order_relaxed) || t_reapNs == 0) return false;
+    deviceId = t_deviceId;
+    reapNs = t_reapNs;
+    t_reapNs = 0;
+    return true;
+}
+
+void recordStage1(const int32_t deviceId, const int64_t reapNs, const int64_t sentNs) {
+    if (!g_enabled.load(std::memory_order_relaxed) || reapNs == 0) return;
+    const int64_t diffNs = sentNs - reapNs;
+    if (diffNs < 0 || diffNs >= kStage1MaxNs) return;
+    const auto sampleNs = static_cast<uint64_t>(diffNs);
+    g_stage1.add(sampleNs);
+    if (DeviceSlot* const slot = findOrClaimDeviceSlot(deviceId)) { slot->stage1.add(sampleNs); }
+}
+
 void markGamepadSent() { markGamepadSentAt(nowNs()); }
 
 void markGamepadSentAt(const int64_t sentNs) {
-    if (!g_enabled.load(std::memory_order_relaxed)) return;
-    const bool isUrbDriven = t_reapNs != 0;
-    if (!isUrbDriven) return;
-    const double us = elapsedUs(t_reapNs, sentNs);
-    t_reapNs = 0;
-    const bool isAHotPathReading = us >= 0 && us < kStage1MaxUs;
-    if (isAHotPathReading) {
-        g_stage1.add(us);
-        ringsFor(t_deviceId).stage1.add(us);
-    }
+    int32_t deviceId = 0;
+    int64_t reapNs = 0;
+    if (!takePendingStage1(deviceId, reapNs)) return;
+    recordStage1(deviceId, reapNs, sentNs);
 }
 
 std::string deviceLatencyJson(const int32_t deviceId) {
@@ -259,8 +345,17 @@ std::string deviceLatencyJson(const int32_t deviceId) {
 }
 
 void forgetDevice(const int32_t deviceId) {
-    std::lock_guard<std::mutex> lk(g_devMtx);
-    g_dev.erase(deviceId);
+    const uint64_t wanted = deviceTag(deviceId);
+    for (DeviceSlot& slot : g_devices) {
+        uint64_t expected = wanted;
+        if (slot.tag.compare_exchange_strong(expected, kSlotClaiming, std::memory_order_acq_rel,
+                                             std::memory_order_acquire)) {
+            slot.stage1.clear();
+            slot.urbGap.clear();
+            slot.tag.store(kSlotFree, std::memory_order_release);
+            return;
+        }
+    }
 }
 
 int64_t nowMonotonicNs() { return nowNs(); }
@@ -273,21 +368,19 @@ bool shouldArmPing(const int64_t outstandingNs, const int64_t atNs) {
 
 void addRttSample(RttStats* session, const int64_t sentNs, const int64_t atNs) {
     if (!g_enabled.load(std::memory_order_relaxed)) return;
-    const double us = elapsedUs(sentNs, atNs);
-    const bool isAValidRoundTrip = us >= 0 && us < kRttMaxUs;
-    if (!isAValidRoundTrip) return;
-    g_rtt.add(us);
+    const int64_t diffNs = atNs - sentNs;
+    if (diffNs < 0 || diffNs >= kRttMaxNs) return;
+    const auto sampleNs = static_cast<uint64_t>(diffNs);
+    g_rtt.add(sampleNs);
     if (session == nullptr) return;
-    std::lock_guard<std::mutex> lk(session->mtx);
-    session->us[session->next] = us;
-    session->next = (session->next + 1) % RttStats::kWindow;
-    if (session->count < RttStats::kWindow) session->count++;
+    const uint64_t pos = session->writePos.fetch_add(1, std::memory_order_acq_rel);
+    session->ns[static_cast<size_t>(pos % RttStats::kWindow)].store(sampleNs,
+                                                                    std::memory_order_release);
 }
 
 void clearRtt(RttStats& session) {
-    std::lock_guard<std::mutex> lk(session.mtx);
-    session.count = 0;
-    session.next = 0;
+    session.basePos.store(session.writePos.load(std::memory_order_acquire),
+                          std::memory_order_release);
 }
 
 std::string sessionStatsJson(RttStats& session, const int missedAcks) {

@@ -112,6 +112,10 @@ size_t OpusStreamDecoder::decodeFec(const uint8_t* opus, const size_t opusLen, i
     return n > 0 ? static_cast<size_t>(n) : 0;
 }
 
+void OpusStreamDecoder::reset() noexcept {
+    if (dec_) (void)opus_decoder_ctl(dec_.get(), OPUS_RESET_STATE);
+}
+
 // ---- encoder ---------------------------------------------------------------
 
 std::unique_ptr<OpusStreamEncoder> OpusStreamEncoder::create(const Stream stream) {
@@ -138,6 +142,10 @@ size_t OpusStreamEncoder::encode(const int16_t* pcm, const size_t frames, uint8_
     const int n =
         opus_encode(enc_.get(), pcm, AUDIO_FRAME_SAMPLES, out, static_cast<opus_int32>(maxOut));
     return n > 0 ? static_cast<size_t>(n) : 0;
+}
+
+void OpusStreamEncoder::reset() noexcept {
+    if (enc_) (void)opus_encoder_ctl(enc_.get(), OPUS_RESET_STATE);
 }
 
 } // namespace dish_audio

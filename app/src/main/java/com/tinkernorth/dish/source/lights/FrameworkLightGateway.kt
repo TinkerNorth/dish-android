@@ -12,8 +12,23 @@ import android.os.Build
 import android.util.Log
 import androidx.annotation.RequiresApi
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import java.util.concurrent.ThreadFactory
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
+
+private class LightbarWorkerThreadFactory : ThreadFactory {
+    override fun newThread(runnable: Runnable): Thread =
+        Thread(runnable, "dish-lightbar").apply {
+            isDaemon = true
+        }
+}
+
+internal class DirectLightbarExecutor : Executor {
+    override fun execute(command: Runnable) = command.run()
+}
 
 /**
  * Drives the light bar of a framework (Standard / Bluetooth) DualShock 4 or DualSense through
@@ -21,32 +36,22 @@ import javax.inject.Singleton
  * holds no capability opinion (the composer decides where a light bar is advertised) and turns a
  * color into an open session plus a `requestLights` call.
  *
- * A session is opened lazily on the first color for a device and reused for later colors; the strong
- * reference in [bars] keeps it alive for the whole stream (its finalizer would close it, turning the
- * bar off, if it were collected). Closing a session writes color 0 to the light it touched, so the
- * bar goes dark: that is the honest end state when a stream stops, since the API offers no "return
- * to the pad's own color". The input service then repaints the first other open session's request,
- * any app's, onto that same pad by light id, and every pad numbers its lights from 1 (AOSP
- * InputManagerService and PeripheralController, API 31-37), so a close while another pad's bar is
- * lit paints that pad's color here. A session is only held once it has landed a color, because
- * closing one that never requested throws in the service. Identical colors are coalesced so an
- * unchanged frame never costs a binder round-trip.
- *
- * The Android I/O sits behind [Lightbars] so the open-once / reuse / coalesce / close lifecycle is
- * testable without the framework. The light object is re-resolved by rule on every write (see
- * [AndroidLightbar]), so a light id the service reassigns when the merged input device gains a
- * sub-device cannot leave the bar stuck on a stale id. Designed so a player-id light could be added
- * later as a second addressed light without restructuring; only the light bar is wired today.
+ * All callers update coalesced per-pad desired state under a tiny state lock and schedule a single
+ * dedicated worker thread that owns every [Lightbar] session exclusively. Neither the feedback
+ * dispatch thread nor any lock is ever held across Binder IPC (`openSession`, `requestLights`,
+ * `close`). Identical colors short-circuit before waking the worker, so steady-state repeated
+ * frames allocate nothing and cost zero IPC.
  */
 @Singleton
 class FrameworkLightGateway
     internal constructor(
         private val lightbars: Lightbars,
+        private val worker: Executor = DirectLightbarExecutor(),
     ) {
         @Inject
         constructor(
             @ApplicationContext context: Context,
-        ) : this(AndroidLightbars(context))
+        ) : this(AndroidLightbars(context), Executors.newSingleThreadExecutor(LightbarWorkerThreadFactory()))
 
         // The input-service boundary, faked in tests. `open` returns null when the device has no
         // light bar the app can drive (or below API 31); `write` returns false when the request did
@@ -67,8 +72,7 @@ class FrameworkLightGateway
             val deviceId: Int
         }
 
-        // One pad's light bar and the session held on it, which has landed [shownArgb], the coalesce
-        // key: a color, or OFF_ARGB once the bar is turned off.
+        // Worker-thread-only: one pad's live light bar session and the ARGB it last landed.
         private class Bar(
             override val deviceId: Int,
             val session: Lightbar,
@@ -78,39 +82,33 @@ class FrameworkLightGateway
                 get() = shownArgb != OFF_ARGB
         }
 
-        // The last color a pad's host sent (never a bench color) and the host binding it came in
-        // under. It is kept across the bar's release for that binding's return, since a host sends a
-        // color when the game changes it and a satellite repeats it only when a new session first
-        // reaches the phone; a bind to anything else forgets it. [showing] is false while released.
-        private class HostColor(
+        // State-lock-only: per-pad desired light state coalesced between worker turns.
+        private class PadIntent(
             override val deviceId: Int,
-            var argb: Int,
-            var source: LightSource,
         ) : PadRecord {
-            var showing = true
+            var hasHostColor: Boolean = false
+            var hostArgb: Int = OFF_ARGB
+            var hostSource: LightSource? = null
+            var hostShowing: Boolean = false
 
-            fun remember(
-                argb: Int,
-                source: LightSource,
-            ) {
-                this.argb = argb
-                this.source = source
-                showing = true
-            }
+            var benchHeld: Boolean = false
+            var benchArgb: Int = OFF_ARGB
+
+            // Pending worker action for this pad, coalesced across rapid calls.
+            var action: Int = ACTION_NONE
+            var targetArgb: Int = OFF_ARGB
         }
 
-        // A pad whose bar a bench test holds: a host color that arrives meanwhile is kept for the
-        // test's end rather than shown, and an unbind or a rebind leaves the bar to the test.
-        private class BenchHold(
-            override val deviceId: Int,
-        ) : PadRecord
+        // Guarded by [stateLock]: tiny in-memory desired state only (never held across Binder IPC).
+        private val stateLock = Any()
+        private val intents = ArrayList<PadIntent>(INITIAL_PADS)
+        private var pendingReleaseAll: Boolean = false
+        private val drainScheduled = AtomicBoolean(false)
+        private val drainRunnable = Runnable(::drainWorker)
 
-        // A few pads each. Touched from the feedback receive threads and the lifecycle hooks, always
-        // under [lock], so a pad's open / write / close can never interleave with itself.
-        private val bars = ArrayList<Bar>()
-        private val hostColors = ArrayList<HostColor>()
-        private val benchHolds = ArrayList<BenchHold>()
-        private val lock = Any()
+        // Owned exclusively by [worker] (single-threaded serialized execution): never touched under
+        // [stateLock], so open/write/close execute completely off-lock.
+        private val bars = ArrayList<Bar>(INITIAL_PADS)
 
         /**
          * Paint [deviceId]'s light bar the color its host [source] sent, and keep it for [boundTo]. A
@@ -124,13 +122,30 @@ class FrameworkLightGateway
             g: Int,
             b: Int,
         ) {
-            // Alpha is brightness on the native side (it scales the LEDs and drives the global
-            // channel), so full opacity is what makes the requested color land at full strength.
             val argb = opaqueArgb(r, g, b)
-            synchronized(lock) {
-                rememberHostColor(deviceId, argb, source)
-                if (!isHeldByBench(deviceId)) showColor(deviceId, argb)
-            }
+            val needsWake =
+                synchronized(stateLock) {
+                    val intent = intentOfLocked(deviceId)
+                    val unchanged =
+                        intent.hasHostColor &&
+                            intent.hostArgb == argb &&
+                            intent.hostSource == source &&
+                            intent.hostShowing &&
+                            intent.action == ACTION_NONE
+                    if (unchanged) return@synchronized false
+                    intent.hasHostColor = true
+                    intent.hostArgb = argb
+                    intent.hostSource = source
+                    intent.hostShowing = true
+                    if (!intent.benchHeld) {
+                        intent.action = ACTION_SHOW
+                        intent.targetArgb = argb
+                        true
+                    } else {
+                        false
+                    }
+                }
+            if (needsWake) scheduleDrain()
         }
 
         /** The bench holds [deviceId]'s light bar and shows a color on it, never taken for the host's. */
@@ -141,20 +156,29 @@ class FrameworkLightGateway
             b: Int,
         ) {
             val argb = opaqueArgb(r, g, b)
-            synchronized(lock) {
-                if (!isHeldByBench(deviceId)) benchHolds += BenchHold(deviceId)
-                showColor(deviceId, argb)
+            synchronized(stateLock) {
+                val intent = intentOfLocked(deviceId)
+                intent.benchHeld = true
+                intent.benchArgb = argb
+                intent.action = ACTION_SHOW
+                intent.targetArgb = argb
             }
+            scheduleDrain()
         }
 
         /** After the bench: show [deviceId]'s host color again, or turn the bar off when no host has it. */
         fun showHostColor(deviceId: Int) {
-            synchronized(lock) {
-                benchHolds.recordOf(deviceId)?.let(benchHolds::remove)
-                val hostColor = hostColors.recordOf(deviceId)
-                val hostHasTheBar = hostColor != null && hostColor.showing
-                if (hostHasTheBar) showColor(deviceId, hostColor.argb) else bars.recordOf(deviceId)?.let(::releaseBar)
+            synchronized(stateLock) {
+                val intent = intents.recordOf(deviceId) ?: return
+                intent.benchHeld = false
+                if (intent.hasHostColor && intent.hostShowing) {
+                    intent.action = ACTION_SHOW
+                    intent.targetArgb = intent.hostArgb
+                } else {
+                    intent.action = ACTION_RELEASE
+                }
             }
+            scheduleDrain()
         }
 
         /**
@@ -166,22 +190,47 @@ class FrameworkLightGateway
             deviceId: Int,
             source: LightSource,
         ) {
-            synchronized(lock) {
-                val hostColor = hostColors.recordOf(deviceId) ?: return
-                val sameBinding = hostColor.source == source
-                if (sameBinding) showAgain(hostColor) else displace(hostColor)
-            }
+            val needsWake =
+                synchronized(stateLock) {
+                    val intent = intents.recordOf(deviceId) ?: return
+                    if (!intent.hasHostColor) return
+                    val sameBinding = intent.hostSource == source
+                    if (sameBinding) {
+                        intent.hostShowing = true
+                        if (!intent.benchHeld) {
+                            intent.action = ACTION_SHOW
+                            intent.targetArgb = intent.hostArgb
+                            true
+                        } else {
+                            false
+                        }
+                    } else {
+                        intent.hasHostColor = false
+                        intent.hostSource = null
+                        intent.hostShowing = false
+                        if (!intent.benchHeld) {
+                            intent.action = ACTION_RELEASE
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                }
+            if (needsWake) scheduleDrain()
         }
 
         /** [deviceId] has gone: forget its host's color and give its bar back, so nothing shows it again. */
         fun forget(deviceId: Int) {
-            synchronized(lock) {
-                hostColors.recordOf(deviceId)?.let(hostColors::remove)
-                benchHolds.recordOf(deviceId)?.let(benchHolds::remove)
-                // Only a pad the registry no longer has is forgotten, so the close's repaint of
-                // another session's request finds no light of this pad to land on.
-                bars.recordOf(deviceId)?.let(::drop)
+            synchronized(stateLock) {
+                val intent = intents.recordOf(deviceId)
+                if (intent == null) return
+                intent.hasHostColor = false
+                intent.hostSource = null
+                intent.hostShowing = false
+                intent.benchHeld = false
+                intent.action = ACTION_DROP
             }
+            scheduleDrain()
         }
 
         /**
@@ -190,11 +239,15 @@ class FrameworkLightGateway
          * left to the bench, whose end turns it off. Idempotent.
          */
         fun release(deviceId: Int) {
-            synchronized(lock) {
-                hostColors.recordOf(deviceId)?.showing = false
-                if (isHeldByBench(deviceId)) return
-                bars.recordOf(deviceId)?.let(::releaseBar)
-            }
+            val needsWake =
+                synchronized(stateLock) {
+                    val intent = intents.recordOf(deviceId) ?: return
+                    intent.hostShowing = false
+                    if (intent.benchHeld) return@synchronized false
+                    intent.action = ACTION_RELEASE
+                    true
+                }
+            if (needsWake) scheduleDrain()
         }
 
         /**
@@ -202,13 +255,73 @@ class FrameworkLightGateway
          * host color is kept for [boundTo].
          */
         fun releaseAll() {
-            synchronized(lock) {
-                hostColors.forEach { it.showing = false }
-                // Every bar goes dark before any is closed, so no close finds a lit one to repaint.
-                bars.toList().forEach(::turnOff)
-                bars.forEach { it.session.close() }
-                bars.clear()
+            synchronized(stateLock) {
+                for (i in intents.indices) {
+                    val intent = intents[i]
+                    intent.hostShowing = false
+                    intent.action = ACTION_NONE
+                }
+                pendingReleaseAll = true
             }
+            scheduleDrain()
+        }
+
+        private fun scheduleDrain() {
+            if (drainScheduled.compareAndSet(false, true)) {
+                worker.execute(drainRunnable)
+            }
+        }
+
+        // Single-threaded worker loop: pops one pending action at a time under stateLock and runs
+        // all Lightbar I/O completely outside stateLock.
+        private fun drainWorker() {
+            while (true) {
+                var doReleaseAll = false
+                var deviceId = 0
+                var action = ACTION_NONE
+                var targetArgb = OFF_ARGB
+                synchronized(stateLock) {
+                    if (pendingReleaseAll) {
+                        pendingReleaseAll = false
+                        doReleaseAll = true
+                    } else {
+                        for (i in intents.indices) {
+                            val intent = intents[i]
+                            if (intent.action != ACTION_NONE) {
+                                deviceId = intent.deviceId
+                                action = intent.action
+                                targetArgb = intent.targetArgb
+                                intent.action = ACTION_NONE
+                                if (action == ACTION_DROP && !intent.hasHostColor && !intent.benchHeld) {
+                                    intents.removeAt(i)
+                                }
+                                break
+                            }
+                        }
+                    }
+                    if (!doReleaseAll && action == ACTION_NONE) {
+                        drainScheduled.set(false)
+                        return
+                    }
+                }
+                if (doReleaseAll) {
+                    performReleaseAll()
+                } else {
+                    when (action) {
+                        ACTION_SHOW -> showColor(deviceId, targetArgb)
+                        ACTION_RELEASE -> bars.recordOf(deviceId)?.let(::releaseBar)
+                        ACTION_DROP -> bars.recordOf(deviceId)?.let(::drop)
+                    }
+                }
+            }
+        }
+
+        private fun intentOfLocked(deviceId: Int): PadIntent {
+            val existing = intents.recordOf(deviceId)
+            if (existing != null) return existing
+            val created = PadIntent(deviceId)
+            intents.add(created)
+            return created
         }
 
         private fun <T : PadRecord> List<T>.recordOf(deviceId: Int): T? {
@@ -219,28 +332,16 @@ class FrameworkLightGateway
             return null
         }
 
-        private fun rememberHostColor(
-            deviceId: Int,
-            argb: Int,
-            source: LightSource,
-        ) {
-            val hostColor = hostColors.recordOf(deviceId)
-            if (hostColor == null) hostColors += HostColor(deviceId, argb, source) else hostColor.remember(argb, source)
+        private fun performReleaseAll() {
+            // Every bar goes dark before any is closed, so no close finds a lit one to repaint.
+            var index = bars.size - 1
+            while (index >= 0) {
+                if (index < bars.size) turnOff(bars[index])
+                index--
+            }
+            for (i in bars.indices) bars[i].session.close()
+            bars.clear()
         }
-
-        private fun showAgain(hostColor: HostColor) {
-            hostColor.showing = true
-            if (isHeldByBench(hostColor.deviceId)) return
-            showColor(hostColor.deviceId, hostColor.argb)
-        }
-
-        private fun displace(hostColor: HostColor) {
-            hostColors.remove(hostColor)
-            if (isHeldByBench(hostColor.deviceId)) return
-            bars.recordOf(hostColor.deviceId)?.let(::releaseBar)
-        }
-
-        private fun isHeldByBench(deviceId: Int): Boolean = benchHolds.recordOf(deviceId) != null
 
         private fun showColor(
             deviceId: Int,
@@ -274,7 +375,14 @@ class FrameworkLightGateway
         // a bar is closed only when no other bar is lit, and turned off and kept for its next color
         // until then.
         private fun releaseBar(bar: Bar) {
-            val anotherBarIsLit = bars.any { it !== bar && it.isLit }
+            var anotherBarIsLit = false
+            for (i in bars.indices) {
+                val other = bars[i]
+                if (other !== bar && other.isLit) {
+                    anotherBarIsLit = true
+                    break
+                }
+            }
             if (anotherBarIsLit) turnOff(bar) else drop(bar)
         }
 
@@ -283,6 +391,14 @@ class FrameworkLightGateway
         private fun drop(bar: Bar) {
             bars.remove(bar)
             bar.session.close()
+        }
+
+        private companion object {
+            const val INITIAL_PADS = 4
+            const val ACTION_NONE = 0
+            const val ACTION_SHOW = 1
+            const val ACTION_RELEASE = 2
+            const val ACTION_DROP = 3
         }
     }
 

@@ -123,6 +123,7 @@ enum ReadingSlot : uint8_t {
     SLOT_DECODER_SPENT,
     SLOT_BEHIND,
     SLOT_SHOWN_PER_SECOND,
+    SLOT_DECODE_US,
     SLOT_COUNT,
 };
 
@@ -278,6 +279,7 @@ JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_readViewe
     out[SLOT_DECODER_SPENT] = r.decoderSpent ? 1 : 0;
     out[SLOT_BEHIND] = r.behind ? 1 : 0;
     out[SLOT_SHOWN_PER_SECOND] = asLong(r.shownPerSecond);
+    out[SLOT_DECODE_US] = asLong(r.decodeUs);
     env->SetLongArrayRegion(into, 0, static_cast<jsize>(SLOT_COUNT), out.data());
 }
 

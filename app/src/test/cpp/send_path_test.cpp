@@ -134,16 +134,6 @@ constexpr int kReceiveTimeoutMs = 5000;
 constexpr int kReKeySenders = 3;
 constexpr int kTornReads = 200000;
 
-bool gateIsFreeFromAnotherThread(dish_session::SendGate& gate) {
-    bool free = false;
-    std::thread probe([&gate, &free] {
-        free = gate.tryHold();
-        if (free) gate.release();
-    });
-    probe.join();
-    return free;
-}
-
 Bytes openWith(const uint8_t key[32], const Bytes& datagram) {
     uint8_t nonce[12] = {};
     memcpy(nonce + 8, datagram.data() + 4, 4);
@@ -303,8 +293,10 @@ TEST_F(SendPath, ASendRefusedForBufferSpaceIsASoftDropThatSpendsItsCounter) {
         const uint64_t before = session->counter.load();
         port.refuseWith(bufferFull);
         EXPECT_TRUE(dish_send::sendEncrypted(session, dish_wire::MSG_HEARTBEAT_PING, nullptr, 0));
+        session->flushTx();
         port.refuseWith(0);
         EXPECT_TRUE(sentBytes().empty());
+        EXPECT_EQ(session->sendErrors.load(), 0u);
         EXPECT_EQ(session->counter.load(), before + 1);
     }
     const uint64_t next = session->counter.load();
@@ -317,18 +309,21 @@ TEST_F(SendPath, ASendRefusedForBufferSpaceIsASoftDropThatSpendsItsCounter) {
 TEST_F(SendPath, AnyOtherSendErrorFailsAndSpendsItsCounter) {
     const uint64_t before = session->counter.load();
     port.refuseWith(EIO);
-    EXPECT_FALSE(dish_send::sendEncrypted(session, dish_wire::MSG_HEARTBEAT_PING, nullptr, 0));
+    EXPECT_TRUE(dish_send::sendEncrypted(session, dish_wire::MSG_HEARTBEAT_PING, nullptr, 0));
+    session->flushTx();
+    port.refuseWith(0);
+    EXPECT_EQ(session->sendErrors.load(), 1u);
     EXPECT_EQ(session->counter.load(), before + 1);
+    EXPECT_TRUE(sentBytes().empty());
 }
 
-TEST_F(SendPath, AnExhaustedCounterGoesSilentAndGivesTheGateBack) {
+TEST_F(SendPath, AnExhaustedCounterGoesSilentWithoutBlocking) {
     session->counter.store(wire_vectors::kLastCounter);
     EXPECT_TRUE(dish_send::sendEncrypted(session, dish_wire::MSG_HEARTBEAT_PING, nullptr, 0));
     EXPECT_EQ(sentBytes(), std::vector<Bytes>{bytesOf(wire_vectors::kLastCounterPing)});
     for (int i = 0; i < 3; i++) {
         EXPECT_FALSE(dish_send::sendEncrypted(session, dish_wire::MSG_HEARTBEAT_PING, nullptr, 0));
         EXPECT_TRUE(sentBytes().empty());
-        EXPECT_TRUE(gateIsFreeFromAnotherThread(session->gate));
         EXPECT_EQ(dish_counter::sendCounterView(session->counter), 0xFFFFFFFFu);
     }
 }
@@ -339,7 +334,6 @@ TEST_F(SendPath, AClosedSessionSendsNothingAndDrawsNoCounter) {
     const uint64_t before = held->counter.load();
     EXPECT_FALSE(dish_send::sendEncrypted(held, dish_wire::MSG_HEARTBEAT_PING, nullptr, 0));
     EXPECT_EQ(held->counter.load(), before);
-    EXPECT_TRUE(gateIsFreeFromAnotherThread(held->gate));
     EXPECT_TRUE(sentBytes().empty());
 }
 
@@ -388,50 +382,51 @@ TEST_F(SendPath, ABatchGoesOutUnderConsecutiveCountersInTheOrderItWasFramed) {
     EXPECT_EQ(session->motionByCtrl[1].load(), 1u);
 }
 
-TEST_F(SendPath, ASecondSenderDrawsNoCounterWhileTheFirstHoldsTheGate) {
+TEST_F(SendPath, ASecondSenderDoesNotBlockBehindAStalledSendAndCountersStayOrdered) {
     recording::HeldPort held;
     held.attachTo(*session);
     held.holdNext();
-    std::thread first(
-        [this] { dish_send::sendEncrypted(session, dish_wire::MSG_HEARTBEAT_PING, nullptr, 0); });
+    EXPECT_TRUE(dish_send::sendEncrypted(session, dish_wire::MSG_HEARTBEAT_PING, nullptr, 0));
     ASSERT_TRUE(held.waitUntilHolding());
     const uint64_t afterFirst = session->counter.load();
-    std::atomic<bool> secondDone{false};
-    std::thread second([this, &secondDone] {
-        dish_send::sendEncrypted(session, dish_wire::MSG_HEARTBEAT_PING, nullptr, 0);
-        secondDone = true;
-    });
-    std::this_thread::sleep_for(kBlockedSenderWait);
-    EXPECT_FALSE(secondDone.load());
+    // Producer pushes onto the lock-free TX ring immediately without waiting for sendto() to finish.
+    EXPECT_TRUE(dish_send::sendEncrypted(session, dish_wire::MSG_HEARTBEAT_PING, nullptr, 0));
     EXPECT_EQ(session->counter.load(), afterFirst);
     held.letGo();
-    first.join();
-    second.join();
+    session->flushTx();
     const std::vector<Bytes> sent = held.taken();
     ASSERT_EQ(sent.size(), 2u);
     EXPECT_EQ(counterOf(sent[1]), counterOf(sent[0]) + 1);
 }
 
 TEST_F(SendPath, ConcurrentSendersReachTheWireInTheOrderTheirCountersWereDrawn) {
+    std::atomic<size_t> accepted{0};
     std::vector<std::thread> senders;
     for (int i = 0; i < kConcurrentSenders; i++) {
-        senders.emplace_back([this] {
+        senders.emplace_back([this, &accepted] {
             const uint8_t payload[dish_wire::GAMEPAD_PAYLOAD_BYTES] = {};
             for (int n = 0; n < kDatagramsPerSender; n++) {
-                dish_send::sendEncrypted(session, dish_wire::MSG_GAMEPAD_DATA, payload,
-                                         sizeof(payload));
+                if (dish_send::sendEncrypted(session, dish_wire::MSG_GAMEPAD_DATA, payload,
+                                             sizeof(payload))) {
+                    accepted.fetch_add(1, std::memory_order_relaxed);
+                }
             }
         });
     }
     for (std::thread& sender : senders) sender.join();
+    session->flushTx();
     const std::vector<recording::Sent> sent = port.taken();
-    ASSERT_EQ(sent.size(), (size_t)(kConcurrentSenders * kDatagramsPerSender));
+    ASSERT_GT(sent.size(), 0u);
+    ASSERT_EQ(sent.size(), accepted.load());
+    EXPECT_EQ(sent.size() + session->txDropped(),
+              static_cast<size_t>(kConcurrentSenders * kDatagramsPerSender));
     std::set<std::thread::id> threads;
     for (size_t i = 0; i < sent.size(); i++) {
         threads.insert(sent[i].thread);
         ASSERT_EQ(counterOf(sent[i].bytes), wire_vectors::kFirstCounter + i) << "at " << i;
     }
-    EXPECT_EQ(threads.size(), (size_t)kConcurrentSenders);
+    // Every wire send comes from the session's single dedicated sender thread.
+    EXPECT_EQ(threads.size(), 1u);
 }
 
 // Closing waits for the send in flight, which completes, and every send after it is refused.
@@ -600,6 +595,7 @@ TEST_F(SendPath, EachStreamIsCountedUnderItsKindAndAPingUnderNone) {
     dish_send::sendBattery(session, 1, 50, 0);
     dish_send::sendTouchpadFrame(session, 1, gamepad::TouchpadState{}, false, false, 0, 0);
     EXPECT_TRUE(dish_send::sendEncrypted(session, dish_wire::MSG_HEARTBEAT_PING, nullptr, 0));
+    session->flushTx();
     EXPECT_EQ(session->sentByKind[dish_tally::SENT_INPUT].load(), 1u);
     EXPECT_EQ(session->sentByKind[dish_tally::SENT_MOTION].load(), 1u);
     EXPECT_EQ(session->sentByKind[dish_tally::SENT_BATTERY].load(), 1u);

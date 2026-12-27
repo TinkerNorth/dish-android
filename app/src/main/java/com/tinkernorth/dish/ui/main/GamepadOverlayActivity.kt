@@ -36,7 +36,6 @@ import com.tinkernorth.dish.hotpath.overlay.ResendPacer
 import com.tinkernorth.dish.hotpath.overlay.TouchpadReportBuffer
 import com.tinkernorth.dish.hotpath.overlay.TouchpadState
 import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
-import com.tinkernorth.dish.source.sensor.MotionRateLimiter
 import com.tinkernorth.dish.source.sensor.MotionStreamState
 import com.tinkernorth.dish.source.sensor.PhoneBatterySource
 import com.tinkernorth.dish.source.sensor.PhoneMotionSource
@@ -111,6 +110,7 @@ class GamepadOverlayActivity :
 
     private lateinit var motionSource: PhoneMotionSource
     private lateinit var batterySource: PhoneBatterySource
+    private lateinit var virtualMotionCounter: java.util.concurrent.atomic.AtomicLong
 
     private var optionsMenu: Menu? = null
     private var motionDialog: AlertDialog? = null
@@ -139,6 +139,7 @@ class GamepadOverlayActivity :
         // Supplier re-reads live rotation on each start(); landscape may resolve to ROTATION_90 or ROTATION_270.
         motionSource = PhoneMotionSource(sensorManager, rotationSupplier = ::currentRotation)
         batterySource = PhoneBatterySource(applicationContext)
+        virtualMotionCounter = inputRateStore.motionCounterFor(VIRTUAL_SLOT_ID)
         repaintFrom(currentMotionPaint())
 
         observeMotionPaint()
@@ -308,25 +309,30 @@ class GamepadOverlayActivity :
     ) {
         val open = motionGateOpen(capability, summary)
         if (open && !motionSource.isStreaming) {
-            motionSource.start(::forwardVirtualMotion)
+            motionSource.startPrimitive(::forwardVirtualMotion)
         } else if (!open && motionSource.isStreaming) {
             motionSource.stop()
         }
     }
 
     private fun forwardVirtualMotion(
-        sample: MotionRateLimiter.MotionSample,
+        gyroX: Short,
+        gyroY: Short,
+        gyroZ: Short,
+        accelX: Short,
+        accelY: Short,
+        accelZ: Short,
         deltaUs: Int,
     ) {
-        inputRateStore.recordMotionSample(VIRTUAL_SLOT_ID)
+        virtualMotionCounter.incrementAndGet()
         telemetrySink()?.sendMotion(
             VIRTUAL_SLOT_ID,
-            sample.gyroX,
-            sample.gyroY,
-            sample.gyroZ,
-            sample.accelX,
-            sample.accelY,
-            sample.accelZ,
+            gyroX,
+            gyroY,
+            gyroZ,
+            accelX,
+            accelY,
+            accelZ,
             deltaUs,
         )
     }
@@ -444,22 +450,18 @@ class GamepadOverlayActivity :
         }
     }
 
-    // A null report means the persona has no descriptor yet, which is a link that is up but not
-    // ready; dropping the frame is right, the next one carries the same state.
     private fun sendBluetoothReport(state: GamepadTouchView.GamepadState) {
-        val report =
-            btRegistry.buildReport(
-                connectionId,
-                state.buttons,
-                state.hatSwitch,
-                state.leftX,
-                state.leftY,
-                state.rightX,
-                state.rightY,
-                state.leftTrigger,
-                state.rightTrigger,
-            ) ?: return
-        btRegistry.sendReport(connectionId, report)
+        btRegistry.dispatchHidReport(
+            connectionId,
+            state.buttons,
+            state.hatSwitch,
+            state.leftX,
+            state.leftY,
+            state.rightX,
+            state.rightY,
+            state.leftTrigger,
+            state.rightTrigger,
+        )
     }
 
     // Moonlight's low-16 button flags share XInput's bit layout, so the XUSB

@@ -66,7 +66,7 @@ TEST_F(SessionTable, ClosingASessionRetiresItForEveryoneStillHoldingIt) {
     dish_session::SessionTable table;
     const int handle = table.open("127.0.0.1", kSatellitePort);
     const dish_session::SessionRef held = table.find(handle);
-    held->audio[3];
+    const uint32_t epochBefore = held->audioEpoch.load();
     held->heartbeat.start([held] {
         while (held->heartbeat.running()) std::this_thread::sleep_for(kHeartbeatSlice);
     });
@@ -76,8 +76,8 @@ TEST_F(SessionTable, ClosingASessionRetiresItForEveryoneStillHoldingIt) {
     const dish_session::Material m = dish_session::readMaterial(*held);
     EXPECT_EQ(m.handle, 0);
     EXPECT_EQ(m.sock, -1);
-    EXPECT_EQ(held->audioHandle, 0);
-    EXPECT_TRUE(held->audio.empty());
+    EXPECT_EQ(held->audioHandle.load(), 0);
+    EXPECT_GT(held->audioEpoch.load(), epochBefore);
     EXPECT_FALSE(held->heartbeat.running());
     EXPECT_FALSE(dish_send::sendEncrypted(held, dish_wire::MSG_HEARTBEAT_PING, nullptr, 0));
     table.close(handle);
@@ -93,7 +93,7 @@ TEST_F(SessionTable, NewConnectionParamsRestartTheCountersTheGuardAndTheAudio) {
     s->connectionAlive.store(false);
     s->heartbeatAck.store(dish_session::packHeartbeatAck(true, 2, 5, 6));
     s->closeReason.store(2);
-    s->audio[1];
+    const uint32_t epochBefore = s->audioEpoch.load();
 
     const Key key = keyOf(0x30);
     dish_session::setConnectionParams(s, kToken, key.bytes, 2);
@@ -114,7 +114,7 @@ TEST_F(SessionTable, NewConnectionParamsRestartTheCountersTheGuardAndTheAudio) {
     EXPECT_EQ(dish_session::heartbeatAckActiveControllers(packed), -1);
     EXPECT_EQ(s->closeReason.load(), -1);
     EXPECT_EQ(s->protocolVersion.load(), 2);
-    EXPECT_TRUE(s->audio.empty());
+    EXPECT_GT(s->audioEpoch.load(), epochBefore);
 }
 
 TEST_F(SessionTable, ParamsForAClosedSessionChangeNothing) {
@@ -137,10 +137,10 @@ TEST_F(SessionTable, ClearingTheRttWindowsReachesEverySession) {
     hotpath::addRttSample(&table.find(a)->rtt, 1000, 2000);
     hotpath::addRttSample(&table.find(b)->rtt, 1000, 2000);
     hotpath::setEnabled(false);
-    ASSERT_EQ(table.find(a)->rtt.count, 1u);
+    ASSERT_EQ(table.find(a)->rtt.sampleCount(), 1u);
     table.clearRtt();
-    EXPECT_EQ(table.find(a)->rtt.count, 0u);
-    EXPECT_EQ(table.find(b)->rtt.count, 0u);
+    EXPECT_EQ(table.find(a)->rtt.sampleCount(), 0u);
+    EXPECT_EQ(table.find(b)->rtt.sampleCount(), 0u);
 }
 
 TEST_F(SessionTable, AFullTableRefusesTheNextSessionUntilOneCloses) {
@@ -173,7 +173,7 @@ TEST_F(SessionTable, ASessionInAReusedEntryStartsFresh) {
     old->sentByKind[dish_tally::SENT_BATTERY].store(5);
     old->receivedByKind[dish_tally::RECEIVED_RUMBLE].store(6);
     old->protocolVersion.store(3);
-    old->audio[0];
+    const uint32_t oldEpoch = old->audioEpoch.load();
     table.close(first);
     const int second = table.open("127.0.0.1", kSatellitePort);
     const dish_session::SessionRef s = table.find(second);
@@ -186,8 +186,8 @@ TEST_F(SessionTable, ASessionInAReusedEntryStartsFresh) {
     EXPECT_EQ(s->sentByKind[dish_tally::SENT_BATTERY].load(), 0u);
     EXPECT_EQ(s->receivedByKind[dish_tally::RECEIVED_RUMBLE].load(), 0u);
     EXPECT_EQ(s->protocolVersion.load(), 1);
-    EXPECT_EQ(s->audioHandle, second);
-    EXPECT_TRUE(s->audio.empty());
+    EXPECT_EQ(s->audioHandle.load(), second);
+    EXPECT_GT(s->audioEpoch.load(), oldEpoch);
 }
 
 TEST_F(SessionTable, TheScreenGrantAndItsEpochEndWithTheSessionsKeys) {

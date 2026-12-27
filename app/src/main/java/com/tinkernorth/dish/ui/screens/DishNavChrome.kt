@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +40,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasurePolicy
@@ -227,6 +229,8 @@ private fun DishNavigationRail(
                 .windowInsetsPadding(windowInsets)
                 .width(NAV_RAIL_WIDTH)
                 .selectableGroup()
+                .focusRestorer()
+                .focusGroup()
                 .verticalScroll(rememberScrollState())
                 .padding(vertical = DishSpace.s2, horizontal = DishSpace.s1),
     ) {
@@ -401,7 +405,8 @@ private fun DishChromeScaffoldBody(
                 modifier =
                     Modifier
                         .layoutId(SLOT_CONTENT)
-                        .consumeWindowInsets(consumedInsets),
+                        .consumeWindowInsets(consumedInsets)
+                        .focusGroup(),
             ) {
                 BottomChromeClearanceProvider(
                     dockHeightPxState = dockHeightPxState,

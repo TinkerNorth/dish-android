@@ -56,7 +56,14 @@ private fun collectSatellitePcCards(
                 if (row.summary.live == LinkState.Found) found.add(card) else paired.add(card)
             }
             is SatelliteRow.Discovered ->
-                found.add(satelliteDiscoveredCardUi(context, row.server, satelliteConnectionIdFor(row.server) == selectedId))
+                found.add(
+                    satelliteDiscoveredCardUi(
+                        context = context,
+                        server = row.server,
+                        selected = satelliteConnectionIdFor(row.server) == selectedId,
+                        awaitingApproval = row.awaitingApproval,
+                    ),
+                )
             is SatelliteRow.Empty -> Unit
         }
     }
@@ -117,7 +124,14 @@ internal fun pcDetailUiForPlatform(
     return when {
         satKnown != null && isTelevision -> satelliteDetailUiForTv(context, satKnown, fingerprint)
         satKnown != null -> satelliteDetailUi(context, satKnown, state.padNames, fingerprint, canPinShortcut)
-        satDisc != null -> discoveredPcDetailUi(satelliteDiscoveredCardUi(context, satDisc.server))
+        satDisc != null ->
+            discoveredPcDetailUi(
+                satelliteDiscoveredCardUi(
+                    context = context,
+                    server = satDisc.server,
+                    awaitingApproval = satDisc.awaitingApproval,
+                ),
+            )
         !isTelevision && moonKnown != null -> moonlightDetailUi(context, moonKnown, state.padNames, canPinShortcut)
         !isTelevision && moonDisc != null -> discoveredPcDetailUi(moonlightDiscoveredCardUi(context, moonDisc.host))
         !isTelevision && btSummary != null -> {

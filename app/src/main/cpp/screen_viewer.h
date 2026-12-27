@@ -43,6 +43,7 @@ struct ViewerReading {
     uint64_t framesRepaired = 0;
     uint64_t roundTripUs = UNKNOWN_US;
     uint64_t latencyUs = UNKNOWN_US;
+    uint64_t decodeUs = UNKNOWN_US;
     uint64_t bitsPerSecond = 0;
     uint64_t shownPerSecond = 0;
 };

@@ -156,9 +156,18 @@ class ConnectionsComposer
             val rememberedById = satellites.remembered.associateBy { it.id }
             val satIds = (rememberedById.keys + satellites.connections.keys).toSet()
             for (id in satIds) {
+                val conn = satellites.connections[id]
+                // Never promote an unpaired in-flight discovery/pairing session into Paired
+                // (SatelliteRow.Known) before a sharedKey is saved or the session goes Live.
+                val isPairedOrLive =
+                    id in rememberedById ||
+                        store.satelliteSharedKey(id) != null ||
+                        conn?.state?.value == SatelliteSessionState.Live ||
+                        conn?.state?.value == SatelliteSessionState.Faltering
+                if (!isPairedOrLive) continue
                 buildSatelliteSummary(
                     id = id,
-                    conn = satellites.connections[id],
+                    conn = conn,
                     remembered = rememberedById[id],
                     boundSlotIds = boundSlotsByConnId[id].orEmpty(),
                     types = slots.types,

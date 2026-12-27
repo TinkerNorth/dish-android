@@ -329,3 +329,36 @@ TEST(OutputWorker, APostIsWrittenAtOnceWhileARefreshIsFarOff) {
     EXPECT_LT(Clock::now() - posted, kPromptWrite);
     worker.stop();
 }
+
+TEST(OutputWorker, TimedRumbleStopsAutomaticallyOnTheWorkerWithoutAnExternalTimer) {
+    FakeDevice device;
+    dish_usb::OutputWorker worker;
+    worker.start(kPad, device);
+    worker.postRumble(kPad, 30000, 15000, 35);
+    const std::vector<std::string> writes = device.writesUpTo("rumble 0/0");
+    EXPECT_EQ(writes, (std::vector<std::string>{"rumble 30000/15000", "rumble 0/0"}));
+    worker.stop();
+}
+
+TEST(OutputWorker, TimedTriggerRumbleStopsAutomaticallyOnTheWorker) {
+    FakeDevice device;
+    dish_usb::OutputWorker worker;
+    worker.start(kPad, device);
+    worker.postTriggerRumble(kPad, 20000, 10000, 35);
+    const std::vector<std::string> writes = device.writesUpTo("trigger 0/0");
+    EXPECT_EQ(writes, (std::vector<std::string>{"trigger 20000/10000", "trigger 0/0"}));
+    worker.stop();
+}
+
+TEST(OutputWorker, ExplicitZeroRumbleCancelsAPendingStopTimer) {
+    FakeDevice device;
+    dish_usb::OutputWorker worker;
+    worker.start(kPad, device);
+    worker.postRumble(kPad, 1000, 2000, 120);
+    ASSERT_EQ(device.writesUpTo("rumble 1000/2000").back(), "rumble 1000/2000");
+    worker.postRumble(kPad, 0, 0, 0);
+    ASSERT_EQ(device.writesUpTo("rumble 0/0").back(), "rumble 0/0");
+    std::this_thread::sleep_for(std::chrono::milliseconds(160));
+    EXPECT_EQ(device.writes(), (std::vector<std::string>{"rumble 1000/2000", "rumble 0/0"}));
+    worker.stop();
+}

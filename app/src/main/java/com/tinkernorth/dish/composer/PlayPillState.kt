@@ -8,13 +8,12 @@ import com.tinkernorth.dish.core.model.EndedPart
 import com.tinkernorth.dish.core.model.EndedViewing
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.ScreenApp
-import com.tinkernorth.dish.core.model.ScreenAppKind
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.source.screen.PcScreen
 import com.tinkernorth.dish.source.screen.ViewerPhase
 import kotlin.math.roundToInt
 
-/** Touch control layer shown over a PC's picture on phones and tablets (D-91). */
+/** Touch control layer shown over a PC's picture on phones and tablets (D-91, D-96). */
 enum class PlayLayer {
     NONE,
     GAMEPAD,
@@ -69,14 +68,16 @@ data class FittedPictureSize(
     val height: Int,
 )
 
-const val PLAY_PILL_AUTO_HIDE_MS = 3_000L
+const val PLAY_OVERLAY_AUTO_HIDE_MS = 4_000L
+const val PLAY_CLOSE_GRACE_MS = 8_000L
+const val PLAY_PILL_AUTO_HIDE_MS = PLAY_OVERLAY_AUTO_HIDE_MS
 const val PLAY_PILL_TRANSIENT_STATUS_MS = 3_000L
-const val PLAY_PILL_CLOSING_TIMEOUT_MS = 10_000L
+const val PLAY_PILL_CLOSING_TIMEOUT_MS = PLAY_CLOSE_GRACE_MS
 const val STILL_PICTURE_SLEEP_MS = 10 * 60 * 1_000L
 
 /**
- * Resolves the single status line shown in the Play pill over a picture, in the exact priority
- * order defined by `docs/patterns/play-surfaces.md` (D-91). Returns null when all is well.
+ * Resolves the single non-blocking status banner shown over live video in exact D-96 priority
+ * order (1..8). Returns null at rest when streaming is healthy so zero chrome obscures the picture.
  */
 fun playPillStatusFor(input: PlayPillInput): PlayPillStatus? =
     when {
@@ -89,7 +90,7 @@ fun playPillStatusFor(input: PlayPillInput): PlayPillStatus? =
         input.closingActive ->
             PlayPillStatus(PlayPillMessageKind.CLOSING, PlayPillTone.PROGRESS)
         input.stillRunningVisible ->
-            PlayPillStatus(PlayPillMessageKind.STILL_RUNNING, PlayPillTone.MUTED)
+            PlayPillStatus(PlayPillMessageKind.STILL_RUNNING, PlayPillTone.WARNING)
         input.soundFailedVisible ->
             PlayPillStatus(PlayPillMessageKind.SOUND_FAILED, PlayPillTone.MUTED)
         input.soundOffVisible ->
@@ -100,8 +101,9 @@ fun playPillStatusFor(input: PlayPillInput): PlayPillStatus? =
     }
 
 /**
- * Over a picture, the pill stays visible while it has something to say, while its menu is open,
- * or while a screen reader is active; otherwise it hides after [PLAY_PILL_AUTO_HIDE_MS].
+ * Over a picture, transient status banners stay visible while active, while the Command Overlay
+ * pauses its 4 s auto-hide when pointer-hovered, keyboard-focused (non-TV), confirmation dialog
+ * open, or a screen reader is active (D-96).
  */
 fun playPillStaysVisible(
     hasStatus: Boolean,
@@ -117,13 +119,7 @@ fun playPillMenuFor(
 ): PlayPillMenuSpec {
     val viewingSoundHere = screen?.viewing?.sound == true
     val soundSupported = hostFeatures?.sound != false
-    val currentAppId = screen?.state?.app?.id
-    val currentApp =
-        currentAppId?.let { id ->
-            screen.state.apps
-                .firstOrNull { it.id == id }
-                ?.takeIf { it.kind != ScreenAppKind.DESKTOP }
-        }
+    val currentApp = closeableAppFor(screen)
     return PlayPillMenuSpec(
         activeLayer = layer,
         showSoundHere = !viewingSoundHere,

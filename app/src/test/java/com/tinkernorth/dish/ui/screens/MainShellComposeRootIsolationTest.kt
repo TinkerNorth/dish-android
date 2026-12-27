@@ -14,6 +14,7 @@ import com.tinkernorth.dish.composer.LinkState
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
+import com.tinkernorth.dish.source.connection.ConnectionError
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
@@ -379,9 +380,16 @@ class MainShellComposeRootIsolationTest {
             assertTrue((pairings.last()?.expiresAtElapsedMs ?: 0L) > 0L)
             assertEquals(chromeAfterInitial, chromeStates.size)
 
-            controller.onPairingError("Wrong PIN")
+            controller.onPairingError("Wrong PIN", ConnectionError.PairingRefused("Wrong PIN"))
+            dispatcher.scheduler.runCurrent()
+            assertTrue("Path A PIN error must preserve Path B countdown", (pairings.last()?.expiresAtElapsedMs ?: 0L) > 0L)
+            assertTrue("Path A PIN error must keep awaitingApproval", pairings.last()?.awaitingApproval == true)
+            assertEquals(chromeAfterInitial, chromeStates.size)
+
+            controller.onPairingError("Timed out", ConnectionError.ApprovalTimedOut)
             dispatcher.scheduler.runCurrent()
             assertNull(pairings.last()?.expiresAtElapsedMs)
+            assertFalse(pairings.last()?.awaitingApproval == true)
             assertEquals(chromeAfterInitial, chromeStates.size)
 
             controller.handle(ShellIntent.OpenAddAddressSheet)

@@ -2,17 +2,20 @@
 
 package com.tinkernorth.dish.source.sensor
 
+import com.tinkernorth.dish.architecture.testing.fewestAllocatedBytesDuring
+import com.tinkernorth.dish.architecture.testing.freshAppInstanceOf
 import com.tinkernorth.dish.source.sensor.MotionRateLimiter.MotionSample
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.function.LongSupplier
 
 class MotionRateLimiterTest {
     private val emitted = mutableListOf<Pair<MotionSample, Int>>()
     private val emit = MotionRateLimiter.Emit { s, dt -> emitted += s to dt }
 
-    private fun limiter(nowUs: () -> Long) = MotionRateLimiter(nowUs)
+    private fun limiter(nowUs: () -> Long) = MotionRateLimiter(MotionRateLimiter.Clock(nowUs))
 
     private val anySample = MotionSample(1, 2, 3, 4, 5, 6)
 
@@ -120,6 +123,18 @@ class MotionRateLimiterTest {
     }
 
     @Test
+    fun `admitDeltaUs admits without allocating across steady-state motion bursts`() {
+        val cycle = freshAppInstanceOf(MotionAdmitCycle::class.java)
+        val run = cycle as Runnable
+        repeat(WARMUP_CYCLES) { run.run() }
+
+        val allocated = fewestAllocatedBytesDuring(MEASURED_RUNS, run::run)
+
+        assertTrue("motion samples admitted", (cycle as LongSupplier).asLong > 0L)
+        assertEquals("expected zero bytes allocated on admitDeltaUs", 0L, allocated)
+    }
+
+    @Test
     fun `clearAll wipes every controller`() {
         var now = 0L
         val rl = limiter { now }
@@ -133,4 +148,29 @@ class MotionRateLimiterTest {
         assertEquals(0, emitted[2].second)
         assertEquals(0, emitted[3].second)
     }
+
+    private companion object {
+        const val WARMUP_CYCLES = 20
+        const val MEASURED_RUNS = 3
+    }
+}
+
+private const val MOTION_ADMIT_CYCLES = 2000
+
+private class MotionAdmitCycle :
+    Runnable,
+    LongSupplier {
+    private var nowUs = 0L
+    private val limiter = MotionRateLimiter(MotionRateLimiter.Clock { nowUs })
+    private var admitted = 0L
+
+    override fun run() {
+        repeat(MOTION_ADMIT_CYCLES) {
+            nowUs += MotionRateLimiter.MIN_INTERVAL_US
+            val delta = limiter.admitDeltaUs(0)
+            if (delta != MotionRateLimiter.RATE_LIMITED) admitted += delta
+        }
+    }
+
+    override fun getAsLong(): Long = admitted
 }

@@ -165,16 +165,18 @@ class PhysicalInputNative
             syntheticDeviceId: Int,
             strong: Int,
             weak: Int,
+            durationMs: Int = 0,
         ) {
-            UsbDirectNative.sendUsbRumble(syntheticDeviceId, strong, weak)
+            UsbDirectNative.sendUsbRumble(syntheticDeviceId, strong, weak, durationMs)
         }
 
         fun sendUsbTriggerRumble(
             syntheticDeviceId: Int,
             leftMagnitude: Int,
             rightMagnitude: Int,
+            durationMs: Int = 0,
         ) {
-            UsbDirectNative.sendUsbTriggerRumble(syntheticDeviceId, leftMagnitude, rightMagnitude)
+            UsbDirectNative.sendUsbTriggerRumble(syntheticDeviceId, leftMagnitude, rightMagnitude, durationMs)
         }
 
         fun sendUsbLightbar(

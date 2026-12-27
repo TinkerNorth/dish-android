@@ -10,6 +10,8 @@ import android.media.AudioTrack
 import android.util.Log
 import com.tinkernorth.dish.core.bestEffort
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.max
@@ -173,10 +175,11 @@ class AudioTrackSpeakerSink
          * audible click. Two windows is the whole cushion, which is the same 40 ms the reorder
          * window upstream already costs, so this adds no latency the stream did not have.
          *
-         * The lock is not for throughput, it is for lifetime: writes come from the native dispatch
-         * thread and [close] comes from the collector, and releasing an AudioTrack out from under a
-         * write in progress is a use-after-free in native code. Both sides are bounded (the write
-         * never blocks), so the lock is held for microseconds.
+         * Lifetime is coordinated with a lock-free atomic in-flight counter ([lifecycleState]): the
+         * single audio dispatch writer increments active writers before touching [track] and
+         * decrements on exit; [close] sets the closing bit and releases the track immediately if no
+         * write is in flight, or lets the exiting writer release it once its non-blocking write
+         * returns. Neither side ever holds a lock across `AudioTrack.stop()` or `release()`.
          */
         private class TrackSession(
             private val track: AudioTrack,
@@ -184,22 +187,22 @@ class AudioTrackSpeakerSink
             private val channels: Int,
             private val pairOffset: Int,
         ) : SpeakerPlayoutSession {
-            private val lock = Any()
+            private val lifecycleState = AtomicInteger(0)
+            private val released = AtomicBoolean(false)
             private var buffered = 0
             private var playing = false
-            private var closed = false
             private var reportedFailure = false
             private var lastSeenUnderruns = 0
             private val cushion = ShortArray(startThresholdSamples)
 
             // The wire's stereo window spread to the device's width, this lane's pair filled
             // and the rest left at zero. Reused across writes; the dispatch thread is the only
-            // writer and the lock covers the whole write.
+            // writer.
             private var spread = ShortArray(0)
 
-            override fun write(pcmStereo: ShortArray): Int =
-                synchronized(lock) {
-                    if (closed) return 0
+            override fun write(pcmStereo: ShortArray): Int {
+                if (!tryAcquireWriter()) return 0
+                try {
                     refillCushion()
                     val out = spreadToDevice(pcmStereo)
                     // WRITE_NON_BLOCKING accounts in whole frames, so a partial write never leaves
@@ -214,8 +217,25 @@ class AudioTrackSpeakerSink
                         return 0
                     }
                     if (!playing) startWhenPrimed(written)
-                    stereoSamplesWritten(written, channels)
+                    return stereoSamplesWritten(written, channels)
+                } finally {
+                    releaseWriter()
                 }
+            }
+
+            private fun tryAcquireWriter(): Boolean {
+                while (true) {
+                    val cur = lifecycleState.get()
+                    if ((cur and STATE_CLOSING_BIT) != 0) return false
+                    if (lifecycleState.compareAndSet(cur, cur + 1)) return true
+                }
+            }
+
+            private fun releaseWriter() {
+                if (lifecycleState.decrementAndGet() == STATE_CLOSING_BIT) {
+                    releaseTrackOnce()
+                }
+            }
 
             private fun spreadToDevice(pcmStereo: ShortArray): ShortArray {
                 if (channels == PlayoutLane.STEREO_CHANNELS) return pcmStereo
@@ -226,16 +246,20 @@ class AudioTrackSpeakerSink
             private fun startWhenPrimed(written: Int) {
                 buffered += written
                 if (buffered < startThresholdSamples) return
-                runCatching { track.play() }
-                    .onFailure { Log.w(TAG, "AudioTrack would not start: ${it.message}") }
+                try {
+                    track.play()
+                } catch (e: IllegalStateException) {
+                    Log.w(TAG, "AudioTrack would not start: ${e.message}")
+                }
                 playing = true
                 // Underruns from before playback started are not a drained cushion, so the
                 // baseline is taken here rather than at construction.
-                lastSeenUnderruns = runCatching { track.underrunCount }.getOrDefault(0)
+                lastSeenUnderruns = readUnderrunCountOrDefault(0)
             }
 
             private fun refillCushion() {
-                val underruns = runCatching { track.underrunCount }.getOrNull() ?: return
+                val underruns = readUnderrunCountOrDefault(UNDERRUN_UNAVAILABLE)
+                if (underruns == UNDERRUN_UNAVAILABLE) return
                 val refill =
                     refillSamples(
                         playing = playing,
@@ -248,14 +272,35 @@ class AudioTrackSpeakerSink
                 track.write(cushion, 0, refill, AudioTrack.WRITE_NON_BLOCKING)
             }
 
-            override fun close() {
-                synchronized(lock) {
-                    if (closed) return
-                    closed = true
-                    // stop() throws if the track already died under us; release() still has to run.
-                    bestEffort { track.stop() }
-                    track.release()
+            private fun readUnderrunCountOrDefault(fallback: Int): Int =
+                try {
+                    track.underrunCount
+                } catch (_: IllegalStateException) {
+                    fallback
                 }
+
+            override fun close() {
+                while (true) {
+                    val cur = lifecycleState.get()
+                    if ((cur and STATE_CLOSING_BIT) != 0) return
+                    if (lifecycleState.compareAndSet(cur, cur or STATE_CLOSING_BIT)) {
+                        if ((cur and STATE_ACTIVE_MASK) == 0) releaseTrackOnce()
+                        return
+                    }
+                }
+            }
+
+            private fun releaseTrackOnce() {
+                if (!released.compareAndSet(false, true)) return
+                // stop() throws if the track already died under us; release() still has to run.
+                bestEffort { track.stop() }
+                track.release()
+            }
+
+            private companion object {
+                const val STATE_CLOSING_BIT = Int.MIN_VALUE
+                const val STATE_ACTIVE_MASK = Int.MAX_VALUE
+                const val UNDERRUN_UNAVAILABLE = -1
             }
         }
 

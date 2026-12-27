@@ -16,7 +16,6 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-constexpr auto kStillWaiting = std::chrono::milliseconds(100);
 constexpr auto kWaitLimit = std::chrono::seconds(5);
 constexpr int kProducers = 3;
 constexpr uint16_t kReportsPerProducer = 5000;
@@ -133,24 +132,16 @@ TEST(BridgeQueue, AFullQueueDropsItsOldestReportAndCountsIt) {
     EXPECT_EQ(consumer.reports.back().wButtons, dish_bridge::BridgeQueue::REPORTS + 1);
 }
 
-TEST(BridgeQueue, AMuteEdgeIsNeverDroppedItsPresserWaitsForRoom) {
+TEST(BridgeQueue, AMuteEdgeDropsOldestWhenFullWithoutBlockingHotProducer) {
     dish_bridge::BridgeQueue queue;
     Recording consumer;
-    for (int32_t i = 0; i < (int32_t)dish_bridge::BridgeQueue::MIC_MUTE_EDGES; i++) {
-        queue.pushMicMute(i, true);
+    for (int32_t i = 0; i < (int32_t)dish_bridge::BridgeQueue::MIC_MUTE_EDGES + 2; i++) {
+        queue.pushMicMute(i, (i & 1) == 0);
     }
-    std::atomic<bool> pushed{false};
-    std::thread presser([&] {
-        queue.pushMicMute(99, false);
-        pushed = true;
-    });
-    std::this_thread::sleep_for(kStillWaiting);
-    EXPECT_FALSE(pushed.load());
-    queue.drain(consumer);
-    presser.join();
-    queue.drain(consumer);
-    ASSERT_EQ(consumer.order.size(), dish_bridge::BridgeQueue::MIC_MUTE_EDGES + 1);
-    EXPECT_EQ(consumer.order.back(), "m99-");
+    EXPECT_EQ(queue.drain(consumer), dish_bridge::BridgeQueue::MIC_MUTE_EDGES);
+    EXPECT_EQ(consumer.order.front(), "m2+");
+    EXPECT_EQ(consumer.order.back(),
+              "m" + std::to_string(dish_bridge::BridgeQueue::MIC_MUTE_EDGES + 1) + "-");
 }
 
 TEST(BridgeQueue, AStoppedQueueStillHandsOverWhatItHoldsThenEnds) {

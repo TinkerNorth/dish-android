@@ -44,6 +44,7 @@ class PhysicalMotionSource
             handler: Handler,
         ) {
             private val rateLimiter = MotionRateLimiter()
+            private val motionCounter = inputRateStore.motionCounterFor(slotId)
 
             private var accelX: Short = 0
             private var accelY: Short = 0
@@ -101,34 +102,25 @@ class PhysicalMotionSource
             }
 
             private fun onGyro(values: FloatArray) {
-                if (values.size < 3) return
-                if (!shouldEmitGyro(accel != null, accelSeen)) return
+                if (values.size < 3 || !shouldEmitGyro(accel != null, accelSeen)) return
                 val conn = reachable[slotId] ?: return
                 // A Moonlight host consumes motion only after MOTION_EVENT asked for it; a
                 // satellite sink always wants it (descriptor-advertised).
                 if (!conn.motionWanted(slotId)) return
 
-                val sample = sampleFrom(values)
-                rateLimiter.publish(deviceId, sample) { s, deltaUs -> send(conn, s, deltaUs) }
-            }
-
-            private fun sampleFrom(values: FloatArray) =
-                convertControllerSample(
-                    gyroX = values[0],
-                    gyroY = values[1],
-                    gyroZ = values[2],
-                    accelX = accelX,
-                    accelY = accelY,
-                    accelZ = accelZ,
+                val deltaUs = rateLimiter.admitDeltaUs(deviceId)
+                if (deltaUs == MotionRateLimiter.RATE_LIMITED) return
+                motionCounter.incrementAndGet()
+                conn.sendMotion(
+                    slotId,
+                    gyroRadToWire(values[0]),
+                    gyroRadToWire(values[1]),
+                    gyroRadToWire(values[2]),
+                    accelX,
+                    accelY,
+                    accelZ,
+                    deltaUs.toInt(),
                 )
-
-            private fun send(
-                conn: TelemetrySink,
-                s: MotionRateLimiter.MotionSample,
-                deltaUs: Int,
-            ) {
-                inputRateStore.recordMotionSample(slotId)
-                conn.sendMotion(slotId, s.gyroX, s.gyroY, s.gyroZ, s.accelX, s.accelY, s.accelZ, deltaUs)
             }
         }
 

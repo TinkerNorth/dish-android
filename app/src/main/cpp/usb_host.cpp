@@ -159,7 +159,7 @@ class BleOutput final : public dish_usb::OutputDevice {
     uint32_t refresh(const int64_t nowMs) override {
         const usbparsers::RefreshDue due = usbparsers::refreshDue(parser, feedback, nowMs);
         if (due.settings) {
-            writeSettingsRefresh();
+            writeSettingsRefresh(nowMs);
             feedback.settingsSentMs = nowMs;
         }
         if (due.rumble) writeRumble(nowMs);
@@ -171,18 +171,29 @@ class BleOutput final : public dish_usb::OutputDevice {
     usbparsers::FeedbackState feedback;
 
   private:
+    static constexpr int64_t kRefusalLogIntervalMs = 5000;
+
     void writeRumble(const int64_t nowMs) {
         feedback.rumbleSentMs = nowMs;
         usbparsers::BleWrite w;
         if (!usbparsers::buildSteamBleRumbleWrite(parser, feedback, w)) return;
-        if (!writeBle(padId, w)) LOGI("dev=%d Bluetooth LE rumble write refused", padId);
+        if (!writeBle(padId, w) && nowMs - lastRumbleRefusalLogMs_ >= kRefusalLogIntervalMs) {
+            lastRumbleRefusalLogMs_ = nowMs;
+            LOGI("dev=%d Bluetooth LE rumble write refused", padId);
+        }
     }
 
-    void writeSettingsRefresh() {
+    void writeSettingsRefresh(const int64_t nowMs) {
         usbparsers::BleWrite w;
         if (!usbparsers::buildSteamBleSettingsRefresh(parser, w)) return;
-        if (!writeBle(padId, w)) LOGI("dev=%d Bluetooth LE settings refresh refused", padId);
+        if (!writeBle(padId, w) && nowMs - lastRefreshRefusalLogMs_ >= kRefusalLogIntervalMs) {
+            lastRefreshRefusalLogMs_ = nowMs;
+            LOGI("dev=%d Bluetooth LE settings refresh refused", padId);
+        }
     }
+
+    int64_t lastRumbleRefusalLogMs_ = -kRefusalLogIntervalMs;
+    int64_t lastRefreshRefusalLogMs_ = -kRefusalLogIntervalMs;
 };
 
 struct DeviceCtx final : public dish_usb::ReportSink {
@@ -1206,15 +1217,16 @@ uint64_t getMotionCount(int32_t deviceId) {
 }
 
 // The feedback paths only post to the pad's output worker, which performs the OUT transfer.
-void sendRumble(int32_t syntheticDeviceId, uint16_t strong, uint16_t weak) {
+void sendRumble(int32_t syntheticDeviceId, uint16_t strong, uint16_t weak, uint16_t durationMs) {
     g_usbDevices.post(syntheticDeviceId, [&](dish_usb::OutputWorker& output) {
-        output.postRumble(syntheticDeviceId, strong, weak);
+        output.postRumble(syntheticDeviceId, strong, weak, durationMs);
     });
 }
 
-void sendTriggerRumble(int32_t syntheticDeviceId, uint16_t left, uint16_t right) {
+void sendTriggerRumble(int32_t syntheticDeviceId, uint16_t left, uint16_t right,
+                       uint16_t durationMs) {
     g_usbDevices.post(syntheticDeviceId, [&](dish_usb::OutputWorker& output) {
-        output.postTriggerRumble(syntheticDeviceId, left, right);
+        output.postTriggerRumble(syntheticDeviceId, left, right, durationMs);
     });
 }
 

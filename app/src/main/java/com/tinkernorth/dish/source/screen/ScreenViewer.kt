@@ -32,6 +32,7 @@ data class ViewerNumbers(
     // The latest round trip, and from the PC capturing a picture to it being shown; null until measured.
     val roundTripUs: Long? = null,
     val latencyUs: Long? = null,
+    val decodeUs: Long? = null,
     val bitsPerSecond: Long = 0,
     // Pictures shown in the last second.
     val shownPerSecond: Long = 0,

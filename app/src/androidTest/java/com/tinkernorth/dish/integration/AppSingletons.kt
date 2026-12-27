@@ -12,6 +12,7 @@ import com.tinkernorth.dish.composer.PlayComposer
 import com.tinkernorth.dish.composer.SlotBindingStores
 import com.tinkernorth.dish.composer.StreamingLifecycle
 import com.tinkernorth.dish.composer.StreamingServiceLiveness
+import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.repository.ConnectionStore
 import com.tinkernorth.dish.repository.SatelliteCatalogRepository
@@ -145,8 +146,22 @@ object AppSingletons {
         InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(context.packageName, PERMISSION)
     }
 
+    fun setDiscoveredServersForTest(servers: List<DiscoveredServer>) {
+        grab()
+        val flow = satellite.fieldValue("_discoveredServers")
+        flow.javaClass.getMethod("setValue", Any::class.java).invoke(flow, servers)
+    }
+
     fun resetConnections() {
         grab()
+        setDiscoveredServersForTest(emptyList())
+        InstrumentationRegistry
+            .getInstrumentation()
+            .targetContext
+            .getSharedPreferences("user_preferences", Context.MODE_PRIVATE)
+            .edit()
+            .remove("play_telemetry_hud_enabled")
+            .commit()
         screenController.stopAllImmediately()
         // Forget every id the manager knows about, from BOTH the live map and
         // the persisted list: a session that failed before it was remembered,

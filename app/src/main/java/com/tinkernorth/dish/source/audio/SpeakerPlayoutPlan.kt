@@ -85,9 +85,16 @@ fun speakerRouteKey(
     sessionHandle: Int,
     controllerIndex: Int,
     lane: PlayoutLane = PlayoutLane.SPEAKER,
+): Long = speakerRouteKey(sessionHandle, controllerIndex, if (lane === PlayoutLane.HAPTICS) 1 else 0)
+
+/** Primitive overload used on the 50 Hz audio dispatch thread (avoids Enum.ordinal). */
+fun speakerRouteKey(
+    sessionHandle: Int,
+    controllerIndex: Int,
+    laneCode: Int,
 ): Long =
     (sessionHandle.toLong() shl HANDLE_SHIFT) or
-        (lane.ordinal.toLong() shl Int.SIZE_BITS) or
+        ((laneCode and 1).toLong() shl Int.SIZE_BITS) or
         (controllerIndex.toLong() and INDEX_MASK)
 
 /**

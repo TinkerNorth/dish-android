@@ -280,4 +280,15 @@
     <string name="dish_update_satellite_on_the_pc_to_play_it">Actualiza Satellite en el PC para jugarlo.</string>
     <string name="dish_scan_this_code_or_open_the_address_on_another_device">Escanea este código o abre la dirección en otro dispositivo.</string>
     <string name="dish_qr_code_of_the_address">Código QR de la dirección</string>
+    <string name="dish_closes_s_on_the_pc_and_stops_the_stream">Cierra %1$s en el PC y detiene la transmisión.</string>
+    <string name="dish_force_close">Forzar cierre</string>
+    <string name="dish_force_close_s">¿Forzar cierre de %1$s?</string>
+    <string name="dish_leave_stream">Salir de la transmisión</string>
+    <string name="dish_mute">Silenciar</string>
+    <string name="dish_resume">Reanudar</string>
+    <string name="dish_stops_viewing_here_the_app_keeps_running_on_the_pc_so_you_can">Deja de ver aquí. La aplicación sigue ejecutándose en el PC para que puedas reanudar más tarde.</string>
+    <string name="dish_telemetry">Telemetría</string>
+    <string name="dish_unmute">Activar sonido</string>
+    <string name="dish_unsaved_progress_in_s_will_be_lost">Se perderá el progreso no guardado en %1$s.</string>
+    <string name="dish_s_is_still_running">%1$s sigue ejecutándose.</string>
 </resources>

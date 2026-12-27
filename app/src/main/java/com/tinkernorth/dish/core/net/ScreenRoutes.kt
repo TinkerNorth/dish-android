@@ -37,7 +37,12 @@ sealed class ScreenRoute(
 
     data class CloseApp(
         val app: String,
-    ) : ScreenRoute("DELETE", "$SCREEN_PATH/apps/${asPathSegment(app)}", WRITE_TIMEOUT_MS)
+        val force: Boolean = false,
+    ) : ScreenRoute(
+            "DELETE",
+            "$SCREEN_PATH/apps/${asPathSegment(app)}" + if (force) "?force=true" else "",
+            WRITE_TIMEOUT_MS,
+        )
 
     data object Targets : ScreenRoute("GET", "$SCREEN_PATH/targets", READ_TIMEOUT_MS)
 }

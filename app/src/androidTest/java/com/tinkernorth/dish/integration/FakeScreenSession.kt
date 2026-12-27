@@ -43,7 +43,19 @@ class FakeScreenSession(
 
     @Volatile private var streamingMedia: Boolean = false
 
+    @Volatile var holdCloseUntilForce: Boolean = false
+
+    @Volatile private var stillRunningAppId: String? = null
+
+    data class CloseRequest(
+        val appId: String,
+        val force: Boolean,
+    )
+
     val screenWrites = CopyOnWriteArrayList<JSONObject>()
+    val closeRequests = CopyOnWriteArrayList<CloseRequest>()
+
+    val runningAppId: String? get() = currentApp
 
     init {
         satellite.screenGranted = true
@@ -56,6 +68,7 @@ class FakeScreenSession(
         val ep = epoch.incrementAndGet()
         val appId = currentApp ?: "steam"
         currentApp = null
+        stillRunningAppId = null
         videoOn = "none"
         audioOn = "none"
         audioRoute = "picture"
@@ -73,18 +86,42 @@ class FakeScreenSession(
         method: String,
         path: String,
         body: String,
-    ): Pair<String, String> =
-        when {
-            method == "GET" && path == "/api/screen" -> "200 OK" to stateJson()
-            method == "POST" && path == "/api/screen" -> handleWrite(JSONObject(body))
-            method == "GET" && path == "/api/screen/cast-targets" ->
+    ): Pair<String, String> {
+        val plainPath = path.substringBefore('?')
+        val query = path.substringAfter('?', missingDelimiterValue = "")
+        return when {
+            method == "GET" && plainPath == "/api/screen" -> "200 OK" to stateJson()
+            method == "POST" && plainPath == "/api/screen" -> handleWrite(JSONObject(body))
+            method == "GET" && plainPath == "/api/screen/cast-targets" ->
                 "200 OK" to """{"targets":[{"id":"tv-1","name":"Living Room TV"}]}"""
-            method == "POST" && path.startsWith("/api/screen/apps/") && path.endsWith("/close") -> {
-                epoch.incrementAndGet()
-                "200 OK" to stateJson()
+            method == "DELETE" && plainPath.startsWith("/api/screen/apps/") ->
+                handleCloseApp(plainPath.removePrefix("/api/screen/apps/"), query)
+            method == "POST" && plainPath.startsWith("/api/screen/apps/") && plainPath.endsWith("/close") -> {
+                val appId = plainPath.removePrefix("/api/screen/apps/").removeSuffix("/close")
+                handleCloseApp(appId, query)
             }
             else -> "404 Not Found" to """{"error":"unknown screen route"}"""
         }
+    }
+
+    private fun handleCloseApp(
+        appId: String,
+        query: String,
+    ): Pair<String, String> {
+        val force = query.split('&').any { it == "force=true" }
+        closeRequests += CloseRequest(appId = appId, force = force)
+        if (appId == "desktop") {
+            return "400 Bad Request" to """{"error":"not closable"}"""
+        }
+        if (!force && holdCloseUntilForce) {
+            stillRunningAppId = appId
+            epoch.incrementAndGet()
+            return "200 OK" to stateJson()
+        }
+        stillRunningAppId = null
+        endPictureWithAppExited()
+        return "200 OK" to stateJson()
+    }
 
     private fun handleWrite(req: JSONObject): Pair<String, String> {
         screenWrites += req
@@ -255,6 +292,7 @@ class FakeScreenSession(
             put("viewerTag", viewerTagHexOf(salts.viewer))
             put("reportEveryFrames", 1)
             put("maxFrameBytes", MAX_FRAME_BYTES)
+            put("captureStrategy", "virtual")
             if (withVideo) {
                 put(
                     "video",
@@ -278,6 +316,15 @@ class FakeScreenSession(
         }
 
     private fun stateJson(): String {
+        val steamRow =
+            JSONObject()
+                .put("id", "steam")
+                .put("kind", "steamBigPicture")
+                .put("name", "Steam Big Picture")
+                .put("running", currentApp == "steam")
+        if (stillRunningAppId == "steam") {
+            steamRow.put("closeState", "stillRunning")
+        }
         val apps =
             JSONArray()
                 .put(
@@ -286,13 +333,7 @@ class FakeScreenSession(
                         .put("kind", "desktop")
                         .put("name", "Desktop")
                         .put("running", currentApp == "desktop"),
-                ).put(
-                    JSONObject()
-                        .put("id", "steam")
-                        .put("kind", "steamBigPicture")
-                        .put("name", "Steam Big Picture")
-                        .put("running", currentApp == "steam"),
-                )
+                ).put(steamRow)
         val root =
             JSONObject()
                 .put("epoch", epoch.get())

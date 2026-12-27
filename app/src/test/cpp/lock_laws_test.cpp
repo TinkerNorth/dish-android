@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
-// The lock laws: which named locks each thread role takes on the hot path, which locks are held
-// across a blocking call and which nest. Every list holds exactly what the code does today, so the
-// test is green now and fails both ways: a lock a role starts taking that is not listed, and a
-// listed entry the code no longer needs, which is then deleted. The lists only shrink.
+// The lock and heap-allocation laws: which named locks each thread role takes on the hot path,
+// what each hot role takes from the heap once warmed up, which locks are held across a blocking
+// call, and which nest. Every list holds exactly what the code does today, so the test is green
+// now and fails both ways: a lock a role starts taking that is not listed, and a listed entry the
+// code no longer needs, which is then deleted. The lists only shrink.
 
 #include <gtest/gtest.h>
 #include <sodium.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -26,10 +28,12 @@
 
 #include "audio_codec.h"
 #include "bridge_queue.h"
+#include "counted_heap.h"
 #include "fake_satellite.h"
+#include "feedback_queue.h"
 #include "gamepad_input.h"
+#include "hotpath_latency.h"
 #include "receive_path.h"
-#include "recording_sinks.h"
 #include "send_path.h"
 #include "session_table.h"
 #include "slot_table.h"
@@ -60,17 +64,19 @@ struct LockPair {
     Allowance why;
 };
 
-// A report reads its slot and its session from the hot tables and sends under the session's gate,
-// none of which is a lock.
+// Every hot role runs completely lock-free across the slot table, TX ring, receive loop,
+// feedback queue, audio codecs, and lock-free hotpath latency rings.
 const std::vector<LockName> USB_POLLER_MAY_ACQUIRE = {};
-
 const std::vector<LockName> UI_INPUT_MAY_ACQUIRE = {};
-
-// The receive loop finds its session in the hot table and hands speaker audio to a lock-free ring.
 const std::vector<LockName> RECEIVE_MAY_ACQUIRE = {};
+const std::vector<LockName> SEND_MAY_ACQUIRE = {};
+const std::vector<LockName> FEEDBACK_MAY_ACQUIRE = {};
+const std::vector<LockName> HEARTBEAT_MAY_ACQUIRE = {};
+const std::vector<LockName> BATTERY_MAY_ACQUIRE = {};
+const std::vector<LockName> MIC_CAPTURE_MAY_ACQUIRE = {};
+const std::vector<LockName> AUDIO_DISPATCH_MAY_ACQUIRE = {};
 
 const std::vector<LockPair> BLOCKING_MAY_HOLD = {};
-
 const std::vector<LockPair> ORDER_MAY_NEST = {};
 
 using Clock = std::chrono::steady_clock;
@@ -109,7 +115,9 @@ Clock::duration periodOf(const int hz) {
 }
 
 // Runs tick(k) at start + k periods until stop, whatever happened to tick k - 1.
-void paced(const std::atomic<bool>& stop, const int hz, const std::function<void(uint64_t)>& tick) {
+// Templated so calling paced() under a hot ThreadRole never constructs a heap-allocating
+// std::function.
+template <typename Tick> void paced(const std::atomic<bool>& stop, const int hz, Tick&& tick) {
     const Clock::time_point start = Clock::now();
     for (uint64_t k = 0; !stop.load(); ++k) {
         std::this_thread::sleep_until(start + periodOf(hz) * (int64_t)k);
@@ -140,10 +148,11 @@ int64_t nowNs() {
         .count();
 }
 
-// What usb_host.cpp's poller does with one decoded report: the report, motion at its own cadence
-// and touch through the send-on-change gate, handed over as one URB.
+// What usb_host.cpp's poller does with one decoded report: mark URB reap for latency stats, then
+// hand report, motion at its own cadence and touch through the send-on-change gate as one URB.
 void publishLikeThePoller(dish_slots::SlotTable& slots, const int32_t device, const uint64_t k,
                           gamepad::TouchpadGate& gate) {
+    hotpath::markInputRead(device);
     const gamepad::DeviceState report = usbReport(k);
     dish_slots::UsbFrame frame;
     frame.report = &report;
@@ -234,7 +243,7 @@ void runSatellite(fake_satellite::Peer& peer, const uint8_t key[32], const std::
     bool knowsClient = false;
     const Clock::time_point start = Clock::now();
     uint64_t nextFeedback = 0;
-    uint16_t nextSpeaker = 0;
+    uint16_t nextSpeaker = 1; // seq 0 was consumed during warmup
     while (!stop.load()) {
         const fake_satellite::Bytes datagram = peer.receive(SATELLITE_POLL_MS);
         if (!datagram.empty()) {
@@ -281,54 +290,72 @@ struct RunTally {
     std::atomic<uint64_t> muteEdges{0};
     std::atomic<uint64_t> resolvedConnections{0};
     std::atomic<uint64_t> speakerFrames{0};
+    std::atomic<uint64_t> rumbles{0};
+    std::atomic<uint64_t> lightbars{0};
 };
 
 struct LawRun {
     lockstats::Snapshot snap;
+    std::array<uint64_t, THREAD_ROLE_COUNT> allocated{};
     SatelliteTally satellite;
     RunTally tally;
-    size_t rumbles = 0;
-    size_t lightbars = 0;
     int32_t serverEpoch = -1;
 };
 
-// The receive thread's feedback as the JNI layer hands it on: the upcalls recorded, speaker audio
-// onto the queue the audio dispatch thread drains.
+// The receive thread's sink as satellite_jni.cpp wires it: pure lock-free copy-in to the feedback,
+// speaker and bridge queues with zero locks and zero heap allocations.
 class QueueingFeedback final : public dish_receive::FeedbackSink {
   public:
-    explicit QueueingFeedback(dish_receive::SpeakerQueue& speaker) : speaker_(speaker) {}
+    QueueingFeedback(dish_receive::FeedbackQueue& feedback, dish_receive::SpeakerQueue& speaker,
+                     dish_bridge::BridgeQueue& bridge)
+        : feedback_(feedback), speaker_(speaker), bridge_(bridge) {}
 
     void rumble(const int handle, const uint8_t ctrlIdx, const uint16_t strong, const uint16_t weak,
                 const uint16_t durationMs) override {
-        recorded.rumble(handle, ctrlIdx, strong, weak, durationMs);
+        feedback_.pushRumble(handle, ctrlIdx, strong, weak, durationMs);
     }
     void lightbar(const int handle, const dish_wire::LightbarPayload& lb) override {
-        recorded.lightbar(handle, lb);
+        feedback_.pushLightbar(handle, lb);
     }
     void triggerEffects(const int handle, const uint8_t ctrlIdx, const uint8_t* blocks) override {
-        recorded.triggerEffects(handle, ctrlIdx, blocks);
+        feedback_.pushTriggerEffects(handle, ctrlIdx, blocks);
     }
     void playerLeds(const int handle, const dish_wire::PlayerLedsPayload& leds) override {
-        recorded.playerLeds(handle, leds);
+        feedback_.pushPlayerLeds(handle, leds);
     }
     void micLed(const int handle, const dish_wire::MicLedPayload& led) override {
-        recorded.micLed(handle, led);
+        feedback_.pushMicLed(handle, led);
     }
     void audio(const int handle, const int lane, const dish_wire::AudioFrameHeader& header,
                const uint8_t* opus, const size_t opusLen) override {
         speaker_.push(handle, lane, header, opus, opusLen);
     }
     void pointerRefused(const int handle, const bool refused) override {
-        recorded.pointerRefused(handle, refused);
+        bridge_.pushPointerRefused(handle, refused);
     }
     void screenState(const int handle, const uint32_t epoch) override {
-        recorded.screenState(handle, epoch);
+        bridge_.pushScreenState(handle, epoch);
     }
 
-    recording::Feedback recorded;
+  private:
+    dish_receive::FeedbackQueue& feedback_;
+    dish_receive::SpeakerQueue& speaker_;
+    dish_bridge::BridgeQueue& bridge_;
+};
+
+// The feedback dispatch thread's consumer: counts every item lock-free and allocation-free.
+class CountingFeedbackConsumer final : public dish_receive::FeedbackConsumer {
+  public:
+    explicit CountingFeedbackConsumer(RunTally& tally) : tally_(tally) {}
+
+    void rumble(int, uint8_t, uint16_t, uint16_t, uint16_t) override { tally_.rumbles++; }
+    void lightbar(int, const dish_wire::LightbarPayload&) override { tally_.lightbars++; }
+    void triggerEffects(int, uint8_t, const uint8_t*) override {}
+    void playerLeds(int, const dish_wire::PlayerLedsPayload&) override {}
+    void micLed(int, const dish_wire::MicLedPayload&) override {}
 
   private:
-    dish_receive::SpeakerQueue& speaker_;
+    RunTally& tally_;
 };
 
 // The bridge thread's side of the JNI layer: each new connection number resolved once, as its
@@ -362,19 +389,19 @@ class CountingSpeaker final : public dish_receive::SpeakerSink {
     RunTally& tally_;
 };
 
-// Every role on its own thread, each driving the extracted units the way production does, for
-// RUN_TIME on one session over loopback; the session is closed before the snapshot.
+// Every role on its own thread, each driving the extracted units the way production does (with
+// hotpath latency instrumentation enabled!), for RUN_TIME on one session over loopback.
 void runEveryRole(LawRun& run) {
     uint8_t key[32];
     for (int i = 0; i < 32; i++) key[i] = (uint8_t)(0xC0 + i);
     fake_satellite::Peer peer;
     dish_session::SessionTable table;
     dish_bridge::BridgeQueue bridge;
+    dish_receive::FeedbackQueue feedbackQueue;
     dish_receive::SpeakerQueue speaker;
-    QueueingFeedback feedback(speaker);
+    QueueingFeedback feedback(feedbackQueue, speaker, bridge);
     dish_slots::SlotTable slots(table, bridge);
 
-    lockstats::reset();
     const int handle = table.open("127.0.0.1", peer.port());
     ASSERT_GT(handle, 0);
     const dish_session::SessionRef session = table.find(handle);
@@ -384,6 +411,32 @@ void runEveryRole(LawRun& run) {
     slots.bindSatellite(DEVICE_UI, handle, 2);
     slots.bindBridge(DEVICE_MOONLIGHT, std::make_shared<const std::string>("moonlight:laws"),
                      dish_slots::SLOT_MOONLIGHT, 0);
+
+    // One-time lazy Opus codec creation and SpeakerQueue PCM scratch sizing happen on the first
+    // frame per controller (cold warmup); steady-state streaming must allocate nothing.
+    const std::vector<int16_t> tone = micTone();
+    ASSERT_TRUE(dish_send::sendMicFrame(session, 0, tone.data()));
+    session->flushTx();
+    {
+        const fake_satellite::Bytes warmSpeaker = speakerPayload(0);
+        const dish_wire::AudioFrameHeader h = dish_wire::decodeAudioFrameHeader(warmSpeaker.data());
+        speaker.push(handle, dish_receive::AUDIO_LANE_SPEAKER, h,
+                     warmSpeaker.data() + dish_wire::AUDIO_WIRE_HEADER_BYTES,
+                     warmSpeaker.size() - dish_wire::AUDIO_WIRE_HEADER_BYTES);
+        CountingSpeaker warmSink(run.tally);
+        speaker.drain(table, warmSink);
+        run.tally.speakerFrames.store(0);
+    }
+
+    // Arm hot-path latency instrumentation during the full run to prove it takes 0 locks and 0
+    // heap allocations on hot threads even when actively recording samples.
+    hotpath::setEnabled(true);
+
+    lockstats::reset();
+    std::array<uint64_t, THREAD_ROLE_COUNT> allocBefore{};
+    for (size_t r = 0; r < THREAD_ROLE_COUNT; ++r) {
+        allocBefore[r] = counted_heap::takenBy(static_cast<ThreadRole>(r));
+    }
 
     std::atomic<bool> satelliteStop{false};
     std::atomic<bool> stop{false};
@@ -399,6 +452,11 @@ void runEveryRole(LawRun& run) {
     std::thread bridgeThread([&] {
         const ScopedThreadRole role(ThreadRole::Bridge);
         while (bridge.waitForWork()) bridge.drain(bridgeConsumer);
+    });
+    CountingFeedbackConsumer feedbackConsumer(run.tally);
+    std::thread feedbackThread([&] {
+        const ScopedThreadRole role(ThreadRole::Feedback);
+        while (feedbackQueue.waitForWork()) feedbackQueue.drain(feedbackConsumer);
     });
     CountingSpeaker speakerSink(run.tally);
     std::thread audioDispatch([&] {
@@ -418,8 +476,9 @@ void runEveryRole(LawRun& run) {
         gamepad::TouchpadGate gate;
         paced(stop, POLLER_MOONLIGHT_HZ, [&](uint64_t k) {
             publishLikeThePoller(slots, DEVICE_MOONLIGHT, k, gate);
-            if (k % MUTE_EVERY == 0)
+            if (k % MUTE_EVERY == 0) {
                 bridge.pushMicMute(DEVICE_MOONLIGHT, (k / MUTE_EVERY) % 2 == 0);
+            }
         });
     });
     roles.emplace_back([&] {
@@ -444,7 +503,6 @@ void runEveryRole(LawRun& run) {
     });
     roles.emplace_back([&] {
         const ScopedThreadRole role(ThreadRole::MicCapture);
-        const std::vector<int16_t> tone = micTone();
         paced(stop, MIC_HZ, [&](uint64_t) {
             if (dish_send::sendMicFrame(session, 0, tone.data())) run.tally.micFrames++;
         });
@@ -470,18 +528,23 @@ void runEveryRole(LawRun& run) {
     stop = true;
     for (std::thread& role : roles) role.join();
     session->heartbeat.stop();
+    session->flushTx();
     run.serverEpoch = dish_session::heartbeatAckServerEpoch(session->heartbeatAck.load());
     satelliteStop = true;
     satellite.join();
     bridge.stop();
     bridgeThread.join();
+    feedbackQueue.stop();
+    feedbackThread.join();
     speaker.stop();
     audioDispatch.join();
     table.close(handle);
 
+    hotpath::setEnabled(false);
     run.snap = lockstats::snapshot();
-    run.rumbles = feedback.recorded.rumbles.size();
-    run.lightbars = feedback.recorded.lightbars.size();
+    for (size_t r = 0; r < THREAD_ROLE_COUNT; ++r) {
+        run.allocated[r] = counted_heap::takenBy(static_cast<ThreadRole>(r)) - allocBefore[r];
+    }
 }
 
 NameSet locksTakenBy(const lockstats::Snapshot& snap, const ThreadRole role) {
@@ -621,7 +684,6 @@ TEST_F(LockLaws, TheRunReachedEveryRoleAndEveryPath) {
     EXPECT_GT(satellite.touch.load(), 0u);
     EXPECT_GT(satellite.battery.load(), 0u);
     EXPECT_GT(satellite.mic.load(), 0u);
-    EXPECT_GT(acquisitions(snap, "session.audio", ThreadRole::MicCapture), 0u);
     EXPECT_GT(acquisitions(snap, "input.bindings", ThreadRole::Binding), 0u);
     EXPECT_GT(regionHits(snap, "net.sendto"), 0u);
     EXPECT_GT(run->tally.micFrames.load(), 0u);
@@ -629,29 +691,41 @@ TEST_F(LockLaws, TheRunReachedEveryRoleAndEveryPath) {
     EXPECT_GT(run->tally.unbinds.load(), 0u);
     EXPECT_GT(run->satellite.acked.load(), 0u);
     EXPECT_EQ(run->serverEpoch, 1);
-    EXPECT_GT(run->rumbles, 0u);
-    EXPECT_GT(run->lightbars, 0u);
+    EXPECT_GT(run->tally.rumbles.load(), 0u);
+    EXPECT_GT(run->tally.lightbars.load(), 0u);
     EXPECT_GT(run->tally.bridgeReports.load(), 0u);
     EXPECT_GT(run->tally.muteEdges.load(), 0u);
     EXPECT_EQ(run->tally.resolvedConnections.load(), 1u);
     EXPECT_GT(run->satellite.speakerSent.load(), 0u);
     EXPECT_GT(run->tally.speakerFrames.load(), 0u);
-    EXPECT_GT(acquisitions(snap, "session.audio", ThreadRole::AudioDispatch), 0u);
     EXPECT_EQ(snap.overflows, 0u);
 }
 
-TEST_F(LockLaws, TheUsbPollersTakeOnlyTheLocksOnTheirList) {
+TEST_F(LockLaws, EveryHotRoleTakesZeroLocks) {
     expectExactly("usb poller law", locksTakenBy(run->snap, ThreadRole::UsbPoller),
                   USB_POLLER_MAY_ACQUIRE);
-}
-
-TEST_F(LockLaws, TheUiInputThreadTakesOnlyTheLocksOnItsList) {
     expectExactly("ui input law", locksTakenBy(run->snap, ThreadRole::UiInput),
                   UI_INPUT_MAY_ACQUIRE);
+    expectExactly("receive law", locksTakenBy(run->snap, ThreadRole::Receive), RECEIVE_MAY_ACQUIRE);
+    expectExactly("send law", locksTakenBy(run->snap, ThreadRole::Send), SEND_MAY_ACQUIRE);
+    expectExactly("feedback law", locksTakenBy(run->snap, ThreadRole::Feedback),
+                  FEEDBACK_MAY_ACQUIRE);
+    expectExactly("heartbeat law", locksTakenBy(run->snap, ThreadRole::Heartbeat),
+                  HEARTBEAT_MAY_ACQUIRE);
+    expectExactly("battery law", locksTakenBy(run->snap, ThreadRole::Battery), BATTERY_MAY_ACQUIRE);
+    expectExactly("mic capture law", locksTakenBy(run->snap, ThreadRole::MicCapture),
+                  MIC_CAPTURE_MAY_ACQUIRE);
+    expectExactly("audio dispatch law", locksTakenBy(run->snap, ThreadRole::AudioDispatch),
+                  AUDIO_DISPATCH_MAY_ACQUIRE);
 }
 
-TEST_F(LockLaws, TheReceiveThreadTakesOnlyTheLocksOnItsList) {
-    expectExactly("receive law", locksTakenBy(run->snap, ThreadRole::Receive), RECEIVE_MAY_ACQUIRE);
+TEST_F(LockLaws, EveryHotRoleAllocatesNothingInSteadyState) {
+    for (const ThreadRole role :
+         {ThreadRole::UsbPoller, ThreadRole::UiInput, ThreadRole::Receive, ThreadRole::Send,
+          ThreadRole::Feedback, ThreadRole::Heartbeat, ThreadRole::Battery, ThreadRole::MicCapture,
+          ThreadRole::AudioDispatch}) {
+        EXPECT_EQ(run->allocated[static_cast<size_t>(role)], 0u) << threadRoleName(role);
+    }
 }
 
 TEST_F(LockLaws, OnlyTheListedLocksAreHeldAcrossABlockingCall) {

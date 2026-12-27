@@ -175,6 +175,8 @@ internal class SatelliteTransitionGate {
             isTheCurrentRequest && markDisconnectedIfCurrent(conn, generation)
         }
 
+    fun isApprovalPollActive(id: String): Boolean = synchronized(lock) { approvalPollJobs[id]?.isActive == true }
+
     fun noteUserAttempt(id: String) {
         retryAttempts.remove(id)
         _closedByThePerson.update { closed -> closed - id }

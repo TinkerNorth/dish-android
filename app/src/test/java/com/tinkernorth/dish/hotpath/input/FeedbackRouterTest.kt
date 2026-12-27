@@ -284,7 +284,7 @@ class FeedbackRouterTest {
         router().dispatchTriggerRumbleToSlot("-1000", 100, 200)
 
         verify(exactly = 1) { rumble.driveDirectTriggers(-1000, 100, 200, any()) }
-        verify(exactly = 0) { native.sendUsbTriggerRumble(any(), any(), any()) }
+        verify(exactly = 0) { native.sendUsbTriggerRumble(any(), any(), any(), any()) }
     }
 
     // ---- trigger rumble is rumble, so the slot's rumble switch covers it ----

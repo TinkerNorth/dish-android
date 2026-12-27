@@ -25,23 +25,17 @@ import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import io.mockk.verify
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.ArrayDeque
+import java.util.concurrent.Executor
 import java.util.function.LongSupplier
 
-@OptIn(ExperimentalCoroutinesApi::class)
 class RumbleRouterTest {
-    private val dispatcher = StandardTestDispatcher()
-
     private fun slot(index: Int) = SatelliteConnection.SlotBinding(controllerIndex = index, controllerType = 0, registered = true)
 
     @Test
@@ -197,12 +191,26 @@ class RumbleRouterTest {
         assertFalse(isRumbleStop(strongMagnitude = 0, weakMagnitude = 500, durationMs = 100))
     }
 
+    private class QueuingExecutor : Executor {
+        val pending = ArrayDeque<Runnable>()
+
+        override fun execute(command: Runnable) {
+            pending.addLast(command)
+        }
+
+        fun drainAll() {
+            while (pending.isNotEmpty()) {
+                pending.removeFirst().run()
+            }
+        }
+    }
+
     private class DispatchHarness(
         slotId: String,
         controllerIndex: Int,
         rumbleOn: Boolean,
-        scope: CoroutineScope = CoroutineScope(Dispatchers.Unconfined),
         sdkInt: Int = Build.VERSION_CODES.N,
+        hapticExecutor: Executor = DirectHapticExecutor(),
     ) {
         val native = mockk<PhysicalInputNative>(relaxed = true)
 
@@ -238,10 +246,10 @@ class RumbleRouterTest {
                 context = context,
                 satellite = satellite,
                 native = native,
-                scope = scope,
                 rumbleEnabled = rumbleEnabled,
                 feedbackActivity = feedbackActivity,
                 sdkInt = sdkInt,
+                hapticExecutor = hapticExecutor,
             )
     }
 
@@ -253,7 +261,7 @@ class RumbleRouterTest {
 
         verify { h.rumbleEnabled.isEnabled(VIRTUAL_SLOT_ID) }
         verify { h.vibrator wasNot Called }
-        verify(exactly = 0) { h.native.sendUsbRumble(any(), any(), any()) }
+        verify(exactly = 0) { h.native.sendUsbRumble(any(), any(), any(), any()) }
     }
 
     @Test
@@ -267,13 +275,31 @@ class RumbleRouterTest {
     }
 
     @Test
+    fun `rapid phone rumbles coalesce onto one haptic worker drain off the calling thread`() {
+        val worker = QueuingExecutor()
+        val h = DispatchHarness(slotId = VIRTUAL_SLOT_ID, controllerIndex = 0, rumbleOn = true, hapticExecutor = worker)
+
+        h.router.dispatch(sessionHandle = 7, controllerIndex = 0, strongMagnitude = 500, weakMagnitude = 500, durationMs = 50)
+        h.router.dispatch(sessionHandle = 7, controllerIndex = 0, strongMagnitude = 500, weakMagnitude = 500, durationMs = 120)
+
+        // Nothing touched the Vibrator Binder synchronously on the calling thread.
+        verify { h.vibrator wasNot Called }
+        assertEquals(1, worker.pending.size)
+
+        worker.drainAll()
+
+        // Only the latest coalesced duration reaches the vibrator.
+        verifyLegacyVibrate(h.vibrator, calls = 1, durationMs = 120L)
+    }
+
+    @Test
     fun `dispatch suppresses USB rumble when the direct slot is rumble-off`() {
         val h = DispatchHarness(slotId = "-1000", controllerIndex = 0, rumbleOn = false)
 
         h.router.dispatch(sessionHandle = 7, controllerIndex = 0, strongMagnitude = 500, weakMagnitude = 500, durationMs = 100)
 
         verify { h.rumbleEnabled.isEnabled("-1000") }
-        verify(exactly = 0) { h.native.sendUsbRumble(any(), any(), any()) }
+        verify(exactly = 0) { h.native.sendUsbRumble(any(), any(), any(), any()) }
     }
 
     @Test
@@ -283,7 +309,7 @@ class RumbleRouterTest {
         h.router.dispatch(sessionHandle = 7, controllerIndex = 0, strongMagnitude = 500, weakMagnitude = 250, durationMs = 100)
 
         verify { h.rumbleEnabled.isEnabled("-1000") }
-        verify { h.native.sendUsbRumble(-1000, 500, 250) }
+        verify { h.native.sendUsbRumble(-1000, 500, 250, 100) }
     }
 
     @Test
@@ -295,7 +321,7 @@ class RumbleRouterTest {
         // slotIdOf maps a framework target to its device id string; with the gate off nothing actuates.
         verify { h.rumbleEnabled.isEnabled("1234") }
         verify { h.vibrator wasNot Called }
-        verify(exactly = 0) { h.native.sendUsbRumble(any(), any(), any()) }
+        verify(exactly = 0) { h.native.sendUsbRumble(any(), any(), any(), any()) }
     }
 
     // ---- the stop path ----
@@ -311,102 +337,57 @@ class RumbleRouterTest {
     }
 
     @Test
-    fun `dispatch with zero duration sends a USB stop and drops the pending stop job`() =
-        runTest(dispatcher) {
-            val h = DispatchHarness(slotId = "-1000", controllerIndex = 0, rumbleOn = true, scope = this)
-            h.router.dispatch(sessionHandle = 7, controllerIndex = 0, strongMagnitude = 500, weakMagnitude = 250, durationMs = 100)
+    fun `dispatch with zero duration sends an immediate USB stop with zero duration`() {
+        val h = DispatchHarness(slotId = "-1000", controllerIndex = 0, rumbleOn = true)
+        h.router.dispatch(sessionHandle = 7, controllerIndex = 0, strongMagnitude = 500, weakMagnitude = 250, durationMs = 100)
 
-            h.router.dispatch(sessionHandle = 7, controllerIndex = 0, strongMagnitude = 500, weakMagnitude = 250, durationMs = 0)
+        h.router.dispatch(sessionHandle = 7, controllerIndex = 0, strongMagnitude = 500, weakMagnitude = 250, durationMs = 0)
 
-            verify(exactly = 1) { h.native.sendUsbRumble(-1000, 0, 0) }
-            dispatcher.scheduler.advanceTimeBy(RUMBLE_MAX_MS.toLong())
-            dispatcher.scheduler.runCurrent()
-            verify(exactly = 1) { h.native.sendUsbRumble(-1000, 0, 0) }
-        }
+        verify(exactly = 1) { h.native.sendUsbRumble(-1000, 500, 250, 100) }
+        verify(exactly = 1) { h.native.sendUsbRumble(-1000, 0, 0, 0) }
+    }
 
-    // ---- the scheduled USB stop ----
+    // ---- native-timed USB stop ----
 
     @Test
-    fun `usb rumble sends a zero after the clamped duration`() =
-        runTest(dispatcher) {
-            val h = DispatchHarness(slotId = "-1000", controllerIndex = 0, rumbleOn = true, scope = this)
+    fun `usb rumble passes the clamped duration straight to native output worker`() {
+        val h = DispatchHarness(slotId = "-1000", controllerIndex = 0, rumbleOn = true)
 
-            h.router.dispatch(sessionHandle = 7, controllerIndex = 0, strongMagnitude = 500, weakMagnitude = 250, durationMs = 5_000)
+        h.router.dispatch(sessionHandle = 7, controllerIndex = 0, strongMagnitude = 500, weakMagnitude = 250, durationMs = 5_000)
 
-            dispatcher.scheduler.advanceTimeBy(RUMBLE_MAX_MS - 1L)
-            dispatcher.scheduler.runCurrent()
-            verify(exactly = 0) { h.native.sendUsbRumble(-1000, 0, 0) }
-            dispatcher.scheduler.advanceTimeBy(1L)
-            dispatcher.scheduler.runCurrent()
-            verify(exactly = 1) { h.native.sendUsbRumble(-1000, 0, 0) }
-        }
+        verify(exactly = 1) { h.native.sendUsbRumble(-1000, 500, 250, RUMBLE_MAX_MS) }
+    }
 
-    // ---- a Direct pad's trigger motors hold a level until the next write ----
+    // ---- a Direct pad's trigger motors hold a level until native holdMs expires ----
 
     @Test
-    fun `a Direct pad's trigger level stops when its hold runs out with nothing newer`() =
-        runTest(dispatcher) {
-            val h = DispatchHarness(slotId = "-1000", controllerIndex = 0, rumbleOn = true, scope = this)
+    fun `a Direct pad's trigger level forwards its clamped hold duration straight to native`() {
+        val h = DispatchHarness(slotId = "-1000", controllerIndex = 0, rumbleOn = true)
 
-            h.router.driveDirectTriggers(deviceId = -1000, leftMagnitude = 100, rightMagnitude = 200, holdMs = TRIGGER_HOLD_MS)
+        h.router.driveDirectTriggers(deviceId = -1000, leftMagnitude = 100, rightMagnitude = 200, holdMs = TRIGGER_HOLD_MS)
 
-            dispatcher.scheduler.advanceTimeBy(TRIGGER_HOLD_MS - 1L)
-            dispatcher.scheduler.runCurrent()
-            verify(exactly = 0) { h.native.sendUsbTriggerRumble(-1000, 0, 0) }
-            dispatcher.scheduler.advanceTimeBy(1L)
-            dispatcher.scheduler.runCurrent()
-            verify(exactly = 1) { h.native.sendUsbTriggerRumble(-1000, 0, 0) }
-        }
+        verify(exactly = 1) { h.native.sendUsbTriggerRumble(-1000, 100, 200, TRIGGER_HOLD_MS) }
+    }
 
     @Test
-    fun `a newer trigger level replaces the pending stop`() =
-        runTest(dispatcher) {
-            val h = DispatchHarness(slotId = "-1000", controllerIndex = 0, rumbleOn = true, scope = this)
-            h.router.driveDirectTriggers(deviceId = -1000, leftMagnitude = 100, rightMagnitude = 200, holdMs = TRIGGER_HOLD_MS)
-            dispatcher.scheduler.advanceTimeBy(REFRESH_AFTER_MS)
-            dispatcher.scheduler.runCurrent()
+    fun `a Direct pad's excessive trigger hold clamps to RUMBLE_MAX_MS before native`() {
+        val h = DispatchHarness(slotId = "-1000", controllerIndex = 0, rumbleOn = true)
 
-            h.router.driveDirectTriggers(deviceId = -1000, leftMagnitude = 100, rightMagnitude = 200, holdMs = TRIGGER_HOLD_MS)
+        h.router.driveDirectTriggers(deviceId = -1000, leftMagnitude = 100, rightMagnitude = 200, holdMs = 9_999)
 
-            dispatcher.scheduler.advanceTimeBy(TRIGGER_HOLD_MS - 1L)
-            dispatcher.scheduler.runCurrent()
-            verify(exactly = 0) { h.native.sendUsbTriggerRumble(-1000, 0, 0) }
-            dispatcher.scheduler.advanceTimeBy(1L)
-            dispatcher.scheduler.runCurrent()
-            verify(exactly = 1) { h.native.sendUsbTriggerRumble(-1000, 0, 0) }
-        }
+        verify(exactly = 1) { h.native.sendUsbTriggerRumble(-1000, 100, 200, RUMBLE_MAX_MS) }
+    }
 
     @Test
-    fun `a trigger stop goes out at once and leaves no stop pending`() =
-        runTest(dispatcher) {
-            val h = DispatchHarness(slotId = "-1000", controllerIndex = 0, rumbleOn = true, scope = this)
-            h.router.driveDirectTriggers(deviceId = -1000, leftMagnitude = 100, rightMagnitude = 200, holdMs = TRIGGER_HOLD_MS)
+    fun `a trigger stop goes out at once with zero duration`() {
+        val h = DispatchHarness(slotId = "-1000", controllerIndex = 0, rumbleOn = true)
+        h.router.driveDirectTriggers(deviceId = -1000, leftMagnitude = 100, rightMagnitude = 200, holdMs = TRIGGER_HOLD_MS)
 
-            h.router.driveDirectTriggers(deviceId = -1000, leftMagnitude = 0, rightMagnitude = 0, holdMs = TRIGGER_HOLD_MS)
+        h.router.driveDirectTriggers(deviceId = -1000, leftMagnitude = 0, rightMagnitude = 0, holdMs = TRIGGER_HOLD_MS)
 
-            verify(exactly = 1) { h.native.sendUsbTriggerRumble(-1000, 0, 0) }
-            dispatcher.scheduler.advanceTimeBy(TRIGGER_HOLD_MS + 1L)
-            dispatcher.scheduler.runCurrent()
-            verify(exactly = 1) { h.native.sendUsbTriggerRumble(-1000, 0, 0) }
-        }
-
-    @Test
-    fun `a second usb rumble cancels the first pending stop`() =
-        runTest(dispatcher) {
-            val h = DispatchHarness(slotId = "-1000", controllerIndex = 0, rumbleOn = true, scope = this)
-            h.router.dispatch(sessionHandle = 7, controllerIndex = 0, strongMagnitude = 500, weakMagnitude = 250, durationMs = 100)
-            dispatcher.scheduler.advanceTimeBy(50L)
-            dispatcher.scheduler.runCurrent()
-
-            h.router.dispatch(sessionHandle = 7, controllerIndex = 0, strongMagnitude = 500, weakMagnitude = 250, durationMs = 100)
-
-            dispatcher.scheduler.advanceTimeBy(60L)
-            dispatcher.scheduler.runCurrent()
-            verify(exactly = 0) { h.native.sendUsbRumble(-1000, 0, 0) }
-            dispatcher.scheduler.advanceTimeBy(40L)
-            dispatcher.scheduler.runCurrent()
-            verify(exactly = 1) { h.native.sendUsbRumble(-1000, 0, 0) }
-        }
+        verify(exactly = 1) { h.native.sendUsbTriggerRumble(-1000, 100, 200, TRIGGER_HOLD_MS) }
+        verify(exactly = 1) { h.native.sendUsbTriggerRumble(-1000, 0, 0, 0) }
+    }
 
     // ---- activity, the bench entry and the slot-addressed entry ----
 
@@ -436,7 +417,7 @@ class RumbleRouterTest {
         h.router.testBuzz("not-a-slot", strongMagnitude = 500, weakMagnitude = 500, durationMs = 100)
 
         verify { h.vibrator wasNot Called }
-        verify(exactly = 0) { h.native.sendUsbRumble(any(), any(), any()) }
+        verify(exactly = 0) { h.native.sendUsbRumble(any(), any(), any(), any()) }
     }
 
     @Test
@@ -464,7 +445,7 @@ class RumbleRouterTest {
         h.router.dispatchToSlot("-1000", strongMagnitude = 500, weakMagnitude = 250, durationMs = 100)
 
         verify { h.rumbleEnabled.isEnabled("-1000") }
-        verify { h.native.sendUsbRumble(-1000, 500, 250) }
+        verify { h.native.sendUsbRumble(-1000, 500, 250, 100) }
     }
 
     @Test
@@ -514,7 +495,7 @@ class RumbleRouterTest {
         }
 
         verify { h.vibrator wasNot Called }
-        verify(exactly = 0) { h.native.sendUsbRumble(any(), any(), any()) }
+        verify(exactly = 0) { h.native.sendUsbRumble(any(), any(), any(), any()) }
     }
 
     private inline fun withListedDevice(
@@ -676,9 +657,8 @@ class RumbleRouterTest {
     }
 
     private companion object {
-        // The hold a host's trigger level gets, and a refresh well inside it.
+        // The hold a host's trigger level gets.
         const val TRIGGER_HOLD_MS = 1500
-        const val REFRESH_AFTER_MS = 1000L
         const val PHONE_MOTOR = 1
         const val PAD_STRONG = 10
         const val PAD_WEAK = 11

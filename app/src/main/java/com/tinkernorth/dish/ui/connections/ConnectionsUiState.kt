@@ -66,6 +66,7 @@ sealed interface SatelliteRow {
     @Immutable
     data class Discovered(
         val server: DiscoveredServer,
+        val awaitingApproval: Boolean = false,
     ) : SatelliteRow
 
     @Immutable
@@ -216,7 +217,11 @@ fun satelliteRows(
             )
         }
         discovered.forEach { server ->
-            if (satelliteConnectionIdFor(server) !in knownIds) add(SatelliteRow.Discovered(server))
+            val id = satelliteConnectionIdFor(server)
+            if (id !in knownIds) {
+                val awaiting = context.diagnosticsById[id]?.awaitingApproval == true
+                add(SatelliteRow.Discovered(server, awaitingApproval = awaiting))
+            }
         }
     }
 }

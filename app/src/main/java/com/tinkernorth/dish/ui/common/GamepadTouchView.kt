@@ -229,6 +229,7 @@ class GamepadTouchView
         private var pendingTrackpadTap: GamepadGestureRecognizer.TrackpadTap? = null
         private val endTrackpadPulseRunnable = Runnable(::endPendingTrackpadClickPulse)
         private val micPulseRunnable = Runnable(::invalidate)
+        private val onGamepadSampleApplied: () -> Unit = ::dispatchGamepadSample
 
         init {
             ViewCompat.setOnApplyWindowInsetsListener(this, ::onSafeInsetsChanged)
@@ -330,9 +331,7 @@ class GamepadTouchView
                 return false
             }
             requestUnbufferedOnFirstDown(event)
-            recognizer.onTouchEvent(event, l) {
-                listener?.onGamepadStateChanged(recognizer.state)
-            }
+            recognizer.onTouchEvent(event, l, onGamepadSampleApplied)
             if (recognizer.consumeTrackpadDirty()) {
                 listener?.onTrackpadStateChanged(recognizer.trackpadState)
             }
@@ -342,6 +341,10 @@ class GamepadTouchView
             }
             invalidate()
             return true
+        }
+
+        private fun dispatchGamepadSample() {
+            listener?.onGamepadStateChanged(recognizer.state)
         }
 
         // The arranger follows one finger: the first down, until it lifts.

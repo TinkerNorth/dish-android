@@ -318,8 +318,8 @@ TEST_F(ReceivePath, SpeakerFramesDecodeInOrderOnTheirOwnLane) {
         produced += frames;
     }
     EXPECT_EQ(produced, 3);
-    EXPECT_NE(session->audio[1].hapticDecoder, nullptr);
-    EXPECT_EQ(session->audio[1].speakerDecoder, nullptr);
+    EXPECT_NE(session->audioStorage->speaker[1].hapticDecoder, nullptr);
+    EXPECT_EQ(session->audioStorage->speaker[1].speakerDecoder, nullptr);
 }
 
 // The session's receive thread as the JNI layer starts it: it hands on what the satellite sends,

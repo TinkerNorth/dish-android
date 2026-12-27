@@ -34,7 +34,7 @@ struct Sent {
 class Port {
   public:
     void attachTo(dish_session::Session& session) {
-        session.port = dish_net::DatagramPort{&Port::send, this};
+        session.setPort(dish_net::DatagramPort{&Port::send, this});
     }
 
     void refuseWith(const int error) {
@@ -70,7 +70,7 @@ class Port {
 class HeldPort {
   public:
     void attachTo(dish_session::Session& s) {
-        s.port = dish_net::DatagramPort{&HeldPort::send, this};
+        s.setPort(dish_net::DatagramPort{&HeldPort::send, this});
     }
 
     void holdNext() {

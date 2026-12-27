@@ -78,12 +78,15 @@ internal class PlaySurfaceInputLayers(
     @Volatile private var lastTouchpadState: TouchpadState? = null
 
     @Volatile private var micMuted: Boolean = false
+
+    @Volatile private var cachedTouchpadSlotId: String = VIRTUAL_SLOT_ID
     private var micMuteDown: Boolean = false
     private var touchpadClickHeld: Boolean = false
     private var mouseLeftHeld: Boolean = false
     private var mouseRightHeld: Boolean = false
     private var mouseMiddleHeld: Boolean = false
     private val releaseMiddleClickRunnable = Runnable(::releaseMiddleClick)
+    private val clickTouchpadFrame = TouchpadState()
 
     private val uiReport = TouchpadReportBuffer()
     private val resendReport = TouchpadReportBuffer()
@@ -229,6 +232,14 @@ internal class PlaySurfaceInputLayers(
         activity.observeWhileStarted(deps.virtualFeedback.state, ::applyVirtualFeedback)
         activity.observeWhileStarted(deps.micMute.state, ::applyMicMuteState)
         activity.observeWhileStarted(activity.capabilityComposer.state, ::applySlotCapabilities)
+        activity.observeWhileStarted(deps.hub.bindings, ::applyBindings)
+    }
+
+    private fun applyBindings(bindings: Map<String, String>) {
+        cachedTouchpadSlotId =
+            bindings.entries
+                .firstOrNull { it.value == connectionId && it.key != VIRTUAL_SLOT_ID }
+                ?.key ?: VIRTUAL_SLOT_ID
     }
 
     private fun observePointerRefused() {
@@ -267,10 +278,29 @@ internal class PlaySurfaceInputLayers(
 
     private fun onTouchpadClickHeld(held: Boolean) {
         touchpadClickHeld = held
-        val frame = lastTouchpadState?.copy() ?: TouchpadState()
-        frame.buttonPressed = held
-        frame.eventTimeMs = SystemClock.uptimeMillis()
-        reportTouchpad(frame)
+        val previous = lastTouchpadState
+        if (previous != null) {
+            clickTouchpadFrame.finger0Active = previous.finger0Active
+            clickTouchpadFrame.finger1Active = previous.finger1Active
+            clickTouchpadFrame.finger0TrackingId = previous.finger0TrackingId
+            clickTouchpadFrame.finger0X = previous.finger0X
+            clickTouchpadFrame.finger0Y = previous.finger0Y
+            clickTouchpadFrame.finger1TrackingId = previous.finger1TrackingId
+            clickTouchpadFrame.finger1X = previous.finger1X
+            clickTouchpadFrame.finger1Y = previous.finger1Y
+        } else {
+            clickTouchpadFrame.finger0Active = false
+            clickTouchpadFrame.finger1Active = false
+            clickTouchpadFrame.finger0TrackingId = 0
+            clickTouchpadFrame.finger0X = 0
+            clickTouchpadFrame.finger0Y = 0
+            clickTouchpadFrame.finger1TrackingId = 0
+            clickTouchpadFrame.finger1X = 0
+            clickTouchpadFrame.finger1Y = 0
+        }
+        clickTouchpadFrame.buttonPressed = held
+        clickTouchpadFrame.eventTimeMs = SystemClock.uptimeMillis()
+        reportTouchpad(clickTouchpadFrame)
     }
 
     private fun reportTouchpad(state: TouchpadState) {
@@ -283,13 +313,8 @@ internal class PlaySurfaceInputLayers(
         ) {
             return
         }
-        sendSatelliteTouchpad(touchpadSlotId(), state, uiReport)
+        sendSatelliteTouchpad(cachedTouchpadSlotId, state, uiReport)
     }
-
-    private fun touchpadSlotId(): String =
-        deps.hub.bindings.value.entries
-            .firstOrNull { it.value == connectionId && it.key != VIRTUAL_SLOT_ID }
-            ?.key ?: VIRTUAL_SLOT_ID
 
     private fun setMouseLeftHeld(held: Boolean) {
         mouseLeftHeld = held
@@ -350,7 +375,7 @@ internal class PlaySurfaceInputLayers(
         val state = lastTouchpadState ?: return
         val changed = state != lastResentTouchpad
         if (changed) lastResentTouchpad = state.copy()
-        if (resendDue(changed)) sendSatelliteTouchpad(touchpadSlotId(), state, resendReport)
+        if (resendDue(changed)) sendSatelliteTouchpad(cachedTouchpadSlotId, state, resendReport)
     }
 
     private fun resendMouse(resendDue: (Boolean) -> Boolean) {

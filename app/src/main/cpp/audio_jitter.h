@@ -20,9 +20,10 @@
 // sort of thing that should be provable on their own.
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
-#include <vector>
+#include <cstring>
 
 namespace dish_audio {
 
@@ -132,19 +133,22 @@ class AudioJitterWindow {
         }
         slot->used = true;
         slot->seq = seq;
-        slot->bytes.assign(data, data + len);
+        std::memcpy(slot->bytes.data(), data, len);
+        slot->len = len;
 
         drain(r);
         return r;
     }
 
-    // Fresh pad, fresh stream. Keeps the slots' allocations so a replug does
-    // not re-enter the allocator on its first frame.
+    // Fresh pad, fresh stream. Storage is fixed inline, so reset allocates nothing.
     void reset() {
         primed_ = false;
         next_ = 0;
         consecutiveGaps_ = 0;
-        for (Slot& s : slots_) s.used = false;
+        for (Slot& s : slots_) {
+            s.used = false;
+            s.len = 0;
+        }
     }
 
     bool primed() const { return primed_; }
@@ -156,7 +160,8 @@ class AudioJitterWindow {
     struct Slot {
         bool used = false;
         uint16_t seq = 0;
-        std::vector<uint8_t> bytes;
+        size_t len = 0;
+        std::array<uint8_t, AUDIO_JITTER_MAX_PACKET_BYTES> bytes{};
     };
 
     // Sized by the invariant, not by guesswork: when drain() returns, every
@@ -237,8 +242,9 @@ class AudioJitterWindow {
         while (r.count < AUDIO_JITTER_MAX_EVENTS_PER_PUSH) {
             Slot* due = find(next_);
             if (due != nullptr) {
-                emitPacket(r, due->seq, due->bytes.data(), due->bytes.size());
+                emitPacket(r, due->seq, due->bytes.data(), due->len);
                 due->used = false;
+                due->len = 0;
                 next_ = static_cast<uint16_t>(next_ + 1);
                 consecutiveGaps_ = 0;
                 continue;
@@ -262,7 +268,7 @@ class AudioJitterWindow {
             e.seq = next_;
             if (carrier != nullptr) {
                 e.fecCarrier = carrier->bytes.data();
-                e.fecCarrierLen = carrier->bytes.size();
+                e.fecCarrierLen = carrier->len;
             }
             next_ = static_cast<uint16_t>(next_ + 1);
             consecutiveGaps_++;

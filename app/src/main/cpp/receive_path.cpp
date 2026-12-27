@@ -199,23 +199,34 @@ int handleWith(const SessionRef& session, const Material& m, const uint8_t* buf,
 
 } // namespace
 
-// Runs entirely under the session's audio lock so the window's event pointers
-// (which alias its own storage) stay valid; the JVM upcalls deliberately happen
-// after it is released, so a blocking AudioTrack cannot hold up mic capture.
+// AudioDispatch is the sole thread accessing SessionAudio::speaker[], so reorder + decode runs
+// with zero locks and zero map lookups. Epoch changes (re-key or session reuse) reset both the
+// reorder windows and the Opus decoders in place without re-entering the allocator.
 int decodeSpeakerAudio(const SessionRef& session, const uint8_t ctrlIdx, const int lane,
                        const uint16_t seq, const uint8_t* opus, const size_t opusLen,
                        std::vector<int16_t>& pcm,
                        bool concealed[dish_audio::AUDIO_JITTER_MAX_EVENTS_PER_PUSH]) {
     if (!session) return 0;
-    std::lock_guard<TrackedMutex> lock(session->audioMtx);
-    if (session->audioHandle != session.handle) return 0;
-    dish_session::ControllerAudio& ca = session->audio[ctrlIdx];
+    if (session->audioHandle.load(std::memory_order_acquire) != session.handle ||
+        !session->audioStorage) {
+        return 0;
+    }
+    const uint32_t epoch = session->audioEpoch.load(std::memory_order_acquire);
+    dish_session::SpeakerAudioSlot& slot =
+        session->audioStorage->speaker[dish_session::controllerSlot(ctrlIdx)];
+    if (slot.epoch != epoch) {
+        slot.speakerWindow.reset();
+        slot.hapticWindow.reset();
+        if (slot.speakerDecoder) slot.speakerDecoder->reset();
+        if (slot.hapticDecoder) slot.hapticDecoder->reset();
+        slot.epoch = epoch;
+    }
     // The haptic lane is the speaker's wire format, so one decoder shape
     // serves both; only the state is per lane.
     const bool haptics = lane == AUDIO_LANE_HAPTICS;
     std::unique_ptr<dish_audio::OpusStreamDecoder>& decoder =
-        haptics ? ca.hapticDecoder : ca.speakerDecoder;
-    dish_audio::AudioJitterWindow& window = haptics ? ca.hapticWindow : ca.speakerWindow;
+        haptics ? slot.hapticDecoder : slot.speakerDecoder;
+    dish_audio::AudioJitterWindow& window = haptics ? slot.hapticWindow : slot.speakerWindow;
     if (!decoder) {
         decoder = dish_audio::OpusStreamDecoder::create(dish_audio::Stream::Speaker);
         if (!decoder) {

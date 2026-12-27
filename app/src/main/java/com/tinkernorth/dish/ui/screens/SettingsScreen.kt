@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.ui.screens
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -32,13 +33,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.source.store.DimTimeout
 import com.tinkernorth.dish.source.store.GlobalFeatureSettings
@@ -60,12 +63,9 @@ import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTextButton
 import com.tinkernorth.dish.ui.kit.DishWrapRow
 import com.tinkernorth.dish.ui.kit.LocalIsTelevision
-import com.tinkernorth.dish.ui.kit.TV_SAFE_HORIZONTAL
-import com.tinkernorth.dish.ui.kit.TV_SAFE_VERTICAL
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
 import com.tinkernorth.dish.ui.kit.dishSegmentOptionsOf
 import com.tinkernorth.dish.ui.kit.dishUsesMediumTopAppBar
-import com.tinkernorth.dish.ui.kit.rememberDishClearedContentPadding
 import com.tinkernorth.dish.ui.kit.toDishSegmentOptions
 import com.tinkernorth.dish.ui.kit.tvLeftEdgeOpensDrawer
 import com.tinkernorth.dish.ui.theme.DishLayout
@@ -257,35 +257,27 @@ private fun SettingsListBody(
     onIntent: (SettingsIntent) -> Unit,
 ) {
     val isTv = LocalIsTelevision.current
+    val tvListFocusRequester = remember { FocusRequester() }
+    val tvFirstControlFocusRequester = remember { FocusRequester() }
     val metrics = currentDishWindowMetrics()
-    val verticalPad = if (metrics.isCompactHeight) DishSpace.s4 else DishSpace.s6
-    val contentPadding =
+    if (isTv) TvSettingsFocusEffect(tvListFocusRequester, tvFirstControlFocusRequester)
+    val contentPadding = rememberSettingsContentPadding(isTv, showInlineTitle, useMediumTopBar, extraBottomPadding)
+    val listModifier =
         if (isTv) {
-            rememberDishClearedContentPadding(
-                start = if (showInlineTitle) 0.dp else TV_SAFE_HORIZONTAL,
-                top = TV_SAFE_VERTICAL,
-                end = TV_SAFE_HORIZONTAL,
-                baseBottom = TV_SAFE_VERTICAL + extraBottomPadding,
-            )
+            Modifier
+                .fillMaxSize()
+                .focusRequester(tvListFocusRequester)
+                .focusRestorer(fallback = tvFirstControlFocusRequester)
+                .focusGroup()
         } else {
-            rememberDishClearedContentPadding(
-                start = metrics.pageInset,
-                top = if (useMediumTopBar) 0.dp else verticalPad,
-                end = metrics.pageInset,
-                baseBottom = verticalPad + extraBottomPadding,
-            )
+            Modifier.widthIn(max = DishLayout.contentMaxReading).fillMaxSize()
         }
     Box(contentAlignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(if (isTv) DishSpace.s2 else DishSpace.s1),
-            modifier =
-                if (isTv) {
-                    Modifier.fillMaxSize()
-                } else {
-                    Modifier.widthIn(max = DishLayout.contentMaxReading).fillMaxSize()
-                },
+            modifier = listModifier,
         ) {
             if (useMediumTopBar) {
                 item(key = "expanded_title", contentType = "expanded_title") {
@@ -300,15 +292,10 @@ private fun SettingsListBody(
                     isTv = true,
                     headerAccessory = inlineHeaderAccessory,
                     onIntent = onIntent,
+                    tvFirstControlFocusRequester = tvFirstControlFocusRequester,
                 )
             } else {
-                settingsSections(
-                    ui = ui,
-                    compactHeight = metrics.isCompactHeight,
-                    showTitle = showInlineTitle,
-                    headerAccessory = inlineHeaderAccessory,
-                    onIntent = onIntent,
-                )
+                settingsSections(ui, metrics.isCompactHeight, showInlineTitle, inlineHeaderAccessory, onIntent)
             }
         }
     }
@@ -329,6 +316,7 @@ private fun LazyListScope.settingsSectionsForPlatform(
     isTv: Boolean,
     headerAccessory: (@Composable () -> Unit)?,
     onIntent: (SettingsIntent) -> Unit,
+    tvFirstControlFocusRequester: FocusRequester? = null,
 ) {
     if (showTitle || headerAccessory != null) {
         item(key = "title", contentType = "settings_title") { SettingsHeaderRow(showTitle, compactHeight, headerAccessory) }
@@ -338,7 +326,7 @@ private fun LazyListScope.settingsSectionsForPlatform(
     }
     item(key = "s1_device_card", contentType = "settings_device_card") {
         if (isTv) {
-            SettingsTvDeviceNameCard(ui.deviceName, ui.defaultDeviceName, onIntent)
+            SettingsTvDeviceNameCard(ui.deviceName, ui.defaultDeviceName, onIntent, tvFirstControlFocusRequester)
         } else {
             SettingsThisDeviceCard(ui.deviceName, ui.defaultDeviceName, onIntent)
         }

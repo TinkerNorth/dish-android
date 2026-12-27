@@ -6,6 +6,7 @@ package com.tinkernorth.dish.ui.screens
 import android.content.Context
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -316,6 +317,9 @@ private fun ConnectionsPlaceHost(
     val isTv = sources.controller.deps.isTelevision
     val connVm = sources.viewModels.connections
     val connUi by connVm.ui.collectAsStateWithLifecycle()
+    val initialPairing = remember(sources.controller) { sources.controller.state.value.activePairing }
+    val activePairing by remember(sources.controller) { sources.controller.activePairing }
+        .collectAsStateWithLifecycle(initialValue = initialPairing)
     val canPinShortcut = remember(context, isTv) { !isTv && ShortcutManagerCompat.isRequestPinShortcutSupported(context) }
     val scrollToken = rememberScrollToScreenAndSoundToken(sources.controller)
     val screenUi = rememberConnectionsPlaceUi(sources, connUi, selectedConnectionId, isTv)
@@ -342,7 +346,9 @@ private fun ConnectionsPlaceHost(
             if (sources.controller.playSession != null) {
                 ConnectionsDetailPaneWithScreenLeaf(sources, connUi, animatedConnectionId, canPinShortcut, scrollToken, showBack, onIntent)
             } else {
-                ConnectionsDetailPaneLeaf(connVm, connUi, animatedConnectionId, canPinShortcut, showBack, onIntent)
+                CompositionLocalProvider(LocalActivePairingState provides activePairing) {
+                    ConnectionsDetailPaneLeaf(connVm, connUi, animatedConnectionId, canPinShortcut, showBack, onIntent)
+                }
             }
         },
     )
@@ -359,10 +365,12 @@ private fun ConnectionsDetailPaneLeaf(
 ) {
     val context = LocalContext.current
     val isTelevision = LocalIsTelevision.current
+    val activePairing = LocalActivePairingState.current
     val selectedPcDetail =
-        remember(context, connUi, animatedConnectionId, canPinShortcut, isTelevision) {
+        remember(context, connUi, animatedConnectionId, canPinShortcut, isTelevision, activePairing) {
             animatedConnectionId?.let {
                 pcDetailUiForPlatform(context, connUi, it, canPinShortcut = canPinShortcut, isTelevision = isTelevision)
+                    ?.withActivePairingPin(activePairing)
             }
         }
     if (selectedPcDetail == null) {

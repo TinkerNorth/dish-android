@@ -381,8 +381,6 @@
     <string name="sound_channel_description">Keeps Dish playing a PC\'s sound in the background.</string>
     <string name="sound_notification_pause">Pause</string>
     <string name="sound_notification_play">Play</string>
-    <string name="play_pill_menu">More options</string>
-    <string name="play_pill_back">Back</string>
     <string name="overlay_title_play">Play</string>
     <string name="streaming_notification_title">Dish · Streaming</string>
     <string name="streaming_notification_title_reconnecting">Dish · Reconnecting</string>
@@ -1120,4 +1118,12 @@
     <string name="pad_skin_switch" translatable="false">Switch Pro</string>
     <string name="settings_section_updates">UPDATES</string>
     <string name="dish_rename_device">Rename</string>
+    <string name="play_overlay_summon_handle">Show stream controls</string>
+    <string name="play_hud_virtual">Virtual</string>
+    <string name="play_hud_mirror">Mirror</string>
+    <string name="play_hud_sound_on">Sound on</string>
+    <string name="play_hud_sound_elsewhere">Sound elsewhere</string>
+    <string name="play_hud_no_sound">No sound</string>
+    <string name="play_telemetry_on">Telemetry: On</string>
+    <string name="play_telemetry_off">Telemetry: Off</string>
 </resources>

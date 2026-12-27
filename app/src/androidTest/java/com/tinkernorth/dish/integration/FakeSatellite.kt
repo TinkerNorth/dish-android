@@ -305,12 +305,13 @@ class FakeSatellite(
     ): Resp {
         val plainPath = path.substringBefore('?')
         val (status, responseBody) =
-            routePair(method, plainPath, headers, body)
+            routePair(method, path, plainPath, headers, body)
         return Resp(status, responseBody)
     }
 
     private fun routePair(
         method: String,
+        fullPath: String,
         plainPath: String,
         headers: Map<String, String>,
         body: String,
@@ -325,7 +326,7 @@ class FakeSatellite(
                 if (!authorized(headers)) {
                     UNAUTHORIZED
                 } else {
-                    screenHandler?.invoke(method, plainPath, body) ?: NOT_FOUND
+                    screenHandler?.invoke(method, fullPath, body) ?: NOT_FOUND
                 }
             else -> NOT_FOUND
         }

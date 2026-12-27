@@ -26,7 +26,8 @@ object ScreenNative {
     const val SLOT_DECODER_SPENT = 10
     const val SLOT_BEHIND = 11
     const val SLOT_SHOWN_PER_SECOND = 12
-    const val SLOT_COUNT = 13
+    const val SLOT_DECODE_US = 13
+    const val SLOT_COUNT = 14
 
     // The numbers openStream takes, in screen_jni.cpp's order.
     const val OPEN_REPORT_EVERY_FRAMES = 0

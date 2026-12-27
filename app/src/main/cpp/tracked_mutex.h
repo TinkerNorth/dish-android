@@ -22,6 +22,8 @@ enum class ThreadRole : uint8_t {
     UiInput,
     Bridge,
     Receive,
+    Send,
+    Feedback,
     Heartbeat,
     MicCapture,
     AudioDispatch,
@@ -49,6 +51,10 @@ constexpr const char* threadRoleName(ThreadRole role) {
         return "Bridge";
     case ThreadRole::Receive:
         return "Receive";
+    case ThreadRole::Send:
+        return "Send";
+    case ThreadRole::Feedback:
+        return "Feedback";
     case ThreadRole::Heartbeat:
         return "Heartbeat";
     case ThreadRole::MicCapture:

@@ -67,8 +67,12 @@ class PadTouchpadCapture(
 
     @Volatile private var surfaces = capturedSurfaceTableOf(emptyMap())
 
-    // Main-thread only: each captured event is read through it in place.
+    // Main-thread only: each captured event is read through it in place, with cached per-device
+    // motion ranges so onGenericMotionEvent never queries InputDevice.getMotionRange per move.
     private val touchpad = MotionEventTouchpad()
+    private var cachedRangeDeviceId: Int = Int.MIN_VALUE
+    private var cachedXRange: InputDevice.MotionRange? = null
+    private var cachedYRange: InputDevice.MotionRange? = null
 
     @Volatile private var focused = false
 
@@ -96,6 +100,9 @@ class PadTouchpadCapture(
     internal fun installRoutes(next: Map<Int, String>) {
         routes = next
         surfaces = capturedSurfaceTableOf(next)
+        cachedRangeDeviceId = Int.MIN_VALUE
+        cachedXRange = null
+        cachedYRange = null
         apply()
     }
 
@@ -136,11 +143,17 @@ class PadTouchpadCapture(
      */
     fun onGenericMotionEvent(event: MotionEvent): Boolean {
         val slotId = slotForEvent(surfaces, event.source, event.deviceId) ?: return false
-        val device = event.device
-        val xRange = device?.getMotionRange(MotionEvent.AXIS_X, InputDevice.SOURCE_TOUCHPAD)
-        val yRange = device?.getMotionRange(MotionEvent.AXIS_Y, InputDevice.SOURCE_TOUCHPAD)
+        val deviceId = event.deviceId
+        if (deviceId != cachedRangeDeviceId) {
+            val device = event.device
+            cachedXRange = device?.getMotionRange(MotionEvent.AXIS_X, InputDevice.SOURCE_TOUCHPAD)
+            cachedYRange = device?.getMotionRange(MotionEvent.AXIS_Y, InputDevice.SOURCE_TOUCHPAD)
+            cachedRangeDeviceId = deviceId
+        }
+        val xRange = cachedXRange
+        val yRange = cachedYRange
         if (xRange == null || yRange == null) {
-            warnOnceAboutMissingRange(event.deviceId)
+            warnOnceAboutMissingRange(deviceId)
             return true
         }
         touchpad.bind(event, xRange, yRange)

@@ -29,11 +29,13 @@ object UsbDirectNative {
         pick: Int,
     )
 
-    // strong/weak are wire-scale 0..65535; native maps to each device's rumble output report.
+    // strong/weak are wire-scale 0..65535; native maps to each device's rumble output report and
+    // automatically stops after durationMs when non-zero (0 = hold until replaced or stopped).
     external fun sendUsbRumble(
         syntheticDeviceId: Int,
         strong: Int,
         weak: Int,
+        durationMs: Int = 0,
     )
 
     // left/right are wire-scale 0..65535 impulse-trigger magnitudes; only the GIP family has the
@@ -42,6 +44,7 @@ object UsbDirectNative {
         syntheticDeviceId: Int,
         leftMagnitude: Int,
         rightMagnitude: Int,
+        durationMs: Int = 0,
     )
 
     external fun sendUsbLightbar(

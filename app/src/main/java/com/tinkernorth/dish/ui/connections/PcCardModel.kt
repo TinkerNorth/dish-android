@@ -83,19 +83,35 @@ internal fun mapSatelliteKnownCard(row: SatelliteRow.Known): PcCardDisplay {
     )
 }
 
-internal fun mapSatelliteDiscoveredCard(server: DiscoveredServer): PcCardDisplay =
+internal fun mapSatelliteDiscoveredCard(
+    server: DiscoveredServer,
+    awaitingApproval: Boolean = false,
+): PcCardDisplay =
     PcCardDisplay(
         glyphRes = R.drawable.ic_satellite,
         name = server.name,
         kindRes = R.string.pc_kind_satellite,
         address = "${server.ip}:${server.udpPort}",
         status =
-            PcStatusDisplay(
-                mark = StatusMarkKind.RING,
-                tone = StatusTone.PRIMARY,
-                stateRes = R.string.pc_status_found,
-            ),
-        session = PcFactValue(text = CardTextSpec.Text(R.string.pc_session_not_paired), tone = StatusTone.MUTED),
+            if (awaitingApproval) {
+                PcStatusDisplay(
+                    mark = StatusMarkKind.SPINNER,
+                    tone = StatusTone.PRIMARY,
+                    stateRes = R.string.dish_pairing,
+                )
+            } else {
+                PcStatusDisplay(
+                    mark = StatusMarkKind.RING,
+                    tone = StatusTone.PRIMARY,
+                    stateRes = R.string.pc_status_found,
+                )
+            },
+        session =
+            if (awaitingApproval) {
+                PcFactValue(text = CardTextSpec.Text(R.string.dish_confirm_code_on_the_pc), tone = StatusTone.PRIMARY)
+            } else {
+                PcFactValue(text = CardTextSpec.Text(R.string.pc_session_not_paired), tone = StatusTone.MUTED)
+            },
         pointer = PcFactValue(text = CardTextSpec.Text(R.string.card_value_not_available), tone = StatusTone.MUTED),
         action =
             PcActionDisplay(

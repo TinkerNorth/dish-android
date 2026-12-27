@@ -86,16 +86,31 @@ internal class SatellitePairingCoordinator(
         val id = satelliteConnectionIdFor(server)
         val parsed = parsePairReply(protocol.pair(id, server, pin))
         if (parsed is PairParse.Failed) {
-            return host.failPairingSession(conn, server, ConnectIntent.USER_INITIATED, parsed.error, generation)
+            return failPinAttempt(conn, server, parsed.error, generation)
         }
         val pair = (parsed as PairParse.Ready).response
         if (!pair.ok || pair.sharedKey == null) {
-            return host.failPairingSession(conn, server, ConnectIntent.USER_INITIATED, pairingRefusal(pair.error), generation)
+            return failPinAttempt(conn, server, pairingRefusal(pair.error), generation)
         }
         if (gate.isSuperseded(id, generation)) return
         gate.clearStale(id)
         store.setSatelliteSharedKey(id, pair.sharedKey)
         host.openPairedSession(conn, server, ConnectIntent.USER_INITIATED, generation)
+    }
+
+    // Path A wrong-PIN failure must NOT tear down an active Path B approval poll or reset
+    // the connection from Linking -> Idle (which would drop a subsequent Path B approval).
+    private suspend fun failPinAttempt(
+        conn: SatelliteConnection,
+        server: DiscoveredServer,
+        error: ConnectionError,
+        generation: Int,
+    ) {
+        if (gate.isApprovalPollActive(conn.id)) {
+            if (!gate.isSuperseded(conn.id, generation)) host.onApprovalError(error)
+        } else {
+            host.failPairingSession(conn, server, ConnectIntent.USER_INITIATED, error, generation)
+        }
     }
 
     suspend fun awaitApproval(

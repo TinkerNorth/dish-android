@@ -146,6 +146,7 @@ add_library(satellite SHARED
     send_path.cpp
     receive_path.cpp
     bridge_queue.cpp
+    feedback_queue.cpp
     speaker_queue.cpp
     udp_socket.cpp
     audio_codec.cpp

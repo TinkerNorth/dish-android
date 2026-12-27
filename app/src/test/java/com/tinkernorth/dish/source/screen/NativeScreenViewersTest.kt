@@ -15,7 +15,7 @@ import org.junit.Test
 import java.io.File
 
 class NativeScreenViewersTest {
-    private val reading = longArrayOf(1, 0, 0, 1, 500, 7, 40, 2_100, 23_000, 18_000_000, 0, 0, 59)
+    private val reading = longArrayOf(1, 0, 0, 1, 500, 7, 40, 2_100, 23_000, 18_000_000, 0, 0, 59, 3_400)
 
     @Test
     fun `every number lands where the interface reads it`() {
@@ -23,7 +23,17 @@ class NativeScreenViewersTest {
             ViewerStatus(
                 phase = ViewerPhase.STREAMING,
                 decoderName = "c2.maker.avc",
-                numbers = ViewerNumbers(500, 7, 40, 2_100, 23_000, 18_000_000, 59),
+                numbers =
+                    ViewerNumbers(
+                        framesShown = 500,
+                        framesLost = 7,
+                        framesRepaired = 40,
+                        roundTripUs = 2_100,
+                        latencyUs = 23_000,
+                        decodeUs = 3_400,
+                        bitsPerSecond = 18_000_000,
+                        shownPerSecond = 59,
+                    ),
             ),
             viewerStatusOf(reading, "c2.maker.avc"),
         )
@@ -42,9 +52,11 @@ class NativeScreenViewersTest {
     fun `a time not measured yet is no time`() {
         reading[7] = -1
         reading[8] = -1
+        reading[13] = -1
         val numbers = viewerStatusOf(reading, "").numbers
         assertNull(numbers.roundTripUs)
         assertNull(numbers.latencyUs)
+        assertNull(numbers.decodeUs)
     }
 
     @Test

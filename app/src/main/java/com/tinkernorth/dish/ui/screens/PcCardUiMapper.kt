@@ -78,11 +78,12 @@ internal fun satelliteDiscoveredCardUi(
     context: Context,
     server: DiscoveredServer,
     selected: Boolean = false,
+    awaitingApproval: Boolean = false,
 ): DishPcCardUi =
     pcCardUiFromDisplay(
         context = context,
         id = satelliteConnectionIdFor(server),
-        display = mapSatelliteDiscoveredCard(server),
+        display = mapSatelliteDiscoveredCard(server, awaitingApproval = awaitingApproval),
         selected = selected,
     )
 

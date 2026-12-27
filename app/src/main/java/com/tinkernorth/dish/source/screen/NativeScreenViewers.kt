@@ -104,6 +104,7 @@ internal fun viewerStatusOf(
                 framesRepaired = reading[ScreenNative.SLOT_FRAMES_REPAIRED],
                 roundTripUs = measured(reading[ScreenNative.SLOT_ROUND_TRIP_US]),
                 latencyUs = measured(reading[ScreenNative.SLOT_LATENCY_US]),
+                decodeUs = measured(reading[ScreenNative.SLOT_DECODE_US]),
                 bitsPerSecond = reading[ScreenNative.SLOT_BITS_PER_SECOND],
                 shownPerSecond = reading[ScreenNative.SLOT_SHOWN_PER_SECOND],
             ),

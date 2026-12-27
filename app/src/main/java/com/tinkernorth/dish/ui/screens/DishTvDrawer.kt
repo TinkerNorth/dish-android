@@ -270,6 +270,7 @@ private fun TvDrawerShellLayout(
                 modifier =
                     Modifier
                         .fillMaxSize()
+                        .focusProperties { canFocus = false }
                         .background(DishTheme.colors.scrim)
                         .clickable(interactionSource = null, indication = null, onClick = onCloseDrawerToContent),
             )

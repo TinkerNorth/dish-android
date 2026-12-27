@@ -326,8 +326,6 @@
     <string name="sound_channel_description">Mantiene a Dish reproduciendo el sonido de un PC en segundo plano.</string>
     <string name="sound_notification_pause">Pausar</string>
     <string name="sound_notification_play">Reproducir</string>
-    <string name="play_pill_menu">Más opciones</string>
-    <string name="play_pill_back">Atrás</string>
     <string name="overlay_title_play">Jugar</string>
     <string name="streaming_notification_title">Dish · Transmitiendo</string>
     <string name="streaming_notification_title_reconnecting">Dish · Reconectando</string>
@@ -996,4 +994,12 @@
     <string name="pad_control_mic_mute">Botón de silencio</string>
     <string name="settings_section_updates">ACTUALIZACIONES</string>
     <string name="dish_rename_device">Renombrar</string>
+    <string name="play_overlay_summon_handle">Mostrar controles de transmisión</string>
+    <string name="play_hud_virtual">Virtual</string>
+    <string name="play_hud_mirror">Espejo</string>
+    <string name="play_hud_sound_on">Sonido activado</string>
+    <string name="play_hud_sound_elsewhere">Sonido en otro dispositivo</string>
+    <string name="play_hud_no_sound">Sin sonido</string>
+    <string name="play_telemetry_on">Telemetría: Activada</string>
+    <string name="play_telemetry_off">Telemetría: Desactivada</string>
 </resources>

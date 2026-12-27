@@ -13,7 +13,6 @@ import android.view.Surface
 import android.view.SurfaceView
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
-import android.widget.ImageButton
 import androidx.core.os.BundleCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -229,8 +228,9 @@ class PlaySurfaceIntegrationTest : DirectPadDeviceTest() {
     private fun readPlaySurfaceChrome(playActivity: PlaySurfaceActivity): Surface {
         val surfaceView = playActivity.findViewById<SurfaceView>(R.id.pictureSurfaceView)
         assertEquals(View.VISIBLE, surfaceView.visibility)
-        assertNotNull(playActivity.findViewById<ImageButton>(R.id.btnPlayPillBack))
-        assertNotNull(playActivity.findViewById<ImageButton>(R.id.btnPlayPillMenu))
+        assertEquals(View.GONE, playActivity.findViewById<View>(R.id.playCommandOverlay).visibility)
+        assertEquals(View.GONE, playActivity.findViewById<View>(R.id.playTelemetryHud).visibility)
+        assertEquals(View.GONE, playActivity.findViewById<View>(R.id.playStatusBanner).visibility)
         assertNotEquals(View.VISIBLE, playActivity.findViewById<View?>(R.id.tvLowPowerDimBody)?.visibility)
         return surfaceView.holder.surface
     }
@@ -256,19 +256,23 @@ class PlaySurfaceIntegrationTest : DirectPadDeviceTest() {
         playActivity: PlaySurfaceActivity,
         optionRes: Int,
     ) {
-        instrumentation.runOnMainSync { revealPillOnMain(playActivity) }
+        instrumentation.runOnMainSync { summonOverlayOnMain(playActivity) }
         instrumentation.waitForIdleSync()
-        instrumentation.runOnMainSync { openPillMenuOnMain(playActivity) }
-        clickUiLabel(context.getString(R.string.dish_controls))
+        instrumentation.runOnMainSync { openControlsMenuOnMain(playActivity) }
         clickUiLabel(context.getString(optionRes))
     }
 
-    private fun revealPillOnMain(playActivity: PlaySurfaceActivity) {
-        playActivity.findViewById<View>(R.id.pictureFrame).performClick()
+    private fun summonOverlayOnMain(playActivity: PlaySurfaceActivity) {
+        val handle = playActivity.findViewById<View>(R.id.playSummonHandle)
+        if (handle.visibility == View.VISIBLE) {
+            handle.performClick()
+        } else {
+            playActivity.findViewById<View>(R.id.pictureFrame).performClick()
+        }
     }
 
-    private fun openPillMenuOnMain(playActivity: PlaySurfaceActivity) {
-        playActivity.findViewById<ImageButton>(R.id.btnPlayPillMenu).performClick()
+    private fun openControlsMenuOnMain(playActivity: PlaySurfaceActivity) {
+        playActivity.findViewById<View>(R.id.btnPlayActionControls).performClick()
     }
 
     private fun assertLayerVisibility(
