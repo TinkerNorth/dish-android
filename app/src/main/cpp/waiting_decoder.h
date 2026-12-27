@@ -30,6 +30,7 @@ class WaitingCodec {
     // Until an output is ready. Its index is NONE where waitForInput would be.
     virtual DecoderOutput waitForOutput() = 0;
     virtual bool moveTo(ANativeWindow* window) = 0;
+    virtual bool setHdr10(bool /*hdr10*/) noexcept { return false; }
     virtual bool decode(int32_t input, const ReadyFrame& frame) = 0;
     virtual bool release(int32_t output, bool show) = 0;
     // Stops the codec, and both waits return.
@@ -65,6 +66,7 @@ class WaitingDecoder final : public PictureDecoder {
     uint32_t steps() const override { return codec_->steps(); }
     bool start(uint32_t step, ANativeWindow* window, DecoderEvents& events) override;
     bool moveTo(ANativeWindow* window) override { return codec_->moveTo(window); }
+    bool setHdr10(const bool hdr10) noexcept override { return codec_->setHdr10(hdr10); }
     bool decode(const int32_t input, const ReadyFrame& frame) override {
         return codec_->decode(input, frame);
     }

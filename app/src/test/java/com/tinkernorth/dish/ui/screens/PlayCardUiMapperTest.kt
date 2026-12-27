@@ -13,16 +13,27 @@ import com.tinkernorth.dish.composer.PlayCardStatus
 import com.tinkernorth.dish.composer.playCardFactsFor
 import com.tinkernorth.dish.core.model.CastTarget
 import com.tinkernorth.dish.core.model.CurrentApp
+import com.tinkernorth.dish.core.model.HostDisplayStrategy
 import com.tinkernorth.dish.core.model.HostFeatureSet
+import com.tinkernorth.dish.core.model.HostScreenPipeline
+import com.tinkernorth.dish.core.model.HostSoundStrategy
+import com.tinkernorth.dish.core.model.MediaCipher
 import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.ScreenAppKind
 import com.tinkernorth.dish.core.model.ScreenGrant
 import com.tinkernorth.dish.core.model.ScreenPlace
 import com.tinkernorth.dish.core.model.ScreenSound
 import com.tinkernorth.dish.core.model.ScreenState
+import com.tinkernorth.dish.core.model.ScreenStream
 import com.tinkernorth.dish.core.model.SoundRoute
+import com.tinkernorth.dish.core.model.StreamHdrProfile
+import com.tinkernorth.dish.core.model.StreamTelemetry
+import com.tinkernorth.dish.core.model.StreamVideo
+import com.tinkernorth.dish.core.model.VideoCodec
 import com.tinkernorth.dish.core.net.SATELLITE_VERSION_FOR_SCREEN
 import com.tinkernorth.dish.source.screen.PcScreen
+import com.tinkernorth.dish.source.screen.ViewerPhase
+import com.tinkernorth.dish.source.screen.ViewerStatus
 import com.tinkernorth.dish.source.screen.Viewing
 import com.tinkernorth.dish.ui.connections.SatelliteRow
 import com.tinkernorth.dish.ui.kit.DishMarkKind
@@ -35,6 +46,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class PlayCardUiMapperTest {
     private val context: Context = stubPlayContext()
@@ -221,15 +233,18 @@ class PlayCardUiMapperTest {
 
     private fun sampleDetailInput(
         screen: PcScreen,
+        hostFeatures: HostFeatureSet = v6Features,
         showOnPickerOpen: Boolean = false,
         castTargets: List<CastTarget> = emptyList(),
         removedCastTargetIds: Set<String> = emptySet(),
+        viewerStatus: ViewerStatus? = null,
         scrollToken: Int = 0,
+        isTelevision: Boolean = false,
     ): PcScreenAndSoundInput =
         PcScreenAndSoundInput(
             row = knownRow(),
             screen = screen,
-            hostFeatures = v6Features,
+            hostFeatures = hostFeatures,
             rememberedApps = emptyList(),
             localPictureEnding = null,
             pendingTilePlay = false,
@@ -237,8 +252,9 @@ class PlayCardUiMapperTest {
             searchingTvs = false,
             castTargets = castTargets,
             removedCastTargetIds = removedCastTargetIds,
-            viewerStatus = null,
+            viewerStatus = viewerStatus,
             scrollToScreenAndSoundToken = scrollToken,
+            isTelevision = isTelevision,
         )
 
     @Test
@@ -249,6 +265,133 @@ class PlayCardUiMapperTest {
             PlayCardLinkState.SECURITY_IDENTITY_CHANGED,
             playCardLinkStateFor(knownRow(live = LinkState.Saved, identityChanged = true)),
         )
+    }
+
+    @Test
+    fun `PC detail Host pipeline row formats configured pipeline and software note and omits legacy hosts`() {
+        val base = samplePcDetailBase()
+        val allowedIdle = PcScreen(grant = granted, state = ScreenState(epoch = 1L, apps = listOf(desktop)))
+
+        val legacy = base.withScreenAndSound(context, sampleDetailInput(screen = allowedIdle))
+        assertNull(legacy.screenAndSound?.hostPipelineSummary)
+        assertNull(legacy.screenAndSound?.hostPipelineSoftwareEncodingNote)
+
+        val virtualHdrFeatures =
+            v6Features.copy(
+                screenPipeline =
+                    HostScreenPipeline(
+                        displayStrategyConfigured = "auto",
+                        displayStrategyActive = HostDisplayStrategy.VIRTUAL_DRIVER_ENCODE,
+                        hdrMode = "auto",
+                        hdr10Supported = true,
+                        softwareEncoder = false,
+                        soundStrategyConfigured = "auto",
+                        soundStrategyActive = HostSoundStrategy.VIRTUAL_SINK,
+                    ),
+            )
+        val virtualHdr = base.withScreenAndSound(context, sampleDetailInput(screen = allowedIdle, hostFeatures = virtualHdrFeatures))
+        assertEquals("Virtual display · HDR10 · Virtual sound", virtualHdr.screenAndSound?.hostPipelineSummary)
+        assertNull(virtualHdr.screenAndSound?.hostPipelineSoftwareEncodingNote)
+
+        val physicalSwFeatures =
+            v6Features.copy(
+                screenPipeline =
+                    HostScreenPipeline(
+                        displayStrategyConfigured = "physical_mirror",
+                        displayStrategyActive = HostDisplayStrategy.PHYSICAL_MIRROR,
+                        hdrMode = "sdr",
+                        hdr10Supported = false,
+                        softwareEncoder = true,
+                        soundStrategyConfigured = "loopback_shared",
+                        soundStrategyActive = HostSoundStrategy.LOOPBACK_SHARED,
+                    ),
+            )
+        val physicalSwTv =
+            base.withScreenAndSound(
+                context,
+                sampleDetailInput(screen = allowedIdle, hostFeatures = physicalSwFeatures, isTelevision = true),
+            )
+        assertEquals("Physical monitor · SDR · Shared speakers", physicalSwTv.screenAndSound?.hostPipelineSummary)
+        assertEquals("Using software encoding on the PC.", physicalSwTv.screenAndSound?.hostPipelineSoftwareEncodingNote)
+    }
+
+    @Test
+    fun `PC detail Host pipeline row prefers live stream metadata and omits sound when unsupported`() {
+        val base = samplePcDetailBase()
+        val virtualHdrFeatures =
+            v6Features.copy(
+                sound = false,
+                screenPipeline =
+                    HostScreenPipeline(
+                        displayStrategyActive = HostDisplayStrategy.VIRTUAL_DRIVER_ENCODE,
+                        hdrMode = "auto",
+                        hdr10Supported = true,
+                        soundStrategyActive = HostSoundStrategy.VIRTUAL_SINK,
+                    ),
+            )
+        val liveStream =
+            ScreenStream(
+                id = 7,
+                port = 9880,
+                saltHex = "00".repeat(16),
+                viewerTag = "11".repeat(8),
+                cipher = MediaCipher.AES_256_GCM,
+                video =
+                    StreamVideo(
+                        codec = VideoCodec.HEVC,
+                        width = 1920,
+                        height = 1080,
+                        fps = 60,
+                        hdr = StreamHdrProfile.SDR,
+                        displayMode = HostDisplayStrategy.VIRTUAL_CAPTURE,
+                    ),
+                hasSound = false,
+                reportEveryFrames = 1,
+                maxFrameBytes = 1_000_000,
+                telemetry = StreamTelemetry(softwareEncoder = false),
+            )
+        val liveScreen =
+            PcScreen(
+                grant = granted,
+                state = ScreenState(epoch = 2L, apps = listOf(desktop), video = ScreenPlace.Here, stream = liveStream),
+                viewing = Viewing(streamId = 7, picture = liveStream.video, sound = false),
+            )
+        val liveNoSound =
+            base.withScreenAndSound(
+                context,
+                sampleDetailInput(
+                    screen = liveScreen,
+                    hostFeatures = virtualHdrFeatures,
+                    viewerStatus = ViewerStatus(ViewerPhase.STREAMING, hdr10Active = false),
+                ),
+            )
+        assertEquals("Virtual display · SDR", liveNoSound.screenAndSound?.hostPipelineSummary)
+        assertNull(liveNoSound.screenAndSound?.hostPipelineSoftwareEncodingNote)
+    }
+
+    @Test
+    fun `D-95 Host pipeline strings ship in every Android locale`() {
+        val requiredKeys =
+            listOf(
+                "dish_hdr10",
+                "dish_host_pipeline",
+                "dish_physical_monitor",
+                "dish_sdr",
+                "dish_shared_speakers",
+                "dish_software_encoding",
+                "dish_using_software_encoding_on_the_pc",
+                "dish_virtual_display",
+                "dish_virtual_sound",
+            )
+        val locales = listOf("values", "values-bs", "values-de", "values-es", "values-fr", "values-pt-rBR")
+        for (locale in locales) {
+            val file = File("src/main/res/$locale/dish_strings.xml")
+            assertTrue("Missing $locale/dish_strings.xml", file.isFile)
+            val text = file.readText()
+            for (key in requiredKeys) {
+                assertTrue("Missing $key in $locale/dish_strings.xml", text.contains("""name="$key""""))
+            }
+        }
     }
 
     private fun samplePcDetailBase(): PcDetailUi =
@@ -286,7 +429,17 @@ class PlayCardUiMapperTest {
             every { getString(R.string.dish_allowed) } returns "Allowed"
             every { getString(R.string.dish_off) } returns "Off"
             every { getString(R.string.dish_this_phone) } returns "This phone"
+            every { getString(R.string.dish_this_tv) } returns "This TV"
             every { getString(R.string.dish_on_another_device) } returns "On another device"
+            every { getString(R.string.dish_host_pipeline) } returns "Host pipeline"
+            every { getString(R.string.dish_virtual_display) } returns "Virtual display"
+            every { getString(R.string.dish_physical_monitor) } returns "Physical monitor"
+            every { getString(R.string.dish_hdr10) } returns "HDR10"
+            every { getString(R.string.dish_sdr) } returns "SDR"
+            every { getString(R.string.dish_virtual_sound) } returns "Virtual sound"
+            every { getString(R.string.dish_shared_speakers) } returns "Shared speakers"
+            every { getString(R.string.dish_software_encoding) } returns "Software encoding"
+            every { getString(R.string.dish_using_software_encoding_on_the_pc) } returns "Using software encoding on the PC."
             every { getString(R.string.dish_on_s, any()) } answers { "On ${secondArg<Array<Any>>()[0]}" }
             every { getString(R.string.dish_play_s_on_s, any(), any()) } answers {
                 val args = secondArg<Array<Any>>()

@@ -45,6 +45,7 @@ void PictureThread::stop() {
 bool PictureThread::hasWork() const noexcept {
     if (stopping_.load(std::memory_order_seq_cst) || windows_.hasNews()) return true;
     if (events_.hasFailed.load(std::memory_order_seq_cst) || !events_.outputs.empty()) return true;
+    if (mayStart()) return true;
     const size_t ready = link_.ready.depth();
     if (ready == 0) return false;
     return !running_ || !events_.inputs.empty() || ready != lastJudgedReady_;
@@ -110,9 +111,19 @@ void PictureThread::showNewest() noexcept {
         DecoderOutput next;
         isLast = !events_.outputs.tryPop(next);
         const bool show = isLast && output.isPicture;
+        const uint64_t beforeReleaseUs = output.isPicture ? clock_.nowUs() : 0U;
         isFine = decoder_->release(output.index, show) && isFine;
         if (output.isPicture) {
             const uint64_t now = clock_.nowUs();
+            const FrameStamp& stamp = fedStamps_[output.frame % FED_STAMPS];
+            const uint32_t decodeUs = stamp.frame == output.frame && beforeReleaseUs >= stamp.fedUs
+                                          ? static_cast<uint32_t>(std::min<uint64_t>(
+                                                beforeReleaseUs - stamp.fedUs, UINT32_MAX))
+                                          : 0U;
+            const uint32_t renderUs =
+                show && now >= beforeReleaseUs
+                    ? static_cast<uint32_t>(std::min<uint64_t>(now - beforeReleaseUs, UINT32_MAX))
+                    : 0U;
             load_.left(output.frame);
             // Judged once for those that left together, and before the last of them is passed on.
             if (isLast) {
@@ -122,7 +133,7 @@ void PictureThread::showNewest() noexcept {
                 load_.judge(ready, now);
                 isNews = sayWhetherFramesWait(now) || load_.isBehind() || mayHaveTrippedReady;
             }
-            link_.decoded.tryPush(DecodedFrame{output.frame, show, now});
+            link_.decoded.tryPush(DecodedFrame{output.frame, show, now, decodeUs, renderUs});
         }
         output = next;
     }
@@ -137,14 +148,30 @@ void PictureThread::feed() noexcept {
             giveBack(frame);
             continue;
         }
+        if (decoder_->setHdr10(frame.hdr10)) {
+            giveBack(frame);
+            reconfigureForColorimetry();
+            return;
+        }
         int32_t input = 0;
         events_.inputs.tryPop(input);
+        const uint64_t fedUs = clock_.nowUs();
         const bool isFine = decoder_->decode(input, frame);
         giveBack(frame);
         isOwed_ = true;
-        load_.given(frame.frame, clock_.nowUs());
+        fedStamps_[frame.frame % FED_STAMPS] = FrameStamp{frame.frame, fedUs};
+        load_.given(frame.frame, fedUs);
         if (!isFine) endRun(Ending::Failed);
     }
+}
+
+// Reconfigures the decoder cleanly for an SDR<->HDR10 transition without penalizing the ladder.
+void PictureThread::reconfigureForColorimetry() noexcept {
+    stopDecoder();
+    startAtUs_ = 0;
+    pauseUs_ = 0;
+    sayWhetherAKeyframeHelps();
+    raiseLife();
 }
 
 void PictureThread::giveBack(const ReadyFrame& frame) noexcept {

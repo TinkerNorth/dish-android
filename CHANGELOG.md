@@ -23,6 +23,15 @@ lockstep, and do not share a version number.
 
 ### Added
 
+- **HDR10 screen viewing, Host pipeline details, and per-stage telemetry.**
+  Dish now advertises 10-bit HDR10 display and HEVC Main10 hardware decoder
+  capabilities to Satellite, configures `AMediaCodec` and the play window for
+  BT.2020 PQ output with clean mid-stream SDR/HDR10 reconfiguration, parses
+  additive Protocol 6 per-stage timing and cursor headers lock-free into a
+  canonical 14-field telemetry snapshot, and shows a read-only *Host pipeline*
+  summary (with a calm note when the PC uses software encoding) in
+  *Connections › PC › Screen and sound* across phones, tablets, and TVs.
+  Update Satellite too. `[wire-coordinated]`
 - **Watch and play your PC's screen on Google TV, Android TV, and Amazon
   Fire TV.** Dish now opens directly on Home on televisions with a D-pad
   three-place drawer (*Home*, *Connections*, and *Settings*), horizontal

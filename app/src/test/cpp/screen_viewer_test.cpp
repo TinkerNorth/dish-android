@@ -293,3 +293,34 @@ TEST_F(WholeViewer, ClosesWhileOthersAreStillCallingIt) {
     turner.join();
     EXPECT_EQ(viewer->read().phase, ViewerPhase::Opening);
 }
+
+TEST_F(WholeViewer, ExposesAdditiveTelemetryAndResetsOnLegacyZeroFrames) {
+    ASSERT_TRUE(viewer);
+    const Stream stream = streamFor(11);
+    const screen_sender::Lane lane = stream.lane();
+    Host host(lane, viewer->port(), Path{}, 0);
+    viewer->setWindow(windowAt(1));
+    host.setVideoTelemetry(62, 115, 2000, true);
+    ASSERT_TRUE(viewer->open(stream.offer(MAX_FRAME, 1), host.address(), parts()));
+    ASSERT_TRUE(host.waitForViewer());
+    ASSERT_TRUE(eventually([&] { return seen.window.load() == windowAt(1); }));
+
+    for (int n = 0; n < 5; ++n) host.frame(4000, 8ms);
+    ASSERT_TRUE(eventually([&] { return viewer->read().framesShown >= 5u; }));
+    const ViewerReading hdrReading = viewer->read();
+    EXPECT_EQ(hdrReading.captureUs, 620u);
+    EXPECT_EQ(hdrReading.encodeUs, 1150u);
+    EXPECT_EQ(hdrReading.hostQueueUs, 230u);
+    EXPECT_TRUE(hdrReading.hdr10Active);
+    EXPECT_EQ(hdrReading.lossPerMillion, 0u);
+
+    // Switch to legacy 0/0 SDR frames and verify counters reset unconditionally.
+    host.setVideoTelemetry(0, 0, 500, false);
+    for (int n = 0; n < 5; ++n) host.frame(4000, 8ms);
+    ASSERT_TRUE(eventually([&] { return viewer->read().framesShown >= 10u; }));
+    const ViewerReading legacyReading = viewer->read();
+    EXPECT_EQ(legacyReading.captureUs, 0u);
+    EXPECT_EQ(legacyReading.encodeUs, 0u);
+    EXPECT_EQ(legacyReading.hostQueueUs, 0u);
+    EXPECT_FALSE(legacyReading.hdr10Active);
+}

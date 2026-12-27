@@ -25,6 +25,7 @@ struct ReadyFrame {
     uint32_t life = 0;
     uint8_t slot = 0;
     bool keyframe = false;
+    bool hdr10 = false;
 };
 
 struct Gap {
@@ -41,6 +42,11 @@ struct FrameRecord {
     uint64_t completeUs = 0;
     // When the PC captured it, low 32 bits of the PC's clock.
     uint32_t captureUs = 0;
+    // Additive Protocol 6 per-stage host timings in microseconds (0 = unmeasured/legacy).
+    uint32_t hostCaptureUs = 0;
+    uint32_t hostEncodeUs = 0;
+    uint32_t hostQueueUs = 0;
+    bool hdr10 = false;
 };
 
 enum class Placed : uint8_t { Ignored, Kept, Completed };
@@ -111,11 +117,15 @@ class FrameStore {
     struct Slot {
         State state = State::Free;
         bool keyframe = false;
+        bool hdr10 = false;
         bool rebuilt = false;
         uint32_t frame = 0;
         uint32_t refFrame = 0;
         uint32_t packets = 0;
         uint32_t captureUs = 0;
+        uint32_t captureAgeUs = 0;
+        uint16_t hostCapture10us = 0;
+        uint16_t hostEncode10us = 0;
         uint32_t blocksDone = 0;
         uint64_t firstArrivalUs = 0;
         ShardPlan plan{};

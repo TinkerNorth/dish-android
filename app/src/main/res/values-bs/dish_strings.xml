@@ -280,4 +280,13 @@
     <string name="dish_update_satellite_on_the_pc_to_play_it">Ažurirajte Satellite na računaru da ga igrate.</string>
     <string name="dish_scan_this_code_or_open_the_address_on_another_device">Skenirajte ovaj kod ili otvorite adresu na drugom uređaju.</string>
     <string name="dish_qr_code_of_the_address">QR kod adrese</string>
+    <string name="dish_hdr10">HDR10</string>
+    <string name="dish_host_pipeline">Putanja računara</string>
+    <string name="dish_physical_monitor">Fizički monitor</string>
+    <string name="dish_sdr">SDR</string>
+    <string name="dish_shared_speakers">Dijeljeni zvučnici</string>
+    <string name="dish_software_encoding">Softversko kodiranje</string>
+    <string name="dish_using_software_encoding_on_the_pc">Koristi se softversko kodiranje na računaru.</string>
+    <string name="dish_virtual_display">Virtuelni ekran</string>
+    <string name="dish_virtual_sound">Virtuelni zvuk</string>
 </resources>

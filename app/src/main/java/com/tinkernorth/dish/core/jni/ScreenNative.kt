@@ -26,7 +26,16 @@ object ScreenNative {
     const val SLOT_DECODER_SPENT = 10
     const val SLOT_BEHIND = 11
     const val SLOT_SHOWN_PER_SECOND = 12
-    const val SLOT_COUNT = 13
+    const val SLOT_CAPTURE_US = 13
+    const val SLOT_ENCODE_US = 14
+    const val SLOT_HOST_QUEUE_US = 15
+    const val SLOT_DECODE_US = 16
+    const val SLOT_RENDER_US = 17
+    const val SLOT_CLIENT_PIPELINE_US = 18
+    const val SLOT_JITTER_US = 19
+    const val SLOT_LOSS_PER_MILLION = 20
+    const val SLOT_HDR10_ACTIVE = 21
+    const val SLOT_COUNT = 22
 
     // The numbers openStream takes, in screen_jni.cpp's order.
     const val OPEN_REPORT_EVERY_FRAMES = 0
@@ -37,7 +46,9 @@ object ScreenNative {
     const val OPEN_FPS = 5
     const val OPEN_IS_AES = 6
     const val OPEN_SOUND_BURST_FRAMES = 7
-    const val OPEN_COUNT = 8
+    const val OPEN_IS_HDR10 = 8
+    const val OPEN_ALLOW_HDR10 = 9
+    const val OPEN_COUNT = 10
 
     // Whether this CPU runs AES-256-GCM in hardware, the only way it is ever run.
     external fun hasHardwareAes(): Boolean

@@ -35,6 +35,16 @@ data class ViewerNumbers(
     val bitsPerSecond: Long = 0,
     // Pictures shown in the last second.
     val shownPerSecond: Long = 0,
+    // Additive Protocol 6 per-stage timings in microseconds (0 = unmeasured/legacy).
+    val captureUs: Long = 0,
+    val encodeUs: Long = 0,
+    val hostQueueUs: Long = 0,
+    val decodeUs: Long = 0,
+    val renderUs: Long = 0,
+    val clientPipelineUs: Long = 0,
+    val jitterUs: Long = 0,
+    // Packet loss in parts per million over the last second; null until measured.
+    val lossPerMillion: Long? = null,
 )
 
 data class ViewerStatus(
@@ -49,6 +59,8 @@ data class ViewerStatus(
     // The decoder is slower than the stream, and the PC sends fewer pictures for it.
     val isBehind: Boolean = false,
     val numbers: ViewerNumbers = ViewerNumbers(),
+    // True when the most recent completed video frame carried VIDEO_FLAG_HDR10.
+    val hdr10Active: Boolean = false,
 )
 
 /** Everything a stream opens with. */
@@ -60,6 +72,8 @@ class ViewerOffer(
     val decoderName: String,
     // What the sound device's fast path takes at once, 0 when the system does not say.
     val soundBurstFrames: Int = 0,
+    // True when both this device's display and hardware decoder support 10-bit PQ HDR10.
+    val allowHdr10: Boolean = false,
 )
 
 /**

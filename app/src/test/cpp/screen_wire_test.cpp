@@ -307,6 +307,9 @@ TEST(ScreenWire, ReadsEveryShardOfEveryVectorFlight) {
             ASSERT_TRUE(decodeVideo(opened, openedLen, header, shard, shardLen));
             EXPECT_EQ(header.keyframe, (v.flags & 1U) != 0);
             EXPECT_FALSE(header.repair);
+            EXPECT_FALSE(header.hdr10);
+            EXPECT_EQ(header.capture10us, 0u);
+            EXPECT_EQ(header.encode10us, 0u);
             EXPECT_EQ(header.frame, v.frame);
             EXPECT_EQ(header.refFrame, v.refFrame);
             EXPECT_EQ(header.frameBytes, v.frameBytes);
@@ -316,6 +319,9 @@ TEST(ScreenWire, ReadsEveryShardOfEveryVectorFlight) {
             EXPECT_EQ(header.sendTimeUs, v.sendTimeUsBase + n * v.sendTimeUsStep);
             EXPECT_EQ(header.captureAgeUs, v.captureAgeUs);
             ASSERT_EQ(Bytes(shard, shard + shardLen), body);
+            std::array<uint8_t, VIDEO_HEADER_BYTES> reencoded{};
+            ASSERT_EQ(encodeVideoHeader(reencoded.data(), header), VIDEO_HEADER_BYTES);
+            EXPECT_EQ(toHex(reencoded.data(), reencoded.size()), toHex(opened, VIDEO_HEADER_BYTES));
         }
         EXPECT_EQ(screen_sender::sha256(shards), v.shardsSha256);
         EXPECT_EQ(screen_sender::sha256(datagrams), v.datagramsSha256);
@@ -397,4 +403,127 @@ TEST(ScreenWire, ComparesCountersAcrossTheirWrap) {
     EXPECT_TRUE(isNewer32(1, 0xFFFFFFFFU));
     EXPECT_FALSE(isNewer32(0xFFFFFFFFU, 1));
     EXPECT_FALSE(isNewer32(5, 5));
+}
+
+TEST(ScreenWire, EncodesAndDecodesAdditiveVideoTimingAndHdr10Flag) {
+    VideoHeader src;
+    src.keyframe = true;
+    src.repair = true;
+    src.hdr10 = true;
+    src.capture10us = 62;
+    src.frame = 420;
+    src.refFrame = 419;
+    src.frameBytes = 32768;
+    src.dataShards = 30;
+    src.parityShards = 4;
+    src.shard = 7;
+    src.encode10us = 115;
+    src.sendTimeUs = 9876543;
+    src.captureAgeUs = 2400;
+
+    Bytes packet(VIDEO_HEADER_BYTES + 4);
+    ASSERT_EQ(encodeVideoHeader(packet.data(), src), VIDEO_HEADER_BYTES);
+    packet[VIDEO_HEADER_BYTES + 0] = 0xAA;
+    packet[VIDEO_HEADER_BYTES + 1] = 0xBB;
+    packet[VIDEO_HEADER_BYTES + 2] = 0xCC;
+    packet[VIDEO_HEADER_BYTES + 3] = 0xDD;
+
+    EXPECT_EQ(packet[0], KIND_VIDEO);
+    EXPECT_EQ(packet[1], static_cast<uint8_t>(VIDEO_KEYFRAME | VIDEO_REPAIR | VIDEO_HDR10));
+    EXPECT_EQ(screen_sender::getBe(packet, 2, 2), 62u);
+    EXPECT_EQ(screen_sender::getBe(packet, 22, 2), 115u);
+
+    VideoHeader parsed;
+    const uint8_t* body = nullptr;
+    size_t bodyLen = 0;
+    ASSERT_TRUE(decodeVideo(packet.data(), packet.size(), parsed, body, bodyLen));
+    EXPECT_TRUE(parsed.keyframe);
+    EXPECT_TRUE(parsed.repair);
+    EXPECT_TRUE(parsed.hdr10);
+    EXPECT_EQ(parsed.capture10us, 62u);
+    EXPECT_EQ(parsed.encode10us, 115u);
+    EXPECT_EQ(parsed.frame, 420u);
+    EXPECT_EQ(parsed.refFrame, 419u);
+    EXPECT_EQ(parsed.frameBytes, 32768u);
+    EXPECT_EQ(parsed.dataShards, 30u);
+    EXPECT_EQ(parsed.parityShards, 4u);
+    EXPECT_EQ(parsed.shard, 7u);
+    EXPECT_EQ(parsed.sendTimeUs, 9876543u);
+    EXPECT_EQ(parsed.captureAgeUs, 2400u);
+    ASSERT_EQ(bodyLen, 4u);
+    EXPECT_EQ(body[0], 0xAA);
+    EXPECT_EQ(body[3], 0xDD);
+
+    // Saturated 16-bit timing values round-trip cleanly and legacy 0/0 SDR keeps reserved zero.
+    src.keyframe = false;
+    src.repair = false;
+    src.hdr10 = false;
+    src.capture10us = 0xFFFF;
+    src.encode10us = 0xFFFF;
+    ASSERT_EQ(encodeVideoHeader(packet.data(), src), VIDEO_HEADER_BYTES);
+    ASSERT_TRUE(decodeVideo(packet.data(), packet.size(), parsed, body, bodyLen));
+    EXPECT_FALSE(parsed.hdr10);
+    EXPECT_EQ(parsed.capture10us, 0xFFFFu);
+    EXPECT_EQ(parsed.encode10us, 0xFFFFu);
+
+    src.capture10us = 0;
+    src.encode10us = 0;
+    ASSERT_EQ(encodeVideoHeader(packet.data(), src), VIDEO_HEADER_BYTES);
+    EXPECT_EQ(screen_sender::getBe(packet, 2, 2), 0u);
+    EXPECT_EQ(screen_sender::getBe(packet, 22, 2), 0u);
+    EXPECT_EQ(packet[1], 0u);
+}
+
+TEST(ScreenWire, EncodesAndDecodesCursorMessagesAndRejectsMalformedOnes) {
+    // Position-only cursor with signed negative coordinates.
+    const Bytes pos = screen_sender::cursor(true, 17, -120, -32768, 4, 8);
+    CursorHeader parsed;
+    ASSERT_TRUE(decodeCursor(pos.data(), pos.size(), parsed));
+    EXPECT_TRUE(parsed.visible);
+    EXPECT_FALSE(parsed.hasShape);
+    EXPECT_EQ(parsed.shapeGen, 17u);
+    EXPECT_EQ(parsed.x, -120);
+    EXPECT_EQ(parsed.y, -32768);
+    EXPECT_EQ(parsed.hotspotX, 4u);
+    EXPECT_EQ(parsed.hotspotY, 8u);
+    EXPECT_EQ(parsed.shapeBytes, nullptr);
+    EXPECT_EQ(parsed.shapeLen, 0u);
+    std::array<uint8_t, CURSOR_MAX_HEADER_BYTES> encodedPos{};
+    ASSERT_EQ(encodeCursorHeader(encodedPos.data(), parsed), CURSOR_HEADER_BYTES);
+    EXPECT_EQ(toHex(encodedPos.data(), CURSOR_HEADER_BYTES), toHex(pos));
+
+    // Shape-bearing cursor chunk.
+    const Bytes rgba = pattern(32, 9);
+    const Bytes shaped = screen_sender::cursor(true, 18, 32767, 512, 1, 2, 16, 16, 1, 3, rgba);
+    ASSERT_TRUE(decodeCursor(shaped.data(), shaped.size(), parsed));
+    EXPECT_TRUE(parsed.visible);
+    EXPECT_TRUE(parsed.hasShape);
+    EXPECT_EQ(parsed.x, 32767);
+    EXPECT_EQ(parsed.y, 512);
+    EXPECT_EQ(parsed.width, 16u);
+    EXPECT_EQ(parsed.height, 16u);
+    EXPECT_EQ(parsed.chunkIdx, 1u);
+    EXPECT_EQ(parsed.chunkTotal, 3u);
+    ASSERT_EQ(parsed.shapeLen, rgba.size());
+    EXPECT_EQ(toHex(parsed.shapeBytes, parsed.shapeLen), toHex(rgba));
+    std::array<uint8_t, CURSOR_HEADER_BYTES + CURSOR_SHAPE_HEADER_BYTES> encodedShape{};
+    ASSERT_EQ(encodeCursorHeader(encodedShape.data(), parsed), encodedShape.size());
+    EXPECT_EQ(toHex(encodedShape.data(), encodedShape.size()),
+              toHex(shaped.data(), encodedShape.size()));
+
+    // Malformed cases: too short, wrong kind, missing shape prefix, bad chunk index/total.
+    EXPECT_FALSE(decodeCursor(pos.data(), CURSOR_HEADER_BYTES - 1, parsed));
+    Bytes wrongKind = pos;
+    wrongKind[0] = KIND_VIDEO;
+    EXPECT_FALSE(decodeCursor(wrongKind.data(), wrongKind.size(), parsed));
+    Bytes missingShapePrefix = pos;
+    missingShapePrefix[1] |= CURSOR_HAS_SHAPE;
+    EXPECT_FALSE(decodeCursor(missingShapePrefix.data(), missingShapePrefix.size(), parsed));
+    Bytes zeroTotal = shaped;
+    zeroTotal[17] = 0;
+    EXPECT_FALSE(decodeCursor(zeroTotal.data(), zeroTotal.size(), parsed));
+    Bytes badIdx = shaped;
+    badIdx[16] = 3;
+    badIdx[17] = 3;
+    EXPECT_FALSE(decodeCursor(badIdx.data(), badIdx.size(), parsed));
 }

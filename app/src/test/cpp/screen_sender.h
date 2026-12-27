@@ -141,21 +141,47 @@ struct VideoFields {
     uint32_t refFrame = 0;
     uint32_t sendTimeUs = 0;
     uint32_t captureAgeUs = 0;
+    uint16_t capture10us = 0;
+    uint16_t encode10us = 0;
 };
 
 inline Bytes video(const VideoFields& f, const CutFrame& cut, const uint32_t parityShards,
                    const uint32_t shard, const Bytes& body) {
-    Bytes out{0x01, f.flags, 0, 0};
+    Bytes out{0x01, f.flags};
+    putBe(out, f.capture10us, 2);
     putBe(out, f.frame, 4);
     putBe(out, f.refFrame, 4);
     putBe(out, cut.frameBytes, 4);
     putBe(out, cut.dataShards, 2);
     putBe(out, parityShards, 2);
     putBe(out, shard, 2);
-    putBe(out, 0, 2);
+    putBe(out, f.encode10us, 2);
     putBe(out, f.sendTimeUs, 4);
     putBe(out, f.captureAgeUs, 4);
     out.insert(out.end(), body.begin(), body.end());
+    return out;
+}
+
+inline Bytes cursor(const bool visible, const uint16_t shapeGen, const int16_t x, const int16_t y,
+                    const uint16_t hotspotX = 0, const uint16_t hotspotY = 0,
+                    const uint16_t width = 0, const uint16_t height = 0,
+                    const uint8_t chunkIdx = 0, const uint8_t chunkTotal = 0,
+                    const Bytes& shape = {}) {
+    const bool hasShape = chunkTotal > 0;
+    const uint8_t flags = static_cast<uint8_t>((visible ? 0x01U : 0U) | (hasShape ? 0x02U : 0U));
+    Bytes out{0x07, flags};
+    putBe(out, shapeGen, 2);
+    putBe(out, static_cast<uint16_t>(x), 2);
+    putBe(out, static_cast<uint16_t>(y), 2);
+    putBe(out, hotspotX, 2);
+    putBe(out, hotspotY, 2);
+    if (hasShape) {
+        putBe(out, width, 2);
+        putBe(out, height, 2);
+        out.push_back(chunkIdx);
+        out.push_back(chunkTotal);
+        out.insert(out.end(), shape.begin(), shape.end());
+    }
     return out;
 }
 

@@ -210,10 +210,13 @@ TEST_P(WholeViewerLaws, ItsThreadsTakeNoLockAndAllocateNothing) {
     std::array<uint64_t, 5> before{};
     for (size_t i = 0; i < roles.size(); ++i) before[i] = counted_heap::takenBy(roles[i]);
     lockstats::reset();
+    host.setVideoTelemetry(62, 115, 2000, true);
     ASSERT_TRUE(viewer->open(stream.offer(400000, 1), host.address(), parts()));
     ASSERT_TRUE(host.waitForViewer());
     for (uint32_t n = 1; n <= 90; ++n) {
         host.sound(n, {0xE4, 0xFF, 0xFE});
+        if (n % 5 == 0) host.cursor(true, static_cast<uint16_t>(n), static_cast<int16_t>(n), 100);
+        if (n == 45) host.setVideoTelemetry(0, 0, 500, false);
         host.frame(20000, 8ms);
         if (n == 30) viewer->setWindow(stand_ins::windowAt(2));
         if (n == 50) viewer->setWindow(nullptr);

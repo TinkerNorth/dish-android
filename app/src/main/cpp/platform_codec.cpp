@@ -33,10 +33,17 @@ constexpr int LOW_LATENCY_API = 30;
 constexpr int64_t NS_PER_SECOND = 1'000'000'000;
 
 using SetFrameRate = int32_t (*)(ANativeWindow*, float, int8_t);
+using SetBuffersDataSpace = int32_t (*)(ANativeWindow*, int32_t);
 
 SetFrameRate findSetFrameRate() {
     static const auto found =
         reinterpret_cast<SetFrameRate>(dlsym(RTLD_DEFAULT, "ANativeWindow_setFrameRate"));
+    return found;
+}
+
+SetBuffersDataSpace findSetBuffersDataSpace() {
+    static const auto found = reinterpret_cast<SetBuffersDataSpace>(
+        dlsym(RTLD_DEFAULT, "ANativeWindow_setBuffersDataSpace"));
     return found;
 }
 
@@ -46,6 +53,13 @@ void applyFrameRate(ANativeWindow* window, const int32_t framesPerSecond, const 
     if (setFrameRate == nullptr) return;
     setFrameRate(window, static_cast<float>(framesPerSecond),
                  ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
+}
+
+void applyDataSpace(ANativeWindow* window, const int32_t dataSpace, const int apiLevel) {
+    if (window == nullptr || apiLevel < FIRST_API_WITH_DATASPACE) return;
+    const SetBuffersDataSpace setDataSpace = findSetBuffersDataSpace();
+    if (setDataSpace == nullptr) return;
+    setDataSpace(window, dataSpace);
 }
 
 struct FormatDelete {
@@ -66,9 +80,10 @@ Format formatFor(const PictureFormat& picture, const Eagerness eagerness, const 
     AMediaFormat_setString(f, AMEDIAFORMAT_KEY_MIME, picture.mime.c_str());
     AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_WIDTH, picture.width);
     AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_HEIGHT, picture.height);
-    AMediaFormat_setInt32(f, KEY_COLOR_STANDARD, COLOR_STANDARD_BT709);
-    AMediaFormat_setInt32(f, KEY_COLOR_RANGE, COLOR_RANGE_LIMITED);
-    AMediaFormat_setInt32(f, KEY_COLOR_TRANSFER, COLOR_TRANSFER_SDR_VIDEO);
+    const ColorFormatKeys color = colorFormatFor(picture.hdr10, apiLevel);
+    AMediaFormat_setInt32(f, KEY_COLOR_STANDARD, color.standard);
+    AMediaFormat_setInt32(f, KEY_COLOR_RANGE, color.range);
+    AMediaFormat_setInt32(f, KEY_COLOR_TRANSFER, color.transfer);
     const EagernessFlags flags = flagsOf(eagerness);
     // Omitted in Eagerness::Plain so constrained 32-bit devices can fall back to their own buffer
     // sizing when allocating the full maxFrameBytes pool fails.
@@ -99,7 +114,9 @@ Format formatFor(const PictureFormat& picture, const Eagerness eagerness, const 
 } // namespace
 
 PlatformCodec::PlatformCodec(PictureFormat format, const int apiLevel)
-    : format_(std::move(format)), apiLevel_(apiLevel) {}
+    : format_(std::move(format)), apiLevel_(apiLevel) {
+    format_.hdr10 = format_.hdr10 && format_.allowHdr10 && apiLevel_ >= FIRST_API_WITH_HDR10_FORMAT;
+}
 
 PlatformCodec::~PlatformCodec() {
     halt();
@@ -107,6 +124,13 @@ PlatformCodec::~PlatformCodec() {
 }
 
 uint32_t PlatformCodec::steps() const { return startsOf(format_.decoderName, apiLevel_); }
+
+bool PlatformCodec::setHdr10(const bool hdr10) noexcept {
+    const bool target = hdr10 && format_.allowHdr10 && apiLevel_ >= FIRST_API_WITH_HDR10_FORMAT;
+    if (target == format_.hdr10) return false;
+    format_.hdr10 = target;
+    return true;
+}
 
 bool PlatformCodec::create() {
     codec_ = AMediaCodec_createCodecByName(format_.decoderName.c_str());
@@ -119,7 +143,10 @@ bool PlatformCodec::run(const uint32_t step, ANativeWindow* window) {
     const bool started =
         AMediaCodec_configure(codec_, format.get(), window, nullptr, 0) == AMEDIA_OK &&
         AMediaCodec_start(codec_) == AMEDIA_OK;
-    if (started) applyFrameRate(window, format_.framesPerSecond, apiLevel_);
+    if (started) {
+        applyFrameRate(window, format_.framesPerSecond, apiLevel_);
+        applyDataSpace(window, colorFormatFor(format_.hdr10, apiLevel_).dataSpace, apiLevel_);
+    }
     return started;
 }
 
@@ -132,7 +159,10 @@ bool PlatformCodec::say(const uint32_t step, const bool isFine) const {
 
 bool PlatformCodec::moveTo(ANativeWindow* window) {
     const bool moved = AMediaCodec_setOutputSurface(codec_, window) == AMEDIA_OK;
-    if (moved) applyFrameRate(window, format_.framesPerSecond, apiLevel_);
+    if (moved) {
+        applyFrameRate(window, format_.framesPerSecond, apiLevel_);
+        applyDataSpace(window, colorFormatFor(format_.hdr10, apiLevel_).dataSpace, apiLevel_);
+    }
     return moved;
 }
 

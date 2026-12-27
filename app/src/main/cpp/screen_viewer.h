@@ -45,6 +45,15 @@ struct ViewerReading {
     uint64_t latencyUs = UNKNOWN_US;
     uint64_t bitsPerSecond = 0;
     uint64_t shownPerSecond = 0;
+    uint32_t captureUs = 0;
+    uint32_t encodeUs = 0;
+    uint32_t hostQueueUs = 0;
+    uint32_t decodeUs = 0;
+    uint32_t renderUs = 0;
+    uint32_t clientPipelineUs = 0;
+    uint32_t jitterUs = 0;
+    uint64_t lossPerMillion = UNKNOWN_US;
+    bool hdr10Active = false;
 };
 
 // One bound socket and at most one stream on it. The interface's threads call it, and the stream's

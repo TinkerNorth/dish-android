@@ -182,6 +182,15 @@ ViewerReading ScreenViewer::read() {
     reading.latencyUs = c.latencyUs.load(RELAXED);
     reading.bitsPerSecond = c.bitsPerSecond.load(RELAXED);
     reading.shownPerSecond = c.shownPerSecond.load(RELAXED);
+    reading.captureUs = c.captureUs.load(RELAXED);
+    reading.encodeUs = c.encodeUs.load(RELAXED);
+    reading.hostQueueUs = c.hostQueueUs.load(RELAXED);
+    reading.decodeUs = c.decodeUs.load(RELAXED);
+    reading.renderUs = c.renderUs.load(RELAXED);
+    reading.clientPipelineUs = c.clientPipelineUs.load(RELAXED);
+    reading.jitterUs = c.jitterUs.load(RELAXED);
+    reading.lossPerMillion = c.lossPerMillion.load(RELAXED);
+    reading.hdr10Active = c.hdr10Active.load(RELAXED);
     return reading;
 }
 

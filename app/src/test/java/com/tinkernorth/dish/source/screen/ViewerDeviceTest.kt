@@ -23,7 +23,8 @@ class ViewerDeviceTest {
         lowLatency: Boolean = false,
         alias: Boolean = false,
         excluded: Boolean = false,
-    ) = DecoderFacts(name, codec, hardware, width, 1080, fps, lowLatency, alias, excluded)
+        hdr10: Boolean = false,
+    ) = DecoderFacts(name, codec, hardware, width, 1080, fps, lowLatency, alias, excluded, hdr10)
 
     @Test
     fun `hardware decoders only, the better codec first, the largest of each`() {
@@ -200,5 +201,75 @@ class ViewerDeviceTest {
         assertEquals(PanelFacts(2400, 1080, 60), fallbackPanel(2400, 1080))
         assertEquals(PanelFacts(1920, 1080, 60), fallbackPanel(0, 0))
         assertEquals(PanelFacts(1920, 1080, 60), fallbackPanel(1920, -1))
+    }
+
+    @Test
+    fun `HDR10 display and codec profile probing handles API gates, HEVC Main10 and AV1 10-bit`() {
+        assertFalse(panelSupportsHdr10(sdkInt = 23, supportedHdrTypes = intArrayOf(HDR_TYPE_HDR10)))
+        assertFalse(panelSupportsHdr10(sdkInt = 34, supportedHdrTypes = intArrayOf(3))) // HLG only
+        assertTrue(panelSupportsHdr10(sdkInt = 24, supportedHdrTypes = intArrayOf(1, HDR_TYPE_HDR10)))
+
+        assertEquals(0, maxLuminanceNitsOf(hdr10Supported = false, desiredMaxLuminance = 1000f))
+        assertEquals(0, maxLuminanceNitsOf(hdr10Supported = true, desiredMaxLuminance = -1f))
+        assertEquals(0, maxLuminanceNitsOf(hdr10Supported = true, desiredMaxLuminance = Float.NaN))
+        assertEquals(1000, maxLuminanceNitsOf(hdr10Supported = true, desiredMaxLuminance = 1000.4f))
+
+        assertFalse(supportsHdr10Profile(MIME_VIDEO_HEVC, intArrayOf(PROFILE_HEVC_MAIN10), sdkInt = 23))
+        assertTrue(supportsHdr10Profile(MIME_VIDEO_HEVC, intArrayOf(PROFILE_HEVC_MAIN10), sdkInt = 24))
+        assertTrue(supportsHdr10Profile(MIME_VIDEO_HEVC, intArrayOf(PROFILE_HEVC_MAIN10_HDR10), sdkInt = 24))
+        assertFalse(supportsHdr10Profile(MIME_VIDEO_HEVC, intArrayOf(PROFILE_HEVC_MAIN10_HDR10_PLUS), sdkInt = 28))
+        assertTrue(supportsHdr10Profile(MIME_VIDEO_HEVC, intArrayOf(PROFILE_HEVC_MAIN10_HDR10_PLUS), sdkInt = 29))
+        assertFalse(supportsHdr10Profile(MIME_VIDEO_AV1, intArrayOf(PROFILE_AV1_MAIN10), sdkInt = 28))
+        assertTrue(supportsHdr10Profile(MIME_VIDEO_AV1, intArrayOf(PROFILE_AV1_MAIN10), sdkInt = 29))
+        assertTrue(supportsHdr10Profile(MIME_VIDEO_AV1, intArrayOf(PROFILE_AV1_MAIN10_HDR10), sdkInt = 29))
+        assertFalse(supportsHdr10Profile("video/avc", intArrayOf(PROFILE_HEVC_MAIN10), sdkInt = 34))
+    }
+
+    @Test
+    fun `viewer descriptor prefers Main10 decoders and advertises HDR10 only when panel and decoder agree`() {
+        val picked =
+            decodersToOffer(
+                listOf(
+                    decoder("c2.vendor.hevc.8bit", VideoCodec.HEVC, width = 3840, lowLatency = true, hdr10 = false),
+                    decoder("c2.vendor.hevc.10bit", VideoCodec.HEVC, width = 3840, lowLatency = true, hdr10 = true),
+                ),
+            )
+        assertEquals(listOf("c2.vendor.hevc.10bit"), picked.map { it.name })
+
+        val hdrPanel = PanelFacts(1440, 2560, 120, hdr10 = true, maxLuminanceNits = 1000)
+        val hdrOffer =
+            viewerDescriptor(
+                port = 50_734,
+                salt = ViewerSalt("11".repeat(16)),
+                panel = hdrPanel,
+                decoders =
+                    listOf(
+                        decoder("c2.qti.hevc", VideoCodec.HEVC, width = 3840, fps = 120, hdr10 = true),
+                        decoder("c2.qti.avc", VideoCodec.H264, width = 1920, fps = 60, hdr10 = false),
+                    ),
+                link = ViewerLink.ETHERNET,
+                hasHardwareAes = true,
+            )
+        assertEquals(ViewerDisplayDto(2560, 1440, 120, hdr10 = true, maxLuminanceNits = 1000), hdrOffer.display)
+        assertEquals(
+            listOf(
+                ViewerVideoDto("hevc", 3840, 1080, 120, hdr10 = true),
+                ViewerVideoDto("h264", 1920, 1080, 60, hdr10 = false),
+            ),
+            hdrOffer.video,
+        )
+
+        val sdrPanel = PanelFacts(1080, 2400, 120, hdr10 = false, maxLuminanceNits = 800)
+        val sdrOffer =
+            viewerDescriptor(
+                port = 50_734,
+                salt = ViewerSalt("22".repeat(16)),
+                panel = sdrPanel,
+                decoders = listOf(decoder("c2.qti.hevc", VideoCodec.HEVC, width = 3840, fps = 120, hdr10 = true)),
+                link = ViewerLink.WIFI,
+                hasHardwareAes = true,
+            )
+        assertEquals(ViewerDisplayDto(2400, 1080, 120, hdr10 = false, maxLuminanceNits = null), sdrOffer.display)
+        assertEquals(listOf(ViewerVideoDto("hevc", 3840, 1080, 120, hdr10 = false)), sdrOffer.video)
     }
 }

@@ -94,12 +94,15 @@ class LaneReceiver {
 
     void onVideo(const uint8_t* inner, size_t len, uint64_t nowUs) noexcept;
     void onAudio(const uint8_t* inner, size_t len, uint64_t nowUs) noexcept;
+    void onCursor(const uint8_t* inner, size_t len) noexcept;
     void onIdle(const uint8_t* inner, size_t len, uint64_t nowUs) noexcept;
     void onProbe(const uint8_t* inner, size_t len, size_t datagramBytes) noexcept;
     void onPong(const uint8_t* inner, size_t len, uint64_t nowUs) noexcept;
     void onEnd(const uint8_t* inner, size_t len) noexcept;
     void echo(uint32_t sendTimeUs, uint64_t nowUs) noexcept;
+    void noteJitter(uint32_t sendTimeUs, uint64_t nowUs) noexcept;
     void notePathDelay(uint32_t sendTimeUs, uint64_t nowUs) noexcept;
+    void publishLoss() noexcept;
     void handOverReady() noexcept;
     void takeFromDecoder() noexcept;
     void noteTheDecoder() noexcept;
@@ -142,11 +145,16 @@ class LaneReceiver {
     bool ended_ = false;
 
     uint32_t received_ = 0;
+    uint64_t totalReceived_ = 0;
     uint32_t echoSendTimeUs_ = 0;
     uint64_t echoAcceptedUs_ = 0;
     bool hasEcho_ = false;
     uint32_t delayOrigin_ = 0;
     bool hasDelayOrigin_ = false;
+    uint32_t prevJitterTransit_ = 0;
+    uint32_t lastJitterSendTimeUs_ = 0;
+    uint64_t jitterQ4_ = 0;
+    bool hasJitterTransit_ = false;
 
     uint32_t ackFrame_ = 0;
     uint32_t ackMask_ = 0;
@@ -154,10 +162,11 @@ class LaneReceiver {
     uint16_t decode10us_ = 0;
 
     // Per tenth of a second, over the last one: the bytes that came, the pictures shown, and the
-    // highest packet number when it began.
+    // highest packet number and received count when it began.
     std::array<uint64_t, BUCKETS> bucketBytes_{};
     std::array<uint64_t, BUCKETS> bucketShown_{};
     std::array<uint64_t, BUCKETS> bucketHighest_{};
+    std::array<uint64_t, BUCKETS> bucketReceived_{};
     size_t bucket_ = 0;
     uint64_t nextBucketUs_ = BUCKET_US;
 

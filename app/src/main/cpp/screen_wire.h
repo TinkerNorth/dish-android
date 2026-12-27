@@ -22,13 +22,17 @@ inline constexpr uint8_t KIND_PROBE = 0x03;
 inline constexpr uint8_t KIND_PONG = 0x04;
 inline constexpr uint8_t KIND_IDLE = 0x05;
 inline constexpr uint8_t KIND_END = 0x06;
+inline constexpr uint8_t KIND_CURSOR = 0x07;
 inline constexpr uint8_t KIND_PING = 0x81;
 inline constexpr uint8_t KIND_REPORT = 0x82;
 inline constexpr uint8_t KIND_PROBE_ACK = 0x83;
 
 inline constexpr uint8_t VIDEO_KEYFRAME = 0x01;
 inline constexpr uint8_t VIDEO_REPAIR = 0x02;
+inline constexpr uint8_t VIDEO_HDR10 = 0x04;
 inline constexpr uint8_t AUDIO_REDUNDANT = 0x01;
+inline constexpr uint8_t CURSOR_VISIBLE = 0x01;
+inline constexpr uint8_t CURSOR_HAS_SHAPE = 0x02;
 inline constexpr uint8_t REPORT_GAP = 0x01;
 inline constexpr uint8_t REPORT_NEED_KEYFRAME = 0x02;
 inline constexpr uint8_t REPORT_BEHIND = 0x04;
@@ -48,6 +52,9 @@ inline constexpr size_t PROBE_HEADER_BYTES = 12;
 inline constexpr size_t PONG_BYTES = 32;
 inline constexpr size_t IDLE_BYTES = 12;
 inline constexpr size_t END_BYTES = 4;
+inline constexpr size_t CURSOR_HEADER_BYTES = 12;
+inline constexpr size_t CURSOR_SHAPE_HEADER_BYTES = 6;
+inline constexpr size_t CURSOR_MAX_HEADER_BYTES = CURSOR_HEADER_BYTES + CURSOR_SHAPE_HEADER_BYTES;
 inline constexpr size_t PING_BYTES = 16;
 inline constexpr size_t PROBE_ACK_BYTES = 14;
 
@@ -102,12 +109,15 @@ constexpr bool planFrame(const uint32_t frameBytes, const uint32_t dataShards,
 struct VideoHeader {
     bool keyframe = false;
     bool repair = false;
+    bool hdr10 = false;
+    uint16_t capture10us = 0;
     uint32_t frame = 0;
     uint32_t refFrame = 0;
     uint32_t frameBytes = 0;
     uint16_t dataShards = 0;
     uint16_t parityShards = 0;
     uint16_t shard = 0;
+    uint16_t encode10us = 0;
     uint32_t sendTimeUs = 0;
     uint32_t captureAgeUs = 0;
 };
@@ -119,17 +129,101 @@ inline bool decodeVideo(const uint8_t* inner, const size_t len, VideoHeader& out
     if (len <= VIDEO_HEADER_BYTES || inner[0] != KIND_VIDEO) return false;
     out.keyframe = b::anyBit(inner[1], VIDEO_KEYFRAME);
     out.repair = b::anyBit(inner[1], VIDEO_REPAIR);
+    out.hdr10 = b::anyBit(inner[1], VIDEO_HDR10);
+    out.capture10us = b::loadBe16(inner + 2);
     out.frame = b::loadBe32(inner + 4);
     out.refFrame = b::loadBe32(inner + 8);
     out.frameBytes = b::loadBe32(inner + 12);
     out.dataShards = b::loadBe16(inner + 16);
     out.parityShards = b::loadBe16(inner + 18);
     out.shard = b::loadBe16(inner + 20);
+    out.encode10us = b::loadBe16(inner + 22);
     out.sendTimeUs = b::loadBe32(inner + 24);
     out.captureAgeUs = b::loadBe32(inner + 28);
     body = inner + VIDEO_HEADER_BYTES;
     bodyLen = len - VIDEO_HEADER_BYTES;
     return out.frame != 0U;
+}
+
+// `out` holds at least VIDEO_HEADER_BYTES. Returns VIDEO_HEADER_BYTES.
+inline size_t encodeVideoHeader(uint8_t* out, const VideoHeader& h) noexcept {
+    namespace b = dish_bits;
+    const uint32_t flags = (h.keyframe ? b::u32(VIDEO_KEYFRAME) : 0U) |
+                           (h.repair ? b::u32(VIDEO_REPAIR) : 0U) |
+                           (h.hdr10 ? b::u32(VIDEO_HDR10) : 0U);
+    out[0] = KIND_VIDEO;
+    out[1] = b::lowByte(flags);
+    b::storeBe16(out + 2, h.capture10us);
+    b::storeBe32(out + 4, h.frame);
+    b::storeBe32(out + 8, h.refFrame);
+    b::storeBe32(out + 12, h.frameBytes);
+    b::storeBe16(out + 16, h.dataShards);
+    b::storeBe16(out + 18, h.parityShards);
+    b::storeBe16(out + 20, h.shard);
+    b::storeBe16(out + 22, h.encode10us);
+    b::storeBe32(out + 24, h.sendTimeUs);
+    b::storeBe32(out + 28, h.captureAgeUs);
+    return VIDEO_HEADER_BYTES;
+}
+
+struct CursorHeader {
+    bool visible = false;
+    bool hasShape = false;
+    uint16_t shapeGen = 0;
+    int16_t x = 0;
+    int16_t y = 0;
+    uint16_t hotspotX = 0;
+    uint16_t hotspotY = 0;
+    uint16_t width = 0;
+    uint16_t height = 0;
+    uint8_t chunkIdx = 0;
+    uint8_t chunkTotal = 0;
+    const uint8_t* shapeBytes = nullptr;
+    size_t shapeLen = 0;
+};
+
+inline bool decodeCursor(const uint8_t* inner, const size_t len, CursorHeader& out) noexcept {
+    namespace b = dish_bits;
+    if (len < CURSOR_HEADER_BYTES || inner[0] != KIND_CURSOR) return false;
+    out = CursorHeader{};
+    out.visible = b::anyBit(inner[1], CURSOR_VISIBLE);
+    out.hasShape = b::anyBit(inner[1], CURSOR_HAS_SHAPE);
+    out.shapeGen = b::loadBe16(inner + 2);
+    out.x = b::asInt16(b::loadBe16(inner + 4));
+    out.y = b::asInt16(b::loadBe16(inner + 6));
+    out.hotspotX = b::loadBe16(inner + 8);
+    out.hotspotY = b::loadBe16(inner + 10);
+    if (!out.hasShape) return true;
+    constexpr size_t SHAPE_PREFIX = CURSOR_HEADER_BYTES + CURSOR_SHAPE_HEADER_BYTES;
+    if (len < SHAPE_PREFIX) return false;
+    out.width = b::loadBe16(inner + 12);
+    out.height = b::loadBe16(inner + 14);
+    out.chunkIdx = inner[16];
+    out.chunkTotal = inner[17];
+    if (out.chunkTotal == 0U || out.chunkIdx >= out.chunkTotal) return false;
+    out.shapeBytes = inner + SHAPE_PREFIX;
+    out.shapeLen = len - SHAPE_PREFIX;
+    return true;
+}
+
+// `out` holds at least CURSOR_MAX_HEADER_BYTES. Returns the encoded header length.
+inline size_t encodeCursorHeader(uint8_t* out, const CursorHeader& h) noexcept {
+    namespace b = dish_bits;
+    const uint32_t flags =
+        (h.visible ? b::u32(CURSOR_VISIBLE) : 0U) | (h.hasShape ? b::u32(CURSOR_HAS_SHAPE) : 0U);
+    out[0] = KIND_CURSOR;
+    out[1] = b::lowByte(flags);
+    b::storeBe16(out + 2, h.shapeGen);
+    b::storeBe16(out + 4, b::asUint16(h.x));
+    b::storeBe16(out + 6, b::asUint16(h.y));
+    b::storeBe16(out + 8, h.hotspotX);
+    b::storeBe16(out + 10, h.hotspotY);
+    if (!h.hasShape) return CURSOR_HEADER_BYTES;
+    b::storeBe16(out + 12, h.width);
+    b::storeBe16(out + 14, h.height);
+    out[16] = h.chunkIdx;
+    out[17] = h.chunkTotal;
+    return CURSOR_HEADER_BYTES + CURSOR_SHAPE_HEADER_BYTES;
 }
 
 struct AudioHeader {
