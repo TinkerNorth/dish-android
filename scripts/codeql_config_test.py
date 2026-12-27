@@ -133,9 +133,16 @@ class FirstPartyUploadTest(unittest.TestCase):
 
 KOTLIN_MISREADINGS = (
     "java/deprecated-call",
+    "java/field-masks-super-field",
     "java/local-variable-is-never-read",
     "java/whitespace-contradicts-precedence",
 )
+
+CPP_RULE_CONFLICTS = (
+    "cpp/poorly-documented-function",
+)
+
+EXCLUDED_RULES = KOTLIN_MISREADINGS + CPP_RULE_CONFLICTS
 
 
 def query_filters():
@@ -150,16 +157,18 @@ def excluded_rule_ids():
 
 
 class KotlinMisreadingsTest(unittest.TestCase):
-    """Three Java rules read Kotlin as if it were Java, or repeat a check that already fails the
-    build. They are left out by id; the list is held here so it cannot grow quietly."""
+    """Four Java rules misread Kotlin/Compose synthetic constructs or repeat compiler errors, and
+    one C++ comment-ratio rule conflicts with CONTRIBUTING.md's prefer-a-test-to-a-comment rule.
+    They are left out by exact id; the list is held here so it cannot grow quietly."""
 
-    def test_exactly_those_three_rules_are_left_out(self):
-        self.assertEqual(sorted(KOTLIN_MISREADINGS), sorted(excluded_rule_ids()))
+    def test_exactly_those_five_rules_are_left_out(self):
+        self.assertEqual(sorted(EXCLUDED_RULES), sorted(excluded_rule_ids()))
 
-    def test_each_is_a_java_rule_so_no_cpp_result_is_lost(self):
-        for rule in excluded_rule_ids():
-            with self.subTest(rule=rule):
-                self.assertTrue(rule.startswith("java/"))
+    def test_every_excluded_rule_is_explicitly_categorized(self):
+        java_rules = [rule for rule in excluded_rule_ids() if rule.startswith("java/")]
+        cpp_rules = [rule for rule in excluded_rule_ids() if rule.startswith("cpp/")]
+        self.assertEqual(sorted(KOTLIN_MISREADINGS), sorted(java_rules))
+        self.assertEqual(sorted(CPP_RULE_CONFLICTS), sorted(cpp_rules))
 
     def test_rules_are_left_out_one_by_one_never_by_tag_severity_or_kind(self):
         keys = set(re.findall(r"^\s*(?:-\s+)?([A-Za-z.\-]+):", query_filters(), re.MULTILINE))
