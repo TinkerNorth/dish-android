@@ -4,6 +4,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -51,10 +52,17 @@ class SoundCallbacks {
     void onData(int16_t* out, const size_t frames) noexcept {
         const Visitors::Visit visit(visitors_);
         PlaybackBuffer* const buffer = buffer_.load(std::memory_order_seq_cst);
+        const bool downmix = downmixToStereo_.load(std::memory_order_acquire);
         if (buffer != nullptr) {
-            buffer->play(out, frames);
+            if (!downmix || buffer->channels() <= SOUND_CHANNELS) {
+                buffer->play(out, frames);
+            } else {
+                playDownmixedToStereo(*buffer, out, frames);
+            }
         } else {
-            std::fill_n(out, frames * SOUND_CHANNELS, int16_t{0});
+            const size_t outCh =
+                downmix ? SOUND_CHANNELS : channels_.load(std::memory_order_acquire);
+            std::fill_n(out, frames * outCh, int16_t{0});
         }
     }
     void onError() noexcept {
@@ -65,7 +73,10 @@ class SoundCallbacks {
     }
 
     // From the sound thread.
-    void attach(PlaybackBuffer& buffer, dish_hot::WorkerWake& onLost) noexcept {
+    void attach(PlaybackBuffer& buffer, dish_hot::WorkerWake& onLost,
+                const bool downmixToStereo = false) noexcept {
+        channels_.store(buffer.channels(), std::memory_order_release);
+        downmixToStereo_.store(downmixToStereo, std::memory_order_release);
         lost_.store(false, std::memory_order_seq_cst);
         onLost_.store(&onLost, std::memory_order_seq_cst);
         buffer_.store(&buffer, std::memory_order_seq_cst);
@@ -79,8 +90,47 @@ class SoundCallbacks {
     bool isLost() const noexcept { return lost_.load(std::memory_order_seq_cst); }
 
   private:
+    static int16_t clampS16(const int32_t v) noexcept {
+        if (v > INT16_MAX) return INT16_MAX;
+        if (v < INT16_MIN) return INT16_MIN;
+        return static_cast<int16_t>(v);
+    }
+
+    // Lock-free, zero-allocation Android/MPEG 5.1/7.1 -> stereo fold-down for stereo fallback
+    // outputs (e.g., Bluetooth headphones when surround AAudio fails to open).
+    static void playDownmixedToStereo(PlaybackBuffer& buffer, int16_t* out,
+                                      const size_t frames) noexcept {
+        constexpr size_t CHUNK_FRAMES = 256;
+        const size_t inCh = buffer.channels();
+        std::array<int16_t, CHUNK_FRAMES * MAX_SOUND_CHANNELS> scratch{};
+        size_t done = 0;
+        while (done < frames) {
+            const size_t n = std::min(CHUNK_FRAMES, frames - done);
+            buffer.play(scratch.data(), n);
+            for (size_t f = 0; f < n; ++f) {
+                const int16_t* s = scratch.data() + f * inCh;
+                // Android/MPEG order: 5.1 [FL,FR,FC,LFE,RL,RR], 7.1 [FL,FR,FC,LFE,RL,RR,SL,SR].
+                // Fixed-point 0.707 ~= 181/256, 0.5 = 128/256.
+                const int32_t fc = (static_cast<int32_t>(s[2]) * 181) / 256;
+                int32_t left =
+                    static_cast<int32_t>(s[0]) + fc + (static_cast<int32_t>(s[4]) * 181) / 256;
+                int32_t right =
+                    static_cast<int32_t>(s[1]) + fc + (static_cast<int32_t>(s[5]) * 181) / 256;
+                if (inCh == 8U) {
+                    left += static_cast<int32_t>(s[6]) / 2;
+                    right += static_cast<int32_t>(s[7]) / 2;
+                }
+                out[(done + f) * SOUND_CHANNELS] = clampS16(left);
+                out[(done + f) * SOUND_CHANNELS + 1U] = clampS16(right);
+            }
+            done += n;
+        }
+    }
+
     std::atomic<PlaybackBuffer*> buffer_{nullptr};
     std::atomic<dish_hot::WorkerWake*> onLost_{nullptr};
+    std::atomic<size_t> channels_{SOUND_CHANNELS};
+    std::atomic<bool> downmixToStereo_{false};
     Visitors visitors_;
     std::atomic<bool> lost_{false};
 };

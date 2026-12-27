@@ -51,6 +51,9 @@ class NativeMoonlightViewer internal constructor(
     private val handle: Int,
     private val decoderName: String,
 ) : AutoCloseable {
+    private val readingScratch = LongArray(MoonlightNative.ML_READING_COUNT)
+    private val lossScratch = LongArray(MoonlightNative.ML_LOSS_COUNT)
+
     fun setSurface(surface: Surface?) {
         MoonlightNative.setSurface(handle, surface)
     }
@@ -60,7 +63,7 @@ class NativeMoonlightViewer internal constructor(
     }
 
     fun status(): ViewerStatus {
-        val raw = LongArray(MoonlightNative.ML_READING_COUNT)
+        val raw = readingScratch
         MoonlightNative.readViewer(handle, raw)
         val phaseIdx = raw[MoonlightNative.ML_PHASE].toInt().coerceIn(0, ViewerPhase.entries.lastIndex)
         return ViewerStatus(
@@ -83,10 +86,11 @@ class NativeMoonlightViewer internal constructor(
     }
 
     fun pollLossFeedback(): MoonlightLossReport {
-        val raw = LongArray(MoonlightNative.ML_LOSS_COUNT)
+        val raw = lossScratch
         MoonlightNative.pollLossFeedback(handle, raw)
+        if (raw[MoonlightNative.ML_LOSS_HAS] == 0L) return NO_LOSS_REPORT
         return MoonlightLossReport(
-            hasLoss = raw[MoonlightNative.ML_LOSS_HAS] != 0L,
+            hasLoss = true,
             needsIdr = raw[MoonlightNative.ML_LOSS_NEEDS_IDR] != 0L,
             startFrame = raw[MoonlightNative.ML_LOSS_START_FRAME],
             endFrame = raw[MoonlightNative.ML_LOSS_END_FRAME],
@@ -96,6 +100,10 @@ class NativeMoonlightViewer internal constructor(
 
     override fun close() {
         MoonlightNative.closeViewer(handle)
+    }
+
+    private companion object {
+        val NO_LOSS_REPORT = MoonlightLossReport(false, false, 0L, 0L, 0L)
     }
 }
 

@@ -5,56 +5,78 @@ package com.tinkernorth.dish.source.connection.moonlight
 
 import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.core.net.moonlight.MoonlightControlSession
-import java.net.DatagramPacket
-import java.net.DatagramSocket
-import java.net.InetAddress
-import java.net.SocketTimeoutException
+import java.net.InetSocketAddress
+import java.nio.ByteBuffer
+import java.nio.channels.DatagramChannel
+import java.nio.channels.SelectionKey
+import java.nio.channels.Selector
 
 /**
- * A UDP-socket [MoonlightControlSession.Transport] connected to the host's
- * negotiated control port. Reuses per-thread send [DatagramPacket] instances and a
- * dedicated receive [DatagramPacket] so hot-path sends and receives avoid allocating
- * packet wrappers per datagram.
+ * Non-blocking [DatagramChannel] + [Selector] [MoonlightControlSession.Transport] connected to
+ * the host's negotiated control port. Supports zero-copy [receiveInto] (eliminating per-datagram
+ * `copyOf` allocations) and instant [wakeup] from lock-free input producers.
  */
 class UdpControlTransport(
     address: String,
     port: Int,
 ) : MoonlightControlSession.Transport {
-    private val socket = DatagramSocket()
-    private val host = InetAddress.getByName(address)
-    private val hostPort = port
-    private val recvBuffer = ByteArray(MAX_DATAGRAM)
-    private val recvPacket = DatagramPacket(recvBuffer, recvBuffer.size)
-    private val sendPacket = ThreadLocal.withInitial { DatagramPacket(EMPTY_BYTES, 0, host, hostPort) }
+    private val channel = DatagramChannel.open()
+    private val selector = Selector.open()
+    private val legacyRecv = ByteArray(MAX_DATAGRAM)
+    private var lastDst: ByteArray? = null
+    private var lastDstBuf: ByteBuffer? = null
 
     init {
-        socket.connect(host, port)
+        channel.configureBlocking(false)
+        channel.connect(InetSocketAddress(address, port))
+        channel.register(selector, SelectionKey.OP_READ)
     }
 
     override fun send(datagram: ByteArray) {
-        val packet = sendPacket.get() ?: DatagramPacket(datagram, datagram.size, host, hostPort)
-        packet.setData(datagram, 0, datagram.size)
-        socket.send(packet)
+        channel.write(ByteBuffer.wrap(datagram))
     }
 
-    // A read timeout is the normal "no datagram this tick" signal, not an error to propagate.
+    override fun receiveInto(
+        dst: ByteArray,
+        timeoutMs: Int,
+    ): Int {
+        val buf = bufferFor(dst)
+        buf.clear()
+        val immediate = channel.read(buf)
+        if (immediate > 0) return immediate
+        val ready = selector.select(timeoutMs.coerceAtLeast(1).toLong())
+        if (ready <= 0) return 0
+        selector.selectedKeys().clear()
+        buf.clear()
+        val n = channel.read(buf)
+        return if (n > 0) n else 0
+    }
+
     override fun receive(timeoutMs: Int): ByteArray? {
-        socket.soTimeout = timeoutMs.coerceAtLeast(1)
-        recvPacket.setData(recvBuffer, 0, recvBuffer.size)
-        return try {
-            socket.receive(recvPacket)
-            recvBuffer.copyOf(recvPacket.length)
-        } catch (expectedTimeout: SocketTimeoutException) {
-            null
-        }
+        val n = receiveInto(legacyRecv, timeoutMs)
+        return if (n > 0) legacyRecv.copyOf(n) else null
+    }
+
+    override fun wakeup() {
+        selector.wakeup()
     }
 
     override fun close() {
-        bestEffort { socket.close() }
+        bestEffort { selector.wakeup() }
+        bestEffort { selector.close() }
+        bestEffort { channel.close() }
+    }
+
+    private fun bufferFor(dst: ByteArray): ByteBuffer {
+        val cached = lastDstBuf
+        if (lastDst === dst && cached != null) return cached
+        val wrapped = ByteBuffer.wrap(dst)
+        lastDst = dst
+        lastDstBuf = wrapped
+        return wrapped
     }
 
     private companion object {
         const val MAX_DATAGRAM = 2048
-        val EMPTY_BYTES = ByteArray(0)
     }
 }

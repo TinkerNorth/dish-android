@@ -26,6 +26,7 @@ import com.tinkernorth.dish.ui.tv.classifyTvMenuKey
 import com.tinkernorth.dish.ui.tv.classifyTvPlayKey
 import com.tinkernorth.dish.ui.tv.isGamepadButtonKeyCode
 import com.tinkernorth.dish.ui.tv.isTvPointerHoverEvent
+import com.tinkernorth.dish.ui.tv.isTvRemoteControlKey
 import com.tinkernorth.dish.ui.tv.nextTvOverlayAction
 import com.tinkernorth.dish.ui.tv.reconcileTvMenuFocus
 import com.tinkernorth.dish.ui.tv.tvOverlayActionsFor
@@ -116,6 +117,36 @@ class TvPlaySurfaceKeysAndMenuTest {
             TvPlayKeyAction.SUMMON_OVERLAY,
             classifyTvPlayKey(KeyEvent.KEYCODE_DPAD_UP, source = InputDevice.SOURCE_DPAD),
         )
+    }
+
+    @Test
+    fun `isTvRemoteControlKey separates TV remote navigation from physical USB or Bluetooth keyboards`() {
+        val remoteKeys =
+            listOf(
+                KeyEvent.KEYCODE_BACK,
+                KeyEvent.KEYCODE_MENU,
+                KeyEvent.KEYCODE_GUIDE,
+                KeyEvent.KEYCODE_MEDIA_STOP,
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_DPAD_UP,
+                KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_VOLUME_UP,
+            )
+        remoteKeys.forEach { code -> assertTrue("remote key $code", isTvRemoteControlKey(code)) }
+
+        val keyboardKeys =
+            listOf(
+                KeyEvent.KEYCODE_W,
+                KeyEvent.KEYCODE_A,
+                KeyEvent.KEYCODE_S,
+                KeyEvent.KEYCODE_D,
+                KeyEvent.KEYCODE_SPACE,
+                KeyEvent.KEYCODE_SHIFT_LEFT,
+                KeyEvent.KEYCODE_CTRL_LEFT,
+                KeyEvent.KEYCODE_TAB,
+                KeyEvent.KEYCODE_F1,
+            )
+        keyboardKeys.forEach { code -> assertFalse("keyboard key $code", isTvRemoteControlKey(code)) }
     }
 
     @Test

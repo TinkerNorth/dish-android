@@ -368,6 +368,11 @@ internal class PcScreenSession(
 
     fun status(): ViewerStatus? = stage.held?.viewer?.status()
 
+    fun readCursorInto(
+        into: HardwareCursorState,
+        rgbaScratch: ByteArray? = null,
+    ): Boolean = stage.held?.viewer?.readCursorInto(into, rgbaScratch) == true
+
     fun readCursor(rgbaScratch: ByteArray? = null): HardwareCursorState? = stage.held?.viewer?.readCursor(rgbaScratch)
 
     // Local-only mute/unmute for transient OS audio focus (e.g. an incoming phone call): does not

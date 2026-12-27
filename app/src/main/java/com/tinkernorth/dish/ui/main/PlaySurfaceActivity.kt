@@ -32,6 +32,8 @@ import com.tinkernorth.dish.core.model.SessionMode
 import com.tinkernorth.dish.core.model.SoundRoute
 import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.databinding.ActivityPlaySurfaceBinding
+import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnection
+import com.tinkernorth.dish.source.connection.moonlight.MoonlightSessionState
 import com.tinkernorth.dish.source.screen.PcScreen
 import com.tinkernorth.dish.source.screen.ScreenController
 import com.tinkernorth.dish.source.screen.ScreenResult
@@ -51,6 +53,7 @@ import com.tinkernorth.dish.ui.tv.TvPlayKeyAction
 import com.tinkernorth.dish.ui.tv.classifyTvMenuKey
 import com.tinkernorth.dish.ui.tv.classifyTvPlayKey
 import com.tinkernorth.dish.ui.tv.isGamepadButtonKeyCode
+import com.tinkernorth.dish.ui.tv.isTvRemoteControlKey
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -104,6 +107,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
     private var lastFramesShown: Long = 0L
     private var lastFrameChangeMs: Long = 0L
     private var surfaceClosed: Boolean = false
+    private val isMoonlightSession: Boolean get() = connectionId.startsWith(MoonlightConnection.ID_PREFIX)
 
     override fun rootView(): View = binding.root
 
@@ -140,6 +144,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
                 rootView = binding.root,
                 cursorOverlay = binding.playCursorOverlay,
                 satellite = satellite,
+                moonlight = moonlight,
                 screenController = screenController,
                 onSummonOverlay = overlay::summonOverlay,
                 onSessionModeChanged = overlay::updateSessionMode,
@@ -197,6 +202,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
             overlay.isDialogOpen -> super.dispatchKeyEvent(event)
             overlay.isOverlayOpen -> if (tvFormFactor.isTelevision) handleTvOverlayKeyEvent(event) else super.dispatchKeyEvent(event)
             gamepad && inputBridge.handleGamepadChord(event) -> true
+            tvFormFactor.isTelevision && !isTvRemoteControlKey(event.keyCode) && inputBridge.tryForwardHardwareKeyboardKey(event) -> true
             tvFormFactor.isTelevision -> handleTvKeyEvent(event)
             gamepad && inputBridge.handleDesktopVirtualMouseKey(event) -> true
             inputBridge.tryForwardHardwareKeyboardKey(event) -> true
@@ -330,9 +336,17 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
     }
 
     private fun observeScreenAndViewer() {
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                screenController.screens.state.collect { screens -> handleScreenSnapshot(screens[connectionId]) }
+        if (isMoonlightSession) {
+            lifecycleScope.launch {
+                repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    moonlight.connections.collect { map -> handleMoonlightConnectionUpdate(map[connectionId]) }
+                }
+            }
+        } else {
+            lifecycleScope.launch {
+                repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    screenController.screens.state.collect { screens -> handleScreenSnapshot(screens[connectionId]) }
+                }
             }
         }
         lifecycleScope.launch {
@@ -350,6 +364,22 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
                     delay(FAST_POLL_MS)
                 }
             }
+        }
+    }
+
+    private fun handleMoonlightConnectionUpdate(conn: MoonlightConnection?) {
+        if (surfaceClosed) return
+        hub.summary(connectionId)?.label?.let(overlay::updatePcName)
+        val video = conn?.activeVideo
+        if (video != null) {
+            hadPicture = true
+            updateVideoGeometryAndRate(video)
+        }
+        val state = conn?.state?.value
+        val ended = state == MoonlightSessionState.Ended || state == MoonlightSessionState.Dropped
+        val vanished = hadPicture && (conn == null || state == MoonlightSessionState.Idle)
+        if (ended || vanished) {
+            closeWithoutLastPicture()
         }
     }
 
@@ -401,6 +431,23 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
 
     private fun pollViewerStatus() {
         if (surfaceClosed) return
+        if (isMoonlightSession) {
+            val conn = moonlight.get(connectionId)
+            conn?.activeVideo?.let { video ->
+                hadPicture = true
+                updateVideoGeometryAndRate(video)
+            }
+            val status = conn?.viewerStatus()
+            val nowMs = SystemClock.uptimeMillis()
+            if (status != null && status.numbers.framesShown > lastFramesShown) {
+                lastFramesShown = status.numbers.framesShown
+                lastFrameChangeMs = nowMs
+                hasShownFirstPicture = true
+            }
+            setPictureStill(hasShownFirstPicture && (nowMs - lastFrameChangeMs) >= STILL_PICTURE_SLEEP_MS)
+            updateOverlayFrom(screen = null, status = status, nowMs = nowMs)
+            return
+        }
         val screen = screenController.screens.screenOf(connectionId)
         val status = screenController.viewerStatus(connectionId)
         val nowMs = SystemClock.uptimeMillis()
@@ -498,12 +545,20 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
     private fun toggleSessionMode(): SessionMode = inputBridge.toggleSessionMode()
 
     private fun muteSoundHere() {
+        if (isMoonlightSession) {
+            moonlight.get(connectionId)?.setSound(false)
+            return
+        }
         lifecycleScope.launch {
             screenController.silenceTheSound(connectionId)
         }
     }
 
     private fun requestSoundHere() {
+        if (isMoonlightSession) {
+            moonlight.get(connectionId)?.setSound(true)
+            return
+        }
         lifecycleScope.launch {
             val result = screenController.giveTheSoundBack(connectionId)
             if (result == ScreenResult.NOTHING_PLAYABLE) {
@@ -516,6 +571,15 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         app: ScreenApp,
         force: Boolean,
     ) {
+        if (isMoonlightSession) {
+            val host =
+                moonlight
+                    .get(connectionId)
+                    ?.host
+                    ?.value
+            if (host != null) moonlight.quitHostApp(host)
+            return
+        }
         lifecycleScope.launch {
             screenController.closeApp(connectionId, app.id, force = force)
         }
@@ -549,7 +613,11 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
             binding.playCommandOverlay.visibility = View.GONE
         }
         if (connectionId.isNotEmpty()) {
-            screenController.stopThePictureAsync(connectionId)
+            if (isMoonlightSession) {
+                moonlight.get(connectionId)?.stopMediaViewer()
+            } else {
+                screenController.stopThePictureAsync(connectionId)
+            }
         }
     }
 
@@ -560,7 +628,11 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         detachSurface()
         if (::binding.isInitialized) binding.pictureSurfaceView.visibility = View.INVISIBLE
         if (connectionId.isNotEmpty()) {
-            screenController.stopThePictureAsync(connectionId)
+            if (isMoonlightSession) {
+                moonlight.get(connectionId)?.stopMediaViewer()
+            } else {
+                screenController.stopThePictureAsync(connectionId)
+            }
         }
         if (!isFinishing) finish()
     }
@@ -577,7 +649,15 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
     private fun detachSurface() {
         attachedSurface = null
         if (connectionId.isNotEmpty()) {
-            screenController.setSurface(connectionId, null)
+            attachViewerSurface(null)
+        }
+    }
+
+    private fun attachViewerSurface(surface: Surface?) {
+        if (isMoonlightSession) {
+            moonlight.get(connectionId)?.setSurface(surface)
+        } else {
+            screenController.setSurface(connectionId, surface)
         }
     }
 
@@ -585,7 +665,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         override fun surfaceCreated(holder: SurfaceHolder) {
             if (surfaceClosed || connectionId.isEmpty()) return
             attachedSurface = holder.surface
-            screenController.setSurface(connectionId, holder.surface)
+            attachViewerSurface(holder.surface)
             applySurfaceFrameRate(holder.surface, currentVideo?.fps)
         }
 
@@ -598,7 +678,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
             if (surfaceClosed || connectionId.isEmpty()) return
             if (attachedSurface !== holder.surface) {
                 attachedSurface = holder.surface
-                screenController.setSurface(connectionId, holder.surface)
+                attachViewerSurface(holder.surface)
             }
             applySurfaceFrameRate(holder.surface, currentVideo?.fps)
         }

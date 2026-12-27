@@ -115,6 +115,24 @@ class MoonlightHotSealerTest {
         assertEquals(bytesToHex(controllerMulti(0, 1, BTN_B, 0, 0, 0, 0, 0, 0)), bytesToHex(receiver.open(hotAgain)!!))
     }
 
+    @Test
+    fun `sealTouchEvent and sealPenEvent match reference encoders and JNI errors neither crash nor advance seq`() {
+        val sealer = MoonlightHotSealer(key)
+        val receiver = MoonlightControlPacket(key)
+
+        val touch = sealer.sealTouchEvent(TOUCH_EVENT_DOWN, 7, 0.25f, 0.75f, 0.9f)
+        val pen = sealer.sealPenEvent(TOUCH_EVENT_MOVE, 1, 2, 0.5f, 0.5f, 0.4f)
+        assertEquals(2, sealer.nextSeq)
+        assertEquals(bytesToHex(touchEvent(TOUCH_EVENT_DOWN, 7, 0.25f, 0.75f, 0.9f)), bytesToHex(receiver.open(touch)!!))
+        assertEquals(bytesToHex(penEvent(TOUCH_EVENT_MOVE, 1, 2, 0.5f, 0.5f, 0.4f)), bytesToHex(receiver.open(pen)!!))
+
+        // Native seal errors (-1, 0, or short < GCM_TAG_LEN) must return empty without advancing seq.
+        assertEquals(0, sealer.finishScratchSeal(sealer.nextSeq, -1).size)
+        assertEquals(0, sealer.finishScratchSeal(sealer.nextSeq, 0).size)
+        assertEquals(0, sealer.finishScratchSeal(sealer.nextSeq, 15).size)
+        assertEquals(2, sealer.nextSeq)
+    }
+
     // [type u16][len u16][seq u32]: the seq follows the four-byte frame header, little-endian.
     private fun seqOf(packet: ByteArray): Int = ByteBuffer.wrap(packet, FRAME_HEADER_LEN, Int.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN).int
 

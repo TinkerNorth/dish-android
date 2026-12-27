@@ -94,7 +94,9 @@ class ScreenViewer {
     void setWindow(ANativeWindow* window);
 
     ViewerReading read();
-    CursorSnapshot readCursor(uint8_t* rgbaOut = nullptr, size_t rgbaCap = 0);
+    CursorSnapshot readCursor(uint8_t* rgbaOut = nullptr, size_t rgbaCap = 0,
+                              uint64_t skipIfSeq = 0,
+                              int32_t skipRgbaIfShapeGen = -1) const noexcept;
     // For good.
     void close();
 
@@ -115,7 +117,6 @@ class ScreenViewer {
         DecoderLink frames;
         SoundLink packets;
         ViewerCounters counters;
-        CursorMailbox cursor;
         std::unique_ptr<PictureThread> picture;
         std::unique_ptr<SoundThread> sound;
         std::unique_ptr<MediaReceiver> receiver;
@@ -135,6 +136,9 @@ class ScreenViewer {
     const int sock_;
     const uint16_t port_;
     WindowMailbox windows_;
+    // Lock-free hardware cursor mailbox outliving individual streams so 60 Hz reads take zero
+    // locks.
+    CursorMailbox cursor_;
     // One opening or closing at a time. It guards the identity, the ladders and isClosed_.
     TrackedMutex turn_{"viewer.turn"};
     ViewerIdentity identity_;

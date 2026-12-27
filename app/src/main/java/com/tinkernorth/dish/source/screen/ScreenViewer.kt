@@ -63,21 +63,40 @@ data class ViewerStatus(
     val hdr10Active: Boolean = false,
 )
 
-data class HardwareCursorState(
-    val visible: Boolean = false,
-    val standardShape: Boolean = false,
-    val standardShapeId: Int = 0,
-    val shapeGen: Int = 0,
-    val x: Int = 0,
-    val y: Int = 0,
-    val hotspotX: Int = 0,
-    val hotspotY: Int = 0,
-    val width: Int = 0,
-    val height: Int = 0,
-    val rgbaBytes: Int = 0,
-    val updateSeq: Long = 0,
-    val rgba: ByteArray? = null,
-) {
+class HardwareCursorState {
+    var visible: Boolean = false
+    var standardShape: Boolean = false
+    var standardShapeId: Int = 0
+    var shapeGen: Int = 0
+    var x: Int = 0
+    var y: Int = 0
+    var hotspotX: Int = 0
+    var hotspotY: Int = 0
+    var width: Int = 0
+    var height: Int = 0
+    var rgbaBytes: Int = 0
+    var updateSeq: Long = 0
+    var rgba: ByteArray? = null
+    internal var lastShapeGen: Int = -1
+    internal val metaScratch: LongArray = LongArray(CURSOR_META_SLOTS)
+
+    fun reset() {
+        visible = false
+        standardShape = false
+        standardShapeId = 0
+        shapeGen = 0
+        x = 0
+        y = 0
+        hotspotX = 0
+        hotspotY = 0
+        width = 0
+        height = 0
+        rgbaBytes = 0
+        updateSeq = 0L
+        rgba = null
+        lastShapeGen = -1
+    }
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is HardwareCursorState) return false
@@ -91,6 +110,10 @@ data class HardwareCursorState(
     }
 
     override fun hashCode(): Int = updateSeq.hashCode()
+
+    private companion object {
+        const val CURSOR_META_SLOTS = 12
+    }
 }
 
 /** Everything a stream opens with. */
@@ -134,7 +157,15 @@ interface ScreenViewer {
 
     fun status(): ViewerStatus
 
-    fun readCursor(rgbaScratch: ByteArray? = null): HardwareCursorState? = null
+    fun readCursorInto(
+        into: HardwareCursorState,
+        rgbaScratch: ByteArray? = null,
+    ): Boolean = false
+
+    fun readCursor(rgbaScratch: ByteArray? = null): HardwareCursorState? {
+        val state = HardwareCursorState()
+        return if (readCursorInto(state, rgbaScratch)) state else null
+    }
 
     fun close()
 }

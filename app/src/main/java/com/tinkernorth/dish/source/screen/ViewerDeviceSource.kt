@@ -80,15 +80,22 @@ class ViewerDeviceSource
         }
 
         fun audioMaxChannels(): Int {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return SOUND_CHANNELS
             val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return SOUND_CHANNELS
-            val outputs = runCatching { audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull() ?: return SOUND_CHANNELS
+            val outputs = runCatching { audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull().orEmpty()
             var best = SOUND_CHANNELS
             for (device in outputs) {
                 if (!isSurroundCapableOutput(device.type)) continue
-                for (count in device.channelCounts) {
-                    if (count >= SOUND_CHANNELS_71) return SOUND_CHANNELS_71
-                    if (count >= SOUND_CHANNELS_51 && best < SOUND_CHANNELS_51) best = SOUND_CHANNELS_51
-                }
+                best = maxOf(best, maxChannelCountIn(device.channelCounts))
+            }
+            return clampAudioChannelsForApi(Build.VERSION.SDK_INT, best)
+        }
+
+        private fun maxChannelCountIn(counts: IntArray): Int {
+            var best = SOUND_CHANNELS
+            for (count in counts) {
+                if (count >= SOUND_CHANNELS_71) best = SOUND_CHANNELS_71
+                if (count >= SOUND_CHANNELS_51 && best < SOUND_CHANNELS_51) best = SOUND_CHANNELS_51
             }
             return best
         }
@@ -176,6 +183,12 @@ class ViewerDeviceSource
 
 // The system promises neither the property nor that it holds a number.
 internal fun burstFramesOf(property: String?): Int = property?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+
+// API 24-27 uses OpenSL ES stereo-only playout; surround requires AAudio (API 28+).
+internal fun clampAudioChannelsForApi(
+    sdkInt: Int,
+    channels: Int,
+): Int = if (sdkInt < Build.VERSION_CODES.P) SOUND_CHANNELS else channels
 
 private fun isSurroundCapableOutput(deviceType: Int): Boolean =
     deviceType == AudioDeviceInfo.TYPE_HDMI ||

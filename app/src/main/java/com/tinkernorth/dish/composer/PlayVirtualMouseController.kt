@@ -20,17 +20,38 @@ enum class DesktopTouchStyle {
 fun defaultDesktopTouchStyle(isTablet: Boolean): DesktopTouchStyle =
     if (isTablet) DesktopTouchStyle.DIRECT_TOUCH else DesktopTouchStyle.TRACKPAD
 
-/** Outbound virtual-mouse frame produced by [PlayVirtualMouseController]. */
-data class VirtualMouseFrame(
-    val normX: Int,
-    val normY: Int,
-    val deltaX: Int,
-    val deltaY: Int,
-    val buttonsMask: Int,
-    val scrollV: Int,
-    val scrollH: Int,
-    val toggleOsk: Boolean = false,
-)
+/** Outbound virtual-mouse frame reused across samples by [PlayVirtualMouseController] (0-alloc). */
+class VirtualMouseFrame(
+    var normX: Int = 0,
+    var normY: Int = 0,
+    var deltaX: Int = 0,
+    var deltaY: Int = 0,
+    var buttonsMask: Int = 0,
+    var scrollV: Int = 0,
+    var scrollH: Int = 0,
+    var toggleOsk: Boolean = false,
+) {
+    internal fun set(
+        normX: Int,
+        normY: Int,
+        deltaX: Int,
+        deltaY: Int,
+        buttonsMask: Int,
+        scrollV: Int,
+        scrollH: Int,
+        toggleOsk: Boolean = false,
+    ): VirtualMouseFrame {
+        this.normX = normX
+        this.normY = normY
+        this.deltaX = deltaX
+        this.deltaY = deltaY
+        this.buttonsMask = buttonsMask
+        this.scrollV = scrollV
+        this.scrollH = scrollH
+        this.toggleOsk = toggleOsk
+        return this
+    }
+}
 
 const val VMOUSE_BTN_LEFT = 0x01
 const val VMOUSE_BTN_RIGHT = 0x02
@@ -61,6 +82,7 @@ class PlayVirtualMouseController {
     private var cursorY = MAX_NORM / 2f
     private var buttonsMask = 0
     private var mode: SessionMode = SessionMode.GAME
+    private val frameScratch = VirtualMouseFrame()
 
     val sessionMode: SessionMode get() = mode
     val normX: Int get() = cursorX.roundToInt().coerceIn(0, MAX_NORM)
@@ -85,15 +107,11 @@ class PlayVirtualMouseController {
     ): VirtualMouseFrame? {
         if (mode != SessionMode.DESKTOP) return null
         if (keyCode == VMOUSE_KEY_Y) {
-            return if (isDown) {
-                VirtualMouseFrame(normX, normY, 0, 0, buttonsMask, 0, 0, toggleOsk = true)
-            } else {
-                VirtualMouseFrame(normX, normY, 0, 0, buttonsMask, 0, 0)
-            }
+            return frameScratch.set(normX, normY, 0, 0, buttonsMask, 0, 0, toggleOsk = isDown)
         }
         val bit = buttonBitFor(keyCode) ?: return null
         buttonsMask = if (isDown) buttonsMask or bit else buttonsMask and bit.inv()
-        return VirtualMouseFrame(normX, normY, 0, 0, buttonsMask, 0, 0)
+        return frameScratch.set(normX, normY, 0, 0, buttonsMask, 0, 0)
     }
 
     /** Advances cursor and scroll from normalized sticks `[-1f, 1f]` over `dtMs`. */
@@ -117,7 +135,7 @@ class PlayVirtualMouseController {
         if (!hasMove && !hasScroll) return null
         cursorX = (cursorX + dx).coerceIn(0f, MAX_NORM.toFloat())
         cursorY = (cursorY + dy).coerceIn(0f, MAX_NORM.toFloat())
-        return VirtualMouseFrame(normX, normY, relDx, relDy, buttonsMask, scrollV, scrollH)
+        return frameScratch.set(normX, normY, relDx, relDy, buttonsMask, scrollV, scrollH)
     }
 
     private fun buttonBitFor(keyCode: Int): Int? =

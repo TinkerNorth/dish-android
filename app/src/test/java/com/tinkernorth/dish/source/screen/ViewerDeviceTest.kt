@@ -118,6 +118,14 @@ class ViewerDeviceTest {
     }
 
     @Test
+    fun `surround audio channels clamp to stereo below API 28 where OpenSL ES is stereo-only`() {
+        assertEquals(2, clampAudioChannelsForApi(sdkInt = 24, channels = 6))
+        assertEquals(2, clampAudioChannelsForApi(sdkInt = 27, channels = 8))
+        assertEquals(6, clampAudioChannelsForApi(sdkInt = 28, channels = 6))
+        assertEquals(8, clampAudioChannelsForApi(sdkInt = 34, channels = 8))
+    }
+
+    @Test
     fun `equal-resolution decoders prefer low-latency, canonical and Codec2 over legacy OMX`() {
         val offered =
             decodersToOffer(

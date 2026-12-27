@@ -7,6 +7,14 @@
 
 #include "bits.h"
 
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#if defined(__linux__)
+#include <asm/hwcap.h>
+#include <sys/auxv.h>
+#endif
+#endif
+
 namespace dish_moonlight {
 
 namespace {
@@ -53,25 +61,20 @@ constexpr uint8_t INV_SBOX[256] = {
 
 constexpr uint8_t RCON[10] = {0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1B, 0x36};
 
+// 4-bit reduction table for GHASH (polynomial x^128 + x^7 + x^2 + x + 1, reflected 0xE100).
+constexpr uint64_t GHASH_RED4[16] = {
+    0x0000ULL, 0x1C20ULL, 0x3840ULL, 0x2460ULL, 0x7080ULL, 0x6CA0ULL, 0x48C0ULL, 0x54E0ULL,
+    0xE100ULL, 0xFD20ULL, 0xD940ULL, 0xC560ULL, 0x9180ULL, 0x8DA0ULL, 0xA9C0ULL, 0xB5E0ULL,
+};
+
 inline uint32_t u32(const uint8_t x) noexcept { return static_cast<uint32_t>(x); }
 
 inline uint8_t xor8(const uint8_t a, const uint8_t b) noexcept {
     return static_cast<uint8_t>(u32(a) ^ u32(b));
 }
 
-inline uint8_t xtime(const uint8_t x) noexcept {
-    const uint32_t ux = u32(x);
-    return static_cast<uint8_t>((ux << 1U) ^ ((ux & 0x80U) != 0U ? 0x1BU : 0x00U));
-}
-
-inline uint8_t gfMulAes(uint8_t a, uint8_t b) noexcept {
-    uint8_t p = 0;
-    for (int i = 0; i < 8; ++i) {
-        if ((u32(b) & 1U) != 0U) p = xor8(p, a);
-        a = xtime(a);
-        b = static_cast<uint8_t>(u32(b) >> 1U);
-    }
-    return p;
+inline uint32_t xtime32(const uint32_t ux) noexcept {
+    return ((ux << 1U) ^ ((ux & 0x80U) != 0U ? 0x1BU : 0x00U)) & 0xFFU;
 }
 
 void addRoundKey(uint8_t s[16], const uint8_t rk[16]) noexcept {
@@ -79,11 +82,11 @@ void addRoundKey(uint8_t s[16], const uint8_t rk[16]) noexcept {
 }
 
 void subBytes(uint8_t s[16]) noexcept {
-    for (int i = 0; i < 16; ++i) s[i] = SBOX[s[i]];
+    for (size_t i = 0; i < 16; ++i) s[i] = SBOX[s[i]];
 }
 
 void invSubBytes(uint8_t s[16]) noexcept {
-    for (int i = 0; i < 16; ++i) s[i] = INV_SBOX[s[i]];
+    for (size_t i = 0; i < 16; ++i) s[i] = INV_SBOX[s[i]];
 }
 
 void shiftRows(uint8_t s[16]) noexcept {
@@ -136,28 +139,32 @@ void mixColumns(uint8_t s[16]) noexcept {
         const uint32_t a2 = s[i + 2];
         const uint32_t a3 = s[i + 3];
         const uint32_t t = a0 ^ a1 ^ a2 ^ a3;
-        s[i] = static_cast<uint8_t>(a0 ^ t ^ u32(xtime(static_cast<uint8_t>(a0 ^ a1))));
-        s[i + 1] = static_cast<uint8_t>(a1 ^ t ^ u32(xtime(static_cast<uint8_t>(a1 ^ a2))));
-        s[i + 2] = static_cast<uint8_t>(a2 ^ t ^ u32(xtime(static_cast<uint8_t>(a2 ^ a3))));
-        s[i + 3] = static_cast<uint8_t>(a3 ^ t ^ u32(xtime(static_cast<uint8_t>(a3 ^ a0))));
+        s[i] = static_cast<uint8_t>(a0 ^ t ^ xtime32(a0 ^ a1));
+        s[i + 1] = static_cast<uint8_t>(a1 ^ t ^ xtime32(a1 ^ a2));
+        s[i + 2] = static_cast<uint8_t>(a2 ^ t ^ xtime32(a2 ^ a3));
+        s[i + 3] = static_cast<uint8_t>(a3 ^ t ^ xtime32(a3 ^ a0));
     }
 }
 
+// Fast constant-time InvMixColumns via xtime-doubling (x2, x4, x8) instead of bit-loop multiply.
 void invMixColumns(uint8_t s[16]) noexcept {
     for (size_t c = 0; c < 4; ++c) {
         const size_t i = c * size_t{4};
-        const uint8_t a0 = s[i];
-        const uint8_t a1 = s[i + 1];
-        const uint8_t a2 = s[i + 2];
-        const uint8_t a3 = s[i + 3];
-        s[i] = static_cast<uint8_t>(u32(gfMulAes(a0, 14)) ^ u32(gfMulAes(a1, 11)) ^
-                                    u32(gfMulAes(a2, 13)) ^ u32(gfMulAes(a3, 9)));
-        s[i + 1] = static_cast<uint8_t>(u32(gfMulAes(a0, 9)) ^ u32(gfMulAes(a1, 14)) ^
-                                        u32(gfMulAes(a2, 11)) ^ u32(gfMulAes(a3, 13)));
-        s[i + 2] = static_cast<uint8_t>(u32(gfMulAes(a0, 13)) ^ u32(gfMulAes(a1, 9)) ^
-                                        u32(gfMulAes(a2, 14)) ^ u32(gfMulAes(a3, 11)));
-        s[i + 3] = static_cast<uint8_t>(u32(gfMulAes(a0, 11)) ^ u32(gfMulAes(a1, 13)) ^
-                                        u32(gfMulAes(a2, 9)) ^ u32(gfMulAes(a3, 14)));
+        const uint32_t a0 = s[i];
+        const uint32_t a1 = s[i + 1];
+        const uint32_t a2 = s[i + 2];
+        const uint32_t a3 = s[i + 3];
+        const uint32_t u = xtime32(xtime32(a0 ^ a2));
+        const uint32_t v = xtime32(xtime32(a1 ^ a3));
+        const uint32_t b0 = a0 ^ u;
+        const uint32_t b1 = a1 ^ v;
+        const uint32_t b2 = a2 ^ u;
+        const uint32_t b3 = a3 ^ v;
+        const uint32_t t = b0 ^ b1 ^ b2 ^ b3;
+        s[i] = static_cast<uint8_t>(b0 ^ t ^ xtime32(b0 ^ b1));
+        s[i + 1] = static_cast<uint8_t>(b1 ^ t ^ xtime32(b1 ^ b2));
+        s[i + 2] = static_cast<uint8_t>(b2 ^ t ^ xtime32(b2 ^ b3));
+        s[i + 3] = static_cast<uint8_t>(b3 ^ t ^ xtime32(b3 ^ b0));
     }
 }
 
@@ -171,40 +178,142 @@ void storeBe64(uint8_t* p, const uint64_t v) noexcept {
     dish_bits::storeBe32(p + 4, static_cast<uint32_t>(v & 0xFFFFFFFFU));
 }
 
-// Constant-time GF(2^128) multiplication per NIST SP 800-38D §6.3 (R = 0xE1 << 120).
-void gf128Mul(uint8_t x[16], const uint8_t h[16]) noexcept {
-    uint64_t vHi = loadBe64(h);
-    uint64_t vLo = loadBe64(h + 8);
-    uint64_t zHi = 0;
-    uint64_t zLo = 0;
-    const uint64_t xHi = loadBe64(x);
-    const uint64_t xLo = loadBe64(x + 8);
-    for (uint32_t bit = 0; bit < 128U; ++bit) {
-        const uint64_t xWord = bit < 64U ? xHi : xLo;
-        const uint32_t shift = 63U - (bit & 63U);
-        const uint64_t mask = uint64_t{0} - ((xWord >> shift) & 1ULL);
-        zHi ^= vHi & mask;
-        zLo ^= vLo & mask;
-        const uint64_t lsbMask = uint64_t{0} - (vLo & 1ULL);
-        vLo = (vLo >> 1U) | (vHi << 63U);
-        vHi = (vHi >> 1U) ^ (0xE100000000000000ULL & lsbMask);
+void buildShoupTable4(const uint8_t h[16], std::array<uint64_t, 16>& hi,
+                      std::array<uint64_t, 16>& lo) noexcept {
+    hi.fill(0);
+    lo.fill(0);
+    hi[8] = loadBe64(h);
+    lo[8] = loadBe64(h + 8);
+    // Powers of 2 in reflected GF(2^128) representation: M[4] = M[8] * x, M[2] = M[4] * x, ...
+    for (size_t bit = 4; bit >= 1; bit >>= 1U) {
+        const uint64_t pHi = hi[bit << 1U];
+        const uint64_t pLo = lo[bit << 1U];
+        const uint64_t lsbMask = uint64_t{0} - (pLo & 1ULL);
+        lo[bit] = (pLo >> 1U) | (pHi << 63U);
+        hi[bit] = (pHi >> 1U) ^ (0xE100000000000000ULL & lsbMask);
     }
-    storeBe64(x, zHi);
-    storeBe64(x + 8, zLo);
+    for (size_t base = 2; base <= 8; base <<= 1U) {
+        for (size_t j = 1; j < base; ++j) {
+            hi[base + j] = hi[base] ^ hi[j];
+            lo[base + j] = lo[base] ^ lo[j];
+        }
+    }
 }
 
-void ghashUpdate(uint8_t y[16], const uint8_t h[16], const uint8_t* data, size_t len) noexcept {
-    while (len >= 16) {
-        for (size_t i = 0; i < 16; ++i) y[i] = xor8(y[i], data[i]);
-        gf128Mul(y, h);
-        data += 16;
-        len -= 16;
+void gf128MulShoup4(uint8_t y[16], const std::array<uint64_t, 16>& hi,
+                    const std::array<uint64_t, 16>& lo) noexcept {
+    uint64_t zHi = 0;
+    uint64_t zLo = 0;
+    for (size_t idx = 16; idx-- > 0;) {
+        const uint32_t byte = u32(y[idx]);
+        const uint32_t lowNib = byte & 0x0FU;
+        const uint32_t highNib = (byte >> 4U) & 0x0FU;
+
+        uint64_t rem = zLo & 0x0FULL;
+        zLo = (zLo >> 4U) | (zHi << 60U);
+        zHi = (zHi >> 4U) ^ (GHASH_RED4[rem] << 48U);
+        zHi ^= hi[lowNib];
+        zLo ^= lo[lowNib];
+
+        rem = zLo & 0x0FULL;
+        zLo = (zLo >> 4U) | (zHi << 60U);
+        zHi = (zHi >> 4U) ^ (GHASH_RED4[rem] << 48U);
+        zHi ^= hi[highNib];
+        zLo ^= lo[highNib];
     }
-    if (len > 0) {
-        for (size_t i = 0; i < len; ++i) y[i] = xor8(y[i], data[i]);
-        gf128Mul(y, h);
-    }
+    storeBe64(y, zHi);
+    storeBe64(y + 8, zLo);
 }
+
+#if defined(__aarch64__)
+struct ArmCryptoCaps {
+    bool aes = false;
+    bool pmull = false;
+};
+
+ArmCryptoCaps detectArmCrypto() noexcept {
+#if defined(__ARM_FEATURE_CRYPTO)
+    return {true, true};
+#elif defined(__linux__)
+    const unsigned long hwcap = getauxval(AT_HWCAP);
+    return {(hwcap & HWCAP_AES) != 0UL, (hwcap & HWCAP_PMULL) != 0UL};
+#else
+    return {false, false};
+#endif
+}
+
+const ArmCryptoCaps& armCryptoCaps() noexcept {
+    static const ArmCryptoCaps caps = detectArmCrypto();
+    return caps;
+}
+
+#if defined(__ARM_FEATURE_CRYPTO)
+#define DISH_ARM_AES_TARGET
+#define DISH_ARM_CRYPTO_TARGET
+#else
+#define DISH_ARM_AES_TARGET __attribute__((target("aes")))
+#define DISH_ARM_CRYPTO_TARGET __attribute__((target("crypto")))
+#endif
+
+DISH_ARM_AES_TARGET void encryptBlockArmHw(const uint8_t roundKeys[11 * 16], const uint8_t in[16],
+                                           uint8_t out[16]) noexcept {
+    uint8x16_t state = vld1q_u8(in);
+    for (size_t round = 0; round < 9; ++round) {
+        state = vaesmcq_u8(vaeseq_u8(state, vld1q_u8(roundKeys + round * size_t{16})));
+    }
+    state = vaeseq_u8(state, vld1q_u8(roundKeys + size_t{9} * size_t{16}));
+    state = veorq_u8(state, vld1q_u8(roundKeys + size_t{10} * size_t{16}));
+    vst1q_u8(out, state);
+}
+
+DISH_ARM_AES_TARGET void decryptBlockArmHw(const uint8_t invRoundKeys[11 * 16],
+                                           const uint8_t in[16], uint8_t out[16]) noexcept {
+    uint8x16_t state = vld1q_u8(in);
+    for (size_t round = 10; round >= 2; --round) {
+        state = vaesimcq_u8(vaesdq_u8(state, vld1q_u8(invRoundKeys + round * size_t{16})));
+    }
+    state = vaesdq_u8(state, vld1q_u8(invRoundKeys + size_t{16}));
+    state = veorq_u8(state, vld1q_u8(invRoundKeys));
+    vst1q_u8(out, state);
+}
+
+// Constant-time ARMv8 PMULL GF(2^128) multiplication matching NIST SP 800-38D bit ordering.
+DISH_ARM_CRYPTO_TARGET void gf128MulArmPmull(uint8_t y[16], const uint8_t h[16]) noexcept {
+    // Bit-reversing each byte maps GCM's big-endian bit-0 (byte 0 MSB) directly onto polynomial
+    // degree 0 in NEON little-endian poly64 lanes, so Karatsuba PMULL computes the exact product.
+    const uint8x16_t yBits = vrbitq_u8(vld1q_u8(y));
+    const uint8x16_t hBits = vrbitq_u8(vld1q_u8(h));
+
+    const uint64x2_t a64 = vreinterpretq_u64_u8(yBits);
+    const uint64x2_t b64 = vreinterpretq_u64_u8(hBits);
+    const auto a0 = static_cast<poly64_t>(vgetq_lane_u64(a64, 0));
+    const auto a1 = static_cast<poly64_t>(vgetq_lane_u64(a64, 1));
+    const auto b0 = static_cast<poly64_t>(vgetq_lane_u64(b64, 0));
+    const auto b1 = static_cast<poly64_t>(vgetq_lane_u64(b64, 1));
+
+    const uint64x2_t lo = vreinterpretq_u64_p128(vmull_p64(a0, b0));
+    const uint64x2_t hi = vreinterpretq_u64_p128(vmull_p64(a1, b1));
+    const uint64x2_t mid = vreinterpretq_u64_p128(vmull_p64(a0 ^ a1, b0 ^ b1));
+    const uint64x2_t cross = veorq_u64(veorq_u64(mid, lo), hi);
+
+    uint64_t r0 = vgetq_lane_u64(lo, 0);
+    uint64_t r1 = vgetq_lane_u64(lo, 1) ^ vgetq_lane_u64(cross, 0);
+    uint64_t r2 = vgetq_lane_u64(hi, 0) ^ vgetq_lane_u64(cross, 1);
+    const uint64_t r3 = vgetq_lane_u64(hi, 1);
+
+    // Reduce degree 254..128 modulo x^128 + x^7 + x^2 + x + 1.
+    r2 ^= (r3 >> 63U) ^ (r3 >> 62U) ^ (r3 >> 57U);
+    r1 ^= r3 ^ (r3 << 1U) ^ (r3 << 2U) ^ (r3 << 7U);
+
+    r1 ^= (r2 >> 63U) ^ (r2 >> 62U) ^ (r2 >> 57U);
+    r0 ^= r2 ^ (r2 << 1U) ^ (r2 << 2U) ^ (r2 << 7U);
+
+    uint64x2_t out64 = vdupq_n_u64(0);
+    out64 = vsetq_lane_u64(r0, out64, 0);
+    out64 = vsetq_lane_u64(r1, out64, 1);
+    vst1q_u8(y, vrbitq_u8(vreinterpretq_u8_u64(out64)));
+}
+#endif
 
 void inc32(uint8_t ctr[16]) noexcept {
     const uint32_t v = dish_bits::loadBe32(ctr + 12) + 1U;
@@ -223,13 +332,43 @@ void Aes128Context::init(const uint8_t key[AES128_KEY_BYTES]) noexcept {
         for (size_t i = 0; i < 4; ++i) cur[i] = xor8(prev[i], temp[i]);
         for (size_t i = 4; i < 16; ++i) cur[i] = xor8(prev[i], cur[i - 4]);
     }
+    invRoundKeys_ = roundKeys_;
+    for (size_t round = 1; round <= 9; ++round) {
+        invMixColumns(invRoundKeys_.data() + round * size_t{16});
+    }
+#if defined(__aarch64__)
+    const ArmCryptoCaps& caps = armCryptoCaps();
+    useHwAes_ = caps.aes;
+    useHwPmull_ = caps.pmull;
+#else
+    useHwAes_ = false;
+    useHwPmull_ = false;
+#endif
     ready_ = true;
     const uint8_t zero[16] = {};
     encryptBlock(zero, h_.data());
+    buildShoupTable4(h_.data(), hTableHi_, hTableLo_);
+}
+
+void Aes128Context::wipe() noexcept {
+    ready_ = false;
+    useHwAes_ = false;
+    useHwPmull_ = false;
+    roundKeys_.fill(0);
+    invRoundKeys_.fill(0);
+    h_.fill(0);
+    hTableHi_.fill(0);
+    hTableLo_.fill(0);
 }
 
 void Aes128Context::encryptBlock(const uint8_t in[AES128_BLOCK_BYTES],
                                  uint8_t out[AES128_BLOCK_BYTES]) const noexcept {
+#if defined(__aarch64__)
+    if (useHwAes_) {
+        encryptBlockArmHw(roundKeys_.data(), in, out);
+        return;
+    }
+#endif
     uint8_t s[16];
     memcpy(s, in, 16);
     addRoundKey(s, roundKeys_.data());
@@ -247,6 +386,12 @@ void Aes128Context::encryptBlock(const uint8_t in[AES128_BLOCK_BYTES],
 
 void Aes128Context::decryptBlock(const uint8_t in[AES128_BLOCK_BYTES],
                                  uint8_t out[AES128_BLOCK_BYTES]) const noexcept {
+#if defined(__aarch64__)
+    if (useHwAes_) {
+        decryptBlockArmHw(invRoundKeys_.data(), in, out);
+        return;
+    }
+#endif
     uint8_t s[16];
     memcpy(s, in, 16);
     addRoundKey(s, roundKeys_.data() + size_t{10} * size_t{16});
@@ -262,15 +407,39 @@ void Aes128Context::decryptBlock(const uint8_t in[AES128_BLOCK_BYTES],
     memcpy(out, s, 16);
 }
 
+void Aes128Context::ghashBlock(uint8_t y[AES128_BLOCK_BYTES]) const noexcept {
+#if defined(__aarch64__)
+    if (useHwPmull_) {
+        gf128MulArmPmull(y, h_.data());
+        return;
+    }
+#endif
+    gf128MulShoup4(y, hTableHi_, hTableLo_);
+}
+
+void Aes128Context::ghashUpdate(uint8_t y[AES128_BLOCK_BYTES], const uint8_t* data,
+                                size_t len) const noexcept {
+    while (len >= 16) {
+        for (size_t i = 0; i < 16; ++i) y[i] = xor8(y[i], data[i]);
+        ghashBlock(y);
+        data += 16;
+        len -= 16;
+    }
+    if (len > 0) {
+        for (size_t i = 0; i < len; ++i) y[i] = xor8(y[i], data[i]);
+        ghashBlock(y);
+    }
+}
+
 void Aes128Context::ghash(const uint8_t* aad, const size_t aadLen, const uint8_t* cipher,
                           const size_t cipherLen, uint8_t out[AES128_BLOCK_BYTES]) const noexcept {
     memset(out, 0, 16);
-    if (aad != nullptr && aadLen > 0) ghashUpdate(out, h_.data(), aad, aadLen);
-    if (cipher != nullptr && cipherLen > 0) ghashUpdate(out, h_.data(), cipher, cipherLen);
+    if (aad != nullptr && aadLen > 0) ghashUpdate(out, aad, aadLen);
+    if (cipher != nullptr && cipherLen > 0) ghashUpdate(out, cipher, cipherLen);
     uint8_t lengths[16];
     storeBe64(lengths, static_cast<uint64_t>(aadLen) * 8ULL);
     storeBe64(lengths + 8, static_cast<uint64_t>(cipherLen) * 8ULL);
-    ghashUpdate(out, h_.data(), lengths, 16);
+    ghashUpdate(out, lengths, 16);
 }
 
 void Aes128Context::gctr(const uint8_t icb[AES128_BLOCK_BYTES], const uint8_t* in, size_t len,

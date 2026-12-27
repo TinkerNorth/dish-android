@@ -125,11 +125,15 @@ object ScreenNative {
         into: LongArray,
     )
 
+    // Returns true when cursor state changed since `lastUpdateSeq`; skips RGBA copy when
+    // `shapeGen == lastShapeGen` so 60 Hz position-only polling performs zero pixel copies.
     external fun readCursor(
         handle: Int,
+        lastUpdateSeq: Long,
+        lastShapeGen: Int,
         metaInto: LongArray,
         rgbaInto: ByteArray?,
-    )
+    ): Boolean
 
     external fun closeViewer(handle: Int)
 }

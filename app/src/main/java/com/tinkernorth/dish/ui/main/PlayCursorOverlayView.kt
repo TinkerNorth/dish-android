@@ -41,6 +41,7 @@ class PlayCursorOverlayView
             }
         private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
         private val arrowPath = Path()
+        private val arrowUnit = resources.getDimension(R.dimen.dish_glyph_md) / ARROW_UNIT_DIVISOR
 
         private var cursorVisible = false
         private var normX = HALF_NORM
@@ -157,7 +158,7 @@ class PlayCursorOverlayView
             x: Float,
             y: Float,
         ) {
-            val unit = resources.getDimension(R.dimen.dish_glyph_md) / ARROW_UNIT_DIVISOR
+            val unit = arrowUnit
             arrowPath.rewind()
             arrowPath.moveTo(x, y)
             arrowPath.lineTo(x, y + 18f * unit)

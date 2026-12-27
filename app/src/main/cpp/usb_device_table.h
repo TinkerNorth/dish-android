@@ -166,8 +166,11 @@ class UsbDeviceTable {
         const int index = indexOf(deviceId);
         if (index < 0) return fallback;
         const T value = readStats(devices_[static_cast<size_t>(index)].stats);
+        // Acquire fence orders the preceding relaxed stats loads before the slot-tag recheck on
+        // weak memory models (ARM64), preventing a turnover from leaking another pad's counters.
+        std::atomic_thread_fence(std::memory_order_acquire);
         const bool stillTheSame =
-            ids_[static_cast<size_t>(index)].load(std::memory_order_acquire) == tagOf(deviceId);
+            ids_[static_cast<size_t>(index)].load(std::memory_order_relaxed) == tagOf(deviceId);
         return stillTheSame ? value : fallback;
     }
 

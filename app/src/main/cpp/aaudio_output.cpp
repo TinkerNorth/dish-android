@@ -4,6 +4,7 @@
 #include "aaudio_output.h"
 
 #include <aaudio/AAudio.h>
+#include <chrono>
 #include <dlfcn.h>
 
 #include "log_port.h"
@@ -85,6 +86,7 @@ const AAudio& aaudio() {
 constexpr int64_t STOP_WAIT_NS = 200'000'000;
 constexpr int32_t DEVICE_BURSTS = 2;
 constexpr int32_t MAX_DEVICE_BURSTS = 4;
+constexpr auto XRUN_POLL_INTERVAL = std::chrono::milliseconds(100);
 // API 32 AAudio channel masks for 5.1 (FL|FR|FC|LFE|BL|BR) and 7.1 (5.1|SL|SR).
 constexpr uint32_t AAUDIO_MASK_5POINT1 = 0x0000003FU;
 constexpr uint32_t AAUDIO_MASK_7POINT1 = 0x0000063FU;
@@ -117,11 +119,23 @@ class AAudioOutput final : public SoundOutput {
 
     bool start(PlaybackBuffer& buffer, dish_hot::WorkerWake& onLost) override {
         const AAudio& a = aaudio();
-        callbacks_.attach(buffer, onLost);
+        activeChannels_ = channels_;
+        callbacks_.attach(buffer, onLost, false);
         aaudio_result_t lastError = AAUDIO_OK;
-        const bool opened = openAAudioWithFallback([this, &a, &lastError](const AAudioMode mode) {
-            return openInMode(a, mode, lastError);
+        bool opened = openAAudioWithFallback([this, &a, &lastError](const AAudioMode mode) {
+            return openInMode(a, mode, activeChannels_, lastError);
         });
+        // If surround open fails across all 3 modes (e.g. Bluetooth headphones), fall back cleanly
+        // to stereo output with real-time 5.1/7.1 -> 2.0 fold-down instead of going silent.
+        if (!opened && channels_ > SOUND_CHANNELS) {
+            dish_log::info("sound output: %u-ch AAudio open failed (%d); falling back to stereo",
+                           channels_, static_cast<int>(lastError));
+            activeChannels_ = static_cast<uint32_t>(SOUND_CHANNELS);
+            callbacks_.attach(buffer, onLost, true);
+            opened = openAAudioWithFallback([this, &a, &lastError](const AAudioMode mode) {
+                return openInMode(a, mode, activeChannels_, lastError);
+            });
+        }
         if (!opened) {
             dish_log::error("sound output: open failed: %d", static_cast<int>(lastError));
             stream_ = nullptr;
@@ -132,6 +146,7 @@ class AAudioOutput final : public SoundOutput {
         burstFrames_ = burst > 0 ? static_cast<uint32_t>(burst) : 0;
         currentBursts_ = DEVICE_BURSTS;
         lastXRuns_ = a.getXRunCount != nullptr ? a.getXRunCount(stream_) : 0;
+        lastXRunCheck_ = std::chrono::steady_clock::now();
         if (burst > 0) a.setBufferSizeInFrames(stream_, burst * DEVICE_BURSTS);
         if (a.requestStart(stream_) == AAUDIO_OK) return true;
         stop();
@@ -139,15 +154,16 @@ class AAudioOutput final : public SoundOutput {
     }
 
   private:
-    bool openInMode(const AAudio& a, const AAudioMode mode, aaudio_result_t& lastError) {
+    bool openInMode(const AAudio& a, const AAudioMode mode, const uint32_t ch,
+                    aaudio_result_t& lastError) {
         AAudioStreamBuilder* builder = nullptr;
         lastError = a.createStreamBuilder(&builder);
         if (lastError != AAUDIO_OK) return false;
         a.setFormat(builder, AAUDIO_FORMAT_PCM_I16);
-        if (a.setChannelMask != nullptr && (channels_ == 6 || channels_ == 8)) {
-            a.setChannelMask(builder, channels_ == 8 ? AAUDIO_MASK_7POINT1 : AAUDIO_MASK_5POINT1);
+        if (a.setChannelMask != nullptr && (ch == 6U || ch == 8U)) {
+            a.setChannelMask(builder, ch == 8U ? AAUDIO_MASK_7POINT1 : AAUDIO_MASK_5POINT1);
         } else {
-            a.setChannelCount(builder, static_cast<int32_t>(channels_));
+            a.setChannelCount(builder, static_cast<int32_t>(ch));
         }
         a.setSampleRate(builder, static_cast<int32_t>(SOUND_RATE_HZ));
         a.setPerformanceMode(builder, platformPerformance(mode.performance));
@@ -177,11 +193,14 @@ class AAudioOutput final : public SoundOutput {
     }
 
     // Tunes AAudio's internal buffer up by one burst (capped at 4 bursts) if hardware xruns occur,
-    // called off the RT audio callback thread.
+    // throttled to 10 Hz off the RT audio callback thread.
     void tuneBufferForXRuns() noexcept {
         if (stream_ == nullptr || burstFrames_ == 0) return;
         const AAudio& a = aaudio();
         if (a.getXRunCount == nullptr || currentBursts_ >= MAX_DEVICE_BURSTS) return;
+        const auto now = std::chrono::steady_clock::now();
+        if (now - lastXRunCheck_ < XRUN_POLL_INTERVAL) return;
+        lastXRunCheck_ = now;
         const int32_t xruns = a.getXRunCount(stream_);
         if (xruns > lastXRuns_) {
             lastXRuns_ = xruns;
@@ -216,11 +235,13 @@ class AAudioOutput final : public SoundOutput {
     }
 
     uint32_t channels_ = SOUND_CHANNELS;
+    uint32_t activeChannels_ = SOUND_CHANNELS;
     SoundCallbacks& callbacks_ = callbackPool().borrow();
     AAudioStream* stream_ = nullptr;
     uint32_t burstFrames_ = 0;
     int32_t currentBursts_ = DEVICE_BURSTS;
     int32_t lastXRuns_ = 0;
+    std::chrono::steady_clock::time_point lastXRunCheck_{};
 };
 
 } // namespace

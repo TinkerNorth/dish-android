@@ -8,13 +8,14 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
-#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <utility>
 
 #include <android/api-level.h>
@@ -35,29 +36,85 @@ namespace {
 
 using namespace dish_screen;
 
-// The viewers that are open. A call that found its viewer keeps it alive until the call is over,
-// whoever closes it meanwhile.
+// Fixed-capacity lock-free reader table for open ScreenViewers. Cold lifecycle mutations
+// (add/remove) serialize under mutex_, while 60 Hz readCursor() reads directly through atomic
+// slot tags and an active-user count with ZERO locks and ZERO shared_ptr refcount writes.
 class ViewerTable {
   public:
+    static constexpr size_t MAX_VIEWERS = 16;
+
     jint add(std::unique_ptr<ScreenViewer> viewer) {
         const std::lock_guard<TrackedMutex> lock(mutex_);
-        const jint handle = ++last_;
-        viewers_[handle] = std::move(viewer);
-        return handle;
+        for (size_t i = 0; i < MAX_VIEWERS; ++i) {
+            if (tags_[i].load(std::memory_order_relaxed) != 0U) continue;
+            while (users_[i].load(std::memory_order_seq_cst) != 0U) { std::this_thread::yield(); }
+            const jint handle = ++last_;
+            slots_[i] = std::move(viewer);
+            retired_[i].store(false, std::memory_order_relaxed);
+            tags_[i].store(tagOf(handle), std::memory_order_release);
+            return handle;
+        }
+        return 0;
     }
+
     std::shared_ptr<ScreenViewer> find(const jint handle) {
         const std::lock_guard<TrackedMutex> lock(mutex_);
-        const auto it = viewers_.find(handle);
-        return it == viewers_.end() ? nullptr : it->second;
+        const int idx = indexOf(handle);
+        if (idx < 0 || retired_[static_cast<size_t>(idx)].load(std::memory_order_relaxed)) {
+            return nullptr;
+        }
+        return slots_[static_cast<size_t>(idx)];
     }
+
+    // Lock-free 60 Hz hardware cursor snapshot read. Returns false when handle is invalid/closed.
+    bool readCursorLockFree(const jint handle, uint8_t* rgbaOut, const size_t rgbaCap,
+                            const uint64_t skipIfSeq, const int32_t skipRgbaIfShapeGen,
+                            CursorSnapshot& out) const noexcept {
+        if (handle <= 0) return false;
+        const int idx = indexOf(handle);
+        if (idx < 0) return false;
+        const auto i = static_cast<size_t>(idx);
+        users_[i].fetch_add(1U, std::memory_order_seq_cst);
+        const bool ok = !retired_[i].load(std::memory_order_seq_cst) &&
+                        tags_[i].load(std::memory_order_seq_cst) == tagOf(handle);
+        if (ok) { out = slots_[i]->readCursor(rgbaOut, rgbaCap, skipIfSeq, skipRgbaIfShapeGen); }
+        users_[i].fetch_sub(1U, std::memory_order_seq_cst);
+        return ok;
+    }
+
     void remove(const jint handle) {
-        const std::lock_guard<TrackedMutex> lock(mutex_);
-        viewers_.erase(handle);
+        std::shared_ptr<ScreenViewer> dropped;
+        {
+            const std::lock_guard<TrackedMutex> lock(mutex_);
+            const int idx = indexOf(handle);
+            if (idx < 0) return;
+            const auto i = static_cast<size_t>(idx);
+            retired_[i].store(true, std::memory_order_seq_cst);
+            while (users_[i].load(std::memory_order_seq_cst) != 0U) { std::this_thread::yield(); }
+            dropped = std::move(slots_[i]);
+            tags_[i].store(0U, std::memory_order_release);
+        }
+        dropped.reset();
     }
 
   private:
+    static constexpr uint64_t tagOf(const jint handle) noexcept {
+        return (uint64_t{1} << 32U) | static_cast<uint32_t>(handle);
+    }
+
+    int indexOf(const jint handle) const noexcept {
+        const uint64_t tag = tagOf(handle);
+        for (size_t i = 0; i < MAX_VIEWERS; ++i) {
+            if (tags_[i].load(std::memory_order_acquire) == tag) return static_cast<int>(i);
+        }
+        return -1;
+    }
+
     TrackedMutex mutex_{"viewer.table"};
-    std::map<jint, std::shared_ptr<ScreenViewer>> viewers_;
+    std::array<std::atomic<uint64_t>, MAX_VIEWERS> tags_{};
+    mutable std::array<std::atomic<uint32_t>, MAX_VIEWERS> users_{};
+    std::array<std::atomic<bool>, MAX_VIEWERS> retired_{};
+    std::array<std::shared_ptr<ScreenViewer>, MAX_VIEWERS> slots_{};
     jint last_ = 0;
 };
 
@@ -257,9 +314,14 @@ JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_openS
             static_cast<uint32_t>(in[OPEN_MAX_FRAME_BYTES]) > MAX_FRAME_BYTES) {
             return JNI_FALSE;
         }
-        const uint32_t audioChannels = in[OPEN_AUDIO_CHANNELS] == 6 || in[OPEN_AUDIO_CHANNELS] == 8
-                                           ? static_cast<uint32_t>(in[OPEN_AUDIO_CHANNELS])
-                                           : static_cast<uint32_t>(SOUND_CHANNELS);
+        const MediaPath path = mediaPathOf(android_get_device_api_level());
+        // OpenSL ES (API 24-27) outputs stereo only; clamp surround to 2 ch off the AAudio path so
+        // PlaybackBuffer and QueueOutput never overflow stereo buffers.
+        const uint32_t audioChannels =
+            path == MediaPath::Callbacks &&
+                    (in[OPEN_AUDIO_CHANNELS] == 6 || in[OPEN_AUDIO_CHANNELS] == 8)
+                ? static_cast<uint32_t>(in[OPEN_AUDIO_CHANNELS])
+                : static_cast<uint32_t>(SOUND_CHANNELS);
         offer.streamId = static_cast<uint32_t>(streamId);
         offer.cipher =
             in[OPEN_IS_AES] != 0 ? MediaCipher::Aes256Gcm : MediaCipher::ChaCha20Poly1305;
@@ -268,7 +330,6 @@ JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_openS
         offer.fps = in[OPEN_FPS] > 0 ? static_cast<uint32_t>(in[OPEN_FPS]) : 0U;
         offer.audioChannels = audioChannels;
 
-        const MediaPath path = mediaPathOf(android_get_device_api_level());
         const int32_t burst = std::max(in[OPEN_SOUND_BURST_FRAMES], jint{0});
         ViewerParts parts;
         parts.output = outputOn(path, static_cast<uint32_t>(burst), audioChannels);
@@ -339,20 +400,28 @@ JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_readViewe
     env->SetLongArrayRegion(into, 0, static_cast<jsize>(SLOT_COUNT), out.data());
 }
 
-JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_readCursor(
-    JNIEnv* env, jobject, jint handle, jlongArray metaInto, jbyteArray rgbaInto) {
-    const auto viewer = viewers().find(handle);
-    if (!viewer || metaInto == nullptr ||
+JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_readCursor(
+    JNIEnv* env, jobject, jint handle, jlong lastUpdateSeq, jint lastShapeGen, jlongArray metaInto,
+    jbyteArray rgbaInto) {
+    if (metaInto == nullptr ||
         env->GetArrayLength(metaInto) < static_cast<jsize>(CURSOR_SLOT_COUNT)) {
-        return;
+        return JNI_FALSE;
     }
-    std::array<uint8_t, CursorMailbox::MAX_CURSOR_RGBA_BYTES> rgbaScratch{};
-    const bool wantRgba = rgbaInto != nullptr && env->GetArrayLength(rgbaInto) > 0;
-    const size_t cap = wantRgba
+    const auto skipSeq = lastUpdateSeq > 0 ? static_cast<uint64_t>(lastUpdateSeq) : 0ULL;
+    // Uninitialized stack scratch: only populated when a custom shapeGen actually changed.
+    uint8_t rgbaScratch[CursorMailbox::MAX_CURSOR_RGBA_BYTES];
+    const bool hasRgbaOut = rgbaInto != nullptr && env->GetArrayLength(rgbaInto) > 0;
+    const size_t cap = hasRgbaOut
                            ? std::min<size_t>(static_cast<size_t>(env->GetArrayLength(rgbaInto)),
-                                              rgbaScratch.size())
-                           : 0;
-    const CursorSnapshot c = viewer->readCursor(wantRgba ? rgbaScratch.data() : nullptr, cap);
+                                              CursorMailbox::MAX_CURSOR_RGBA_BYTES)
+                           : 0U;
+    CursorSnapshot c{};
+    if (!viewers().readCursorLockFree(handle, hasRgbaOut ? rgbaScratch : nullptr, cap, skipSeq,
+                                      static_cast<int32_t>(lastShapeGen), c)) {
+        return JNI_FALSE;
+    }
+    if (c.updateSeq == 0U || (skipSeq != 0U && c.updateSeq == skipSeq)) return JNI_FALSE;
+
     std::array<jlong, CURSOR_SLOT_COUNT> out{};
     out[CURSOR_VISIBLE_SLOT] = c.visible ? 1 : 0;
     out[CURSOR_STANDARD_SHAPE_SLOT] = c.standardShape ? 1 : 0;
@@ -367,11 +436,16 @@ JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_readCurso
     out[CURSOR_RGBA_BYTES_SLOT] = static_cast<jlong>(c.rgbaBytes);
     out[CURSOR_UPDATE_SEQ_SLOT] = static_cast<jlong>(c.updateSeq);
     env->SetLongArrayRegion(metaInto, 0, static_cast<jsize>(CURSOR_SLOT_COUNT), out.data());
-    if (wantRgba && c.rgbaBytes > 0) {
-        const size_t copyLen = std::min<size_t>(c.rgbaBytes, cap);
+
+    const bool shapeChanged =
+        lastShapeGen < 0 || static_cast<int32_t>(c.shapeGen) != static_cast<int32_t>(lastShapeGen);
+    if (hasRgbaOut && !c.standardShape && c.rgbaBytes > 0U && shapeChanged) {
+        const size_t copyLen =
+            std::min({static_cast<size_t>(c.rgbaBytes), cap, CursorMailbox::MAX_CURSOR_RGBA_BYTES});
         env->SetByteArrayRegion(rgbaInto, 0, static_cast<jsize>(copyLen),
-                                reinterpret_cast<const jbyte*>(rgbaScratch.data()));
+                                reinterpret_cast<const jbyte*>(rgbaScratch));
     }
+    return JNI_TRUE;
 }
 
 JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_closeViewer(JNIEnv*, jobject,

@@ -5,6 +5,8 @@ package com.tinkernorth.dish.source.connection.moonlight
 
 import android.util.Log
 import com.tinkernorth.dish.core.bestEffort
+import com.tinkernorth.dish.core.model.StreamHdrProfile
+import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.core.model.VideoCodec
 import com.tinkernorth.dish.core.net.bytesToHex
 import com.tinkernorth.dish.core.net.moonlight.MoonlightAnnounceConfig
@@ -205,7 +207,15 @@ internal class MoonlightSessionLauncher(
                 ),
             )
         if (nativeViewer != null) {
-            conn.attachMediaViewer(nativeViewer)
+            val streamVideo =
+                StreamVideo(
+                    codec = codec,
+                    width = announce.width,
+                    height = announce.height,
+                    fps = announce.fps,
+                    hdr = if (announce.hdr10) StreamHdrProfile.HDR10 else StreamHdrProfile.SDR,
+                )
+            conn.attachMediaViewer(nativeViewer, streamVideo)
         } else {
             runCatching { UdpMediaPinger(host.address, rtsp.videoPort, rtsp.audioPort, rtsp.pingPayload) }
                 .onSuccess(conn::startMediaPings)

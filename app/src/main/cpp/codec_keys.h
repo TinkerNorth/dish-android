@@ -19,13 +19,14 @@ struct VendorKey {
     int32_t value;
 };
 
-inline constexpr std::array<VendorKey, 27> VENDOR_KEYS = {{
+inline constexpr std::array<VendorKey, 28> VENDOR_KEYS = {{
     {"c2.qti.", "vendor.qti-ext-dec-low-latency.enable", 1},
     {"OMX.qcom.", "vendor.qti-ext-dec-low-latency.enable", 1},
     {"c2.qti.", "vendor.qti-ext-dec-picture-order.enable", 1},
     {"OMX.qcom.", "vendor.qti-ext-dec-picture-order.enable", 1},
     {"c2.exynos.", "vendor.rtc-ext-dec-low-latency.enable", 1},
     {"OMX.Exynos.", "vendor.rtc-ext-dec-low-latency.enable", 1},
+    {"c2.sec.", "vendor.rtc-ext-dec-low-latency.enable", 1},
     {"OMX.MTK.", "vdec-lowlatency", 1},
     {"c2.mtk.", "vendor.mtk.vdec.low.latency.mode", 1},
     {"c2.mtk.", "vdec-lowlatency", 1},

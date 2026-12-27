@@ -23,6 +23,7 @@
 #include "codec_decoder.h"
 #include "log_port.h"
 #include "media_path.h"
+#include "moonlight_cipher_table.h"
 #include "moonlight_crypto.h"
 #include "moonlight_media.h"
 #include "opensl_output.h"
@@ -33,30 +34,6 @@ namespace {
 
 using namespace dish_moonlight;
 using namespace dish_screen;
-
-class CipherTable {
-  public:
-    jint add(std::shared_ptr<Aes128Context> ctx) {
-        const std::lock_guard<TrackedMutex> lock(mtx_);
-        const jint h = ++last_;
-        items_[h] = std::move(ctx);
-        return h;
-    }
-    std::shared_ptr<Aes128Context> find(const jint h) {
-        const std::lock_guard<TrackedMutex> lock(mtx_);
-        const auto it = items_.find(h);
-        return it == items_.end() ? nullptr : it->second;
-    }
-    void remove(const jint h) {
-        const std::lock_guard<TrackedMutex> lock(mtx_);
-        items_.erase(h);
-    }
-
-  private:
-    TrackedMutex mtx_{"moonlight.ciphers"};
-    std::map<jint, std::shared_ptr<Aes128Context>> items_;
-    jint last_ = 0;
-};
 
 class MoonlightViewerTable {
   public:
@@ -82,8 +59,8 @@ class MoonlightViewerTable {
     jint last_ = 0;
 };
 
-CipherTable& ciphers() {
-    static CipherTable t;
+MoonlightCipherTable& ciphers() {
+    static MoonlightCipherTable t;
     return t;
 }
 
@@ -166,20 +143,20 @@ JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_MoonlightNative_create
     uint8_t key[AES128_KEY_BYTES];
     env->GetByteArrayRegion(aesKey, 0, static_cast<jsize>(AES128_KEY_BYTES),
                             reinterpret_cast<jbyte*>(key));
-    auto ctx = std::make_shared<Aes128Context>(key);
-    return ciphers().add(std::move(ctx));
+    return ciphers().create(key);
 }
 
 JNIEXPORT void JNICALL
 Java_com_tinkernorth_dish_core_jni_MoonlightNative_destroyCipher(JNIEnv*, jobject, jint handle) {
-    ciphers().remove(handle);
+    ciphers().destroy(handle);
 }
 
 JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_MoonlightNative_sealControlGcm(
     JNIEnv* env, jobject, jint handle, jlong seq, jboolean v2Iv, jbyteArray plain, jint plainLen,
     jbyteArray outBuf, jint outOffset) {
-    const auto ctx = ciphers().find(handle);
-    if (!ctx || plain == nullptr || outBuf == nullptr || plainLen < 0 || outOffset < 0) return -1;
+    if (handle <= 0 || plain == nullptr || outBuf == nullptr || plainLen < 0 || outOffset < 0) {
+        return -1;
+    }
     if (plainLen > 2048) return -1;
     if (env->GetArrayLength(plain) < plainLen ||
         env->GetArrayLength(outBuf) < outOffset + plainLen + static_cast<jint>(GCM_TAG_BYTES)) {
@@ -198,10 +175,11 @@ JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_MoonlightNative_sealCo
     if (plainLen > 0) {
         env->GetByteArrayRegion(plain, 0, plainLen, reinterpret_cast<jbyte*>(inBuf));
     }
-    if (!ctx->sealGcm(iv, ivLen, nullptr, 0, inBuf, static_cast<size_t>(plainLen), cipherBuf,
-                      cipherBuf + plainLen)) {
-        return -1;
-    }
+    const bool ok = ciphers().use<bool>(handle, false, [&](const Aes128Context& ctx) noexcept {
+        return ctx.sealGcm(iv, ivLen, nullptr, 0, inBuf, static_cast<size_t>(plainLen), cipherBuf,
+                           cipherBuf + plainLen);
+    });
+    if (!ok) return -1;
     const jsize total = plainLen + static_cast<jsize>(GCM_TAG_BYTES);
     env->SetByteArrayRegion(outBuf, outOffset, total, reinterpret_cast<const jbyte*>(cipherBuf));
     return total;
@@ -210,8 +188,7 @@ JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_MoonlightNative_sealCo
 JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_MoonlightNative_openControlGcm(
     JNIEnv* env, jobject, jint handle, jlong seq, jboolean v2Iv, jbyteArray cipherAndTag,
     jint offset, jint totalLen, jbyteArray plainOut) {
-    const auto ctx = ciphers().find(handle);
-    if (!ctx || cipherAndTag == nullptr || plainOut == nullptr || offset < 0 ||
+    if (handle <= 0 || cipherAndTag == nullptr || plainOut == nullptr || offset < 0 ||
         totalLen < static_cast<jint>(GCM_TAG_BYTES)) {
         return -1;
     }
@@ -231,10 +208,11 @@ JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_MoonlightNative_openCo
     uint8_t inBuf[2048 + GCM_TAG_BYTES];
     uint8_t outBuf[2048];
     env->GetByteArrayRegion(cipherAndTag, offset, totalLen, reinterpret_cast<jbyte*>(inBuf));
-    if (!ctx->openGcm(iv, ivLen, nullptr, 0, inBuf, static_cast<size_t>(plainLen), inBuf + plainLen,
-                      outBuf)) {
-        return -1;
-    }
+    const bool ok = ciphers().use<bool>(handle, false, [&](const Aes128Context& ctx) noexcept {
+        return ctx.openGcm(iv, ivLen, nullptr, 0, inBuf, static_cast<size_t>(plainLen),
+                           inBuf + plainLen, outBuf);
+    });
+    if (!ok) return -1;
     if (plainLen > 0) {
         env->SetByteArrayRegion(plainOut, 0, plainLen, reinterpret_cast<const jbyte*>(outBuf));
     }
@@ -258,15 +236,18 @@ JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_MoonlightNative_openVi
         !dish_net::ipv4Destination(ip.c_str(), in[ML_AUDIO_PORT], cfg.audioHost)) {
         return 0;
     }
+    const MediaPath path = mediaPathOf(android_get_device_api_level());
     cfg.codecCode = static_cast<uint8_t>(std::max<jint>(0, std::min<jint>(2, in[ML_CODEC])));
     cfg.width = static_cast<uint32_t>(std::max<jint>(16, in[ML_WIDTH]));
     cfg.height = static_cast<uint32_t>(std::max<jint>(16, in[ML_HEIGHT]));
     cfg.fps = static_cast<uint32_t>(std::max<jint>(1, in[ML_FPS]));
     cfg.maxFrameBytes = static_cast<uint32_t>(
         std::max<jint>(65536, std::min<jint>(4 * 1024 * 1024, in[ML_MAX_FRAME_BYTES])));
-    cfg.audioChannels = in[ML_AUDIO_CHANNELS] == 6 || in[ML_AUDIO_CHANNELS] == 8
-                            ? static_cast<uint32_t>(in[ML_AUDIO_CHANNELS])
-                            : 2U;
+    // OpenSL ES (API 24-27) outputs stereo only; clamp surround off the AAudio path.
+    cfg.audioChannels =
+        path == MediaPath::Callbacks && (in[ML_AUDIO_CHANNELS] == 6 || in[ML_AUDIO_CHANNELS] == 8)
+            ? static_cast<uint32_t>(in[ML_AUDIO_CHANNELS])
+            : static_cast<uint32_t>(SOUND_CHANNELS);
     cfg.hdr10 = in[ML_IS_HDR10] != 0;
     cfg.allowHdr10 = in[ML_ALLOW_HDR10] != 0;
     cfg.encryptAudio = in[ML_ENCRYPT_AUDIO] != 0;
@@ -289,8 +270,7 @@ JNIEXPORT jint JNICALL Java_com_tinkernorth_dish_core_jni_MoonlightNative_openVi
                                 reinterpret_cast<jbyte*>(cfg.audioPing.data()));
     }
 
-    const MediaPath path = mediaPathOf(android_get_device_api_level());
-    const uint32_t burst = static_cast<uint32_t>(std::max<jint>(0, in[ML_SOUND_BURST_FRAMES]));
+    const auto burst = static_cast<uint32_t>(std::max<jint>(0, in[ML_SOUND_BURST_FRAMES]));
     PictureFormat fmt{textOf(env, decoderName),
                       mimeForCodecCode(cfg.codecCode),
                       static_cast<int>(cfg.width),

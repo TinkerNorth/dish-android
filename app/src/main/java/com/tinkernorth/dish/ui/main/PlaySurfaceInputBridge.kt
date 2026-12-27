@@ -11,41 +11,55 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import com.tinkernorth.dish.composer.PlayVirtualMouseController
+import com.tinkernorth.dish.composer.VMOUSE_BTN_LEFT
+import com.tinkernorth.dish.composer.VMOUSE_BTN_MIDDLE
+import com.tinkernorth.dish.composer.VMOUSE_BTN_RIGHT
+import com.tinkernorth.dish.composer.VMOUSE_BTN_X1
+import com.tinkernorth.dish.composer.VMOUSE_BTN_X2
 import com.tinkernorth.dish.composer.VirtualMouseFrame
 import com.tinkernorth.dish.core.jni.SessionNative
 import com.tinkernorth.dish.core.jni.SlotReportNative
 import com.tinkernorth.dish.core.model.SessionMode
 import com.tinkernorth.dish.core.model.sessionModeOfCode
+import com.tinkernorth.dish.core.net.moonlight.MOUSE_BUTTON_LEFT
+import com.tinkernorth.dish.core.net.moonlight.MOUSE_BUTTON_MIDDLE
+import com.tinkernorth.dish.core.net.moonlight.MOUSE_BUTTON_RIGHT
+import com.tinkernorth.dish.core.net.moonlight.MOUSE_BUTTON_X1
+import com.tinkernorth.dish.core.net.moonlight.MOUSE_BUTTON_X2
 import com.tinkernorth.dish.core.net.moonlight.androidKeyCodeToHidUsage
+import com.tinkernorth.dish.core.net.moonlight.hidUsageToWin32Vk
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
+import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnection
+import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
+import com.tinkernorth.dish.source.screen.HardwareCursorState
 import com.tinkernorth.dish.source.screen.ScreenController
 import com.tinkernorth.dish.ui.tv.PlayChordEvent
 import com.tinkernorth.dish.ui.tv.PlayChordTracker
 import com.tinkernorth.dish.ui.tv.isGamepadButtonKeyCode
 
 /**
- * Bridges D-97/D-99/D-100 Play surface input features cleanly out of [PlaySurfaceActivity]:
- * - Controller chords (`LB+RB+Select+Start` / `Hold Select+Start 600 ms` -> Overlay,
- *   `Hold Start 800 ms` -> Game ↔ Desktop Mode toggle with haptic confirmation).
- * - Desktop Mode Controller Virtual Mouse (right stick cursor, left stick scroll, face buttons
- *   click / OSK) forwarding over Protocol 7 `MSG_POINTER_ABS` (`0x001B`).
- * - Hardware keyboard forwarding over Protocol 7 `MSG_KEYBOARD` (`0x0019`).
- * - Live polling of Protocol 7 `MSG_SESSION_MODE` (`0x0020`) and hardware cursor (`0x07`).
+ * Bridges D-97/D-99/D-100 Play surface input features cleanly out of [PlaySurfaceActivity] across
+ * BOTH Satellite (Protocol 7) and Moonlight/Sunshine/Apollo/Wolf hosts with zero steady-state
+ * allocations on 60 Hz polling and virtual-mouse frames.
  */
 internal class PlaySurfaceInputBridge(
     private val connectionId: String,
     private val rootView: View,
     private val cursorOverlay: PlayCursorOverlayView,
     private val satellite: SatelliteConnectionManager,
+    private val moonlight: MoonlightConnectionManager,
     private val screenController: ScreenController,
     private val onSummonOverlay: () -> Unit,
     private val onSessionModeChanged: (SessionMode, Boolean) -> Unit,
 ) {
+    private val isMoonlight: Boolean = connectionId.startsWith(MoonlightConnection.ID_PREFIX)
     private val chordTracker = PlayChordTracker()
     private val virtualMouse = PlayVirtualMouseController()
+    private val cursorState = HardwareCursorState()
     private val cursorRgbaScratch = ByteArray(CURSOR_RGBA_SCRATCH_BYTES)
 
     private var lastPackedSessionMode: Long = 0L
+    private var lastMoonlightButtons: Int = 0
     private var keyboardSeq: Int = 0
     private var pointerSeq: Int = 0
     private var lastStickSampleMs: Long = 0L
@@ -54,6 +68,8 @@ internal class PlaySurfaceInputBridge(
 
     fun reset() {
         chordTracker.reset()
+        cursorState.reset()
+        lastMoonlightButtons = 0
         lastStickSampleMs = 0L
     }
 
@@ -67,20 +83,21 @@ internal class PlaySurfaceInputBridge(
     fun toggleSessionMode(): SessionMode {
         val next = virtualMouse.toggleSessionMode()
         rootView.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-        val handle = satellite.get(connectionId)?.handle ?: -1
-        if (handle >= 0) {
-            val epoch =
-                screenController.screens
-                    .screenOf(connectionId)
-                    ?.state
-                    ?.epoch ?: 0L
-            if (!SlotReportNative.sendSessionMode(handle, next.wireCode, SESSION_MODE_REASON_USER, 0, epoch)) {
-                return next
+        if (!isMoonlight) {
+            val handle = satellite.get(connectionId)?.handle ?: -1
+            if (handle >= 0) {
+                val epoch =
+                    screenController.screens
+                        .screenOf(connectionId)
+                        ?.state
+                        ?.epoch ?: 0L
+                SlotReportNative.sendSessionMode(handle, next.wireCode, SESSION_MODE_REASON_USER, 0, epoch)
             }
         }
         if (next == SessionMode.DESKTOP) {
             cursorOverlay.updateVirtualMouse(true, virtualMouse.normX, virtualMouse.normY)
         } else {
+            lastMoonlightButtons = 0
             cursorOverlay.clearCursor()
         }
         return next
@@ -119,9 +136,34 @@ internal class PlaySurfaceInputBridge(
         val isKeyboard = (event.source and InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD
         val hidUsage = if (isKeyboard && !isGamepadButtonKeyCode(event.keyCode)) androidKeyCodeToHidUsage(event.keyCode) else 0
         val isKeyEdge = event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP
-        val handle = if (hidUsage != 0 && isKeyEdge) satellite.get(connectionId)?.handle ?: -1 else -1
-        if (handle < 0) return false
+        if (hidUsage == 0 || !isKeyEdge) return false
         val isDown = event.action == KeyEvent.ACTION_DOWN
+        return if (isMoonlight) {
+            forwardMoonlightKey(isDown, hidUsage, event)
+        } else {
+            forwardSatelliteKey(isDown, hidUsage, event)
+        }
+    }
+
+    private fun forwardMoonlightKey(
+        isDown: Boolean,
+        hidUsage: Int,
+        event: KeyEvent,
+    ): Boolean {
+        val conn = moonlight.get(connectionId) ?: return false
+        val vk = hidUsageToWin32Vk(hidUsage)
+        if (vk == 0) return false
+        conn.sendKeyEvent(isDown, vk, moonlightModifierMask(event))
+        return true
+    }
+
+    private fun forwardSatelliteKey(
+        isDown: Boolean,
+        hidUsage: Int,
+        event: KeyEvent,
+    ): Boolean {
+        val handle = satellite.get(connectionId)?.handle ?: -1
+        if (handle < 0) return false
         val flags = (if (isDown) 0x01 else 0x00) or (if (event.repeatCount > 0) 0x02 else 0x00)
         val seq = ++keyboardSeq and 0xFFFF
         val nowUs = SystemClock.elapsedRealtimeNanos() / NS_PER_US
@@ -133,6 +175,7 @@ internal class PlaySurfaceInputBridge(
             val chord = chordTracker.checkHoldTimers(SystemClock.uptimeMillis())
             if (chord != PlayChordEvent.NONE && !applyChordEvent(chord)) return
         }
+        if (isMoonlight) return
         val handle = satellite.get(connectionId)?.handle ?: -1
         if (handle >= 0) {
             val packedMode = SessionNative.getPackedSessionMode(handle)
@@ -145,9 +188,10 @@ internal class PlaySurfaceInputBridge(
                 }
             }
         }
-        val cursor = screenController.readCursor(connectionId, cursorRgbaScratch)
-        if (cursor != null && virtualMouse.sessionMode != SessionMode.DESKTOP) {
-            cursorOverlay.updateHardwareCursor(cursor)
+        if (virtualMouse.sessionMode != SessionMode.DESKTOP &&
+            screenController.readCursorInto(connectionId, cursorState, cursorRgbaScratch)
+        ) {
+            cursorOverlay.updateHardwareCursor(cursorState)
         }
     }
 
@@ -173,25 +217,59 @@ internal class PlaySurfaceInputBridge(
                 rootView.requestFocus()
             }
         }
+        if (isMoonlight) {
+            dispatchMoonlightVirtualMouse(frame)
+            return
+        }
         val handle = satellite.get(connectionId)?.handle ?: return
         if (handle < 0) return
         val seq = ++pointerSeq and 0xFFFF
         val nowUs = SystemClock.elapsedRealtimeNanos() / NS_PER_US
-        if (
-            !SlotReportNative.sendPointerAbs(
-                handle = handle,
-                normX = frame.normX,
-                normY = frame.normY,
-                buttons = frame.buttonsMask,
-                flags = 0,
-                wheelV = frame.scrollV,
-                wheelH = frame.scrollH,
-                seq = seq,
-                eventTimeUs = nowUs,
-            )
-        ) {
-            return
+        SlotReportNative.sendPointerAbs(
+            handle = handle,
+            normX = frame.normX,
+            normY = frame.normY,
+            buttons = frame.buttonsMask,
+            flags = 0,
+            wheelV = frame.scrollV,
+            wheelH = frame.scrollH,
+            seq = seq,
+            eventTimeUs = nowUs,
+        )
+    }
+
+    private fun dispatchMoonlightVirtualMouse(frame: VirtualMouseFrame) {
+        val conn = moonlight.get(connectionId) ?: return
+        conn.sendMouseMoveAbs(
+            x = frame.normX ushr 1,
+            y = frame.normY ushr 1,
+            referenceWidth = MOONLIGHT_ABS_REF,
+            referenceHeight = MOONLIGHT_ABS_REF,
+        )
+        val prev = lastMoonlightButtons
+        val next = frame.buttonsMask
+        if (prev != next) {
+            lastMoonlightButtons = next
+            sendMoonlightButtonEdge(conn, prev, next, VMOUSE_BTN_LEFT, MOUSE_BUTTON_LEFT)
+            sendMoonlightButtonEdge(conn, prev, next, VMOUSE_BTN_RIGHT, MOUSE_BUTTON_RIGHT)
+            sendMoonlightButtonEdge(conn, prev, next, VMOUSE_BTN_MIDDLE, MOUSE_BUTTON_MIDDLE)
+            sendMoonlightButtonEdge(conn, prev, next, VMOUSE_BTN_X1, MOUSE_BUTTON_X1)
+            sendMoonlightButtonEdge(conn, prev, next, VMOUSE_BTN_X2, MOUSE_BUTTON_X2)
         }
+        if (frame.scrollV != 0) conn.sendMouseScroll(frame.scrollV)
+        if (frame.scrollH != 0) conn.sendMouseHScroll(frame.scrollH)
+    }
+
+    private fun sendMoonlightButtonEdge(
+        conn: MoonlightConnection,
+        prevMask: Int,
+        nextMask: Int,
+        bit: Int,
+        moonlightButton: Int,
+    ) {
+        val wasDown = (prevMask and bit) != 0
+        val isDown = (nextMask and bit) != 0
+        if (wasDown != isDown) conn.sendMouseButton(isDown, moonlightButton)
     }
 
     private fun keyboardModifierMask(event: KeyEvent): Int {
@@ -203,9 +281,20 @@ internal class PlaySurfaceInputBridge(
         return mask
     }
 
+    // Moonlight Win32 modifier mask: 0x01=Shift, 0x02=Ctrl, 0x04=Alt, 0x08=Meta.
+    private fun moonlightModifierMask(event: KeyEvent): Int {
+        var mask = 0
+        if (event.isShiftPressed) mask = mask or 0x01
+        if (event.isCtrlPressed) mask = mask or 0x02
+        if (event.isAltPressed) mask = mask or 0x04
+        if (event.isMetaPressed) mask = mask or 0x08
+        return mask
+    }
+
     private companion object {
         const val CURSOR_RGBA_SCRATCH_BYTES = 128 * 128 * 4
         const val SESSION_MODE_REASON_USER = 1
+        const val MOONLIGHT_ABS_REF = 32_767
         const val NS_PER_US = 1_000L
     }
 }

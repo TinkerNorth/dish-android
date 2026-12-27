@@ -64,26 +64,37 @@ private class NativeScreenViewer(
         return viewerStatusOf(reading, decoderName)
     }
 
-    override fun readCursor(rgbaScratch: ByteArray?): HardwareCursorState? {
-        val meta = LongArray(ScreenNative.CURSOR_SLOT_COUNT)
-        ScreenNative.readCursor(handle, meta, rgbaScratch)
+    override fun readCursorInto(
+        into: HardwareCursorState,
+        rgbaScratch: ByteArray?,
+    ): Boolean {
+        val meta = into.metaScratch
+        val changed =
+            ScreenNative.readCursor(
+                handle = handle,
+                lastUpdateSeq = into.updateSeq,
+                lastShapeGen = into.lastShapeGen,
+                metaInto = meta,
+                rgbaInto = rgbaScratch,
+            )
+        if (!changed) return false
         val seq = meta[ScreenNative.CURSOR_UPDATE_SEQ_SLOT]
-        if (seq <= 0L) return null
-        return HardwareCursorState(
-            visible = meta[ScreenNative.CURSOR_VISIBLE_SLOT] != 0L,
-            standardShape = meta[ScreenNative.CURSOR_STANDARD_SHAPE_SLOT] != 0L,
-            standardShapeId = meta[ScreenNative.CURSOR_STANDARD_SHAPE_ID_SLOT].toInt(),
-            shapeGen = meta[ScreenNative.CURSOR_SHAPE_GEN_SLOT].toInt(),
-            x = meta[ScreenNative.CURSOR_X_SLOT].toInt(),
-            y = meta[ScreenNative.CURSOR_Y_SLOT].toInt(),
-            hotspotX = meta[ScreenNative.CURSOR_HOTSPOT_X_SLOT].toInt(),
-            hotspotY = meta[ScreenNative.CURSOR_HOTSPOT_Y_SLOT].toInt(),
-            width = meta[ScreenNative.CURSOR_WIDTH_SLOT].toInt(),
-            height = meta[ScreenNative.CURSOR_HEIGHT_SLOT].toInt(),
-            rgbaBytes = meta[ScreenNative.CURSOR_RGBA_BYTES_SLOT].toInt(),
-            updateSeq = seq,
-            rgba = rgbaScratch,
-        )
+        if (seq <= 0L) return false
+        into.visible = meta[ScreenNative.CURSOR_VISIBLE_SLOT] != 0L
+        into.standardShape = meta[ScreenNative.CURSOR_STANDARD_SHAPE_SLOT] != 0L
+        into.standardShapeId = meta[ScreenNative.CURSOR_STANDARD_SHAPE_ID_SLOT].toInt()
+        into.shapeGen = meta[ScreenNative.CURSOR_SHAPE_GEN_SLOT].toInt()
+        into.x = meta[ScreenNative.CURSOR_X_SLOT].toInt()
+        into.y = meta[ScreenNative.CURSOR_Y_SLOT].toInt()
+        into.hotspotX = meta[ScreenNative.CURSOR_HOTSPOT_X_SLOT].toInt()
+        into.hotspotY = meta[ScreenNative.CURSOR_HOTSPOT_Y_SLOT].toInt()
+        into.width = meta[ScreenNative.CURSOR_WIDTH_SLOT].toInt()
+        into.height = meta[ScreenNative.CURSOR_HEIGHT_SLOT].toInt()
+        into.rgbaBytes = meta[ScreenNative.CURSOR_RGBA_BYTES_SLOT].toInt()
+        into.updateSeq = seq
+        into.rgba = rgbaScratch
+        into.lastShapeGen = if (!into.standardShape && into.rgbaBytes > 0) into.shapeGen else -1
+        return true
     }
 
     override fun close() = ScreenNative.closeViewer(handle)

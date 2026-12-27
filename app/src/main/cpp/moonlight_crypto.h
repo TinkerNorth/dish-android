@@ -8,8 +8,9 @@
 #include <cstdint>
 
 // Clean-room NIST FIPS 197 AES-128, SP 800-38D AES-128-GCM, and AES-128-CBC primitives for
-// universal GameStream / Sunshine / Apollo / Wolf sessions. Pre-expanded round keys and GHASH
-// subkey keep per-packet sealing/opening completely lock-free and allocation-free.
+// universal GameStream / Sunshine / Apollo / Wolf sessions. Pre-expanded round keys, optional
+// runtime-detected ARMv8 Crypto (AES + PMULL) acceleration, and 4-bit Shoup GHASH tables keep
+// per-packet sealing/opening completely lock-free and allocation-free.
 namespace dish_moonlight {
 
 inline constexpr size_t AES128_KEY_BYTES = 16;
@@ -23,6 +24,7 @@ class Aes128Context {
     explicit Aes128Context(const uint8_t key[AES128_KEY_BYTES]) noexcept { init(key); }
 
     void init(const uint8_t key[AES128_KEY_BYTES]) noexcept;
+    void wipe() noexcept;
     bool ready() const noexcept { return ready_; }
 
     void encryptBlock(const uint8_t in[AES128_BLOCK_BYTES],
@@ -67,12 +69,21 @@ class Aes128Context {
   private:
     void ghash(const uint8_t* aad, size_t aadLen, const uint8_t* cipher, size_t cipherLen,
                uint8_t out[AES128_BLOCK_BYTES]) const noexcept;
+    void ghashUpdate(uint8_t y[AES128_BLOCK_BYTES], const uint8_t* data, size_t len) const noexcept;
+    void ghashBlock(uint8_t y[AES128_BLOCK_BYTES]) const noexcept;
     void gctr(const uint8_t icb[AES128_BLOCK_BYTES], const uint8_t* in, size_t len,
               uint8_t* out) const noexcept;
 
     bool ready_ = false;
+    bool useHwAes_ = false;
+    bool useHwPmull_ = false;
     std::array<uint8_t, 11 * AES128_BLOCK_BYTES> roundKeys_{};
+    // Equivalent inverse cipher round keys (InvMixColumns applied to rounds 1..9) for ARMv8 AESD.
+    std::array<uint8_t, 11 * AES128_BLOCK_BYTES> invRoundKeys_{};
     std::array<uint8_t, AES128_BLOCK_BYTES> h_{};
+    // 4-bit Shoup GHASH table (M[i] = i * H in GF(2^128)) for fast constant-time software GHASH.
+    std::array<uint64_t, 16> hTableHi_{};
+    std::array<uint64_t, 16> hTableLo_{};
 };
 
 // Sunshine/Apollo/Wolf SS_ENC_CONTROL_V2 IV: [seq LE u32]['C' or 'H'][0..0].

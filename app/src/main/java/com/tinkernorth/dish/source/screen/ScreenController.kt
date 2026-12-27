@@ -308,6 +308,13 @@ class ScreenController
         // Live numbers of the viewer on this device, null while it shows and plays nothing.
         fun viewerStatus(id: String): ViewerStatus? = sessions[id]?.status()
 
+        // Zero-allocation read of the latest Protocol 7 hardware cursor state (0x07) into `into`.
+        fun readCursorInto(
+            id: String,
+            into: HardwareCursorState,
+            rgbaScratch: ByteArray? = null,
+        ): Boolean = sessions[id]?.readCursorInto(into, rgbaScratch) == true
+
         // Latest Protocol 7 hardware cursor state (0x07), or null when no viewer is active.
         fun readCursor(
             id: String,

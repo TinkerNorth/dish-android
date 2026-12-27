@@ -3,6 +3,8 @@
 package com.tinkernorth.dish.source.sensor
 
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 class MotionRateLimiter(
     private val clock: Clock = Clock { System.nanoTime() / 1_000L },
@@ -27,42 +29,34 @@ class MotionRateLimiter(
         )
     }
 
-    // `hasEmitted` distinguishes first sample from a legitimate `lastEmitUs == 0` clock reading.
-    private class State(
-        var lastEmitUs: Long = 0L,
-        var hasEmitted: Boolean = false,
-    )
-
-    // Fast path for the common single-controller case (phone gyro uses index 0; each physical
-    // PadListener owns its own MotionRateLimiter for its one deviceId): zero boxing, zero map lookup.
-    @Volatile
-    private var fastId: Int = UNASSIGNED_ID
-    private val fastState = State()
-    private val states = ConcurrentHashMap<Int, State>()
+    // Lock-free fast path for the common single-controller case (phone gyro uses index 0; each
+    // physical PadListener owns its own MotionRateLimiter for its one deviceId): zero locks,
+    // zero boxing, zero map lookup.
+    private val fastId = AtomicInteger(UNASSIGNED_ID)
+    private val fastLastEmitUs = AtomicLong(NEVER_EMITTED)
+    private val states = ConcurrentHashMap<Int, AtomicLong>()
 
     /**
-     * Unboxed admission check for single-threaded sensor callbacks (PhoneMotionSource,
-     * PhysicalMotionSource.PadListener): returns [RATE_LIMITED] (`-1L`) if the sample falls inside
-     * [MIN_INTERVAL_US], otherwise advances the clock and returns the unsigned 32-bit wire
-     * `timestampDeltaUs` in `0L..0xFFFFFFFFL` (never colliding with [RATE_LIMITED]).
+     * Lock-free, unboxed admission check for sensor callbacks: returns [RATE_LIMITED] (`-1L`) if
+     * the sample falls inside [MIN_INTERVAL_US], otherwise atomically advances the per-controller
+     * clock and returns the unsigned 32-bit wire `timestampDeltaUs` in `0L..0xFFFFFFFFL`.
      */
     fun admitDeltaUs(controllerIndex: Int): Long {
-        val state = stateFor(controllerIndex)
-        synchronized(state) {
+        val slot = slotFor(controllerIndex)
+        while (true) {
+            val prev = slot.get()
             val now = clock.nowUs()
-            if (state.hasEmitted && now - state.lastEmitUs < MIN_INTERVAL_US) {
+            if (prev != NEVER_EMITTED && now - prev < MIN_INTERVAL_US) {
                 return RATE_LIMITED
             }
             val deltaUs =
-                if (!state.hasEmitted) {
+                if (prev == NEVER_EMITTED) {
                     0L
                 } else {
-                    val d = now - state.lastEmitUs
+                    val d = now - prev
                     if (d > UINT32_MAX) UINT32_MAX else d
                 }
-            state.lastEmitUs = now
-            state.hasEmitted = true
-            return deltaUs
+            if (slot.compareAndSet(prev, now)) return deltaUs
         }
     }
 
@@ -78,37 +72,27 @@ class MotionRateLimiter(
     }
 
     fun clear(controllerIndex: Int) {
-        if (controllerIndex == fastId) {
-            synchronized(fastState) {
-                fastState.hasEmitted = false
-                fastState.lastEmitUs = 0L
-            }
+        if (fastId.get() == controllerIndex) {
+            fastLastEmitUs.set(NEVER_EMITTED)
             return
         }
         states.remove(controllerIndex)
     }
 
     fun clearAll() {
-        synchronized(fastState) {
-            fastState.hasEmitted = false
-            fastState.lastEmitUs = 0L
-            fastId = UNASSIGNED_ID
-        }
+        fastLastEmitUs.set(NEVER_EMITTED)
+        fastId.set(UNASSIGNED_ID)
         states.clear()
     }
 
-    private fun stateFor(controllerIndex: Int): State {
-        val currentFast = fastId
-        if (currentFast == controllerIndex) return fastState
-        if (currentFast == UNASSIGNED_ID) {
-            synchronized(fastState) {
-                if (fastId == UNASSIGNED_ID || fastId == controllerIndex) {
-                    fastId = controllerIndex
-                    return fastState
-                }
-            }
+    private fun slotFor(controllerIndex: Int): AtomicLong {
+        val currentFast = fastId.get()
+        if (currentFast == controllerIndex) return fastLastEmitUs
+        if (currentFast == UNASSIGNED_ID && fastId.compareAndSet(UNASSIGNED_ID, controllerIndex)) {
+            return fastLastEmitUs
         }
-        return states.computeIfAbsent(controllerIndex) { State() }
+        if (fastId.get() == controllerIndex) return fastLastEmitUs
+        return states.computeIfAbsent(controllerIndex) { AtomicLong(NEVER_EMITTED) }
     }
 
     companion object {
@@ -119,6 +103,7 @@ class MotionRateLimiter(
         const val RATE_LIMITED: Long = -1L
 
         private const val UNASSIGNED_ID = Int.MIN_VALUE
+        private const val NEVER_EMITTED = Long.MIN_VALUE
         private const val UINT32_MAX: Long = 0xFFFFFFFFL
     }
 }

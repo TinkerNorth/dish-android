@@ -46,13 +46,22 @@ enum class TvPlayMenuRow {
 fun classifyTvPlayKey(
     keyCode: Int,
     source: Int = 0,
-): TvPlayKeyAction =
-    when {
+): TvPlayKeyAction {
+    val isDpad =
+        keyCode == KeyEvent.KEYCODE_DPAD_UP ||
+            keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
+            keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
+            keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+    val isGamepadSource =
+        (source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+            (source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+    return when {
         isTvSystemPassThroughKey(keyCode) -> TvPlayKeyAction.PASS_THROUGH
         keyCode == KeyEvent.KEYCODE_MEDIA_STOP -> TvPlayKeyAction.LEAVE
-        isGamepadButtonKeyCode(keyCode) || isGamepadDpadKey(keyCode, source) -> TvPlayKeyAction.FORWARD_GAMEPAD
+        isGamepadButtonKeyCode(keyCode) || (isDpad && isGamepadSource) -> TvPlayKeyAction.FORWARD_GAMEPAD
         else -> TvPlayKeyAction.SUMMON_OVERLAY
     }
+}
 
 fun classifyTvMenuKey(keyCode: Int): TvMenuKeyAction =
     when (keyCode) {
@@ -75,21 +84,32 @@ fun isGamepadButtonKeyCode(keyCode: Int): Boolean =
     keyCode in KeyEvent.KEYCODE_BUTTON_A..KeyEvent.KEYCODE_BUTTON_MODE ||
         keyCode in KeyEvent.KEYCODE_BUTTON_1..KeyEvent.KEYCODE_BUTTON_16
 
-private fun isGamepadDpadKey(
-    keyCode: Int,
-    source: Int,
-): Boolean {
-    val isDpad =
-        keyCode == KeyEvent.KEYCODE_DPAD_UP ||
-            keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
-            keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
-            keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
-    if (!isDpad) return false
-    val isGamepadSource =
-        (source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
-            (source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
-    return isGamepadSource
-}
+/**
+ * True for Android TV remote control and navigation keys that must keep their TV remote behavior
+ * (summoning Command Overlay, leaving stream, or system pass-through) rather than being forwarded
+ * as physical PC keyboard input on NVIDIA Shield / Android TV.
+ */
+fun isTvRemoteControlKey(keyCode: Int): Boolean =
+    isTvSystemPassThroughKey(keyCode) ||
+        when (keyCode) {
+            KeyEvent.KEYCODE_BACK,
+            KeyEvent.KEYCODE_MENU,
+            KeyEvent.KEYCODE_GUIDE,
+            KeyEvent.KEYCODE_MEDIA_STOP,
+            KeyEvent.KEYCODE_DPAD_CENTER,
+            KeyEvent.KEYCODE_DPAD_UP,
+            KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_ENTER,
+            KeyEvent.KEYCODE_INFO,
+            KeyEvent.KEYCODE_BOOKMARK,
+            KeyEvent.KEYCODE_SETTINGS,
+            KeyEvent.KEYCODE_CHANNEL_UP,
+            KeyEvent.KEYCODE_CHANNEL_DOWN,
+            -> true
+            else -> false
+        }
 
 private fun isTvSystemPassThroughKey(keyCode: Int): Boolean =
     when (keyCode) {

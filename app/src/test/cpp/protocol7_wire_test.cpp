@@ -98,6 +98,76 @@ TEST(Protocol7Wire, CursorMailboxHandlesStandardShapeAndChunkedRgbaBitmap) {
     EXPECT_EQ(s2.rgbaBytes, 16U);
     EXPECT_EQ(rgba[0], 0x10U);
     EXPECT_EQ(rgba[8], 0x20U);
+
+    // Position-only update keeps the published RGBA intact and skipRgbaIfShapeGen avoids copy.
+    std::array<uint8_t, 12> posOnly{};
+    posOnly[0] = dish_screen::KIND_CURSOR;
+    posOnly[1] = dish_screen::CURSOR_VISIBLE;
+    dish_bits::storeBe16(posOnly.data() + 2, 4);
+    dish_bits::storeBe16(posOnly.data() + 4, 300);
+    dish_bits::storeBe16(posOnly.data() + 6, 400);
+    dish_screen::CursorHeader hPos;
+    ASSERT_TRUE(dish_screen::decodeCursor(posOnly.data(), posOnly.size(), hPos));
+    box.onPacket(hPos);
+
+    std::array<uint8_t, 64> sentinel{};
+    sentinel.fill(0xAA);
+    const dish_screen::CursorSnapshot s3 =
+        box.read(sentinel.data(), sentinel.size(), s2.updateSeq, static_cast<int32_t>(s2.shapeGen));
+    EXPECT_EQ(s3.x, 300);
+    EXPECT_EQ(s3.y, 400);
+    EXPECT_EQ(s3.rgbaBytes, 16U);
+    EXPECT_EQ(sentinel[0], 0xAAU); // Skipped RGBA copy because shapeGen matched.
+
+    // Out-of-order short trailing chunk (chunk 1 of 4B arrives BEFORE chunk 0 of 12B) must
+    // reassemble cleanly without corrupting offsets, and small rgbaCap clamps safely.
+    std::array<uint8_t, 18 + 4> shortTail{};
+    shortTail[0] = dish_screen::KIND_CURSOR;
+    shortTail[1] = dish_screen::CURSOR_VISIBLE | dish_screen::CURSOR_HAS_SHAPE;
+    dish_bits::storeBe16(shortTail.data() + 2, 5);
+    dish_bits::storeBe16(shortTail.data() + 4, 50);
+    dish_bits::storeBe16(shortTail.data() + 6, 60);
+    dish_bits::storeBe16(shortTail.data() + 12, 2);
+    dish_bits::storeBe16(shortTail.data() + 14, 2);
+    shortTail[16] = 1; // trailing chunk FIRST
+    shortTail[17] = 2;
+    for (size_t i = 0; i < 4; ++i) shortTail[18 + i] = static_cast<uint8_t>(0xA0 + i);
+    dish_screen::CursorHeader hTail;
+    ASSERT_TRUE(dish_screen::decodeCursor(shortTail.data(), shortTail.size(), hTail));
+    box.onPacket(hTail);
+
+    std::array<uint8_t, 18 + 12> headChunk{};
+    headChunk[0] = dish_screen::KIND_CURSOR;
+    headChunk[1] = dish_screen::CURSOR_VISIBLE | dish_screen::CURSOR_HAS_SHAPE;
+    dish_bits::storeBe16(headChunk.data() + 2, 5);
+    dish_bits::storeBe16(headChunk.data() + 4, 50);
+    dish_bits::storeBe16(headChunk.data() + 6, 60);
+    dish_bits::storeBe16(headChunk.data() + 12, 2);
+    dish_bits::storeBe16(headChunk.data() + 14, 2);
+    headChunk[16] = 0;
+    headChunk[17] = 2;
+    for (size_t i = 0; i < 12; ++i) headChunk[18 + i] = static_cast<uint8_t>(0x30 + i);
+    dish_screen::CursorHeader hHead;
+    ASSERT_TRUE(dish_screen::decodeCursor(headChunk.data(), headChunk.size(), hHead));
+    box.onPacket(hHead);
+
+    std::array<uint8_t, 64> outOoo{};
+    const dish_screen::CursorSnapshot s4 = box.read(outOoo.data(), outOoo.size());
+    EXPECT_EQ(s4.shapeGen, 5U);
+    EXPECT_EQ(s4.rgbaBytes, 16U);
+    EXPECT_EQ(outOoo[0], 0x30U);
+    EXPECT_EQ(outOoo[11], 0x3BU);
+    EXPECT_EQ(outOoo[12], 0xA0U);
+    EXPECT_EQ(outOoo[15], 0xA3U);
+
+    // Undersized output buffer clamps safely without overflow.
+    std::array<uint8_t, 8> tiny{};
+    tiny.fill(0x55);
+    const dish_screen::CursorSnapshot s5 = box.read(tiny.data(), 4);
+    EXPECT_EQ(s5.rgbaBytes, 16U);
+    EXPECT_EQ(tiny[0], 0x30U);
+    EXPECT_EQ(tiny[3], 0x33U);
+    EXPECT_EQ(tiny[4], 0x55U);
 }
 
 TEST(Protocol7Wire, Gf256XorAndUnrolledAddScaledMatchScalar) {

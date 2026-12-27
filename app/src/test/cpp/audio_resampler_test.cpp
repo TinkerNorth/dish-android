@@ -43,17 +43,34 @@ TEST(AudioResampler, PiControllerSpeedsUpOnHighFillAndSlowsDownOnLowFill) {
     EXPECT_GE(low.currentRatio(), DriftResampler::MIN_RATIO);
 
     std::array<int16_t, 240 * 2> sine{};
-    for (size_t i = 0; i < 240; ++i) {
-        const auto s = static_cast<int16_t>(10000.0 * std::sin(2.0 * 3.141592653589793 * i / 48.0));
-        sine[i * 2] = s;
-        sine[i * 2 + 1] = s;
-    }
     std::array<int16_t, 260 * 2> fastOut{};
     std::array<int16_t, 260 * 2> slowOut{};
-    const size_t fastFrames = high.process(sine.data(), 240, fastOut.data(), 260);
-    const size_t slowFrames = low.process(sine.data(), 240, slowOut.data(), 260);
-    EXPECT_LT(fastFrames, 240U);
-    EXPECT_GT(slowFrames, 240U);
+    size_t fastTotal = 0;
+    size_t slowTotal = 0;
+    double prevFastSample = 0.0;
+    double maxEdgeJump = 0.0;
+    for (int p = 0; p < 5; ++p) {
+        for (size_t i = 0; i < 240; ++i) {
+            const size_t n = static_cast<size_t>(p) * 240U + i;
+            const auto s =
+                static_cast<int16_t>(10000.0 * std::sin(2.0 * 3.141592653589793 * n / 48.0));
+            sine[i * 2] = s;
+            sine[i * 2 + 1] = s;
+        }
+        const size_t fN = high.process(sine.data(), 240, fastOut.data(), 260);
+        const size_t sN = low.process(sine.data(), 240, slowOut.data(), 260);
+        if (p > 0 && fN > 0) {
+            const double jump = std::abs(static_cast<double>(fastOut[0]) - prevFastSample);
+            maxEdgeJump = std::max(maxEdgeJump, jump);
+        }
+        if (fN > 0) prevFastSample = static_cast<double>(fastOut[(fN - 1) * 2]);
+        fastTotal += fN;
+        slowTotal += sN;
+    }
+    EXPECT_LT(fastTotal, 1200U);
+    EXPECT_GT(slowTotal, 1200U);
+    // 1 kHz sine at 48 kHz has max step ~1309; 2-frame lookahead keeps packet boundaries smooth.
+    EXPECT_LT(maxEdgeJump, 1500.0);
 }
 
 TEST(AudioResampler, RemapsVorbis51And71ToAndroidChannelOrder) {

@@ -57,6 +57,7 @@ TEST(CodecKeys, EachChipMakersDecodersAreToldTheirOwnKeys) {
     EXPECT_EQ(vendorKeysOf("OMX.qcom.video.decoder.avc"), qualcomm);
     EXPECT_EQ(vendorKeysOf("c2.exynos.h264.decoder"), exynos);
     EXPECT_EQ(vendorKeysOf("omx.exynos.avc.dec"), exynos);
+    EXPECT_EQ(vendorKeysOf("c2.sec.hevc.decoder"), exynos);
 }
 
 // These start with the key and then show nothing, which no later step of the start would notice.
@@ -100,8 +101,8 @@ TEST(CodecKeys, AndroidSevenHandsOnNoKeyThatBeginsWithVendor) {
     // MediaTek's and Amlogic's own key is read by their changes to Android, on any version.
     EXPECT_EQ(stepsOf("OMX.MTK.VIDEO.DECODER.AVC", 24), all);
     EXPECT_EQ(stepsOf("OMX.amlogic.avc.decoder.awesome", 24), all);
-    EXPECT_FALSE(isGivenTo(VENDOR_KEYS[11], "OMX.amlogic.avc.decoder.awesome", 24));
-    EXPECT_TRUE(isGivenTo(VENDOR_KEYS[12], "OMX.amlogic.avc.decoder.awesome", 24));
+    EXPECT_FALSE(isGivenTo(VENDOR_KEYS[12], "OMX.amlogic.avc.decoder.awesome", 24));
+    EXPECT_TRUE(isGivenTo(VENDOR_KEYS[13], "OMX.amlogic.avc.decoder.awesome", 24));
     EXPECT_EQ(stepsOf("OMX.google.h264.decoder", 24), fewer);
     EXPECT_EQ(stepsOf("OMX.google.h264.decoder", 36), fewer);
 }

@@ -7,6 +7,7 @@ import android.util.Log
 import android.view.Surface
 import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.core.input.WBUTTON_MIC_MUTE
+import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.core.net.moonlight.BTN_TOUCHPAD
 import com.tinkernorth.dish.core.net.moonlight.FIRST_FINGER
 import com.tinkernorth.dish.core.net.moonlight.MOTION_TYPE_ACCEL
@@ -115,6 +116,9 @@ class MoonlightConnection(
     private var pingJob: Job? = null
 
     @Volatile private var mediaViewer: NativeMoonlightViewer? = null
+
+    @Volatile var activeVideo: StreamVideo? = null
+        private set
 
     @Volatile private var pendingSurface: Surface? = null
 
@@ -269,11 +273,26 @@ class MoonlightConnection(
             }
     }
 
-    fun attachMediaViewer(viewer: NativeMoonlightViewer) {
+    fun attachMediaViewer(
+        viewer: NativeMoonlightViewer,
+        video: StreamVideo? = null,
+    ) {
         mediaViewer?.let { old -> bestEffort(old::close) }
         mediaViewer = viewer
+        activeVideo = video
         viewer.setSound(pendingSoundOn)
         pendingSurface?.let(viewer::setSurface)
+    }
+
+    fun stopMediaViewer() {
+        pendingSurface = null
+        activeVideo = null
+        val viewer = mediaViewer
+        mediaViewer = null
+        if (viewer != null) {
+            bestEffort { viewer.setSurface(null) }
+            bestEffort(viewer::close)
+        }
     }
 
     fun setSurface(surface: Surface?) {
@@ -302,6 +321,7 @@ class MoonlightConnection(
         sessionAppId = appId
         sessionAppName = appName
         _state.value = MoonlightSessionState.Live
+        session.enableAsyncPump()
         _pads.value.values.forEach(::announce)
         pumpJob =
             scope.launch(ioDispatcher) {
@@ -656,12 +676,14 @@ class MoonlightConnection(
         touchDiffers.clear()
         for (number in 0 until EXTENDED_MAX_PADS) forgetFrame(number)
         for (number in 0 until EXTENDED_MAX_PADS) touchClickByNumber.set(number, CLICK_UNKNOWN)
+        session?.requestStop()
         pumpJob?.cancel()
         pumpJob = null
         pingJob?.cancel()
         pingJob = null
         pinger?.close()
         pinger = null
+        activeVideo = null
         mediaViewer?.let { v -> bestEffort(v::close) }
         mediaViewer = null
         session?.let { s -> scope.launch(ioDispatcher) { bestEffort { s.stop() } } }

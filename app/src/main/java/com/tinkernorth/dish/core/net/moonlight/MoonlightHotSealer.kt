@@ -140,6 +140,29 @@ class MoonlightHotSealer(
         return sealPlaintextScratch()
     }
 
+    fun sealTouchEvent(
+        eventType: Int,
+        pointerId: Int,
+        x: Float,
+        y: Float,
+        pressureOrDistance: Float,
+    ): ByteArray {
+        writeTouchEvent(plaintext, eventType, pointerId, x, y, pressureOrDistance)
+        return sealPlaintextScratch()
+    }
+
+    fun sealPenEvent(
+        eventType: Int,
+        toolType: Int,
+        penButtons: Int,
+        x: Float,
+        y: Float,
+        pressureOrDistance: Float,
+    ): ByteArray {
+        writePenEvent(plaintext, eventType, toolType, penButtons, x, y, pressureOrDistance)
+        return sealPlaintextScratch()
+    }
+
     fun seal(plaintextBytes: ByteArray): ByteArray {
         val currentSeq = seq
         val written =
@@ -155,7 +178,7 @@ class MoonlightHotSealer(
                         outBuf = scratch,
                         outOffset = 0,
                     )
-                if (n > 0) {
+                if (n >= GCM_TAG_LEN) {
                     seq = currentSeq + 1
                     return frameTagFirst(currentSeq, scratch, n)
                 }
@@ -163,6 +186,7 @@ class MoonlightHotSealer(
             } else {
                 sealJvm(currentSeq, plaintextBytes, plaintextBytes.size)
             }
+        if (written.size < GCM_TAG_LEN) return EMPTY_BYTES
         seq = currentSeq + 1
         return frameTagFirst(currentSeq, written, written.size)
     }
@@ -190,6 +214,16 @@ class MoonlightHotSealer(
                 initJvmCipher(jca, currentSeq)
                 jca.doFinal(plaintext.array(), 0, plainLen, cipherOut, 0)
             }
+        return finishScratchSeal(currentSeq, written)
+    }
+
+    // Validated commit helper so any native/cipher error (< GCM_TAG_LEN) neither throws
+    // IndexOutOfBoundsException nor burns the monotonically increasing control sequence.
+    internal fun finishScratchSeal(
+        currentSeq: Int,
+        written: Int,
+    ): ByteArray {
+        if (written < GCM_TAG_LEN || written > cipherOut.size) return EMPTY_BYTES
         seq = currentSeq + 1
         return frameScratchTagFirst(currentSeq, written)
     }
@@ -264,5 +298,6 @@ class MoonlightHotSealer(
         const val SEQ_LEN = 4
         const val HOT_PLAINTEXT_CAPACITY = 64
         const val NATIVE_MAX_PLAIN = 2048
+        val EMPTY_BYTES = ByteArray(0)
     }
 }

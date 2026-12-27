@@ -22,8 +22,6 @@ const val FEC_STATUS_LEN = 24
 private const val KEY_DATA_SIZE = 10
 private const val MOUSE_ABS_DATA_SIZE = 14
 private const val MOUSE_HSCROLL_DATA_SIZE = 6
-private const val TOUCH_DATA_SIZE = 32
-private const val PEN_DATA_SIZE = 32
 
 internal fun writeKeyEvent(
     dst: ByteBuffer,
@@ -134,63 +132,4 @@ fun utf8TextPackets(text: String): List<ByteArray> {
         offset = end
     }
     return packets
-}
-
-/** Multi-touch contact event (0x55000001). */
-fun touchEvent(
-    eventType: Int,
-    pointerId: Int,
-    x: Float,
-    y: Float,
-    pressureOrDistance: Float,
-    contactAreaMajor: Float = 0f,
-    contactAreaMinor: Float = 0f,
-    rotationDeg: Int = 0xFFFF,
-): ByteArray {
-    val buf = ByteBuffer.allocate(TOUCH_EVENT_LEN).order(ByteOrder.LITTLE_ENDIAN)
-    buf.putShort(CTRL_INPUT_DATA.toShort())
-    buf.putShort((TOUCH_EVENT_LEN - CONTROL_HEADER_LEN).toShort())
-    putIntBE(buf, TOUCH_DATA_SIZE)
-    buf.putInt(INPUT_TOUCH)
-    buf.put((eventType and 0xFF).toByte())
-    buf.put(0)
-    buf.putShort(rotationDeg.toShort())
-    buf.putInt(pointerId)
-    buf.putFloat(x)
-    buf.putFloat(y)
-    buf.putFloat(pressureOrDistance)
-    buf.putFloat(contactAreaMajor)
-    buf.putFloat(contactAreaMinor)
-    return buf.array()
-}
-
-/** Stylus / S-Pen event (0x55000002). */
-fun penEvent(
-    eventType: Int,
-    toolType: Int,
-    penButtons: Int,
-    x: Float,
-    y: Float,
-    pressureOrDistance: Float,
-    rotationDeg: Int = 0xFFFF,
-    tiltDeg: Int = 0xFF,
-): ByteArray {
-    val buf = ByteBuffer.allocate(PEN_EVENT_LEN).order(ByteOrder.LITTLE_ENDIAN)
-    buf.putShort(CTRL_INPUT_DATA.toShort())
-    buf.putShort((PEN_EVENT_LEN - CONTROL_HEADER_LEN).toShort())
-    putIntBE(buf, PEN_DATA_SIZE)
-    buf.putInt(INPUT_PEN)
-    buf.put((eventType and 0xFF).toByte())
-    buf.put((toolType and 0xFF).toByte())
-    buf.put((penButtons and 0xFF).toByte())
-    buf.put(0)
-    buf.putFloat(x)
-    buf.putFloat(y)
-    buf.putFloat(pressureOrDistance)
-    buf.putFloat(0f)
-    buf.putFloat(0f)
-    buf.putShort(rotationDeg.toShort())
-    buf.put((tiltDeg and 0xFF).toByte())
-    buf.put(0)
-    return buf.array()
 }
