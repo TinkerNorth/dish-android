@@ -17,10 +17,38 @@ internal fun slotFlagKey(
 internal fun readSlotFlags(
     context: Context,
     prefix: String,
-): Map<String, Boolean> =
-    context
-        .getSharedPreferences(SLOT_FLAG_PREFS, Context.MODE_PRIVATE)
-        .all
-        .asSequence()
-        .filter { it.key.startsWith(prefix) && it.value is Boolean }
-        .associate { it.key.removePrefix(prefix) to (it.value as Boolean) }
+): Map<String, Boolean> {
+    val entries =
+        context
+            .getSharedPreferences(SLOT_FLAG_PREFS, Context.MODE_PRIVATE)
+            .all
+            .asSequence()
+            .filter { it.key.startsWith(prefix) && it.value is Boolean }
+            .associate { it.key.removePrefix(prefix) to (it.value as Boolean) }
+    return if (entries.isEmpty()) emptyMap() else entries
+}
+
+// Flat snapshot of explicitly disabled slot ids for wait-free, allocation-free hot-path reads
+// (RumbleRouter / FeedbackRouter): avoids StateFlow/Map lookups on every host feedback datagram.
+internal fun disabledSlotArrayOf(flags: Map<String, Boolean>): Array<String> {
+    var count = 0
+    for (enabled in flags.values) {
+        if (!enabled) count++
+    }
+    if (count == 0) return emptyArray()
+    val out = ArrayList<String>(count)
+    for ((slotId, enabled) in flags) {
+        if (!enabled) out.add(slotId)
+    }
+    return out.toTypedArray()
+}
+
+internal fun slotEnabledIn(
+    disabledSlots: Array<String>,
+    slotId: String,
+): Boolean {
+    for (i in disabledSlots.indices) {
+        if (disabledSlots[i] == slotId) return false
+    }
+    return true
+}

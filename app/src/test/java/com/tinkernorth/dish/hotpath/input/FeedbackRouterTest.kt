@@ -785,7 +785,7 @@ internal class FeedbackRouterDispatchCycle :
             every { getSystemService(any<String>()) } returns null
             every { getSystemService(any<Class<*>>()) } returns null
         }
-    private val rumbleEnabled = RumbleEnabledStore(context)
+    private val rumbleEnabled = RumbleEnabledStore(null)
     private val globalFeatures = GlobalFeatureSettingsStore(null)
     private val hapticExecutor = NoOpFeedbackHapticExecutor()
     private val rumble =

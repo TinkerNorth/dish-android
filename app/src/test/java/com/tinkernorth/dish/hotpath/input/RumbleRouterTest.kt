@@ -740,7 +740,7 @@ internal class RumbleRouterDispatchCycle :
             every { getSystemService(any<String>()) } returns null
             every { getSystemService(any<Class<*>>()) } returns null
         }
-    private val rumbleEnabled = RumbleEnabledStore(context)
+    private val rumbleEnabled = RumbleEnabledStore(null)
     private val routeCache = FeedbackRouteCache(FeedbackSessionMapSource { sessions }, staticRoutes)
     private val router =
         RumbleRouter(

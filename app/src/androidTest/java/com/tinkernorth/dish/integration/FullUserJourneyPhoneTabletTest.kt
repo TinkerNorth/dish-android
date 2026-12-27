@@ -68,13 +68,28 @@ class FullUserJourneyPhoneTabletTest : DirectPadDeviceTest() {
         )
         clickUiLabelForTest(instrumentation, context, context.getString(R.string.nav_settings))
         assertTrue(
-            "Settings tab should display Leaving Dish setting",
-            await { hasUiTextForTest(instrumentation, context, context.getString(R.string.settings_leave_title)) },
+            "Settings tab should display This device section at top of screen",
+            await {
+                hasUiTextForTest(
+                    instrumentation,
+                    context,
+                    context.getString(R.string.settings_section_this_device),
+                    ignoreCase = true,
+                ) &&
+                    hasUiTextForTest(instrumentation, context, context.getString(R.string.settings_device_name_label))
+            },
         )
         clickUiLabelForTest(instrumentation, context, context.getString(R.string.nav_connections))
         assertTrue(
             "Connections tab should show Found on network heading",
-            await { hasUiTextForTest(instrumentation, context, context.getString(R.string.dish_found_on_network)) },
+            await {
+                hasUiTextForTest(
+                    instrumentation,
+                    context,
+                    context.getString(R.string.connections_found_on_network),
+                    ignoreCase = true,
+                )
+            },
         )
     }
 
@@ -147,10 +162,20 @@ class FullUserJourneyPhoneTabletTest : DirectPadDeviceTest() {
         )
         clickUiLabelForTest(instrumentation, context, pcName)
         assertTrue(
-            "PcDetailScreen should show Screen and sound controls for paired PC",
+            "PcDetailScreen should show Screen and sound or Session controls for paired PC",
             await {
-                hasUiTextForTest(instrumentation, context, context.getString(R.string.dish_screen_and_sound)) ||
-                    hasUiTextForTest(instrumentation, context, context.getString(R.string.dish_forget))
+                hasUiTextForTest(
+                    instrumentation,
+                    context,
+                    context.getString(R.string.dish_screen_and_sound),
+                    ignoreCase = true,
+                ) ||
+                    hasUiTextForTest(
+                        instrumentation,
+                        context,
+                        context.getString(R.string.dish_session),
+                        ignoreCase = true,
+                    )
             },
         )
         assertTrue(
