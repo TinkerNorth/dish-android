@@ -909,7 +909,7 @@ void MoonlightMediaViewer::Stream::runReceiveLoop() noexcept {
             if ((static_cast<unsigned int>(pfds[2].revents) & static_cast<unsigned int>(POLLIN)) !=
                 0U) {
                 uint64_t drain = 0;
-                static_cast<void>(::read(wakeFd, &drain, sizeof(drain)));
+                while (::read(wakeFd, &drain, sizeof(drain)) > 0) {}
             }
             if ((static_cast<unsigned int>(pfds[0].revents) & static_cast<unsigned int>(POLLIN)) !=
                 0U) {

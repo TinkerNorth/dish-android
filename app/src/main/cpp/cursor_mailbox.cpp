@@ -178,7 +178,7 @@ CursorSnapshot CursorMailbox::read(uint8_t* rgbaOut, const size_t rgbaCap, const
             (skipRgbaIfShapeGen < 0 || static_cast<int32_t>(copy.shapeGen) != skipRgbaIfShapeGen);
         if (!wantRgba) return copy;
 
-        const size_t slot = static_cast<size_t>(static_cast<uint32_t>(copy.rgbaSlot) & 1U);
+        const auto slot = static_cast<size_t>(static_cast<uint32_t>(copy.rgbaSlot) & 1U);
         const size_t copyBytes =
             std::min({static_cast<size_t>(copy.rgbaBytes), rgbaCap, MAX_CURSOR_RGBA_BYTES});
         loadRgbaSlot(slot, rgbaOut, copyBytes);
