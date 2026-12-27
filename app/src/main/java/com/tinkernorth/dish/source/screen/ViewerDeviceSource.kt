@@ -43,7 +43,17 @@ class ViewerDeviceSource
                 display.supportedModes
                     .filter { it.physicalWidth == mode.physicalWidth && it.physicalHeight == mode.physicalHeight }
                     .maxOfOrNull { it.refreshRate } ?: mode.refreshRate
-            return PanelFacts(mode.physicalWidth, mode.physicalHeight, rate.roundToInt())
+            val hdrCaps = runCatching { display.hdrCapabilities }.getOrNull()
+            val hdrTypes = supportedHdrTypesOf(mode, hdrCaps)
+            val hdr10 = panelSupportsHdr10(Build.VERSION.SDK_INT, hdrTypes)
+            val maxLuminanceNits = maxLuminanceNitsOf(hdr10, hdrCaps?.desiredMaxLuminance ?: 0f)
+            return PanelFacts(
+                width = mode.physicalWidth,
+                height = mode.physicalHeight,
+                refreshHz = rate.roundToInt(),
+                hdr10 = hdr10,
+                maxLuminanceNits = maxLuminanceNits,
+            )
         }
 
         fun decoders(panel: PanelFacts): List<DecoderFacts> {
@@ -106,6 +116,9 @@ class ViewerDeviceSource
                         runCatching { video.getSupportedFrameRatesFor(width, height).upper.toInt() }.getOrDefault(0)
                     },
                 )
+            val profileLevels = capabilities.profileLevels.orEmpty()
+            val profiles = IntArray(profileLevels.size) { index -> profileLevels[index].profile }
+            val hdr10 = supportsHdr10Profile(codec.mime, profiles, Build.VERSION.SDK_INT)
             return DecoderFacts(
                 name = info.name,
                 codec = codec,
@@ -116,11 +129,29 @@ class ViewerDeviceSource
                 lowLatency = lowLatency,
                 alias = alias,
                 excluded = excluded,
+                hdr10 = hdr10,
             )
         }
 
         private fun isHardware(info: MediaCodecInfo): Boolean =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) info.isHardwareAccelerated else !namesASoftwareCodec(info.name)
+
+        private fun supportedHdrTypesOf(
+            mode: Display.Mode,
+            hdrCaps: Display.HdrCapabilities?,
+        ): IntArray =
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> mode.supportedHdrTypes
+                hdrCaps != null -> legacySupportedHdrTypes(hdrCaps)
+                else -> IntArray(0)
+            }
+
+        private fun legacySupportedHdrTypes(hdrCaps: Display.HdrCapabilities): IntArray =
+            runCatching {
+                Display.HdrCapabilities::class.java
+                    .getMethod("getSupportedHdrTypes")
+                    .invoke(hdrCaps) as? IntArray
+            }.getOrNull() ?: IntArray(0)
     }
 
 // The system promises neither the property nor that it holds a number.

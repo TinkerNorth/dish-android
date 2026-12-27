@@ -177,4 +177,71 @@ class ScreenStateTest {
             castTargetsOf(json.decodeFromString(CastTargetsDto.serializer(), body)),
         )
     }
+
+    @Test
+    fun `additive D-95 stream descriptor and telemetry fields parse cleanly`() {
+        val state =
+            read(
+                """
+                {"epoch":41,"video":{"on":"self"},"audio":{"on":"self","route":"picture"},
+                 "stream":{"id":2915131307,"port":9880,"salt":"$SALT","viewerTag":"$TAG","aead":"aes256gcm",
+                   "video":{"codec":"hevc","width":2560,"height":1440,"fps":120,
+                     "hdr":"hdr10","bitDepth":10,"colorSpace":"bt2020pq",
+                     "displayMode":"virtual_driver_encode","virtualRefreshHz":240,"cursorChannel":true},
+                   "audio":{"codec":"opus","channels":2,"sampleRate":48000,"frameUs":5000,
+                     "soundStrategy":"virtual_sink"},
+                   "reportEveryFrames":1,"maxFrameBytes":4194304,
+                   "telemetry":{"captureUs":620,"encodeUs":1150,"hostQueueUs":180,"networkRttUs":480,
+                     "clientDecodeUs":1820,"clientPipelineUs":2400,"fps":120,"bitrateBps":42500000,
+                     "targetBitrateBps":45000000,"lossPerMillion":0,"codec":"hevc","hdr":"hdr10",
+                     "displayMode":"virtual_driver_encode","strategyActive":"virtual_driver_encode",
+                     "soundStrategyActive":"virtual_sink","encoderName":"RTX 4090 (NVENC)",
+                     "softwareEncoder":false}}}
+                """,
+            )
+        val stream = state.stream!!
+        assertEquals(
+            StreamVideo(
+                codec = VideoCodec.HEVC,
+                width = 2560,
+                height = 1440,
+                fps = 120,
+                hdr = StreamHdrProfile.HDR10,
+                bitDepth = 10,
+                colorSpace = "bt2020pq",
+                displayMode = HostDisplayStrategy.VIRTUAL_DRIVER_ENCODE,
+                virtualRefreshHz = 240,
+                cursorChannel = true,
+            ),
+            stream.video,
+        )
+        assertEquals(true, stream.video?.isHdr10)
+        assertEquals(HostSoundStrategy.VIRTUAL_SINK, stream.soundStrategy)
+        assertEquals(620L, stream.telemetry?.captureUs)
+        assertEquals(1150L, stream.telemetry?.encodeUs)
+        assertEquals(180L, stream.telemetry?.hostQueueUs)
+        assertEquals(42_500_000L, stream.telemetry?.bitrateBps)
+        assertEquals("RTX 4090 (NVENC)", stream.telemetry?.encoderName)
+        assertEquals(false, stream.telemetry?.softwareEncoder)
+    }
+
+    @Test
+    fun `unknown future D-95 stream strategy and HDR enums degrade leniently`() {
+        val future =
+            read(
+                """
+                {"epoch":42,"stream":{"id":7,"port":9880,"salt":"$SALT","viewerTag":"$TAG","aead":"aes256gcm",
+                   "video":{"codec":"hevc","width":1920,"height":1080,"fps":60,
+                     "hdr":"dolby_vision","displayMode":"hologram"},
+                   "audio":{"codec":"opus","channels":2,"sampleRate":48000,"frameUs":5000,
+                     "soundStrategy":"spatial_unknown"},
+                   "maxFrameBytes":1000000}}
+                """,
+            ).stream!!
+        assertNull(future.video?.hdr)
+        assertEquals(false, future.video?.isHdr10)
+        assertNull(future.video?.displayMode)
+        assertNull(future.soundStrategy)
+        assertNull(future.telemetry)
+    }
 }

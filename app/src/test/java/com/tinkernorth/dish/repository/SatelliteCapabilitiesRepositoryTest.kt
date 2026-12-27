@@ -3,7 +3,10 @@
 package com.tinkernorth.dish.repository
 
 import com.tinkernorth.dish.core.model.DiscoveredServer
+import com.tinkernorth.dish.core.model.HostDisplayStrategy
 import com.tinkernorth.dish.core.model.HostFeatureSet
+import com.tinkernorth.dish.core.model.HostScreenPipeline
+import com.tinkernorth.dish.core.model.HostSoundStrategy
 import com.tinkernorth.dish.core.net.DiscoveryGateway
 import com.tinkernorth.dish.core.net.HttpReply
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
@@ -487,5 +490,86 @@ class SatelliteCapabilitiesRepositoryTest {
             repo.refresh(server, "sat-1")
 
             assertEquals(SatelliteHostRuntime(motionBackendOk = true), runtimeStore.runtimeFor("sat-1"))
+        }
+
+    private fun d95CapabilitiesBody(): String =
+        """{"protocolVersion":6,"serverVersion":"2.7.0","maxControllers":16,""" +
+            """"backend":{"id":"vigem","supported":true,"available":true,"errorCode":null},""" +
+            """"motion":{"available":true},""" +
+            """"host":{"catalog":{"supported":true},""" +
+            """"mouseControl":{"supported":true,"available":true},""" +
+            """"keyboardControl":{"supported":false},""" +
+            """"rumble":{"supported":true,"available":true},""" +
+            """"screen":{"supported":true,"available":true,"strategyConfigured":"auto",""" +
+            """"strategyActive":"virtual_driver_encode",""" +
+            """"strategies":[{"id":"auto","supported":true,"available":true,"reason":null},""" +
+            """{"id":"virtual_driver_encode","supported":true,"available":true,"reason":null}],""" +
+            """"virtualDisplayDriver":{"id":"satellite","installed":true,"version":"1.0.0.100",""" +
+            """"bundledVersion":"1.0.0.100","versionState":"current","inDriverEncode":true,"maxRefreshHz":1000},""" +
+            """"hdrMode":"auto","hdr10Supported":true,"matchClientMode":true,"refreshMultiplier":"2x",""" +
+            """"blankPhysicalSupported":true,"blankPhysicalEnabled":false,""" +
+            """"encoderName":"NVIDIA GeForce RTX 4090 (NVENC)","softwareEncoder":false,""" +
+            """"displays":[{"id":"disp:1","label":"Display 1","width":2560,"height":1440,""" +
+            """"refreshHz":144,"hdr10":true,"primary":true,"virtual":false}]},""" +
+            """"sound":{"supported":true,"available":true,"strategyConfigured":"auto",""" +
+            """"strategyActive":"virtual_sink","periodMs":5.0}}}"""
+
+    @Test
+    fun `additive D-95 host screen and sound capabilities populate screenPipeline and survive catalog merge`() =
+        runTest {
+            coEvery { gateway.serverCapabilities(any(), any()) } returns HttpReply(200, d95CapabilitiesBody(), null)
+
+            val caps = repo.refresh(server, "sat-1")
+            val screenCaps = caps?.host?.screen
+            assertEquals("satellite", screenCaps?.virtualDisplayDriver?.id)
+            assertEquals(1000, screenCaps?.virtualDisplayDriver?.maxRefreshHz)
+            assertEquals(1, screenCaps?.displays?.size)
+            val expectedPipeline =
+                HostScreenPipeline(
+                    displayStrategyConfigured = "auto",
+                    displayStrategyActive = HostDisplayStrategy.VIRTUAL_DRIVER_ENCODE,
+                    hdrMode = "auto",
+                    hdr10Supported = true,
+                    encoderName = "NVIDIA GeForce RTX 4090 (NVENC)",
+                    softwareEncoder = false,
+                    soundStrategyConfigured = "auto",
+                    soundStrategyActive = HostSoundStrategy.VIRTUAL_SINK,
+                    soundPeriodMs = 5.0,
+                )
+            assertEquals(expectedPipeline, hostFeaturesStore.featuresFor("sat-1")?.screenPipeline)
+
+            val fromCatalog =
+                HostFeatureSet(
+                    hasCatalog = true,
+                    mouseControl = true,
+                    keyboardControl = false,
+                    rumbleReturn = true,
+                    screen = true,
+                    sound = true,
+                    protocolVersion = 6,
+                )
+            hostFeaturesStore.setFeatures("sat-1", fromCatalog)
+            assertEquals(expectedPipeline, hostFeaturesStore.featuresFor("sat-1")?.screenPipeline)
+        }
+
+    @Test
+    fun `pre-D-95 host screen and sound capabilities keep screenPipeline null`() =
+        runTest {
+            val preD95Body =
+                """{"protocolVersion":6,"serverVersion":"2.6.0","maxControllers":16,""" +
+                    """"backend":{"id":"vigem","supported":true,"available":true,"errorCode":null},""" +
+                    """"host":{"catalog":{"supported":true},""" +
+                    """"mouseControl":{"supported":true,"available":true},""" +
+                    """"keyboardControl":{"supported":false},""" +
+                    """"rumble":{"supported":true,"available":true},""" +
+                    """"screen":{"supported":true,"available":true},""" +
+                    """"sound":{"supported":true,"available":true}}}"""
+            coEvery { gateway.serverCapabilities(any(), any()) } returns HttpReply(200, preD95Body, null)
+
+            repo.refresh(server, "sat-1")
+            val host = hostFeaturesStore.featuresFor("sat-1")
+            assertTrue(host?.screen == true)
+            assertTrue(host?.sound == true)
+            assertNull(host?.screenPipeline)
         }
 }

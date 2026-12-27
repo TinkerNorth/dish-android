@@ -749,3 +749,75 @@ TEST_F(Receiver, ReportsBehindAtOnceWhenReadyDepthReachesThreshold) {
     EXPECT_TRUE(reports[0].behind);
     EXPECT_TRUE(counters.behind.load());
 }
+
+TEST_F(Receiver, PropagatesAdditiveTelemetryAndResetsUnconditionallyOnLegacyZeroFrames) {
+    EXPECT_EQ(counters.lossPerMillion.load(), UNKNOWN_US);
+    EXPECT_EQ(counters.captureUs.load(), 0u);
+    EXPECT_EQ(counters.encodeUs.load(), 0u);
+    EXPECT_EQ(counters.hostQueueUs.load(), 0u);
+    EXPECT_FALSE(counters.hdr10Active.load());
+
+    // Frame 1: measured D-95 HDR10 frame (capture=620us, encode=1150us, age=1950us -> queue=180us).
+    const screen_sender::CutFrame cut1 = screen_sender::cut(pattern(1000, 1), 1140);
+    const screen_sender::VideoFields f1{static_cast<uint8_t>(VIDEO_KEYFRAME | VIDEO_HDR10),
+                                        1,
+                                        0,
+                                        10'000,
+                                        1'950,
+                                        62,
+                                        115};
+    deliver(screen_sender::video(f1, cut1, 0, 0, cut1.data[0]), 20'000);
+    EXPECT_EQ(counters.captureUs.load(), 620u);
+    EXPECT_EQ(counters.encodeUs.load(), 1150u);
+    EXPECT_EQ(counters.hostQueueUs.load(), 180u);
+    EXPECT_TRUE(counters.hdr10Active.load());
+    EXPECT_EQ(counters.lossPerMillion.load(), 0u);
+
+    // Decode frame 1 with explicit decodeUs and renderUs.
+    ReadyFrame ready;
+    ASSERT_TRUE(decoder.ready.tryPop(ready));
+    EXPECT_TRUE(ready.hdr10);
+    decoder.givenBack.tryPush(ready.slot);
+    decoder.decoded.tryPush(DecodedFrame{ready.frame, true, 22'400, 1'820, 140});
+    receiver->settle(22'500);
+    EXPECT_EQ(counters.decodeUs.load(), 1'820u);
+    EXPECT_EQ(counters.renderUs.load(), 140u);
+    EXPECT_EQ(counters.clientPipelineUs.load(), 2'400u);
+
+    // Frame 2: legacy/unmeasured 0/0 SDR frame must reset captureUs/encodeUs/hostQueueUs to 0 and
+    // hdr10Active to false unconditionally.
+    const screen_sender::CutFrame cut2 = screen_sender::cut(pattern(1000, 2), 1140);
+    const screen_sender::VideoFields f2{0, 2, 1, 26'667, 4'000, 0, 0};
+    deliver(screen_sender::video(f2, cut2, 0, 0, cut2.data[0]), 38'667);
+    EXPECT_EQ(counters.captureUs.load(), 0u);
+    EXPECT_EQ(counters.encodeUs.load(), 0u);
+    EXPECT_EQ(counters.hostQueueUs.load(), 0u);
+    EXPECT_FALSE(counters.hdr10Active.load());
+    // Transit jumped by 2,000 us between frame 1 (10,000) and frame 2 (12,000) -> jitter rises.
+    EXPECT_GT(counters.jitterUs.load(), 0u);
+}
+
+TEST_F(Receiver, MeasuresPacketLossInPartsPerMillionAndParsesCursorWithoutBreakingStream) {
+    // Packet 0 arrives cleanly.
+    deliverAs(0, screen_sender::idle(0, 0, 1'000), 10'000);
+    EXPECT_EQ(counters.lossPerMillion.load(), 0u);
+    // Packets 1..10 sent, 2 packets dropped (numbers 3 and 7) -> 2/10 = 200,000 ppm.
+    for (uint64_t pkt = 1; pkt <= 10; ++pkt) {
+        if (pkt == 3 || pkt == 7) continue;
+        deliverAs(pkt, screen_sender::idle(0, 0, static_cast<uint32_t>(1'000 + pkt * 1'000)),
+                  10'000 + pkt * 1'000);
+    }
+    pass(120'000);
+    EXPECT_EQ(counters.lossPerMillion.load(), 200'000u);
+
+    // Valid position and shaped cursor messages parse cleanly; malformed cursor is ignored.
+    const Bytes posCursor = screen_sender::cursor(true, 1, 640, 360, 2, 2);
+    const Bytes shapeCursor =
+        screen_sender::cursor(true, 2, 641, 361, 2, 2, 4, 4, 0, 1, pattern(16, 4));
+    Bytes malformedCursor = posCursor;
+    malformedCursor[1] |= CURSOR_HAS_SHAPE;
+    deliverAs(11, posCursor, 121'000);
+    deliverAs(12, shapeCursor, 122'000);
+    deliverAs(13, malformedCursor, 123'000);
+    EXPECT_EQ(counters.cursorPackets.load(), 2u);
+}

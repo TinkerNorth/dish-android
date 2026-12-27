@@ -296,4 +296,13 @@
     <string name="dish_update_satellite_on_the_pc_to_play_it">Update Satellite on the PC to play it.</string>
     <string name="dish_scan_this_code_or_open_the_address_on_another_device">Scan this code or open the address on another device.</string>
     <string name="dish_qr_code_of_the_address">QR code of the address</string>
+    <string name="dish_hdr10">HDR10</string>
+    <string name="dish_host_pipeline">Host pipeline</string>
+    <string name="dish_physical_monitor">Physical monitor</string>
+    <string name="dish_sdr">SDR</string>
+    <string name="dish_shared_speakers">Shared speakers</string>
+    <string name="dish_software_encoding">Software encoding</string>
+    <string name="dish_using_software_encoding_on_the_pc">Using software encoding on the PC.</string>
+    <string name="dish_virtual_display">Virtual display</string>
+    <string name="dish_virtual_sound">Virtual sound</string>
 </resources>

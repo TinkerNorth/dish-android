@@ -239,14 +239,76 @@ data class ServerHostFeatureDto(
 )
 
 @Serializable
+data class ServerHostStrategyOptionDto(
+    val id: String = "",
+    val supported: Boolean = false,
+    val available: Boolean = false,
+    val reason: String? = null,
+)
+
+@Serializable
+data class ServerVirtualDisplayDriverDto(
+    val id: String = "",
+    val installed: Boolean = false,
+    val version: String? = null,
+    val bundledVersion: String? = null,
+    val versionState: String? = null,
+    val inDriverEncode: Boolean = false,
+    val maxRefreshHz: Int = 0,
+)
+
+@Serializable
+data class ServerHostDisplayDto(
+    val id: String = "",
+    val label: String = "",
+    val width: Int = 0,
+    val height: Int = 0,
+    val refreshHz: Int = 0,
+    val hdr10: Boolean = false,
+    val primary: Boolean = false,
+    val virtual: Boolean = false,
+)
+
+@Serializable
+data class ServerHostScreenDto(
+    val supported: Boolean = false,
+    val available: Boolean = false,
+    val reason: String? = null,
+    val strategyConfigured: String? = null,
+    val strategyActive: String? = null,
+    val strategies: List<ServerHostStrategyOptionDto> = emptyList(),
+    val virtualDisplayDriver: ServerVirtualDisplayDriverDto? = null,
+    val hdrMode: String? = null,
+    val hdr10Supported: Boolean? = null,
+    val matchClientMode: Boolean? = null,
+    val refreshMultiplier: String? = null,
+    val blankPhysicalSupported: Boolean? = null,
+    val blankPhysicalEnabled: Boolean? = null,
+    val encoderName: String? = null,
+    val softwareEncoder: Boolean? = null,
+    val displays: List<ServerHostDisplayDto> = emptyList(),
+)
+
+@Serializable
+data class ServerHostSoundDto(
+    val supported: Boolean = false,
+    val available: Boolean = false,
+    val reason: String? = null,
+    val strategyConfigured: String? = null,
+    val strategyActive: String? = null,
+    val strategies: List<ServerHostStrategyOptionDto> = emptyList(),
+    val periodMs: Double? = null,
+)
+
+@Serializable
 data class ServerHostDto(
     val catalog: ServerHostFeatureDto = ServerHostFeatureDto(),
     val mouseControl: ServerHostFeatureDto = ServerHostFeatureDto(),
     val keyboardControl: ServerHostFeatureDto = ServerHostFeatureDto(),
     val rumble: ServerHostFeatureDto = ServerHostFeatureDto(),
     // Protocol 6: the PC's picture (with its apps) and its own sound.
-    val screen: ServerHostFeatureDto = ServerHostFeatureDto(),
-    val sound: ServerHostFeatureDto = ServerHostFeatureDto(),
+    val screen: ServerHostScreenDto = ServerHostScreenDto(),
+    val sound: ServerHostSoundDto = ServerHostSoundDto(),
 )
 
 // The host's controller-audio switch as the HOST sees it, split by direction (additive;

@@ -45,6 +45,12 @@ data class StreamVideoDto(
     val width: Int = 0,
     val height: Int = 0,
     val fps: Int = 0,
+    val hdr: String? = null,
+    val bitDepth: Int? = null,
+    val colorSpace: String? = null,
+    val displayMode: String? = null,
+    val virtualRefreshHz: Int? = null,
+    val cursorChannel: Boolean? = null,
 )
 
 @Serializable
@@ -53,6 +59,28 @@ data class StreamAudioDto(
     val channels: Int = 0,
     val sampleRate: Int = 0,
     val frameUs: Int = 0,
+    val soundStrategy: String? = null,
+)
+
+@Serializable
+data class StreamTelemetryDto(
+    val captureUs: Long = 0,
+    val encodeUs: Long = 0,
+    val hostQueueUs: Long = 0,
+    val networkRttUs: Long = 0,
+    val clientDecodeUs: Long = 0,
+    val clientPipelineUs: Long = 0,
+    val fps: Int = 0,
+    val bitrateBps: Long = 0,
+    val targetBitrateBps: Long = 0,
+    val lossPerMillion: Long? = null,
+    val codec: String = "",
+    val hdr: String = "",
+    val displayMode: String = "",
+    val strategyActive: String = "",
+    val soundStrategyActive: String = "",
+    val encoderName: String? = null,
+    val softwareEncoder: Boolean? = null,
 )
 
 @Serializable
@@ -66,6 +94,7 @@ data class ScreenStreamDto(
     val audio: StreamAudioDto? = null,
     val reportEveryFrames: Int = 1,
     val maxFrameBytes: Int = 0,
+    val telemetry: StreamTelemetryDto? = null,
 )
 
 @Serializable
@@ -113,6 +142,7 @@ data class ViewerVideoDto(
     val maxWidth: Int,
     val maxHeight: Int,
     val maxFps: Int,
+    val hdr10: Boolean = false,
 )
 
 @Serializable
@@ -120,6 +150,8 @@ data class ViewerDisplayDto(
     val width: Int,
     val height: Int,
     val refreshHz: Int,
+    val hdr10: Boolean = false,
+    val maxLuminanceNits: Int? = null,
 )
 
 @Serializable
@@ -146,6 +178,7 @@ data class ViewerDto(
     val audio: ViewerAudioDto,
     val aead: List<String>,
     val link: String,
+    val cursor: Boolean? = null,
 )
 
 @Serializable

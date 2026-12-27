@@ -429,3 +429,73 @@ TEST_F(Frames, ReleaseDropsSlotBuffersAndIgnoresLaterVideo) {
     EXPECT_EQ(give(key, 0, 10), Placed::Ignored);
     EXPECT_EQ(take(), 0u);
 }
+
+TEST_F(Frames, RecordsAdditiveHostStageTimingsAndHdr10FlagAndResetsLegacyZeroes) {
+    const Sent first(1, 0, 2280, 0);
+    for (uint32_t s = 0; s < first.cut.dataShards; ++s) {
+        VideoHeader h;
+        h.keyframe = true;
+        h.hdr10 = true;
+        h.capture10us = 62;
+        h.encode10us = 115;
+        h.frame = 1;
+        h.frameBytes = first.cut.frameBytes;
+        h.dataShards = static_cast<uint16_t>(first.cut.dataShards);
+        h.shard = static_cast<uint16_t>(s);
+        h.sendTimeUs = 10'000;
+        h.captureAgeUs = 2'000;
+        const Placed placed =
+            store.place(h, first.cut.data[s].data(), first.cut.data[s].size(), 100 + s);
+        EXPECT_EQ(placed, s + 1 == first.cut.dataShards ? Placed::Completed : Placed::Kept);
+    }
+    const FrameRecord* rec1 = store.recordOf(1);
+    ASSERT_NE(rec1, nullptr);
+    EXPECT_EQ(rec1->hostCaptureUs, 620u);
+    EXPECT_EQ(rec1->hostEncodeUs, 1150u);
+    EXPECT_EQ(rec1->hostQueueUs, 230u);
+    EXPECT_TRUE(rec1->hdr10);
+    ReadyFrame ready;
+    ASSERT_TRUE(store.nextReady(ready));
+    EXPECT_TRUE(ready.hdr10);
+    store.giveBack(ready.slot);
+
+    // Legacy 0/0 SDR frame must report 0 for all host stage timings even with non-zero captureAgeUs.
+    const Sent second(2, 1, 1000, 0);
+    VideoHeader legacy;
+    legacy.frame = 2;
+    legacy.refFrame = 1;
+    legacy.frameBytes = second.cut.frameBytes;
+    legacy.dataShards = 1;
+    legacy.sendTimeUs = 26'000;
+    legacy.captureAgeUs = 4'500;
+    ASSERT_EQ(store.place(legacy, second.cut.data[0].data(), second.cut.data[0].size(), 200),
+              Placed::Completed);
+    const FrameRecord* rec2 = store.recordOf(2);
+    ASSERT_NE(rec2, nullptr);
+    EXPECT_EQ(rec2->hostCaptureUs, 0u);
+    EXPECT_EQ(rec2->hostEncodeUs, 0u);
+    EXPECT_EQ(rec2->hostQueueUs, 0u);
+    EXPECT_FALSE(rec2->hdr10);
+    ASSERT_TRUE(store.nextReady(ready));
+    EXPECT_FALSE(ready.hdr10);
+    store.giveBack(ready.slot);
+
+    // Clamping: captureAgeUs smaller than captureUs + encodeUs clamps hostQueueUs to 0.
+    const Sent third(3, 2, 1000, 0);
+    VideoHeader clamped;
+    clamped.frame = 3;
+    clamped.refFrame = 2;
+    clamped.capture10us = 0xFFFF;
+    clamped.encode10us = 0xFFFF;
+    clamped.frameBytes = third.cut.frameBytes;
+    clamped.dataShards = 1;
+    clamped.sendTimeUs = 40'000;
+    clamped.captureAgeUs = 500;
+    ASSERT_EQ(store.place(clamped, third.cut.data[0].data(), third.cut.data[0].size(), 300),
+              Placed::Completed);
+    const FrameRecord* rec3 = store.recordOf(3);
+    ASSERT_NE(rec3, nullptr);
+    EXPECT_EQ(rec3->hostCaptureUs, 655'350u);
+    EXPECT_EQ(rec3->hostEncodeUs, 655'350u);
+    EXPECT_EQ(rec3->hostQueueUs, 0u);
+}

@@ -65,6 +65,7 @@ class CodecDecoder final : public PictureDecoder {
         return codec_.start(step, window, listen);
     }
     bool moveTo(ANativeWindow* window) override { return codec_.moveTo(window); }
+    bool setHdr10(const bool hdr10) noexcept override { return codec_.setHdr10(hdr10); }
     bool decode(const int32_t input, const ReadyFrame& frame) override {
         return codec_.decode(input, frame);
     }

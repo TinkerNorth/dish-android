@@ -89,5 +89,12 @@ data class PcScreenAndSoundUi(
     val offerSoundThisPhone: Boolean = true,
     val offerSoundOff: Boolean = false,
     val actionsEnabled: Boolean = true,
+    val hostPipelineSummary: String? = null,
+    val hostPipelineSoftwareEncodingNote: String? = null,
     val pictureFigures: String? = null,
+)
+
+internal data class HostPipelineDisplay(
+    val summary: String,
+    val softwareEncodingNote: String?,
 )

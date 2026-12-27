@@ -11,6 +11,9 @@ import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.EndReason
 import com.tinkernorth.dish.core.model.EndedPart
 import com.tinkernorth.dish.core.model.EndedViewing
+import com.tinkernorth.dish.core.model.HostDisplayStrategy
+import com.tinkernorth.dish.core.model.HostScreenPipeline
+import com.tinkernorth.dish.core.model.HostSoundStrategy
 import com.tinkernorth.dish.core.model.MediaCipher
 import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.ScreenAppKind
@@ -21,6 +24,7 @@ import com.tinkernorth.dish.core.model.ScreenState
 import com.tinkernorth.dish.core.model.ScreenStream
 import com.tinkernorth.dish.core.model.ScreenWriteDto
 import com.tinkernorth.dish.core.model.SoundRoute
+import com.tinkernorth.dish.core.model.StreamHdrProfile
 import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.core.model.VideoCodec
 import com.tinkernorth.dish.core.model.ViewerSalt
@@ -968,5 +972,64 @@ class ScreenControllerTest {
             assertEquals(true, bound.single().closed)
             assertEquals(exited, screens.screenOf(PC)?.ended)
             assertNull(screens.screenOf(PC)?.viewing)
+        }
+
+    @Test
+    fun `HDR10 panel and Main10 decoder allow HDR10 decode and expose a 14-field telemetry snapshot`() =
+        run {
+            every { device.panel() } returns PanelFacts(2560, 1440, 120, hdr10 = true, maxLuminanceNits = 1000)
+            decoders = listOf(DecoderFacts("c2.qti.hevc", VideoCodec.HEVC, true, 3840, 2160, 120, hdr10 = true))
+            val hdrVideo =
+                StreamVideo(
+                    codec = VideoCodec.HEVC,
+                    width = 2560,
+                    height = 1440,
+                    fps = 120,
+                    hdr = StreamHdrProfile.HDR10,
+                    displayMode = HostDisplayStrategy.VIRTUAL_DRIVER_ENCODE,
+                )
+            val hdrStream = stream(id = 77, codec = VideoCodec.HEVC).copy(video = hdrVideo, soundStrategy = HostSoundStrategy.VIRTUAL_SINK)
+            hostSays(idle(1))
+            grantAccess()
+            writesAnswer(ScreenAnswer.Ok(viewingState(2, hdrStream)))
+            assertEquals(ScreenResult.DONE, controller.playHere(PC, "desktop"))
+
+            val viewer = bound.single()
+            assertEquals(true, viewer.opened.single().allowHdr10)
+            val liveNumbers =
+                ViewerNumbers(
+                    roundTripUs = 480,
+                    bitsPerSecond = 40_000_000,
+                    shownPerSecond = 120,
+                    captureUs = 620,
+                    encodeUs = 1_150,
+                    hostQueueUs = 180,
+                    decodeUs = 1_820,
+                    renderUs = 140,
+                    clientPipelineUs = 2_400,
+                    jitterUs = 90,
+                    lossPerMillion = 0,
+                )
+            viewer.status = ViewerStatus(phase = ViewerPhase.STREAMING, hdr10Active = true, numbers = liveNumbers)
+            val pipeline =
+                HostScreenPipeline(
+                    displayStrategyActive = HostDisplayStrategy.VIRTUAL_DRIVER_ENCODE,
+                    soundStrategyActive = HostSoundStrategy.VIRTUAL_SINK,
+                )
+            val snapshot = controller.telemetrySnapshot(PC, pipeline)
+            assertEquals(620L, snapshot?.captureUs)
+            assertEquals(1_150L, snapshot?.encodeUs)
+            assertEquals(180L, snapshot?.hostQueueUs)
+            assertEquals(480L, snapshot?.networkRttUs)
+            assertEquals(1_820L, snapshot?.clientDecodeUs)
+            assertEquals(2_400L, snapshot?.clientPipelineUs)
+            assertEquals(120, snapshot?.fps)
+            assertEquals(40_000_000L, snapshot?.bitrateBps)
+            assertEquals(0L, snapshot?.lossPerMillion)
+            assertEquals("hevc", snapshot?.codec)
+            assertEquals("hdr10", snapshot?.hdr)
+            assertEquals("virtual_driver_encode", snapshot?.displayMode)
+            assertEquals("virtual_driver_encode", snapshot?.strategyActive)
+            assertEquals("virtual_sink", snapshot?.soundStrategyActive)
         }
 }

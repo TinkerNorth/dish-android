@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -59,6 +60,9 @@ class PictureDecoder {
     virtual bool start(uint32_t step, ANativeWindow* window, DecoderEvents& events) = 0;
     // Shows on another window from the next picture on, with nothing lost.
     virtual bool moveTo(ANativeWindow* window) = 0;
+    // Updates dynamic-range colorimetry for the next decoder start; returns true when the decoder
+    // must be stopped and restarted cleanly to apply the new colorimetry.
+    virtual bool setHdr10(bool /*hdr10*/) noexcept { return false; }
     virtual bool decode(int32_t input, const ReadyFrame& frame) = 0;
     // Gives the output back, shown now or not at all.
     virtual bool release(int32_t output, bool show) = 0;
@@ -105,6 +109,12 @@ class PictureThread {
     static constexpr uint64_t SHORT_RUN_US = 2'000'000;
     static constexpr uint32_t MOST_SHORT_RUNS = 3;
     static constexpr uint32_t LONG_SLEEP_MS = 1000;
+    static constexpr size_t FED_STAMPS = 64;
+
+    struct FrameStamp {
+        uint32_t frame = 0;
+        uint64_t fedUs = 0;
+    };
 
     enum class Ending : uint8_t { Failed, Stopped };
 
@@ -112,6 +122,7 @@ class PictureThread {
     void takeWindow() noexcept;
     void showNewest() noexcept;
     void feed() noexcept;
+    void reconfigureForColorimetry() noexcept;
     void giveBack(const ReadyFrame& frame) noexcept;
     void discardAll() noexcept;
     bool mayStart() const noexcept;
@@ -152,6 +163,7 @@ class PictureThread {
     // No decoder is started before this, on the stream clock.
     uint64_t startAtUs_ = 0;
     uint64_t pauseUs_ = 0;
+    std::array<FrameStamp, FED_STAMPS> fedStamps_{};
 
     std::thread thread_;
 };

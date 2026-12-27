@@ -280,4 +280,13 @@
     <string name="dish_update_satellite_on_the_pc_to_play_it">Mettez à jour Satellite sur le PC pour y jouer.</string>
     <string name="dish_scan_this_code_or_open_the_address_on_another_device">Scannez ce code ou ouvrez l\'adresse sur un autre appareil.</string>
     <string name="dish_qr_code_of_the_address">Code QR de l\'adresse</string>
+    <string name="dish_hdr10">HDR10</string>
+    <string name="dish_host_pipeline">Chaîne du PC</string>
+    <string name="dish_physical_monitor">Moniteur physique</string>
+    <string name="dish_sdr">SDR</string>
+    <string name="dish_shared_speakers">Haut-parleurs partagés</string>
+    <string name="dish_software_encoding">Encodage logiciel</string>
+    <string name="dish_using_software_encoding_on_the_pc">Encodage logiciel utilisé sur le PC.</string>
+    <string name="dish_virtual_display">Écran virtuel</string>
+    <string name="dish_virtual_sound">Son virtuel</string>
 </resources>

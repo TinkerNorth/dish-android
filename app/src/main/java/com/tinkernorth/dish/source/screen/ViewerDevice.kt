@@ -24,6 +24,8 @@ data class PanelFacts(
     val width: Int,
     val height: Int,
     val refreshHz: Int,
+    val hdr10: Boolean = false,
+    val maxLuminanceNits: Int = 0,
 )
 
 data class VideoBounds(
@@ -44,6 +46,7 @@ data class DecoderFacts(
     val lowLatency: Boolean = false,
     val alias: Boolean = false,
     val excluded: Boolean = false,
+    val hdr10: Boolean = false,
 )
 
 enum class ViewerLink(
@@ -68,6 +71,8 @@ internal fun widePanel(facts: PanelFacts): PanelFacts =
         width = maxOf(facts.width, facts.height),
         height = minOf(facts.width, facts.height),
         refreshHz = facts.refreshHz.coerceAtLeast(1),
+        hdr10 = facts.hdr10,
+        maxLuminanceNits = if (facts.hdr10) facts.maxLuminanceNits.coerceAtLeast(0) else 0,
     )
 
 // The largest picture both a decoder and a panel can take, which is the size its rate is asked for at.
@@ -135,6 +140,7 @@ private fun compareDecoders(
 ): Int {
     val area = (a.maxWidth.toLong() * a.maxHeight).compareTo(b.maxWidth.toLong() * b.maxHeight)
     val latency = a.lowLatency.compareTo(b.lowLatency)
+    val hdr10 = a.hdr10.compareTo(b.hdr10)
     val canonical = (!a.alias).compareTo(!b.alias)
     val aCodec2 = a.name.lowercase(Locale.ROOT).startsWith("c2.")
     val bCodec2 = b.name.lowercase(Locale.ROOT).startsWith("c2.")
@@ -142,6 +148,7 @@ private fun compareDecoders(
     return when {
         area != 0 -> area
         latency != 0 -> latency
+        hdr10 != 0 -> hdr10
         canonical != 0 -> canonical
         codec2 != 0 -> codec2
         else -> a.maxFps.compareTo(b.maxFps)
@@ -181,13 +188,20 @@ internal fun viewerDescriptor(
     decoders: List<DecoderFacts>,
     link: ViewerLink,
     hasHardwareAes: Boolean,
-): ViewerDto =
-    ViewerDto(
+): ViewerDto {
+    val wide = widePanel(panel)
+    val panelHdr10 = wide.hdr10
+    val maxNits = wide.maxLuminanceNits.takeIf { panelHdr10 && it > 0 }
+    return ViewerDto(
         port = port,
         salt = salt,
-        video = decoders.map { ViewerVideoDto(it.codec.wire, it.maxWidth, it.maxHeight, it.maxFps) },
-        display = widePanel(panel).let { ViewerDisplayDto(it.width, it.height, it.refreshHz) },
+        video =
+            decoders.map {
+                ViewerVideoDto(it.codec.wire, it.maxWidth, it.maxHeight, it.maxFps, hdr10 = panelHdr10 && it.hdr10)
+            },
+        display = ViewerDisplayDto(wide.width, wide.height, wide.refreshHz, hdr10 = panelHdr10, maxLuminanceNits = maxNits),
         audio = ViewerAudioDto(codecs = listOf(SOUND_CODEC), maxChannels = SOUND_CHANNELS),
         aead = ciphersToOffer(hasHardwareAes).map(MediaCipher::wire),
         link = link.wire,
     )
+}

@@ -19,6 +19,8 @@ struct PictureFormat {
     int32_t height = 0;
     int32_t framesPerSecond = 0;
     uint32_t maxFrameBytes = 0;
+    bool hdr10 = false;
+    bool allowHdr10 = false;
 };
 
 // The platform's decoder of a stream's picture: how it is configured and what is done with its
@@ -39,6 +41,7 @@ class PlatformCodec {
         return say(step, create() && prepare(codec_) && run(step, window));
     }
     bool moveTo(ANativeWindow* window);
+    bool setHdr10(bool hdr10) noexcept;
     bool decode(int32_t input, const ReadyFrame& frame);
     bool release(int32_t output, bool show);
     // Each does nothing where there is no codec.

@@ -68,6 +68,12 @@ internal fun buildPcScreenAndSoundUi(
     val showRememberedOfflineApps = showOfflineAppsFor(allowed, cardInput.linkState, input.rememberedApps.isNotEmpty())
     val (showOnChoice, showOnSummary, showOnCastId) = resolveShowOn(context, state?.video, holdsViewer, input.isTelevision)
     val tail = if (allowedSubStatus != null && facts.tailSoundOff) context.getString(R.string.dish_sound_off) else null
+    val hostPipeline =
+        if (allowed) {
+            resolveHostPipeline(context, input.hostFeatures, state?.stream, input.viewerStatus)
+        } else {
+            null
+        }
     val figures = if (allowed && pictureHere) resolvePictureFigures(input.screen.viewing.picture, input.viewerStatus) else null
 
     return PcScreenAndSoundUi(
@@ -90,6 +96,8 @@ internal fun buildPcScreenAndSoundUi(
         offerSoundThisPhone = !input.isTelevision && !pictureHere,
         offerSoundOff = pictureShowing,
         actionsEnabled = cardInput.linkState != PlayCardLinkState.STOPPED_RESPONDING,
+        hostPipelineSummary = hostPipeline?.summary,
+        hostPipelineSoftwareEncodingNote = hostPipeline?.softwareEncodingNote,
         pictureFigures = figures,
     )
 }

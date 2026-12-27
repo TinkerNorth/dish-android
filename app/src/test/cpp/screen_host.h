@@ -155,6 +155,18 @@ class Host {
         say(screen_sender::audio(seq, nowUs(), 0, packet), true);
     }
 
+    void cursor(const bool visible, const uint16_t shapeGen, const int16_t x, const int16_t y) {
+        say(screen_sender::cursor(visible, shapeGen, x, y), false);
+    }
+
+    void setVideoTelemetry(const uint16_t capture10us, const uint16_t encode10us,
+                           const uint32_t captureAgeUs, const bool hdr10) {
+        capture10us_ = capture10us;
+        encode10us_ = encode10us;
+        captureAgeUs_ = captureAgeUs;
+        hdr10_ = hdr10;
+    }
+
     void end(const uint8_t reason) {
         for (int i = 0; i < 3; ++i) say(screen_sender::end(reason), false);
     }
@@ -221,7 +233,9 @@ class Host {
     screen_sender::VideoFields fieldsOf(const uint32_t n, const uint32_t ref,
                                         const uint8_t flags) const {
         const uint8_t key = ref == 0 ? 1 : 0;
-        return {static_cast<uint8_t>(key | flags), n, ref, nowUs(), 500};
+        const uint8_t hdr = hdr10_ ? 4 : 0;
+        return {static_cast<uint8_t>(key | hdr | flags), n, ref, nowUs(), captureAgeUs_,
+                capture10us_, encode10us_};
     }
 
     void answerPing(const Bytes& ping) {
@@ -320,6 +334,10 @@ class Host {
     uint32_t repairs_ = 0;
     uint32_t keyframes_ = 0;
     uint64_t token_ = 0;
+    uint16_t capture10us_ = 0;
+    uint16_t encode10us_ = 0;
+    uint32_t captureAgeUs_ = 500;
+    bool hdr10_ = false;
     std::unique_ptr<screen_pace::Pace> pace_;
 
     bool heard_ = false;

@@ -21,6 +21,8 @@ struct DecodedFrame {
     uint32_t frame = 0;
     bool shown = false;
     uint64_t atUs = 0;
+    uint32_t decodeUs = 0;
+    uint32_t renderUs = 0;
 };
 
 // Between the receive thread and the decoder thread.
@@ -82,6 +84,18 @@ struct ViewerCounters {
     // Every way of starting this decoder has been tried and none shows pictures.
     std::atomic<bool> decoderSpent{false};
     std::atomic<bool> behind{false};
+    // Additive Protocol 6 per-stage timings (0 = unmeasured/legacy).
+    std::atomic<uint32_t> captureUs{0};
+    std::atomic<uint32_t> encodeUs{0};
+    std::atomic<uint32_t> hostQueueUs{0};
+    std::atomic<uint32_t> decodeUs{0};
+    std::atomic<uint32_t> renderUs{0};
+    std::atomic<uint32_t> clientPipelineUs{0};
+    std::atomic<uint32_t> jitterUs{0};
+    // Packet loss in parts per million over the last second; UNKNOWN_US until measured.
+    std::atomic<uint64_t> lossPerMillion{UNKNOWN_US};
+    std::atomic<bool> hdr10Active{false};
+    std::atomic<uint64_t> cursorPackets{0};
 };
 
 } // namespace dish_screen
