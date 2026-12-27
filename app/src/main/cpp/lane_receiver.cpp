@@ -40,8 +40,9 @@ std::optional<int64_t> WindowedMinimum::value(const uint64_t nowUs) const noexce
 }
 
 LaneReceiver::LaneReceiver(const StreamOffer& offer, const StreamKeys& keys, DecoderLink& decoder,
-                           SoundLink& sound, ViewerCounters& counters, const LanePort& port)
-    : decoder_(decoder), sound_(sound), counters_(counters), port_(port),
+                           SoundLink& sound, ViewerCounters& counters, const LanePort& port,
+                           CursorMailbox* const cursor)
+    : decoder_(decoder), sound_(sound), counters_(counters), port_(port), cursor_(cursor),
       frames_(offer.maxFrameBytes), hasPicture_(offer.maxFrameBytes != 0),
       reportEveryFrames_(std::max(offer.reportEveryFrames, 1U)),
       frameIntervalUs_(US_PER_SECOND / (offer.fps > 0 ? offer.fps : DEFAULT_FPS)),
@@ -203,6 +204,7 @@ void LaneReceiver::onAudio(const uint8_t* inner, const size_t len, const uint64_
     packet.sendTimeUs = audio.sendTimeUs;
     packet.primaryBytes = static_cast<uint16_t>(audio.primaryBytes);
     packet.previousBytes = static_cast<uint16_t>(audio.previousBytes);
+    packet.pcm16 = audio.pcm16;
     std::memcpy(packet.bytes.data(), audio.primary, audio.primaryBytes + audio.previousBytes);
     // A sound thread that far behind has nothing to gain from one more.
     if (sound_.packets.tryPush(packet)) port_.soundReady(port_.context);
@@ -211,6 +213,7 @@ void LaneReceiver::onAudio(const uint8_t* inner, const size_t len, const uint64_
 void LaneReceiver::onCursor(const uint8_t* inner, const size_t len) noexcept {
     CursorHeader cursor;
     if (!decodeCursor(inner, len, cursor)) return;
+    if (cursor_ != nullptr) cursor_->onPacket(cursor);
     counters_.cursorPackets.fetch_add(1U, RELAXED);
 }
 

@@ -35,6 +35,9 @@ int openMediaSocket() {
     setOption(sock, IPPROTO_IP, IP_TOS, MEDIA_TOS, "IP_TOS");
     setOption(sock, IPPROTO_IP, IP_MTU_DISCOVER, IP_PMTUDISC_DO, "IP_MTU_DISCOVER");
     setOption(sock, SOL_SOCKET, SO_RCVBUF, MEDIA_RECEIVE_BUFFER_BYTES, "SO_RCVBUF");
+#ifdef SO_BUSY_POLL
+    setOption(sock, SOL_SOCKET, SO_BUSY_POLL, MEDIA_BUSY_POLL_US, "SO_BUSY_POLL");
+#endif
     sockaddr_in any{};
     any.sin_family = AF_INET;
     any.sin_addr.s_addr = htonl(INADDR_ANY);

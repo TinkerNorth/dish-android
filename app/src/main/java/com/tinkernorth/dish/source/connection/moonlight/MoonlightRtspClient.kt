@@ -5,6 +5,7 @@ package com.tinkernorth.dish.source.connection.moonlight
 
 import android.util.Log
 import com.tinkernorth.dish.core.net.moonlight.CRLF
+import com.tinkernorth.dish.core.net.moonlight.MoonlightAnnounceConfig
 import com.tinkernorth.dish.core.net.moonlight.Request
 import com.tinkernorth.dish.core.net.moonlight.Response
 import com.tinkernorth.dish.core.net.moonlight.announce
@@ -61,39 +62,51 @@ class MoonlightRtspClient(
          * [com.tinkernorth.dish.core.net.moonlight.MoonlightMediaPing].
          */
         val pingPayload: String,
+        val videoPingPayload: String = pingPayload,
+        val audioPingPayload: String = pingPayload,
     )
 
     private var cseq = 0
 
-    /**
-     * The step in flight, as it would be named in a log line. A host that hangs
-     * up mid-handshake reaches us as a bare write or read failure with no reply
-     * attached, so the step it died on is the only thing that identifies it.
-     */
     private var stage = "connect"
 
     fun handshake(
         width: Int,
         height: Int,
         fps: Int,
-    ): StreamPorts? {
+    ): StreamPorts? = handshake(MoonlightAnnounceConfig(width = width, height = height, fps = fps))
+
+    fun handshake(config: MoonlightAnnounceConfig): StreamPorts? {
         val target = "rtsp://$address:$rtspPort"
         if (!openSession(target)) return null
         val streams = setupStreams() ?: return null
-        if (!startStreams(target, announceSdp(width, height, fps))) return null
+        if (!startStreams(target, announceSdp(config))) return null
 
         val connectData = streams.control.response.enetConnectData() ?: 0
-        val ping =
-            streams.audio.response.pingPayload() ?: streams.video.response
+        val audioPing =
+            streams.audio.response
                 .pingPayload()
                 .orEmpty()
+        val videoPing =
+            streams.video.response
+                .pingPayload()
+                .orEmpty()
+        val ping = audioPing.ifEmpty { videoPing }
         Log.i(
             TAG,
             "negotiated ports on $address: control ${streams.control.port}, video ${streams.video.port}, " +
                 "audio ${streams.audio.port}; connect-data $connectData, ping payload ${ping.length} chars",
         )
         if (ping.isEmpty()) Log.w(TAG, "host named no ping payload; falling back to the legacy 4-byte media ping")
-        return StreamPorts(streams.control.port, streams.video.port, streams.audio.port, connectData, ping)
+        return StreamPorts(
+            controlPort = streams.control.port,
+            videoPort = streams.video.port,
+            audioPort = streams.audio.port,
+            enetConnectData = connectData,
+            pingPayload = ping,
+            videoPingPayload = videoPing.ifEmpty { ping },
+            audioPingPayload = audioPing.ifEmpty { ping },
+        )
     }
 
     // One SETUP answer the host bound a port for.

@@ -545,6 +545,9 @@ object DishSpace {
 /** Component and icon sizes in dp. */
 object DishSize {
     val target = 48.dp
+    val tvFocusRing = 3.dp
+    val handheldNavBar = 48.dp
+    val handheldPromptBar = 36.dp
     val statusDot = 8.dp
     val glyphSm = 16.dp
     val glyphMd = 20.dp
@@ -571,6 +574,12 @@ object DishLayout {
     val desktopCardWidth = 340.dp
     val setupColumn = 600.dp
     val floatingBarMaxWidth = 520.dp
+    val tvSafeXApple = 90.dp
+    val tvSafeYApple = 60.dp
+    val tvSafeXAndroid = 48.dp
+    val tvSafeYAndroid = 27.dp
+    val tvDrawerWidth = 380.dp
+    val handheldDrawerWidth = 340.dp
 }
 
 /** State-layer and disabled opacities. */
@@ -590,6 +599,8 @@ object DishMotion {
     const val BUSY_MILLIS = 1200
     const val TOAST_MILLIS = 4000
     const val PRESS_SCALE = 0.97f
+    const val TV_FOCUS_SCALE = 1.07f
+    const val HANDHELD_FOCUS_SCALE = 1.04f
     val standard = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
     val decelerate = CubicBezierEasing(0.0f, 0.0f, 0.0f, 1.0f)
     val accelerate = CubicBezierEasing(0.3f, 0.0f, 1.0f, 1.0f)
@@ -658,6 +669,7 @@ private val DishRippleAlpha =
         pressedAlpha = DishOpacity.PRESSED,
     )
 
+// Material3 1.5 deprecated RippleConfiguration(rippleAlpha=); DishSurfaceRipple wires DishRippleAlpha via LocalIndication.
 private val DishRippleConfig = RippleConfiguration(color = Color.Unspecified)
 
 /**

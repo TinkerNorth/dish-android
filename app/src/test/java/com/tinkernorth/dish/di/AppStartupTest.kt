@@ -280,7 +280,7 @@ class AppStartupTest {
     }
 
     @Test
-    fun `TV startup omits USB gamepad, physical binding observers, and audio engines but keeps wake state`() {
+    fun `TV startup enables USB gamepad, physical binding observers, audio engines, and wake state per D-97`() {
         val tv = TvFormFactor(isTelevision = true)
         val screens = mockk<Lifecycle>(relaxed = true)
         val streaming = mockk<Lifecycle>(relaxed = true)
@@ -302,18 +302,18 @@ class AppStartupTest {
             mockk(relaxed = true),
             tv,
         ).install(ctx)
-        verify(exactly = 0) { usb.install() }
+        verify(exactly = 1) { usb.install() }
 
         val slotObs = mockk<PhysicalSlotBindingObserver>(relaxed = true)
         val wakeState = mockk<WakeStateController>(relaxed = true)
         InputLifecycleObserversInitializer(slotObs, mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), wakeState, tv)
             .install(ctx)
-        verify(exactly = 0) { streaming.addObserver(slotObs) }
+        verify(exactly = 1) { streaming.addObserver(slotObs) }
         verify(exactly = 1) { streaming.addObserver(wakeState) }
 
         val micEngine = mockk<MicEngine>(relaxed = true)
         AudioEnginesInitializer(mockk(relaxed = true), micEngine, mockk(relaxed = true), tv).install(ctx)
-        verify(exactly = 0) { screens.addObserver(micEngine) }
+        verify(exactly = 1) { screens.addObserver(micEngine) }
     }
 
     @Test

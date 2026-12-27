@@ -21,6 +21,8 @@ namespace dish_screen {
 inline constexpr int MEDIA_TOS = 0x88;
 // What is asked for. The kernel gives what its own limit allows.
 inline constexpr int MEDIA_RECEIVE_BUFFER_BYTES = 4 * 1024 * 1024;
+// Best-effort kernel busy-poll window (microseconds) before sleeping on the media socket.
+inline constexpr int MEDIA_BUSY_POLL_US = 50;
 
 // An IPv4 socket on a port of its own, marked AF41, never fragmenting. -1 when there is none.
 int openMediaSocket();

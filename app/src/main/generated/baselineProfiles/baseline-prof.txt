@@ -28316,9 +28316,6 @@ PLcom/tinkernorth/dish/ui/screens/AddByAddressSheetKt;->AddByAddressStatusAndBut
 PLcom/tinkernorth/dish/ui/screens/AddByAddressSheetKt;->AddHostKindSection$lambda$2(Lcom/tinkernorth/dish/ui/screens/AddByAddressFormHolder;ILandroidx/compose/runtime/Composer;I)Lkotlin/Unit;
 PLcom/tinkernorth/dish/ui/screens/AddByAddressSheetKt;->AddHostKindSection(Lcom/tinkernorth/dish/ui/screens/AddByAddressFormHolder;Landroidx/compose/runtime/Composer;I)V
 PLcom/tinkernorth/dish/ui/screens/AddByAddressSheetKt;->HostAddressSection(Lcom/tinkernorth/dish/ui/screens/AddByAddressFormHolder;Lkotlin/jvm/functions/Function0;Landroidx/compose/runtime/Composer;I)V
-PLcom/tinkernorth/dish/ui/screens/AddByAddressSheetKt;->SatelliteUdpSection$lambda$0(Lcom/tinkernorth/dish/ui/screens/AddByAddressFormHolder;Lkotlin/jvm/functions/Function0;ILandroidx/compose/runtime/Composer;I)Lkotlin/Unit;
-PLcom/tinkernorth/dish/ui/screens/AddByAddressSheetKt;->SatelliteUdpSection$lambda$4(Lcom/tinkernorth/dish/ui/screens/AddByAddressFormHolder;Lkotlin/jvm/functions/Function0;ILandroidx/compose/runtime/Composer;I)Lkotlin/Unit;
-PLcom/tinkernorth/dish/ui/screens/AddByAddressSheetKt;->SatelliteUdpSection(Lcom/tinkernorth/dish/ui/screens/AddByAddressFormHolder;Lkotlin/jvm/functions/Function0;Landroidx/compose/runtime/Composer;I)V
 PLcom/tinkernorth/dish/ui/screens/AddByAddressSheetKt;->access$AddByAddressForm$lambda$2(Landroidx/compose/runtime/MutableState;)Lkotlinx/coroutines/Job;
 PLcom/tinkernorth/dish/ui/screens/AddByAddressSheetKt$$ExternalSyntheticLambda0;-><init>(Lcom/tinkernorth/dish/ui/screens/AddHostTargetKind;Ljava/lang/String;Ljava/lang/String;)V
 PLcom/tinkernorth/dish/ui/screens/AddByAddressSheetKt$$ExternalSyntheticLambda0;->invoke()Ljava/lang/Object;
@@ -28351,7 +28348,6 @@ PLcom/tinkernorth/dish/ui/screens/AddByAddressSheetKt$AddHostKindSection$1$1;-><
 PLcom/tinkernorth/dish/ui/screens/AddByAddressSheetKt$AddHostKindSection$1$1;->invoke(Lcom/tinkernorth/dish/ui/screens/AddHostTargetKind;)V
 PLcom/tinkernorth/dish/ui/screens/AddByAddressSheetKt$AddHostKindSection$1$1;->invoke(Ljava/lang/Object;)Ljava/lang/Object;
 PLcom/tinkernorth/dish/ui/screens/AddByAddressSheetKt$HostAddressSection$1$1;-><init>(Ljava/lang/Object;)V
-PLcom/tinkernorth/dish/ui/screens/AddByAddressSheetKt$SatelliteUdpSection$2$1;-><init>(Ljava/lang/Object;)V
 PLcom/tinkernorth/dish/ui/screens/AddHostTargetKind;->$values()[Lcom/tinkernorth/dish/ui/screens/AddHostTargetKind;
 PLcom/tinkernorth/dish/ui/screens/AddHostTargetKind;-><clinit>()V
 PLcom/tinkernorth/dish/ui/screens/AddHostTargetKind;-><init>(Ljava/lang/String;I)V

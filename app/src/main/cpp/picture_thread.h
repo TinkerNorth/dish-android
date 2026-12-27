@@ -11,6 +11,7 @@
 #include <string>
 #include <thread>
 
+#include "adpf_hint.h"
 #include "decoder_load.h"
 #include "spsc_ring.h"
 #include "stream_clock.h"
@@ -90,7 +91,7 @@ class PictureThread {
   public:
     PictureThread(DecoderLink& link, ViewerCounters& counters, const StreamClock& clock,
                   WindowMailbox& windows, std::unique_ptr<PictureDecoder> decoder,
-                  DecoderLadder& ladder);
+                  DecoderLadder& ladder, uint32_t targetFps = 60);
     ~PictureThread();
     PictureThread(const PictureThread&) = delete;
     PictureThread& operator=(const PictureThread&) = delete;
@@ -164,6 +165,8 @@ class PictureThread {
     uint64_t startAtUs_ = 0;
     uint64_t pauseUs_ = 0;
     std::array<FrameStamp, FED_STAMPS> fedStamps_{};
+    int64_t targetFrameNs_ = 16'666'667;
+    AdpfHintSession adpf_{};
 
     std::thread thread_;
 };

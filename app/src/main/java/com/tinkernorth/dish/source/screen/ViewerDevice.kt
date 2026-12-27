@@ -47,6 +47,7 @@ data class DecoderFacts(
     val alias: Boolean = false,
     val excluded: Boolean = false,
     val hdr10: Boolean = false,
+    val chroma444: Boolean = false,
 )
 
 enum class ViewerLink(
@@ -188,6 +189,7 @@ internal fun viewerDescriptor(
     decoders: List<DecoderFacts>,
     link: ViewerLink,
     hasHardwareAes: Boolean,
+    audioMaxChannels: Int = SOUND_CHANNELS,
 ): ViewerDto {
     val wide = widePanel(panel)
     val panelHdr10 = wide.hdr10
@@ -197,11 +199,19 @@ internal fun viewerDescriptor(
         salt = salt,
         video =
             decoders.map {
-                ViewerVideoDto(it.codec.wire, it.maxWidth, it.maxHeight, it.maxFps, hdr10 = panelHdr10 && it.hdr10)
+                ViewerVideoDto(
+                    codec = it.codec.wire,
+                    maxWidth = it.maxWidth,
+                    maxHeight = it.maxHeight,
+                    maxFps = it.maxFps,
+                    hdr10 = panelHdr10 && it.hdr10,
+                    chroma444 = if (it.chroma444) true else null,
+                )
             },
         display = ViewerDisplayDto(wide.width, wide.height, wide.refreshHz, hdr10 = panelHdr10, maxLuminanceNits = maxNits),
-        audio = ViewerAudioDto(codecs = listOf(SOUND_CODEC), maxChannels = SOUND_CHANNELS),
+        audio = ViewerAudioDto(codecs = listOf(SOUND_CODEC), maxChannels = audioMaxChannels),
         aead = ciphersToOffer(hasHardwareAes).map(MediaCipher::wire),
         link = link.wire,
+        cursor = true,
     )
 }

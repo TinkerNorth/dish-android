@@ -5,20 +5,29 @@
 // named locks they take, and what they take from the heap once the stream is open. Both lists are
 // empty and are to stay so.
 
+#include <arpa/inet.h>
 #include <gtest/gtest.h>
+#include <netinet/in.h>
 #include <opus.h>
 #include <sodium.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 #include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <set>
 #include <string>
+#include <vector>
 
+#include "bits.h"
 #include "counted_heap.h"
 #include "media_path.h"
+#include "moonlight_cipher_table.h"
+#include "moonlight_media.h"
 #include "queue_output.h"
 #include "screen_host.h"
 #include "screen_viewer.h"
@@ -228,6 +237,170 @@ TEST_P(WholeViewerLaws, ItsThreadsTakeNoLockAndAllocateNothing) {
     EXPECT_EQ(seen.soundStarts.load(), 1);
     EXPECT_GE(seen.bursts.load(), GetParam() == MediaPath::Waits ? 10 : 0);
     viewer->close();
+    const lockstats::Snapshot locks = lockstats::snapshot();
+    for (size_t i = 0; i < roles.size(); ++i) {
+        for (const lockstats::LockStats& lock : locks.locks) {
+            EXPECT_FALSE(lock.role(roles[i]).touched())
+                << threadRoleName(roles[i]) << " took " << lock.name;
+        }
+        EXPECT_EQ(counted_heap::takenBy(roles[i]), before[i]) << threadRoleName(roles[i]);
+    }
+}
+
+// The same lock and allocation laws over MoonlightMediaViewer (UDP RTP video + encrypted Opus
+// audio + loss feedback + window moves) and MoonlightCipherTable control-plane sealing/opening.
+TEST(MoonlightViewerLaws, MediaThreadsAndCipherTableTakeNoLockAndAllocateNothing) {
+    using namespace dish_moonlight;
+
+    // 1. Lock-free & alloc-free MoonlightCipherTable steady-state seal/open.
+    MoonlightCipherTable ciphers;
+    const uint8_t key[AES128_KEY_BYTES] = {0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80,
+                                           0x90, 0xA0, 0xB0, 0xC0, 0xD0, 0xE0, 0xF0, 0x01};
+    const int32_t cipherHandle = ciphers.create(key);
+    ASSERT_GT(cipherHandle, 0);
+    {
+        const ScopedThreadRole hot(ThreadRole::MediaReceive);
+        lockstats::reset();
+        const uint64_t heapBefore = counted_heap::takenBy(ThreadRole::MediaReceive);
+        uint8_t iv[GCM_IV_BYTES]{};
+        const uint8_t plain[24] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
+                                   13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24};
+        uint8_t ct[24]{};
+        uint8_t tag[GCM_TAG_BYTES]{};
+        uint8_t opened[24]{};
+        for (uint32_t seq = 1; seq <= 200; ++seq) {
+            buildControlIvV2(seq, true, iv);
+            const bool sealed = ciphers.use(cipherHandle, false, [&](const Aes128Context& ctx) {
+                return ctx.sealGcm(iv, nullptr, 0, plain, sizeof(plain), ct, tag);
+            });
+            ASSERT_TRUE(sealed);
+            const bool ok = ciphers.use(cipherHandle, false, [&](const Aes128Context& ctx) {
+                return ctx.openGcm(iv, nullptr, 0, ct, sizeof(ct), tag, opened);
+            });
+            ASSERT_TRUE(ok);
+        }
+        EXPECT_EQ(counted_heap::takenBy(ThreadRole::MediaReceive), heapBefore);
+        const lockstats::Snapshot snap = lockstats::snapshot();
+        for (const lockstats::LockStats& lock : snap.locks) {
+            EXPECT_FALSE(lock.role(ThreadRole::MediaReceive).touched())
+                << "CipherTable took " << lock.name;
+        }
+    }
+    ciphers.destroy(cipherHandle);
+
+    // 2. Full MoonlightMediaViewer loopback stream with video, encrypted audio, packet loss, and
+    //    surface swaps.
+    const int txFd = socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, IPPROTO_UDP);
+    ASSERT_GE(txFd, 0);
+    sockaddr_in txAddr{};
+    txAddr.sin_family = AF_INET;
+    txAddr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    txAddr.sin_port = 0;
+    ASSERT_EQ(bind(txFd, reinterpret_cast<const sockaddr*>(&txAddr), sizeof(txAddr)), 0);
+    socklen_t txLen = sizeof(txAddr);
+    ASSERT_EQ(getsockname(txFd, reinterpret_cast<sockaddr*>(&txAddr), &txLen), 0);
+
+    stand_ins::Seen seen;
+    MoonlightMediaViewer viewer([](ANativeWindow*) {});
+    viewer.setWindow(stand_ins::windowAt(1));
+    viewer.setSound(true);
+
+    MoonlightViewerConfig cfg{};
+    cfg.videoHost = txAddr;
+    cfg.audioHost = txAddr;
+    cfg.codecCode = 0;
+    cfg.width = 1280;
+    cfg.height = 720;
+    cfg.fps = 60;
+    cfg.maxFrameBytes = 65536;
+    cfg.audioChannels = 2;
+    cfg.encryptAudio = true;
+    cfg.riKeyId = 42;
+    std::memcpy(cfg.aesKey.data(), key, AES128_KEY_BYTES);
+
+    const std::array<ThreadRole, 4> roles = {ThreadRole::MediaReceive, ThreadRole::PictureDecode,
+                                             ThreadRole::SoundDecode, ThreadRole::SoundPlay};
+    std::array<uint64_t, 4> before{};
+    for (size_t i = 0; i < roles.size(); ++i) before[i] = counted_heap::takenBy(roles[i]);
+    lockstats::reset();
+
+    ASSERT_TRUE(viewer.start(
+        cfg, std::make_unique<stand_ins::InstantDecoder>(seen),
+        std::make_unique<QueueOutput>(std::make_unique<stand_ins::AskingQueue>(seen), 96)));
+    const uint16_t videoPort = viewer.videoPort();
+    const uint16_t audioPort = viewer.audioPort();
+    ASSERT_GT(videoPort, 0U);
+    ASSERT_GT(audioPort, 0U);
+
+    sockaddr_in videoDst{};
+    videoDst.sin_family = AF_INET;
+    videoDst.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    videoDst.sin_port = htons(videoPort);
+
+    sockaddr_in audioDst = videoDst;
+    audioDst.sin_port = htons(audioPort);
+
+    Aes128Context audioEnc(key);
+    const std::array<uint8_t, 3> opusSilence = {0xE4, 0xFF, 0xFE};
+    uint16_t videoRtpSeq = 1;
+    uint16_t audioRtpSeq = 100;
+    for (uint32_t frame = 1; frame <= 60; ++frame) {
+        // Deliberately drop frame 20 to exercise loss feedback publication on MediaReceive.
+        if (frame != 20U) {
+            std::array<uint8_t, 16 + NV_VIDEO_PACKET_BYTES + 24> pkt{};
+            pkt[0] = 0x90;
+            pkt[1] = 96;
+            dish_bits::storeBe16(pkt.data() + 2, videoRtpSeq++);
+            uint8_t* nv = pkt.data() + 16;
+            dish_bits::storeLe32(nv, static_cast<uint32_t>(videoRtpSeq) << 8U);
+            dish_bits::storeLe32(nv + 4, frame);
+            nv[8] = static_cast<uint8_t>(uint32_t{NV_FLAG_SOF} | uint32_t{NV_FLAG_EOF} |
+                                         uint32_t{NV_FLAG_CONTAINS_PIC_DATA});
+            nv[10] = 0x10;
+            nv[11] = 0;
+            const uint32_t fecInfo = (uint32_t{1} << 22U) | (uint32_t{20} << 4U);
+            dish_bits::storeLe32(nv + 12, fecInfo);
+            uint8_t* pay = pkt.data() + 16 + NV_VIDEO_PACKET_BYTES;
+            pay[3] = frame == 1U ? 2U : 1U;
+            pay[8] = 0x00;
+            pay[9] = 0x00;
+            pay[10] = 0x00;
+            pay[11] = 0x01;
+            pay[12] = frame == 1U ? 0x65 : 0x41;
+            static_cast<void>(sendto(txFd, pkt.data(), pkt.size(), 0,
+                                     reinterpret_cast<const sockaddr*>(&videoDst),
+                                     sizeof(videoDst)));
+        }
+
+        // Send encrypted 5 ms Opus silence packet.
+        uint8_t iv[AES128_BLOCK_BYTES]{};
+        buildAudioIv(cfg.riKeyId, audioRtpSeq, iv);
+        std::array<uint8_t, RTP_BASE_HEADER_BYTES + 16> aPkt{};
+        aPkt[0] = 0x80;
+        aPkt[1] = RTP_PT_AUDIO_OPUS;
+        dish_bits::storeBe16(aPkt.data() + 2, audioRtpSeq++);
+        size_t cLen = 0;
+        ASSERT_TRUE(audioEnc.encryptCbc(iv, opusSilence.data(), opusSilence.size(),
+                                        aPkt.data() + RTP_BASE_HEADER_BYTES, 16, &cLen, true));
+        static_cast<void>(sendto(txFd, aPkt.data(), RTP_BASE_HEADER_BYTES + cLen, 0,
+                                 reinterpret_cast<const sockaddr*>(&audioDst), sizeof(audioDst)));
+
+        if (frame == 25U) viewer.setWindow(stand_ins::windowAt(2));
+        if (frame == 40U) viewer.setSound(false);
+        if (frame == 50U) viewer.setSound(true);
+        static_cast<void>(viewer.read());
+        static_cast<void>(viewer.pollLossFeedback());
+        std::this_thread::sleep_for(3ms);
+    }
+
+    const MoonlightReading reading = viewer.read();
+    EXPECT_GT(reading.framesShown, 20u);
+    EXPECT_GE(reading.framesLost, 1u);
+    EXPECT_GE(seen.bursts.load(), 5);
+
+    viewer.close();
+    ::close(txFd);
+
     const lockstats::Snapshot locks = lockstats::snapshot();
     for (size_t i = 0; i < roles.size(); ++i) {
         for (const lockstats::LockStats& lock : locks.locks) {

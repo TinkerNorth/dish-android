@@ -51,6 +51,7 @@ import com.tinkernorth.dish.core.qr.displayWebAddress
 import com.tinkernorth.dish.core.qr.encodeQrCode
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
+import com.tinkernorth.dish.ui.theme.DishDarkColors
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
 import kotlinx.coroutines.CoroutineScope
@@ -275,5 +276,5 @@ private val URL_FONT_SIZE = 20.sp
 private val URL_LINE_HEIGHT = 28.sp
 private const val QUIET_ZONE_MODULES = 4
 private const val EXTRA_WRAP_CAPACITY = 16
-private val QR_DARK_MODULE_COLOR = Color(0xFF060818)
+private val QR_DARK_MODULE_COLOR = DishDarkColors.background
 private val URL_BREAK_CHARS = setOf('/', '.', '-', '?', '&', '_')

@@ -106,6 +106,33 @@ bool sendPointerFrame(const dish_session::SessionRef& session, const gamepad::To
                       bool rightPressed, bool middlePressed, uint32_t eventTimeMs,
                       int16_t scrollDelta);
 
+// Protocol 7: extended 24B MSG_POINTER (scrollH + eventTimeUs) on v7, falling back to 18B on v5/v6.
+bool sendPointerV7Frame(const dish_session::SessionRef& session, const gamepad::TouchpadState& t,
+                        bool rightPressed, bool middlePressed, uint32_t eventTimeMs,
+                        int16_t scrollV, int16_t scrollH, uint32_t eventTimeUs);
+
+// Protocol 7 desktop/game input messages (0x0019..0x0020); no-op returning false on protocol < 7.
+bool sendKeyboard(const dish_session::SessionRef& session, uint16_t hidUsage, uint8_t flags,
+                  uint8_t modifiers, uint16_t seq, uint32_t eventTimeUs);
+bool sendText(const dish_session::SessionRef& session, uint16_t seq, const uint8_t* utf8,
+              size_t utf8Len);
+bool sendPointerAbs(const dish_session::SessionRef& session, uint16_t normX, uint16_t normY,
+                    uint8_t buttons, uint8_t flags, int16_t wheelV, int16_t wheelH, uint16_t seq,
+                    uint32_t eventTimeUs);
+bool sendPointerRel(const dish_session::SessionRef& session, int16_t dx, int16_t dy,
+                    uint8_t buttons, uint8_t flags, int16_t wheelV, int16_t wheelH,
+                    uint32_t eventTimeUs);
+bool sendTouch(const dish_session::SessionRef& session, uint8_t flags,
+               const dish_wire::TouchContactWire* contacts, size_t count);
+bool sendPen(const dish_session::SessionRef& session, uint8_t eventType, uint8_t toolAndBtns,
+             uint16_t normX, uint16_t normY, uint16_t pressure, int16_t tiltXDeg, int16_t tiltYDeg,
+             uint16_t rotationDeg, uint32_t eventTimeUs);
+bool sendClipboard(const dish_session::SessionRef& session, uint32_t transferId, uint16_t chunkIdx,
+                   uint16_t chunkTotal, uint8_t flags, uint8_t mimeType, const uint8_t* chunk,
+                   size_t chunkLen);
+bool sendSessionMode(const dish_session::SessionRef& session,
+                     const dish_wire::SessionModePayload& mode);
+
 // One 20 ms mono window (dish_audio::AUDIO_FRAME_SAMPLES samples) encoded and sent as
 // MSG_MIC_AUDIO; false when nothing left the device.
 bool sendMicFrame(const dish_session::SessionRef& session, uint8_t idx, const int16_t* pcm);

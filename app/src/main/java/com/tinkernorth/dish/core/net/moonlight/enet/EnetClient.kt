@@ -63,6 +63,10 @@ class EnetClient(
     /** The counters the session logs, so a live run says what the link actually did. */
     val stats: EnetLinkStats get() = EnetLinkStats(acksSent, retransmits, unknownCommands, heldOutOfOrder)
 
+    val acksSentCount: Int get() = acksSent
+    val retransmitsCount: Int get() = retransmits
+    val unknownCommandsCount: Int get() = unknownCommands
+
     // Our peer identity. incomingPeerId is our slot (0); outgoingPeerId is the
     // host's id for us, learned from VERIFY_CONNECT.
     private val incomingPeerId = 0
@@ -93,6 +97,8 @@ class EnetClient(
     private var sampledRtt = false
 
     val roundTripMs: Long? get() = if (sampledRtt) roundTripTimeMs else null
+    val hasSampledRtt: Boolean get() = sampledRtt
+    val sampledRoundTripMs: Long get() = roundTripTimeMs
 
     /**
      * The send time of the oldest reliable command still waiting for its
@@ -208,9 +214,12 @@ class EnetClient(
      * (5000 ms) later. It read as "CLIENT DISCONNECTED about 6.4 seconds in"
      * with controller input flowing right up to the cut.
      */
-    fun onDatagram(datagram: ByteArray): List<ByteArray> {
-        if (datagram.size < EnetProtocol.NO_SENT_TIME_HEADER_LEN) return emptyList()
-        val buf = ByteBuffer.wrap(datagram).order(ByteOrder.BIG_ENDIAN)
+    fun onDatagram(
+        datagram: ByteArray,
+        length: Int = datagram.size,
+    ): List<ByteArray> {
+        if (length < EnetProtocol.NO_SENT_TIME_HEADER_LEN || length > datagram.size) return emptyList()
+        val buf = ByteBuffer.wrap(datagram, 0, length).order(ByteOrder.BIG_ENDIAN)
         val datagramHeader = readDatagramHeader(buf) ?: return emptyList()
         if (!headerIsOurs(datagramHeader)) return emptyList()
 

@@ -372,12 +372,15 @@ set(SCREEN_SOURCES
     "${SATELLITE_CPP}/gf256.cpp"
     "${SATELLITE_CPP}/shard_rebuild.cpp"
     "${SATELLITE_CPP}/frame_store.cpp"
+    "${SATELLITE_CPP}/cursor_mailbox.cpp"
     "${SATELLITE_CPP}/lane_receiver.cpp"
     "${SATELLITE_CPP}/sound_decoder.cpp"
     "${SATELLITE_CPP}/sound_thread.cpp"
     "${SATELLITE_CPP}/picture_thread.cpp"
     "${SATELLITE_CPP}/waiting_decoder.cpp"
     "${SATELLITE_CPP}/queue_output.cpp"
+    "${SATELLITE_CPP}/moonlight_crypto.cpp"
+    "${SATELLITE_CPP}/moonlight_media.cpp"
 )
 # The socket and its thread sleep on ppoll and an eventfd and read with recvmmsg, as Android can.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -402,7 +405,8 @@ set(SCREEN_UNIT_TESTS replay_window_test media_crypto_test screen_wire_test shar
     spsc_ring_test stream_clock_test frame_store_test lane_receiver_test
     sound_playback_test sound_callbacks_test picture_thread_test decoder_load_test
     viewer_behind_test viewer_identity_test codec_keys_test
-    media_path_test waiting_decoder_test queue_output_test)
+    media_path_test waiting_decoder_test queue_output_test
+    audio_resampler_test moonlight_media_test protocol7_wire_test)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     list(APPEND SCREEN_UNIT_TESTS media_loopback_test screen_viewer_test viewer_shortage_test)
 endif()

@@ -84,3 +84,33 @@ TEST(SoundCallbackPool, LendsAReturnedOneAgainAndNeverOneTwice) {
     EXPECT_EQ(&pool.borrow(), first);
     EXPECT_EQ(pool.size(), 2u);
 }
+
+TEST(SoundCallbacks, DetachedSurroundZeroesAllChannelsAndDownmixes51ToStereo) {
+    SoundCallbacks callbacks;
+    PlaybackBuffer buf6(6);
+    dish_hot::WorkerWake wake;
+
+    // Native 5.1 attach then detach must zero all 6 * FRAMES samples (never leaving tail garbage).
+    callbacks.attach(buf6, wake, false);
+    callbacks.detach();
+    std::vector<int16_t> surroundOut(FRAMES * 6, 77);
+    callbacks.onData(surroundOut.data(), FRAMES);
+    for (const int16_t s : surroundOut) EXPECT_EQ(s, 0);
+
+    // Stereo fallback downmix folds Android 5.1 [FL, FR, C, LFE, RL, RR] into 2 channels cleanly.
+    std::vector<int16_t> pkt(PlaybackBuffer::MIN_DEPTH_FRAMES * 6, 0);
+    for (size_t f = 0; f < PlaybackBuffer::MIN_DEPTH_FRAMES; ++f) {
+        pkt[f * 6 + 0] = 1000; // FL
+        pkt[f * 6 + 1] = 2000; // FR
+        pkt[f * 6 + 2] = 1000; // C (~707 added to both L and R)
+        pkt[f * 6 + 4] = 400;  // RL (~283 added to L)
+        pkt[f * 6 + 5] = 400;  // RR (~283 added to R)
+    }
+    buf6.add(pkt.data(), PlaybackBuffer::MIN_DEPTH_FRAMES);
+    callbacks.attach(buf6, wake, true);
+    Burst stereoOut{};
+    callbacks.onData(stereoOut.data(), FRAMES);
+    EXPECT_NEAR(stereoOut[0], 1990, 15);
+    EXPECT_NEAR(stereoOut[1], 2990, 15);
+    callbacks.detach();
+}

@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <optional>
 
+#include "cursor_mailbox.h"
 #include "frame_store.h"
 #include "media_crypto.h"
 #include "replay_window.h"
@@ -63,7 +64,8 @@ class LaneReceiver {
 
     // Throws when there is not enough memory for the stream's frames.
     LaneReceiver(const StreamOffer& offer, const StreamKeys& keys, DecoderLink& decoder,
-                 SoundLink& sound, ViewerCounters& counters, const LanePort& port);
+                 SoundLink& sound, ViewerCounters& counters, const LanePort& port,
+                 CursorMailbox* cursor = nullptr);
     LaneReceiver(const LaneReceiver&) = delete;
     LaneReceiver& operator=(const LaneReceiver&) = delete;
 
@@ -119,6 +121,7 @@ class LaneReceiver {
     SoundLink& sound_;
     ViewerCounters& counters_;
     LanePort port_;
+    CursorMailbox* cursor_ = nullptr;
     MediaSeal up_;
     MediaSeal down_;
     bool armed_ = false;

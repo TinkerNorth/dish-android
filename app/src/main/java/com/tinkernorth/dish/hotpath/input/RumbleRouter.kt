@@ -25,6 +25,9 @@ import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.ThreadFactory
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicIntegerArray
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicLongArray
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -53,17 +56,28 @@ internal class DirectHapticExecutor : Executor {
     override fun execute(command: Runnable) = command.run()
 }
 
-// Coalesced desired rumble command per vibrator target (Phone or a Framework InputDevice) so
-// high-rate rumble frames never queue Binder IPC onto the feedback dispatch thread.
-private class PendingHapticSlot(
-    val isPhone: Boolean,
-    val deviceId: Int,
-) {
-    var dirty: Boolean = false
-    var cancel: Boolean = false
-    var strong: Int = 0
-    var weak: Int = 0
-    var durationMs: Long = 0L
+// Lock-free 64-bit packed haptic command: non-zero whenever pending.
+// Bit 63: dirty sentinel (always 1) | Bit 62: cancel | Bits 32..47: durationMs |
+// Bits 16..31: strong | Bits 0..15: weak.
+private const val HAPTIC_FLAG_DIRTY: Long = 1L shl 63
+private const val HAPTIC_FLAG_CANCEL: Long = 1L shl 62
+private const val HAPTIC_DURATION_SHIFT = 32
+private const val HAPTIC_STRONG_SHIFT = 16
+private const val HAPTIC_U16_MASK = 0xFFFFL
+private const val MAX_FRAMEWORK_SLOTS = 16
+private const val UNASSIGNED_DEVICE_ID = Int.MIN_VALUE
+
+private fun packHapticCommand(
+    cancel: Boolean,
+    strong: Int,
+    weak: Int,
+    durationMs: Long,
+): Long {
+    val flags = if (cancel) HAPTIC_FLAG_DIRTY or HAPTIC_FLAG_CANCEL else HAPTIC_FLAG_DIRTY
+    val durBits = (durationMs and HAPTIC_U16_MASK) shl HAPTIC_DURATION_SHIFT
+    val strongBits = (strong.toLong() and HAPTIC_U16_MASK) shl HAPTIC_STRONG_SHIFT
+    val weakBits = weak.toLong() and HAPTIC_U16_MASK
+    return flags or durBits or strongBits or weakBits
 }
 
 @Singleton
@@ -98,11 +112,14 @@ class RumbleRouter
             hapticExecutor = Executors.newSingleThreadExecutor(HapticWorkerThreadFactory()),
         )
 
-        // Small coalescing mailbox for Phone + Framework Binder vibrators; DirectUsb bypasses it
-        // entirely and posts straight to the native lock-free OutputWorker with native durationMs.
-        private val hapticLock = Any()
-        private val phoneHapticSlot = PendingHapticSlot(isPhone = true, deviceId = 0)
-        private val frameworkHapticSlots = ArrayList<PendingHapticSlot>(INITIAL_FRAMEWORK_SLOTS)
+        // Lock-free coalescing mailbox for Phone + Framework Binder vibrators; DirectUsb bypasses
+        // it entirely and posts straight to the native lock-free OutputWorker with native durationMs.
+        private val phonePending = AtomicLong(0L)
+        private val frameworkDeviceIds =
+            AtomicIntegerArray(MAX_FRAMEWORK_SLOTS).apply {
+                for (i in 0 until MAX_FRAMEWORK_SLOTS) set(i, UNASSIGNED_DEVICE_ID)
+            }
+        private val frameworkPending = AtomicLongArray(MAX_FRAMEWORK_SLOTS)
         private val drainScheduled = AtomicBoolean(false)
         private val drainHapticsRunnable = Runnable(::drainHaptics)
 
@@ -257,75 +274,89 @@ class RumbleRouter
             weak: Int,
             durationMs: Long,
         ) {
-            synchronized(hapticLock) {
-                val slot = if (isPhone) phoneHapticSlot else frameworkSlotLocked(deviceId)
-                slot.cancel = cancel
-                slot.strong = strong
-                slot.weak = weak
-                slot.durationMs = durationMs
-                slot.dirty = true
+            val packed = packHapticCommand(cancel, strong, weak, durationMs)
+            if (isPhone) {
+                phonePending.set(packed)
+            } else {
+                val slot = findOrClaimFrameworkSlot(deviceId)
+                if (slot < 0) return
+                frameworkPending.set(slot, packed)
             }
             if (drainScheduled.compareAndSet(false, true)) {
                 hapticExecutor.execute(drainHapticsRunnable)
             }
         }
 
-        private fun frameworkSlotLocked(deviceId: Int): PendingHapticSlot {
-            for (i in frameworkHapticSlots.indices) {
-                val existing = frameworkHapticSlots[i]
-                if (existing.deviceId == deviceId) return existing
+        private fun findOrClaimFrameworkSlot(deviceId: Int): Int {
+            for (i in 0 until MAX_FRAMEWORK_SLOTS) {
+                val current = frameworkDeviceIds.get(i)
+                if (current == deviceId) return i
+                if (current == UNASSIGNED_DEVICE_ID &&
+                    frameworkDeviceIds.compareAndSet(i, UNASSIGNED_DEVICE_ID, deviceId)
+                ) {
+                    return i
+                }
+                if (frameworkDeviceIds.get(i) == deviceId) return i
             }
-            val created = PendingHapticSlot(isPhone = false, deviceId = deviceId)
-            frameworkHapticSlots.add(created)
-            return created
+            return -1
         }
 
-        // Runs on hapticExecutor: copies one dirty slot at a time under hapticLock and performs the
-        // Android Vibrator/VibratorManager Binder IPC outside the lock.
+        // Runs on hapticExecutor: atomically exchanges packed haptic commands without locking and
+        // performs the Android Vibrator/VibratorManager Binder IPC directly.
         private fun drainHaptics() {
             while (true) {
-                var isPhone = false
-                var deviceId = 0
-                var cancel = false
-                var strong = 0
-                var weak = 0
-                var durationMs = 0L
-                var found = false
-                synchronized(hapticLock) {
-                    if (phoneHapticSlot.dirty) {
-                        phoneHapticSlot.dirty = false
-                        isPhone = true
-                        cancel = phoneHapticSlot.cancel
-                        strong = phoneHapticSlot.strong
-                        weak = phoneHapticSlot.weak
-                        durationMs = phoneHapticSlot.durationMs
-                        found = true
-                    } else {
-                        for (i in frameworkHapticSlots.indices) {
-                            val slot = frameworkHapticSlots[i]
-                            if (slot.dirty) {
-                                slot.dirty = false
-                                isPhone = false
-                                deviceId = slot.deviceId
-                                cancel = slot.cancel
-                                strong = slot.strong
-                                weak = slot.weak
-                                durationMs = slot.durationMs
-                                found = true
-                                break
-                            }
-                        }
-                    }
-                    if (!found) {
-                        drainScheduled.set(false)
-                        return
+                var didWork = false
+                val phoneCmd = phonePending.getAndSet(0L)
+                if (phoneCmd != 0L) {
+                    didWork = true
+                    applyPhoneHaptic(phoneCmd)
+                }
+                for (i in 0 until MAX_FRAMEWORK_SLOTS) {
+                    val devId = frameworkDeviceIds.get(i)
+                    if (devId == UNASSIGNED_DEVICE_ID) continue
+                    val cmd = frameworkPending.getAndSet(i, 0L)
+                    if (cmd != 0L) {
+                        didWork = true
+                        applyFrameworkHaptic(devId, cmd)
                     }
                 }
-                if (isPhone) {
-                    if (cancel) cancelPhone() else actuatePhone(strong, weak, durationMs)
-                } else {
-                    if (cancel) cancelFramework(deviceId) else actuateFramework(deviceId, strong, weak, durationMs)
+                if (!didWork) {
+                    drainScheduled.set(false)
+                    if (!hasPendingHaptics() || !drainScheduled.compareAndSet(false, true)) return
                 }
+            }
+        }
+
+        private fun hasPendingHaptics(): Boolean {
+            if (phonePending.get() != 0L) return true
+            for (i in 0 until MAX_FRAMEWORK_SLOTS) {
+                if (frameworkPending.get(i) != 0L) return true
+            }
+            return false
+        }
+
+        private fun applyPhoneHaptic(cmd: Long) {
+            if ((cmd and HAPTIC_FLAG_CANCEL) != 0L) {
+                cancelPhone()
+            } else {
+                val strong = ((cmd ushr HAPTIC_STRONG_SHIFT) and HAPTIC_U16_MASK).toInt()
+                val weak = (cmd and HAPTIC_U16_MASK).toInt()
+                val durationMs = (cmd ushr HAPTIC_DURATION_SHIFT) and HAPTIC_U16_MASK
+                actuatePhone(strong, weak, durationMs)
+            }
+        }
+
+        private fun applyFrameworkHaptic(
+            deviceId: Int,
+            cmd: Long,
+        ) {
+            if ((cmd and HAPTIC_FLAG_CANCEL) != 0L) {
+                cancelFramework(deviceId)
+            } else {
+                val strong = ((cmd ushr HAPTIC_STRONG_SHIFT) and HAPTIC_U16_MASK).toInt()
+                val weak = (cmd and HAPTIC_U16_MASK).toInt()
+                val durationMs = (cmd ushr HAPTIC_DURATION_SHIFT) and HAPTIC_U16_MASK
+                actuateFramework(deviceId, strong, weak, durationMs)
             }
         }
 
@@ -528,7 +559,6 @@ internal fun rumbleSafeDurationMs(durationMs: Int): Int {
 private const val WIRE_MAGNITUDE_MAX = 65535
 private const val MOTOR_MAX = 255
 private const val ROUND_HALF = WIRE_MAGNITUDE_MAX / 2
-private const val INITIAL_FRAMEWORK_SLOTS = 4
 
 internal const val RUMBLE_MAX_MS = 1500
 

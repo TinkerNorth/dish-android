@@ -29,15 +29,24 @@ constexpr const char* KEY_COLOR_RANGE = "color-range";
 constexpr const char* KEY_COLOR_TRANSFER = "color-transfer";
 constexpr int32_t REALTIME = 0;
 constexpr int LOW_LATENCY_API = 30;
+constexpr int CHANGE_FRAME_RATE_STRATEGY_API = 31;
+constexpr int8_t CHANGE_FRAME_RATE_ALWAYS = 1;
 
 constexpr int64_t NS_PER_SECOND = 1'000'000'000;
 
 using SetFrameRate = int32_t (*)(ANativeWindow*, float, int8_t);
+using SetFrameRateWithChangeStrategy = int32_t (*)(ANativeWindow*, float, int8_t, int8_t);
 using SetBuffersDataSpace = int32_t (*)(ANativeWindow*, int32_t);
 
 SetFrameRate findSetFrameRate() {
     static const auto found =
         reinterpret_cast<SetFrameRate>(dlsym(RTLD_DEFAULT, "ANativeWindow_setFrameRate"));
+    return found;
+}
+
+SetFrameRateWithChangeStrategy findSetFrameRateWithChangeStrategy() {
+    static const auto found = reinterpret_cast<SetFrameRateWithChangeStrategy>(
+        dlsym(RTLD_DEFAULT, "ANativeWindow_setFrameRateWithChangeStrategy"));
     return found;
 }
 
@@ -49,6 +58,15 @@ SetBuffersDataSpace findSetBuffersDataSpace() {
 
 void applyFrameRate(ANativeWindow* window, const int32_t framesPerSecond, const int apiLevel) {
     if (window == nullptr || framesPerSecond <= 0 || apiLevel < LOW_LATENCY_API) return;
+    if (apiLevel >= CHANGE_FRAME_RATE_STRATEGY_API) {
+        if (const SetFrameRateWithChangeStrategy setStrategy = findSetFrameRateWithChangeStrategy();
+            setStrategy != nullptr) {
+            setStrategy(window, static_cast<float>(framesPerSecond),
+                        ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
+                        CHANGE_FRAME_RATE_ALWAYS);
+            return;
+        }
+    }
     const SetFrameRate setFrameRate = findSetFrameRate();
     if (setFrameRate == nullptr) return;
     setFrameRate(window, static_cast<float>(framesPerSecond),

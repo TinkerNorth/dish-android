@@ -31,6 +31,12 @@ data class ScreenApp(
     val closing: Boolean = false,
     // Optional D-96 close lifecycle state ("none", "closing", "stillRunning").
     val closeState: String? = null,
+    // Protocol 7 library & box-art metadata (D-99).
+    val hasArt: Boolean = false,
+    val artEtag: String? = null,
+    val source: String? = null,
+    val category: String? = null,
+    val closable: Boolean = true,
 ) {
     val isStillRunning: Boolean get() = closeState == CLOSE_STATE_STILL_RUNNING
 }
@@ -77,11 +83,34 @@ enum class VideoCodec(
     val wire: String,
     val mime: String,
 ) {
+    AV1("av1", "video/av01"),
     HEVC("hevc", "video/hevc"),
     H264("h264", "video/avc"),
 }
 
 internal fun videoCodecOf(wire: String): VideoCodec? = VideoCodec.entries.firstOrNull { it.wire == wire }
+
+enum class ChromaSubsampling(
+    val wire: String,
+) {
+    YUV_420("420"),
+    YUV_444("444"),
+}
+
+internal fun chromaSubsamplingOf(wire: String?): ChromaSubsampling =
+    if (wire == ChromaSubsampling.YUV_444.wire) ChromaSubsampling.YUV_444 else ChromaSubsampling.YUV_420
+
+enum class SessionMode(
+    val wire: String,
+    val wireCode: Int,
+) {
+    DESKTOP("desktop", 0),
+    GAME("game", 1),
+}
+
+fun sessionModeOf(wire: String?): SessionMode? = SessionMode.entries.firstOrNull { it.wire.equals(wire, ignoreCase = true) }
+
+fun sessionModeOfCode(code: Int): SessionMode = if (code == SessionMode.GAME.wireCode) SessionMode.GAME else SessionMode.DESKTOP
 
 enum class MediaCipher(
     val wire: String,
@@ -103,8 +132,10 @@ data class StreamVideo(
     val displayMode: HostDisplayStrategy? = null,
     val virtualRefreshHz: Int? = null,
     val cursorChannel: Boolean = false,
+    val chroma: ChromaSubsampling = ChromaSubsampling.YUV_420,
 ) {
     val isHdr10: Boolean get() = hdr == StreamHdrProfile.HDR10
+    val isChroma444: Boolean get() = chroma == ChromaSubsampling.YUV_444
 }
 
 // Live host-reported per-stage telemetry snapshot from GET /api/screen stream.telemetry.
@@ -172,6 +203,7 @@ data class ScreenStream(
     val captureStrategy: String? = null,
     val soundStrategy: HostSoundStrategy? = null,
     val telemetry: StreamTelemetry? = null,
+    val audioChannels: Int = SOUND_CHANNELS,
 )
 
 // Why a viewing ended. The number is the lane's END reason, the word the state's.
@@ -223,6 +255,21 @@ data class ScreenState(
     val audio: ScreenSound = ScreenSound(),
     val stream: ScreenStream? = null,
     val ended: EndedViewing? = null,
+    val sessionMode: SessionMode? = null,
+)
+
+data class ScreenLibrary(
+    val apps: List<ScreenApp> = emptyList(),
+)
+
+data class HostProbeIdentity(
+    val name: String,
+    val machineId: String,
+    val protocolVersion: Int,
+    val udpPort: Int,
+    val httpPort: Int,
+    val macAddress: String? = null,
+    val macAddresses: List<String> = emptyList(),
 )
 
 data class CastTarget(

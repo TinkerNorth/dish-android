@@ -32,12 +32,12 @@
     <color name="dish_pulse_fill">#1FB83B77</color>
     <color name="dish_brand_glyph">#FF2F7E96</color>
     <color name="dish_scrim">#8F060818</color>
-    <color name="dish_picture_ground">#FF000000</color>
     <color name="dish_hover_wash">#140C1430</color>
     <color name="dish_press_wash">#1F0C1430</color>
     <color name="dish_dim_background">#FF000000</color>
     <color name="dish_dim_text">#FF8F8A80</color>
     <color name="dish_dim_card">#FF0A0E1C</color>
+    <color name="dish_picture_ground">#FF000000</color>
     <color name="dish_pad_face_green">#FF7DB82A</color>
     <color name="dish_pad_face_red">#FFE8492F</color>
     <color name="dish_pad_face_blue">#FF1E9BEA</color>
@@ -108,6 +108,9 @@
     <integer name="dish_duration_busy">1200</integer>
     <integer name="dish_duration_toast">4000</integer>
     <dimen name="dish_target">48dp</dimen>
+    <dimen name="dish_tv_focus_ring">3dp</dimen>
+    <dimen name="dish_handheld_nav_bar">48dp</dimen>
+    <dimen name="dish_handheld_prompt_bar">36dp</dimen>
     <dimen name="dish_status_dot">8dp</dimen>
     <dimen name="dish_glyph_sm">16dp</dimen>
     <dimen name="dish_glyph_md">20dp</dimen>
@@ -131,9 +134,17 @@
     <dimen name="dish_desktop_card_width">340dp</dimen>
     <dimen name="dish_setup_column">600dp</dimen>
     <dimen name="dish_floating_bar_max_width">520dp</dimen>
+    <dimen name="dish_tv_safe_x_apple">90dp</dimen>
+    <dimen name="dish_tv_safe_y_apple">60dp</dimen>
+    <dimen name="dish_tv_safe_x_android">48dp</dimen>
+    <dimen name="dish_tv_safe_y_android">27dp</dimen>
+    <dimen name="dish_tv_drawer_width">380dp</dimen>
+    <dimen name="dish_handheld_drawer_width">340dp</dimen>
     <item name="dish_opacity_hover" format="float" type="dimen">0.08</item>
     <item name="dish_opacity_pressed" format="float" type="dimen">0.12</item>
     <item name="dish_opacity_dragged" format="float" type="dimen">0.16</item>
     <item name="dish_opacity_disabled" format="float" type="dimen">0.38</item>
     <item name="dish_press_scale" format="float" type="dimen">0.97</item>
+    <item name="dish_tv_focus_scale" format="float" type="dimen">1.07</item>
+    <item name="dish_handheld_focus_scale" format="float" type="dimen">1.04</item>
 </resources>

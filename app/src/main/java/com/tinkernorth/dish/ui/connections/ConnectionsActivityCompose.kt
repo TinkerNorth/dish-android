@@ -255,14 +255,13 @@ private fun ConnectionsActivityOverlays(
         }
     if (holder.showAddSheet) {
         val editing = editingId != null
-        val isTv = LocalIsTelevision.current
         AddByAddressModalSheet(
-            initialKind = if (isTv) AddHostTargetKind.SATELLITE else prefill?.kind ?: AddHostTargetKind.SATELLITE,
+            initialKind = prefill?.kind ?: AddHostTargetKind.SATELLITE,
             initialHostPort = prefill?.host.orEmpty(),
             initialUdpPort = prefill?.udpPort.orEmpty(),
             titleRes = if (editing) R.string.edit_address_title else R.string.dish_custom_connection,
             submitLabelRes = if (editing) R.string.edit_address_save else R.string.dish_connect,
-            lockKind = editing || isTv,
+            lockKind = editing,
             onSubmitSatellite = submitSatellite,
             onSubmitMoonlight = submitMoonlight,
             onDismiss = holder::dismissAddressSheet,

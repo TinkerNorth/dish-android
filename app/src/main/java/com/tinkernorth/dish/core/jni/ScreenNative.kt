@@ -38,6 +38,7 @@ object ScreenNative {
     const val SLOT_COUNT = 22
 
     // The numbers openStream takes, in screen_jni.cpp's order.
+    // OPEN_IS_HEVC carries codec selector: 0 = H.264, 1 = HEVC, 2 = AV1.
     const val OPEN_REPORT_EVERY_FRAMES = 0
     const val OPEN_MAX_FRAME_BYTES = 1
     const val OPEN_IS_HEVC = 2
@@ -48,7 +49,26 @@ object ScreenNative {
     const val OPEN_SOUND_BURST_FRAMES = 7
     const val OPEN_IS_HDR10 = 8
     const val OPEN_ALLOW_HDR10 = 9
-    const val OPEN_COUNT = 10
+    const val OPEN_AUDIO_CHANNELS = 10
+    const val OPEN_COUNT = 11
+
+    const val CODEC_H264 = 0
+    const val CODEC_HEVC = 1
+    const val CODEC_AV1 = 2
+
+    const val CURSOR_VISIBLE_SLOT = 0
+    const val CURSOR_STANDARD_SHAPE_SLOT = 1
+    const val CURSOR_STANDARD_SHAPE_ID_SLOT = 2
+    const val CURSOR_SHAPE_GEN_SLOT = 3
+    const val CURSOR_X_SLOT = 4
+    const val CURSOR_Y_SLOT = 5
+    const val CURSOR_HOTSPOT_X_SLOT = 6
+    const val CURSOR_HOTSPOT_Y_SLOT = 7
+    const val CURSOR_WIDTH_SLOT = 8
+    const val CURSOR_HEIGHT_SLOT = 9
+    const val CURSOR_RGBA_BYTES_SLOT = 10
+    const val CURSOR_UPDATE_SEQ_SLOT = 11
+    const val CURSOR_SLOT_COUNT = 12
 
     // Whether this CPU runs AES-256-GCM in hardware, the only way it is ever run.
     external fun hasHardwareAes(): Boolean
@@ -104,6 +124,16 @@ object ScreenNative {
         handle: Int,
         into: LongArray,
     )
+
+    // Returns true when cursor state changed since `lastUpdateSeq`; skips RGBA copy when
+    // `shapeGen == lastShapeGen` so 60 Hz position-only polling performs zero pixel copies.
+    external fun readCursor(
+        handle: Int,
+        lastUpdateSeq: Long,
+        lastShapeGen: Int,
+        metaInto: LongArray,
+        rgbaInto: ByteArray?,
+    ): Boolean
 
     external fun closeViewer(handle: Int)
 }

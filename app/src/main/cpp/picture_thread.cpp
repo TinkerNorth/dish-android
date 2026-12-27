@@ -4,6 +4,7 @@
 #include "picture_thread.h"
 
 #include <algorithm>
+#include <time.h>
 #include <utility>
 
 #include "viewer_thread.h"
@@ -13,14 +14,27 @@ namespace dish_screen {
 namespace {
 
 constexpr uint64_t US_PER_MS = 1000;
+constexpr int64_t NS_PER_SECOND = 1'000'000'000LL;
+constexpr uint32_t MIN_ADPF_FPS = 30;
+
+int64_t threadCpuTimeNs() noexcept {
+#if defined(CLOCK_THREAD_CPUTIME_ID)
+    timespec ts{};
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) == 0) {
+        return static_cast<int64_t>(ts.tv_sec) * NS_PER_SECOND + static_cast<int64_t>(ts.tv_nsec);
+    }
+#endif
+    return 0;
+}
 
 } // namespace
 
 PictureThread::PictureThread(DecoderLink& link, ViewerCounters& counters, const StreamClock& clock,
                              WindowMailbox& windows, std::unique_ptr<PictureDecoder> decoder,
-                             DecoderLadder& ladder)
+                             DecoderLadder& ladder, const uint32_t targetFps)
     : link_(link), counters_(counters), clock_(clock), windows_(windows),
-      decoder_(std::move(decoder)), ladder_(ladder) {}
+      decoder_(std::move(decoder)), ladder_(ladder),
+      targetFrameNs_(NS_PER_SECOND / static_cast<int64_t>(std::max(targetFps, MIN_ADPF_FPS))) {}
 
 PictureThread::~PictureThread() { stop(); }
 
@@ -62,9 +76,12 @@ uint32_t PictureThread::sleepMs() const noexcept {
 
 void PictureThread::run() noexcept {
     enterViewerThread("media-picture", ThreadRole::PictureDecode);
+    adpf_.startForCurrentThread(targetFrameNs_);
     life_ = link_.life.load(std::memory_order_relaxed);
     counters_.decoderSpent.store(isSpent(), std::memory_order_relaxed);
     while (!stopping_.load(std::memory_order_seq_cst)) {
+        const bool hadWork = !events_.outputs.empty() || !link_.ready.empty();
+        const int64_t cpuStartNs = hadWork ? threadCpuTimeNs() : 0;
         takeWindow();
         if (events_.hasFailed.load(std::memory_order_seq_cst)) endRun(Ending::Failed);
         showNewest();
@@ -73,9 +90,14 @@ void PictureThread::run() noexcept {
         if (!running_) discardAll();
         feed();
         judgeTheLoad();
+        if (hadWork && cpuStartNs > 0) {
+            const int64_t cpuEndNs = threadCpuTimeNs();
+            if (cpuEndNs > cpuStartNs) { adpf_.reportActualWorkDuration(cpuEndNs - cpuStartNs); }
+        }
         events_.wake.sleepUnlessFor([this] { return hasWork(); }, sleepMs());
     }
     stopDecoder();
+    adpf_.close();
     windows_.endReading(window_);
 }
 

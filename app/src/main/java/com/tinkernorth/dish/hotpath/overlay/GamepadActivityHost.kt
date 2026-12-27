@@ -3,7 +3,8 @@
 package com.tinkernorth.dish.hotpath.overlay
 
 import android.os.Build
-import android.os.PowerManager
+import android.os.PerformanceHintManager
+import android.os.Process
 import android.os.SystemClock
 import android.view.Display
 import android.view.InputDevice
@@ -19,6 +20,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.tinkernorth.dish.composer.CapabilityComposer
 import com.tinkernorth.dish.composer.PhysicalReachabilityComposer
 import com.tinkernorth.dish.composer.PlayComposer
+import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.core.jni.PhysicalSlotNative
 import com.tinkernorth.dish.databinding.OverlayLowPowerChipBinding
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
@@ -60,6 +62,7 @@ class GamepadActivityHost(
     private var unbufferedJoystickRequested = false
     private var performanceHintsApplied = false
     private var useSustainedPerformance = false
+    private var adpfSession: PerformanceHintManager.Session? = null
     private val screenHold = MutableStateFlow(false)
     private val pictureStill = MutableStateFlow(false)
     private var pictureTargetFps: Int? = null
@@ -87,10 +90,9 @@ class GamepadActivityHost(
     }
 
     fun install(notifications: DishNotifications? = null) {
-        if (!isTelevision) {
-            padTouchpad.install()
-            activity.lifecycle.addObserver(padTouchpad)
-        } else {
+        padTouchpad.install()
+        activity.lifecycle.addObserver(padTouchpad)
+        if (isTelevision) {
             lowPowerManager.suppressStreamingHint()
         }
         observeScreenHold()
@@ -120,6 +122,7 @@ class GamepadActivityHost(
 
     fun cancelDimOnStop() {
         lowPowerManager.cancel()
+        closeAdpfSession()
     }
 
     fun setDimTimeout(timeout: DimTimeout) {
@@ -150,7 +153,6 @@ class GamepadActivityHost(
     }
 
     fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (isTelevision) return false
         if (!acceptsGamepadKey(event.source, event.deviceId, gamepadRegistry.knownPadIds())) return false
         if (inputTiming.enabled) inputTiming.record(event.deviceId, event.eventTime, SystemClock.uptimeMillis())
         PhysicalSlotNative.processGamepadKeyEvent(
@@ -163,7 +165,6 @@ class GamepadActivityHost(
     }
 
     fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-        if (isTelevision) return false
         // A captured touchpad's fingers come this way too (see PadTouchpadCapture) and are
         // the pad's, never a stick: taken first, before the joystick fold below could read
         // their coordinates as axes.
@@ -248,13 +249,28 @@ class GamepadActivityHost(
     }
 
     private fun applyPerformanceWindowHints() {
-        val powerManager = activity.getSystemService(PowerManager::class.java)
-        // Only full-screen play surfaces opt into sustained clocks (D-82); UI activities keep
-        // boost clocks available for smooth 60/120fps scrolling.
-        if (useSustainedPerformance && powerManager?.isSustainedPerformanceModeSupported == true) {
-            window.setSustainedPerformanceMode(true)
-        }
+        // Adopt ADPF PerformanceHintManager on API 31+ instead of setSustainedPerformanceMode(true),
+        // which throttles/caps CPU & GPU clocks on many Android devices (D-101 [P0-A4]).
+        if (useSustainedPerformance) startAdpfSession()
         applyDisplayModeHint()
+    }
+
+    private fun startAdpfSession() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || adpfSession != null) return
+        val manager = activity.getSystemService(PerformanceHintManager::class.java) ?: return
+        val targetFps = (pictureTargetFps ?: 60).coerceAtLeast(30)
+        val targetDurationNs = 1_000_000_000L / targetFps.toLong()
+        adpfSession =
+            runCatching {
+                manager.createHintSession(intArrayOf(Process.myTid()), targetDurationNs)
+            }.getOrNull()
+    }
+
+    private fun closeAdpfSession() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            bestEffort { adpfSession?.close() }
+        }
+        adpfSession = null
     }
 
     private fun applyDisplayModeHint() {

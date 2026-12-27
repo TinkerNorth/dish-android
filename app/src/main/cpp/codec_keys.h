@@ -19,18 +19,31 @@ struct VendorKey {
     int32_t value;
 };
 
-inline constexpr std::array<VendorKey, 15> VENDOR_KEYS = {{
+inline constexpr std::array<VendorKey, 28> VENDOR_KEYS = {{
     {"c2.qti.", "vendor.qti-ext-dec-low-latency.enable", 1},
     {"OMX.qcom.", "vendor.qti-ext-dec-low-latency.enable", 1},
     {"c2.qti.", "vendor.qti-ext-dec-picture-order.enable", 1},
     {"OMX.qcom.", "vendor.qti-ext-dec-picture-order.enable", 1},
     {"c2.exynos.", "vendor.rtc-ext-dec-low-latency.enable", 1},
     {"OMX.Exynos.", "vendor.rtc-ext-dec-low-latency.enable", 1},
+    {"c2.sec.", "vendor.rtc-ext-dec-low-latency.enable", 1},
     {"OMX.MTK.", "vdec-lowlatency", 1},
+    {"c2.mtk.", "vendor.mtk.vdec.low.latency.mode", 1},
+    {"c2.mtk.", "vdec-lowlatency", 1},
     {"c2.mtk.", "vendor.mtk-codec2.low-latency-mode", 1},
     {"c2.mtk.", "vendor.mtk-codec2.game-mode", 1},
     {"OMX.amlogic.", "vendor.low-latency.enable", 1},
     {"OMX.amlogic.", "vdec-lowlatency", 1},
+    {"c2.amlogic.avc.", "vendor.low-latency.enable", 1},
+    {"c2.amlogic.avc.", "vdec-lowlatency", 1},
+    {"c2.amlogic.av1.", "vendor.low-latency.enable", 1},
+    {"c2.amlogic.av1.", "vdec-lowlatency", 1},
+    {"OMX.Nvidia.", "vendor.low-latency.enable", 1},
+    {"c2.nvidia.", "vendor.low-latency.enable", 1},
+    {"c2.rk.", "vendor.low-latency.enable", 1},
+    {"OMX.rk.", "vendor.low-latency.enable", 1},
+    {"c2.brcm.", "vendor.low-latency.enable", 1},
+    {"c2.img.", "vendor.low-latency.enable", 1},
     {"OMX.hisi.", "vendor.hisi-ext-low-latency-video-dec.video-scene-for-low-latency-req", 1},
     {"OMX.hisi.", "vendor.hisi-ext-low-latency-video-dec.video-scene-for-low-latency-rdy", -1},
     {"c2.hisi.", "vendor.hisi-ext-low-latency-video-dec.video-scene-for-low-latency-req", 1},
@@ -135,11 +148,13 @@ constexpr Eagerness eagernessAt(const std::string_view decoderName, const uint32
     }
 }
 
-inline constexpr int32_t MAX_OPERATING_RATE = 240;
+// Short.MAX_VALUE asks the VPU for maximum clock/throughput; decoders that reject it step down
+// automatically via the Eagerness fallback ladder (VendorOperatingRate -> Vendor -> Platform).
+inline constexpr int32_t MAX_OPERATING_RATE = 32767;
 
 constexpr int32_t operatingRateFor(const int32_t framesPerSecond) noexcept {
     if (framesPerSecond <= 0) return 0;
-    return framesPerSecond > MAX_OPERATING_RATE / 2 ? MAX_OPERATING_RATE : framesPerSecond * 2;
+    return MAX_OPERATING_RATE;
 }
 
 // Explicit SDR and HDR10 colour keys matching Android MediaFormat and protocol contract.

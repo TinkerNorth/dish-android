@@ -7,12 +7,17 @@
 #include <cstring>
 
 #include <opus.h>
+#include <opus_multistream.h>
 
 namespace dish_screen {
 
 namespace {
 
 constexpr size_t JOIN_FRAMES = 48; // 1 ms
+
+// RFC 7845 Mapping Family 1 channel mappings for 5.1 (6 ch) and 7.1 (8 ch) surround.
+constexpr std::array<unsigned char, 6> MAP_51 = {0, 4, 1, 2, 3, 5};
+constexpr std::array<unsigned char, 8> MAP_71 = {0, 6, 1, 2, 3, 4, 5, 7};
 
 // Null when there is no memory for one.
 ::OpusDecoder* makeOpusDecoder() noexcept {
@@ -21,16 +26,45 @@ constexpr size_t JOIN_FRAMES = 48; // 1 ms
                                static_cast<int>(SOUND_CHANNELS), &error);
 }
 
+::OpusMSDecoder* makeOpusMsDecoder(const size_t channels, size_t& stateBytes) noexcept {
+    int error = OPUS_OK;
+    const int streams = channels == 8 ? 5 : 4;
+    const int coupled = channels == 8 ? 3 : 2;
+    const unsigned char* mapping = channels == 8 ? MAP_71.data() : MAP_51.data();
+    stateBytes = static_cast<size_t>(opus_multistream_decoder_get_size(streams, coupled));
+    return opus_multistream_decoder_create(static_cast<opus_int32>(SOUND_RATE_HZ),
+                                           static_cast<int>(channels), streams, coupled, mapping,
+                                           &error);
+}
+
 } // namespace
 
 void OpusDecoderFree::operator()(::OpusDecoder* decoder) const noexcept {
     opus_decoder_destroy(decoder);
 }
 
+void OpusMsDecoderFree::operator()(::OpusMSDecoder* decoder) const noexcept {
+    opus_multistream_decoder_destroy(decoder);
+}
+
 SoundDecoder::SoundDecoder(PlaybackBuffer& buffer)
-    : buffer_(buffer), decoder_(makeOpusDecoder()), fresh_(makeOpusDecoder()) {}
+    : buffer_(buffer), channels_(buffer.channels()), resampler_(buffer.channels()) {
+    if (channels_ == 6 || channels_ == 8) {
+        size_t bytes = 0;
+        msDecoder_.reset(makeOpusMsDecoder(channels_, bytes));
+        msFresh_.reset(makeOpusMsDecoder(channels_, msStateBytes_));
+    } else {
+        decoder_.reset(makeOpusDecoder());
+        fresh_.reset(makeOpusDecoder());
+    }
+}
 
 SoundDecoder::~SoundDecoder() = default;
+
+bool SoundDecoder::isReady() const noexcept {
+    if (channels_ == 6 || channels_ == 8) { return msDecoder_ != nullptr && msFresh_ != nullptr; }
+    return decoder_ != nullptr && fresh_ != nullptr;
+}
 
 void SoundDecoder::take(const SoundPacket& packet) noexcept {
     if (next_ != 0 && packet.seq != next_ && !isNewer32(packet.seq, next_)) return;
@@ -39,6 +73,11 @@ void SoundDecoder::take(const SoundPacket& packet) noexcept {
     const uint32_t asked = buffer_.mostAskedFrames() + SOUND_PACKET_FRAMES;
     if (asked > leastDepth_) setLeastDepth(asked);
     adapt(packet);
+    if (packet.pcm16) {
+        decodePcm16(packet.bytes.data(), packet.primaryBytes);
+        next_ = packet.seq + 1;
+        return;
+    }
     const uint32_t missing = next_ == 0 ? 0 : packet.seq - next_;
     const uint8_t* primary = packet.bytes.data();
     if (missing > MOST_CONCEALED) {
@@ -59,26 +98,52 @@ void SoundDecoder::forget() noexcept {
     next_ = 0;
     hasSkipped_ = false;
     dryBefore_ = buffer_.timesDry();
+    resampler_.reset();
     startOver();
 }
 
 // A copy of an Opus decoder is a decoder: its state is one piece that points at nothing in itself.
 void SoundDecoder::startOver() noexcept {
+    if (channels_ == 6 || channels_ == 8) {
+        if (msDecoder_ && msFresh_ && msStateBytes_ > 0) {
+            std::memcpy(msDecoder_.get(), msFresh_.get(), msStateBytes_);
+        }
+        return;
+    }
     std::memcpy(decoder_.get(), fresh_.get(),
                 static_cast<size_t>(opus_decoder_get_size(static_cast<int>(SOUND_CHANNELS))));
 }
 
 // No bytes means a packet that never came: the decoder carries the sound on by itself.
 void SoundDecoder::decode(const uint8_t* packet, const size_t len) noexcept {
-    const int frames = opus_decode(decoder_.get(), packet, static_cast<opus_int32>(len),
-                                   samples_.data(), static_cast<int>(SOUND_PACKET_FRAMES), 0);
+    int frames = 0;
+    if (channels_ == 6 || channels_ == 8) {
+        frames = opus_multistream_decode(msDecoder_.get(), packet, static_cast<opus_int32>(len),
+                                         samples_.data(), static_cast<int>(SOUND_PACKET_FRAMES), 0);
+        if (frames == static_cast<int>(SOUND_PACKET_FRAMES)) {
+            remapVorbisSurroundToAndroid(samples_.data(), SOUND_PACKET_FRAMES, channels_);
+            add(samples_);
+        }
+        return;
+    }
+    frames = opus_decode(decoder_.get(), packet, static_cast<opus_int32>(len), samples_.data(),
+                         static_cast<int>(SOUND_PACKET_FRAMES), 0);
     if (frames == static_cast<int>(SOUND_PACKET_FRAMES)) add(samples_);
 }
 
+void SoundDecoder::decodePcm16(const uint8_t* packet, const size_t len) noexcept {
+    const size_t expectedBytes = SOUND_PACKET_FRAMES * channels_ * sizeof(int16_t);
+    if (len < expectedBytes) return;
+    std::memcpy(samples_.data(), packet, expectedBytes);
+    add(samples_);
+}
+
 // More waiting than wanted, as after a burst or when the PC's clock runs ahead, is delay for
-// nothing: a packet is left out, and the next one played fades in over what it left out.
+// nothing: in steady-state playback the PI fractional resampler smoothly absorbs clock drift
+// without hard drops, while severe bursts still shed excess packets cleanly.
 void SoundDecoder::add(Samples& samples) noexcept {
-    if (buffer_.waitingFrames() >= depth_ + SPARE_FRAMES) {
+    const size_t waiting = buffer_.waitingFrames();
+    if (waiting >= depth_ + SPARE_FRAMES) {
         if (!hasSkipped_) skippedSamples_ = samples;
         hasSkipped_ = true;
         ++skipped_;
@@ -86,12 +151,19 @@ void SoundDecoder::add(Samples& samples) noexcept {
     }
     if (hasSkipped_) {
         hasSkipped_ = false;
-        for (size_t i = 0; i < JOIN_FRAMES * SOUND_CHANNELS; ++i) {
-            const auto in = static_cast<int32_t>(i / SOUND_CHANNELS);
+        for (size_t i = 0; i < JOIN_FRAMES * channels_; ++i) {
+            const auto in = static_cast<int32_t>(i / channels_);
             const auto whole = static_cast<int32_t>(JOIN_FRAMES);
             const int32_t mixed = samples[i] * in + skippedSamples_[i] * (whole - in);
             samples[i] = static_cast<int16_t>(mixed / whole);
         }
+    }
+    if (buffer_.playedCallbacks() > 0) {
+        resampler_.updateServo(static_cast<double>(waiting), static_cast<double>(depth_));
+        const size_t outFrames = resampler_.process(samples.data(), SOUND_PACKET_FRAMES,
+                                                    resampled_.data(), MAX_RESAMPLED_FRAMES);
+        buffer_.add(resampled_.data(), outFrames);
+        return;
     }
     buffer_.add(samples.data(), SOUND_PACKET_FRAMES);
 }

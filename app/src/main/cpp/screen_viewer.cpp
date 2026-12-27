@@ -67,6 +67,7 @@ bool ScreenViewer::open(const StreamOffer& offer, const sockaddr_in& host,
     if (isClosed_ || !identity_.deriveOnce(offer, keys)) return false;
     // Its threads are gone before the next ones read the socket or the window.
     replaceWith(nullptr);
+    cursor_.reset();
     try {
         std::shared_ptr<Stream> stream = make(offer, keys, host, std::move(parts));
         if (!stream) return false;
@@ -100,16 +101,17 @@ std::shared_ptr<ScreenViewer::Stream> ScreenViewer::make(const StreamOffer& offe
         if (to->sound) to->sound->wake();
     };
     s->receiver = std::make_unique<MediaReceiver>(sock_, host, offer, keys, s->clock, s->frames,
-                                                  s->packets, s->counters, wakes);
+                                                  s->packets, s->counters, wakes, &cursor_);
     if (parts.decoder) {
         DecoderLadder& ladder = ladders_[parts.decoder->name()];
         s->picture = std::make_unique<PictureThread>(s->frames, s->counters, s->clock, windows_,
-                                                     std::move(parts.decoder), ladder);
+                                                     std::move(parts.decoder), ladder, offer.fps);
         s->picture->start(s->receiver.get(),
                           [](void* receiver) { static_cast<MediaReceiver*>(receiver)->wake(); });
     }
     if (parts.output) {
-        s->sound = std::make_unique<SoundThread>(s->packets, std::move(parts.output));
+        s->sound =
+            std::make_unique<SoundThread>(s->packets, std::move(parts.output), offer.audioChannels);
         if (!s->sound->start(false)) s->sound.reset();
     }
     if (!s->receiver->start()) return nullptr;
@@ -193,6 +195,12 @@ ViewerReading ScreenViewer::read() {
     reading.lossPerMillion = c.lossPerMillion.load(RELAXED);
     reading.hdr10Active = c.hdr10Active.load(RELAXED);
     return reading;
+}
+
+CursorSnapshot ScreenViewer::readCursor(uint8_t* rgbaOut, const size_t rgbaCap,
+                                        const uint64_t skipIfSeq,
+                                        const int32_t skipRgbaIfShapeGen) const noexcept {
+    return cursor_.read(rgbaOut, rgbaCap, skipIfSeq, skipRgbaIfShapeGen);
 }
 
 } // namespace dish_screen

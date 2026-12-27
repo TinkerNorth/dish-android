@@ -28,9 +28,12 @@ import com.tinkernorth.dish.composer.isTerminalPictureEnding
 import com.tinkernorth.dish.composer.parsePlayLayer
 import com.tinkernorth.dish.core.model.EndReason
 import com.tinkernorth.dish.core.model.ScreenApp
+import com.tinkernorth.dish.core.model.SessionMode
 import com.tinkernorth.dish.core.model.SoundRoute
 import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.databinding.ActivityPlaySurfaceBinding
+import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnection
+import com.tinkernorth.dish.source.connection.moonlight.MoonlightSessionState
 import com.tinkernorth.dish.source.screen.PcScreen
 import com.tinkernorth.dish.source.screen.ScreenController
 import com.tinkernorth.dish.source.screen.ScreenResult
@@ -45,12 +48,12 @@ import com.tinkernorth.dish.source.store.PointerRefusedStore
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.store.VirtualPadFeedbackStore
 import com.tinkernorth.dish.source.system.TvFormFactor
-import com.tinkernorth.dish.ui.tv.TvGamepadNoticeGate
 import com.tinkernorth.dish.ui.tv.TvMenuKeyAction
 import com.tinkernorth.dish.ui.tv.TvPlayKeyAction
 import com.tinkernorth.dish.ui.tv.classifyTvMenuKey
 import com.tinkernorth.dish.ui.tv.classifyTvPlayKey
-import com.tinkernorth.dish.ui.tv.shouldSwallowTvPlayMotion
+import com.tinkernorth.dish.ui.tv.isGamepadButtonKeyCode
+import com.tinkernorth.dish.ui.tv.isTvRemoteControlKey
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -88,11 +91,11 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
     private lateinit var binding: ActivityPlaySurfaceBinding
     private lateinit var layers: PlaySurfaceInputLayers
     private lateinit var overlay: PlaySurfacePillController
+    private lateinit var inputBridge: PlaySurfaceInputBridge
 
     private val surfaceCallback = PictureSurfaceCallback()
     private val pictureLayoutListener = PictureContainerLayoutListener()
     private val pipChangeListener = Consumer<PictureInPictureModeChangedInfo> { info -> handlePipChange(info.isInPictureInPictureMode) }
-    private val gamepadNoticeGate = TvGamepadNoticeGate()
 
     private var currentVideo: StreamVideo? = null
     private var activeHdrColorMode: Boolean = false
@@ -104,6 +107,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
     private var lastFramesShown: Long = 0L
     private var lastFrameChangeMs: Long = 0L
     private var surfaceClosed: Boolean = false
+    private val isMoonlightSession: Boolean get() = connectionId.startsWith(MoonlightConnection.ID_PREFIX)
 
     override fun rootView(): View = binding.root
 
@@ -134,6 +138,17 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
                 parsePlayLayer(savedLayer ?: intent.getStringExtra(EXTRA_PLAY_LAYER))
             }
         installOverlay(initialLayer)
+        inputBridge =
+            PlaySurfaceInputBridge(
+                connectionId = connectionId,
+                rootView = binding.root,
+                cursorOverlay = binding.playCursorOverlay,
+                satellite = satellite,
+                moonlight = moonlight,
+                screenController = screenController,
+                onSummonOverlay = overlay::summonOverlay,
+                onSessionModeChanged = overlay::updateSessionMode,
+            )
         installLayers(initialLayer)
         installPictureGround()
         addOnPictureInPictureModeChangedListener(pipChangeListener)
@@ -151,7 +166,8 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
     override fun onStart() {
         super.onStart()
         if (!::layers.isInitialized) return
-        if (tvFormFactor.isTelevision) setTvLowLatencyMode(true)
+        // Enable ALLM / minimal post-processing on ALL API 30+ displays (phones, handhelds, HDMI, TV).
+        setDisplayLowLatencyMode(true)
         layers.onStart()
     }
 
@@ -159,8 +175,9 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         if (::overlay.isInitialized) overlay.dismissPopups()
         if (::layers.isInitialized) layers.onStop()
         val leaving = !isChangingConfigurations
-        if (tvFormFactor.isTelevision) setTvLowLatencyMode(false)
+        setDisplayLowLatencyMode(false)
         applyWindowColorMode(hdr10 = false)
+        if (::inputBridge.isInitialized) inputBridge.reset()
         if (leaving) {
             leaveAndStopPicture()
         }
@@ -169,7 +186,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
 
     override fun onDestroy() {
         removeOnPictureInPictureModeChangedListener(pipChangeListener)
-        if (tvFormFactor.isTelevision) setTvLowLatencyMode(false)
+        setDisplayLowLatencyMode(false)
         if (::binding.isInitialized) {
             binding.pictureSurfaceView.holder.removeCallback(surfaceCallback)
             binding.pictureFrame.removeOnLayoutChangeListener(pictureLayoutListener)
@@ -180,16 +197,21 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (tvFormFactor.isTelevision) {
-            return handleTvKeyEvent(event)
+        val gamepad = isGamepadButtonKeyCode(event.keyCode)
+        return when {
+            overlay.isDialogOpen -> super.dispatchKeyEvent(event)
+            overlay.isOverlayOpen -> if (tvFormFactor.isTelevision) handleTvOverlayKeyEvent(event) else super.dispatchKeyEvent(event)
+            gamepad && inputBridge.handleGamepadChord(event) -> true
+            tvFormFactor.isTelevision && !isTvRemoteControlKey(event.keyCode) && inputBridge.tryForwardHardwareKeyboardKey(event) -> true
+            tvFormFactor.isTelevision -> handleTvKeyEvent(event)
+            gamepad && inputBridge.handleDesktopVirtualMouseKey(event) -> true
+            inputBridge.tryForwardHardwareKeyboardKey(event) -> true
+            else -> super.dispatchKeyEvent(event)
         }
-        return super.dispatchKeyEvent(event)
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-        if (tvFormFactor.isTelevision && shouldSwallowTvPlayMotion(event.source)) {
-            return true
-        }
+        if (::inputBridge.isInitialized && inputBridge.handleDesktopVirtualMouseMotion(event)) return true
         return super.dispatchGenericMotionEvent(event)
     }
 
@@ -205,14 +227,13 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
     }
 
     private fun handleTvKeyEvent(event: KeyEvent): Boolean {
-        if (overlay.isDialogOpen) return super.dispatchKeyEvent(event)
-        if (overlay.isOverlayOpen) return handleTvOverlayKeyEvent(event)
         val firstDown = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
-        return when (classifyTvPlayKey(event.keyCode)) {
+        return when (classifyTvPlayKey(event.keyCode, event.source)) {
             TvPlayKeyAction.PASS_THROUGH -> super.dispatchKeyEvent(event)
             TvPlayKeyAction.LEAVE -> consumeTvKey { if (firstDown) leaveAndStopPicture() }
             TvPlayKeyAction.SUMMON_OVERLAY -> consumeTvKey { if (firstDown) overlay.summonOverlay() }
-            TvPlayKeyAction.SWALLOW_GAMEPAD -> consumeTvKey { notifyGamepadSwallowed(firstDown) }
+            TvPlayKeyAction.FORWARD_GAMEPAD ->
+                if (inputBridge.handleDesktopVirtualMouseKey(event)) true else super.dispatchKeyEvent(event)
         }
     }
 
@@ -227,7 +248,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
                         leaveAndStopPicture()
                     }
                 }
-            TvMenuKeyAction.SWALLOW_GAMEPAD -> consumeTvKey { notifyGamepadSwallowed(firstDown) }
+            TvMenuKeyAction.ACTIVATE -> consumeTvKey { if (firstDown) overlay.activateFocusedTvAction() }
             TvMenuKeyAction.MOVE_FOCUS ->
                 consumeTvKey {
                     if (event.action == KeyEvent.ACTION_DOWN) overlay.handleTvOverlayDpad(event.keyCode)
@@ -236,18 +257,12 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         }
     }
 
-    private fun notifyGamepadSwallowed(firstDown: Boolean) {
-        if (firstDown && gamepadNoticeGate.consumeFirstNotice()) {
-            overlay.showGamepadNotice()
-        }
-    }
-
     private inline fun consumeTvKey(action: () -> Unit): Boolean {
         action()
         return true
     }
 
-    private fun setTvLowLatencyMode(enabled: Boolean) {
+    private fun setDisplayLowLatencyMode(enabled: Boolean) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             window.setPreferMinimalPostProcessing(enabled)
         }
@@ -266,14 +281,15 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
                         onSelectLayer = ::switchLayer,
                         onMuteSound = ::muteSoundHere,
                         onRestoreSound = ::requestSoundHere,
-                        onToggleTelemetry = telemetryPreferenceStore::toggle,
+                        onCycleTelemetry = telemetryPreferenceStore::cycleMode,
                         onCloseAppConfirmed = ::closeAppOnPc,
+                        onToggleSessionMode = ::toggleSessionMode,
                     ),
                 isTelevision = tvFormFactor.isTelevision,
             )
         overlay.install(
             initialLayer = initialLayer,
-            initialTelemetryEnabled = telemetryPreferenceStore.isEnabled,
+            initialTelemetryMode = telemetryPreferenceStore.mode,
             pcName = hub.summary(connectionId)?.label.orEmpty(),
         )
         if (!tvFormFactor.isTelevision) {
@@ -320,9 +336,17 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
     }
 
     private fun observeScreenAndViewer() {
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                screenController.screens.state.collect { screens -> handleScreenSnapshot(screens[connectionId]) }
+        if (isMoonlightSession) {
+            lifecycleScope.launch {
+                repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    moonlight.connections.collect { map -> handleMoonlightConnectionUpdate(map[connectionId]) }
+                }
+            }
+        } else {
+            lifecycleScope.launch {
+                repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    screenController.screens.state.collect { screens -> handleScreenSnapshot(screens[connectionId]) }
+                }
             }
         }
         lifecycleScope.launch {
@@ -333,6 +357,35 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
                 }
             }
         }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (isActive) {
+                    pollFastSurfaceState()
+                    delay(FAST_POLL_MS)
+                }
+            }
+        }
+    }
+
+    private fun handleMoonlightConnectionUpdate(conn: MoonlightConnection?) {
+        if (surfaceClosed) return
+        hub.summary(connectionId)?.label?.let(overlay::updatePcName)
+        val video = conn?.activeVideo
+        if (video != null) {
+            hadPicture = true
+            updateVideoGeometryAndRate(video)
+        }
+        val state = conn?.state?.value
+        val ended = state == MoonlightSessionState.Ended || state == MoonlightSessionState.Dropped
+        val vanished = hadPicture && (conn == null || state == MoonlightSessionState.Idle)
+        if (ended || vanished) {
+            closeWithoutLastPicture()
+        }
+    }
+
+    private fun pollFastSurfaceState() {
+        if (surfaceClosed || !::inputBridge.isInitialized) return
+        inputBridge.pollFastState(overlayOrDialogOpen = overlay.isOverlayOpen || overlay.isDialogOpen)
     }
 
     private fun handleScreenSnapshot(screen: PcScreen?) {
@@ -378,6 +431,23 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
 
     private fun pollViewerStatus() {
         if (surfaceClosed) return
+        if (isMoonlightSession) {
+            val conn = moonlight.get(connectionId)
+            conn?.activeVideo?.let { video ->
+                hadPicture = true
+                updateVideoGeometryAndRate(video)
+            }
+            val status = conn?.viewerStatus()
+            val nowMs = SystemClock.uptimeMillis()
+            if (status != null && status.numbers.framesShown > lastFramesShown) {
+                lastFramesShown = status.numbers.framesShown
+                lastFrameChangeMs = nowMs
+                hasShownFirstPicture = true
+            }
+            setPictureStill(hasShownFirstPicture && (nowMs - lastFrameChangeMs) >= STILL_PICTURE_SLEEP_MS)
+            updateOverlayFrom(screen = null, status = status, nowMs = nowMs)
+            return
+        }
         val screen = screenController.screens.screenOf(connectionId)
         val status = screenController.viewerStatus(connectionId)
         val nowMs = SystemClock.uptimeMillis()
@@ -431,13 +501,23 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
 
     private fun fitSurfaceToContainer() {
         val video = currentVideo ?: return
+        binding.playCursorOverlay.setVideoSize(video.width, video.height)
         val fitted = fitPictureSize(binding.pictureFrame.width, binding.pictureFrame.height, video.width, video.height)
         if (fitted.width <= 0 || fitted.height <= 0) return
-        val lp = binding.pictureSurfaceView.layoutParams as? FrameLayout.LayoutParams ?: return
-        if (lp.width == fitted.width && lp.height == fitted.height) return
-        lp.width = fitted.width
-        lp.height = fitted.height
-        binding.pictureSurfaceView.layoutParams = lp
+        syncFrameChildSize(binding.pictureSurfaceView, fitted.width, fitted.height)
+        syncFrameChildSize(binding.playCursorOverlay, fitted.width, fitted.height)
+    }
+
+    private fun syncFrameChildSize(
+        view: View,
+        width: Int,
+        height: Int,
+    ) {
+        val lp = view.layoutParams as? FrameLayout.LayoutParams ?: return
+        if (lp.width == width && lp.height == height) return
+        lp.width = width
+        lp.height = height
+        view.layoutParams = lp
     }
 
     private fun applySurfaceFrameRate(
@@ -446,7 +526,15 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
     ) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || surface == null || !surface.isValid) return
         if (fps == null || fps <= 0) return
-        surface.setFrameRate(fps.toFloat(), Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            surface.setFrameRate(
+                fps.toFloat(),
+                Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
+                Surface.CHANGE_FRAME_RATE_ALWAYS,
+            )
+        } else {
+            surface.setFrameRate(fps.toFloat(), Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE)
+        }
     }
 
     private fun switchLayer(layer: PlayLayer) {
@@ -454,13 +542,23 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         overlay.onLayerChanged(layer)
     }
 
+    private fun toggleSessionMode(): SessionMode = inputBridge.toggleSessionMode()
+
     private fun muteSoundHere() {
+        if (isMoonlightSession) {
+            moonlight.get(connectionId)?.setSound(false)
+            return
+        }
         lifecycleScope.launch {
             screenController.silenceTheSound(connectionId)
         }
     }
 
     private fun requestSoundHere() {
+        if (isMoonlightSession) {
+            moonlight.get(connectionId)?.setSound(true)
+            return
+        }
         lifecycleScope.launch {
             val result = screenController.giveTheSoundBack(connectionId)
             if (result == ScreenResult.NOTHING_PLAYABLE) {
@@ -473,6 +571,15 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         app: ScreenApp,
         force: Boolean,
     ) {
+        if (isMoonlightSession) {
+            val host =
+                moonlight
+                    .get(connectionId)
+                    ?.host
+                    ?.value
+            if (host != null) moonlight.quitHostApp(host)
+            return
+        }
         lifecycleScope.launch {
             screenController.closeApp(connectionId, app.id, force = force)
         }
@@ -492,12 +599,13 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
     private fun stopPictureForPipTile() {
         if (surfaceClosed) return
         surfaceClosed = true
-        if (tvFormFactor.isTelevision) setTvLowLatencyMode(false)
+        setDisplayLowLatencyMode(false)
         if (::overlay.isInitialized) overlay.dismissPopups()
         if (::layers.isInitialized) layers.onStop()
         detachSurface()
         if (::binding.isInitialized) {
             binding.pictureSurfaceView.visibility = View.INVISIBLE
+            binding.playCursorOverlay.clearCursor()
             binding.layerContainer.visibility = View.GONE
             binding.playStatusBanner.visibility = View.GONE
             binding.playTelemetryHud.visibility = View.GONE
@@ -505,18 +613,26 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
             binding.playCommandOverlay.visibility = View.GONE
         }
         if (connectionId.isNotEmpty()) {
-            screenController.stopThePictureAsync(connectionId)
+            if (isMoonlightSession) {
+                moonlight.get(connectionId)?.stopMediaViewer()
+            } else {
+                screenController.stopThePictureAsync(connectionId)
+            }
         }
     }
 
     private fun leaveAndStopPicture() {
         if (surfaceClosed) return
         surfaceClosed = true
-        if (tvFormFactor.isTelevision) setTvLowLatencyMode(false)
+        setDisplayLowLatencyMode(false)
         detachSurface()
         if (::binding.isInitialized) binding.pictureSurfaceView.visibility = View.INVISIBLE
         if (connectionId.isNotEmpty()) {
-            screenController.stopThePictureAsync(connectionId)
+            if (isMoonlightSession) {
+                moonlight.get(connectionId)?.stopMediaViewer()
+            } else {
+                screenController.stopThePictureAsync(connectionId)
+            }
         }
         if (!isFinishing) finish()
     }
@@ -524,7 +640,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
     private fun closeWithoutLastPicture() {
         if (surfaceClosed) return
         surfaceClosed = true
-        if (tvFormFactor.isTelevision) setTvLowLatencyMode(false)
+        setDisplayLowLatencyMode(false)
         detachSurface()
         if (::binding.isInitialized) binding.pictureSurfaceView.visibility = View.INVISIBLE
         if (!isFinishing) finish()
@@ -533,7 +649,15 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
     private fun detachSurface() {
         attachedSurface = null
         if (connectionId.isNotEmpty()) {
-            screenController.setSurface(connectionId, null)
+            attachViewerSurface(null)
+        }
+    }
+
+    private fun attachViewerSurface(surface: Surface?) {
+        if (isMoonlightSession) {
+            moonlight.get(connectionId)?.setSurface(surface)
+        } else {
+            screenController.setSurface(connectionId, surface)
         }
     }
 
@@ -541,7 +665,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         override fun surfaceCreated(holder: SurfaceHolder) {
             if (surfaceClosed || connectionId.isEmpty()) return
             attachedSurface = holder.surface
-            screenController.setSurface(connectionId, holder.surface)
+            attachViewerSurface(holder.surface)
             applySurfaceFrameRate(holder.surface, currentVideo?.fps)
         }
 
@@ -554,7 +678,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
             if (surfaceClosed || connectionId.isEmpty()) return
             if (attachedSurface !== holder.surface) {
                 attachedSurface = holder.surface
-                screenController.setSurface(connectionId, holder.surface)
+                attachViewerSurface(holder.surface)
             }
             applySurfaceFrameRate(holder.surface, currentVideo?.fps)
         }
@@ -587,6 +711,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
 
         private const val STATE_PLAY_LAYER = "state_play_layer"
         private const val VIEWER_POLL_MS = 500L
+        private const val FAST_POLL_MS = 16L
     }
 }
 

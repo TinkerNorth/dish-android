@@ -5,6 +5,9 @@
 #if defined(__APPLE__)
 #include <dispatch/dispatch.h>
 #else
+#if defined(__ANDROID__)
+#include <dlfcn.h>
+#endif
 #include <errno.h>
 #include <semaphore.h>
 #include <time.h>
@@ -66,8 +69,22 @@ class WorkerWake {
             const int64_t deltaNs =
                 static_cast<int64_t>(timeoutMs) * static_cast<int64_t>(NSEC_PER_MSEC);
             dispatch_semaphore_wait(wake_, dispatch_time(DISPATCH_TIME_NOW, deltaNs));
+#elif defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 30))
+            // glibc 2.30+ provides sem_clockwait directly, honoring _TIME_BITS=64 ABI redirection
+            // (__sem_clockwait64) on 32-bit targets where dlsym("sem_clockwait") would bind 32-bit
+            // time_t.
+            const timespec deadline = clockAfter(CLOCK_MONOTONIC, timeoutMs);
+            while (sem_clockwait(&wake_, CLOCK_MONOTONIC, &deadline) != 0 && errno == EINTR) {}
+#elif defined(__ANDROID__)
+            if (const SemClockWait clockWait = findSemClockWait(); clockWait != nullptr) {
+                const timespec deadline = clockAfter(CLOCK_MONOTONIC, timeoutMs);
+                while (clockWait(&wake_, CLOCK_MONOTONIC, &deadline) != 0 && errno == EINTR) {}
+            } else {
+                const timespec deadline = clockAfter(CLOCK_REALTIME, timeoutMs);
+                while (sem_timedwait(&wake_, &deadline) != 0 && errno == EINTR) {}
+            }
 #else
-            const timespec deadline = realtimeAfter(timeoutMs);
+            const timespec deadline = clockAfter(CLOCK_REALTIME, timeoutMs);
             while (sem_timedwait(&wake_, &deadline) != 0 && errno == EINTR) {}
 #endif
         }
@@ -76,12 +93,23 @@ class WorkerWake {
 
   private:
 #if !defined(__APPLE__)
-    static timespec realtimeAfter(const uint32_t ms) {
+#if defined(__ANDROID__)
+    using SemClockWait = int (*)(sem_t*, clockid_t, const timespec*);
+
+    // Android Bionic added sem_clockwait at API 30; look it up at runtime so API 28/29 still run.
+    static SemClockWait findSemClockWait() noexcept {
+        static const auto found =
+            reinterpret_cast<SemClockWait>(dlsym(RTLD_DEFAULT, "sem_clockwait"));
+        return found;
+    }
+#endif
+
+    static timespec clockAfter(const clockid_t clockId, const uint32_t ms) noexcept {
         constexpr int64_t kMsPerSecond = 1000;
         constexpr int64_t kNsPerMs = 1000000;
         constexpr int64_t kNsPerSecond = 1000000000;
         timespec now{};
-        clock_gettime(CLOCK_REALTIME, &now);
+        clock_gettime(clockId, &now);
         const int64_t ns = (int64_t)now.tv_nsec + (int64_t)(ms % kMsPerSecond) * kNsPerMs;
         timespec deadline{};
         deadline.tv_sec = now.tv_sec + (time_t)(ms / kMsPerSecond) + (time_t)(ns / kNsPerSecond);

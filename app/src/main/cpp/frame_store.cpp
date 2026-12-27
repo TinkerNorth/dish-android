@@ -295,11 +295,19 @@ void FrameStore::handOver(Slot& slot) noexcept {
 
 bool FrameStore::nextReady(ReadyFrame& out) noexcept {
     if (!slots_) return false;
+    // If a newer complete keyframe (IDR) is already waiting, jump directly to it and drop older
+    // queued frames so catch-up bursts never decode stale history before the fresh IDR.
+    Slot* newestKeyframe = nullptr;
     Slot* next = nullptr;
     for (Slot& slot : *slots_) {
         if (!isDecodable(slot)) continue;
+        if (slot.keyframe &&
+            (newestKeyframe == nullptr || isNewer32(slot.frame, newestKeyframe->frame))) {
+            newestKeyframe = &slot;
+        }
         if (next == nullptr || isNewer32(next->frame, slot.frame)) next = &slot;
     }
+    if (newestKeyframe != nullptr) next = newestKeyframe;
     if (next == nullptr) return false;
     handOver(*next);
     out = ReadyFrame{next->data.get(),

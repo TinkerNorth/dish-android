@@ -717,7 +717,7 @@ private const val PAIRING_COUNTDOWN_MS = PAIRING_COUNTDOWN_SECONDS * 1_000L
 private const val DEFAULT_SATELLITE_HTTP_PORT = 9443
 private const val DEFAULT_SATELLITE_UDP_PORT = 9876
 
-/** On a TV (D-92), Moonlight and Bluetooth hosts are omitted; only Satellite PCs appear. */
+/** On a TV (`D-97`/`D-98`), Bluetooth HID gadget hosts are omitted while Satellite and Moonlight/Sunshine/Apollo/Wolf PCs appear. */
 internal fun filterConnectionsUiForPlatform(
     ui: ConnectionsUiState,
     isTelevision: Boolean,
@@ -727,8 +727,6 @@ internal fun filterConnectionsUiForPlatform(
     } else {
         ui.copy(
             bluetoothSummaries = emptyList(),
-            moonlightRows = emptyList(),
             rememberedBtIds = emptySet(),
-            moonlightScanning = false,
         )
     }

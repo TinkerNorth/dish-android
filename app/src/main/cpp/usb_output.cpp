@@ -3,6 +3,9 @@
 #include "usb_output.h"
 
 #include <algorithm>
+#ifdef __ANDROID__
+#include "thread_priority.h"
+#endif
 
 namespace dish_usb {
 
@@ -185,6 +188,9 @@ uint32_t OutputWorker::nextWakeInMs(const uint32_t refreshInMs, const int64_t no
 // Acks first: each one answers a packet the pad is waiting on. Timed stop expirations run next,
 // and the refresh comes last, after whatever was posted, so a posted write is never held for it.
 void OutputWorker::run() {
+#ifdef __ANDROID__
+    dish::elevateCurrentThreadToInputPriority();
+#endif
     int64_t nowMs = outputClockMs();
     uint32_t wakeInMs = nextWakeInMs(device_->refresh(nowMs), nowMs);
     while (running_.load(std::memory_order_seq_cst)) {

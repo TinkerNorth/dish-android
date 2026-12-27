@@ -109,6 +109,7 @@ void applyRekey(Session& s, const TxItem& item) {
     s.closeReason.store(-1, std::memory_order_relaxed);
     s.pointerRefused.store(0, std::memory_order_relaxed);
     s.screenEpoch.store(packScreenEpoch(item.handle, false, 0U), std::memory_order_release);
+    s.sessionMode.store(0, std::memory_order_release);
     s.audioEpoch.fetch_add(1, std::memory_order_release);
 }
 
@@ -145,12 +146,12 @@ void runSendLoop(Session* s) {
     dish::elevateCurrentThreadToInputPriority();
 #endif
     SessionTxQueue& tx = *s->tx;
-    TxItem item;
+    const auto consume = [s](const TxItem& item) { processTxItem(*s, item); };
     while (tx.waitForWork()) {
-        while (tx.tryPop(item)) processTxItem(*s, item);
+        while (tx.tryConsume(consume)) {}
     }
     // Drain anything pushed right before stop so close() lets in-flight items finish.
-    while (tx.tryPop(item)) processTxItem(*s, item);
+    while (tx.tryConsume(consume)) {}
     tx.markStopped();
 }
 
@@ -174,6 +175,7 @@ void restartEntry(Session& s, const int32_t handle, const int sock, const sockad
     s.closeReason.store(-1);
     s.pointerRefused.store(0);
     s.screenEpoch.store(packScreenEpoch(handle, false, 0U), std::memory_order_release);
+    s.sessionMode.store(0, std::memory_order_release);
     hotpath::clearRtt(s.rtt);
     s.rtt.pings.store(0);
     s.rtt.acks.store(0);
@@ -216,7 +218,7 @@ void SessionTxQueue::resetForOpen() {
 
 bool SessionTxQueue::tryPushData(const TxItem& item) noexcept {
     if (stopping_.load(std::memory_order_acquire)) return false;
-    if (ring_.depth() >= DATA_HIGH_WATER || !ring_.tryPush(item)) {
+    if (ring_.approxDepth() >= DATA_HIGH_WATER || !ring_.tryPush(item)) {
         dropped_.fetch_add(1, std::memory_order_relaxed);
         return false;
     }

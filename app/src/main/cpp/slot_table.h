@@ -156,6 +156,10 @@ class SlotTable {
     // again or freed; null after that.
     dish_bridge::BridgeConnectionId bridgeConnectionId(uint32_t connection);
 
+    // Lock-free reverse lookup for native Direct-USB feedback bypass: returns the physical
+    // deviceId bound to (sessionHandle, ctrlIdx) as SLOT_SATELLITE, or 0 if none.
+    int32_t findSatelliteDevice(int sessionHandle, uint8_t ctrlIdx) const noexcept;
+
   private:
     int find(int32_t deviceId) const;
     int findOrTake(int32_t deviceId);
@@ -186,6 +190,9 @@ class SlotTable {
 
     // The packed line the reporting threads scan: a held slot's deviceId, tagged; 0 when free.
     std::array<std::atomic<uint64_t>, MAX_SLOTS> ids_ = {};
+    // Lock-free reverse route table for Direct-USB feedback bypass:
+    // bit 63 = active, bits 40..62 = handle, bits 32..39 = ctrlIdx, bits 0..31 = deviceId.
+    std::array<std::atomic<uint64_t>, MAX_SLOTS> satRoutes_ = {};
     std::array<HotSlot, MAX_SLOTS> slots_;
 
     // Off costs one relaxed load per report, the same budget as the latency bench markers.

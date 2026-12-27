@@ -30,6 +30,7 @@ data class DiscoveredServer(
     // Stable per-install id from the broadcast beacon ("machineId") / mDNS TXT
     // ("mid"). Empty for satellites that predate it. See [stableKey].
     val machineId: String = "",
+    val macAddress: String = "",
     @Transient val source: DiscoverySource = DiscoverySource.BROADCAST,
 )
 

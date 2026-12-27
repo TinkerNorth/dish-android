@@ -167,6 +167,7 @@ add_library(satellite SHARED
     gf256.cpp
     shard_rebuild.cpp
     frame_store.cpp
+    cursor_mailbox.cpp
     lane_receiver.cpp
     media_socket.cpp
     media_receiver.cpp
@@ -180,7 +181,10 @@ add_library(satellite SHARED
     waiting_decoder.cpp
     aaudio_output.cpp
     queue_output.cpp
-    opensl_output.cpp)
+    opensl_output.cpp
+    moonlight_crypto.cpp
+    moonlight_media.cpp
+    moonlight_jni.cpp)
 
 include(controller_tables.cmake)
 dish_use_controller_tables(satellite)

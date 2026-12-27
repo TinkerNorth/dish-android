@@ -24,6 +24,7 @@ import com.tinkernorth.dish.source.screen.ViewerNumbers
 import com.tinkernorth.dish.source.screen.ViewerPhase
 import com.tinkernorth.dish.source.screen.ViewerStatus
 import com.tinkernorth.dish.source.screen.Viewing
+import com.tinkernorth.dish.source.store.PlayTelemetryHudMode
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -128,6 +129,51 @@ class PlayTelemetryHudTest {
         assertEquals(
             "1920\u00D71080 \u00B7 59 fps \u00B7 HEVC \u00B7 Mirror\n18 ms \u00B7 12.0 Mbps \u00B7 0.5% loss \u00B7 Sound elsewhere",
             condensed,
+        )
+    }
+
+    @Test
+    fun `compact HUD includes resolution, fps, codec, and strategy on line 1 and latency, bitrate, loss on line 2`() {
+        val status =
+            ViewerStatus(
+                phase = ViewerPhase.STREAMING,
+                endReason = null,
+                decoderSpent = false,
+                hostHidesItsScreen = false,
+                numbers =
+                    ViewerNumbers(
+                        framesShown = 120,
+                        framesLost = 0,
+                        shownPerSecond = 20,
+                        bitsPerSecond = 100_000L,
+                        latencyUs = 2_000L,
+                    ),
+            )
+        val compact =
+            formatPlayTelemetryHud(
+                video = StreamVideo(VideoCodec.H264, 320, 240, 20),
+                captureStrategy = "virtual",
+                status = status,
+                lossPercent = 0.0,
+                audioState = PlayHudAudioState.SOUND_ON,
+                labels = labels,
+                mode = PlayTelemetryHudMode.COMPACT,
+            )
+        assertEquals(
+            "320\u00D7240 \u00B7 20 fps \u00B7 H.264 \u00B7 Virtual\n2 ms \u00B7 0.1 Mbps \u00B7 0.0% loss",
+            compact,
+        )
+        assertEquals(
+            "",
+            formatPlayTelemetryHud(
+                video = hevc1080,
+                captureStrategy = "virtual",
+                status = status,
+                lossPercent = 0.0,
+                audioState = PlayHudAudioState.SOUND_ON,
+                labels = labels,
+                mode = PlayTelemetryHudMode.OFF,
+            ),
         )
     }
 

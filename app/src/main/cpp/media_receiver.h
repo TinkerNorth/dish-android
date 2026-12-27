@@ -31,7 +31,8 @@ class MediaReceiver {
     // Throws when there is not enough memory, and so does start when there is no thread left.
     MediaReceiver(int sock, const sockaddr_in& host, const StreamOffer& offer,
                   const StreamKeys& keys, const StreamClock& clock, DecoderLink& decoder,
-                  SoundLink& sound, ViewerCounters& counters, const Wakes& wakes);
+                  SoundLink& sound, ViewerCounters& counters, const Wakes& wakes,
+                  CursorMailbox* cursor = nullptr);
     ~MediaReceiver();
     MediaReceiver(const MediaReceiver&) = delete;
     MediaReceiver& operator=(const MediaReceiver&) = delete;

@@ -4,13 +4,17 @@
 package com.tinkernorth.dish.ui.screens
 
 import android.os.SystemClock
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -21,10 +25,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -38,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.core.qr.encodeQrCode
 import com.tinkernorth.dish.ui.kit.DishCallout
 import com.tinkernorth.dish.ui.kit.DishErrorBanner
 import com.tinkernorth.dish.ui.kit.DishEyebrow
@@ -58,6 +66,8 @@ import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
 import kotlinx.coroutines.delay
+import java.net.URLEncoder
+import kotlin.math.floor
 
 @Composable
 internal fun TvPairingCardDialog(
@@ -217,6 +227,7 @@ private fun TvPairingCardSurface(
                 modifier = Modifier.weight(1f),
             )
             TvPairingPathBColumn(
+                pcName = ui.pcName,
                 clientPin = ui.clientPin,
                 remainingSec = remainingSec,
                 tryAgainVisible = tryAgainVisible,
@@ -270,6 +281,7 @@ private fun TvPairingPathAColumn(
 
 @Composable
 private fun TvPairingPathBColumn(
+    pcName: String,
     clientPin: String,
     remainingSec: Int,
     tryAgainVisible: Boolean,
@@ -280,6 +292,7 @@ private fun TvPairingPathBColumn(
 ) {
     val colors = DishTheme.colors
     val spokenCode = remember(clientPin) { clientPin.toCharArray().joinToString(separator = ", ") }
+    val qrUri = remember(pcName, clientPin) { buildTvCompanionPairUri(pcName, clientPin) }
     Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s4), modifier = modifier) {
         DishEyebrow(text = stringResource(id = R.string.pair_sheet_confirm_on_pc_eyebrow))
         Row(
@@ -315,7 +328,63 @@ private fun TvPairingPathBColumn(
             style = DishType.detail,
             color = colors.muted,
         )
+        TvPairingCompanionQrRow(pairUri = qrUri)
     }
+}
+
+@Composable
+private fun TvPairingCompanionQrRow(pairUri: String) {
+    val qrMatrix = remember(pairUri) { runCatching { encodeQrCode(pairUri) }.getOrNull() } ?: return
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(DishSpace.s4),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier =
+                Modifier
+                    .size(TV_PAIR_QR_SIZE)
+                    .clip(RoundedCornerShape(DishSpace.s2))
+                    .background(Color.White)
+                    .padding(DishSpace.s2),
+        ) {
+            Canvas(modifier = Modifier.size(TV_PAIR_QR_INNER_SIZE)) {
+                val n = qrMatrix.size
+                if (n <= 0) return@Canvas
+                val cell = floor(minOf(size.width, size.height) / n.toFloat()).coerceAtLeast(1f)
+                val used = cell * n
+                val ox = (size.width - used) / 2f
+                val oy = (size.height - used) / 2f
+                for (y in 0 until n) {
+                    for (x in 0 until n) {
+                        if (qrMatrix.isDark(x, y)) {
+                            drawRect(
+                                color = Color.Black,
+                                topLeft = Offset(ox + x * cell, oy + y * cell),
+                                size = Size(cell, cell),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        DishText(
+            text = stringResource(id = R.string.dish_tv_pair_qr_handoff_hint),
+            style = DishType.caption,
+            color = DishTheme.colors.muted,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+internal fun buildTvCompanionPairUri(
+    pcName: String,
+    clientPin: String,
+): String {
+    val encodedPc = URLEncoder.encode(pcName, Charsets.UTF_8.name())
+    val encodedPin = URLEncoder.encode(clientPin, Charsets.UTF_8.name())
+    return "dish://pair-relay?pc=$encodedPc&pin=$encodedPin"
 }
 
 @Composable
@@ -372,3 +441,5 @@ private class TvPairingUpHandler(
 private const val TV_PAIRING_COUNTDOWN_TICK_MS = 1_000L
 private const val TV_WRONG_PIN_ROTATION_THRESHOLD = 3
 private val TV_PAIRING_CARD_MAX_WIDTH = 720.dp
+private val TV_PAIR_QR_SIZE = 96.dp
+private val TV_PAIR_QR_INNER_SIZE = 84.dp

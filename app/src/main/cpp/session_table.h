@@ -101,6 +101,19 @@ inline constexpr int32_t screenEpochHandle(const uint64_t packed) {
     return static_cast<int32_t>(packed >> SCREEN_HANDLE_SHIFT);
 }
 
+inline constexpr uint64_t SESSION_MODE_PRESENT_BIT = uint64_t{1} << 63U;
+inline constexpr uint32_t SESSION_MODE_VALUE_SHIFT = 48U;
+inline constexpr uint32_t SESSION_MODE_REASON_SHIFT = 40U;
+inline constexpr uint32_t SESSION_MODE_FLAGS_SHIFT = 32U;
+
+inline constexpr uint64_t packSessionMode(const uint8_t mode, const uint8_t reason,
+                                          const uint16_t flags, const uint32_t screenEpoch) {
+    return SESSION_MODE_PRESENT_BIT | (static_cast<uint64_t>(mode) << SESSION_MODE_VALUE_SHIFT) |
+           (static_cast<uint64_t>(reason) << SESSION_MODE_REASON_SHIFT) |
+           (static_cast<uint64_t>(flags & 0xFFU) << SESSION_MODE_FLAGS_SHIFT) |
+           static_cast<uint64_t>(screenEpoch);
+}
+
 struct ScreenEpoch {
     bool granted = false;
     uint32_t epoch = 0;
@@ -212,9 +225,24 @@ class SessionTxQueue {
 
     void resetForOpen();
     bool tryPushData(const TxItem& item) noexcept;
+    // Zero-copy hot producer path: writes only active meta + exact payload bytes directly into the
+    // ring cell instead of zero-initializing and copying 1476 bytes per 22-byte input packet.
+    template <typename Writer> bool tryEmplaceData(Writer&& write) noexcept {
+        if (stopping_.load(std::memory_order_acquire)) return false;
+        if (ring_.approxDepth() >= DATA_HIGH_WATER ||
+            !ring_.tryEmplace(std::forward<Writer>(write))) {
+            dropped_.fetch_add(1, std::memory_order_relaxed);
+            return false;
+        }
+        wake_.notify();
+        return true;
+    }
     void pushControlAndWait(TxItem item);
     bool waitForWork();
     bool tryPop(TxItem& out) noexcept { return ring_.tryPop(out); }
+    template <typename Reader> bool tryConsume(Reader&& read) noexcept {
+        return ring_.tryConsume(std::forward<Reader>(read));
+    }
     void completeControl(uint64_t ticket) noexcept;
     void requestStop() noexcept;
     void markStopped() noexcept;
@@ -287,6 +315,11 @@ struct Session {
 
     // Protocol 6: handle + `screen` grant + epoch in one atomic word (ABA-free CAS).
     std::atomic<uint64_t> screenEpoch{0};
+
+    // Protocol 7: packed MSG_SESSION_MODE snapshot:
+    // bit 63 = present, bits 48..55 = mode, bits 40..47 = reason, bits 32..39 = flags low byte,
+    // bits 0..31 = screenEpoch.
+    std::atomic<uint64_t> sessionMode{0};
 
     hotpath::RttStats rtt;
 

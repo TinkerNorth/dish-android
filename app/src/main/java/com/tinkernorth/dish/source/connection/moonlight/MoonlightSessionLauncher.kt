@@ -5,10 +5,17 @@ package com.tinkernorth.dish.source.connection.moonlight
 
 import android.util.Log
 import com.tinkernorth.dish.core.bestEffort
+import com.tinkernorth.dish.core.model.StreamHdrProfile
+import com.tinkernorth.dish.core.model.StreamVideo
+import com.tinkernorth.dish.core.model.VideoCodec
 import com.tinkernorth.dish.core.net.bytesToHex
+import com.tinkernorth.dish.core.net.moonlight.MoonlightAnnounceConfig
 import com.tinkernorth.dish.core.net.moonlight.MoonlightControlSession
 import com.tinkernorth.dish.core.net.moonlight.MoonlightEvent
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
+import com.tinkernorth.dish.core.net.moonlight.MoonlightLaunchOptions
+import com.tinkernorth.dish.core.net.moonlight.MoonlightVendor
+import com.tinkernorth.dish.core.net.moonlight.SS_ENC_AUDIO
 import com.tinkernorth.dish.core.net.moonlight.Status
 import com.tinkernorth.dish.core.net.moonlight.cancel
 import com.tinkernorth.dish.core.net.moonlight.launch
@@ -29,6 +36,15 @@ internal interface MoonlightSessionCallbacks {
         appName: String,
     )
 }
+
+internal data class MoonlightPlayStreamRequest(
+    val appId: String,
+    val appName: String,
+    val announce: MoonlightAnnounceConfig,
+    val decoderName: String,
+    val soundBurstFrames: Int,
+    val allowHdr10: Boolean,
+)
 
 // Handles launching/resuming a Moonlight app, completing the RTSP/UDP/ENet setup,
 // cancelling a host app, and routing live control-stream events.
@@ -90,6 +106,157 @@ internal class MoonlightSessionLauncher(
         launchAndStream(conn, host, appId, appName)
     }
 
+    suspend fun openPlayStream(
+        conn: MoonlightConnection,
+        host: MoonlightHost,
+        request: MoonlightPlayStreamRequest,
+    ): Boolean {
+        conn.markLaunching()
+        callbacks.publishSessionHosts()
+        if (!verifyPairedForPlay(conn, host)) return false
+        val rikey = randomBytes(RIKEY_LEN)
+        val rikeyId = randomRiKeyId()
+        val rtsp = negotiatePlayRtsp(conn, host, request, rikey, rikeyId) ?: return false
+        attachPlayMedia(conn, host, request, rtsp, rikey, rikeyId)
+        val session = connectPlayControl(conn, host, request.announce, rtsp, rikey) ?: return false
+        val resolvedName = request.appName.ifEmpty { runCatching { appTitleFor(host, request.appId) }.getOrNull().orEmpty() }
+        conn.markLive(session, request.appId, resolvedName)
+        callbacks.rememberLiveSession(host, request.appId, resolvedName)
+        callbacks.publishSessionHosts()
+        return true
+    }
+
+    private suspend fun verifyPairedForPlay(
+        conn: MoonlightConnection,
+        host: MoonlightHost,
+    ): Boolean {
+        val probe = pairing.probe(host)
+        if (probe.trust == MoonlightTrustState.PAIRED) return true
+        conn.markDisconnected()
+        if (probe.trust == MoonlightTrustState.REPLACED) {
+            events.emit(MoonlightConnectionEvent.HostReplaced(host))
+        }
+        return false
+    }
+
+    private suspend fun negotiatePlayRtsp(
+        conn: MoonlightConnection,
+        host: MoonlightHost,
+        request: MoonlightPlayStreamRequest,
+        rikey: ByteArray,
+        rikeyId: Int,
+    ): MoonlightRtspClient.StreamPorts? {
+        val announce = request.announce
+        val useVirtualDisplay = host.vendor == MoonlightVendor.APOLLO || host.vendor == MoonlightVendor.VIBEPOLLO
+        val rtspPort =
+            openSession(
+                conn = conn,
+                host = host,
+                appId = request.appId,
+                rikeyHex = bytesToHex(rikey),
+                rikeyId = rikeyId,
+                mode = "${announce.width}x${announce.height}x${announce.fps}",
+                options =
+                    MoonlightLaunchOptions(
+                        audioChannels = announce.audioChannels,
+                        localAudioPlayMode = 0,
+                        hdr = announce.hdr10,
+                        virtualDisplay = useVirtualDisplay,
+                    ),
+            ) ?: return null
+        val rtsp = MoonlightRtspClient(host.address, rtspPort).handshake(announce)
+        if (rtsp == null) giveUp(conn, host)
+        return rtsp
+    }
+
+    private fun attachPlayMedia(
+        conn: MoonlightConnection,
+        host: MoonlightHost,
+        request: MoonlightPlayStreamRequest,
+        rtsp: MoonlightRtspClient.StreamPorts,
+        rikey: ByteArray,
+        rikeyId: Int,
+    ) {
+        val announce = request.announce
+        val codec =
+            when (announce.bitStreamFormat) {
+                2 -> VideoCodec.AV1
+                1 -> VideoCodec.HEVC
+                else -> VideoCodec.H264
+            }
+        val nativeViewer =
+            openNativeMoonlightViewer(
+                MoonlightViewerLaunchParams(
+                    hostIp = host.address,
+                    videoPort = rtsp.videoPort,
+                    audioPort = rtsp.audioPort,
+                    codec = codec,
+                    decoderName = request.decoderName,
+                    width = announce.width,
+                    height = announce.height,
+                    fps = announce.fps,
+                    audioChannels = announce.audioChannels,
+                    soundBurstFrames = request.soundBurstFrames,
+                    hdr10 = announce.hdr10,
+                    allowHdr10 = request.allowHdr10,
+                    encryptAudio = (announce.encryptionFlags and SS_ENC_AUDIO) != 0,
+                    aesKey = rikey,
+                    riKeyId = rikeyId,
+                    videoPing = rtsp.videoPingPayload.toByteArray(Charsets.ISO_8859_1).takeIf { it.size == RIKEY_LEN },
+                    audioPing = rtsp.audioPingPayload.toByteArray(Charsets.ISO_8859_1).takeIf { it.size == RIKEY_LEN },
+                ),
+            )
+        if (nativeViewer != null) {
+            val streamVideo =
+                StreamVideo(
+                    codec = codec,
+                    width = announce.width,
+                    height = announce.height,
+                    fps = announce.fps,
+                    hdr = if (announce.hdr10) StreamHdrProfile.HDR10 else StreamHdrProfile.SDR,
+                )
+            conn.attachMediaViewer(nativeViewer, streamVideo)
+        } else {
+            runCatching { UdpMediaPinger(host.address, rtsp.videoPort, rtsp.audioPort, rtsp.pingPayload) }
+                .onSuccess(conn::startMediaPings)
+        }
+    }
+
+    private suspend fun connectPlayControl(
+        conn: MoonlightConnection,
+        host: MoonlightHost,
+        announce: MoonlightAnnounceConfig,
+        rtsp: MoonlightRtspClient.StreamPorts,
+        rikey: ByteArray,
+    ): MoonlightControlSession? {
+        val transport = runCatching { UdpControlTransport(host.address, rtsp.controlPort) }.getOrNull()
+        if (transport == null) {
+            giveUp(conn, host)
+            return null
+        }
+        val adapter = MoonlightControlEventAdapter(this, conn, host)
+        val session =
+            MoonlightControlSession(
+                rikey = rikey,
+                enetConnectData = rtsp.enetConnectData,
+                transport = transport,
+                clock = System::currentTimeMillis,
+                onEvent = adapter::onEvent,
+                useV2Iv = (announce.encryptionFlags and 0x01) != 0,
+            )
+        if (!session.connect()) {
+            giveUp(conn, host)
+            return null
+        }
+        return session
+    }
+
+    private fun randomRiKeyId(): Int =
+        randomBytes(4).let {
+            (it[0].toInt() and 0xFF) or ((it[1].toInt() and 0xFF) shl 8) or
+                ((it[2].toInt() and 0xFF) shl 16) or ((it[3].toInt() and 0xFF) shl 24)
+        }
+
     fun cancelHostApp(host: MoonlightHost): Boolean {
         val reply = gateway.getHttps(cancel(host.address, host.httpsPort, deviceId), host.id)
         val status = parseStatus(reply.body)
@@ -130,10 +297,15 @@ internal class MoonlightSessionLauncher(
             giveUp(conn, host)
             return
         }
+        val adapter = MoonlightControlEventAdapter(this, conn, host)
         val session =
-            MoonlightControlSession(rikey, rtsp.enetConnectData, transport, System::currentTimeMillis) { event ->
-                onControlEvent(conn, host, event)
-            }
+            MoonlightControlSession(
+                rikey = rikey,
+                enetConnectData = rtsp.enetConnectData,
+                transport = transport,
+                clock = System::currentTimeMillis,
+                onEvent = adapter::onEvent,
+            )
         if (!session.connect()) {
             Log.w(TAG, "control channel refused on ${host.address}:${rtsp.controlPort}")
             giveUp(conn, host)
@@ -166,8 +338,20 @@ internal class MoonlightSessionLauncher(
         appId: String,
         rikeyHex: String,
         rikeyId: Int,
+        mode: String = LAUNCH_MODE,
+        options: MoonlightLaunchOptions = MoonlightLaunchOptions(localAudioPlayMode = 1),
     ): Int? {
-        val url = launch(host.address, host.httpsPort, deviceId, appId, rikeyHex, rikeyId, LAUNCH_MODE)
+        val url =
+            launch(
+                address = host.address,
+                httpsPort = host.httpsPort,
+                uniqueId = deviceId,
+                appId = appId,
+                rikeyHex = rikeyHex,
+                rikeyId = rikeyId,
+                mode = mode,
+                options = options,
+            )
         val reply = gateway.getHttps(url, host.id)
         val status = parseStatus(reply.body)
         val rtspPort = parseRtspPort(reply.body)
@@ -223,7 +407,7 @@ internal class MoonlightSessionLauncher(
     }
 
     // A termination is the host's goodbye; everything else is feedback for the pad it names.
-    private fun onControlEvent(
+    internal fun onControlEvent(
         conn: MoonlightConnection,
         host: MoonlightHost,
         event: MoonlightEvent,
@@ -241,4 +425,12 @@ internal class MoonlightSessionLauncher(
         const val LAUNCH_FPS = 30
         const val BODY_LOG_CHARS = 256
     }
+}
+
+private class MoonlightControlEventAdapter(
+    private val launcher: MoonlightSessionLauncher,
+    private val conn: MoonlightConnection,
+    private val host: MoonlightHost,
+) {
+    fun onEvent(event: MoonlightEvent) = launcher.onControlEvent(conn, host, event)
 }

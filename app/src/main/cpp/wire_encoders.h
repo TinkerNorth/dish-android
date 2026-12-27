@@ -56,6 +56,15 @@ inline constexpr uint16_t MSG_POINTER = 0x0016;
 inline constexpr uint16_t MSG_POINTER_REFUSED = 0x0017;
 // Protocol 6: the PC's screen epoch moved, to a session that holds the `screen` grant.
 inline constexpr uint16_t MSG_SCREEN_STATE = 0x0018;
+// Protocol 7: desktop/game mode input and sync messages (0x0018 stays MSG_SCREEN_STATE).
+inline constexpr uint16_t MSG_KEYBOARD = 0x0019;
+inline constexpr uint16_t MSG_TEXT = 0x001A;
+inline constexpr uint16_t MSG_POINTER_ABS = 0x001B;
+inline constexpr uint16_t MSG_POINTER_REL = 0x001C;
+inline constexpr uint16_t MSG_TOUCH = 0x001D;
+inline constexpr uint16_t MSG_PEN = 0x001E;
+inline constexpr uint16_t MSG_CLIPBOARD = 0x001F;
+inline constexpr uint16_t MSG_SESSION_MODE = 0x0020;
 
 // Nonce direction byte: the two directions of one session key never share a
 // nonce (contract §Crypto).
@@ -71,6 +80,9 @@ inline constexpr int32_t PROTOCOL_VERSION_SESSION_POINTER = 5;
 // Protocol 6 adds MSG_SCREEN_STATE (0x0018) and the screen epoch in the heartbeat of a session
 // that holds the `screen` grant. Every other heartbeat stays empty.
 inline constexpr int32_t PROTOCOL_VERSION_SCREEN = 6;
+// Protocol 7 extends MSG_POINTER (0x0016) to 24 bytes (scrollH + eventTimeUs) and adds
+// 0x0019..0x0020.
+inline constexpr int32_t PROTOCOL_VERSION_V7 = 7;
 
 // Inner payload sizes (satellite docs/contract.md §Messages): the encoders below take arrays of
 // exactly these lengths, the send path sizes its buffers from them, and the receive arms match
@@ -84,9 +96,22 @@ inline constexpr size_t BATTERY_PAYLOAD_BYTES = 3;
 inline constexpr size_t TOUCHPAD_V1_PAYLOAD_BYTES = 16;
 inline constexpr size_t TOUCHPAD_V2_PAYLOAD_BYTES = 19;
 inline constexpr size_t POINTER_PAYLOAD_BYTES = 18;
+inline constexpr size_t POINTER_V7_PAYLOAD_BYTES = 24;
 inline constexpr size_t POINTER_REFUSED_PAYLOAD_BYTES = 1;
 // Both MSG_SCREEN_STATE's payload and a granted session's MSG_HEARTBEAT_PING payload.
 inline constexpr size_t SCREEN_EPOCH_PAYLOAD_BYTES = 4;
+inline constexpr size_t KEYBOARD_PAYLOAD_BYTES = 10;
+inline constexpr size_t TEXT_HEADER_BYTES = 4;
+inline constexpr size_t TEXT_MAX_UTF8_BYTES = 256;
+inline constexpr size_t POINTER_ABS_PAYLOAD_BYTES = 16;
+inline constexpr size_t POINTER_REL_PAYLOAD_BYTES = 14;
+inline constexpr size_t TOUCH_HEADER_BYTES = 4;
+inline constexpr size_t TOUCH_CONTACT_BYTES = 14;
+inline constexpr size_t TOUCH_MAX_CONTACTS = 10;
+inline constexpr size_t PEN_PAYLOAD_BYTES = 18;
+inline constexpr size_t CLIPBOARD_HEADER_BYTES = 10;
+inline constexpr size_t CLIPBOARD_MAX_CHUNK_BYTES = 1400;
+inline constexpr size_t SESSION_MODE_PAYLOAD_BYTES = 8;
 inline constexpr size_t LIGHTBAR_PAYLOAD_BYTES = 4;
 inline constexpr size_t PLAYER_LEDS_PAYLOAD_BYTES = 2;
 // MSG_RUMBLE 0x0009 inner, 7B: ctrlIdx, strong u16 BE, weak u16 BE, durationMs u16 BE.
@@ -331,6 +356,168 @@ inline void encodeScreenEpochPayload(uint8_t out[SCREEN_EPOCH_PAYLOAD_BYTES],
 
 inline uint32_t decodeScreenEpochPayload(const uint8_t in[SCREEN_EPOCH_PAYLOAD_BYTES]) {
     return dish_bits::loadBe32(in);
+}
+
+// Protocol 7 extended MSG_POINTER (0x0016, 24B): appends scrollH (i16 LE) and eventTimeUs (u32 LE).
+inline void encodePointerPayloadV7(uint8_t out[POINTER_V7_PAYLOAD_BYTES], const bool f0Active,
+                                   const bool f1Active, const bool leftPressed,
+                                   const bool rightPressed, const bool middlePressed,
+                                   const uint8_t f0Id, const int16_t f0x, const int16_t f0y,
+                                   const uint8_t f1Id, const int16_t f1x, const int16_t f1y,
+                                   const uint32_t eventTimeMs, const int16_t scrollV,
+                                   const int16_t scrollH, const uint32_t eventTimeUs) {
+    encodePointerPayload(out, f0Active, f1Active, leftPressed, rightPressed, middlePressed, f0Id,
+                         f0x, f0y, f1Id, f1x, f1y, eventTimeMs, scrollV);
+    putLE16(out + 18, static_cast<uint16_t>(scrollH));
+    putLE32(out + 20, eventTimeUs);
+}
+
+inline constexpr uint8_t KEYBOARD_FLAG_DOWN = 0x01;
+inline constexpr uint8_t KEYBOARD_FLAG_AUTO_REPEAT = 0x02;
+inline constexpr uint8_t KEYBOARD_FLAG_RELEASE_ALL = 0x04;
+
+// MSG_KEYBOARD (0x0019, 10B): hidUsage(u16 LE), flags(u8), modifiers(u8), seq(u16 LE),
+// eventTimeUs(u32 LE).
+inline void encodeKeyboardPayload(uint8_t out[KEYBOARD_PAYLOAD_BYTES], const uint16_t hidUsage,
+                                  const uint8_t flags, const uint8_t modifiers, const uint16_t seq,
+                                  const uint32_t eventTimeUs) {
+    putLE16(out, hidUsage);
+    out[2] = flags;
+    out[3] = modifiers;
+    putLE16(out + 4, seq);
+    putLE32(out + 6, eventTimeUs);
+}
+
+// MSG_TEXT (0x001A, 4 + N B, 1 <= N <= 256): seq(u16 LE), utf8Len(u16 LE), utf8[N].
+inline size_t encodeTextPayload(uint8_t* out, const uint16_t seq, const uint8_t* utf8,
+                                const size_t utf8Len) {
+    if (utf8 == nullptr || utf8Len == 0 || utf8Len > TEXT_MAX_UTF8_BYTES) return 0;
+    putLE16(out, seq);
+    putLE16(out + 2, static_cast<uint16_t>(utf8Len));
+    for (size_t i = 0; i < utf8Len; ++i) out[TEXT_HEADER_BYTES + i] = utf8[i];
+    return TEXT_HEADER_BYTES + utf8Len;
+}
+
+// MSG_POINTER_ABS (0x001B, 16B): normX/Y(u16 LE), buttons(u8), flags(u8), wheelV/H(i16 LE), seq(u16
+// LE), eventTimeUs(u32 LE).
+inline void encodePointerAbsPayload(uint8_t out[POINTER_ABS_PAYLOAD_BYTES], const uint16_t normX,
+                                    const uint16_t normY, const uint8_t buttons,
+                                    const uint8_t flags, const int16_t wheelV, const int16_t wheelH,
+                                    const uint16_t seq, const uint32_t eventTimeUs) {
+    putLE16(out, normX);
+    putLE16(out + 2, normY);
+    out[4] = buttons;
+    out[5] = flags;
+    putLE16(out + 6, static_cast<uint16_t>(wheelV));
+    putLE16(out + 8, static_cast<uint16_t>(wheelH));
+    putLE16(out + 10, seq);
+    putLE32(out + 12, eventTimeUs);
+}
+
+// MSG_POINTER_REL (0x001C, 14B): dx/dy(i16 LE), buttons(u8), flags(u8), wheelV/H(i16 LE),
+// eventTimeUs(u32 LE).
+inline void encodePointerRelPayload(uint8_t out[POINTER_REL_PAYLOAD_BYTES], const int16_t dx,
+                                    const int16_t dy, const uint8_t buttons, const uint8_t flags,
+                                    const int16_t wheelV, const int16_t wheelH,
+                                    const uint32_t eventTimeUs) {
+    putLE16(out, static_cast<uint16_t>(dx));
+    putLE16(out + 2, static_cast<uint16_t>(dy));
+    out[4] = buttons;
+    out[5] = flags;
+    putLE16(out + 6, static_cast<uint16_t>(wheelV));
+    putLE16(out + 8, static_cast<uint16_t>(wheelH));
+    putLE32(out + 10, eventTimeUs);
+}
+
+struct TouchContactWire {
+    uint32_t pointerId = 0;
+    uint8_t eventType = 0;
+    uint8_t rotationDeg = 0xFF;
+    uint16_t normX = 0;
+    uint16_t normY = 0;
+    uint16_t pressure = 0;
+    uint16_t contactRadius = 0;
+};
+
+// MSG_TOUCH (0x001D, 4 + 14 * N B, 1 <= N <= 10).
+inline size_t encodeTouchPayload(uint8_t* out, const uint8_t flags,
+                                 const TouchContactWire* contacts, const size_t count) {
+    if (contacts == nullptr || count == 0 || count > TOUCH_MAX_CONTACTS) return 0;
+    out[0] = static_cast<uint8_t>(count);
+    out[1] = flags;
+    putLE16(out + 2, 0);
+    size_t at = TOUCH_HEADER_BYTES;
+    for (size_t i = 0; i < count; ++i) {
+        putLE32(out + at, contacts[i].pointerId);
+        out[at + 4] = contacts[i].eventType;
+        out[at + 5] = contacts[i].rotationDeg;
+        putLE16(out + at + 6, contacts[i].normX);
+        putLE16(out + at + 8, contacts[i].normY);
+        putLE16(out + at + 10, contacts[i].pressure);
+        putLE16(out + at + 12, contacts[i].contactRadius);
+        at += TOUCH_CONTACT_BYTES;
+    }
+    return at;
+}
+
+// MSG_PEN (0x001E, 18B).
+inline void encodePenPayload(uint8_t out[PEN_PAYLOAD_BYTES], const uint8_t eventType,
+                             const uint8_t toolAndBtns, const uint16_t normX, const uint16_t normY,
+                             const uint16_t pressure, const int16_t tiltXDeg,
+                             const int16_t tiltYDeg, const uint16_t rotationDeg,
+                             const uint32_t eventTimeUs) {
+    out[0] = eventType;
+    out[1] = toolAndBtns;
+    putLE16(out + 2, normX);
+    putLE16(out + 4, normY);
+    putLE16(out + 6, pressure);
+    putLE16(out + 8, static_cast<uint16_t>(tiltXDeg));
+    putLE16(out + 10, static_cast<uint16_t>(tiltYDeg));
+    putLE16(out + 12, rotationDeg);
+    putLE32(out + 14, eventTimeUs);
+}
+
+// MSG_CLIPBOARD (0x001F, 10 + N B, 0 <= N <= 1400).
+inline size_t encodeClipboardPayload(uint8_t* out, const uint32_t transferId,
+                                     const uint16_t chunkIdx, const uint16_t chunkTotal,
+                                     const uint8_t flags, const uint8_t mimeType,
+                                     const uint8_t* chunk, const size_t chunkLen) {
+    if (chunkLen > CLIPBOARD_MAX_CHUNK_BYTES) return 0;
+    dish_bits::storeBe32(out, transferId);
+    dish_bits::storeBe16(out + 4, chunkIdx);
+    dish_bits::storeBe16(out + 6, chunkTotal);
+    out[8] = flags;
+    out[9] = mimeType;
+    for (size_t i = 0; i < chunkLen; ++i) out[CLIPBOARD_HEADER_BYTES + i] = chunk[i];
+    return CLIPBOARD_HEADER_BYTES + chunkLen;
+}
+
+inline constexpr uint8_t SESSION_MODE_DESKTOP = 0;
+inline constexpr uint8_t SESSION_MODE_GAME = 1;
+
+struct SessionModePayload {
+    uint8_t mode = SESSION_MODE_DESKTOP;
+    uint8_t reason = 0;
+    uint16_t flags = 0;
+    uint32_t screenEpoch = 0;
+};
+
+// MSG_SESSION_MODE (0x0020, 8B): mode(u8), reason(u8), flags(u16 BE), screenEpoch(u32 BE).
+inline void encodeSessionModePayload(uint8_t out[SESSION_MODE_PAYLOAD_BYTES],
+                                     const SessionModePayload& m) {
+    out[0] = m.mode;
+    out[1] = m.reason;
+    dish_bits::storeBe16(out + 2, m.flags);
+    dish_bits::storeBe32(out + 4, m.screenEpoch);
+}
+
+inline SessionModePayload decodeSessionModePayload(const uint8_t in[SESSION_MODE_PAYLOAD_BYTES]) {
+    SessionModePayload m;
+    m.mode = in[0];
+    m.reason = in[1];
+    m.flags = dish_bits::loadBe16(in + 2);
+    m.screenEpoch = dish_bits::loadBe32(in + 4);
+    return m;
 }
 
 } // namespace dish_wire

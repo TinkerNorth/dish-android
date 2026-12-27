@@ -26,9 +26,9 @@ import com.tinkernorth.dish.ui.tv.classifyTvMenuKey
 import com.tinkernorth.dish.ui.tv.classifyTvPlayKey
 import com.tinkernorth.dish.ui.tv.isGamepadButtonKeyCode
 import com.tinkernorth.dish.ui.tv.isTvPointerHoverEvent
+import com.tinkernorth.dish.ui.tv.isTvRemoteControlKey
 import com.tinkernorth.dish.ui.tv.nextTvOverlayAction
 import com.tinkernorth.dish.ui.tv.reconcileTvMenuFocus
-import com.tinkernorth.dish.ui.tv.shouldSwallowTvPlayMotion
 import com.tinkernorth.dish.ui.tv.tvOverlayActionsFor
 import com.tinkernorth.dish.ui.tv.tvPlayMenuRowsFor
 import org.junit.Assert.assertEquals
@@ -75,17 +75,18 @@ class TvPlaySurfaceKeysAndMenuTest {
     }
 
     @Test
-    fun `classifyTvMenuKey closes overlay on Back, leaves on Media Stop, moves focus on D-pad, swallows gamepad`() {
+    fun `classifyTvMenuKey closes overlay on Back or B, activates on A, leaves on Media Stop, moves focus on D-pad`() {
         assertEquals(TvMenuKeyAction.CLOSE_MENU, classifyTvMenuKey(KeyEvent.KEYCODE_BACK))
+        assertEquals(TvMenuKeyAction.CLOSE_MENU, classifyTvMenuKey(KeyEvent.KEYCODE_BUTTON_B))
+        assertEquals(TvMenuKeyAction.ACTIVATE, classifyTvMenuKey(KeyEvent.KEYCODE_BUTTON_A))
         assertEquals(TvMenuKeyAction.LEAVE_SURFACE, classifyTvMenuKey(KeyEvent.KEYCODE_MEDIA_STOP))
         assertEquals(TvMenuKeyAction.MOVE_FOCUS, classifyTvMenuKey(KeyEvent.KEYCODE_DPAD_LEFT))
         assertEquals(TvMenuKeyAction.MOVE_FOCUS, classifyTvMenuKey(KeyEvent.KEYCODE_DPAD_RIGHT))
-        assertEquals(TvMenuKeyAction.SWALLOW_GAMEPAD, classifyTvMenuKey(KeyEvent.KEYCODE_BUTTON_B))
         assertEquals(TvMenuKeyAction.PASS_THROUGH, classifyTvMenuKey(KeyEvent.KEYCODE_DPAD_CENTER))
     }
 
     @Test
-    fun `classifyTvPlayKey swallows every gamepad button including B so Android never synthesizes Back`() {
+    fun `classifyTvPlayKey forwards every gamepad button and gamepad D-pad cleanly on TV per D-97`() {
         val gamepadKeys =
             listOf(
                 KeyEvent.KEYCODE_BUTTON_A,
@@ -106,17 +107,50 @@ class TvPlaySurfaceKeysAndMenuTest {
             )
         gamepadKeys.forEach { code ->
             assertTrue(isGamepadButtonKeyCode(code))
-            assertEquals("keyCode=$code should swallow", TvPlayKeyAction.SWALLOW_GAMEPAD, classifyTvPlayKey(code))
+            assertEquals("keyCode=$code should forward", TvPlayKeyAction.FORWARD_GAMEPAD, classifyTvPlayKey(code))
         }
+        assertEquals(
+            TvPlayKeyAction.FORWARD_GAMEPAD,
+            classifyTvPlayKey(KeyEvent.KEYCODE_DPAD_UP, source = InputDevice.SOURCE_GAMEPAD),
+        )
+        assertEquals(
+            TvPlayKeyAction.SUMMON_OVERLAY,
+            classifyTvPlayKey(KeyEvent.KEYCODE_DPAD_UP, source = InputDevice.SOURCE_DPAD),
+        )
     }
 
     @Test
-    fun `joystick motion is swallowed while pointer hover is detected`() {
-        assertTrue(shouldSwallowTvPlayMotion(InputDevice.SOURCE_JOYSTICK))
-        assertTrue(shouldSwallowTvPlayMotion(InputDevice.SOURCE_GAMEPAD))
-        assertTrue(shouldSwallowTvPlayMotion(InputDevice.SOURCE_GAMEPAD or InputDevice.SOURCE_DPAD))
-        assertFalse(shouldSwallowTvPlayMotion(InputDevice.SOURCE_MOUSE))
+    fun `isTvRemoteControlKey separates TV remote navigation from physical USB or Bluetooth keyboards`() {
+        val remoteKeys =
+            listOf(
+                KeyEvent.KEYCODE_BACK,
+                KeyEvent.KEYCODE_MENU,
+                KeyEvent.KEYCODE_GUIDE,
+                KeyEvent.KEYCODE_MEDIA_STOP,
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_DPAD_UP,
+                KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_VOLUME_UP,
+            )
+        remoteKeys.forEach { code -> assertTrue("remote key $code", isTvRemoteControlKey(code)) }
 
+        val keyboardKeys =
+            listOf(
+                KeyEvent.KEYCODE_W,
+                KeyEvent.KEYCODE_A,
+                KeyEvent.KEYCODE_S,
+                KeyEvent.KEYCODE_D,
+                KeyEvent.KEYCODE_SPACE,
+                KeyEvent.KEYCODE_SHIFT_LEFT,
+                KeyEvent.KEYCODE_CTRL_LEFT,
+                KeyEvent.KEYCODE_TAB,
+                KeyEvent.KEYCODE_F1,
+            )
+        keyboardKeys.forEach { code -> assertFalse("keyboard key $code", isTvRemoteControlKey(code)) }
+    }
+
+    @Test
+    fun `pointer hover events are detected cleanly without intercepting joystick motion`() {
         assertTrue(isTvPointerHoverEvent(InputDevice.SOURCE_MOUSE, MotionEvent.ACTION_HOVER_MOVE))
         assertTrue(isTvPointerHoverEvent(InputDevice.SOURCE_MOUSE, MotionEvent.ACTION_HOVER_ENTER))
         assertFalse(isTvPointerHoverEvent(InputDevice.SOURCE_JOYSTICK, MotionEvent.ACTION_MOVE))

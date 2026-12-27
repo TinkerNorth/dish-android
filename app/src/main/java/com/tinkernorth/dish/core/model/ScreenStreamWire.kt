@@ -8,6 +8,8 @@ const val MAX_FRAME_BYTES = 4_669_440
 
 const val SOUND_CODEC = "opus"
 const val SOUND_CHANNELS = 2
+const val SOUND_CHANNELS_51 = 6
+const val SOUND_CHANNELS_71 = 8
 const val SOUND_SAMPLE_RATE = 48_000
 const val SOUND_FRAME_US = 5_000
 
@@ -31,6 +33,7 @@ private fun streamVideoOf(dto: StreamVideoDto): StreamVideo? {
         displayMode = hostDisplayStrategyOf(dto.displayMode),
         virtualRefreshHz = dto.virtualRefreshHz?.takeIf { it > 0 },
         cursorChannel = dto.cursorChannel == true,
+        chroma = chromaSubsamplingOf(dto.chroma),
     )
 }
 
@@ -55,9 +58,13 @@ private fun streamTelemetryOf(dto: StreamTelemetryDto): StreamTelemetry =
         softwareEncoder = dto.softwareEncoder == true,
     )
 
-// The one sound the viewer plays: anything else is a stream without sound.
+// The sound formats the viewer plays: 2.0 stereo, 5.1, or 7.1 surround Opus at 48 kHz / 5 ms.
 private fun playsHere(dto: StreamAudioDto): Boolean {
-    val hasOurShape = dto.channels == SOUND_CHANNELS && dto.sampleRate == SOUND_SAMPLE_RATE && dto.frameUs == SOUND_FRAME_US
+    val supportedChannels =
+        dto.channels == SOUND_CHANNELS ||
+            dto.channels == SOUND_CHANNELS_51 ||
+            dto.channels == SOUND_CHANNELS_71
+    val hasOurShape = supportedChannels && dto.sampleRate == SOUND_SAMPLE_RATE && dto.frameUs == SOUND_FRAME_US
     return dto.codec == SOUND_CODEC && hasOurShape
 }
 
@@ -85,6 +92,7 @@ internal fun screenStreamOf(dto: ScreenStreamDto): ScreenStream? {
         cipher = cipher,
         video = video,
         hasSound = dto.audio?.let(::playsHere) == true,
+        audioChannels = dto.audio?.channels?.takeIf { it == SOUND_CHANNELS_51 || it == SOUND_CHANNELS_71 } ?: SOUND_CHANNELS,
         reportEveryFrames = dto.reportEveryFrames.coerceAtLeast(1),
         maxFrameBytes = dto.maxFrameBytes,
         captureStrategy = dto.captureStrategy?.takeIf { it.isNotBlank() },

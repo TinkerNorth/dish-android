@@ -34,8 +34,8 @@ template <typename Attempt> bool openAAudioWithFallback(Attempt&& attempt) {
     return false;
 }
 
-// Plays through AAudio in its low-latency mode. Null where the system has no AAudio or one
-// that cannot be told what the sound is for, which is below Android 9.
-std::unique_ptr<SoundOutput> makeAAudioOutput();
+// Plays through AAudio in its low-latency mode (2.0 stereo, 5.1, or 7.1 surround). Null where the
+// system has no AAudio or one that cannot be told what the sound is for, which is below Android 9.
+std::unique_ptr<SoundOutput> makeAAudioOutput(uint32_t channels = SOUND_CHANNELS);
 
 } // namespace dish_screen

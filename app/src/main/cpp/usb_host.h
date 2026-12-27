@@ -50,6 +50,9 @@ uint64_t getUrbErrorCount(int32_t deviceId);
 // any other pad's always. False for a device that is gone.
 bool isPadLinked(int32_t deviceId);
 
+// Lock-free check for whether syntheticDeviceId is an actively claimed Direct USB/BLE pad.
+bool isClaimedDevice(int32_t deviceId);
+
 // The claimed pad's own charge, as its last report carried it: level << 8 | status in
 // usbparsers::PAD_BATTERY_* terms, or -1 when the device is gone or no report has carried a
 // reading yet. Kotlin's battery source polls this on its own 30 s cadence: the slot card shows it,

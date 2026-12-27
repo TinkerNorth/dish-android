@@ -645,6 +645,47 @@ class MoonlightControlSessionTest {
         assertTrue("$allocated bytes over $IDLE_TOUCHES_PER_RUN sends", allocated < IDLE_TOUCHES_PER_RUN * BYTES_PER_SEND_BOUND)
     }
 
+    private class WakeupTrackingTransport : MoonlightControlSession.Transport {
+        val sent = mutableListOf<ByteArray>()
+        val inbound = ArrayDeque<ByteArray>()
+        var wakeups = 0
+
+        override fun send(datagram: ByteArray) {
+            sent += datagram
+        }
+
+        override fun receive(timeoutMs: Int): ByteArray? = inbound.removeFirstOrNull()
+
+        override fun wakeup() {
+            wakeups += 1
+        }
+
+        override fun close() = Unit
+    }
+
+    @Test
+    fun `async pump mode enqueues hot input lock-free, wakes transport, and drains via single-owner pump`() {
+        val transport = WakeupTrackingTransport()
+        transport.inbound.addLast(verifyConnectDatagram())
+        val session = MoonlightControlSession(key, 0x1234, transport, { clock }, enetRandom = { CONNECT_ID })
+        assertTrue(session.connect())
+        transport.sent.clear()
+
+        session.enableAsyncPump()
+        session.sendControllerState(0, 1, BTN_A, 0, 0, 0, 0, 0, 0)
+        session.sendTouchEvent(TOUCH_EVENT_DOWN, 1, 0.5f, 0.5f, 1.0f)
+        session.sendPenEvent(TOUCH_EVENT_MOVE, 1, 0, 0.25f, 0.75f, 0.5f)
+        // Input thread never calls transport.send directly in async pump mode.
+        assertTrue(transport.sent.isEmpty())
+        assertTrue(transport.wakeups >= 3)
+
+        session.pump()
+        assertEquals(3, transport.sent.size)
+        assertEquals(listOf(0, 1, 2), transport.sent.map { controlSeqOf(it) })
+        assertEquals(bytesToHex(touchEvent(TOUCH_EVENT_DOWN, 1, 0.5f, 0.5f, 1.0f)), bytesToHex(plaintextOf(transport.sent[1])))
+        assertEquals(bytesToHex(penEvent(TOUCH_EVENT_MOVE, 1, 0, 0.25f, 0.75f, 0.5f)), bytesToHex(plaintextOf(transport.sent[2])))
+    }
+
     @Test
     fun `idle pump ticks allocate nothing when no datagrams or pings are due`() {
         val cycle = freshAppInstanceOf(IdlePumpCycle::class.java) as Runnable

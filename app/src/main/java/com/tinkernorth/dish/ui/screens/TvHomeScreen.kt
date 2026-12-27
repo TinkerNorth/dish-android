@@ -173,7 +173,7 @@ private fun TvHomeList(
             }
             item(key = "tv_controllers_note", contentType = "tv_controllers_note") {
                 DishText(
-                    text = stringResource(id = R.string.dish_controllers_connect_through_dish_on_your_phone),
+                    text = stringResource(id = R.string.dish_tv_controllers_co_op_note),
                     style = DishType.detail,
                     color = DishTheme.colors.muted,
                     modifier = Modifier.padding(top = TV_NOTE_TOP_GAP),

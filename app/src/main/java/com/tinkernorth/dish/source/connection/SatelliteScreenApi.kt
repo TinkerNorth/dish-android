@@ -6,6 +6,7 @@ package com.tinkernorth.dish.source.connection
 import com.tinkernorth.dish.core.model.CastTargets
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.ScreenErrorDto
+import com.tinkernorth.dish.core.model.ScreenLibrary
 import com.tinkernorth.dish.core.model.ScreenState
 import com.tinkernorth.dish.core.model.ScreenWriteDto
 import com.tinkernorth.dish.core.net.DiscoveryGateway
@@ -13,6 +14,7 @@ import com.tinkernorth.dish.core.net.HttpReply
 import com.tinkernorth.dish.core.net.ScreenAnswer
 import com.tinkernorth.dish.core.net.ScreenRoute
 import com.tinkernorth.dish.core.net.castTargetsAnswer
+import com.tinkernorth.dish.core.net.screenLibraryAnswer
 import com.tinkernorth.dish.core.net.screenStateAnswer
 import com.tinkernorth.dish.core.net.screenWriteBody
 import kotlinx.serialization.json.Json
@@ -52,6 +54,10 @@ class SatelliteScreenApi
         ): ScreenAnswer<ScreenState> = screenStateAnswer(json, ask(id, ScreenRoute.CloseApp(app, force)))
 
         suspend fun castTargets(id: String): ScreenAnswer<CastTargets> = castTargetsAnswer(json, ask(id, ScreenRoute.Targets))
+
+        suspend fun library(id: String): ScreenAnswer<ScreenLibrary> = screenLibraryAnswer(json, ask(id, ScreenRoute.Library))
+
+        suspend fun putHostToSleep(id: String): Boolean = ask(id, ScreenRoute.HostSleep, "{}").status in 200..299
 
         private suspend fun ask(
             id: String,

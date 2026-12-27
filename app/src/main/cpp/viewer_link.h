@@ -52,6 +52,7 @@ struct SoundPacket {
     uint32_t sendTimeUs = 0;
     uint16_t primaryBytes = 0;
     uint16_t previousBytes = 0;
+    bool pcm16 = false;
     // The packet, then the copy of the one before it.
     std::array<uint8_t, MAX_SOUND_PACKET_BYTES> bytes{};
 };

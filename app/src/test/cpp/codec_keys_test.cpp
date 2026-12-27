@@ -29,15 +29,24 @@ Keys vendorKeysOf(const std::string_view decoder) {
 TEST(CodecKeys, EachChipMakersDecodersAreToldTheirOwnKeys) {
     const std::string hisi = "vendor.hisi-ext-low-latency-video-dec.video-scene-for-low-latency-";
     const Keys amlogic = {{"vendor.low-latency.enable", 1}, {"vdec-lowlatency", 1}};
-    const Keys mediatek = {{"vendor.mtk-codec2.low-latency-mode", 1},
+    const Keys mediatek = {{"vendor.mtk.vdec.low.latency.mode", 1},
+                           {"vdec-lowlatency", 1},
+                           {"vendor.mtk-codec2.low-latency-mode", 1},
                            {"vendor.mtk-codec2.game-mode", 1}};
+    const Keys nvidia = {{"vendor.low-latency.enable", 1}};
+    const Keys rockchip = {{"vendor.low-latency.enable", 1}};
     const Keys qualcomm = {{"vendor.qti-ext-dec-low-latency.enable", 1},
                            {"vendor.qti-ext-dec-picture-order.enable", 1}};
     const Keys exynos = {{"vendor.rtc-ext-dec-low-latency.enable", 1}};
     const Keys hisilicon = {{hisi + "req", 1}, {hisi + "rdy", -1}};
     EXPECT_EQ(vendorKeysOf("OMX.amlogic.avc.decoder.awesome"), amlogic);
     EXPECT_EQ(vendorKeysOf("OMX.amlogic.hevc.decoder.awesome"), amlogic);
+    EXPECT_EQ(vendorKeysOf("c2.amlogic.avc.decoder"), amlogic);
+    EXPECT_EQ(vendorKeysOf("c2.amlogic.av1.decoder"), amlogic);
     EXPECT_EQ(vendorKeysOf("c2.mtk.hevc.decoder"), mediatek);
+    EXPECT_EQ(vendorKeysOf("OMX.Nvidia.h264.decode"), nvidia);
+    EXPECT_EQ(vendorKeysOf("c2.nvidia.hevc.decoder"), nvidia);
+    EXPECT_EQ(vendorKeysOf("c2.rk.hevc.decoder"), rockchip);
     EXPECT_EQ(vendorKeysOf("OMX.MTK.VIDEO.DECODER.HEVC"), (Keys{{"vdec-lowlatency", 1}}));
     EXPECT_EQ(vendorKeysOf("omx.mtk.video.decoder.hevc"), (Keys{{"vdec-lowlatency", 1}}));
     EXPECT_EQ(vendorKeysOf("OMX.hisi.video.decoder.hevc"), hisilicon);
@@ -48,6 +57,7 @@ TEST(CodecKeys, EachChipMakersDecodersAreToldTheirOwnKeys) {
     EXPECT_EQ(vendorKeysOf("OMX.qcom.video.decoder.avc"), qualcomm);
     EXPECT_EQ(vendorKeysOf("c2.exynos.h264.decoder"), exynos);
     EXPECT_EQ(vendorKeysOf("omx.exynos.avc.dec"), exynos);
+    EXPECT_EQ(vendorKeysOf("c2.sec.hevc.decoder"), exynos);
 }
 
 // These start with the key and then show nothing, which no later step of the start would notice.
@@ -91,8 +101,8 @@ TEST(CodecKeys, AndroidSevenHandsOnNoKeyThatBeginsWithVendor) {
     // MediaTek's and Amlogic's own key is read by their changes to Android, on any version.
     EXPECT_EQ(stepsOf("OMX.MTK.VIDEO.DECODER.AVC", 24), all);
     EXPECT_EQ(stepsOf("OMX.amlogic.avc.decoder.awesome", 24), all);
-    EXPECT_FALSE(isGivenTo(VENDOR_KEYS[9], "OMX.amlogic.avc.decoder.awesome", 24));
-    EXPECT_TRUE(isGivenTo(VENDOR_KEYS[10], "OMX.amlogic.avc.decoder.awesome", 24));
+    EXPECT_FALSE(isGivenTo(VENDOR_KEYS[12], "OMX.amlogic.avc.decoder.awesome", 24));
+    EXPECT_TRUE(isGivenTo(VENDOR_KEYS[13], "OMX.amlogic.avc.decoder.awesome", 24));
     EXPECT_EQ(stepsOf("OMX.google.h264.decoder", 24), fewer);
     EXPECT_EQ(stepsOf("OMX.google.h264.decoder", 36), fewer);
 }
@@ -130,9 +140,10 @@ TEST(CodecKeys, DroppingOperatingRateKeepsLowLatencyAndVendorKeysWhilePlainDrops
 
     EXPECT_EQ(operatingRateFor(0), 0);
     EXPECT_EQ(operatingRateFor(-30), 0);
-    EXPECT_EQ(operatingRateFor(60), 120);
-    EXPECT_EQ(operatingRateFor(120), 240);
+    EXPECT_EQ(operatingRateFor(60), MAX_OPERATING_RATE);
+    EXPECT_EQ(operatingRateFor(120), MAX_OPERATING_RATE);
     EXPECT_EQ(operatingRateFor(240), MAX_OPERATING_RATE);
+    EXPECT_EQ(MAX_OPERATING_RATE, 32767);
     EXPECT_EQ(COLOR_STANDARD_BT709, 1);
     EXPECT_EQ(COLOR_STANDARD_BT2020, 6);
     EXPECT_EQ(COLOR_RANGE_LIMITED, 2);

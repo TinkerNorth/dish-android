@@ -102,7 +102,6 @@ fun DishAppChrome(
     content: @Composable (compactUpdateSlot: (@Composable () -> Unit)?) -> Unit,
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
-        val isTv = LocalIsTelevision.current
         val metrics = currentDishWindowMetrics()
         val compactUpdateSlot =
             remember(updateChip, metrics.isCompactHeight, onOpenUpdate, onDismissUpdate) {
@@ -114,41 +113,78 @@ fun DishAppChrome(
                 )
             }
         CompositionLocalProvider(LocalDishWindowMetrics provides metrics) {
-            if (isTv) {
-                DishTvDrawerShell(
-                    selectedPlace = selectedPlace,
-                    snackbarHostState = snackbarHostState,
-                    hasOpenModal = LocalTvShellHasOpenModal.current,
-                    hasOpenDetail = LocalTvShellDetailOpen.current,
-                    onSelectPlace = onSelectPlace,
-                    content = { content(compactUpdateSlot) },
-                )
-            } else if (metrics.navChromeKind == DishNavChromeKind.NAVIGATION_RAIL) {
-                DishRailShell(
-                    metrics = metrics,
-                    selectedPlace = selectedPlace,
-                    updateChip = updateChip,
-                    snackbarHostState = snackbarHostState,
-                    onSelectPlace = onSelectPlace,
-                    onOpenUpdate = onOpenUpdate,
-                    onDismissUpdate = onDismissUpdate,
-                    sessionBarContent = sessionBarContent,
-                    content = { content(compactUpdateSlot) },
-                )
-            } else {
-                DishBottomNavShell(
-                    metrics = metrics,
-                    selectedPlace = selectedPlace,
-                    updateChip = updateChip,
-                    snackbarHostState = snackbarHostState,
-                    onSelectPlace = onSelectPlace,
-                    onOpenUpdate = onOpenUpdate,
-                    onDismissUpdate = onDismissUpdate,
-                    sessionBarContent = sessionBarContent,
-                    content = { content(compactUpdateSlot) },
-                )
-            }
+            DishChromeBody(
+                metrics = metrics,
+                selectedPlace = selectedPlace,
+                updateChip = updateChip,
+                snackbarHostState = snackbarHostState,
+                onSelectPlace = onSelectPlace,
+                onOpenUpdate = onOpenUpdate,
+                onDismissUpdate = onDismissUpdate,
+                sessionBarContent = sessionBarContent,
+                content = { content(compactUpdateSlot) },
+            )
         }
+    }
+}
+
+@Composable
+private fun DishChromeBody(
+    metrics: DishWindowMetrics,
+    selectedPlace: DishPlace,
+    updateChip: DishUpdateChipUi?,
+    snackbarHostState: SnackbarHostState,
+    onSelectPlace: (DishPlace) -> Unit,
+    onOpenUpdate: () -> Unit,
+    onDismissUpdate: () -> Unit,
+    sessionBarContent: @Composable (compactHeight: Boolean) -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val isTv = LocalIsTelevision.current
+    val isHandheld = LocalIsHandheld.current
+    val glyphBrand = LocalHandheldGlyphBrand.current
+    when {
+        isTv ->
+            DishTvDrawerShell(
+                selectedPlace = selectedPlace,
+                snackbarHostState = snackbarHostState,
+                hasOpenModal = LocalTvShellHasOpenModal.current,
+                hasOpenDetail = LocalTvShellDetailOpen.current,
+                onSelectPlace = onSelectPlace,
+                content = content,
+            )
+        isHandheld ->
+            DishHandheldChrome(
+                selectedPlace = selectedPlace,
+                glyphBrand = glyphBrand,
+                snackbarHostState = snackbarHostState,
+                onSelectPlace = onSelectPlace,
+                content = content,
+            )
+        metrics.navChromeKind == DishNavChromeKind.NAVIGATION_RAIL ->
+            DishRailShell(
+                metrics = metrics,
+                selectedPlace = selectedPlace,
+                updateChip = updateChip,
+                snackbarHostState = snackbarHostState,
+                onSelectPlace = onSelectPlace,
+                onOpenUpdate = onOpenUpdate,
+                onDismissUpdate = onDismissUpdate,
+                sessionBarContent = sessionBarContent,
+                content = content,
+            )
+        else ->
+            DishBottomNavShell(
+                metrics = metrics,
+                selectedPlace = selectedPlace,
+                updateChip = updateChip,
+                snackbarHostState = snackbarHostState,
+                onSelectPlace = onSelectPlace,
+                onOpenUpdate = onOpenUpdate,
+                onDismissUpdate = onDismissUpdate,
+                sessionBarContent = sessionBarContent,
+                content = content,
+            )
     }
 }
 

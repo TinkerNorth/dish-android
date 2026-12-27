@@ -10,7 +10,7 @@ class DishProtocolTest {
     @Test
     fun `the client speaks protocol 6, which adds the PC's screen, sound and apps`() {
         assertEquals(6, DISH_PROTOCOL_SCREEN)
-        assertEquals(6, DISH_PROTOCOL_CURRENT)
+        assertEquals(7, DISH_PROTOCOL_CURRENT)
         assertEquals("2.6", SATELLITE_VERSION_FOR_SCREEN)
     }
 

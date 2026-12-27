@@ -193,6 +193,12 @@ int handleWith(const SessionRef& session, const Material& m, const uint8_t* buf,
                decLen >= 4 + dish_wire::SCREEN_EPOCH_PAYLOAD_BYTES) {
         if (!dish_session::screenEpochOf(s).granted) return 1;
         sink.screenState(handle, dish_wire::decodeScreenEpochPayload(decrypted + 4));
+    } else if (msgType == dish_wire::MSG_SESSION_MODE &&
+               msgLen == dish_wire::SESSION_MODE_PAYLOAD_BYTES &&
+               decLen >= 4 + dish_wire::SESSION_MODE_PAYLOAD_BYTES) {
+        const dish_wire::SessionModePayload m = dish_wire::decodeSessionModePayload(decrypted + 4);
+        s.sessionMode.store(dish_session::packSessionMode(m.mode, m.reason, m.flags, m.screenEpoch),
+                            std::memory_order_release);
     }
     return 1;
 }

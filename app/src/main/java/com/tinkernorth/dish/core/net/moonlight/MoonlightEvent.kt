@@ -47,6 +47,44 @@ sealed interface MoonlightEvent {
         val blue: Int,
     ) : MoonlightEvent
 
+    /** DualSense Adaptive Triggers 0x5503 {ctrl u16, flags u8, left[11], right[11]}. */
+    data class AdaptiveTriggers(
+        val controllerNumber: Int,
+        val eventFlags: Int,
+        val leftEffect: ByteArray,
+        val rightEffect: ByteArray,
+    ) : MoonlightEvent {
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (other !is AdaptiveTriggers) return false
+            return controllerNumber == other.controllerNumber &&
+                eventFlags == other.eventFlags &&
+                leftEffect.contentEquals(other.leftEffect) &&
+                rightEffect.contentEquals(other.rightEffect)
+        }
+
+        override fun hashCode(): Int {
+            var h = controllerNumber * 31 + eventFlags
+            h = 31 * h + leftEffect.contentHashCode()
+            return 31 * h + rightEffect.contentHashCode()
+        }
+    }
+
+    /** Player LEDs 0x5504 {ctrl u16, ledMask u8}. */
+    data class PlayerLeds(
+        val controllerNumber: Int,
+        val ledMask: Int,
+    ) : MoonlightEvent
+
+    /** HDR Mode 0x010E {enabled u8, optional SS_HDR_METADATA (26B)}. */
+    data class HdrMode(
+        val enabled: Boolean,
+        val maxDisplayLuminance: Int = 0,
+        val minDisplayLuminance: Int = 0,
+        val maxContentLightLevel: Int = 0,
+        val maxFrameAverageLightLevel: Int = 0,
+    ) : MoonlightEvent
+
     /**
      * TERMINATION 0x0100 {reason u32 BE}: the host is ending the session. Nothing
      * is recoverable after it; a new session has to be launched.
@@ -80,6 +118,9 @@ fun decodeMoonlightEvent(plaintext: ByteArray): MoonlightEvent? {
         EVENT_RUMBLE_TRIGGERS -> decodeTriggers(buf)
         EVENT_MOTION -> decodeMotion(buf)
         EVENT_RGB_LED -> decodeLed(buf)
+        EVENT_ADAPTIVE_TRIGGERS -> decodeAdaptiveTriggers(buf)
+        EVENT_PLAYER_LEDS -> decodePlayerLeds(buf)
+        EVENT_HDR_MODE -> decodeHdrMode(buf)
         CTRL_TERMINATION, CTRL_TERMINATION_LEGACY -> decodeTermination(buf)
         else -> MoonlightEvent.Unknown(type)
     }
@@ -119,6 +160,37 @@ private fun decodeLed(buf: ByteBuffer): MoonlightEvent? {
     return MoonlightEvent.RgbLed(ctrl, r, g, b)
 }
 
+private fun decodeAdaptiveTriggers(buf: ByteBuffer): MoonlightEvent? {
+    if (buf.remaining() < ADAPTIVE_TRIGGERS_BODY) return null
+    val ctrl = u16(buf)
+    val flags = buf.get().toInt() and 0xFF
+    val left = ByteArray(TRIGGER_EFFECT_BLOCK_BYTES)
+    val right = ByteArray(TRIGGER_EFFECT_BLOCK_BYTES)
+    buf.get(left)
+    buf.get(right)
+    return MoonlightEvent.AdaptiveTriggers(ctrl, flags, left, right)
+}
+
+private fun decodePlayerLeds(buf: ByteBuffer): MoonlightEvent? {
+    if (buf.remaining() < PLAYER_LEDS_BODY) return null
+    val ctrl = u16(buf)
+    val mask = buf.get().toInt() and 0xFF
+    return MoonlightEvent.PlayerLeds(ctrl, mask)
+}
+
+private fun decodeHdrMode(buf: ByteBuffer): MoonlightEvent? {
+    if (buf.remaining() < HDR_MODE_MIN_BODY) return null
+    val enabled = (buf.get().toInt() and 0xFF) != 0
+    if (buf.remaining() < HDR_METADATA_BYTES) return MoonlightEvent.HdrMode(enabled = enabled)
+    // Skip 3 primaries (12B) + white point (4B) = 16B to read mastering luminance & MaxCLL/MaxFALL.
+    buf.position(buf.position() + HDR_PRIMARIES_BYTES)
+    val maxLum = u16(buf)
+    val minLum = u16(buf)
+    val maxCll = u16(buf)
+    val maxFall = u16(buf)
+    return MoonlightEvent.HdrMode(enabled, maxLum, minLum, maxCll, maxFall)
+}
+
 // The reason is the one big-endian field in this family (Wolf control.hpp).
 private fun decodeTermination(buf: ByteBuffer): MoonlightEvent? {
     if (buf.remaining() < TERMINATION_BODY) return null
@@ -131,4 +203,10 @@ private const val RUMBLE_BODY = 10
 private const val TRIGGERS_BODY = 6
 private const val MOTION_BODY = 5
 private const val LED_BODY = 5
+private const val TRIGGER_EFFECT_BLOCK_BYTES = 11
+private const val ADAPTIVE_TRIGGERS_BODY = 2 + 1 + TRIGGER_EFFECT_BLOCK_BYTES * 2
+private const val PLAYER_LEDS_BODY = 3
+private const val HDR_MODE_MIN_BODY = 1
+private const val HDR_PRIMARIES_BYTES = 16
+private const val HDR_METADATA_BYTES = 24
 private const val TERMINATION_BODY = 4

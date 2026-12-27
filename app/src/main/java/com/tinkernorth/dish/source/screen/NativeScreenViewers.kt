@@ -64,6 +64,39 @@ private class NativeScreenViewer(
         return viewerStatusOf(reading, decoderName)
     }
 
+    override fun readCursorInto(
+        into: HardwareCursorState,
+        rgbaScratch: ByteArray?,
+    ): Boolean {
+        val meta = into.metaScratch
+        val changed =
+            ScreenNative.readCursor(
+                handle = handle,
+                lastUpdateSeq = into.updateSeq,
+                lastShapeGen = into.lastShapeGen,
+                metaInto = meta,
+                rgbaInto = rgbaScratch,
+            )
+        if (!changed) return false
+        val seq = meta[ScreenNative.CURSOR_UPDATE_SEQ_SLOT]
+        if (seq <= 0L) return false
+        into.visible = meta[ScreenNative.CURSOR_VISIBLE_SLOT] != 0L
+        into.standardShape = meta[ScreenNative.CURSOR_STANDARD_SHAPE_SLOT] != 0L
+        into.standardShapeId = meta[ScreenNative.CURSOR_STANDARD_SHAPE_ID_SLOT].toInt()
+        into.shapeGen = meta[ScreenNative.CURSOR_SHAPE_GEN_SLOT].toInt()
+        into.x = meta[ScreenNative.CURSOR_X_SLOT].toInt()
+        into.y = meta[ScreenNative.CURSOR_Y_SLOT].toInt()
+        into.hotspotX = meta[ScreenNative.CURSOR_HOTSPOT_X_SLOT].toInt()
+        into.hotspotY = meta[ScreenNative.CURSOR_HOTSPOT_Y_SLOT].toInt()
+        into.width = meta[ScreenNative.CURSOR_WIDTH_SLOT].toInt()
+        into.height = meta[ScreenNative.CURSOR_HEIGHT_SLOT].toInt()
+        into.rgbaBytes = meta[ScreenNative.CURSOR_RGBA_BYTES_SLOT].toInt()
+        into.updateSeq = seq
+        into.rgba = rgbaScratch
+        into.lastShapeGen = if (!into.standardShape && into.rgbaBytes > 0) into.shapeGen else -1
+        return true
+    }
+
     override fun close() = ScreenNative.closeViewer(handle)
 }
 
@@ -76,9 +109,15 @@ internal fun openingNumbersOf(
     numbers[ScreenNative.OPEN_REPORT_EVERY_FRAMES] = stream.reportEveryFrames
     numbers[ScreenNative.OPEN_IS_AES] = if (stream.cipher == MediaCipher.AES_256_GCM) 1 else 0
     numbers[ScreenNative.OPEN_SOUND_BURST_FRAMES] = soundBurstFrames
+    numbers[ScreenNative.OPEN_AUDIO_CHANNELS] = stream.audioChannels
     val video = stream.video ?: return numbers
     numbers[ScreenNative.OPEN_MAX_FRAME_BYTES] = stream.maxFrameBytes
-    numbers[ScreenNative.OPEN_IS_HEVC] = if (video.codec == VideoCodec.HEVC) 1 else 0
+    numbers[ScreenNative.OPEN_IS_HEVC] =
+        when (video.codec) {
+            VideoCodec.AV1 -> ScreenNative.CODEC_AV1
+            VideoCodec.HEVC -> ScreenNative.CODEC_HEVC
+            VideoCodec.H264 -> ScreenNative.CODEC_H264
+        }
     numbers[ScreenNative.OPEN_WIDTH] = video.width
     numbers[ScreenNative.OPEN_HEIGHT] = video.height
     numbers[ScreenNative.OPEN_FPS] = video.fps

@@ -999,4 +999,5 @@
     <string name="play_hud_no_sound">Bez zvuka</string>
     <string name="play_telemetry_on">Telemetrija: Uključena</string>
     <string name="play_telemetry_off">Telemetrija: Isključena</string>
+    <string name="play_telemetry_compact">Telemetrija: Kompaktna</string>
 </resources>

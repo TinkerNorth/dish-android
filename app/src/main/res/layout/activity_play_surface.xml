@@ -15,6 +15,12 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:layout_gravity="center" />
+
+        <com.tinkernorth.dish.ui.main.PlayCursorOverlayView
+            android:id="@+id/playCursorOverlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_gravity="center" />
     </FrameLayout>
 
     <!-- Zero-latency View touch layers switched live without recreating the SurfaceView. -->
@@ -418,6 +424,22 @@
                     android:paddingHorizontal="@dimen/play_overlay_action_padding_h"
                     android:paddingVertical="@dimen/play_overlay_action_padding_v"
                     android:text="@string/dish_mute"
+                    android:textColor="@color/dish_on_surface" />
+
+                <TextView
+                    android:id="@+id/btnPlayActionMode"
+                    style="@style/TextAppearance.Dish.Body"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/spacing_sm"
+                    android:background="@drawable/bg_play_overlay_action"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minHeight="@dimen/dish_target"
+                    android:paddingHorizontal="@dimen/play_overlay_action_padding_h"
+                    android:paddingVertical="@dimen/play_overlay_action_padding_v"
+                    android:text="@string/dish_mode_game"
                     android:textColor="@color/dish_on_surface" />
 
                 <TextView
