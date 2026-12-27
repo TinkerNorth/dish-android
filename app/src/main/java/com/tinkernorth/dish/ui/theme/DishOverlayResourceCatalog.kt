@@ -91,6 +91,8 @@ private val DISH_TOKEN_COLOR_IDS =
         R.color.dish_session_pill_fill,
         R.color.dish_session_pill_text,
         R.color.dish_mic_chip_live,
+        R.color.dish_art_scrim,
+        R.color.dish_art_on_scrim,
     )
 
 private val DISH_TOKEN_DIMEN_IDS =
@@ -178,6 +180,8 @@ private val DISH_TOKEN_DIMEN_IDS =
         R.dimen.dish_tv_safe_y_android,
         R.dimen.dish_tv_drawer_width,
         R.dimen.dish_handheld_drawer_width,
+        R.dimen.dish_desktop_inspector_width,
+        R.dimen.dish_poster_card_min_width,
         R.dimen.dish_opacity_hover,
         R.dimen.dish_opacity_pressed,
         R.dimen.dish_opacity_dragged,
@@ -316,6 +320,10 @@ private val DISH_WORD_STRING_IDS =
         R.string.dish_waiting,
         R.string.dish_wired_bluetooth_or_on_screen,
         R.string.dish_n_of_n,
+        R.string.dish_auto_adaptive,
+        R.string.dish_bitrate,
+        R.string.dish_five_one_surround,
+        R.string.dish_seven_one_surround,
     )
 
 private val DISH_WORD_PLURAL_IDS =
@@ -333,4 +341,6 @@ private val DISH_WORD_PLURAL_IDS =
         R.plurals.dish_n_problems,
         R.plurals.dish_n_slots_free,
         R.plurals.dish_n_sources,
+        R.plurals.dish_n_hours,
+        R.plurals.dish_n_minutes,
     )

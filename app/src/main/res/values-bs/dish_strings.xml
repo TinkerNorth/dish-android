@@ -321,13 +321,6 @@
     <string name="dish_pacing_lowest">Najmanje kašnjenje</string>
     <string name="dish_pacing_smooth">Glatko</string>
     <string name="dish_quick_bitrate">Brzina prijenosa (Mbps)</string>
-    <string name="dish_quick_codec">Kodek</string>
-    <string name="dish_quick_hdr">HDR</string>
-    <string name="dish_quick_pacing">Ritam sličica</string>
-    <string name="dish_quick_resolution">Rezolucija</string>
-    <string name="dish_quick_sound">Zvuk</string>
-    <string name="dish_reset_to_auto">Vrati na automatski</string>
-    <string name="dish_sound_stereo">Stereo</string>
     <string name="dish_stream_quality">Kvalitet prijenosa</string>
     <string name="dish_tv_controllers_co_op_note">Povežite Bluetooth ili USB kontrolere direktno na ovaj TV ili uparite telefone za zajedničku igru.</string>
     <string name="dish_tv_pair_qr_handoff_hint">Ili skenirajte aplikacijom Dish na telefonu da završite uparivanje bez tipkanja.</string>

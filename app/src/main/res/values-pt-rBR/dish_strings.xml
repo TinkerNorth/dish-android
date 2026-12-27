@@ -321,13 +321,6 @@
     <string name="dish_pacing_lowest">Menor latência</string>
     <string name="dish_pacing_smooth">Fluido</string>
     <string name="dish_quick_bitrate">Taxa de bits (Mbps)</string>
-    <string name="dish_quick_codec">Codec</string>
-    <string name="dish_quick_hdr">HDR</string>
-    <string name="dish_quick_pacing">Ritmo de quadros</string>
-    <string name="dish_quick_resolution">Resolução</string>
-    <string name="dish_quick_sound">Som</string>
-    <string name="dish_reset_to_auto">Redefinir para automático</string>
-    <string name="dish_sound_stereo">Estéreo</string>
     <string name="dish_stream_quality">Qualidade da transmissão</string>
     <string name="dish_tv_controllers_co_op_note">Conecte controles Bluetooth ou USB diretamente a esta TV ou pareie celulares para jogar em cooperação.</string>
     <string name="dish_tv_pair_qr_handoff_hint">Ou escaneie com o Dish no celular para concluir o pareamento sem digitar.</string>
@@ -386,7 +379,7 @@
     <string name="dish_custom_settings">Configurações personalizadas</string>
     <string name="dish_recently_played">Jogados recentemente</string>
     <string name="dish_most_played">Mais jogados</string>
-    <string name="dish_name_a_to_z">Nome (A a Z)</string>
+    <string name="dish_name_a_to_z">Nome (A-Z)</string>
     <string name="dish_last_played">Última partida</string>
     <string name="dish_playtime">Tempo de jogo</string>
     <string name="dish_release_year">Ano de lançamento</string>

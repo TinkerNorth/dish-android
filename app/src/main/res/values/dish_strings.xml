@@ -337,13 +337,6 @@
     <string name="dish_pacing_lowest">Lowest latency</string>
     <string name="dish_pacing_smooth">Smooth</string>
     <string name="dish_quick_bitrate">Bitrate (Mbps)</string>
-    <string name="dish_quick_codec">Codec</string>
-    <string name="dish_quick_hdr">HDR</string>
-    <string name="dish_quick_pacing">Frame pacing</string>
-    <string name="dish_quick_resolution">Resolution</string>
-    <string name="dish_quick_sound">Sound</string>
-    <string name="dish_reset_to_auto">Reset to Auto</string>
-    <string name="dish_sound_stereo">Stereo</string>
     <string name="dish_stream_quality">Stream quality</string>
     <string name="dish_tv_controllers_co_op_note">Connect Bluetooth or USB controllers directly to this TV, or pair phones for co-op.</string>
     <string name="dish_tv_pair_qr_handoff_hint">Or scan with Dish on your phone to finish pairing without typing.</string>

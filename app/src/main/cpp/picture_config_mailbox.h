@@ -113,8 +113,8 @@ class PictureConfigMailbox {
         bytes[0] = static_cast<uint8_t>(cfg.pacing);
         bytes[1] = static_cast<uint8_t>(cfg.hdrOverride);
         bytes[2] = cfg.hasHdrStaticInfo ? uint8_t{1} : uint8_t{0};
-        bytes[3] = static_cast<uint8_t>(cfg.targetFps & 0xFFU);
-        bytes[4] = static_cast<uint8_t>((cfg.targetFps >> 8U) & 0xFFU);
+        bytes[3] = static_cast<uint8_t>(static_cast<uint32_t>(cfg.targetFps) & 0xFFU);
+        bytes[4] = static_cast<uint8_t>((static_cast<uint32_t>(cfg.targetFps) >> 8U) & 0xFFU);
         std::memcpy(bytes.data() + HEADER_BYTES, cfg.hdrStaticInfo.data(), HDR_STATIC_INFO_BYTES);
         std::array<uint64_t, WORDS> raw{};
         for (size_t i = 0; i < WORDS; ++i) {
@@ -136,7 +136,8 @@ class PictureConfigMailbox {
                               ? static_cast<HdrOverrideMode>(bytes[1])
                               : HdrOverrideMode::FollowStream;
         cfg.hasHdrStaticInfo = bytes[2] != 0U;
-        cfg.targetFps = static_cast<uint16_t>(bytes[3]) | (static_cast<uint16_t>(bytes[4]) << 8U);
+        cfg.targetFps = static_cast<uint16_t>(static_cast<uint32_t>(bytes[3]) |
+                                              (static_cast<uint32_t>(bytes[4]) << 8U));
         std::memcpy(cfg.hdrStaticInfo.data(), bytes.data() + HEADER_BYTES, HDR_STATIC_INFO_BYTES);
         return cfg;
     }

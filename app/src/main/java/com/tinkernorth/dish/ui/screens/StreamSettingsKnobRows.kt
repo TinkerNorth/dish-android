@@ -37,20 +37,24 @@ internal fun ResolutionKnobRow(
     onOverrideChange: ((StreamSettingsOverride) -> Unit)?,
 ) {
     val auto = stringResource(id = R.string.dish_auto)
+    val res720p = stringResource(id = R.string.dish_resolution_720p)
+    val res1080p = stringResource(id = R.string.dish_resolution_1080p)
+    val res1440p = stringResource(id = R.string.dish_resolution_1440p)
+    val res4k = stringResource(id = R.string.dish_resolution_4k)
     val nativeLabel = stringResource(id = R.string.dish_native)
     val options =
-        remember(auto, nativeLabel) {
+        remember(auto, res720p, res1080p, res1440p, res4k, nativeLabel) {
             dishSegmentOptionsOf(
                 DishSegmentOption(StreamResolutionPreset.AUTO, auto),
-                DishSegmentOption(StreamResolutionPreset.HD_720, "720p"),
-                DishSegmentOption(StreamResolutionPreset.FHD_1080, "1080p"),
-                DishSegmentOption(StreamResolutionPreset.QHD_1440, "1440p"),
-                DishSegmentOption(StreamResolutionPreset.UHD_4K, "4K"),
+                DishSegmentOption(StreamResolutionPreset.HD_720, res720p),
+                DishSegmentOption(StreamResolutionPreset.FHD_1080, res1080p),
+                DishSegmentOption(StreamResolutionPreset.QHD_1440, res1440p),
+                DishSegmentOption(StreamResolutionPreset.UHD_4K, res4k),
                 DishSegmentOption(StreamResolutionPreset.NATIVE, nativeLabel),
             )
         }
     Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s2), modifier = Modifier.fillMaxWidth()) {
-        KnobLabelRow(stringResource(id = R.string.dish_quick_resolution), StreamSettingKnob.RESOLUTION, ui, onOverrideChange)
+        KnobLabelRow(stringResource(id = R.string.dish_resolution), StreamSettingKnob.RESOLUTION, ui, onOverrideChange)
         DishSegmentedChoice(
             options = options,
             selected = ui.effective.resolution,
@@ -117,7 +121,7 @@ internal fun HdrKnobRow(
         }
     val disabledNote = if (!enabled) stringResource(id = R.string.dish_not_supported_on_this_pc) else null
     Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s2), modifier = Modifier.fillMaxWidth()) {
-        KnobLabelRow(stringResource(id = R.string.dish_quick_hdr), StreamSettingKnob.HDR, ui, onOverrideChange, disabledNote)
+        KnobLabelRow(stringResource(id = R.string.dish_hdr), StreamSettingKnob.HDR, ui, onOverrideChange, disabledNote)
         DishSegmentedChoice(
             options = options,
             selected = if (!enabled && ui.effective.hdr == StreamHdrPreference.ON) StreamHdrPreference.AUTO else ui.effective.hdr,
@@ -180,7 +184,7 @@ internal fun PacingKnobRow(
         }
     val selected = if (ui.effective.pacing in allowed) ui.effective.pacing else allowed.first()
     Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s2), modifier = Modifier.fillMaxWidth()) {
-        KnobLabelRow(stringResource(id = R.string.dish_quick_pacing), StreamSettingKnob.PACING, ui, onOverrideChange)
+        KnobLabelRow(stringResource(id = R.string.dish_frame_pacing), StreamSettingKnob.PACING, ui, onOverrideChange)
         DishSegmentedChoice(
             options = options,
             selected = selected,
@@ -211,7 +215,7 @@ internal fun CodecKnobRow(
             }.toDishSegmentOptions()
         }
     Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s2), modifier = Modifier.fillMaxWidth()) {
-        KnobLabelRow(stringResource(id = R.string.dish_quick_codec), StreamSettingKnob.CODEC, ui, onOverrideChange)
+        KnobLabelRow(stringResource(id = R.string.dish_codec), StreamSettingKnob.CODEC, ui, onOverrideChange)
         DishSegmentedChoice(
             options = options,
             selected = ui.effective.codec,
@@ -259,7 +263,7 @@ internal fun AudioKnobRow(
     onOverrideChange: ((StreamSettingsOverride) -> Unit)?,
 ) {
     val auto = stringResource(id = R.string.dish_auto)
-    val stereo = stringResource(id = R.string.dish_sound_stereo)
+    val stereo = stringResource(id = R.string.dish_stereo)
     val options =
         remember(auto, stereo) {
             dishSegmentOptionsOf(
@@ -270,7 +274,7 @@ internal fun AudioKnobRow(
             )
         }
     Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s2), modifier = Modifier.fillMaxWidth()) {
-        KnobLabelRow(stringResource(id = R.string.dish_quick_sound), StreamSettingKnob.AUDIO_CHANNELS, ui, onOverrideChange)
+        KnobLabelRow(stringResource(id = R.string.dish_sound_format), StreamSettingKnob.AUDIO_CHANNELS, ui, onOverrideChange)
         DishSegmentedChoice(
             options = options,
             selected = ui.effective.audioChannels,
@@ -343,8 +347,8 @@ internal fun SessionModeKnobRow(
     onOverrideChange: ((StreamSettingsOverride) -> Unit)?,
 ) {
     val auto = stringResource(id = R.string.dish_auto)
-    val game = stringResource(id = R.string.dish_mode_game)
-    val desktop = stringResource(id = R.string.dish_mode_desktop)
+    val game = stringResource(id = R.string.dish_game_short)
+    val desktop = stringResource(id = R.string.dish_desktop)
     val options =
         remember(auto, game, desktop) {
             dishSegmentOptionsOf(

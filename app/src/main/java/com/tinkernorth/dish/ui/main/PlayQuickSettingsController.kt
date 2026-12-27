@@ -144,7 +144,7 @@ internal class PlayQuickSettingsController(
         val liveNotice =
             notice
                 ?: if (!capabilities.liveReconfigureSupported) {
-                    activity.getString(R.string.dish_applies_on_next_launch)
+                    activity.getString(R.string.dish_restart_stream_to_apply)
                 } else {
                     null
                 }
