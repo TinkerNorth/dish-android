@@ -27,6 +27,8 @@ class SoundOutput {
     virtual bool isLost() const = 0;
     // The most frames it takes at once.
     virtual uint32_t burstFrames() const = 0;
+    // Best-effort hardware xrun buffer tuning called off the RT audio callback thread.
+    virtual void tuneForXRuns() noexcept {}
 };
 
 // The thread that decodes the PC's sound and minds the device that plays it: it opens the device
@@ -34,7 +36,8 @@ class SoundOutput {
 // quiet for a minute or the sound is turned off.
 class SoundThread {
   public:
-    SoundThread(SoundLink& link, std::unique_ptr<SoundOutput> output);
+    SoundThread(SoundLink& link, std::unique_ptr<SoundOutput> output,
+                size_t channels = SOUND_CHANNELS);
     ~SoundThread();
     SoundThread(const SoundThread&) = delete;
     SoundThread& operator=(const SoundThread&) = delete;

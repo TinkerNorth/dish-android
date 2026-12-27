@@ -32,7 +32,11 @@ const val DISH_PROTOCOL_MIN = 1
 // /api/screen, the media lane on UDP 9880, and on this lane the screen epoch in a granted
 // session's HEARTBEAT (4 bytes) and the server-to-client MSG_SCREEN_STATE (0x0018, u32 epoch).
 // A session without the grant sends and receives exactly what it did at 5.
-const val DISH_PROTOCOL_CURRENT = 6
+// 7 extended MSG_POINTER (0x0016) to 24 bytes (scrollH + eventTimeUs) and added
+// desktop/game mode messages 0x0019..0x0020 (keyboard, UTF-8 text, absolute/relative
+// pointer, multi-touch, pen, clipboard, session mode), AV1 + YUV 4:4:4 + 5.1/7.1 surround
+// Opus, hardware cursor standard shapes, and app artwork/library + host sleep endpoints.
+const val DISH_PROTOCOL_CURRENT = 7
 
 // v2 replaced the appended touchpad fields with the pointer frame that carries the
 // mouse buttons and the wheel, so extended mouse is exactly "the satellite is v2+".
@@ -43,6 +47,9 @@ const val DISH_PROTOCOL_SESSION_POINTER = 5
 
 // v6 adds the `screen` grant and everything behind it.
 const val DISH_PROTOCOL_SCREEN = 6
+
+// v7 adds desktop/game mode input messages (0x0019..0x0020), AV1, surround Opus and library art.
+const val DISH_PROTOCOL_V7 = 7
 
 // The Satellite release version that ships protocol 6 (screen, sound and apps), read by every
 // place that shows "Needs Satellite {v} or later". Set at release.

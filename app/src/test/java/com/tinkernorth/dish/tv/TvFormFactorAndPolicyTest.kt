@@ -112,18 +112,32 @@ class TvFormFactorAndPolicyTest {
     }
 
     @Test
-    fun `DishPlatformPolicy encodes every D-92 TV omission consistently`() {
+    fun `DishPlatformPolicy encodes D-97 unified TV controller and multi-protocol capabilities alongside TV-only omissions`() {
         val tv = DishPlatformPolicy.Television
         val phone = DishPlatformPolicy.Phone
+        val handheld = DishPlatformPolicy.Handheld
 
         assertTrue(tv.isTelevision)
         assertFalse(phone.isTelevision)
+        assertFalse(handheld.isTelevision)
         assertEquals(4, tv.playTileLimit)
         assertEquals(3, phone.playTileLimit)
+        assertEquals(4, handheld.playTileLimit)
 
-        assertFalse(tv.showsControllersPlace)
+        // D-97 / D-98: TV natively forwards Bluetooth & USB-Direct controllers and connects to Moonlight/Sunshine/Apollo/Wolf.
+        assertTrue(tv.showsControllersPlace)
+        assertTrue(tv.forwardsControllers)
+        assertTrue(tv.supportsMoonlight)
+        assertTrue(tv.showsPcCardSlotsAndPointer)
+        assertTrue(tv.showsPcDetailControllerSections)
+        assertTrue(tv.showsForwardedFeaturesSettings)
+        assertTrue(tv.showsPlatformAndInputSettings)
+        assertTrue(tv.showsControllerDatabase)
+        assertTrue(tv.showsDiagnosticsControllersAndBench)
+
+        // TV-appropriate omissions preserved: no phone-only touch controls, no BT HID gadget mode, no background service/browser.
         assertFalse(tv.runsFirstRunSetup)
-        assertFalse(tv.showsHomeBindingsAndInventory)
+        assertTrue(tv.showsHomeBindingsAndInventory)
         assertFalse(tv.showsPlaySoundHereOnCard)
         assertFalse(tv.showsCardContextMenu)
         assertFalse(tv.supportsPullToRefresh)
@@ -134,22 +148,14 @@ class TvFormFactorAndPolicyTest {
         assertFalse(tv.supportsSoundAlone)
         assertFalse(tv.supportsSystemEcosystem)
         assertFalse(tv.supportsOledDim)
-        assertFalse(tv.forwardsControllers)
-        assertFalse(tv.supportsMoonlight)
         assertFalse(tv.supportsBluetoothHosts)
         assertFalse(tv.showsCustomConnectionProtocolPicker)
-        assertFalse(tv.showsPcCardSlotsAndPointer)
-        assertFalse(tv.showsPcDetailControllerSections)
         assertFalse(tv.showsCopyAddress)
         assertFalse(tv.showsPinShortcut)
         assertFalse(tv.showsSoundHereOptionInPcDetail)
         assertFalse(tv.showsPlaySurfaceTouchControls)
-        assertFalse(tv.showsForwardedFeaturesSettings)
         assertFalse(tv.showsPowerAndScreenSettings)
-        assertFalse(tv.showsPlatformAndInputSettings)
-        assertFalse(tv.showsControllerDatabase)
         assertFalse(tv.showsSetupAndSystemSettings)
-        assertFalse(tv.showsDiagnosticsControllersAndBench)
         assertFalse(tv.supportsExternalBrowser)
 
         assertTrue(phone.showsControllersPlace)
@@ -173,8 +179,11 @@ class TvFormFactorAndPolicyTest {
     }
 
     @Test
-    fun `isDeepLinkAllowedOnTv permits TV places and ignores omitted controller, setup, and overlay routes`() {
+    fun `isDeepLinkAllowedOnTv permits all four TV places including Controllers while ignoring phone-only overlays`() {
         assertTrue(isDeepLinkAllowedOnTv(DishDeepLink.Home))
+        assertTrue(isDeepLinkAllowedOnTv(DishDeepLink.Controllers))
+        assertTrue(isDeepLinkAllowedOnTv(DishDeepLink.ControllerDetail("pad-1")))
+        assertTrue(isDeepLinkAllowedOnTv(DishDeepLink.BindingDetail("pad-1")))
         assertTrue(isDeepLinkAllowedOnTv(DishDeepLink.Connections))
         assertTrue(isDeepLinkAllowedOnTv(DishDeepLink.PcDetail("sat-1")))
         assertTrue(isDeepLinkAllowedOnTv(DishDeepLink.Settings))
@@ -182,9 +191,6 @@ class TvFormFactorAndPolicyTest {
         assertTrue(isDeepLinkAllowedOnTv(DishDeepLink.Scan))
         assertTrue(isDeepLinkAllowedOnTv(DishDeepLink.CustomConnection()))
 
-        assertFalse(isDeepLinkAllowedOnTv(DishDeepLink.Controllers))
-        assertFalse(isDeepLinkAllowedOnTv(DishDeepLink.ControllerDetail("pad-1")))
-        assertFalse(isDeepLinkAllowedOnTv(DishDeepLink.BindingDetail("pad-1")))
         assertFalse(isDeepLinkAllowedOnTv(DishDeepLink.Setup))
         assertFalse(isDeepLinkAllowedOnTv(DishDeepLink.PlayGamepad("sat-1")))
         assertFalse(isDeepLinkAllowedOnTv(DishDeepLink.PlayTouchpad("pad-1")))
@@ -257,7 +263,7 @@ class TvFormFactorAndPolicyTest {
     }
 
     @Test
-    fun `filterConnectionsUiForPlatform strips Bluetooth and Moonlight rows on TV while preserving Satellite`() {
+    fun `filterConnectionsUiForPlatform strips Bluetooth gadget rows on TV while preserving Satellite and Moonlight`() {
         val sat = ConnectionSummary("sat-1", ConnectionKind.SATELLITE, "Den PC", "10.0.0.5", LinkState.Connected, emptyList())
         val bt = ConnectionSummary("bt-1", ConnectionKind.BLUETOOTH, "Living Room", "", LinkState.Connected, emptyList())
         val ml = ConnectionSummary("ml-1", ConnectionKind.MOONLIGHT, "Sunshine PC", "10.0.0.8", LinkState.Connected, emptyList())
@@ -279,9 +285,9 @@ class TvFormFactorAndPolicyTest {
         val filtered = filterConnectionsUiForPlatform(raw, isTelevision = true)
         assertEquals(1, filtered.satelliteRows.size)
         assertTrue(filtered.bluetoothSummaries.isEmpty())
-        assertTrue(filtered.moonlightRows.isEmpty())
+        assertEquals(2, filtered.moonlightRows.size)
         assertTrue(filtered.rememberedBtIds.isEmpty())
-        assertFalse(filtered.moonlightScanning)
+        assertTrue(filtered.moonlightScanning)
         assertTrue(filtered.scanning)
 
         assertEquals(raw, filterConnectionsUiForPlatform(raw, isTelevision = false))
@@ -366,7 +372,7 @@ class TvFormFactorAndPolicyTest {
         }
 
     @Test
-    fun `ForegroundDiscoveryCoordinator on TV discovers Satellite only and never scans Moonlight`() {
+    fun `ForegroundDiscoveryCoordinator on TV discovers both Satellite and Moonlight hosts`() {
         val scope = TestScope(StandardTestDispatcher())
         val satellite = mockk<SatelliteConnectionManager>(relaxed = true)
         val moonlight = mockk<MoonlightConnectionManager>(relaxed = true)
@@ -390,11 +396,11 @@ class TvFormFactorAndPolicyTest {
         scope.runCurrent()
 
         coVerify(exactly = 1) { satellite.sweepDiscoveryOnce() }
-        coVerify(exactly = 0) { moonlight.sweepDiscoveryOnce() }
+        coVerify(exactly = 1) { moonlight.sweepDiscoveryOnce() }
 
         assertTrue(coordinator.scanNow())
         verify(exactly = 1) { satellite.startDiscovery() }
-        verify(exactly = 0) { moonlight.startDiscovery() }
+        verify(exactly = 1) { moonlight.startDiscovery() }
     }
 
     @Test

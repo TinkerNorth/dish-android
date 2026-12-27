@@ -34,6 +34,7 @@ class MoonlightControlSession(
     private val clock: MillisClock,
     enetRandom: () -> Int = EnetClient.DEFAULT_RANDOM,
     private val onEvent: (MoonlightEvent) -> Unit = {},
+    private val useV2Iv: Boolean = false,
 ) : MoonlightTouchSink {
     /** The datagram plumbing under the session (a UDP socket in production). */
     interface Transport {
@@ -52,8 +53,8 @@ class MoonlightControlSession(
         private set
 
     private val enet = EnetClient(enetConnectData, clock, enetRandom)
-    private val sealer = MoonlightHotSealer(rikey)
-    private val opener = MoonlightControlPacket(rikey)
+    private val sealer = MoonlightHotSealer(rikey, useV2Iv = useV2Iv)
+    private val opener = MoonlightControlPacket(rikey, useV2Iv = useV2Iv)
 
     /** Guards [enet], [sealer], [opener] and [state]; never held across transport I/O. */
     private val lock = Any()
@@ -226,6 +227,93 @@ class MoonlightControlSession(
         transport.send(datagram)
     }
 
+    fun sendMouseMoveAbs(
+        x: Int,
+        y: Int,
+        referenceWidth: Int,
+        referenceHeight: Int,
+    ) {
+        val datagram =
+            synchronized(lock) {
+                if (state != State.CONNECTED) return
+                enet.sendReliable(sealer.sealMouseMoveAbs(x, y, referenceWidth, referenceHeight))
+            } ?: return
+        transport.send(datagram)
+    }
+
+    fun sendMouseHScroll(amount: Int) {
+        val datagram =
+            synchronized(lock) {
+                if (state != State.CONNECTED) return
+                enet.sendReliable(sealer.sealMouseHScroll(amount))
+            } ?: return
+        transport.send(datagram)
+    }
+
+    fun sendKeyEvent(
+        down: Boolean,
+        virtualKeyCode: Int,
+        modifiers: Int,
+        flags: Int = 0,
+    ) {
+        val datagram =
+            synchronized(lock) {
+                if (state != State.CONNECTED) return
+                enet.sendReliable(sealer.sealKeyEvent(down, virtualKeyCode, modifiers, flags))
+            } ?: return
+        transport.send(datagram)
+    }
+
+    fun sendUtf8Text(text: String) {
+        val packets = utf8TextPackets(text)
+        for (pkt in packets) {
+            val datagram = synchronized(lock) { buildControlPlaintextLocked(pkt) } ?: return
+            transport.send(datagram)
+        }
+    }
+
+    fun sendTouchEvent(
+        eventType: Int,
+        pointerId: Int,
+        x: Float,
+        y: Float,
+        pressureOrDistance: Float,
+    ) {
+        val datagram =
+            synchronized(lock) {
+                buildControlPlaintextLocked(touchEvent(eventType, pointerId, x, y, pressureOrDistance))
+            } ?: return
+        transport.send(datagram)
+    }
+
+    fun sendPenEvent(
+        eventType: Int,
+        toolType: Int,
+        penButtons: Int,
+        x: Float,
+        y: Float,
+        pressureOrDistance: Float,
+    ) {
+        val datagram =
+            synchronized(lock) {
+                buildControlPlaintextLocked(penEvent(eventType, toolType, penButtons, x, y, pressureOrDistance))
+            } ?: return
+        transport.send(datagram)
+    }
+
+    fun sendRfi(
+        firstLostFrame: Long,
+        lastLostFrame: Long,
+    ) {
+        val datagram = synchronized(lock) { buildControlPlaintextLocked(requestRfi(firstLostFrame, lastLostFrame)) } ?: return
+        transport.send(datagram)
+    }
+
+    fun sendIdrRequest() {
+        val datagram = synchronized(lock) { buildControlPlaintextLocked(requestIdrFrame()) } ?: return
+        transport.send(datagram)
+    }
+
     // A touch event is per pad-touch frame too, so it seals in the sealer's reused buffers like the
     // mouse sends, and a dropped send, checked first, encodes nothing and spends no seq.
     override fun sendControllerTouch(
@@ -361,6 +449,8 @@ class MoonlightControlSession(
             }
             disconnectDatagram = runCatching { enet.disconnect() }.getOrNull()
             state = State.CLOSED
+            bestEffort(sealer::close)
+            bestEffort(opener::close)
         }
         termDatagram?.let { bestEffort { transport.send(it) } }
         disconnectDatagram?.let { bestEffort { transport.send(it) } }

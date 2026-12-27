@@ -50,30 +50,32 @@ void sleepUntilNextHeartbeat(Session& s, const int intervalMs) {
 }
 
 bool pushChunk(Session& s, const int32_t handle, const Framed* datagrams, const size_t count) {
-    TxItem item;
-    item.kind = TxItem::Kind::Data;
-    item.handle = handle;
-    item.count = static_cast<uint8_t>(count);
-    size_t offset = 0;
-    for (size_t i = 0; i < count; ++i) {
-        const Framed& d = datagrams[i];
-        TxFrameMeta& meta = item.meta[i];
-        meta.offset = static_cast<uint16_t>(offset);
-        meta.innerLen = d.innerLen;
-        meta.msgType = d.msgType;
-        meta.tally = static_cast<uint8_t>(d.tally);
-        meta.controller = d.controller;
-        meta.closesStage1 = d.closesStage1;
-        memcpy(item.data + offset, d.inner, d.innerLen);
-        offset += d.innerLen;
-        if (d.closesStage1 && item.stage1ReapNs == 0) {
-            hotpath::takePendingStage1(item.stage1DeviceId, item.stage1ReapNs);
+    const bool observe = s.observeEnabled.load(std::memory_order_relaxed);
+    return s.tx->tryEmplaceData([&](TxItem& item) {
+        item.kind = TxItem::Kind::Data;
+        item.handle = handle;
+        item.count = static_cast<uint8_t>(count);
+        item.stage1DeviceId = 0;
+        item.stage1ReapNs = 0;
+        item.enqueuedNs = 0;
+        size_t offset = 0;
+        for (size_t i = 0; i < count; ++i) {
+            const Framed& d = datagrams[i];
+            TxFrameMeta& meta = item.meta[i];
+            meta.offset = static_cast<uint16_t>(offset);
+            meta.innerLen = d.innerLen;
+            meta.msgType = d.msgType;
+            meta.tally = static_cast<uint8_t>(d.tally);
+            meta.controller = d.controller;
+            meta.closesStage1 = d.closesStage1;
+            memcpy(item.data + offset, d.inner, d.innerLen);
+            offset += d.innerLen;
+            if (d.closesStage1 && item.stage1ReapNs == 0) {
+                hotpath::takePendingStage1(item.stage1DeviceId, item.stage1ReapNs);
+            }
         }
-    }
-    if (s.observeEnabled.load(std::memory_order_relaxed)) {
-        item.enqueuedNs = hotpath::nowMonotonicNs();
-    }
-    return s.tx->tryPushData(item);
+        if (observe) item.enqueuedNs = hotpath::nowMonotonicNs();
+    });
 }
 
 } // namespace
@@ -228,6 +230,104 @@ bool sendPointerFrame(const SessionRef& session, const gamepad::TouchpadState& t
     Framed d;
     framePointer(d, t, rightPressed, middlePressed, eventTimeMs, scrollDelta);
     return sendFramed(session, &d, 1) == 1;
+}
+
+bool sendPointerV7Frame(const SessionRef& session, const gamepad::TouchpadState& t,
+                        const bool rightPressed, const bool middlePressed,
+                        const uint32_t eventTimeMs, const int16_t scrollV, const int16_t scrollH,
+                        const uint32_t eventTimeUs) {
+    if (!session) return false;
+    const int32_t version = session->protocolVersion.load(std::memory_order_relaxed);
+    if (version < dish_wire::PROTOCOL_VERSION_SESSION_POINTER) return false;
+    if (version < dish_wire::PROTOCOL_VERSION_V7) {
+        return sendPointerFrame(session, t, rightPressed, middlePressed, eventTimeMs, scrollV);
+    }
+    uint8_t payload[dish_wire::POINTER_V7_PAYLOAD_BYTES];
+    dish_wire::encodePointerPayloadV7(payload, t.f0Active, t.f1Active, t.clickDown, rightPressed,
+                                      middlePressed, t.f0Id, t.f0X, t.f0Y, t.f1Id, t.f1X, t.f1Y,
+                                      eventTimeMs, scrollV, scrollH, eventTimeUs);
+    return sendEncrypted(session, dish_wire::MSG_POINTER, payload, sizeof(payload));
+}
+
+static bool supportsProtocol7(const SessionRef& session) {
+    return session && session->protocolVersion.load(std::memory_order_relaxed) >=
+                          dish_wire::PROTOCOL_VERSION_V7;
+}
+
+bool sendKeyboard(const SessionRef& session, const uint16_t hidUsage, const uint8_t flags,
+                  const uint8_t modifiers, const uint16_t seq, const uint32_t eventTimeUs) {
+    if (!supportsProtocol7(session)) return false;
+    uint8_t payload[dish_wire::KEYBOARD_PAYLOAD_BYTES];
+    dish_wire::encodeKeyboardPayload(payload, hidUsage, flags, modifiers, seq, eventTimeUs);
+    return sendEncrypted(session, dish_wire::MSG_KEYBOARD, payload, sizeof(payload));
+}
+
+bool sendText(const SessionRef& session, const uint16_t seq, const uint8_t* utf8,
+              const size_t utf8Len) {
+    if (!supportsProtocol7(session)) return false;
+    uint8_t payload[dish_wire::TEXT_HEADER_BYTES + dish_wire::TEXT_MAX_UTF8_BYTES];
+    const size_t n = dish_wire::encodeTextPayload(payload, seq, utf8, utf8Len);
+    if (n == 0) return false;
+    return sendEncrypted(session, dish_wire::MSG_TEXT, payload, static_cast<uint16_t>(n));
+}
+
+bool sendPointerAbs(const SessionRef& session, const uint16_t normX, const uint16_t normY,
+                    const uint8_t buttons, const uint8_t flags, const int16_t wheelV,
+                    const int16_t wheelH, const uint16_t seq, const uint32_t eventTimeUs) {
+    if (!supportsProtocol7(session)) return false;
+    uint8_t payload[dish_wire::POINTER_ABS_PAYLOAD_BYTES];
+    dish_wire::encodePointerAbsPayload(payload, normX, normY, buttons, flags, wheelV, wheelH, seq,
+                                       eventTimeUs);
+    return sendEncrypted(session, dish_wire::MSG_POINTER_ABS, payload, sizeof(payload));
+}
+
+bool sendPointerRel(const SessionRef& session, const int16_t dx, const int16_t dy,
+                    const uint8_t buttons, const uint8_t flags, const int16_t wheelV,
+                    const int16_t wheelH, const uint32_t eventTimeUs) {
+    if (!supportsProtocol7(session)) return false;
+    uint8_t payload[dish_wire::POINTER_REL_PAYLOAD_BYTES];
+    dish_wire::encodePointerRelPayload(payload, dx, dy, buttons, flags, wheelV, wheelH,
+                                       eventTimeUs);
+    return sendEncrypted(session, dish_wire::MSG_POINTER_REL, payload, sizeof(payload));
+}
+
+bool sendTouch(const SessionRef& session, const uint8_t flags,
+               const dish_wire::TouchContactWire* contacts, const size_t count) {
+    if (!supportsProtocol7(session)) return false;
+    uint8_t payload[dish_wire::TOUCH_HEADER_BYTES +
+                    dish_wire::TOUCH_MAX_CONTACTS * dish_wire::TOUCH_CONTACT_BYTES];
+    const size_t n = dish_wire::encodeTouchPayload(payload, flags, contacts, count);
+    if (n == 0) return false;
+    return sendEncrypted(session, dish_wire::MSG_TOUCH, payload, static_cast<uint16_t>(n));
+}
+
+bool sendPen(const SessionRef& session, const uint8_t eventType, const uint8_t toolAndBtns,
+             const uint16_t normX, const uint16_t normY, const uint16_t pressure,
+             const int16_t tiltXDeg, const int16_t tiltYDeg, const uint16_t rotationDeg,
+             const uint32_t eventTimeUs) {
+    if (!supportsProtocol7(session)) return false;
+    uint8_t payload[dish_wire::PEN_PAYLOAD_BYTES];
+    dish_wire::encodePenPayload(payload, eventType, toolAndBtns, normX, normY, pressure, tiltXDeg,
+                                tiltYDeg, rotationDeg, eventTimeUs);
+    return sendEncrypted(session, dish_wire::MSG_PEN, payload, sizeof(payload));
+}
+
+bool sendClipboard(const SessionRef& session, const uint32_t transferId, const uint16_t chunkIdx,
+                   const uint16_t chunkTotal, const uint8_t flags, const uint8_t mimeType,
+                   const uint8_t* chunk, const size_t chunkLen) {
+    if (!supportsProtocol7(session)) return false;
+    uint8_t payload[dish_wire::CLIPBOARD_HEADER_BYTES + dish_wire::CLIPBOARD_MAX_CHUNK_BYTES];
+    const size_t n = dish_wire::encodeClipboardPayload(payload, transferId, chunkIdx, chunkTotal,
+                                                       flags, mimeType, chunk, chunkLen);
+    if (n == 0) return false;
+    return sendEncrypted(session, dish_wire::MSG_CLIPBOARD, payload, static_cast<uint16_t>(n));
+}
+
+bool sendSessionMode(const SessionRef& session, const dish_wire::SessionModePayload& mode) {
+    if (!supportsProtocol7(session)) return false;
+    uint8_t payload[dish_wire::SESSION_MODE_PAYLOAD_BYTES];
+    dish_wire::encodeSessionModePayload(payload, mode);
+    return sendEncrypted(session, dish_wire::MSG_SESSION_MODE, payload, sizeof(payload));
 }
 
 namespace {

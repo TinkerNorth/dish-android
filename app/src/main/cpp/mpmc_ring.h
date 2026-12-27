@@ -34,6 +34,12 @@ template <typename T, size_t Capacity> class MpmcRing {
 
     // False when the ring is full.
     bool tryPush(const T& item) noexcept {
+        return tryEmplace([&item](T& dst) noexcept { dst = item; });
+    }
+
+    // Zero-copy push: claims a slot and invokes `write(cell.item)` directly in place so large
+    // variable-payload items only write the active prefix instead of copying the whole struct.
+    template <typename Writer> bool tryEmplace(Writer&& write) noexcept {
         uint64_t pos = enqueue_.value.load(std::memory_order_relaxed);
         for (;;) {
             Cell& cell = cells_[static_cast<size_t>(pos & MASK)];
@@ -46,7 +52,7 @@ template <typename T, size_t Capacity> class MpmcRing {
             }
             if (enqueue_.value.compare_exchange_weak(pos, pos + 1, std::memory_order_seq_cst,
                                                      std::memory_order_relaxed)) {
-                cell.item = item;
+                write(cell.item);
                 cell.sequence.store(pos + 1, std::memory_order_release);
                 return true;
             }
@@ -55,6 +61,11 @@ template <typename T, size_t Capacity> class MpmcRing {
 
     // False when the ring is empty.
     bool tryPop(T& out) noexcept {
+        return tryConsume([&out](const T& src) noexcept { out = src; });
+    }
+
+    // Zero-copy pop: invokes `read(cell.item)` directly on the slot before releasing it.
+    template <typename Reader> bool tryConsume(Reader&& read) noexcept {
         uint64_t pos = dequeue_.value.load(std::memory_order_relaxed);
         for (;;) {
             Cell& cell = cells_[static_cast<size_t>(pos & MASK)];
@@ -67,7 +78,7 @@ template <typename T, size_t Capacity> class MpmcRing {
             }
             if (dequeue_.value.compare_exchange_weak(pos, pos + 1, std::memory_order_seq_cst,
                                                      std::memory_order_relaxed)) {
-                out = cell.item;
+                read(cell.item);
                 cell.sequence.store(pos + Capacity, std::memory_order_release);
                 return true;
             }
@@ -102,6 +113,13 @@ template <typename T, size_t Capacity> class MpmcRing {
     uint64_t depth() const noexcept {
         const uint64_t head = popped();
         return pushed() - head;
+    }
+
+    // Fast approximate depth without seq_cst fences for high-water backpressure checks.
+    uint64_t approxDepth() const noexcept {
+        const uint64_t head = dequeue_.value.load(std::memory_order_relaxed);
+        const uint64_t tail = enqueue_.value.load(std::memory_order_relaxed);
+        return tail >= head ? tail - head : 0;
     }
 
     bool empty() const noexcept { return pushed() == popped(); }

@@ -8,6 +8,7 @@ import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.ScreenAppKind
 import com.tinkernorth.dish.core.model.SoundRoute
 import com.tinkernorth.dish.source.screen.PcScreen
+import com.tinkernorth.dish.source.store.PlayTelemetryHudMode
 
 /** Ordered action items in the D-96 translucent video-player Command Overlay. */
 enum class PlayOverlayAction {
@@ -41,6 +42,7 @@ data class PlayOverlaySpec(
     val telemetryEnabled: Boolean,
     val soundState: PlaySoundActionState,
     val closeableApp: ScreenApp?,
+    val telemetryMode: PlayTelemetryHudMode = if (telemetryEnabled) PlayTelemetryHudMode.FULL else PlayTelemetryHudMode.OFF,
 )
 
 fun playOverlayAutoHidePaused(
@@ -60,6 +62,7 @@ fun playOverlaySpecFor(
     hostFeatures: HostFeatureSet?,
     telemetryEnabled: Boolean,
     isTelevision: Boolean,
+    telemetryMode: PlayTelemetryHudMode = if (telemetryEnabled) PlayTelemetryHudMode.FULL else PlayTelemetryHudMode.OFF,
 ): PlayOverlaySpec {
     val closeableApp = closeableAppFor(screen)
     val soundState = playSoundActionStateFor(screen, hostFeatures)
@@ -76,9 +79,10 @@ fun playOverlaySpecFor(
         actions = actions,
         defaultFocusAction = PlayOverlayAction.LEAVE_STREAM,
         activeLayer = if (isTelevision) PlayLayer.NONE else layer,
-        telemetryEnabled = telemetryEnabled,
+        telemetryEnabled = telemetryMode != PlayTelemetryHudMode.OFF,
         soundState = soundState,
         closeableApp = closeableApp,
+        telemetryMode = telemetryMode,
     )
 }
 

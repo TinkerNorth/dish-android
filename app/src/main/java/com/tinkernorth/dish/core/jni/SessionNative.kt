@@ -54,6 +54,14 @@ object SessionNative {
         epoch: Long,
     )
 
+    // Protocol 7: packed MSG_SESSION_MODE snapshot (bit 63 = present, bits 48..55 = mode,
+    // bits 40..47 = reason, bits 32..39 = flags low byte, bits 0..31 = screenEpoch); 0 if none.
+    external fun getPackedSessionMode(handle: Int): Long
+
+    // Direct-USB feedback bypass gate mask (bit0=rumble, bit1=lightbar, bit2=triggers,
+    // bit3=playerLeds, bit4=micLed).
+    external fun setDirectFeedbackGates(mask: Int)
+
     // Starts the session's native receive thread, which drains acks, feedback and the close
     // notify until closeSocket stops it. A second call while it runs does nothing.
     external fun startReceive(handle: Int)

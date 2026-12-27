@@ -19,24 +19,49 @@ const val CTRL_TERMINATION = 0x0109
 const val CTRL_TERMINATION_LEGACY = 0x0100
 const val CTRL_PERIODIC_PING = 0x0200
 const val CTRL_INPUT_DATA = 0x0206
+const val CTRL_REQUEST_RFI = 0x0301
+const val CTRL_REQUEST_IDR = 0x0302
+const val CTRL_FRAME_FEC_STATUS = 0x5502
 
 // Host -> client events carried inside the control stream.
 const val EVENT_RUMBLE_DATA = 0x010B
+const val EVENT_HDR_MODE = 0x010E
 const val EVENT_RUMBLE_TRIGGERS = 0x5500
 const val EVENT_MOTION = 0x5501
 const val EVENT_RGB_LED = 0x5502
+const val EVENT_ADAPTIVE_TRIGGERS = 0x5503
+const val EVENT_PLAYER_LEDS = 0x5504
 
 // INPUT_DATA sub-types (input-data.adoc). The wrapper's input-type field is
 // little-endian; these are the host-order values.
+const val INPUT_KEY_DOWN = 0x00000003
+const val INPUT_KEY_UP = 0x00000004
+const val INPUT_MOUSE_MOVE_ABS = 0x00000005
 const val INPUT_MOUSE_MOVE_REL = 0x00000007
 const val INPUT_MOUSE_BUTTON_DOWN = 0x00000008
 const val INPUT_MOUSE_BUTTON_UP = 0x00000009
 const val INPUT_MOUSE_SCROLL = 0x0000000A
 const val INPUT_CONTROLLER_MULTI = 0x0000000C
+const val INPUT_UTF8_TEXT = 0x00000017
+const val INPUT_TOUCH = 0x55000001
+const val INPUT_PEN = 0x55000002
+const val INPUT_MOUSE_HSCROLL = 0x55000003
 const val INPUT_CONTROLLER_ARRIVAL = 0x55000004
 const val INPUT_CONTROLLER_TOUCH = 0x55000005
 const val INPUT_CONTROLLER_MOTION = 0x55000006
 const val INPUT_CONTROLLER_BATTERY = 0x55000007
+
+// Extra mouse button IDs (Wolf control.hpp).
+const val MOUSE_BUTTON_X1 = 0x04
+const val MOUSE_BUTTON_X2 = 0x05
+
+// Encryption capability flags for x-ss-general.encryptionEnabled.
+const val SS_ENC_CONTROL_V2 = 0x01
+const val SS_ENC_VIDEO = 0x02
+const val SS_ENC_AUDIO = 0x04
+
+// Maximum UTF-8 payload bytes per Moonlight INPUT_UTF8_TEXT packet.
+const val MOONLIGHT_MAX_UTF8_TEXT_BYTES = 32
 
 // TOUCH_EVENT_TYPE (control.hpp), shared by the touchscreen, pen and
 // controller-touch packets; the controller path uses DOWN/MOVE/UP only.

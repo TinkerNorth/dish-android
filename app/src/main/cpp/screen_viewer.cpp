@@ -100,7 +100,7 @@ std::shared_ptr<ScreenViewer::Stream> ScreenViewer::make(const StreamOffer& offe
         if (to->sound) to->sound->wake();
     };
     s->receiver = std::make_unique<MediaReceiver>(sock_, host, offer, keys, s->clock, s->frames,
-                                                  s->packets, s->counters, wakes);
+                                                  s->packets, s->counters, wakes, &s->cursor);
     if (parts.decoder) {
         DecoderLadder& ladder = ladders_[parts.decoder->name()];
         s->picture = std::make_unique<PictureThread>(s->frames, s->counters, s->clock, windows_,
@@ -109,7 +109,8 @@ std::shared_ptr<ScreenViewer::Stream> ScreenViewer::make(const StreamOffer& offe
                           [](void* receiver) { static_cast<MediaReceiver*>(receiver)->wake(); });
     }
     if (parts.output) {
-        s->sound = std::make_unique<SoundThread>(s->packets, std::move(parts.output));
+        s->sound =
+            std::make_unique<SoundThread>(s->packets, std::move(parts.output), offer.audioChannels);
         if (!s->sound->start(false)) s->sound.reset();
     }
     if (!s->receiver->start()) return nullptr;
@@ -193,6 +194,12 @@ ViewerReading ScreenViewer::read() {
     reading.lossPerMillion = c.lossPerMillion.load(RELAXED);
     reading.hdr10Active = c.hdr10Active.load(RELAXED);
     return reading;
+}
+
+CursorSnapshot ScreenViewer::readCursor(uint8_t* rgbaOut, const size_t rgbaCap) {
+    const std::shared_ptr<Stream> stream = current();
+    if (!stream) return CursorSnapshot{};
+    return stream->cursor.read(rgbaOut, rgbaCap);
 }
 
 } // namespace dish_screen

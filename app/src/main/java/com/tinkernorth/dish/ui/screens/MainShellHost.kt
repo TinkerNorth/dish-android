@@ -434,7 +434,7 @@ internal class MainShellController(
                 showAddAddressSheet = true,
                 addAddressPrefill =
                     AddAddressPrefill(
-                        kind = if (deps.isTelevision) AddHostTargetKind.SATELLITE else link.kind ?: AddHostTargetKind.SATELLITE,
+                        kind = link.kind ?: AddHostTargetKind.SATELLITE,
                         host = link.host.orEmpty(),
                         udpPort = link.udpPort.orEmpty(),
                     ),

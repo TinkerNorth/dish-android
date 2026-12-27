@@ -64,6 +64,28 @@ private class NativeScreenViewer(
         return viewerStatusOf(reading, decoderName)
     }
 
+    override fun readCursor(rgbaScratch: ByteArray?): HardwareCursorState? {
+        val meta = LongArray(ScreenNative.CURSOR_SLOT_COUNT)
+        ScreenNative.readCursor(handle, meta, rgbaScratch)
+        val seq = meta[ScreenNative.CURSOR_UPDATE_SEQ_SLOT]
+        if (seq <= 0L) return null
+        return HardwareCursorState(
+            visible = meta[ScreenNative.CURSOR_VISIBLE_SLOT] != 0L,
+            standardShape = meta[ScreenNative.CURSOR_STANDARD_SHAPE_SLOT] != 0L,
+            standardShapeId = meta[ScreenNative.CURSOR_STANDARD_SHAPE_ID_SLOT].toInt(),
+            shapeGen = meta[ScreenNative.CURSOR_SHAPE_GEN_SLOT].toInt(),
+            x = meta[ScreenNative.CURSOR_X_SLOT].toInt(),
+            y = meta[ScreenNative.CURSOR_Y_SLOT].toInt(),
+            hotspotX = meta[ScreenNative.CURSOR_HOTSPOT_X_SLOT].toInt(),
+            hotspotY = meta[ScreenNative.CURSOR_HOTSPOT_Y_SLOT].toInt(),
+            width = meta[ScreenNative.CURSOR_WIDTH_SLOT].toInt(),
+            height = meta[ScreenNative.CURSOR_HEIGHT_SLOT].toInt(),
+            rgbaBytes = meta[ScreenNative.CURSOR_RGBA_BYTES_SLOT].toInt(),
+            updateSeq = seq,
+            rgba = rgbaScratch,
+        )
+    }
+
     override fun close() = ScreenNative.closeViewer(handle)
 }
 
@@ -76,9 +98,15 @@ internal fun openingNumbersOf(
     numbers[ScreenNative.OPEN_REPORT_EVERY_FRAMES] = stream.reportEveryFrames
     numbers[ScreenNative.OPEN_IS_AES] = if (stream.cipher == MediaCipher.AES_256_GCM) 1 else 0
     numbers[ScreenNative.OPEN_SOUND_BURST_FRAMES] = soundBurstFrames
+    numbers[ScreenNative.OPEN_AUDIO_CHANNELS] = stream.audioChannels
     val video = stream.video ?: return numbers
     numbers[ScreenNative.OPEN_MAX_FRAME_BYTES] = stream.maxFrameBytes
-    numbers[ScreenNative.OPEN_IS_HEVC] = if (video.codec == VideoCodec.HEVC) 1 else 0
+    numbers[ScreenNative.OPEN_IS_HEVC] =
+        when (video.codec) {
+            VideoCodec.AV1 -> ScreenNative.CODEC_AV1
+            VideoCodec.HEVC -> ScreenNative.CODEC_HEVC
+            VideoCodec.H264 -> ScreenNative.CODEC_H264
+        }
     numbers[ScreenNative.OPEN_WIDTH] = video.width
     numbers[ScreenNative.OPEN_HEIGHT] = video.height
     numbers[ScreenNative.OPEN_FPS] = video.fps

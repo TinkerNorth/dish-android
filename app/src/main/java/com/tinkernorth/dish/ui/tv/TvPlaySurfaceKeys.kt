@@ -11,17 +11,19 @@ import com.tinkernorth.dish.composer.PlayOverlaySpec
 import com.tinkernorth.dish.composer.PlayPillMenuSpec
 
 /**
- * Pure key classification on a TV's play surface (D-96 amending D-92):
- * - At rest (zero chrome over video): `KEYCODE_BACK`, `DPAD_CENTER`, `ENTER`, `NUMPAD_ENTER`,
- *   `KEYCODE_MENU`, `KEYCODE_GUIDE`, and D-pad directional keys summon the Command Overlay
- *   with initial focus safely on `Leave stream` (NEVER silently killing the stream on one Back).
+ * Pure key classification on a TV's play surface (D-97 amending D-92/D-96):
+ * - Native TV-attached Bluetooth and USB-Direct controllers now forward cleanly to the active PC
+ *   session (`FORWARD_GAMEPAD`) instead of being swallowed with a phone-only notice.
+ * - TV remote keys (`KEYCODE_BACK`, `DPAD_CENTER`, `ENTER`, `KEYCODE_MENU`, `KEYCODE_GUIDE`, and
+ *   non-gamepad D-pad keys) summon the Command Overlay safely focused on `Leave stream`.
  * - `KEYCODE_MEDIA_STOP` leaves the stream immediately.
- * - Every `KEYCODE_BUTTON_*` is swallowed with the one-shot phone-controller hint.
+ * - Controller chords (`LB+RB+Select+Start`, `Hold Select+Start 600 ms`, `Hold Start 800 ms`) are
+ *   tracked separately by [PlayChordTracker] without leaking to the PC.
  */
 enum class TvPlayKeyAction {
     LEAVE,
     SUMMON_OVERLAY,
-    SWALLOW_GAMEPAD,
+    FORWARD_GAMEPAD,
     PASS_THROUGH,
 }
 
@@ -29,7 +31,7 @@ enum class TvPlayKeyAction {
 enum class TvMenuKeyAction {
     CLOSE_MENU,
     LEAVE_SURFACE,
-    SWALLOW_GAMEPAD,
+    ACTIVATE,
     MOVE_FOCUS,
     PASS_THROUGH,
 }
@@ -41,23 +43,27 @@ enum class TvPlayMenuRow {
     CLOSE_APP,
 }
 
-fun classifyTvPlayKey(keyCode: Int): TvPlayKeyAction =
+fun classifyTvPlayKey(
+    keyCode: Int,
+    source: Int = 0,
+): TvPlayKeyAction =
     when {
         isTvSystemPassThroughKey(keyCode) -> TvPlayKeyAction.PASS_THROUGH
         keyCode == KeyEvent.KEYCODE_MEDIA_STOP -> TvPlayKeyAction.LEAVE
-        isGamepadButtonKeyCode(keyCode) -> TvPlayKeyAction.SWALLOW_GAMEPAD
+        isGamepadButtonKeyCode(keyCode) || isGamepadDpadKey(keyCode, source) -> TvPlayKeyAction.FORWARD_GAMEPAD
         else -> TvPlayKeyAction.SUMMON_OVERLAY
     }
 
 fun classifyTvMenuKey(keyCode: Int): TvMenuKeyAction =
-    when {
-        keyCode == KeyEvent.KEYCODE_BACK -> TvMenuKeyAction.CLOSE_MENU
-        keyCode == KeyEvent.KEYCODE_MEDIA_STOP -> TvMenuKeyAction.LEAVE_SURFACE
-        isGamepadButtonKeyCode(keyCode) -> TvMenuKeyAction.SWALLOW_GAMEPAD
-        keyCode == KeyEvent.KEYCODE_DPAD_UP ||
-            keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
-            keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
-            keyCode == KeyEvent.KEYCODE_DPAD_RIGHT -> TvMenuKeyAction.MOVE_FOCUS
+    when (keyCode) {
+        KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_BUTTON_B -> TvMenuKeyAction.CLOSE_MENU
+        KeyEvent.KEYCODE_MEDIA_STOP -> TvMenuKeyAction.LEAVE_SURFACE
+        KeyEvent.KEYCODE_BUTTON_A -> TvMenuKeyAction.ACTIVATE
+        KeyEvent.KEYCODE_DPAD_UP,
+        KeyEvent.KEYCODE_DPAD_DOWN,
+        KeyEvent.KEYCODE_DPAD_LEFT,
+        KeyEvent.KEYCODE_DPAD_RIGHT,
+        -> TvMenuKeyAction.MOVE_FOCUS
         else -> TvMenuKeyAction.PASS_THROUGH
     }
 
@@ -68,6 +74,22 @@ fun classifyTvMenuKey(keyCode: Int): TvMenuKeyAction =
 fun isGamepadButtonKeyCode(keyCode: Int): Boolean =
     keyCode in KeyEvent.KEYCODE_BUTTON_A..KeyEvent.KEYCODE_BUTTON_MODE ||
         keyCode in KeyEvent.KEYCODE_BUTTON_1..KeyEvent.KEYCODE_BUTTON_16
+
+private fun isGamepadDpadKey(
+    keyCode: Int,
+    source: Int,
+): Boolean {
+    val isDpad =
+        keyCode == KeyEvent.KEYCODE_DPAD_UP ||
+            keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
+            keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
+            keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+    if (!isDpad) return false
+    val isGamepadSource =
+        (source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+            (source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+    return isGamepadSource
+}
 
 private fun isTvSystemPassThroughKey(keyCode: Int): Boolean =
     when (keyCode) {
@@ -88,13 +110,6 @@ private fun isTvSystemPassThroughKey(keyCode: Int): Boolean =
         else -> false
     }
 
-/** Swallows stick, trigger, and gamepad-sourced motion on a TV play surface. */
-fun shouldSwallowTvPlayMotion(source: Int): Boolean {
-    val isJoystick = (source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
-    val isGamepad = (source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
-    return isJoystick || isGamepad
-}
-
 /** True when a pointing remote or mouse hovers or moves over the TV play surface. */
 fun isTvPointerHoverEvent(
     source: Int,
@@ -113,7 +128,7 @@ fun tvPlayMenuRowsFor(spec: PlayPillMenuSpec): List<TvPlayMenuRow> =
         if (spec.closeableApp != null) add(TvPlayMenuRow.CLOSE_APP)
     }
 
-/** Computes the D-96 TV Command Overlay horizontal action bar and initial focus (`Leave stream`). */
+/** Computes the D-96/D-97 TV Command Overlay horizontal action bar and initial focus (`Leave stream`). */
 fun tvOverlayActionsFor(spec: PlayOverlaySpec): List<PlayOverlayAction> = spec.actions.filter { it != PlayOverlayAction.CONTROLS }
 
 /** Moves horizontal D-pad focus along the TV Command Overlay bar without wrapping into Close app accidentally. */
@@ -133,7 +148,20 @@ fun nextTvOverlayAction(
     return actions[nextIdx]
 }
 
-/** One-shot gate for the TV viewing's gamepad hint (`Controllers connect through Dish on your phone.`). */
+/** Keeps focus on the same row or its nearest surviving neighbor when the legacy TV pill menu rows change. */
+fun reconcileTvMenuFocus(
+    previous: List<TvPlayMenuRow>,
+    updated: List<TvPlayMenuRow>,
+    focused: TvPlayMenuRow?,
+): TvPlayMenuRow? {
+    if (updated.isEmpty()) return null
+    if (focused != null && focused in updated) return focused
+    val prevIdx = if (focused != null) previous.indexOf(focused) else 0
+    val targetIdx = prevIdx.coerceIn(0, updated.lastIndex)
+    return updated[targetIdx]
+}
+
+/** Retained for legacy tests; D-97 forwards TV-attached gamepads directly instead of showing a refusal notice. */
 class TvGamepadNoticeGate {
     private var shown = false
 

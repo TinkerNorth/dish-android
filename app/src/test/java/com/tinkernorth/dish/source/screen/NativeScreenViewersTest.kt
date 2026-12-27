@@ -130,14 +130,14 @@ class NativeScreenViewersTest {
     fun `a stream opens with its numbers including HDR10 flags, and one of sound alone has no picture`() {
         val video = StreamVideo(VideoCodec.HEVC, 1920, 1080, 120, hdr = StreamHdrProfile.HDR10)
         val stream = ScreenStream(1, 9880, "", "", MediaCipher.AES_256_GCM, video, true, reportEveryFrames = 4, maxFrameBytes = 900)
-        assertArrayEquals(intArrayOf(4, 900, 1, 1920, 1080, 120, 1, 192, 1, 1), openingNumbersOf(stream, 192, allowHdr10 = true))
+        assertArrayEquals(intArrayOf(4, 900, 1, 1920, 1080, 120, 1, 192, 1, 1, 2), openingNumbersOf(stream, 192, allowHdr10 = true))
         val sdrVideo = video.copy(hdr = StreamHdrProfile.SDR)
         assertArrayEquals(
-            intArrayOf(4, 900, 1, 1920, 1080, 120, 1, 192, 0, 0),
+            intArrayOf(4, 900, 1, 1920, 1080, 120, 1, 192, 0, 0, 2),
             openingNumbersOf(stream.copy(video = sdrVideo), 192, allowHdr10 = false),
         )
         val soundAlone = stream.copy(video = null, cipher = MediaCipher.CHACHA20_POLY1305)
-        assertArrayEquals(intArrayOf(4, 0, 0, 0, 0, 0, 0, 0, 0, 0), openingNumbersOf(soundAlone, 0, allowHdr10 = true))
+        assertArrayEquals(intArrayOf(4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2), openingNumbersOf(soundAlone, 0, allowHdr10 = true))
     }
 
     @Test

@@ -6,10 +6,13 @@ package com.tinkernorth.dish.core.net
 import com.tinkernorth.dish.core.model.CastTargets
 import com.tinkernorth.dish.core.model.CastTargetsDto
 import com.tinkernorth.dish.core.model.ScreenErrorDto
+import com.tinkernorth.dish.core.model.ScreenLibrary
+import com.tinkernorth.dish.core.model.ScreenLibraryDto
 import com.tinkernorth.dish.core.model.ScreenState
 import com.tinkernorth.dish.core.model.ScreenStateDto
 import com.tinkernorth.dish.core.model.ScreenWriteDto
 import com.tinkernorth.dish.core.model.castTargetsOf
+import com.tinkernorth.dish.core.model.screenLibraryOf
 import com.tinkernorth.dish.core.model.screenStateOf
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.json.Json
@@ -45,6 +48,14 @@ sealed class ScreenRoute(
         )
 
     data object Targets : ScreenRoute("GET", "$SCREEN_PATH/targets", READ_TIMEOUT_MS)
+
+    data object Library : ScreenRoute("GET", "$SCREEN_PATH/library", READ_TIMEOUT_MS)
+
+    data class AppArt(
+        val appId: String,
+    ) : ScreenRoute("GET", "$SCREEN_PATH/apps/${asPathSegment(appId)}/art", READ_TIMEOUT_MS)
+
+    data object HostSleep : ScreenRoute("POST", "/api/host/sleep", READ_TIMEOUT_MS)
 }
 
 /** What a /api/screen route answered. */
@@ -89,6 +100,11 @@ internal fun castTargetsAnswer(
     json: Json,
     reply: HttpReply,
 ): ScreenAnswer<CastTargets> = answerOf(json, reply, CastTargetsDto.serializer(), ::castTargetsOf)
+
+internal fun screenLibraryAnswer(
+    json: Json,
+    reply: HttpReply,
+): ScreenAnswer<ScreenLibrary> = answerOf(json, reply, ScreenLibraryDto.serializer(), ::screenLibraryOf)
 
 private fun <D, T> answerOf(
     json: Json,

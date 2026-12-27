@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.source.connection.moonlight
 
 import android.util.Log
+import android.view.Surface
 import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.core.input.WBUTTON_MIC_MUTE
 import com.tinkernorth.dish.core.net.moonlight.BTN_TOUCHPAD
@@ -24,6 +25,7 @@ import com.tinkernorth.dish.core.net.moonlight.gyroDegS
 import com.tinkernorth.dish.core.net.moonlight.touchNorm
 import com.tinkernorth.dish.source.connection.TelemetrySink
 import com.tinkernorth.dish.source.connection.TouchpadReport
+import com.tinkernorth.dish.source.screen.ViewerStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -55,7 +57,7 @@ private fun padMaskOf(pads: Map<String, MoonlightPad>): Int = pads.values.fold(0
 
 // Each pad's slot at its number, null where no pad holds the number.
 private fun slotsByNumberOf(pads: Map<String, MoonlightPad>): Array<String?> {
-    val slots = arrayOfNulls<String>(MoonlightConnection.MAX_PADS)
+    val slots = arrayOfNulls<String>(MoonlightConnection.EXTENDED_MAX_PADS)
     for (pad in pads.values) slots[pad.number] = pad.slotId
     return slots
 }
@@ -90,19 +92,33 @@ class MoonlightConnection(
     // The active mask of [_pads], kept beside it so a frame reads an Int instead of walking the map.
     @Volatile private var padMask = 0
 
+    @Volatile var maxPads: Int = MAX_PADS
+        private set
+
+    fun setMaxPads(limit: Int) {
+        maxPads = limit.coerceIn(MAX_PADS, EXTENDED_MAX_PADS)
+    }
+
     // [_pads] by number, kept beside it so a bridge upcall finds its slot without walking the map.
-    @Volatile private var slotsByNumber = arrayOfNulls<String>(MAX_PADS)
+    @Volatile private var slotsByNumber = arrayOfNulls<String>(EXTENDED_MAX_PADS)
 
     @Volatile private var session: MoonlightControlSession? = null
     private var pumpJob: Job? = null
-    private val sentByNumber = AtomicLongArray(MAX_PADS)
+    private val sentByNumber = AtomicLongArray(EXTENDED_MAX_PADS)
 
     fun controlRoundTripMs(): Long? = session?.roundTripMs()
 
-    fun reportsSentFor(controllerNumber: Int): Long = if (controllerNumber in 0 until MAX_PADS) sentByNumber.get(controllerNumber) else 0L
+    fun reportsSentFor(controllerNumber: Int): Long =
+        if (controllerNumber in 0 until EXTENDED_MAX_PADS) sentByNumber.get(controllerNumber) else 0L
 
     @Volatile private var pinger: UdpMediaPinger? = null
     private var pingJob: Job? = null
+
+    @Volatile private var mediaViewer: NativeMoonlightViewer? = null
+
+    @Volatile private var pendingSurface: Surface? = null
+
+    @Volatile private var pendingSoundOn: Boolean = true
 
     private val padLock = Any()
 
@@ -143,7 +159,7 @@ class MoonlightConnection(
             synchronized(padLock) {
                 _pads.value[slotId]?.let { return@synchronized it }
                 val taken = _pads.value.values.mapTo(mutableSetOf()) { it.number }
-                val free = (0 until MAX_PADS).firstOrNull { it !in taken } ?: return@synchronized null
+                val free = (0 until maxPads).firstOrNull { it !in taken } ?: return@synchronized null
                 val fresh =
                     MoonlightPad(
                         slotId = slotId,
@@ -228,7 +244,7 @@ class MoonlightConnection(
 
     val padCount: Int get() = _pads.value.size
 
-    val hasRoom: Boolean get() = _pads.value.size < MAX_PADS
+    val hasRoom: Boolean get() = _pads.value.size < maxPads
 
     fun activeMask(): Int = padMask
 
@@ -252,6 +268,25 @@ class MoonlightConnection(
                 }
             }
     }
+
+    fun attachMediaViewer(viewer: NativeMoonlightViewer) {
+        mediaViewer?.let { old -> bestEffort(old::close) }
+        mediaViewer = viewer
+        viewer.setSound(pendingSoundOn)
+        pendingSurface?.let(viewer::setSurface)
+    }
+
+    fun setSurface(surface: Surface?) {
+        pendingSurface = surface
+        mediaViewer?.setSurface(surface)
+    }
+
+    fun setSound(on: Boolean) {
+        pendingSoundOn = on
+        mediaViewer?.setSound(on)
+    }
+
+    fun viewerStatus(): ViewerStatus? = mediaViewer?.status()
 
     /**
      * Adopt a connected control session and start the receive/ping pump. The
@@ -338,6 +373,14 @@ class MoonlightConnection(
     private suspend fun pumpUntilClosed(session: MoonlightControlSession) {
         while (currentCoroutineContext().isActive && session.state == MoonlightControlSession.State.CONNECTED) {
             session.pump()
+            val loss = mediaViewer?.pollLossFeedback()
+            if (loss != null && loss.hasLoss) {
+                if (loss.needsIdr) {
+                    session.sendIdrRequest()
+                } else {
+                    session.sendRfi(loss.startFrame, loss.endFrame)
+                }
+            }
         }
     }
 
@@ -353,7 +396,7 @@ class MoonlightConnection(
         rightY: Int,
     ) {
         val live = session ?: return
-        val isAPad = controllerNumber in 0 until MAX_PADS
+        val isAPad = controllerNumber in 0 until maxPads
         if (isAPad) {
             rememberFrame(controllerNumber, buttons, leftTrigger, rightTrigger, leftX, leftY, rightX, rightY)
             sentByNumber.incrementAndGet(controllerNumber)
@@ -434,6 +477,53 @@ class MoonlightConnection(
         session?.sendMouseScroll(amount)
     }
 
+    fun sendMouseMoveAbs(
+        x: Int,
+        y: Int,
+        referenceWidth: Int,
+        referenceHeight: Int,
+    ) {
+        session?.sendMouseMoveAbs(x, y, referenceWidth, referenceHeight)
+    }
+
+    fun sendMouseHScroll(amount: Int) {
+        session?.sendMouseHScroll(amount)
+    }
+
+    fun sendKeyEvent(
+        down: Boolean,
+        virtualKeyCode: Int,
+        modifiers: Int,
+        flags: Int = 0,
+    ) {
+        session?.sendKeyEvent(down, virtualKeyCode, modifiers, flags)
+    }
+
+    fun sendUtf8Text(text: String) {
+        session?.sendUtf8Text(text)
+    }
+
+    fun sendTouchEvent(
+        eventType: Int,
+        pointerId: Int,
+        x: Float,
+        y: Float,
+        pressureOrDistance: Float,
+    ) {
+        session?.sendTouchEvent(eventType, pointerId, x, y, pressureOrDistance)
+    }
+
+    fun sendPenEvent(
+        eventType: Int,
+        toolType: Int,
+        penButtons: Int,
+        x: Float,
+        y: Float,
+        pressureOrDistance: Float,
+    ) {
+        session?.sendPenEvent(eventType, toolType, penButtons, x, y, pressureOrDistance)
+    }
+
     // Host-requested motion state + per-slot touch differs (TelemetrySink below).
     private val motionGate = MoonlightMotionGate()
     private val touchDiffers = java.util.concurrent.ConcurrentHashMap<String, MoonlightTouchDiffer>()
@@ -441,8 +531,8 @@ class MoonlightConnection(
     // Each pad's last frame and click, indexed by controller number. Each field is set and read
     // on its own, so a replay racing another thread's frame for that pad can mix the two frames:
     // the same one-frame staleness that replay already had, and the next frame supersedes it.
-    private val lastPadFrames = AtomicIntegerArray(MAX_PADS * FRAME_FIELDS)
-    private val touchClickByNumber = AtomicIntegerArray(MAX_PADS)
+    private val lastPadFrames = AtomicIntegerArray(EXTENDED_MAX_PADS * FRAME_FIELDS)
+    private val touchClickByNumber = AtomicIntegerArray(EXTENDED_MAX_PADS)
 
     override fun motionWanted(slotId: String): Boolean {
         val pad = padFor(slotId) ?: return false
@@ -564,14 +654,16 @@ class MoonlightConnection(
     private fun teardown() {
         motionGate.clearAll()
         touchDiffers.clear()
-        for (number in 0 until MAX_PADS) forgetFrame(number)
-        for (number in 0 until MAX_PADS) touchClickByNumber.set(number, CLICK_UNKNOWN)
+        for (number in 0 until EXTENDED_MAX_PADS) forgetFrame(number)
+        for (number in 0 until EXTENDED_MAX_PADS) touchClickByNumber.set(number, CLICK_UNKNOWN)
         pumpJob?.cancel()
         pumpJob = null
         pingJob?.cancel()
         pingJob = null
         pinger?.close()
         pinger = null
+        mediaViewer?.let { v -> bestEffort(v::close) }
+        mediaViewer = null
         session?.let { s -> scope.launch(ioDispatcher) { bestEffort { s.stop() } } }
         session = null
     }
@@ -589,9 +681,9 @@ class MoonlightConnection(
 
         const val ID_PREFIX = MoonlightHost.ID_PREFIX
 
-        // The controller number is four bits of a 16-bit active mask, but a
-        // Moonlight session carries four pads and no more.
+        // Default 4-pad baseline for GFE/legacy hosts; Sunshine/Apollo/Wolf can expand up to 16.
         const val MAX_PADS = 4
+        const val EXTENDED_MAX_PADS = 16
 
         const val SUPPORTED_BUTTONS = 0xFFFF and WBUTTON_MIC_MUTE.inv()
 

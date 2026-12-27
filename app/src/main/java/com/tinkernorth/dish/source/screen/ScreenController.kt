@@ -81,7 +81,15 @@ internal class PcScreenLinks(
         val salt = held.viewer.saltForThePc() ?: return null
         val panel = device.panel()
         val decoders = device.decoders(panel).filterNot { it.codec in held.spent }
-        return viewerDescriptor(held.viewer.port, salt, panel, decoders, device.link(), viewers.hasHardwareAes)
+        return viewerDescriptor(
+            port = held.viewer.port,
+            salt = salt,
+            panel = panel,
+            decoders = decoders,
+            link = device.link(),
+            hasHardwareAes = viewers.hasHardwareAes,
+            audioMaxChannels = device.audioMaxChannels(),
+        )
     }
 
     // Null when the session is gone, or the stream is in a codec this device never offered.
@@ -299,6 +307,12 @@ class ScreenController
 
         // Live numbers of the viewer on this device, null while it shows and plays nothing.
         fun viewerStatus(id: String): ViewerStatus? = sessions[id]?.status()
+
+        // Latest Protocol 7 hardware cursor state (0x07), or null when no viewer is active.
+        fun readCursor(
+            id: String,
+            rgbaScratch: ByteArray? = null,
+        ): HardwareCursorState? = sessions[id]?.readCursor(rgbaScratch)
 
         // Lock-free canonical 14-field per-stage telemetry snapshot (D-95) combining live wire
         // timings with cached stream and host pipeline metadata; null when no stream is active.

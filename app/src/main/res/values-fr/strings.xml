@@ -1001,4 +1001,5 @@
     <string name="play_hud_no_sound">Pas de son</string>
     <string name="play_telemetry_on">Télémétrie : Activée</string>
     <string name="play_telemetry_off">Télémétrie : Désactivée</string>
+    <string name="play_telemetry_compact">Télémétrie : Compacte</string>
 </resources>

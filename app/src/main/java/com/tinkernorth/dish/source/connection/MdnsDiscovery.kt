@@ -11,6 +11,7 @@ import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.DiscoverySource
 import com.tinkernorth.dish.core.model.stableKey
+import com.tinkernorth.dish.core.net.normalizeMacAddress
 import com.tinkernorth.dish.di.IoDispatcher
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
@@ -118,6 +119,7 @@ internal fun mdnsServiceToServer(
         pairPort = mdnsTxtInt(txt, TXT_PAIR) ?: MDNS_DEFAULT_PAIR,
         httpPort = mdnsTxtInt(txt, TXT_HTTP) ?: MDNS_DEFAULT_HTTP,
         machineId = mdnsTxtString(txt, TXT_MACHINE_ID).orEmpty(),
+        macAddress = normalizeMacAddress(mdnsTxtString(txt, TXT_MAC)).orEmpty(),
         source = DiscoverySource.MDNS,
     )
 }
@@ -137,3 +139,4 @@ private const val TXT_UDP = "udp"
 private const val TXT_PAIR = "pair"
 private const val TXT_HTTP = "http"
 private const val TXT_MACHINE_ID = "mid"
+private const val TXT_MAC = "mac"

@@ -22,6 +22,7 @@ struct StreamOffer {
     uint32_t maxFrameBytes = 0;
     uint32_t reportEveryFrames = 1;
     uint32_t fps = 60;
+    uint32_t audioChannels = 2;
 };
 
 struct StreamKeys {

@@ -3,37 +3,37 @@
 
 package com.tinkernorth.dish.core.net.moonlight
 
+import com.tinkernorth.dish.core.jni.MoonlightNative
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * The encrypted control-stream packet framing (Wolf control-specs.adoc /
- * control.hpp ControlEncryptedPacket). All little-endian:
- *
- *   [type u16 = 0x0001][len u16][seq u32][GCM tag 16B][ciphertext]
- *
- * `len` = seq(4) + tag(16) + ciphertext. `seq` is monotonically increasing and
- * seeds the AES-GCM IV. The seal is pinned against Wolf's captured session
- * vectors in the unit tests, so any drift is a real interop break.
- *
- * Inbound decryption reuses one [Cipher], [SecretKeySpec], IV buffer and reorder scratch
- * buffer per instance (driven under the session lock on the receive pump) so receiving
- * rumble/LED packets never calls [Cipher.getInstance] per packet.
+ * Encrypted control-stream packet framing (`[type u16 = 0x0001][len u16][seq u32][tag 16B][ct]`).
+ * Uses native pre-expanded AES-128-GCM ([MoonlightNative]) when available on Android and falls
+ * back to reused JCA [Cipher] on host JVM tests.
  */
 class MoonlightControlPacket(
     private val gcmKey: ByteArray,
-) {
+    private val useV2Iv: Boolean = false,
+) : AutoCloseable {
+    private val nativeHandle: Int =
+        if (MoonlightNative.isLoaded() && gcmKey.size == AES128_KEY_BYTES) {
+            MoonlightNative.createCipher(gcmKey)
+        } else {
+            0
+        }
+
     private val keySpec = SecretKeySpec(gcmKey, "AES")
-    private val openCipher: Cipher = Cipher.getInstance("AES/GCM/NoPadding")
-    private val openIv = ByteArray(CONTROL_IV_LEN)
+    private val openCipher: Cipher? = if (nativeHandle == 0) Cipher.getInstance("AES/GCM/NoPadding") else null
+    private val openIv = ByteArray(if (useV2Iv) CONTROL_IV_V2_LEN else CONTROL_IV_LEN)
     private var openScratch = ByteArray(INITIAL_OPEN_SCRATCH)
 
     private var sendSeq = 0
 
-    /** Seal [plaintext] into a full encrypted control packet; advances the seq. */
     fun seal(plaintext: ByteArray): ByteArray {
         val seq = sendSeq
         sendSeq += 1
@@ -54,42 +54,76 @@ class MoonlightControlPacket(
         return buf.array()
     }
 
-    /**
-     * Open a received encrypted control packet, returning the decrypted
-     * plaintext. Returns null on a short/malformed frame and throws
-     * [javax.crypto.AEADBadTagException] on a tampered payload, so a forged
-     * packet is dropped, never acted on.
-     */
     fun open(packet: ByteArray): ByteArray? {
-        if (packet.size < HEADER_LEN + SEQ_LEN + GCM_TAG_LEN) return null
-        val type = readU16LE(packet, 0)
-        if (type != PACKET_TYPE_ENCRYPTED) return null
-        val len = readU16LE(packet, 2)
-        if (len < SEQ_LEN + GCM_TAG_LEN || packet.size - HEADER_LEN < len) return null
+        val len = validEncryptedPayloadLen(packet) ?: return null
         val seq = readI32LE(packet, HEADER_LEN)
         val payloadLen = len - SEQ_LEN
         val ctLen = payloadLen - GCM_TAG_LEN
         if (openScratch.size < payloadLen) {
             openScratch = ByteArray(payloadLen)
         }
-        // JCA expects ciphertext || tag; Moonlight sends tag || ciphertext after HEADER_LEN + SEQ_LEN.
         val tagOffset = HEADER_LEN + SEQ_LEN
         System.arraycopy(packet, tagOffset + GCM_TAG_LEN, openScratch, 0, ctLen)
         System.arraycopy(packet, tagOffset, openScratch, ctLen, GCM_TAG_LEN)
-        openIv.fill(0)
-        openIv[0] = (seq and BYTE_MASK).toByte()
-        openCipher.init(Cipher.DECRYPT_MODE, keySpec, GCMParameterSpec(GCM_TAG_BITS, openIv))
+        return decryptScratch(seq, payloadLen, ctLen)
+    }
+
+    private fun validEncryptedPayloadLen(packet: ByteArray): Int? {
+        if (packet.size < HEADER_LEN + SEQ_LEN + GCM_TAG_LEN) return null
+        if (readU16LE(packet, 0) != PACKET_TYPE_ENCRYPTED) return null
+        val len = readU16LE(packet, 2)
+        return if (len >= SEQ_LEN + GCM_TAG_LEN && packet.size - HEADER_LEN >= len) len else null
+    }
+
+    private fun decryptScratch(
+        seq: Int,
+        payloadLen: Int,
+        ctLen: Int,
+    ): ByteArray {
         val out = ByteArray(ctLen)
-        openCipher.doFinal(openScratch, 0, payloadLen, out, 0)
+        if (nativeHandle != 0 && ctLen <= NATIVE_MAX_PLAIN) {
+            val n =
+                MoonlightNative.openControlGcm(
+                    handle = nativeHandle,
+                    seq = seq.toLong() and 0xFFFF_FFFFL,
+                    v2Iv = useV2Iv,
+                    cipherAndTag = openScratch,
+                    offset = 0,
+                    totalLen = payloadLen,
+                    plainOut = out,
+                )
+            if (n < 0) throw AEADBadTagException("Tag mismatch")
+            return out
+        }
+        val jca = openCipher ?: Cipher.getInstance("AES/GCM/NoPadding")
+        openIv.fill(0)
+        if (useV2Iv) {
+            openIv[0] = (seq and BYTE_MASK).toByte()
+            openIv[1] = ((seq ushr 8) and BYTE_MASK).toByte()
+            openIv[2] = ((seq ushr 16) and BYTE_MASK).toByte()
+            openIv[3] = ((seq ushr 24) and BYTE_MASK).toByte()
+            openIv[4] = 'H'.code.toByte()
+        } else {
+            openIv[0] = (seq and BYTE_MASK).toByte()
+        }
+        jca.init(Cipher.DECRYPT_MODE, keySpec, GCMParameterSpec(GCM_TAG_BITS, openIv))
+        jca.doFinal(openScratch, 0, payloadLen, out, 0)
         return out
     }
 
+    override fun close() {
+        if (nativeHandle != 0) MoonlightNative.destroyCipher(nativeHandle)
+    }
+
     companion object {
+        private const val AES128_KEY_BYTES = 16
         private const val HEADER_LEN = 4
         private const val SEQ_LEN = 4
         private const val CONTROL_IV_LEN = 16
+        private const val CONTROL_IV_V2_LEN = 12
         private const val GCM_TAG_BITS = 128
         private const val INITIAL_OPEN_SCRATCH = 256
+        private const val NATIVE_MAX_PLAIN = 2048
         private const val BYTE_MASK = 0xFF
     }
 }

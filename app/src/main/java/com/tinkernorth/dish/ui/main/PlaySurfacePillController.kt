@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.DialogInterface
 import android.os.SystemClock
 import android.util.TypedValue
-import android.view.Menu
 import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
@@ -16,6 +15,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.PopupMenu
 import androidx.core.view.isVisible
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.composer.CongestionWindowTracker
 import com.tinkernorth.dish.composer.PLAY_CLOSE_GRACE_MS
 import com.tinkernorth.dish.composer.PLAY_OVERLAY_AUTO_HIDE_MS
 import com.tinkernorth.dish.composer.PLAY_PILL_TRANSIENT_STATUS_MS
@@ -27,8 +27,11 @@ import com.tinkernorth.dish.composer.PlayOverlaySpec
 import com.tinkernorth.dish.composer.PlayPillInput
 import com.tinkernorth.dish.composer.PlayPillMessageKind
 import com.tinkernorth.dish.composer.PlayPillStatus
+import com.tinkernorth.dish.composer.PlayPillTone
 import com.tinkernorth.dish.composer.PlaySoundActionState
+import com.tinkernorth.dish.composer.StreamingDiagnosticKind
 import com.tinkernorth.dish.composer.TelemetryLossWindow
+import com.tinkernorth.dish.composer.diagnoseStreamingIssue
 import com.tinkernorth.dish.composer.formatPlayTelemetryHud
 import com.tinkernorth.dish.composer.playOverlayAutoHidePaused
 import com.tinkernorth.dish.composer.playOverlaySpecFor
@@ -38,10 +41,12 @@ import com.tinkernorth.dish.composer.resolvePlayHudCaptureStrategy
 import com.tinkernorth.dish.composer.shouldShowPlaySummonHandle
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.ScreenApp
+import com.tinkernorth.dish.core.model.SessionMode
 import com.tinkernorth.dish.databinding.ActivityPlaySurfaceBinding
 import com.tinkernorth.dish.source.screen.PcScreen
 import com.tinkernorth.dish.source.screen.ViewerPhase
 import com.tinkernorth.dish.source.screen.ViewerStatus
+import com.tinkernorth.dish.source.store.PlayTelemetryHudMode
 import com.tinkernorth.dish.ui.tv.nextTvOverlayAction
 import com.tinkernorth.dish.ui.tv.tvOverlayActionsFor
 
@@ -50,8 +55,9 @@ internal class PlayPillActions(
     val onSelectLayer: (PlayLayer) -> Unit,
     val onMuteSound: () -> Unit,
     val onRestoreSound: () -> Unit,
-    val onToggleTelemetry: () -> Boolean,
+    val onCycleTelemetry: () -> PlayTelemetryHudMode,
     val onCloseAppConfirmed: (ScreenApp, Boolean) -> Unit,
+    val onToggleSessionMode: () -> SessionMode,
 )
 
 /**
@@ -78,8 +84,12 @@ internal class PlaySurfacePillController(
     private var soundFailedVisible = false
     private var soundOffVisible = false
     private var gamepadNoticeVisible = false
+    private var modeNoticeText: String? = null
+    private var activeDiagnostic: StreamingDiagnosticKind? = null
+    private var openingStartedAtMs: Long = 0L
     private var overlayOpen = false
-    private var telemetryEnabled = false
+    private var telemetryMode = PlayTelemetryHudMode.OFF
+    private var sessionMode = SessionMode.GAME
     private var pointerHovered = false
     private var nonTvFocusInside = false
     private var currentLayer = PlayLayer.NONE
@@ -98,6 +108,7 @@ internal class PlaySurfacePillController(
     private var closeDialog: AlertDialog? = null
 
     private val lossWindow = TelemetryLossWindow()
+    private val congestionTracker = CongestionWindowTracker()
     private val hudLabels =
         PlayHudLabels(
             virtualStrategy = activity.getString(R.string.play_hud_virtual),
@@ -116,24 +127,27 @@ internal class PlaySurfacePillController(
     private val clearSoundFailedRunnable = Runnable(::clearSoundFailed)
     private val clearSoundOffRunnable = Runnable(::clearSoundOff)
     private val clearGamepadNoticeRunnable = Runnable(::clearGamepadNotice)
+    private val clearModeNoticeRunnable = Runnable(::clearModeNotice)
 
-    private val overlayHoverListener = OverlayHoverListener()
-    private val closeDialogDismissListener = CloseDialogDismissListener()
-    private val controlsDismissListener = ControlsPopupDismissListener()
+    private val overlayHoverListener = PlayOverlayHoverListener(this)
+    private val closeDialogDismissListener = PlayCloseDialogDismissListener(this)
+    private val controlsDismissListener = PlayControlsPopupDismissListener(this)
 
     fun install(
         initialLayer: PlayLayer,
-        initialTelemetryEnabled: Boolean,
+        initialTelemetryMode: PlayTelemetryHudMode,
         pcName: String,
     ) {
         currentLayer = initialLayer
-        telemetryEnabled = initialTelemetryEnabled
+        telemetryMode = initialTelemetryMode
         currentPcName = pcName
+        openingStartedAtMs = SystemClock.uptimeMillis()
         configurePlatformGeometry()
         wireActionListeners()
+        renderModeAction()
         renderBanner()
         renderSummonHandle()
-        renderTelemetryHud(nowMs = SystemClock.uptimeMillis())
+        renderTelemetryHud(nowMs = openingStartedAtMs)
     }
 
     fun applyCutoutInsets(
@@ -176,14 +190,52 @@ internal class PlaySurfacePillController(
         viewerPhase = phase
         hasShownFirstPicture = hasFirstPicture
         hostHidesItsScreen = hostHidesScreen
+        val numbers = status?.numbers
+        val lossPct =
+            if (numbers != null) {
+                lossWindow.recordAndPercent(nowMs, numbers.framesShown, numbers.framesLost)
+            } else {
+                0.0
+            }
+        val sustainedCongestion = congestionTracker.update(nowMs, lossPct)
+        activeDiagnostic =
+            diagnoseStreamingIssue(
+                status = status,
+                activeCodec = screen?.viewing?.picture?.codec,
+                openingElapsedMs = (nowMs - openingStartedAtMs).coerceAtLeast(0L),
+                sustainedCongestion = sustainedCongestion,
+            )
         reconcileCloseLifecycle(screen)
         renderBanner()
         renderSummonHandle()
-        renderTelemetryHud(nowMs)
+        renderTelemetryHud(nowMs, precomputedLossPct = lossPct)
         if (overlayOpen) {
             renderOverlayHeader()
             refreshOverlayActions(resetFocus = false)
         }
+    }
+
+    fun updateSessionMode(
+        mode: SessionMode,
+        announce: Boolean = false,
+    ) {
+        sessionMode = mode
+        renderModeAction()
+        if (announce) {
+            modeNoticeText =
+                activity.getString(
+                    if (mode == SessionMode.DESKTOP) R.string.dish_mode_desktop_active else R.string.dish_mode_game_active,
+                )
+            binding.playStatusBanner.removeCallbacks(clearModeNoticeRunnable)
+            binding.playStatusBanner.postDelayed(clearModeNoticeRunnable, PLAY_PILL_TRANSIENT_STATUS_MS)
+            renderBanner()
+        }
+    }
+
+    fun activateFocusedTvAction(): Boolean {
+        val focused = focusedOverlayAction ?: return false
+        actionViewFor(focused).performClick()
+        return true
     }
 
     fun showGamepadNotice() {
@@ -257,6 +309,7 @@ internal class PlaySurfacePillController(
         binding.playStatusBanner.removeCallbacks(clearSoundFailedRunnable)
         binding.playStatusBanner.removeCallbacks(clearSoundOffRunnable)
         binding.playStatusBanner.removeCallbacks(clearGamepadNoticeRunnable)
+        binding.playStatusBanner.removeCallbacks(clearModeNoticeRunnable)
         dismissPopups()
     }
 
@@ -292,8 +345,8 @@ internal class PlaySurfacePillController(
         binding.btnPlayActionCloseApp.setOnClickListener { onCloseAppActionClicked() }
         binding.btnPlayActionTelemetry.setOnClickListener { onTelemetryActionClicked() }
         binding.btnPlayActionSound.setOnClickListener { onSoundActionClicked() }
+        binding.btnPlayActionMode.setOnClickListener { onModeActionClicked() }
         binding.btnPlayActionControls.setOnClickListener { onControlsActionClicked() }
-
         binding.playOverlayActionBar.setOnHoverListener(overlayHoverListener)
         binding.playOverlayTopBar.setOnHoverListener(overlayHoverListener)
         wireActionFocus(binding.btnPlayActionResume, PlayOverlayAction.RESUME)
@@ -308,10 +361,10 @@ internal class PlaySurfacePillController(
         view: View,
         action: PlayOverlayAction,
     ) {
-        view.setOnFocusChangeListener(ActionFocusListener(action))
+        view.setOnFocusChangeListener(PlayActionFocusListener(this, action))
     }
 
-    private fun onActionFocusChanged(
+    internal fun onActionFocusChanged(
         action: PlayOverlayAction,
         hasFocus: Boolean,
     ) {
@@ -324,6 +377,25 @@ internal class PlaySurfacePillController(
         if (overlayOpen) scheduleOverlayAutoHide()
     }
 
+    internal fun onOverlayHoverChanged(hovered: Boolean) {
+        pointerHovered = hovered
+        scheduleOverlayAutoHide()
+    }
+
+    internal fun onCloseDialogDismissed(dialog: DialogInterface) {
+        if (closeDialog === dialog) {
+            closeDialog = null
+            scheduleOverlayAutoHide()
+        }
+    }
+
+    internal fun onControlsPopupDismissed(menu: PopupMenu) {
+        if (controlsPopup === menu) {
+            controlsPopup = null
+            scheduleOverlayAutoHide()
+        }
+    }
+
     private fun onLeaveStreamClicked() {
         dismissOverlay()
         actions.onLeaveStream()
@@ -332,23 +404,31 @@ internal class PlaySurfacePillController(
     private fun onCloseAppActionClicked() {
         val spec = currentOverlaySpec()
         val app = spec.closeableApp ?: closingApp ?: return
-        if (closeState == PlayAppCloseState.STILL_RUNNING) {
-            confirmForceCloseApp(app)
-        } else {
-            confirmCloseApp(app)
-        }
+        confirmCloseApp(app, force = closeState == PlayAppCloseState.STILL_RUNNING)
     }
 
     private fun onBannerForceCloseClicked() {
         val app = closingApp ?: currentOverlaySpec().closeableApp ?: return
-        confirmForceCloseApp(app)
+        confirmCloseApp(app, force = true)
     }
 
     private fun onTelemetryActionClicked() {
-        telemetryEnabled = actions.onToggleTelemetry()
+        telemetryMode = actions.onCycleTelemetry()
         renderTelemetryHud(SystemClock.uptimeMillis())
         refreshOverlayActions(resetFocus = false)
         scheduleOverlayAutoHide()
+    }
+
+    private fun onModeActionClicked() {
+        val next = actions.onToggleSessionMode()
+        updateSessionMode(next, announce = true)
+        scheduleOverlayAutoHide()
+    }
+
+    private fun renderModeAction() {
+        binding.btnPlayActionMode.setText(
+            if (sessionMode == SessionMode.DESKTOP) R.string.dish_mode_desktop else R.string.dish_mode_game,
+        )
     }
 
     private fun onSoundActionClicked() {
@@ -364,39 +444,20 @@ internal class PlaySurfacePillController(
     private fun onControlsActionClicked() {
         if (isTelevision) return
         controlsPopup?.dismiss()
-        val popup = PopupMenu(activity, binding.btnPlayActionControls)
-        addLayerOption(popup.menu, MENU_LAYER_NONE, R.string.dish_no_controls, currentLayer == PlayLayer.NONE)
-        addLayerOption(popup.menu, MENU_LAYER_GAMEPAD, R.string.dish_gamepad, currentLayer == PlayLayer.GAMEPAD)
-        addLayerOption(popup.menu, MENU_LAYER_TOUCHPAD, R.string.dish_touchpad, currentLayer == PlayLayer.TOUCHPAD)
-        addLayerOption(popup.menu, MENU_LAYER_MOUSE, R.string.dish_mouse, currentLayer == PlayLayer.MOUSE)
-        popup.menu.setGroupCheckable(GROUP_CONTROLS, true, true)
-        popup.setOnMenuItemClickListener(::handleControlsMenuClick)
-        popup.setOnDismissListener(controlsDismissListener)
+        val popup =
+            buildPlayControlsPopup(
+                activity = activity,
+                anchor = binding.btnPlayActionControls,
+                currentLayer = currentLayer,
+                onMenuClick = ::handleControlsMenuClick,
+                onDismiss = controlsDismissListener,
+            )
         controlsPopup = popup
         binding.playCommandOverlay.removeCallbacks(autoHideRunnable)
         popup.show()
     }
 
-    private fun addLayerOption(
-        menu: Menu,
-        id: Int,
-        titleRes: Int,
-        checked: Boolean,
-    ) {
-        menu.add(GROUP_CONTROLS, id, Menu.NONE, titleRes).apply {
-            isCheckable = true
-            isChecked = checked
-        }
-    }
-
-    private fun handleControlsMenuClick(item: MenuItem): Boolean =
-        when (item.itemId) {
-            MENU_LAYER_NONE -> selectLayer(PlayLayer.NONE)
-            MENU_LAYER_GAMEPAD -> selectLayer(PlayLayer.GAMEPAD)
-            MENU_LAYER_TOUCHPAD -> selectLayer(PlayLayer.TOUCHPAD)
-            MENU_LAYER_MOUSE -> selectLayer(PlayLayer.MOUSE)
-            else -> false
-        }
+    private fun handleControlsMenuClick(item: MenuItem): Boolean = playLayerForMenuItem(item.itemId)?.let(::selectLayer) ?: false
 
     private fun selectLayer(layer: PlayLayer): Boolean {
         currentLayer = layer
@@ -411,8 +472,9 @@ internal class PlaySurfacePillController(
             layer = currentLayer,
             screen = currentScreen,
             hostFeatures = currentFeatures,
-            telemetryEnabled = telemetryEnabled,
+            telemetryEnabled = telemetryMode != PlayTelemetryHudMode.OFF,
             isTelevision = isTelevision,
+            telemetryMode = telemetryMode,
         )
 
     private fun renderOverlayHeader() {
@@ -458,12 +520,22 @@ internal class PlaySurfacePillController(
 
     private fun renderBanner() {
         val status = currentBannerStatus()
-        renderPlayStatusBanner(
-            activity = activity,
-            binding = binding,
-            status = status,
-            text = status?.let { bannerTextFor(it.kind) }.orEmpty(),
-        )
+        val diagnostic = activeDiagnostic
+        val modeText = modeNoticeText
+        val (resolvedStatus, resolvedText) =
+            when {
+                status != null -> {
+                    val appName = closingApp?.name?.takeIf { it.isNotBlank() } ?: currentAppDisplayName()
+                    status to playBannerTextFor(activity, status.kind, appName)
+                }
+                diagnostic != null ->
+                    PlayPillStatus(PlayPillMessageKind.STOPPED_RESPONDING, PlayPillTone.WARNING) to
+                        streamingDiagnosticTextFor(activity, diagnostic)
+                modeText != null ->
+                    PlayPillStatus(PlayPillMessageKind.SOUND_OFF, PlayPillTone.MUTED) to modeText
+                else -> null to ""
+            }
+        renderPlayStatusBanner(activity, binding, resolvedStatus, resolvedText)
     }
 
     private fun currentBannerStatus(): PlayPillStatus? =
@@ -480,42 +552,31 @@ internal class PlaySurfacePillController(
             ),
         )
 
-    private fun bannerTextFor(kind: PlayPillMessageKind): String =
-        when (kind) {
-            PlayPillMessageKind.STARTING -> activity.getString(R.string.dish_starting)
-            PlayPillMessageKind.STOPPED_RESPONDING -> activity.getString(R.string.dish_stopped_responding)
-            PlayPillMessageKind.SCREEN_NOT_AVAILABLE -> activity.getString(R.string.dish_screen_not_available)
-            PlayPillMessageKind.CLOSING -> activity.getString(R.string.dish_closing)
-            PlayPillMessageKind.STILL_RUNNING -> {
-                val appName = closingApp?.name?.takeIf { it.isNotBlank() } ?: currentAppDisplayName()
-                if (appName.isNotEmpty()) {
-                    activity.getString(R.string.dish_s_is_still_running, appName)
-                } else {
-                    activity.getString(R.string.dish_still_running)
-                }
-            }
-            PlayPillMessageKind.SOUND_FAILED -> activity.getString(R.string.dish_couldn_t_play_the_sound)
-            PlayPillMessageKind.SOUND_OFF -> activity.getString(R.string.dish_sound_off)
-            PlayPillMessageKind.GAMEPAD_NOTICE ->
-                activity.getString(R.string.dish_controllers_connect_through_dish_on_your_phone)
-        }
-
-    private fun renderTelemetryHud(nowMs: Long) {
+    private fun renderTelemetryHud(
+        nowMs: Long,
+        precomputedLossPct: Double? = null,
+    ) {
         val video = currentScreen?.viewing?.picture
-        if (!telemetryEnabled || video == null) {
+        if (telemetryMode == PlayTelemetryHudMode.OFF || video == null) {
             binding.playTelemetryHud.isVisible = false
             return
         }
         val numbers = currentStatus?.numbers
         val lossPct =
-            if (numbers != null) {
-                lossWindow.recordAndPercent(nowMs, numbers.framesShown, numbers.framesLost)
-            } else {
-                0.0
-            }
+            precomputedLossPct
+                ?: if (numbers != null) {
+                    lossWindow.recordAndPercent(nowMs, numbers.framesShown, numbers.framesLost)
+                } else {
+                    0.0
+                }
         val audioState = resolvePlayHudAudioState(currentScreen, currentFeatures)
         val condensed = isPhonePortraitSurface(activity, isTelevision)
         val strategy = resolvePlayHudCaptureStrategy(currentScreen?.state?.stream, currentFeatures)
+        val audioChannels =
+            currentScreen
+                ?.state
+                ?.stream
+                ?.audioChannels ?: DEFAULT_AUDIO_CHANNELS
         binding.tvPlayTelemetryHud.text =
             formatPlayTelemetryHud(
                 video = video,
@@ -525,6 +586,8 @@ internal class PlaySurfacePillController(
                 audioState = audioState,
                 labels = hudLabels,
                 condensed = condensed,
+                mode = telemetryMode,
+                audioChannels = audioChannels,
             )
         binding.playTelemetryHud.isVisible = true
     }
@@ -580,33 +643,23 @@ internal class PlaySurfacePillController(
         }
     }
 
-    private fun confirmCloseApp(app: ScreenApp) {
+    private fun confirmCloseApp(
+        app: ScreenApp,
+        force: Boolean,
+    ) {
         closeDialog?.dismiss()
         binding.playCommandOverlay.removeCallbacks(autoHideRunnable)
         closeDialog =
             showPlayCloseAppDialog(
                 activity = activity,
                 app = app,
-                force = false,
-                onConfirm = ConfirmCloseClickListener(app, force = false),
+                force = force,
+                onConfirm = PlayConfirmCloseClickListener(this, app, force),
                 onDismiss = closeDialogDismissListener,
             )
     }
 
-    private fun confirmForceCloseApp(app: ScreenApp) {
-        closeDialog?.dismiss()
-        binding.playCommandOverlay.removeCallbacks(autoHideRunnable)
-        closeDialog =
-            showPlayCloseAppDialog(
-                activity = activity,
-                app = app,
-                force = true,
-                onConfirm = ConfirmCloseClickListener(app, force = true),
-                onDismiss = closeDialogDismissListener,
-            )
-    }
-
-    private fun startClosingApp(
+    internal fun startClosingApp(
         app: ScreenApp,
         force: Boolean,
     ) {
@@ -641,67 +694,60 @@ internal class PlaySurfacePillController(
         renderBanner()
     }
 
-    private inner class OverlayHoverListener : View.OnHoverListener {
-        override fun onHover(
-            v: View,
-            event: MotionEvent,
-        ): Boolean {
-            when (event.actionMasked) {
-                MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
-                    pointerHovered = true
-                    scheduleOverlayAutoHide()
-                }
-                MotionEvent.ACTION_HOVER_EXIT -> {
-                    pointerHovered = false
-                    scheduleOverlayAutoHide()
-                }
-            }
-            return false
-        }
-    }
-
-    private inner class ActionFocusListener(
-        private val action: PlayOverlayAction,
-    ) : View.OnFocusChangeListener {
-        override fun onFocusChange(
-            v: View,
-            hasFocus: Boolean,
-        ) = onActionFocusChanged(action, hasFocus)
-    }
-
-    private inner class ConfirmCloseClickListener(
-        private val app: ScreenApp,
-        private val force: Boolean,
-    ) : DialogInterface.OnClickListener {
-        override fun onClick(
-            dialog: DialogInterface,
-            which: Int,
-        ) = startClosingApp(app, force)
-    }
-
-    private inner class CloseDialogDismissListener : DialogInterface.OnDismissListener {
-        override fun onDismiss(dialog: DialogInterface) {
-            if (closeDialog === dialog) {
-                closeDialog = null
-                scheduleOverlayAutoHide()
-            }
-        }
-    }
-
-    private inner class ControlsPopupDismissListener : PopupMenu.OnDismissListener {
-        override fun onDismiss(menu: PopupMenu) {
-            if (controlsPopup === menu) {
-                controlsPopup = null
-                scheduleOverlayAutoHide()
-            }
-        }
+    private fun clearModeNotice() {
+        modeNoticeText = null
+        renderBanner()
     }
 
     private companion object {
-        const val GROUP_CONTROLS = 1
-        const val MENU_LAYER_NONE = 101
-        const val MENU_LAYER_GAMEPAD = 102
-        const val MENU_LAYER_TOUCHPAD = 103
-        const val MENU_LAYER_MOUSE = 104
+        const val DEFAULT_AUDIO_CHANNELS = 2
     }
+}
+
+private class PlayOverlayHoverListener(
+    private val controller: PlaySurfacePillController,
+) : View.OnHoverListener {
+    override fun onHover(
+        v: View,
+        event: MotionEvent,
+    ): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> controller.onOverlayHoverChanged(true)
+            MotionEvent.ACTION_HOVER_EXIT -> controller.onOverlayHoverChanged(false)
+        }
+        return false
+    }
+}
+
+private class PlayActionFocusListener(
+    private val controller: PlaySurfacePillController,
+    private val action: PlayOverlayAction,
+) : View.OnFocusChangeListener {
+    override fun onFocusChange(
+        v: View,
+        hasFocus: Boolean,
+    ) = controller.onActionFocusChanged(action, hasFocus)
+}
+
+private class PlayConfirmCloseClickListener(
+    private val controller: PlaySurfacePillController,
+    private val app: ScreenApp,
+    private val force: Boolean,
+) : DialogInterface.OnClickListener {
+    override fun onClick(
+        dialog: DialogInterface,
+        which: Int,
+    ) = controller.startClosingApp(app, force)
+}
+
+private class PlayCloseDialogDismissListener(
+    private val controller: PlaySurfacePillController,
+) : DialogInterface.OnDismissListener {
+    override fun onDismiss(dialog: DialogInterface) = controller.onCloseDialogDismissed(dialog)
+}
+
+private class PlayControlsPopupDismissListener(
+    private val controller: PlaySurfacePillController,
+) : PopupMenu.OnDismissListener {
+    override fun onDismiss(menu: PopupMenu) = controller.onControlsPopupDismissed(menu)
 }

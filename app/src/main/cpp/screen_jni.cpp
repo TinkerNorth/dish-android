@@ -136,6 +136,7 @@ enum ReadingSlot : uint8_t {
 };
 
 // The numbers `openStream` is given. ScreenNative.kt names them the same.
+// OPEN_IS_HEVC carries codec selector: 0 = H.264, 1 = HEVC, 2 = AV1.
 enum OpenSlot : uint8_t {
     OPEN_REPORT_EVERY_FRAMES,
     OPEN_MAX_FRAME_BYTES,
@@ -147,16 +148,46 @@ enum OpenSlot : uint8_t {
     OPEN_SOUND_BURST_FRAMES,
     OPEN_IS_HDR10,
     OPEN_ALLOW_HDR10,
+    OPEN_AUDIO_CHANNELS,
     OPEN_COUNT,
 };
+
+enum CursorSlot : uint8_t {
+    CURSOR_VISIBLE_SLOT,
+    CURSOR_STANDARD_SHAPE_SLOT,
+    CURSOR_STANDARD_SHAPE_ID_SLOT,
+    CURSOR_SHAPE_GEN_SLOT,
+    CURSOR_X_SLOT,
+    CURSOR_Y_SLOT,
+    CURSOR_HOTSPOT_X_SLOT,
+    CURSOR_HOTSPOT_Y_SLOT,
+    CURSOR_WIDTH_SLOT,
+    CURSOR_HEIGHT_SLOT,
+    CURSOR_RGBA_BYTES_SLOT,
+    CURSOR_UPDATE_SEQ_SLOT,
+    CURSOR_SLOT_COUNT,
+};
+
+const char* mimeForCodecCode(const jint codecCode) noexcept {
+    switch (codecCode) {
+    case 2:
+        return "video/av01";
+    case 1:
+        return "video/hevc";
+    default:
+        return "video/avc";
+    }
+}
 
 std::unique_ptr<PictureDecoder> decoderOn(const MediaPath path, PictureFormat format) {
     return path == MediaPath::Callbacks ? makeCodecDecoder(std::move(format))
                                         : makeWaitingCodecDecoder(std::move(format));
 }
 
-std::unique_ptr<SoundOutput> outputOn(const MediaPath path, const uint32_t deviceBurst) {
-    return path == MediaPath::Callbacks ? makeAAudioOutput() : makeOpenSlOutput(deviceBurst);
+std::unique_ptr<SoundOutput> outputOn(const MediaPath path, const uint32_t deviceBurst,
+                                      const uint32_t audioChannels) {
+    return path == MediaPath::Callbacks ? makeAAudioOutput(audioChannels)
+                                        : makeOpenSlOutput(deviceBurst);
 }
 
 // UNKNOWN_US reads as -1.
@@ -209,38 +240,44 @@ JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_openS
         const auto viewer = viewers().find(handle);
         sockaddr_in host{};
         StreamOffer offer;
+        const jsize numLen = env->GetArrayLength(numbers);
         if (!viewer || numbers == nullptr ||
             !dish_net::ipv4Destination(textOf(env, hostIp).c_str(), hostPort, host) ||
             !bytesOf(env, pairingKey, offer.pairingKey) || !bytesOf(env, streamSalt, offer.salt) ||
             !bytesOf(env, viewerTag, offer.viewerTag) ||
-            env->GetArrayLength(numbers) != static_cast<jsize>(OPEN_COUNT)) {
+            numLen < static_cast<jsize>(OPEN_ALLOW_HDR10 + 1) ||
+            numLen > static_cast<jsize>(OPEN_COUNT)) {
             return JNI_FALSE;
         }
         std::array<jint, OPEN_COUNT> in{};
-        env->GetIntArrayRegion(numbers, 0, static_cast<jsize>(OPEN_COUNT), in.data());
+        in[OPEN_AUDIO_CHANNELS] = static_cast<jint>(SOUND_CHANNELS);
+        env->GetIntArrayRegion(numbers, 0, numLen, in.data());
         if (env->ExceptionCheck() != JNI_FALSE) return JNI_FALSE;
         if (in[OPEN_MAX_FRAME_BYTES] < 0 ||
             static_cast<uint32_t>(in[OPEN_MAX_FRAME_BYTES]) > MAX_FRAME_BYTES) {
             return JNI_FALSE;
         }
+        const uint32_t audioChannels = in[OPEN_AUDIO_CHANNELS] == 6 || in[OPEN_AUDIO_CHANNELS] == 8
+                                           ? static_cast<uint32_t>(in[OPEN_AUDIO_CHANNELS])
+                                           : static_cast<uint32_t>(SOUND_CHANNELS);
         offer.streamId = static_cast<uint32_t>(streamId);
         offer.cipher =
             in[OPEN_IS_AES] != 0 ? MediaCipher::Aes256Gcm : MediaCipher::ChaCha20Poly1305;
         offer.maxFrameBytes = static_cast<uint32_t>(in[OPEN_MAX_FRAME_BYTES]);
         offer.reportEveryFrames = static_cast<uint32_t>(in[OPEN_REPORT_EVERY_FRAMES]);
         offer.fps = in[OPEN_FPS] > 0 ? static_cast<uint32_t>(in[OPEN_FPS]) : 0U;
+        offer.audioChannels = audioChannels;
 
         const MediaPath path = mediaPathOf(android_get_device_api_level());
         const int32_t burst = std::max(in[OPEN_SOUND_BURST_FRAMES], jint{0});
         ViewerParts parts;
-        parts.output = outputOn(path, static_cast<uint32_t>(burst));
+        parts.output = outputOn(path, static_cast<uint32_t>(burst), audioChannels);
         if (offer.maxFrameBytes > 0) {
             parts.decoder =
                 decoderOn(path, PictureFormat{textOf(env, decoderName),
-                                              in[OPEN_IS_HEVC] != 0 ? "video/hevc" : "video/avc",
-                                              in[OPEN_WIDTH], in[OPEN_HEIGHT], in[OPEN_FPS],
-                                              offer.maxFrameBytes, in[OPEN_IS_HDR10] != 0,
-                                              in[OPEN_ALLOW_HDR10] != 0});
+                                              mimeForCodecCode(in[OPEN_IS_HEVC]), in[OPEN_WIDTH],
+                                              in[OPEN_HEIGHT], in[OPEN_FPS], offer.maxFrameBytes,
+                                              in[OPEN_IS_HDR10] != 0, in[OPEN_ALLOW_HDR10] != 0});
             if (!parts.decoder) return JNI_FALSE;
         }
         return viewer->open(offer, host, std::move(parts)) ? JNI_TRUE : JNI_FALSE;
@@ -300,6 +337,41 @@ JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_readViewe
     out[SLOT_LOSS_PER_MILLION] = asLong(r.lossPerMillion);
     out[SLOT_HDR10_ACTIVE] = r.hdr10Active ? 1 : 0;
     env->SetLongArrayRegion(into, 0, static_cast<jsize>(SLOT_COUNT), out.data());
+}
+
+JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_readCursor(
+    JNIEnv* env, jobject, jint handle, jlongArray metaInto, jbyteArray rgbaInto) {
+    const auto viewer = viewers().find(handle);
+    if (!viewer || metaInto == nullptr ||
+        env->GetArrayLength(metaInto) < static_cast<jsize>(CURSOR_SLOT_COUNT)) {
+        return;
+    }
+    std::array<uint8_t, CursorMailbox::MAX_CURSOR_RGBA_BYTES> rgbaScratch{};
+    const bool wantRgba = rgbaInto != nullptr && env->GetArrayLength(rgbaInto) > 0;
+    const size_t cap = wantRgba
+                           ? std::min<size_t>(static_cast<size_t>(env->GetArrayLength(rgbaInto)),
+                                              rgbaScratch.size())
+                           : 0;
+    const CursorSnapshot c = viewer->readCursor(wantRgba ? rgbaScratch.data() : nullptr, cap);
+    std::array<jlong, CURSOR_SLOT_COUNT> out{};
+    out[CURSOR_VISIBLE_SLOT] = c.visible ? 1 : 0;
+    out[CURSOR_STANDARD_SHAPE_SLOT] = c.standardShape ? 1 : 0;
+    out[CURSOR_STANDARD_SHAPE_ID_SLOT] = static_cast<jlong>(c.standardShapeId);
+    out[CURSOR_SHAPE_GEN_SLOT] = static_cast<jlong>(c.shapeGen);
+    out[CURSOR_X_SLOT] = static_cast<jlong>(c.x);
+    out[CURSOR_Y_SLOT] = static_cast<jlong>(c.y);
+    out[CURSOR_HOTSPOT_X_SLOT] = static_cast<jlong>(c.hotspotX);
+    out[CURSOR_HOTSPOT_Y_SLOT] = static_cast<jlong>(c.hotspotY);
+    out[CURSOR_WIDTH_SLOT] = static_cast<jlong>(c.width);
+    out[CURSOR_HEIGHT_SLOT] = static_cast<jlong>(c.height);
+    out[CURSOR_RGBA_BYTES_SLOT] = static_cast<jlong>(c.rgbaBytes);
+    out[CURSOR_UPDATE_SEQ_SLOT] = static_cast<jlong>(c.updateSeq);
+    env->SetLongArrayRegion(metaInto, 0, static_cast<jsize>(CURSOR_SLOT_COUNT), out.data());
+    if (wantRgba && c.rgbaBytes > 0) {
+        const size_t copyLen = std::min<size_t>(c.rgbaBytes, cap);
+        env->SetByteArrayRegion(rgbaInto, 0, static_cast<jsize>(copyLen),
+                                reinterpret_cast<const jbyte*>(rgbaScratch.data()));
+    }
 }
 
 JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_closeViewer(JNIEnv*, jobject,

@@ -3,8 +3,8 @@
 The protocol contract (REST surface, UDP streams, crypto, liveness, identity)
 lives in ONE place: **`satellite/docs/contract.md`** in the
 [TinkerNorth/satellite](https://github.com/TinkerNorth/satellite) repo. This
-client implements protocol 6 against it (`DISH_PROTOCOL_CURRENT` in
-`core/net/DishProtocol.kt`; it offers 6 and downgrades inside 1 to 6 on a
+client implements protocol 7 against it (`DISH_PROTOCOL_CURRENT` in
+`core/net/DishProtocol.kt`; it offers 7 and downgrades inside 1 to 7 on a
 Satellite's 409 echo); this file only records the Android-side mapping.
 
 What each protocol version added, as this client meets it:
@@ -27,6 +27,13 @@ What each protocol version added, as this client meets it:
   `/api/screen`, `MSG_SCREEN_STATE` (`0x0018`), the screen epoch in the
   heartbeat and its ack, and the media lane, a sealed UDP stream of its own.
   See "The PC's screen, sound and apps" below.
+- **7** extended `MSG_POINTER` (`0x0016`) to 24 bytes (`scrollH` + `eventTimeUs`),
+  added desktop/game input & sync messages `MSG_KEYBOARD` (`0x0019`),
+  `MSG_TEXT` (`0x001A`), `MSG_POINTER_ABS` (`0x001B`), `MSG_POINTER_REL` (`0x001C`),
+  `MSG_TOUCH` (`0x001D`), `MSG_PEN` (`0x001E`), `MSG_CLIPBOARD` (`0x001F`), and
+  `MSG_SESSION_MODE` (`0x0020`), plus AV1, YUV 4:4:4, 5.1/7.1 Opus Multistream,
+  hardware cursor standard shapes (`0x04`), `/api/host`, `/api/screen/library`,
+  `/api/screen/apps/{id}/art`, and `/api/host/sleep`.
 
 ## Where the contract lands in this app
 

@@ -10,6 +10,7 @@
 
 #include <netinet/in.h>
 
+#include "cursor_mailbox.h"
 #include "media_receiver.h"
 #include "picture_thread.h"
 #include "sound_thread.h"
@@ -93,6 +94,7 @@ class ScreenViewer {
     void setWindow(ANativeWindow* window);
 
     ViewerReading read();
+    CursorSnapshot readCursor(uint8_t* rgbaOut = nullptr, size_t rgbaCap = 0);
     // For good.
     void close();
 
@@ -113,6 +115,7 @@ class ScreenViewer {
         DecoderLink frames;
         SoundLink packets;
         ViewerCounters counters;
+        CursorMailbox cursor;
         std::unique_ptr<PictureThread> picture;
         std::unique_ptr<SoundThread> sound;
         std::unique_ptr<MediaReceiver> receiver;

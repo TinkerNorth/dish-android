@@ -7,6 +7,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import android.os.Build
 import android.util.Log
 import com.tinkernorth.dish.core.bestEffort
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -129,24 +130,28 @@ class AudioTrackSpeakerSink
             channelMask: Int,
         ): AudioTrack? =
             try {
-                AudioTrack
-                    .Builder()
-                    .setAudioAttributes(
-                        AudioAttributes
-                            .Builder()
-                            .setUsage(AudioAttributes.USAGE_GAME)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .build(),
-                    ).setAudioFormat(
-                        AudioFormat
-                            .Builder()
-                            .setEncoding(ENCODING)
-                            .setSampleRate(SAMPLE_RATE)
-                            .setChannelMask(channelMask)
-                            .build(),
-                    ).setBufferSizeInBytes(bufferBytes)
-                    .setTransferMode(AudioTrack.MODE_STREAM)
-                    .build()
+                val builder =
+                    AudioTrack
+                        .Builder()
+                        .setAudioAttributes(
+                            AudioAttributes
+                                .Builder()
+                                .setUsage(AudioAttributes.USAGE_GAME)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                                .build(),
+                        ).setAudioFormat(
+                            AudioFormat
+                                .Builder()
+                                .setEncoding(ENCODING)
+                                .setSampleRate(SAMPLE_RATE)
+                                .setChannelMask(channelMask)
+                                .build(),
+                        ).setBufferSizeInBytes(bufferBytes)
+                        .setTransferMode(AudioTrack.MODE_STREAM)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    builder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+                }
+                builder.build()
             } catch (e: UnsupportedOperationException) {
                 Log.w(TAG, "AudioTrack unavailable: ${e.message}")
                 null

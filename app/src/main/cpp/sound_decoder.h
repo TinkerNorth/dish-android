@@ -8,10 +8,12 @@
 #include <cstdint>
 #include <memory>
 
+#include "audio_resampler.h"
 #include "playback_buffer.h"
 #include "viewer_link.h"
 
 struct OpusDecoder;
+struct OpusMSDecoder;
 
 namespace dish_screen {
 
@@ -19,9 +21,13 @@ struct OpusDecoderFree {
     void operator()(::OpusDecoder* decoder) const noexcept;
 };
 
-// Turns the lane's sound packets into samples in the playback buffer: the copy a packet carries
-// stands in for the one before it, a jump in the numbers is concealed, a pause is only a pause. It
-// also keeps the buffer as shallow as the network allows. One thread owns it, and it allocates
+struct OpusMsDecoderFree {
+    void operator()(::OpusMSDecoder* decoder) const noexcept;
+};
+
+// Turns the lane's sound packets into samples in the playback buffer: supports 2.0 stereo
+// elementary Opus, 5.1 / 7.1 surround Opus Multistream (RFC 7845 Mapping Family 1), and optional
+// PCM16, with adaptive PI fractional clock-drift resampling. One thread owns it, and it allocates
 // nothing after it is made.
 class SoundDecoder {
   public:
@@ -30,7 +36,7 @@ class SoundDecoder {
     SoundDecoder(const SoundDecoder&) = delete;
     SoundDecoder& operator=(const SoundDecoder&) = delete;
 
-    bool isReady() const noexcept { return decoder_ != nullptr && fresh_ != nullptr; }
+    bool isReady() const noexcept;
 
     void take(const SoundPacket& packet) noexcept;
 
@@ -42,6 +48,7 @@ class SoundDecoder {
 
     uint64_t concealed() const noexcept { return concealed_; }
     uint64_t skipped() const noexcept { return skipped_; }
+    double driftRatio() const noexcept { return resampler_.currentRatio(); }
 
   private:
     // Beyond this the sound is not patched up: it starts again after the hole.
@@ -49,21 +56,30 @@ class SoundDecoder {
     static constexpr uint32_t SPARE_FRAMES = SOUND_PACKET_FRAMES * 2;
     static constexpr uint32_t STEADY_PACKETS = 6000; // 30 s
     static constexpr uint32_t PAUSE_US = 20'000;
+    static constexpr size_t MAX_RESAMPLED_FRAMES = SOUND_PACKET_FRAMES + 8;
 
-    using Samples = std::array<int16_t, SOUND_PACKET_FRAMES * SOUND_CHANNELS>;
+    using Samples = std::array<int16_t, SOUND_PACKET_FRAMES * MAX_SOUND_CHANNELS>;
+    using ResampledSamples = std::array<int16_t, MAX_RESAMPLED_FRAMES * MAX_SOUND_CHANNELS>;
 
     void decode(const uint8_t* packet, size_t len) noexcept;
+    void decodePcm16(const uint8_t* packet, size_t len) noexcept;
     void startOver() noexcept;
     void add(Samples& samples) noexcept;
     void adapt(const SoundPacket& packet) noexcept;
     void setDepth(uint32_t frames) noexcept;
 
     PlaybackBuffer& buffer_;
+    size_t channels_ = SOUND_CHANNELS;
     std::unique_ptr<::OpusDecoder, OpusDecoderFree> decoder_;
     // The decoder as it was made. Opus's own reset reads /proc/cpuinfo on ARM, which takes from the
     // heap and may wait.
     std::unique_ptr<::OpusDecoder, OpusDecoderFree> fresh_;
+    std::unique_ptr<::OpusMSDecoder, OpusMsDecoderFree> msDecoder_;
+    std::unique_ptr<::OpusMSDecoder, OpusMsDecoderFree> msFresh_;
+    size_t msStateBytes_ = 0;
+    DriftResampler resampler_;
     Samples samples_{};
+    ResampledSamples resampled_{};
     // The packet left out last, whose beginning leads into the next one played.
     Samples skippedSamples_{};
     bool hasSkipped_ = false;

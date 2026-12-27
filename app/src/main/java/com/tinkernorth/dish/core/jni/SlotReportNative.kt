@@ -86,6 +86,96 @@ object SlotReportNative {
         scrollDelta: Short,
     ): Boolean
 
+    // Protocol 7 extended MSG_POINTER (0x0016, 24B):
+    // finger*XY = (x & 0xFFFF) | (y << 16); scrollsPacked = (scrollV & 0xFFFF) | (scrollH << 16).
+    external fun sendPointerV7(
+        handle: Int,
+        flagsAndButtons: Int,
+        trackingIds: Int,
+        finger0XY: Int,
+        finger1XY: Int,
+        eventTimeMs: Long,
+        scrollsPacked: Int,
+        eventTimeUs: Long,
+    ): Boolean
+
+    external fun sendKeyboard(
+        handle: Int,
+        hidUsage: Int,
+        flags: Int,
+        modifiers: Int,
+        seq: Int,
+        eventTimeUs: Long,
+    ): Boolean
+
+    external fun sendText(
+        handle: Int,
+        seq: Int,
+        utf8: ByteArray,
+    ): Boolean
+
+    external fun sendPointerAbs(
+        handle: Int,
+        normX: Int,
+        normY: Int,
+        buttons: Int,
+        flags: Int,
+        wheelV: Int,
+        wheelH: Int,
+        seq: Int,
+        eventTimeUs: Long,
+    ): Boolean
+
+    external fun sendPointerRel(
+        handle: Int,
+        dx: Int,
+        dy: Int,
+        buttons: Int,
+        flags: Int,
+        wheelV: Int,
+        wheelH: Int,
+        eventTimeUs: Long,
+    ): Boolean
+
+    // packedContacts: 4 Ints per contact (pointerId, eventType|(rot<<8), normX|(normY<<16), pressure|(radius<<16)).
+    external fun sendTouch(
+        handle: Int,
+        flags: Int,
+        count: Int,
+        packedContacts: IntArray,
+    ): Boolean
+
+    // eventTypeAndTool: low byte = eventType, byte 1 = toolAndBtns.
+    external fun sendPen(
+        handle: Int,
+        eventTypeAndTool: Int,
+        normX: Int,
+        normY: Int,
+        pressure: Int,
+        tiltXDeg: Int,
+        tiltYDeg: Int,
+        rotationDeg: Int,
+        eventTimeUs: Long,
+    ): Boolean
+
+    // flagsAndMime: low byte = flags, byte 1 = mimeType.
+    external fun sendClipboard(
+        handle: Int,
+        transferId: Long,
+        chunkIdx: Int,
+        chunkTotal: Int,
+        flagsAndMime: Int,
+        chunk: ByteArray?,
+    ): Boolean
+
+    external fun sendSessionMode(
+        handle: Int,
+        mode: Int,
+        reason: Int,
+        flags: Int,
+        screenEpoch: Long,
+    ): Boolean
+
     // One 20 ms mono window (exactly 960 samples at 48 kHz, signed 16-bit) from the
     // capture thread: native encodes it to Opus and sends MSG_MIC_AUDIO. False means
     // nothing left the device (no session, wrong window size, or no encoder), which

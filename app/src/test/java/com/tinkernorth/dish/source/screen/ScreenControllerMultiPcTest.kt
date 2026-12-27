@@ -96,6 +96,7 @@ class ScreenControllerMultiPcTest {
             every { decoders(any()) } returns listOf(DecoderFacts("hw.avc", VideoCodec.H264, true, 1920, 1080, 60))
             every { link() } returns ViewerLink.WIFI
             every { soundBurstFrames() } returns 192
+            every { audioMaxChannels() } returns 2
         }
     private val satellites =
         mockk<SatelliteConnectionManager> {

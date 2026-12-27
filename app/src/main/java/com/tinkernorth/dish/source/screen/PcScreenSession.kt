@@ -368,6 +368,8 @@ internal class PcScreenSession(
 
     fun status(): ViewerStatus? = stage.held?.viewer?.status()
 
+    fun readCursor(rgbaScratch: ByteArray? = null): HardwareCursorState? = stage.held?.viewer?.readCursor(rgbaScratch)
+
     // Local-only mute/unmute for transient OS audio focus (e.g. an incoming phone call): does not
     // tell the PC, so the stream keeps playing and sound returns as soon as the call finishes.
     fun setLocalSoundMuted(muted: Boolean) {

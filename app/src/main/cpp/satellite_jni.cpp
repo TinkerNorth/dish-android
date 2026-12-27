@@ -56,6 +56,14 @@ using dish_slots::BridgeReport;
 using dish_slots::SlotKind;
 
 static std::atomic<int> g_heartbeatIntervalMs{dish_send::HEARTBEAT_INTERVAL_DEFAULT_MS};
+// Lock-free gate mask for Direct-USB feedback bypass on the receive thread:
+// bit 0 = rumble, bit 1 = lightbar, bit 2 = triggerEffects, bit 3 = playerLeds, bit 4 = micLed.
+static constexpr uint32_t DIRECT_GATE_RUMBLE = 1U << 0U;
+static constexpr uint32_t DIRECT_GATE_LIGHTBAR = 1U << 1U;
+static constexpr uint32_t DIRECT_GATE_TRIGGERS = 1U << 2U;
+static constexpr uint32_t DIRECT_GATE_PLAYER_LEDS = 1U << 3U;
+static constexpr uint32_t DIRECT_GATE_MIC_LED = 1U << 4U;
+static std::atomic<uint32_t> g_directFeedbackGates{0x1FU};
 
 static JavaVM* g_jvm = nullptr;
 static jclass g_btBridgeClass = nullptr;
@@ -93,6 +101,22 @@ static dish_session::SessionTable g_sessionTable;
 static dish_slots::SlotTable g_slotTable(g_sessionTable, g_bridgeQueue);
 static dish_receive::SpeakerQueue g_speakerQueue;
 static dish_receive::FeedbackQueue g_feedbackQueue;
+
+static int32_t directUsbTargetFor(const int handle, const uint8_t ctrlIdx, const uint32_t gateBit) {
+    if ((g_directFeedbackGates.load(std::memory_order_relaxed) & gateBit) == 0U) return 0;
+    const int32_t deviceId = g_slotTable.findSatelliteDevice(handle, ctrlIdx);
+    if (deviceId == 0 || !usbhost::isClaimedDevice(deviceId)) return 0;
+    return deviceId;
+}
+
+static uint16_t safeDirectRumbleDurationMs(const uint16_t strong, const uint16_t weak,
+                                           const uint16_t durationMs) {
+    if (strong == 0U && weak == 0U) return 0U;
+    static constexpr uint16_t kDefaultMs = 250U;
+    static constexpr uint16_t kMaxMs = 5000U;
+    if (durationMs == 0U) return kDefaultMs;
+    return durationMs > kMaxMs ? kMaxMs : durationMs;
+}
 
 static std::thread g_bridgeDispatchThread;
 static std::atomic<bool> g_bridgeDispatchRunning{false};
@@ -428,26 +452,53 @@ class JniFeedbackSink final : public dish_receive::FeedbackSink {
   public:
     void rumble(const int handle, const uint8_t ctrlIdx, const uint16_t strong, const uint16_t weak,
                 const uint16_t durationMs) override {
+        const int32_t directDev = directUsbTargetFor(handle, ctrlIdx, DIRECT_GATE_RUMBLE);
+        if (directDev != 0) {
+            usbhost::sendRumble(directDev, strong, weak,
+                                safeDirectRumbleDurationMs(strong, weak, durationMs));
+            return;
+        }
         if (g_rumbleBridgeClass == nullptr) return;
         g_feedbackQueue.pushRumble(handle, ctrlIdx, strong, weak, durationMs);
     }
 
     void lightbar(const int handle, const dish_wire::LightbarPayload& lb) override {
+        const int32_t directDev = directUsbTargetFor(handle, lb.ctrlIdx, DIRECT_GATE_LIGHTBAR);
+        if (directDev != 0) {
+            usbhost::sendLightbar(directDev, lb.r, lb.g, lb.b);
+            return;
+        }
         if (g_feedbackBridgeClass == nullptr) return;
         g_feedbackQueue.pushLightbar(handle, lb);
     }
 
     void triggerEffects(const int handle, const uint8_t ctrlIdx, const uint8_t* blocks) override {
+        const int32_t directDev = directUsbTargetFor(handle, ctrlIdx, DIRECT_GATE_TRIGGERS);
+        if (directDev != 0) {
+            usbhost::sendTriggerEffects(directDev, blocks,
+                                        blocks + usbparsers::TRIGGER_EFFECT_BLOCK_LEN);
+            return;
+        }
         if (g_feedbackBridgeClass == nullptr) return;
         g_feedbackQueue.pushTriggerEffects(handle, ctrlIdx, blocks);
     }
 
     void playerLeds(const int handle, const dish_wire::PlayerLedsPayload& leds) override {
+        const int32_t directDev = directUsbTargetFor(handle, leds.ctrlIdx, DIRECT_GATE_PLAYER_LEDS);
+        if (directDev != 0) {
+            usbhost::sendPlayerLeds(directDev, leds.ledMask);
+            return;
+        }
         if (g_feedbackBridgeClass == nullptr) return;
         g_feedbackQueue.pushPlayerLeds(handle, leds);
     }
 
     void micLed(const int handle, const dish_wire::MicLedPayload& led) override {
+        const int32_t directDev = directUsbTargetFor(handle, led.ctrlIdx, DIRECT_GATE_MIC_LED);
+        if (directDev != 0) {
+            usbhost::sendMicMuteLed(directDev, led.state);
+            return;
+        }
         if (g_feedbackBridgeClass == nullptr) return;
         g_feedbackQueue.pushMicLed(handle, led);
     }
@@ -882,6 +933,173 @@ JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_SlotReportNative_s
     return sent ? JNI_TRUE : JNI_FALSE;
 }
 
+JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_SlotReportNative_sendPointerV7(
+    JNIEnv*, jobject, jint handle, jint flagsAndButtons, jint trackingIds, jint finger0XY,
+    jint finger1XY, jlong eventTimeMs, jint scrollsPacked, jlong eventTimeUs) {
+    const ScopedThreadRole role(&uiOrResend);
+    const dish_session::SessionRef s = g_sessionTable.find(handle);
+    if (!s) return JNI_FALSE;
+    gamepad::TouchpadState t;
+    t.f0Active = dish_bits::anyBit(flagsAndButtons, 0x01U);
+    t.f1Active = dish_bits::anyBit(flagsAndButtons, 0x02U);
+    t.clickDown = dish_bits::anyBit(flagsAndButtons, 0x04U);
+    const bool rightPressed = dish_bits::anyBit(flagsAndButtons, 0x08U);
+    const bool middlePressed = dish_bits::anyBit(flagsAndButtons, 0x10U);
+    t.f0Id = dish_bits::lowByte(trackingIds);
+    t.f1Id = dish_bits::byteOf(dish_bits::asUint32(trackingIds), 1U);
+    const uint32_t f0 = dish_bits::asUint32(finger0XY);
+    const uint32_t f1 = dish_bits::asUint32(finger1XY);
+    t.f0X = static_cast<int16_t>(f0 & 0xFFFFU);
+    t.f0Y = static_cast<int16_t>((f0 >> 16U) & 0xFFFFU);
+    t.f1X = static_cast<int16_t>(f1 & 0xFFFFU);
+    t.f1Y = static_cast<int16_t>((f1 >> 16U) & 0xFFFFU);
+    const uint32_t packed = dish_bits::asUint32(scrollsPacked);
+    const auto scrollV = static_cast<int16_t>(packed & 0xFFFFU);
+    const auto scrollH = static_cast<int16_t>((packed >> 16U) & 0xFFFFU);
+    const bool sent = dish_send::sendPointerV7Frame(
+        s, t, rightPressed, middlePressed, dish_bits::low32(dish_bits::asUint64(eventTimeMs)),
+        scrollV, scrollH, dish_bits::low32(dish_bits::asUint64(eventTimeUs)));
+    return sent ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_SlotReportNative_sendKeyboard(
+    JNIEnv*, jobject, jint handle, jint hidUsage, jint flags, jint modifiers, jint seq,
+    jlong eventTimeUs) {
+    const ScopedThreadRole role(&uiOrResend);
+    const dish_session::SessionRef s = g_sessionTable.find(handle);
+    if (!s) return JNI_FALSE;
+    return dish_send::sendKeyboard(s, dish_bits::low16(hidUsage), dish_bits::lowByte(flags),
+                                   dish_bits::lowByte(modifiers), dish_bits::low16(seq),
+                                   dish_bits::low32(dish_bits::asUint64(eventTimeUs)))
+               ? JNI_TRUE
+               : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_SlotReportNative_sendText(
+    JNIEnv* env, jobject, jint handle, jint seq, jbyteArray utf8) {
+    const ScopedThreadRole role(&uiOrResend);
+    const dish_session::SessionRef s = g_sessionTable.find(handle);
+    if (!s || utf8 == nullptr) return JNI_FALSE;
+    const jsize len = env->GetArrayLength(utf8);
+    if (len <= 0 || static_cast<size_t>(len) > dish_wire::TEXT_MAX_UTF8_BYTES) return JNI_FALSE;
+    uint8_t buf[dish_wire::TEXT_MAX_UTF8_BYTES];
+    env->GetByteArrayRegion(utf8, 0, len, reinterpret_cast<jbyte*>(buf));
+    return dish_send::sendText(s, dish_bits::low16(seq), buf, static_cast<size_t>(len)) ? JNI_TRUE
+                                                                                        : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_SlotReportNative_sendPointerAbs(
+    JNIEnv*, jobject, jint handle, jint normX, jint normY, jint buttons, jint flags, jint wheelV,
+    jint wheelH, jint seq, jlong eventTimeUs) {
+    const ScopedThreadRole role(&uiOrResend);
+    const dish_session::SessionRef s = g_sessionTable.find(handle);
+    if (!s) return JNI_FALSE;
+    return dish_send::sendPointerAbs(s, dish_bits::low16(normX), dish_bits::low16(normY),
+                                     dish_bits::lowByte(buttons), dish_bits::lowByte(flags),
+                                     static_cast<int16_t>(wheelV), static_cast<int16_t>(wheelH),
+                                     dish_bits::low16(seq),
+                                     dish_bits::low32(dish_bits::asUint64(eventTimeUs)))
+               ? JNI_TRUE
+               : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_SlotReportNative_sendPointerRel(
+    JNIEnv*, jobject, jint handle, jint dx, jint dy, jint buttons, jint flags, jint wheelV,
+    jint wheelH, jlong eventTimeUs) {
+    const ScopedThreadRole role(&uiOrResend);
+    const dish_session::SessionRef s = g_sessionTable.find(handle);
+    if (!s) return JNI_FALSE;
+    return dish_send::sendPointerRel(s, static_cast<int16_t>(dx), static_cast<int16_t>(dy),
+                                     dish_bits::lowByte(buttons), dish_bits::lowByte(flags),
+                                     static_cast<int16_t>(wheelV), static_cast<int16_t>(wheelH),
+                                     dish_bits::low32(dish_bits::asUint64(eventTimeUs)))
+               ? JNI_TRUE
+               : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_SlotReportNative_sendTouch(
+    JNIEnv* env, jobject, jint handle, jint flags, jint count, jintArray packedContacts) {
+    const ScopedThreadRole role(&uiOrResend);
+    const dish_session::SessionRef s = g_sessionTable.find(handle);
+    if (!s || packedContacts == nullptr || count <= 0 ||
+        static_cast<size_t>(count) > dish_wire::TOUCH_MAX_CONTACTS) {
+        return JNI_FALSE;
+    }
+    if (env->GetArrayLength(packedContacts) < count * 4) return JNI_FALSE;
+    jint raw[dish_wire::TOUCH_MAX_CONTACTS * 4];
+    env->GetIntArrayRegion(packedContacts, 0, count * 4, raw);
+    dish_wire::TouchContactWire contacts[dish_wire::TOUCH_MAX_CONTACTS];
+    for (int i = 0; i < count; ++i) {
+        const uint32_t w0 = dish_bits::asUint32(raw[i * 4 + 0]);
+        const uint32_t w1 = dish_bits::asUint32(raw[i * 4 + 1]);
+        const uint32_t w2 = dish_bits::asUint32(raw[i * 4 + 2]);
+        const uint32_t w3 = dish_bits::asUint32(raw[i * 4 + 3]);
+        contacts[i].pointerId = w0;
+        contacts[i].eventType = static_cast<uint8_t>(w1 & 0xFFU);
+        contacts[i].rotationDeg = static_cast<uint8_t>((w1 >> 8U) & 0xFFU);
+        contacts[i].normX = static_cast<uint16_t>(w2 & 0xFFFFU);
+        contacts[i].normY = static_cast<uint16_t>((w2 >> 16U) & 0xFFFFU);
+        contacts[i].pressure = static_cast<uint16_t>(w3 & 0xFFFFU);
+        contacts[i].contactRadius = static_cast<uint16_t>((w3 >> 16U) & 0xFFFFU);
+    }
+    return dish_send::sendTouch(s, dish_bits::lowByte(flags), contacts, static_cast<size_t>(count))
+               ? JNI_TRUE
+               : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_SlotReportNative_sendPen(
+    JNIEnv*, jobject, jint handle, jint eventTypeAndTool, jint normX, jint normY, jint pressure,
+    jint tiltXDeg, jint tiltYDeg, jint rotationDeg, jlong eventTimeUs) {
+    const ScopedThreadRole role(&uiOrResend);
+    const dish_session::SessionRef s = g_sessionTable.find(handle);
+    if (!s) return JNI_FALSE;
+    const uint32_t packed = dish_bits::asUint32(eventTypeAndTool);
+    return dish_send::sendPen(s, static_cast<uint8_t>(packed & 0xFFU),
+                              static_cast<uint8_t>((packed >> 8U) & 0xFFU), dish_bits::low16(normX),
+                              dish_bits::low16(normY), dish_bits::low16(pressure),
+                              static_cast<int16_t>(tiltXDeg), static_cast<int16_t>(tiltYDeg),
+                              dish_bits::low16(rotationDeg),
+                              dish_bits::low32(dish_bits::asUint64(eventTimeUs)))
+               ? JNI_TRUE
+               : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_SlotReportNative_sendClipboard(
+    JNIEnv* env, jobject, jint handle, jlong transferId, jint chunkIdx, jint chunkTotal,
+    jint flagsAndMime, jbyteArray chunk) {
+    const ScopedThreadRole role(&uiOrResend);
+    const dish_session::SessionRef s = g_sessionTable.find(handle);
+    if (!s) return JNI_FALSE;
+    uint8_t buf[dish_wire::CLIPBOARD_MAX_CHUNK_BYTES];
+    size_t len = 0;
+    if (chunk != nullptr) {
+        const jsize n = env->GetArrayLength(chunk);
+        if (n < 0 || static_cast<size_t>(n) > dish_wire::CLIPBOARD_MAX_CHUNK_BYTES) {
+            return JNI_FALSE;
+        }
+        len = static_cast<size_t>(n);
+        if (len > 0) env->GetByteArrayRegion(chunk, 0, n, reinterpret_cast<jbyte*>(buf));
+    }
+    const uint32_t packed = dish_bits::asUint32(flagsAndMime);
+    return dish_send::sendClipboard(s, dish_bits::low32(dish_bits::asUint64(transferId)),
+                                    dish_bits::low16(chunkIdx), dish_bits::low16(chunkTotal),
+                                    static_cast<uint8_t>(packed & 0xFFU),
+                                    static_cast<uint8_t>((packed >> 8U) & 0xFFU), buf, len)
+               ? JNI_TRUE
+               : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_SlotReportNative_sendSessionMode(
+    JNIEnv*, jobject, jint handle, jint mode, jint reason, jint flags, jlong screenEpoch) {
+    const ScopedThreadRole role(&uiOrResend);
+    const dish_session::SessionRef s = g_sessionTable.find(handle);
+    if (!s) return JNI_FALSE;
+    const dish_wire::SessionModePayload payload{dish_bits::lowByte(mode),
+                                                dish_bits::lowByte(reason), dish_bits::low16(flags),
+                                                dish_bits::low32(dish_bits::asUint64(screenEpoch))};
+    return dish_send::sendSessionMode(s, payload) ? JNI_TRUE : JNI_FALSE;
+}
+
 // One 20 ms mono window straight from AudioRecord: encode it and put it on the
 // wire as MSG_MIC_AUDIO. Called from the capture thread, so all of the work
 // (Opus encode included) happens there rather than on the caller's.
@@ -956,6 +1174,18 @@ JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_SessionNative_setScree
     JNIEnv*, jobject, jint handle, jboolean granted, jlong epoch) {
     dish_session::setScreenEpoch(g_sessionTable.find(handle), granted == JNI_TRUE,
                                  dish_bits::low32(dish_bits::asUint64(epoch)));
+}
+
+JNIEXPORT jlong JNICALL Java_com_tinkernorth_dish_core_jni_SessionNative_getPackedSessionMode(
+    JNIEnv*, jobject, const jint handle) {
+    return readOpenSession<jlong>(handle, 0, [](const dish_session::Session& s) {
+        return static_cast<jlong>(s.sessionMode.load(std::memory_order_acquire));
+    });
+}
+
+JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_SessionNative_setDirectFeedbackGates(
+    JNIEnv*, jobject, const jint mask) {
+    g_directFeedbackGates.store(dish_bits::asUint32(mask) & 0x1FU, std::memory_order_relaxed);
 }
 
 JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_SessionNative_startReceive(JNIEnv*,

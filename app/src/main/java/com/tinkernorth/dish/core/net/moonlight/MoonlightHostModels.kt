@@ -24,6 +24,8 @@ data class MoonlightHost(
     // that tells the machine this client paired with from another one behind the same address.
     val uniqueId: String = "",
     val manual: Boolean = false,
+    val vendor: MoonlightVendor = MoonlightVendor.MOONLIGHT_HOST,
+    val macAddress: String? = null,
 ) {
     val id: String get() = moonlightHostIdFor(address, httpPort)
 
@@ -64,13 +66,10 @@ data class RememberedMoonlight(
     // binding: every controller on this host shares the one session.
     val lastAppId: String = "",
     val lastAppName: String = "",
-    // The emulated-device pick (CONTROLLER_ARRIVAL type): Auto/Xbox/PS/Nintendo.
     val emulatedType: Int = AUTO,
-    // Whether the host has ever accepted this device, as opposed to one the user has
-    // only shown durable interest in (added by address, or bound to). Both belong in
-    // this list; only the first is trust. Defaults true because every record written
-    // before this field existed was written by a completed pairing.
     val paired: Boolean = true,
+    val vendor: MoonlightVendor = MoonlightVendor.MOONLIGHT_HOST,
+    val macAddress: String? = null,
 ) {
     val endpoint: String get() = moonlightEndpoint(address, httpPort)
 
@@ -81,6 +80,8 @@ data class RememberedMoonlight(
             httpPort = httpPort,
             httpsPort = httpsPort,
             uniqueId = uniqueId,
+            vendor = vendor,
+            macAddress = macAddress,
         )
 }
 

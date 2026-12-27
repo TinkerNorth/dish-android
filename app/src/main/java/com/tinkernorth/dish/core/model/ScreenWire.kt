@@ -16,6 +16,11 @@ data class ScreenAppDto(
     val running: Boolean = false,
     val closing: Boolean = false,
     val closeState: String? = null,
+    val hasArt: Boolean = false,
+    val artEtag: String? = null,
+    val source: String? = null,
+    val category: String? = null,
+    val closable: Boolean = true,
 )
 
 @Serializable
@@ -52,6 +57,7 @@ data class StreamVideoDto(
     val displayMode: String? = null,
     val virtualRefreshHz: Int? = null,
     val cursorChannel: Boolean? = null,
+    val chroma: String? = null,
 )
 
 @Serializable
@@ -116,6 +122,23 @@ data class ScreenStateDto(
     val audio: ScreenSoundDto = ScreenSoundDto(),
     val stream: ScreenStreamDto? = null,
     val ended: EndedViewingDto? = null,
+    val sessionMode: String? = null,
+)
+
+@Serializable
+data class ScreenLibraryDto(
+    val apps: List<ScreenAppDto> = emptyList(),
+)
+
+@Serializable
+data class HostInfoDto(
+    val name: String = "",
+    val machineId: String = "",
+    val protocolVersion: Int = 0,
+    val udpPort: Int = 9876,
+    val httpPort: Int = 9443,
+    val macAddress: String? = null,
+    val macAddresses: List<String> = emptyList(),
 )
 
 @Serializable
@@ -145,6 +168,7 @@ data class ViewerVideoDto(
     val maxHeight: Int,
     val maxFps: Int,
     val hdr10: Boolean = false,
+    val chroma444: Boolean? = null,
 )
 
 @Serializable
@@ -190,6 +214,14 @@ data class ScreenWriteDto(
     val audio: String? = null,
     val keep: Long? = null,
     val viewer: ViewerDto? = null,
+    val sessionMode: String? = null,
+    val onGameExit: String? = null,
+    val maxBitrateMbps: Int? = null,
+    val pacing: String? = null,
+    val preferredCodec: String? = null,
+    val preferredHdr: String? = null,
+    val preferredAudioChannels: Int? = null,
+    val targetResolution: String? = null,
 )
 
 const val PLACE_NONE = "none"
@@ -219,7 +251,19 @@ private fun endedViewingOf(dto: EndedViewingDto) =
     EndedViewing(endReasonOf(dto.reason), EndedPart.entries.firstOrNull { it.wire == dto.what }, dto.app, dto.epoch)
 
 private fun screenAppOf(dto: ScreenAppDto) =
-    ScreenApp(dto.id, screenAppKindOf(dto.kind), dto.name, dto.running, dto.closing, dto.closeState)
+    ScreenApp(
+        id = dto.id,
+        kind = screenAppKindOf(dto.kind),
+        name = dto.name,
+        running = dto.running,
+        closing = dto.closing,
+        closeState = dto.closeState,
+        hasArt = dto.hasArt,
+        artEtag = dto.artEtag?.takeIf { it.isNotBlank() },
+        source = dto.source?.takeIf { it.isNotBlank() },
+        category = dto.category?.takeIf { it.isNotBlank() },
+        closable = dto.closable,
+    )
 
 internal fun screenStateOf(dto: ScreenStateDto): ScreenState =
     ScreenState(
@@ -230,7 +274,11 @@ internal fun screenStateOf(dto: ScreenStateDto): ScreenState =
         audio = soundOf(dto.audio),
         stream = dto.stream?.let(::screenStreamOf),
         ended = dto.ended?.let(::endedViewingOf),
+        sessionMode = sessionModeOf(dto.sessionMode),
     )
+
+internal fun screenLibraryOf(dto: ScreenLibraryDto): ScreenLibrary =
+    ScreenLibrary(apps = dto.apps.filter { it.id.isNotEmpty() }.map(::screenAppOf))
 
 internal fun castTargetsOf(dto: CastTargetsDto): CastTargets =
     CastTargets(dto.searching, dto.targets.filter { it.id.isNotEmpty() }.map { CastTarget(it.id, it.name, it.model) })

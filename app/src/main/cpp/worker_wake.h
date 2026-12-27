@@ -5,6 +5,7 @@
 #if defined(__APPLE__)
 #include <dispatch/dispatch.h>
 #else
+#include <dlfcn.h>
 #include <errno.h>
 #include <semaphore.h>
 #include <time.h>
@@ -67,8 +68,13 @@ class WorkerWake {
                 static_cast<int64_t>(timeoutMs) * static_cast<int64_t>(NSEC_PER_MSEC);
             dispatch_semaphore_wait(wake_, dispatch_time(DISPATCH_TIME_NOW, deltaNs));
 #else
-            const timespec deadline = realtimeAfter(timeoutMs);
-            while (sem_timedwait(&wake_, &deadline) != 0 && errno == EINTR) {}
+            if (const SemClockWait clockWait = findSemClockWait(); clockWait != nullptr) {
+                const timespec deadline = clockAfter(CLOCK_MONOTONIC, timeoutMs);
+                while (clockWait(&wake_, CLOCK_MONOTONIC, &deadline) != 0 && errno == EINTR) {}
+            } else {
+                const timespec deadline = clockAfter(CLOCK_REALTIME, timeoutMs);
+                while (sem_timedwait(&wake_, &deadline) != 0 && errno == EINTR) {}
+            }
 #endif
         }
         sleeping_.store(false, std::memory_order_seq_cst);
@@ -76,12 +82,20 @@ class WorkerWake {
 
   private:
 #if !defined(__APPLE__)
-    static timespec realtimeAfter(const uint32_t ms) {
+    using SemClockWait = int (*)(sem_t*, clockid_t, const timespec*);
+
+    static SemClockWait findSemClockWait() noexcept {
+        static const auto found =
+            reinterpret_cast<SemClockWait>(dlsym(RTLD_DEFAULT, "sem_clockwait"));
+        return found;
+    }
+
+    static timespec clockAfter(const clockid_t clockId, const uint32_t ms) noexcept {
         constexpr int64_t kMsPerSecond = 1000;
         constexpr int64_t kNsPerMs = 1000000;
         constexpr int64_t kNsPerSecond = 1000000000;
         timespec now{};
-        clock_gettime(CLOCK_REALTIME, &now);
+        clock_gettime(clockId, &now);
         const int64_t ns = (int64_t)now.tv_nsec + (int64_t)(ms % kMsPerSecond) * kNsPerMs;
         timespec deadline{};
         deadline.tv_sec = now.tv_sec + (time_t)(ms / kMsPerSecond) + (time_t)(ns / kNsPerSecond);

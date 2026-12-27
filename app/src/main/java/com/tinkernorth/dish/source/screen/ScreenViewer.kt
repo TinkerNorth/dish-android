@@ -63,6 +63,36 @@ data class ViewerStatus(
     val hdr10Active: Boolean = false,
 )
 
+data class HardwareCursorState(
+    val visible: Boolean = false,
+    val standardShape: Boolean = false,
+    val standardShapeId: Int = 0,
+    val shapeGen: Int = 0,
+    val x: Int = 0,
+    val y: Int = 0,
+    val hotspotX: Int = 0,
+    val hotspotY: Int = 0,
+    val width: Int = 0,
+    val height: Int = 0,
+    val rgbaBytes: Int = 0,
+    val updateSeq: Long = 0,
+    val rgba: ByteArray? = null,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is HardwareCursorState) return false
+        return visible == other.visible &&
+            standardShape == other.standardShape &&
+            standardShapeId == other.standardShapeId &&
+            shapeGen == other.shapeGen &&
+            x == other.x &&
+            y == other.y &&
+            updateSeq == other.updateSeq
+    }
+
+    override fun hashCode(): Int = updateSeq.hashCode()
+}
+
 /** Everything a stream opens with. */
 class ViewerOffer(
     val hostIp: String,
@@ -103,6 +133,8 @@ interface ScreenViewer {
     fun setSurface(surface: Surface?)
 
     fun status(): ViewerStatus
+
+    fun readCursor(rgbaScratch: ByteArray? = null): HardwareCursorState? = null
 
     fun close()
 }

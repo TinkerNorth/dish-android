@@ -214,71 +214,7 @@ internal fun parseResponse(raw: String): Response? {
     return Response(status.code, status.message, headers.cseq, headers.options, split.payload)
 }
 
-/**
- * The ANNOUNCE session description: the lowest video/audio settings the
- * protocol will express, since the dish negotiates the streams and then
- * discards their payloads without decoding anything.
- *
- * IT HAS TO BE THE WHOLE SET. A host builds its stream configuration by
- * looking each of these attributes up by name, and a lookup that misses is
- * a fatal one: measured against a live Sunshine host, an ANNOUNCE carrying
- * only the seven attributes the dish itself cares about is answered
- * `400 BAD REQUEST`, while the same handshake carrying this set is answered
- * `200 OK`, with either line ending. Nothing here is decoration, and an
- * attribute dropped as unused is a host that stops talking to us.
- */
-internal fun announceSdp(
-    width: Int,
-    height: Int,
-    fps: Int,
-): String =
-    listOf(
-        "v=0",
-        "o=android 0 14 IN IPv4 0.0.0.0",
-        "s=NVIDIA Streaming Client",
-        "a=x-nv-video[0].clientViewportWd:$width",
-        "a=x-nv-video[0].clientViewportHt:$height",
-        "a=x-nv-video[0].maxFPS:$fps",
-        "a=x-nv-video[0].packetSize:1024",
-        "a=x-nv-video[0].rateControlMode:4",
-        "a=x-nv-video[0].timeoutLengthMs:7000",
-        "a=x-nv-video[0].framesWithInvalidRefThreshold:0",
-        "a=x-nv-video[0].refPicInvalidation:0",
-        "a=x-nv-video[0].encoderCscMode:0",
-        "a=x-nv-video[0].dynamicRangeMode:0",
-        "a=x-nv-video[0].maxNumReferenceFrames:1",
-        "a=x-nv-video[0].videoEncoderSlicesPerFrame:1",
-        "a=x-nv-video[0].clientRefreshRateX100:${fps * FPS_HUNDREDTHS}",
-        "a=x-nv-vqos[0].bitStreamFormat:0",
-        "a=x-nv-vqos[0].bw.minimumBitrateKbps:$MIN_BITRATE_KBPS",
-        "a=x-nv-vqos[0].bw.maximumBitrateKbps:$MIN_BITRATE_KBPS",
-        "a=x-nv-vqos[0].fec.enable:1",
-        "a=x-nv-vqos[0].fec.minRequiredFecPackets:2",
-        "a=x-nv-vqos[0].fec.repairPercent:20",
-        "a=x-nv-vqos[0].drc.enable:0",
-        "a=x-nv-vqos[0].videoQualityScoreUpdateTime:5000",
-        "a=x-nv-vqos[0].qosTrafficType:5",
-        "a=x-nv-aqos.qosTrafficType:4",
-        "a=x-nv-aqos.packetDuration:5",
-        "a=x-nv-audio.surround.numChannels:2",
-        "a=x-nv-audio.surround.channelMask:3",
-        "a=x-nv-audio.surround.enable:0",
-        "a=x-nv-audio.surround.AudioQuality:0",
-        "a=x-nv-general.useReliableUdp:13",
-        "a=x-nv-general.featureFlags:167",
-        "a=x-ml-general.featureFlags:3",
-        "a=x-ss-general.encryptionEnabled:0",
-        "t=0 0",
-    ).joinToString("") { it + CRLF }
-
 internal const val CONNECT_DATA = "X-SS-Connect-Data"
 internal const val PING_PAYLOAD = "X-SS-Ping-Payload"
 
 private const val CLIENT_VERSION = "14"
-
-// clientRefreshRateX100 is hundredths of a frame per second.
-private const val FPS_HUNDREDTHS = 100
-
-// The floor the protocol lets us ask for: no payload is ever decoded, so
-// the only thing bitrate buys here is host-side encoder work we throw away.
-private const val MIN_BITRATE_KBPS = 500

@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.ui.screens
 
 import android.content.Context
+import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.SnackbarHostState
@@ -22,6 +23,8 @@ import com.tinkernorth.dish.composer.PlayComposer
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
 import com.tinkernorth.dish.source.store.ThemeMode
+import com.tinkernorth.dish.source.system.GamepadGlyphBrand
+import com.tinkernorth.dish.source.system.isKnownAndroidHandheldHardware
 import com.tinkernorth.dish.source.update.UpdateNotices
 import com.tinkernorth.dish.ui.common.Posture
 import com.tinkernorth.dish.ui.connections.BluetoothHostPairingViewModel
@@ -77,6 +80,11 @@ internal fun MainShellComposeRoot(
     val vms = sources.viewModels
     val themeMode by vms.settings.themeMode.collectAsStateWithLifecycle()
     val reduceMotion = remember(context) { isReduceMotionEnabled(context) }
+    val isKnownHandheld =
+        remember {
+            !sources.controller.deps.isTelevision &&
+                isKnownAndroidHandheldHardware(Build.MANUFACTURER, Build.MODEL, Build.DEVICE)
+        }
 
     LaunchedEffect(Unit) { onFirstStateRendered() }
 
@@ -84,6 +92,8 @@ internal fun MainShellComposeRoot(
         CompositionLocalProvider(
             LocalDishReduceMotion provides reduceMotion,
             LocalIsTelevision provides sources.controller.deps.isTelevision,
+            LocalIsHandheld provides isKnownHandheld,
+            LocalHandheldGlyphBrand provides GamepadGlyphBrand.XBOX,
         ) {
             ShellChromeAndContentLeaf(sources = sources, postureFlow = posture)
             ShellOverlaysLeaf(sources = sources)
@@ -183,14 +193,13 @@ private fun ShellOverlaysLeaf(sources: MainShellComposeSources) {
     if (overlay.showAddAddressSheet) {
         val prefill = overlay.addAddressPrefill
         val editing = prefill?.editingConnectionId != null
-        val isTv = LocalIsTelevision.current
         AddByAddressModalSheet(
-            initialKind = if (isTv) AddHostTargetKind.SATELLITE else prefill?.kind ?: AddHostTargetKind.SATELLITE,
+            initialKind = prefill?.kind ?: AddHostTargetKind.SATELLITE,
             initialHostPort = prefill?.host.orEmpty(),
             initialUdpPort = prefill?.udpPort.orEmpty(),
             titleRes = if (editing) R.string.edit_address_title else R.string.dish_custom_connection,
             submitLabelRes = if (editing) R.string.edit_address_save else R.string.dish_connect,
-            lockKind = editing || isTv,
+            lockKind = editing,
             onSubmitSatellite = onSubmitSatellite,
             onSubmitMoonlight = onSubmitMoonlight,
             onDismiss = { onIntent(ShellIntent.DismissAddAddressSheet) },

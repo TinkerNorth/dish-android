@@ -16,36 +16,35 @@ fun serverInfoHttp(
     address: String,
     httpPort: Int,
     uniqueId: String,
-): String = "http://$address:$httpPort/serverinfo?" + query(mapOf("uniqueid" to uniqueId))
+): String = "http://$address:$httpPort/serverinfo?" + encodeMoonlightQuery(mapOf("uniqueid" to uniqueId))
 
 fun serverInfoHttps(
     address: String,
     httpsPort: Int,
     uniqueId: String,
-): String = "https://$address:$httpsPort/serverinfo?" + query(mapOf("uniqueid" to uniqueId))
+): String = "https://$address:$httpsPort/serverinfo?" + encodeMoonlightQuery(mapOf("uniqueid" to uniqueId))
 
 fun pairHttp(
     address: String,
     httpPort: Int,
     params: Map<String, String>,
-): String = "http://$address:$httpPort/pair?" + query(params)
+): String = "http://$address:$httpPort/pair?" + encodeMoonlightQuery(params)
 
 fun pairHttps(
     address: String,
     httpsPort: Int,
     params: Map<String, String>,
-): String = "https://$address:$httpsPort/pair?" + query(params)
+): String = "https://$address:$httpsPort/pair?" + encodeMoonlightQuery(params)
 
 fun appList(
     address: String,
     httpsPort: Int,
     uniqueId: String,
-): String = "https://$address:$httpsPort/applist?" + query(mapOf("uniqueid" to uniqueId))
+): String = "https://$address:$httpsPort/applist?" + encodeMoonlightQuery(mapOf("uniqueid" to uniqueId))
 
 /**
- * /launch carries the app id plus the client-generated rikey (hex) and
- * rikeyid (u32) that key the control stream, a minimal display mode, and the
- * audio play mode (Wolf endpoints.hpp create_run_session).
+ * /launch carries the app id, rikey/rikeyid, display mode, surround audio layout, and optional
+ * Apollo/Vibepollo virtual display and HDR parameters.
  */
 fun launch(
     address: String,
@@ -55,25 +54,26 @@ fun launch(
     rikeyHex: String,
     rikeyId: Int,
     mode: String,
-): String =
-    "https://$address:$httpsPort/launch?" +
-        query(
-            mapOf(
-                "uniqueid" to uniqueId,
-                "appid" to appId,
-                "mode" to mode,
-                "additionalStates" to "1",
-                "sops" to "0",
-                "rikey" to rikeyHex,
-                "rikeyid" to rikeyId.toString(),
-                "localAudioPlayMode" to "1",
-                // Stereo: channel mask 0x3 (front left and right) in the high
-                // half, channel count 2 in the low. 65538 named a mask of 1,
-                // a single front-left channel two speakers wide, which no
-                // real client sends; the other two Dish clients send this.
-                "surroundAudioInfo" to "196610",
-            ),
-        )
+    options: MoonlightLaunchOptions = MoonlightLaunchOptions(),
+): String {
+    val params =
+        LinkedHashMap<String, String>().apply {
+            put("uniqueid", uniqueId)
+            put("appid", appId)
+            put("mode", mode)
+            put("additionalStates", "1")
+            put("sops", "0")
+            put("rikey", rikeyHex)
+            put("rikeyid", rikeyId.toString())
+            put("localAudioPlayMode", options.localAudioPlayMode.toString())
+            put("surroundAudioInfo", surroundAudioInfoFor(options.audioChannels).toString())
+            if (options.hdr) put("hdrMode", "1")
+            if (options.virtualDisplay) put("virtualDisplay", "1")
+            val scale = options.scaleFactor
+            if (scale != null && scale > 0) put("scaleFactor", scale.toString())
+        }
+    return "https://$address:$httpsPort/launch?" + encodeMoonlightQuery(params)
+}
 
 fun resume(
     address: String,
@@ -83,7 +83,7 @@ fun resume(
     rikeyId: Int,
 ): String =
     "https://$address:$httpsPort/resume?" +
-        query(
+        encodeMoonlightQuery(
             mapOf(
                 "uniqueid" to uniqueId,
                 "rikey" to rikeyHex,
@@ -95,9 +95,9 @@ fun cancel(
     address: String,
     httpsPort: Int,
     uniqueId: String,
-): String = "https://$address:$httpsPort/cancel?" + query(mapOf("uniqueid" to uniqueId))
+): String = "https://$address:$httpsPort/cancel?" + encodeMoonlightQuery(mapOf("uniqueid" to uniqueId))
 
-private fun query(params: Map<String, String>): String =
+internal fun encodeMoonlightQuery(params: Map<String, String>): String =
     params.entries.joinToString("&") { (k, v) ->
         "$k=" + URLEncoder.encode(v, "UTF-8")
     }

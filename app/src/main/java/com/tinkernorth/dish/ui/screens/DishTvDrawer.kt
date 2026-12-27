@@ -75,10 +75,11 @@ import com.tinkernorth.dish.ui.theme.DishType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 
-/** The three TV places in fixed order (`D-92`): Home, Connections, Settings (no Controllers). */
+/** The four TV places in fixed order (`D-97` amending `D-92`): Home, Controllers, Connections, Settings. */
 internal val TV_NAV_PLACES: List<DishPlace> =
     listOf(
         DishPlace.HOME,
+        DishPlace.CONTROLLERS,
         DishPlace.CONNECTIONS,
         DishPlace.SETTINGS,
     )
@@ -490,10 +491,13 @@ private val TV_DRAWER_ICON_LABEL_GAP = 12.dp
 private val TV_DRAWER_ICON_SIZE = 24.dp
 private val TV_DRAWER_OPEN_END_PADDING = 24.dp
 
-/** Whether a `dish://` deep link opens a place or surface that exists on a TV (D-92). */
+/** Whether a `dish://` deep link opens a place or surface that exists on a TV (`D-97` amending `D-92`). */
 internal fun isDeepLinkAllowedOnTv(deepLink: DishDeepLink): Boolean =
     when (deepLink) {
         DishDeepLink.Home,
+        DishDeepLink.Controllers,
+        is DishDeepLink.ControllerDetail,
+        is DishDeepLink.BindingDetail,
         DishDeepLink.Connections,
         is DishDeepLink.PcDetail,
         DishDeepLink.Settings,
@@ -501,9 +505,6 @@ internal fun isDeepLinkAllowedOnTv(deepLink: DishDeepLink): Boolean =
         DishDeepLink.Scan,
         is DishDeepLink.CustomConnection,
         -> true
-        DishDeepLink.Controllers,
-        is DishDeepLink.ControllerDetail,
-        is DishDeepLink.BindingDetail,
         DishDeepLink.Setup,
         is DishDeepLink.PlayGamepad,
         is DishDeepLink.PlayTouchpad,

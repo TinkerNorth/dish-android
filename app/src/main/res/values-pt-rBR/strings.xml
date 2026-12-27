@@ -1002,4 +1002,5 @@
     <string name="play_hud_no_sound">Sem som</string>
     <string name="play_telemetry_on">Telemetria: Ligada</string>
     <string name="play_telemetry_off">Telemetria: Desligada</string>
+    <string name="play_telemetry_compact">Telemetria: Compacta</string>
 </resources>

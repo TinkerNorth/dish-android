@@ -1117,6 +1117,11 @@ bool isPadLinked(int32_t deviceId) {
     });
 }
 
+bool isClaimedDevice(int32_t deviceId) {
+    return g_usbDevices.read<bool>(deviceId, false,
+                                   [](const dish_usb::UsbDeviceStats&) { return true; });
+}
+
 int32_t getPadBattery(int32_t deviceId) {
     return g_usbDevices.read<int32_t>(deviceId, -1, [](const dish_usb::UsbDeviceStats& s) {
         return s.lastBattery.load(std::memory_order_relaxed);

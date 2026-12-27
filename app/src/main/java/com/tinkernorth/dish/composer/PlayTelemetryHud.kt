@@ -5,6 +5,8 @@ package com.tinkernorth.dish.composer
 
 import com.tinkernorth.dish.core.model.HostDisplayStrategy
 import com.tinkernorth.dish.core.model.HostFeatureSet
+import com.tinkernorth.dish.core.model.SOUND_CHANNELS_51
+import com.tinkernorth.dish.core.model.SOUND_CHANNELS_71
 import com.tinkernorth.dish.core.model.ScreenPlace
 import com.tinkernorth.dish.core.model.ScreenStream
 import com.tinkernorth.dish.core.model.SoundRoute
@@ -12,6 +14,7 @@ import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.core.model.VideoCodec
 import com.tinkernorth.dish.source.screen.PcScreen
 import com.tinkernorth.dish.source.screen.ViewerStatus
+import com.tinkernorth.dish.source.store.PlayTelemetryHudMode
 import java.util.Locale
 import kotlin.math.roundToLong
 
@@ -141,7 +144,10 @@ fun formatPlayTelemetryHud(
     audioState: PlayHudAudioState,
     labels: PlayHudLabels,
     condensed: Boolean = false,
+    mode: PlayTelemetryHudMode = PlayTelemetryHudMode.FULL,
+    audioChannels: Int = 2,
 ): String {
+    if (mode == PlayTelemetryHudMode.OFF) return ""
     val numbers = status?.numbers
     val fpsText =
         if (numbers != null && numbers.shownPerSecond > 0) {
@@ -150,40 +156,76 @@ fun formatPlayTelemetryHud(
             String.format(Locale.ROOT, "%d fps", video.fps)
         }
     val resLine = String.format(Locale.ROOT, "%d\u00D7%d \u00B7 %s", video.width, video.height, fpsText)
-    val codecLabel = codecDisplayName(video.codec)
+    val codecBase =
+        when (video.codec) {
+            VideoCodec.AV1 -> "AV1"
+            VideoCodec.HEVC -> "HEVC"
+            VideoCodec.H264 -> "H.264"
+        }
+    val hdrTag = if (video.isHdr10 || status?.hdr10Active == true) "HDR10" else null
+    val chromaTag = if (video.isChroma444) "4:4:4" else null
     val strategyLabel = strategyDisplayName(captureStrategy, labels)
-    val codecLine = if (strategyLabel != null) "$codecLabel \u00B7 $strategyLabel" else codecLabel
+    val codecLine =
+        listOfNotNull(codecBase, hdrTag, chromaTag, strategyLabel).joinToString(separator = " \u00B7 ")
 
     val e2eMs = usToMsOrNull(numbers?.latencyUs)
+    val capMs = usToMsOrNull(numbers?.captureUs?.takeIf { it > 0L })
+    val encMs = usToMsOrNull(numbers?.encodeUs?.takeIf { it > 0L })
     val rttMs = usToMsOrNull(numbers?.roundTripUs)
     val decMs = usToMsOrNull(numbers?.decodeUs?.takeIf { it > 0L })
-    val latencyLine = formatLatencyLine(e2eMs, rttMs, decMs)
+    val pipeMs = usToMsOrNull(numbers?.clientPipelineUs?.takeIf { it > 0L })
+    val latencyLine = formatLatencyLine(e2eMs, capMs, encMs, rttMs, decMs, pipeMs)
 
     val mbps = numbers?.bitsPerSecond?.takeIf { it > 0L }?.let { it.toDouble() / BITS_PER_MEGABIT }
     val lossText = String.format(Locale.ROOT, "%.1f%% loss", lossPercent.coerceIn(0.0, 100.0))
-    val audioText = audioLabelFor(audioState, labels)
+    val audioBase = audioLabelFor(audioState, labels)
+    val surroundTag =
+        when {
+            audioState != PlayHudAudioState.SOUND_ON -> null
+            audioChannels == SOUND_CHANNELS_51 -> "5.1"
+            audioChannels == SOUND_CHANNELS_71 -> "7.1"
+            else -> null
+        }
+    val audioText = if (surroundTag != null) "$audioBase ($surroundTag)" else audioBase
     val bitrateLine = formatBitrateLine(mbps, lossText, audioText)
 
-    return if (condensed) {
-        val line1 = "$resLine \u00B7 $codecLine"
-        val line2Parts =
-            buildList {
-                if (e2eMs != null) add(String.format(Locale.ROOT, "%d ms", e2eMs))
-                if (mbps != null) add(String.format(Locale.ROOT, "%.1f Mbps", mbps))
-                add(lossText)
-                add(audioText)
-            }
-        "$line1\n${line2Parts.joinToString(separator = " \u00B7 ")}"
-    } else {
-        "$resLine\n$codecLine\n$latencyLine\n$bitrateLine"
+    return when {
+        mode == PlayTelemetryHudMode.COMPACT -> formatCompactHud(fpsText, e2eMs, mbps, lossText)
+        condensed -> formatCondensedHud(resLine, codecLine, e2eMs, mbps, lossText, audioText)
+        else -> "$resLine\n$codecLine\n$latencyLine\n$bitrateLine"
     }
 }
 
-private fun codecDisplayName(codec: VideoCodec): String =
-    when (codec) {
-        VideoCodec.HEVC -> "HEVC"
-        VideoCodec.H264 -> "H.264"
-    }
+private fun formatCompactHud(
+    fpsText: String,
+    e2eMs: Long?,
+    mbps: Double?,
+    lossText: String,
+): String =
+    buildList {
+        add(fpsText)
+        if (e2eMs != null) add(String.format(Locale.ROOT, "%d ms", e2eMs))
+        if (mbps != null) add(String.format(Locale.ROOT, "%.1f Mbps", mbps))
+        add(lossText)
+    }.joinToString(separator = " \u00B7 ")
+
+private fun formatCondensedHud(
+    resLine: String,
+    codecLine: String,
+    e2eMs: Long?,
+    mbps: Double?,
+    lossText: String,
+    audioText: String,
+): String {
+    val line2Parts =
+        buildList {
+            if (e2eMs != null) add(String.format(Locale.ROOT, "%d ms", e2eMs))
+            if (mbps != null) add(String.format(Locale.ROOT, "%.1f Mbps", mbps))
+            add(lossText)
+            add(audioText)
+        }
+    return "$resLine \u00B7 $codecLine\n${line2Parts.joinToString(separator = " \u00B7 ")}"
+}
 
 private fun strategyDisplayName(
     captureStrategy: String?,
@@ -202,14 +244,20 @@ private fun usToMsOrNull(us: Long?): Long? {
 
 private fun formatLatencyLine(
     e2eMs: Long?,
+    capMs: Long?,
+    encMs: Long?,
     rttMs: Long?,
     decMs: Long?,
+    pipeMs: Long?,
 ): String {
     val parts =
         buildList {
             if (e2eMs != null) add(String.format(Locale.ROOT, "%d ms", e2eMs))
+            if (capMs != null) add(String.format(Locale.ROOT, "cap %d", capMs))
+            if (encMs != null) add(String.format(Locale.ROOT, "enc %d", encMs))
             if (rttMs != null) add(String.format(Locale.ROOT, "RTT %d ms", rttMs))
             if (decMs != null) add(String.format(Locale.ROOT, "dec %d ms", decMs))
+            if (pipeMs != null && e2eMs == null) add(String.format(Locale.ROOT, "pipe %d ms", pipeMs))
         }
     return if (parts.isEmpty()) "-- ms" else parts.joinToString(separator = " \u00B7 ")
 }

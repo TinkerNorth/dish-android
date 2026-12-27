@@ -154,16 +154,20 @@ class ScreenStateTest {
         assertNull(screenStreamOf(offered.copy(port = 65_536)))
         assertNull(screenStreamOf(offered.copy(maxFrameBytes = 0)))
         assertNull(screenStreamOf(offered.copy(maxFrameBytes = MAX_FRAME_BYTES + 1)))
-        assertNull(screenStreamOf(offered.copy(video = StreamVideoDto("av1", 1920, 1080, 60))))
+        assertNull(screenStreamOf(offered.copy(video = StreamVideoDto("vp9", 1920, 1080, 60))))
+        assertEquals(VideoCodec.AV1, screenStreamOf(offered.copy(video = StreamVideoDto("av1", 1920, 1080, 60)))?.video?.codec)
         assertNull(screenStreamOf(offered.copy(video = StreamVideoDto("hevc", 0, 1080, 60))))
         assertEquals(MAX_FRAME_BYTES, screenStreamOf(offered.copy(maxFrameBytes = MAX_FRAME_BYTES))?.maxFrameBytes)
     }
 
     @Test
     fun `a sound this version cannot play leaves the picture`() {
-        val stream = screenStreamOf(offered.copy(audio = StreamAudioDto("opus", 6, 48_000, 5_000), reportEveryFrames = 0))
+        val stream = screenStreamOf(offered.copy(audio = StreamAudioDto("opus", 12, 48_000, 5_000), reportEveryFrames = 0))
         assertEquals(false, stream?.hasSound)
         assertEquals(1, stream?.reportEveryFrames)
+        val surround51 = screenStreamOf(offered.copy(audio = StreamAudioDto("opus", 6, 48_000, 5_000)))
+        assertEquals(true, surround51?.hasSound)
+        assertEquals(6, surround51?.audioChannels)
         assertEquals(false, screenStreamOf(offered.copy(audio = null))?.hasSound)
         assertNull(screenStreamOf(offered.copy(video = null))?.video)
     }

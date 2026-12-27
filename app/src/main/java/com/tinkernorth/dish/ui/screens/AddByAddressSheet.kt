@@ -108,10 +108,12 @@ fun AddByAddressModalSheet(
 ) {
     if (LocalIsTelevision.current) {
         TvAddByAddressDialog(
+            initialKind = initialKind,
             initialHostPort = initialHostPort,
             initialUdpPort = initialUdpPort,
             titleRes = titleRes,
             submitLabelRes = submitLabelRes,
+            lockKind = lockKind,
             onSubmitSatellite = onSubmitSatellite,
             onSubmitMoonlight = onSubmitMoonlight,
             onDismiss = onDismiss,
@@ -146,10 +148,12 @@ fun AddByAddressModalSheet(
 
 @Composable
 private fun TvAddByAddressDialog(
+    initialKind: AddHostTargetKind,
     initialHostPort: String,
     initialUdpPort: String,
     @StringRes titleRes: Int,
     @StringRes submitLabelRes: Int,
+    lockKind: Boolean,
     onSubmitSatellite: DishSuspendCallback<ParsedSatelliteAddress, CustomConnectionSubmitResult>,
     onSubmitMoonlight: DishSuspendCallback<ParsedHostPort, CustomConnectionSubmitResult>,
     onDismiss: () -> Unit,
@@ -176,12 +180,12 @@ private fun TvAddByAddressDialog(
                         ),
             ) {
                 AddByAddressForm(
-                    initialKind = AddHostTargetKind.SATELLITE,
+                    initialKind = initialKind,
                     initialHostPort = initialHostPort,
                     initialUdpPort = initialUdpPort,
                     titleRes = titleRes,
                     submitLabelRes = submitLabelRes,
-                    lockKind = true,
+                    lockKind = lockKind,
                     onSubmitSatellite = onSubmitSatellite,
                     onSubmitMoonlight = onSubmitMoonlight,
                     onDismiss = onDismiss,
@@ -380,11 +384,8 @@ private fun AddByAddressFormBody(
                 style = DishType.heading,
                 color = DishTheme.colors.onSurface,
             )
-            if (!lockKind) {
-                AddHostKindSection(holder = holder)
-            }
             HostAddressSection(holder = holder, onSubmit = onSubmit)
-            SatelliteUdpSection(holder = holder, onSubmit = onSubmit)
+            AdvancedProtocolAndUdpSection(holder = holder, lockKind = lockKind, onSubmit = onSubmit)
             AddByAddressStatusAndButtons(
                 holder = holder,
                 submitLabelRes = submitLabelRes,
@@ -452,42 +453,50 @@ private fun HostAddressSection(
 }
 
 @Composable
-private fun SatelliteUdpSection(
+private fun AdvancedProtocolAndUdpSection(
     holder: AddByAddressFormHolder,
+    lockKind: Boolean,
     onSubmit: () -> Unit,
 ) {
-    if (holder.kind != AddHostTargetKind.SATELLITE) return
     val enabled = !holder.probing
     DishTextButton(
-        text = stringResource(id = R.string.add_host_custom_udp_toggle),
+        text = stringResource(id = R.string.dish_advanced),
         onClick = holder::toggleAdvancedUdp,
         enabled = enabled,
     )
-    if (holder.showAdvancedUdp) {
-        val udpError = holder.udpError
-        val supporting: (@Composable () -> Unit)? =
-            if (udpError) {
-                { DishSlotText(text = stringResource(id = R.string.add_satellite_error_port)) }
-            } else {
-                null
-            }
-        OutlinedTextField(
-            value = holder.udpPortText,
-            onValueChange = holder::updateUdpPort,
-            enabled = enabled,
-            singleLine = true,
-            keyboardOptions =
-                KeyboardOptions(
-                    keyboardType = KeyboardType.Number,
-                    imeAction = ImeAction.Done,
-                ),
-            keyboardActions = KeyboardActions(onDone = { onSubmit() }),
-            label = { DishSlotText(text = stringResource(id = R.string.add_host_udp_port_label)) },
-            isError = udpError,
-            supportingText = supporting,
-            modifier = Modifier.fillMaxWidth(),
-        )
+    if (!holder.showAdvancedUdp) return
+    if (!lockKind) {
+        AddHostKindSection(holder = holder)
     }
+    if (holder.kind != AddHostTargetKind.SATELLITE) return
+    DishText(
+        text = stringResource(id = R.string.add_host_custom_udp_toggle),
+        style = DishType.caption,
+        color = DishTheme.colors.muted,
+    )
+    val udpError = holder.udpError
+    val supporting: (@Composable () -> Unit)? =
+        if (udpError) {
+            { DishSlotText(text = stringResource(id = R.string.add_satellite_error_port)) }
+        } else {
+            null
+        }
+    OutlinedTextField(
+        value = holder.udpPortText,
+        onValueChange = holder::updateUdpPort,
+        enabled = enabled,
+        singleLine = true,
+        keyboardOptions =
+            KeyboardOptions(
+                keyboardType = KeyboardType.Number,
+                imeAction = ImeAction.Done,
+            ),
+        keyboardActions = KeyboardActions(onDone = { onSubmit() }),
+        label = { DishSlotText(text = stringResource(id = R.string.add_host_udp_port_label)) },
+        isError = udpError,
+        supportingText = supporting,
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 @Composable

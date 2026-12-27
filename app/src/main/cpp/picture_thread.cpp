@@ -13,6 +13,8 @@ namespace dish_screen {
 namespace {
 
 constexpr uint64_t US_PER_MS = 1000;
+constexpr int64_t NS_PER_US = 1000;
+constexpr int64_t DEFAULT_ADPF_TARGET_NS = 8'333'333; // 120 Hz frame budget
 
 } // namespace
 
@@ -62,6 +64,7 @@ uint32_t PictureThread::sleepMs() const noexcept {
 
 void PictureThread::run() noexcept {
     enterViewerThread("media-picture", ThreadRole::PictureDecode);
+    adpf_.startForCurrentThread(DEFAULT_ADPF_TARGET_NS);
     life_ = link_.life.load(std::memory_order_relaxed);
     counters_.decoderSpent.store(isSpent(), std::memory_order_relaxed);
     while (!stopping_.load(std::memory_order_seq_cst)) {
@@ -76,6 +79,7 @@ void PictureThread::run() noexcept {
         events_.wake.sleepUnlessFor([this] { return hasWork(); }, sleepMs());
     }
     stopDecoder();
+    adpf_.close();
     windows_.endReading(window_);
 }
 
@@ -132,6 +136,10 @@ void PictureThread::showNewest() noexcept {
                 lastJudgedReady_ = ready;
                 load_.judge(ready, now);
                 isNews = sayWhetherFramesWait(now) || load_.isBehind() || mayHaveTrippedReady;
+            }
+            if (show && decodeUs > 0U) {
+                adpf_.reportActualWorkDuration(static_cast<int64_t>(decodeUs + renderUs) *
+                                               NS_PER_US);
             }
             link_.decoded.tryPush(DecodedFrame{output.frame, show, now, decodeUs, renderUs});
         }

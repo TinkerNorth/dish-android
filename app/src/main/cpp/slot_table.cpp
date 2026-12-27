@@ -80,6 +80,16 @@ uint64_t tagOf(const int32_t deviceId) {
     return (uint64_t{1} << 32U) | static_cast<uint32_t>(deviceId);
 }
 
+constexpr uint64_t SAT_ROUTE_ACTIVE = uint64_t{1} << 63U;
+constexpr uint64_t SAT_ROUTE_KEY_MASK = ~uint64_t{0xFFFFFFFFU};
+
+uint64_t packSatRoute(const int sessionHandle, const uint8_t ctrlIdx, const int32_t deviceId) {
+    if (sessionHandle <= 0) return 0U;
+    return SAT_ROUTE_ACTIVE |
+           ((static_cast<uint64_t>(static_cast<uint32_t>(sessionHandle)) & 0x7FFFFFU) << 40U) |
+           (static_cast<uint64_t>(ctrlIdx) << 32U) | static_cast<uint32_t>(deviceId);
+}
+
 // The reporting thread inside its slot: odd epoch, then the generation under seq_cst so either
 // side observes the other's mark without a standalone fence (Dekker exclusion). A cold write
 // that is open is waited out with the bracket closed, so its own wait for the bracket returns.
@@ -228,6 +238,7 @@ int SlotTable::findOrTake(const int32_t deviceId) {
 // Caller holds bindingsMtx_ and the slot's cold write. A report already past the scan finds the
 // slot no longer its own once the write closes.
 void SlotTable::freeSlot(const size_t index) {
+    satRoutes_[index].store(0, std::memory_order_release);
     ids_[index].store(0, std::memory_order_release);
     slots_[index].held = false;
     connectionIds_[index].reset();
@@ -512,6 +523,9 @@ void SlotTable::bindSatellite(const int32_t deviceId, const int sessionHandle,
     HotSlot& slot = slots_[static_cast<size_t>(index)];
     const ColdWrite write(slot);
     slot.binding = SlotBinding{SLOT_SATELLITE, sessionHandle, controllerIndex, 0};
+    satRoutes_[static_cast<size_t>(index)].store(
+        packSatRoute(sessionHandle, dish_bits::lowByte(controllerIndex), deviceId),
+        std::memory_order_release);
     connectionIds_[static_cast<size_t>(index)].reset();
     connectionNumbers_[static_cast<size_t>(index)] = 0;
     lock.unlock();
@@ -527,6 +541,7 @@ void SlotTable::bindBridge(const int32_t deviceId, dish_bridge::BridgeConnection
     const ColdWrite write(slot);
     const uint32_t connection = connectionId ? nextBridgeConnection() : 0;
     slot.binding = SlotBinding{kind, -1, controllerIndex, connection};
+    satRoutes_[static_cast<size_t>(index)].store(0, std::memory_order_release);
     connectionIds_[static_cast<size_t>(index)] = std::move(connectionId);
     connectionNumbers_[static_cast<size_t>(index)] = connection;
     lock.unlock();
@@ -545,6 +560,7 @@ void SlotTable::letGo(const size_t index, std::unique_lock<TrackedMutex>& lock) 
         return;
     }
     if (slot.binding.kind == SLOT_NONE) return;
+    satRoutes_[index].store(0, std::memory_order_release);
     lock.unlock();
     resetToNeutral(slot);
     slot.binding = SlotBinding{};
@@ -629,6 +645,19 @@ dish_bridge::BridgeConnectionId SlotTable::bridgeConnectionId(const uint32_t con
         if (connectionNumbers_[i] == connection) return connectionIds_[i];
     }
     return nullptr;
+}
+
+int32_t SlotTable::findSatelliteDevice(const int sessionHandle,
+                                       const uint8_t ctrlIdx) const noexcept {
+    if (sessionHandle <= 0) return 0;
+    const uint64_t expectedKey = packSatRoute(sessionHandle, ctrlIdx, 0) & SAT_ROUTE_KEY_MASK;
+    for (size_t i = 0; i < MAX_SLOTS; i++) {
+        const uint64_t packed = satRoutes_[i].load(std::memory_order_acquire);
+        if ((packed & SAT_ROUTE_KEY_MASK) == expectedKey) {
+            return static_cast<int32_t>(static_cast<uint32_t>(packed));
+        }
+    }
+    return 0;
 }
 
 } // namespace dish_slots

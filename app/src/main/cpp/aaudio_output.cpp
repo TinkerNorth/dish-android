@@ -34,12 +34,20 @@ struct AAudio {
     aaudio_result_t (*close)(AAudioStream*) = nullptr;
     int32_t (*getFramesPerBurst)(AAudioStream*) = nullptr;
     aaudio_result_t (*setBufferSizeInFrames)(AAudioStream*, int32_t) = nullptr;
+    int32_t (*getXRunCount)(AAudioStream*) = nullptr;
+    int32_t (*getBufferSizeInFrames)(AAudioStream*) = nullptr;
+    int32_t (*getBufferCapacityInFrames)(AAudioStream*) = nullptr;
+    void (*setChannelMask)(AAudioStreamBuilder*, uint32_t) = nullptr;
     bool isWhole = true;
 };
 
 template <typename F> void find(void* library, const char* name, F& into, bool& isWhole) {
     into = library == nullptr ? nullptr : reinterpret_cast<F>(dlsym(library, name));
     isWhole = isWhole && into != nullptr;
+}
+
+template <typename F> void findOptional(void* library, const char* name, F& into) {
+    into = library == nullptr ? nullptr : reinterpret_cast<F>(dlsym(library, name));
 }
 
 AAudio load() {
@@ -62,6 +70,10 @@ AAudio load() {
     find(library, "AAudioStream_close", a.close, a.isWhole);
     find(library, "AAudioStream_getFramesPerBurst", a.getFramesPerBurst, a.isWhole);
     find(library, "AAudioStream_setBufferSizeInFrames", a.setBufferSizeInFrames, a.isWhole);
+    findOptional(library, "AAudioStream_getXRunCount", a.getXRunCount);
+    findOptional(library, "AAudioStream_getBufferSizeInFrames", a.getBufferSizeInFrames);
+    findOptional(library, "AAudioStream_getBufferCapacityInFrames", a.getBufferCapacityInFrames);
+    findOptional(library, "AAudioStreamBuilder_setChannelMask", a.setChannelMask);
     return a;
 }
 
@@ -72,6 +84,10 @@ const AAudio& aaudio() {
 
 constexpr int64_t STOP_WAIT_NS = 200'000'000;
 constexpr int32_t DEVICE_BURSTS = 2;
+constexpr int32_t MAX_DEVICE_BURSTS = 4;
+// API 32 AAudio channel masks for 5.1 (FL|FR|FC|LFE|BL|BR) and 7.1 (5.1|SL|SR).
+constexpr uint32_t AAUDIO_MASK_5POINT1 = 0x0000003FU;
+constexpr uint32_t AAUDIO_MASK_7POINT1 = 0x0000063FU;
 
 aaudio_sharing_mode_t platformSharing(const AAudioSharing sharing) {
     return sharing == AAudioSharing::Exclusive ? AAUDIO_SHARING_MODE_EXCLUSIVE
@@ -91,6 +107,9 @@ SoundCallbackPool& callbackPool() {
 
 class AAudioOutput final : public SoundOutput {
   public:
+    explicit AAudioOutput(const uint32_t channels)
+        : channels_(channels == 6 || channels == 8 ? channels : SOUND_CHANNELS) {}
+
     ~AAudioOutput() override {
         stop();
         callbackPool().giveBack(callbacks_);
@@ -111,6 +130,8 @@ class AAudioOutput final : public SoundOutput {
         }
         const int32_t burst = a.getFramesPerBurst(stream_);
         burstFrames_ = burst > 0 ? static_cast<uint32_t>(burst) : 0;
+        currentBursts_ = DEVICE_BURSTS;
+        lastXRuns_ = a.getXRunCount != nullptr ? a.getXRunCount(stream_) : 0;
         if (burst > 0) a.setBufferSizeInFrames(stream_, burst * DEVICE_BURSTS);
         if (a.requestStart(stream_) == AAUDIO_OK) return true;
         stop();
@@ -123,7 +144,11 @@ class AAudioOutput final : public SoundOutput {
         lastError = a.createStreamBuilder(&builder);
         if (lastError != AAUDIO_OK) return false;
         a.setFormat(builder, AAUDIO_FORMAT_PCM_I16);
-        a.setChannelCount(builder, static_cast<int32_t>(SOUND_CHANNELS));
+        if (a.setChannelMask != nullptr && (channels_ == 6 || channels_ == 8)) {
+            a.setChannelMask(builder, channels_ == 8 ? AAUDIO_MASK_7POINT1 : AAUDIO_MASK_5POINT1);
+        } else {
+            a.setChannelCount(builder, static_cast<int32_t>(channels_));
+        }
         a.setSampleRate(builder, static_cast<int32_t>(SOUND_RATE_HZ));
         a.setPerformanceMode(builder, platformPerformance(mode.performance));
         a.setSharingMode(builder, platformSharing(mode.sharing));
@@ -151,6 +176,26 @@ class AAudioOutput final : public SoundOutput {
         callbacks_.detach();
     }
 
+    // Tunes AAudio's internal buffer up by one burst (capped at 4 bursts) if hardware xruns occur,
+    // called off the RT audio callback thread.
+    void tuneBufferForXRuns() noexcept {
+        if (stream_ == nullptr || burstFrames_ == 0) return;
+        const AAudio& a = aaudio();
+        if (a.getXRunCount == nullptr || currentBursts_ >= MAX_DEVICE_BURSTS) return;
+        const int32_t xruns = a.getXRunCount(stream_);
+        if (xruns > lastXRuns_) {
+            lastXRuns_ = xruns;
+            ++currentBursts_;
+            const int32_t target = static_cast<int32_t>(burstFrames_) * currentBursts_;
+            const int32_t cap = a.getBufferCapacityInFrames != nullptr
+                                    ? a.getBufferCapacityInFrames(stream_)
+                                    : target;
+            a.setBufferSizeInFrames(stream_, target < cap ? target : cap);
+        }
+    }
+
+    void tuneForXRuns() noexcept override { tuneBufferForXRuns(); }
+
     bool isLost() const override { return callbacks_.isLost(); }
     uint32_t burstFrames() const override { return burstFrames_; }
 
@@ -170,16 +215,19 @@ class AAudioOutput final : public SoundOutput {
         static_cast<SoundCallbacks*>(callbacks)->onError();
     }
 
+    uint32_t channels_ = SOUND_CHANNELS;
     SoundCallbacks& callbacks_ = callbackPool().borrow();
     AAudioStream* stream_ = nullptr;
     uint32_t burstFrames_ = 0;
+    int32_t currentBursts_ = DEVICE_BURSTS;
+    int32_t lastXRuns_ = 0;
 };
 
 } // namespace
 
-std::unique_ptr<SoundOutput> makeAAudioOutput() {
+std::unique_ptr<SoundOutput> makeAAudioOutput(const uint32_t channels) {
     if (!aaudio().isWhole) return nullptr;
-    return std::make_unique<AAudioOutput>();
+    return std::make_unique<AAudioOutput>(channels);
 }
 
 } // namespace dish_screen

@@ -136,6 +136,7 @@ class ScreenControllerTest {
             every { decoders(any()) } answers { decoders }
             every { link() } returns ViewerLink.WIFI
             every { soundBurstFrames() } returns 192
+            every { audioMaxChannels() } returns 2
         }
     private val peer = SatellitePeer(DiscoveredServer("Pc", "10.0.0.5", 9876), "dev", "proof", ByteArray(32))
     private val satellites = mockk<SatelliteConnectionManager> { every { peerFor(PC) } returns peer }

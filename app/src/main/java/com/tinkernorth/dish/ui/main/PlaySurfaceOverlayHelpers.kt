@@ -3,25 +3,18 @@
 
 package com.tinkernorth.dish.ui.main
 
-import android.content.DialogInterface
-import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.view.View
 import android.view.ViewGroup
-import androidx.appcompat.app.AlertDialog
 import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.PlayAppCloseState
 import com.tinkernorth.dish.composer.PlayOverlayAction
 import com.tinkernorth.dish.composer.PlayOverlaySpec
-import com.tinkernorth.dish.composer.PlayPillMessageKind
-import com.tinkernorth.dish.composer.PlayPillStatus
-import com.tinkernorth.dish.composer.PlayPillTone
 import com.tinkernorth.dish.composer.PlaySoundActionState
-import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.databinding.ActivityPlaySurfaceBinding
+import com.tinkernorth.dish.source.store.PlayTelemetryHudMode
 
 private const val TABLET_MIN_SW_DP = 600
 
@@ -103,71 +96,6 @@ private fun setViewMargins(
     if (changed) view.layoutParams = lp
 }
 
-internal fun renderPlayStatusBanner(
-    activity: PlaySurfaceActivity,
-    binding: ActivityPlaySurfaceBinding,
-    status: PlayPillStatus?,
-    text: String,
-) {
-    if (status == null) {
-        binding.playStatusBanner.isVisible = false
-        return
-    }
-    binding.playStatusBanner.isVisible = true
-    binding.tvPlayBannerText.text = text
-    val textColor =
-        when (status.tone) {
-            PlayPillTone.WARNING -> R.color.dish_warning
-            PlayPillTone.MUTED -> R.color.dish_muted
-            PlayPillTone.PROGRESS -> R.color.dish_on_surface
-        }
-    binding.tvPlayBannerText.setTextColor(activity.getColor(textColor))
-    binding.pbPlayBannerProgress.isVisible = status.tone == PlayPillTone.PROGRESS
-    binding.ivPlayBannerMark.isVisible = status.tone != PlayPillTone.PROGRESS
-    if (status.tone == PlayPillTone.WARNING) {
-        binding.ivPlayBannerMark.setImageResource(R.drawable.ic_mark_triangle)
-        binding.ivPlayBannerMark.imageTintList = ColorStateList.valueOf(activity.getColor(R.color.dish_warning))
-    } else if (status.tone == PlayPillTone.MUTED) {
-        binding.ivPlayBannerMark.setImageResource(R.drawable.ic_mark_dot)
-        binding.ivPlayBannerMark.imageTintList = ColorStateList.valueOf(activity.getColor(R.color.dish_muted))
-    }
-    binding.btnPlayBannerForceClose.isVisible = status.kind == PlayPillMessageKind.STILL_RUNNING
-}
-
-internal fun showPlayCloseAppDialog(
-    activity: PlaySurfaceActivity,
-    app: ScreenApp,
-    force: Boolean,
-    onConfirm: DialogInterface.OnClickListener,
-    onDismiss: DialogInterface.OnDismissListener,
-): AlertDialog {
-    val builder =
-        if (force) {
-            MaterialAlertDialogBuilder(activity)
-                .setTitle(activity.getString(R.string.dish_force_close_s, app.name))
-                .setMessage(activity.getString(R.string.dish_unsaved_progress_in_s_will_be_lost, app.name))
-                .setPositiveButton(R.string.dish_force_close, onConfirm)
-        } else {
-            val body =
-                buildString {
-                    append(activity.getString(R.string.dish_the_pc_asks_the_app_to_close_anything_not_saved_in_the_app_may))
-                    append("\n\n")
-                    append(activity.getString(R.string.dish_the_picture_stops_on_every_device_when_it_has_closed))
-                }
-            MaterialAlertDialogBuilder(activity)
-                .setTitle(activity.getString(R.string.dish_close_s, app.name))
-                .setMessage(body)
-                .setPositiveButton(R.string.dish_close_app, onConfirm)
-        }
-    val dialog =
-        builder
-            .setNegativeButton(R.string.dish_cancel, null)
-            .setOnDismissListener(onDismiss)
-            .show()
-    dialog.getButton(DialogInterface.BUTTON_NEGATIVE)?.requestFocus()
-    return dialog
-}
-
 internal fun renderPlayOverlayHeader(
     binding: ActivityPlaySurfaceBinding,
     appName: String,
@@ -201,9 +129,13 @@ internal fun renderPlayOverlayActions(
         }
     ViewCompat.setStateDescription(binding.btnPlayActionLeave, activity.getString(leaveDescRes))
     bindPlayCloseAction(activity, binding, spec, PlayOverlayAction.CLOSE_APP in visibleActions, closeState)
-    binding.btnPlayActionTelemetry.setText(
-        if (spec.telemetryEnabled) R.string.play_telemetry_on else R.string.play_telemetry_off,
-    )
+    val telemetryLabelRes =
+        when (spec.telemetryMode) {
+            PlayTelemetryHudMode.OFF -> R.string.play_telemetry_off
+            PlayTelemetryHudMode.COMPACT -> R.string.play_telemetry_compact
+            PlayTelemetryHudMode.FULL -> R.string.play_telemetry_on
+        }
+    binding.btnPlayActionTelemetry.setText(telemetryLabelRes)
     bindPlaySoundAction(activity, binding, spec.soundState)
     binding.btnPlayActionControls.isVisible = PlayOverlayAction.CONTROLS in visibleActions
 }

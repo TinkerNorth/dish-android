@@ -983,4 +983,5 @@
     <string name="play_hud_no_sound">Kein Ton</string>
     <string name="play_telemetry_on">Telemetrie: Ein</string>
     <string name="play_telemetry_off">Telemetrie: Aus</string>
+    <string name="play_telemetry_compact">Telemetrie: Kompakt</string>
 </resources>

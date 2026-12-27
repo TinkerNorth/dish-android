@@ -9,8 +9,9 @@
 
 namespace dish_screen {
 
-SoundThread::SoundThread(SoundLink& link, std::unique_ptr<SoundOutput> output)
-    : link_(link), output_(std::move(output)) {}
+SoundThread::SoundThread(SoundLink& link, std::unique_ptr<SoundOutput> output,
+                         const size_t channels)
+    : link_(link), buffer_(channels), output_(std::move(output)) {}
 
 SoundThread::~SoundThread() { stop(); }
 
@@ -50,6 +51,7 @@ void SoundThread::run() noexcept {
 
 void SoundThread::mindTheDevice() noexcept {
     if (!playing_) return;
+    output_->tuneForXRuns();
     const bool isLost = output_->isLost();
     const bool isUnwanted = !on_.load(std::memory_order_seq_cst);
     const bool isQuiet = link_.packets.empty() && Clock::now() - lastPacket_ >= QUIET_AFTER;

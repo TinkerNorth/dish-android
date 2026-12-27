@@ -11,6 +11,7 @@
 #include <string>
 #include <thread>
 
+#include "adpf_hint.h"
 #include "decoder_load.h"
 #include "spsc_ring.h"
 #include "stream_clock.h"
@@ -164,6 +165,7 @@ class PictureThread {
     uint64_t startAtUs_ = 0;
     uint64_t pauseUs_ = 0;
     std::array<FrameStamp, FED_STAMPS> fedStamps_{};
+    AdpfHintSession adpf_{};
 
     std::thread thread_;
 };
