@@ -9,6 +9,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -22,11 +23,20 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -34,7 +44,6 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.StreamQuickSettings
 import com.tinkernorth.dish.core.model.StreamSettingsOverride
-import com.tinkernorth.dish.core.model.VideoCodec
 import com.tinkernorth.dish.core.model.sparseOverrideFrom
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.core.net.moonlight.MoonlightVendor
@@ -42,23 +51,17 @@ import com.tinkernorth.dish.source.store.MoonlightHostFacts
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishEyebrow
 import com.tinkernorth.dish.ui.kit.DishText
+import com.tinkernorth.dish.ui.kit.DishTextButton
 import com.tinkernorth.dish.ui.kit.DishTonalButton
 import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.drawDishSurface
+import com.tinkernorth.dish.ui.kit.requestFocusWithRetry
 import com.tinkernorth.dish.ui.kit.tvLeftEdgeOpensDrawer
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishShape
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
-
-internal fun MainShellController.openAppLibrary(connectionId: String) {
-    navViewModel.update { it.copy(selectedLibraryConnectionId = connectionId) }
-}
-
-internal fun MainShellController.closeAppLibrary() {
-    navViewModel.update { it.copy(selectedLibraryConnectionId = null) }
-}
 
 internal fun MainShellController.openPcStreamQuality(connectionId: String) {
     navViewModel.update { it.copy(streamQualityConnectionId = connectionId) }
@@ -181,38 +184,14 @@ private fun PcStreamQualityOverlayChrome(
 ) {
     val isTv = LocalIsTelevision.current
     if (isTv || LocalIsHandheld.current) {
-        val colors = DishTheme.colors
-        val scrimInteraction = remember { MutableInteractionSource() }
-        val panelInteraction = remember { MutableInteractionSource() }
-        val drawerWidth = if (isTv) DishLayout.tvDrawerWidth else DishLayout.handheldDrawerWidth
-        Box(modifier = Modifier.fillMaxSize().background(colors.scrim)) {
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .clickable(interactionSource = scrimInteraction, indication = null, onClick = onDismiss),
-            )
-            Box(
-                modifier =
-                    Modifier
-                        .align(Alignment.CenterEnd)
-                        .width(drawerWidth)
-                        .fillMaxHeight()
-                        .padding(DishSpace.s4)
-                        .clip(DishShape.card)
-                        .drawDishSurface(shape = DishShape.card, fillColor = colors.surfaceFloating, borderColor = colors.outline)
-                        .clickable(interactionSource = panelInteraction, indication = null, onClick = ::noopQualityOverlayClick)
-                        .focusGroup()
-                        .padding(DishSpace.s6),
-            ) {
-                StreamSettingsEditorPanel(
-                    ui = editorUi,
-                    onEffectiveChange = onEffectiveChange,
-                    onOverrideChange = onOverrideChange,
-                    onResetAll = onResetAll,
-                )
-            }
-        }
+        PcStreamQualityDrawer(
+            editorUi = editorUi,
+            isTv = isTv,
+            onEffectiveChange = onEffectiveChange,
+            onOverrideChange = onOverrideChange,
+            onResetAll = onResetAll,
+            onDismiss = onDismiss,
+        )
     } else {
         val sheetState =
             rememberBottomSheetState(
@@ -235,6 +214,72 @@ private fun PcStreamQualityOverlayChrome(
     }
 }
 
+@Composable
+private fun PcStreamQualityDrawer(
+    editorUi: StreamSettingsEditorUi,
+    isTv: Boolean,
+    onEffectiveChange: (StreamQuickSettings) -> Unit,
+    onOverrideChange: (StreamSettingsOverride) -> Unit,
+    onResetAll: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = DishTheme.colors
+    val firstFocus = remember { FocusRequester() }
+    val scrimInteraction = remember { MutableInteractionSource() }
+    val panelInteraction = remember { MutableInteractionSource() }
+    val drawerWidth = if (isTv) DishLayout.tvDrawerWidth else DishLayout.handheldDrawerWidth
+    LaunchedEffect(Unit) { firstFocus.requestFocusWithRetry() }
+    Box(
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .background(colors.scrim)
+                .onPreviewKeyEvent { handlePcQualityDismissKey(it, onDismiss) },
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .clickable(interactionSource = scrimInteraction, indication = null, onClick = onDismiss),
+        )
+        Column(
+            verticalArrangement = Arrangement.spacedBy(DishSpace.s4),
+            modifier =
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .width(drawerWidth)
+                    .fillMaxHeight()
+                    .padding(DishSpace.s4)
+                    .clip(DishShape.card)
+                    .drawDishSurface(shape = DishShape.card, fillColor = colors.surfaceFloating, borderColor = colors.outline)
+                    .clickable(interactionSource = panelInteraction, indication = null, onClick = ::noopQualityOverlayClick)
+                    .focusGroup()
+                    .padding(DishSpace.s6),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                DishText(text = stringResource(id = R.string.dish_stream_quality), style = DishType.heading, color = colors.onSurface)
+                DishTextButton(
+                    text = stringResource(id = R.string.dish_close),
+                    onClick = onDismiss,
+                    modifier = Modifier.focusRequester(firstFocus),
+                )
+            }
+            StreamSettingsEditorPanel(
+                ui = editorUi,
+                onEffectiveChange = onEffectiveChange,
+                onOverrideChange = onOverrideChange,
+                onResetAll = onResetAll,
+                title = "",
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
 internal fun capabilitiesForHost(
     connectionId: String,
     isMoonlight: Boolean,
@@ -245,38 +290,21 @@ internal fun capabilitiesForHost(
 ): StreamCapabilitiesUi {
     val panel = streamDeps.viewerDeviceSource.panel()
     val decoders = streamDeps.viewerDeviceSource.decoders(panel)
-    val presets = refreshPresetsForPanel(panel.refreshHz, panel.supportedRefreshRatesHz)
-    val hasAv1 = decoders.any { it.codec == VideoCodec.AV1 }
-    val hasHevc = decoders.any { it.codec == VideoCodec.HEVC }
-    val localHdr = panel.hdr10 && decoders.any { it.hdr10 }
-    val localChroma444 = decoders.any { it.chroma444 }
     return if (isMoonlight) {
-        val virtualOk =
-            moonlightInfo?.supportsVirtualDisplay == true ||
-                moonlightVendor == MoonlightVendor.APOLLO ||
-                moonlightVendor == MoonlightVendor.VIBEPOLLO
-        StreamCapabilitiesUi(
-            hdrSupported = localHdr && (moonlightInfo == null || moonlightInfo.supportsHevcHdr10 || moonlightInfo.supportsAv1Hdr10),
-            chroma444Supported = localChroma444 && moonlightInfo?.supportsYuv444 == true,
-            virtualDisplaySupported = virtualOk,
-            pyrowaveSupported = false,
-            sessionModeSupported = false,
-            av1Supported = hasAv1 && (moonlightInfo == null || moonlightInfo.supportsAv1),
-            hevcSupported = hasHevc && (moonlightInfo == null || moonlightInfo.supportsHevc),
-            supportedRefreshPresetsHz = presets,
-        )
+        moonlightStreamCapabilities(panel, decoders, moonlightInfo, moonlightVendor)
     } else {
-        StreamCapabilitiesUi(
-            hdrSupported = localHdr,
-            chroma444Supported = localChroma444,
-            virtualDisplaySupported = hostFeatures?.screen != false && connectionId.isNotBlank(),
-            pyrowaveSupported = false,
-            sessionModeSupported = true,
-            av1Supported = hasAv1,
-            hevcSupported = hasHevc,
-            supportedRefreshPresetsHz = presets,
-        )
+        satelliteStreamCapabilities(panel, decoders, hostFeatures, hasConnection = connectionId.isNotBlank())
     }
+}
+
+private fun handlePcQualityDismissKey(
+    event: KeyEvent,
+    onDismiss: () -> Unit,
+): Boolean {
+    val dismiss = event.key == Key.Back || event.key == Key.Escape || event.key == Key.ButtonB
+    if (!dismiss || event.type != KeyEventType.KeyDown) return false
+    onDismiss()
+    return true
 }
 
 private fun noopQualityOverlayClick() = Unit

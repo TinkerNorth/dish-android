@@ -298,15 +298,7 @@ class DishSettingsViewModel
                 updateLine.versionArg?.let { context.getString(updateLine.body, it) } ?: context.getString(updateLine.body)
             val ask = TIP_OFFER as? TipOffer.Ask
             val panel = streamAndLayout.panel
-            val autoDisplaySummary =
-                context.getString(
-                    R.string.dish_auto_resolved_s,
-                    formatPanelAutoSummary(
-                        panel = panel,
-                        hdr10Label = context.getString(R.string.dish_hdr10),
-                        sdrLabel = context.getString(R.string.dish_sdr),
-                    ),
-                )
+            val autoDisplaySummary = formatAutoDisplaySummary(panel)
             return SettingsScreenUi(
                 deviceName = prefs.deviceName,
                 defaultDeviceName = stores.deviceName.defaultName,
@@ -314,7 +306,7 @@ class DishSettingsViewModel
                 layoutMode = streamAndLayout.layoutMode,
                 globalStreamSettings = streamAndLayout.globalStreamSettings,
                 autoDisplaySummary = autoDisplaySummary,
-                supportedRefreshPresetsHz = refreshPresetsForPanel(panel.refreshHz, panel.supportedRefreshRatesHz),
+                localStreamCapabilities = localCapabilitiesFor(panel),
                 globalFeatures = prefs.globalFeatures,
                 anyPadHasMotion = padFeatures.motion,
                 anyPadHasRumble = padFeatures.rumble,
@@ -342,6 +334,26 @@ class DishSettingsViewModel
                 canRequestQuickSettingsTile = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
             )
         }
+
+        private fun formatAutoDisplaySummary(panel: PanelFacts): String =
+            context.getString(
+                R.string.dish_auto_resolved_s,
+                formatPanelAutoSummary(
+                    panel = panel,
+                    hdr10Label = context.getString(R.string.dish_hdr10),
+                    sdrLabel = context.getString(R.string.dish_sdr),
+                ),
+            )
+
+        private fun localCapabilitiesFor(panel: PanelFacts): StreamCapabilitiesUi =
+            stores.streamSettings?.let { repo ->
+                localDeviceStreamCapabilities(panel, repo.currentDecoders(panel))
+            } ?: StreamCapabilitiesUi(
+                hdrSupported = panel.hdr10,
+                chroma444Supported = false,
+                pyrowaveSupported = false,
+                supportedRefreshPresetsHz = refreshPresetsForPanel(panel.refreshHz, panel.supportedRefreshRatesHz),
+            )
 
         private fun anyPadFeaturesFor(caps: Map<String, SlotCapabilities>): AnyPadFeatureFlags =
             AnyPadFeatureFlags(

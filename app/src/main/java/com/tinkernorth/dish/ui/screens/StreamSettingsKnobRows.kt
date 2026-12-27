@@ -164,19 +164,26 @@ internal fun PacingKnobRow(
     val lowest = stringResource(id = R.string.dish_pacing_lowest)
     val balanced = stringResource(id = R.string.dish_pacing_balanced)
     val smooth = stringResource(id = R.string.dish_pacing_smooth)
+    val allowed = ui.capabilities.supportedPacingModes
     val options =
-        remember(lowest, balanced, smooth) {
-            dishSegmentOptionsOf(
-                DishSegmentOption(StreamFramePacing.LOWEST_LATENCY, lowest),
-                DishSegmentOption(StreamFramePacing.BALANCED, balanced),
-                DishSegmentOption(StreamFramePacing.SMOOTH, smooth),
-            )
+        remember(lowest, balanced, smooth, allowed) {
+            allowed
+                .map { mode ->
+                    val label =
+                        when (mode) {
+                            StreamFramePacing.LOWEST_LATENCY -> lowest
+                            StreamFramePacing.BALANCED -> balanced
+                            StreamFramePacing.SMOOTH -> smooth
+                        }
+                    DishSegmentOption(mode, label)
+                }.toDishSegmentOptions()
         }
+    val selected = if (ui.effective.pacing in allowed) ui.effective.pacing else allowed.first()
     Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s2), modifier = Modifier.fillMaxWidth()) {
         KnobLabelRow(stringResource(id = R.string.dish_quick_pacing), StreamSettingKnob.PACING, ui, onOverrideChange)
         DishSegmentedChoice(
             options = options,
-            selected = ui.effective.pacing,
+            selected = selected,
             onSelect = {
                 applyStreamKnobEdit(ui, onEffectiveChange, onOverrideChange, { copy(pacing = it) }, { copy(pacing = it) })
             },

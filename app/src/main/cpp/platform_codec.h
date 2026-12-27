@@ -48,6 +48,7 @@ class PlatformCodec {
     bool moveTo(ANativeWindow* window);
     bool setHdr10(bool hdr10) noexcept;
     bool setHdrStaticInfo(const uint8_t* data, size_t len) noexcept;
+    void setFrameRate(int32_t framesPerSecond) noexcept;
     bool decode(int32_t input, const ReadyFrame& frame);
     bool release(int32_t output, bool show);
     // Each does nothing where there is no codec.

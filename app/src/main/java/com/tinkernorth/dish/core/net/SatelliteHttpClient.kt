@@ -527,15 +527,13 @@ class SatelliteHttpClient
                 val status = conn.responseCode
                 val etag = conn.getHeaderField(HEADER_ETAG)
                 val contentType = conn.contentType
-                val stream = if (status in SUCCESS_STATUSES) conn.inputStream else conn.errorStream
-                val bytes =
-                    if (status == HttpURLConnection.HTTP_NOT_MODIFIED || stream == null) {
-                        ByteArray(0)
-                    } else {
-                        stream.use { readBoundedBytes(it, maxBytes) }
-                    }
-                pooled = options.pinPolicy !is PinPolicy.ReadOnlyProbe && bytes.size <= maxBytes
-                BinaryHttpReply(status, bytes, etag, contentType)
+                val outcome = readBoundedHttpResponse(conn, status, maxBytes)
+                pooled = options.pinPolicy !is PinPolicy.ReadOnlyProbe && !outcome.aborted
+                if (outcome.aborted) {
+                    BinaryHttpReply(0, ByteArray(0), null, null)
+                } else {
+                    BinaryHttpReply(status, outcome.bytes, etag, contentType)
+                }
             } catch (e: IOException) {
                 val timedOut = isTimeoutCause(e)
                 Log.w(TAG, "$method $path binary failed: ${e.message}")
@@ -545,22 +543,30 @@ class SatelliteHttpClient
             }
         }
 
-        private fun readBoundedBytes(
-            input: java.io.InputStream,
+        private fun readBoundedHttpResponse(
+            conn: HttpsURLConnection,
+            status: Int,
             maxBytes: Int,
-        ): ByteArray {
-            val out = java.io.ByteArrayOutputStream()
-            val buf = ByteArray(BINARY_COPY_BUFFER)
-            var total = 0
-            while (total <= maxBytes) {
-                val n = input.read(buf)
-                if (n < 0) break
-                total += n
-                if (total > maxBytes) return ByteArray(0)
-                out.write(buf, 0, n)
+        ): BoundedReadOutcome {
+            if (status == HttpURLConnection.HTTP_NOT_MODIFIED) {
+                return BoundedReadOutcome(ByteArray(0), aborted = false)
             }
-            return out.toByteArray()
+            if (conn.contentLengthLong > maxBytes.toLong()) {
+                return BoundedReadOutcome(ByteArray(0), aborted = true)
+            }
+            val stream = if (status in SUCCESS_STATUSES) conn.inputStream else conn.errorStream
+            val bytes = if (stream != null) stream.use { readBoundedBytes(it, maxBytes) } else ByteArray(0)
+            return if (bytes == null) {
+                BoundedReadOutcome(ByteArray(0), aborted = true)
+            } else {
+                BoundedReadOutcome(bytes, aborted = false)
+            }
         }
+
+        private class BoundedReadOutcome(
+            val bytes: ByteArray,
+            val aborted: Boolean,
+        )
 
         private class PinMismatchRecorder {
             var mismatched: Boolean = false
@@ -641,12 +647,30 @@ class SatelliteHttpClient
             const val CONNECT_TIMEOUT_MS = DEFAULT_TIMEOUT_MS
             const val READ_TIMEOUT_MS = DEFAULT_TIMEOUT_MS
             const val MAX_BINARY_BYTES = 4 * 1024 * 1024
-            const val BINARY_COPY_BUFFER = 8 * 1024
 
             // The 2xx class: a body on the input stream; anything else has an error stream.
             val SUCCESS_STATUSES = HttpURLConnection.HTTP_OK until HttpURLConnection.HTTP_MULT_CHOICE
         }
     }
+
+private const val BINARY_COPY_BUFFER = 16 * 1024
+
+internal fun readBoundedBytes(
+    input: java.io.InputStream,
+    maxBytes: Int,
+): ByteArray? {
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(BINARY_COPY_BUFFER)
+    var total = 0L
+    while (true) {
+        val n = input.read(buf)
+        if (n < 0) break
+        total += n
+        if (total > maxBytes.toLong()) return null
+        out.write(buf, 0, n)
+    }
+    return out.toByteArray()
+}
 
 internal fun isTimeoutCause(error: Throwable): Boolean {
     var current: Throwable? = error

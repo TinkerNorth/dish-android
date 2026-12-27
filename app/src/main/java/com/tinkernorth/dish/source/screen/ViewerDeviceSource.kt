@@ -210,7 +210,6 @@ class ViewerDeviceSource
             val profileLevels = capabilities.profileLevels.orEmpty()
             val profiles = IntArray(profileLevels.size) { index -> profileLevels[index].profile }
             val hdr10 = supportsHdr10Profile(codec.mime, profiles, Build.VERSION.SDK_INT)
-            val chroma444 = supportsYuv444Profile(codec.mime, profiles, Build.VERSION.SDK_INT)
             return DecoderFacts(
                 name = info.name,
                 codec = codec,
@@ -222,7 +221,8 @@ class ViewerDeviceSource
                 alias = alias,
                 excluded = excluded,
                 hdr10 = hdr10,
-                chroma444 = chroma444,
+                // Android MediaCodec Surface/GL output renders 4:2:0 (NV12/P010), never 4:4:4.
+                chroma444 = false,
             )
         }
 

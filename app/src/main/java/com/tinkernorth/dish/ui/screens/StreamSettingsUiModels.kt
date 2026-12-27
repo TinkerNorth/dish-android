@@ -6,6 +6,7 @@ package com.tinkernorth.dish.ui.screens
 import androidx.compose.runtime.Immutable
 import com.tinkernorth.dish.core.model.STREAM_BITRATE_AUTO_MBPS
 import com.tinkernorth.dish.core.model.STREAM_REFRESH_AUTO_HZ
+import com.tinkernorth.dish.core.model.StreamFramePacing
 import com.tinkernorth.dish.core.model.StreamQuickSettings
 import com.tinkernorth.dish.core.model.StreamSettingKnob
 import com.tinkernorth.dish.core.model.StreamSettingsOverride
@@ -16,16 +17,20 @@ import com.tinkernorth.dish.ui.kit.dishListOf
 @Immutable
 data class StreamCapabilitiesUi(
     val hdrSupported: Boolean = true,
-    val chroma444Supported: Boolean = true,
+    val chroma444Supported: Boolean = false,
     val virtualDisplaySupported: Boolean = true,
     val pyrowaveSupported: Boolean = false,
     val sessionModeSupported: Boolean = true,
     val av1Supported: Boolean = true,
     val hevcSupported: Boolean = true,
+    val liveReconfigureSupported: Boolean = true,
+    val supportedPacingModes: DishList<StreamFramePacing> = DEFAULT_PACING_MODES,
     val supportedRefreshPresetsHz: DishList<Int> = DEFAULT_REFRESH_PRESETS,
 ) {
     companion object {
         val DEFAULT_REFRESH_PRESETS: DishList<Int> = dishListOf(STREAM_REFRESH_AUTO_HZ, 30, 60, 90, 120, 144, 165, 240)
+        val DEFAULT_PACING_MODES: DishList<StreamFramePacing> =
+            dishListOf(StreamFramePacing.LOWEST_LATENCY, StreamFramePacing.BALANCED, StreamFramePacing.SMOOTH)
         val ALL_ENABLED = StreamCapabilitiesUi()
     }
 }

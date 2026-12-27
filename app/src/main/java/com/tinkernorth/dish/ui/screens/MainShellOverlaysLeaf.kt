@@ -4,46 +4,64 @@
 package com.tinkernorth.dish.ui.screens
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.source.system.resolveHandheldMode
 import com.tinkernorth.dish.ui.kit.DishSuspendCallback
 import com.tinkernorth.dish.ui.kit.toDishList
 
 @Composable
 internal fun ShellOverlaysLeaf(sources: MainShellComposeSources) {
     val controller = sources.controller
+    val isKnownHandheld = LocalIsHandheld.current
     val initialOverlay = remember(controller) { overlayStateOf(controller.state.value) }
     val overlay by remember(controller) { controller.overlayState }
         .collectAsStateWithLifecycle(initialValue = initialOverlay)
+    val layoutMode by sources.viewModels.settings.layoutMode
+        .collectAsStateWithLifecycle()
+    val structuralMain by sources.viewModels.main.structuralUiState
+        .collectAsStateWithLifecycle()
+    val hasPhysicalPad = structuralMain.physicalSlots.isNotEmpty()
+    val isHandheldActive =
+        resolveHandheldMode(
+            preference = layoutMode,
+            isTelevision = controller.deps.isTelevision,
+            isKnownHandheld = isKnownHandheld,
+            isLandscapePhoneWithController = isLandscapePhoneWithPad(LocalConfiguration.current, hasPhysicalPad),
+        )
     val onIntent = controller::handle
     val onSubmitSatellite = remember(controller) { DishSuspendCallback(controller::submitManualSatellite) }
     val onSubmitMoonlight = remember(controller) { DishSuspendCallback(controller::submitManualMoonlight) }
 
-    if (overlay.showAddAddressSheet) {
-        val prefill = overlay.addAddressPrefill
-        val editing = prefill?.editingConnectionId != null
-        AddByAddressModalSheet(
-            initialKind = prefill?.kind ?: AddHostTargetKind.SATELLITE,
-            initialHostPort = prefill?.host.orEmpty(),
-            initialUdpPort = prefill?.udpPort.orEmpty(),
-            titleRes = if (editing) R.string.edit_address_title else R.string.dish_custom_connection,
-            submitLabelRes = if (editing) R.string.edit_address_save else R.string.dish_connect,
-            lockKind = editing,
-            onSubmitSatellite = onSubmitSatellite,
-            onSubmitMoonlight = onSubmitMoonlight,
-            onDismiss = { onIntent(ShellIntent.DismissAddAddressSheet) },
-        )
-    }
-    ShellConfirmDialogsLeaf(overlay = overlay, onIntent = onIntent)
-    val streamQualityConnectionId = overlay.streamQualityConnectionId
-    if (streamQualityConnectionId != null) {
-        PcStreamQualityOverlayLeaf(
-            connectionId = streamQualityConnectionId,
-            sources = sources,
-            onDismiss = { onIntent(ShellIntent.DismissPcStreamQuality) },
-        )
+    CompositionLocalProvider(LocalIsHandheld provides isHandheldActive) {
+        if (overlay.showAddAddressSheet) {
+            val prefill = overlay.addAddressPrefill
+            val editing = prefill?.editingConnectionId != null
+            AddByAddressModalSheet(
+                initialKind = prefill?.kind ?: AddHostTargetKind.SATELLITE,
+                initialHostPort = prefill?.host.orEmpty(),
+                initialUdpPort = prefill?.udpPort.orEmpty(),
+                titleRes = if (editing) R.string.edit_address_title else R.string.dish_custom_connection,
+                submitLabelRes = if (editing) R.string.edit_address_save else R.string.dish_connect,
+                lockKind = editing,
+                onSubmitSatellite = onSubmitSatellite,
+                onSubmitMoonlight = onSubmitMoonlight,
+                onDismiss = { onIntent(ShellIntent.DismissAddAddressSheet) },
+            )
+        }
+        ShellConfirmDialogsLeaf(overlay = overlay, onIntent = onIntent)
+        val streamQualityConnectionId = overlay.streamQualityConnectionId
+        if (streamQualityConnectionId != null) {
+            PcStreamQualityOverlayLeaf(
+                connectionId = streamQualityConnectionId,
+                sources = sources,
+                onDismiss = { onIntent(ShellIntent.DismissPcStreamQuality) },
+            )
+        }
     }
 }
 

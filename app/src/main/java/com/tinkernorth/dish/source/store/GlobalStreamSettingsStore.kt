@@ -42,19 +42,19 @@ class GlobalStreamSettingsStore
 
         fun update(settings: StreamQuickSettings) {
             val normalized = settings.normalized()
-            prefs.edit { putString(KEY_DEFAULTS, encodeGlobalStreamSettings(normalized)) }
+            prefs.edit { putString(PREF_DEFAULTS, encodeGlobalStreamSettings(normalized)) }
             setState(normalized)
         }
 
         fun reset() {
             val defaults = StreamQuickSettings()
-            prefs.edit { remove(KEY_DEFAULTS) }
+            prefs.edit { remove(PREF_DEFAULTS) }
             setState(defaults)
         }
 
         companion object {
             const val PREFS_NAME = "dish_global_stream_settings"
-            const val KEY_DEFAULTS = "global_defaults_v1"
+            const val PREF_DEFAULTS = "stream_defaults"
         }
     }
 
@@ -154,5 +154,5 @@ internal fun decodeGlobalStreamSettings(raw: String?): StreamQuickSettings {
 
 private fun loadGlobalStreamSettings(context: Context): StreamQuickSettings {
     val prefs = context.getSharedPreferences(GlobalStreamSettingsStore.PREFS_NAME, Context.MODE_PRIVATE)
-    return decodeGlobalStreamSettings(prefs.getString(GlobalStreamSettingsStore.KEY_DEFAULTS, null))
+    return decodeGlobalStreamSettings(prefs.getString(GlobalStreamSettingsStore.PREF_DEFAULTS, null))
 }

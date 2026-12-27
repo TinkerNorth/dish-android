@@ -81,4 +81,14 @@ class SatelliteHttpClientVerifierTest {
     fun `the connection's socket factory is the handshake's own, not the platform default`() {
         assertNotSame(HttpsURLConnection.getDefaultSSLSocketFactory(), opened(pinRepo()).sslSocketFactory)
     }
+
+    @Test
+    fun `readBoundedBytes returns exact bytes up to maxBytes and null on overflow`() {
+        val exact = ByteArray(16) { it.toByte() }
+        val ok = readBoundedBytes(exact.inputStream(), maxBytes = 16)
+        org.junit.Assert.assertArrayEquals(exact, ok)
+
+        val tooLarge = ByteArray(17) { it.toByte() }
+        assertNull(readBoundedBytes(tooLarge.inputStream(), maxBytes = 16))
+    }
 }

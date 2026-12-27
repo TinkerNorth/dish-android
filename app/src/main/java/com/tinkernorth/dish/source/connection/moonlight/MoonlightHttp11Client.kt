@@ -208,7 +208,8 @@ internal class MoonlightHttp11Client(
             Log.w(TAG, "host answered but not with HTTP: ${lines.firstOrNull()?.take(STATUS_LOG_LEN)}")
             return UNREACHABLE
         }
-        return MoonlightHttpGateway.Reply(status, readBodyBytes(input, parseHeaders(lines), MAX_BODY_BYTES).toString(Charsets.UTF_8))
+        val body = readBodyBytes(input, parseHeaders(lines), MAX_BODY_BYTES) ?: return UNREACHABLE
+        return MoonlightHttpGateway.Reply(status, body.toString(Charsets.UTF_8))
     }
 
     private fun readBinaryReply(
@@ -218,7 +219,7 @@ internal class MoonlightHttp11Client(
         val lines = readHead(input) ?: return UNREACHABLE_BINARY
         val status = parseStatus(lines.firstOrNull()) ?: return UNREACHABLE_BINARY
         val headers = parseHeaders(lines)
-        val bytes = readBodyBytes(input, headers, maxBodyBytes)
+        val bytes = readBodyBytes(input, headers, maxBodyBytes) ?: return UNREACHABLE_BINARY
         return MoonlightHttpGateway.BinaryReply(
             status = status,
             bytes = bytes,
@@ -281,42 +282,56 @@ internal class MoonlightHttp11Client(
     /**
      * Body framing, in the precedence RFC 9112 gives it: chunked wins over
      * Content-Length, and with neither the body runs to the close we asked for.
-     * A body cut short comes back as the bytes that did arrive, under the real
-     * status, exactly as HttpURLConnection would hand it over; the XML parse
-     * above the gateway then rejects it.
+     * Returns null when the response exceeds [maxBytes] (or declares an invalid
+     * or oversized Content-Length) rather than silently truncating or eagerly
+     * allocating an unbounded buffer.
      */
     private fun readBodyBytes(
         input: InputStream,
         headers: Map<String, String>,
         maxBytes: Int,
-    ): ByteArray {
+    ): ByteArray? {
         val chunked = headers[TRANSFER_ENCODING]?.contains(CHUNKED, ignoreCase = true) == true
-        val declared = headers[CONTENT_LENGTH]?.toIntOrNull()
+        val rawLength = headers[CONTENT_LENGTH]
         return when {
             chunked -> readChunked(input, maxBytes)
-            declared != null -> readExactly(input, declared.coerceIn(0, maxBytes))
+            rawLength != null -> readContentLengthBody(input, rawLength, maxBytes)
             else -> readToEnd(input, maxBytes)
         }
+    }
+
+    private fun readContentLengthBody(
+        input: InputStream,
+        rawLength: String,
+        maxBytes: Int,
+    ): ByteArray? {
+        val declared = rawLength.trim().toLongOrNull() ?: return null
+        if (declared < 0L || declared > maxBytes.toLong()) return null
+        return readBoundedExactly(input, declared.toInt())
     }
 
     /** Sunshine sends Content-Length today; this keeps a chunked host working. */
     private fun readChunked(
         input: InputStream,
         maxBytes: Int,
-    ): ByteArray {
+    ): ByteArray? {
         val out = ByteArrayOutputStream()
-        while (out.size() < maxBytes) {
-            // A chunk header is the hex size, optionally followed by ";extension".
+        val buf = ByteArray(COPY_BUFFER)
+        var done = false
+        while (!done) {
             val size =
                 readLine(input)
                     ?.substringBefore(';')
                     ?.trim()
-                    ?.toIntOrNull(HEX)
-                    ?: break
-            if (size <= 0) break // the terminating 0-chunk, or a size we cannot read
-            val remaining = (maxBytes - out.size()).coerceAtLeast(0)
-            out.write(readExactly(input, size.coerceAtMost(remaining)))
-            readLine(input) // the CRLF that closes the chunk
+                    ?.toLongOrNull(HEX)
+            if (size == null || size <= 0L) {
+                done = true
+            } else {
+                val room = maxBytes.toLong() - out.size().toLong()
+                if (size > room) return null
+                copyBounded(input, out, buf, size.toInt())
+                readLine(input) // the CRLF that closes the chunk
+            }
         }
         return out.toByteArray()
     }
@@ -332,29 +347,43 @@ internal class MoonlightHttp11Client(
         return null
     }
 
-    private fun readExactly(
+    private fun readBoundedExactly(
         input: InputStream,
         count: Int,
     ): ByteArray {
-        val out = ByteArray(count)
-        var filled = 0
-        while (filled < count) {
-            val n = input.read(out, filled, count - filled)
-            if (n < 0) return out.copyOf(filled) // truncated; hand back what arrived
-            filled += n
+        val out = ByteArrayOutputStream(minOf(count, COPY_BUFFER))
+        val buf = ByteArray(COPY_BUFFER)
+        copyBounded(input, out, buf, count)
+        return out.toByteArray()
+    }
+
+    private fun copyBounded(
+        input: InputStream,
+        out: ByteArrayOutputStream,
+        buf: ByteArray,
+        count: Int,
+    ) {
+        var remaining = count
+        while (remaining > 0) {
+            val n = input.read(buf, 0, minOf(buf.size, remaining))
+            if (n < 0) break
+            out.write(buf, 0, n)
+            remaining -= n
         }
-        return out
     }
 
     private fun readToEnd(
         input: InputStream,
         maxBytes: Int,
-    ): ByteArray {
+    ): ByteArray? {
         val out = ByteArrayOutputStream()
         val chunk = ByteArray(COPY_BUFFER)
-        while (out.size() < maxBytes) {
-            val n = input.read(chunk, 0, minOf(chunk.size, maxBytes - out.size()))
+        var total = 0L
+        while (true) {
+            val n = input.read(chunk)
             if (n < 0) break
+            total += n
+            if (total > maxBytes.toLong()) return null
             out.write(chunk, 0, n)
         }
         return out.toByteArray()
@@ -375,7 +404,7 @@ internal class MoonlightHttp11Client(
         const val MAX_LINE_BYTES = 1024
         const val MAX_BODY_BYTES = 1024 * 1024
         const val MAX_BINARY_BODY_BYTES = 4 * 1024 * 1024
-        const val COPY_BUFFER = 8 * 1024
+        const val COPY_BUFFER = 16 * 1024
         const val CONTENT_LENGTH = "content-length"
         const val TRANSFER_ENCODING = "transfer-encoding"
         const val ETAG_HEADER = "etag"

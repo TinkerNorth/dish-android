@@ -53,7 +53,6 @@ import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishCardGroupPosition
 import com.tinkernorth.dish.ui.kit.DishCollapsingExpandedTitle
 import com.tinkernorth.dish.ui.kit.DishEyebrow
-import com.tinkernorth.dish.ui.kit.DishList
 import com.tinkernorth.dish.ui.kit.DishMediumTopAppBarContainer
 import com.tinkernorth.dish.ui.kit.DishPrimaryButton
 import com.tinkernorth.dish.ui.kit.DishSegmentOption
@@ -107,7 +106,7 @@ data class SettingsScreenUi(
     val layoutMode: LayoutModePreference = LayoutModePreference.AUTO,
     val globalStreamSettings: StreamQuickSettings = StreamQuickSettings(),
     val autoDisplaySummary: String = "",
-    val supportedRefreshPresetsHz: DishList<Int> = StreamCapabilitiesUi.DEFAULT_REFRESH_PRESETS,
+    val localStreamCapabilities: StreamCapabilitiesUi = StreamCapabilitiesUi(chroma444Supported = false, pyrowaveSupported = false),
 )
 
 @Immutable
@@ -352,7 +351,7 @@ private fun LazyListScope.settingsSectionsForPlatform(
         SettingsStreamDefaultsCard(
             settings = ui.globalStreamSettings,
             autoDisplaySummary = ui.autoDisplaySummary,
-            supportedRefreshPresetsHz = ui.supportedRefreshPresetsHz,
+            capabilities = ui.localStreamCapabilities,
             onIntent = onIntent,
         )
     }

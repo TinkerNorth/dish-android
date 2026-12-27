@@ -3,14 +3,19 @@
 
 package com.tinkernorth.dish.repository
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -145,6 +150,116 @@ class AppArtRepositoryTest {
                 dir.deleteRecursively()
             }
         }
+
+    @Test
+    fun `memoryKey includes expectedEtag so updated Satellite artwork never serves stale memory bitmaps`() =
+        runBlocking {
+            val dir = Files.createTempDirectory("dish-art-etag-mem").toFile()
+            try {
+                val transport = FakeArtTransport(AppArtFetchResult(HttpURLConnection.HTTP_OK, fakePng, "\"v1\""))
+                val mem = LinkedHashMap<String, ByteArray>()
+                val engine =
+                    AppArtCacheEngine(
+                        cacheDir = dir,
+                        transport = transport,
+                        decoder = FakeArtDecoder(validateHeader = true),
+                        ioDispatcher = Dispatchers.IO,
+                        memoryGet = mem::get,
+                        memoryPut = mem::put,
+                        memoryClear = mem::clear,
+                    )
+
+                // Warm both memory and disk with v1.
+                val first = engine.load("pc-1", "game-1", "cover", expectedEtag = "\"v1\"")
+                assertArrayEquals(fakePng, first)
+                assertNotNull(engine.peekMemory("pc-1", "game-1", "cover", expectedEtag = "\"v1\""))
+                assertNull(engine.peekMemory("pc-1", "game-1", "cover", expectedEtag = "\"v2\""))
+
+                // Update artwork on server to v2 without clearing memory: must NOT serve stale v1 from memory.
+                transport.reply = AppArtFetchResult(HttpURLConnection.HTTP_OK, fakePngV2, "\"v2\"")
+                val second = engine.load("pc-1", "game-1", "cover", expectedEtag = "\"v2\"")
+                assertArrayEquals(fakePngV2, second)
+                assertEquals(2, transport.calls.get())
+
+                // Pipe characters inside host/app identifiers never collide in memory or disk keys.
+                assertNotEquals(
+                    engine.memoryKey("a|b", "c", "cover", "\"e\"", 420, 630),
+                    engine.memoryKey("a", "b|c", "cover", "\"e\"", 420, 630),
+                )
+                assertNotEquals(
+                    engine.diskKey("pc-1", "a|b", "c"),
+                    engine.diskKey("pc-1", "a", "b|c"),
+                )
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
+
+    @Test
+    fun `cancelling leader fetch rethrows CancellationException and never hangs awaiting siblings`() =
+        runBlocking {
+            val dir = Files.createTempDirectory("dish-art-cancel").toFile()
+            try {
+                val firstStarted = CompletableDeferred<Unit>()
+                val releaseFirst = CompletableDeferred<Unit>()
+                val calls = AtomicInteger(0)
+                val transport = CancellableArtTransport(firstStarted, releaseFirst, calls, fakePngV2)
+                val mem = LinkedHashMap<String, ByteArray>()
+                val engine =
+                    AppArtCacheEngine(
+                        cacheDir = dir,
+                        transport = transport,
+                        decoder = FakeArtDecoder(validateHeader = true),
+                        ioDispatcher = Dispatchers.IO,
+                        memoryGet = mem::get,
+                        memoryPut = mem::put,
+                        memoryClear = mem::clear,
+                    )
+
+                var leaderCancelled = false
+                val leader =
+                    async {
+                        try {
+                            engine.load("pc-1", "game-9", "cover", expectedEtag = "\"v2\"")
+                        } catch (e: CancellationException) {
+                            leaderCancelled = true
+                            throw e
+                        }
+                    }
+                firstStarted.await()
+                val sibling = async { engine.load("pc-1", "game-9", "cover", expectedEtag = "\"v2\"") }
+                delay(25L)
+                leader.cancelAndJoin()
+                assertTrue("Leader cancellation must propagate cleanly", leaderCancelled)
+
+                val siblingBytes = withTimeout(3_000L) { sibling.await() }
+                assertArrayEquals(fakePngV2, siblingBytes)
+                assertEquals(2, calls.get())
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
+}
+
+private class CancellableArtTransport(
+    private val firstStarted: CompletableDeferred<Unit>,
+    private val releaseFirst: CompletableDeferred<Unit>,
+    private val calls: AtomicInteger,
+    private val payload: ByteArray,
+) : AppArtTransport {
+    override suspend fun fetch(
+        hostId: String,
+        appId: String,
+        variant: String,
+        etag: String?,
+    ): AppArtFetchResult {
+        val attempt = calls.incrementAndGet()
+        if (attempt == 1) {
+            firstStarted.complete(Unit)
+            releaseFirst.await()
+        }
+        return AppArtFetchResult(HttpURLConnection.HTTP_OK, payload, "\"v2\"")
+    }
 }
 
 private class FakeArtTransport(

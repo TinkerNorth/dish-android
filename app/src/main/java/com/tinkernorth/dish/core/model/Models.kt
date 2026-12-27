@@ -271,6 +271,15 @@ data class ServerHostDisplayDto(
 )
 
 @Serializable
+data class ServerHostEncoderDto(
+    val codec: String = "",
+    val maxWidth: Int = 0,
+    val maxHeight: Int = 0,
+    val hdr10: Boolean = false,
+    val chroma444: Boolean = false,
+)
+
+@Serializable
 data class ServerHostScreenDto(
     val supported: Boolean = false,
     val available: Boolean = false,
@@ -288,6 +297,17 @@ data class ServerHostScreenDto(
     val encoderName: String? = null,
     val softwareEncoder: Boolean? = null,
     val displays: List<ServerHostDisplayDto> = emptyList(),
+    // Additive D-103 host stream capability fields (null on pre-D-103 Satellites).
+    val codecs: List<String>? = null,
+    val encoders: List<ServerHostEncoderDto>? = null,
+    val chroma444: Boolean? = null,
+    val pyrowave: Boolean? = null,
+    val virtualDisplayMaxWidth: Int? = null,
+    val virtualDisplayMaxHeight: Int? = null,
+    val virtualDisplayMaxRefreshHz: Int? = null,
+    val physicalMaxRefreshHz: Int? = null,
+    val liveReconfigureSupported: Boolean? = null,
+    val pacingModes: List<String>? = null,
 )
 
 @Serializable

@@ -88,6 +88,9 @@ class PictureDecoder {
     virtual bool setHdrStaticInfo(const uint8_t* /*data*/, size_t /*len*/) noexcept {
         return false;
     }
+    // Tracks the latest effective stream FPS so HDR10 <-> SDR decoder restarts and surface moves
+    // reapply the current frame rate rather than reverting to the initial stream FPS.
+    virtual void setFrameRate(int32_t /*fps*/) noexcept {}
     virtual bool decode(int32_t input, const ReadyFrame& frame) = 0;
     // Gives the output back, shown now or not at all.
     virtual bool release(int32_t output, bool show) = 0;

@@ -170,17 +170,13 @@ internal class PcScreenSession(
             stage.held?.viewer?.setPicturePacing(resolved.effective.pacing.nativeCode)
             val open = openStream ?: return@withLock ScreenResult.NO_VIEWER
             val description = describeThisViewer() ?: return@withLock ScreenResult.NO_VIEWER
-            val sessionModeWire =
-                resolved.effective.sessionMode
-                    .takeIf { it != StreamSessionModePreference.AUTO }
-                    ?.wire
             val body =
                 ScreenWriteDto(
                     video = if (open.video != null) PLACE_SELF else null,
                     keep = open.id,
                     viewer = description,
-                    sessionMode = sessionModeWire,
-                    quickSettings = resolved.toWireQuickSettings(includeAutoResetBitrate = true),
+                    sessionMode = resolved.effective.sessionMode.wire,
+                    quickSettings = resolved.toWireQuickSettings(includeAutoResets = true),
                 )
             putRightAfter(settle(links.api.write(id, body)))
         }
@@ -222,7 +218,7 @@ internal class PcScreenSession(
             keep = if (mayKeep) streamToKeep(wish) else null,
             viewer = description,
             sessionMode = sessionModeWire,
-            quickSettings = resolved?.toWireQuickSettings(includeAutoResetBitrate = false),
+            quickSettings = resolved?.toWireQuickSettings(includeAutoResets = false),
         )
     }
 
@@ -299,7 +295,9 @@ internal class PcScreenSession(
         val now = access
         if (now != null && now.grant.granted) links.native.setScreenEpoch(now.handle, true, state.epoch)
         if (state.apps.isNotEmpty()) {
-            links.rememberedApps?.put(RememberedScreenApps(id, state.apps.map { it.toRememberedScreenApp() }))
+            links.rememberedApps?.put(
+                RememberedScreenApps(id, state.apps.filterNot { it.hidden }.map { it.toRememberedScreenApp() }),
+            )
         }
         links.screens.update(id, now?.grant ?: ScreenGrant.NotAsked) { it.copy(state = state) }
         followTheStream(state.stream)
@@ -320,6 +318,10 @@ internal class PcScreenSession(
     private fun keep(stream: ScreenStream) {
         if (stream.hasSound != openStream?.hasSound) stage.held?.viewer?.setSound(stream.hasSound)
         if (openStream?.video != null && stream.video == null) stage.held?.viewer?.dropPicture()
+        val nextFps = stream.video?.fps ?: 0
+        if (nextFps > 0 && nextFps != openStream?.video?.fps) {
+            stage.held?.viewer?.setPictureFrameRate(nextFps)
+        }
         stage.note { it.copy(open = stream) }
         publish { it?.copy(picture = stream.video, sound = stream.hasSound) }
     }

@@ -994,6 +994,7 @@ bool MoonlightMediaViewer::start(const MoonlightViewerConfig& config,
     dish_screen::PictureConfig picCfg = config_.current();
     picCfg.hdrOverride = dish_screen::HdrOverrideMode::FollowStream;
     picCfg.hasHdrStaticInfo = false;
+    picCfg.targetFps = 0U;
     picCfg.hdrStaticInfo.fill(0);
     config_.publish(picCfg);
 

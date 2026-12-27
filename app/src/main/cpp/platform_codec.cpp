@@ -172,6 +172,11 @@ bool PlatformCodec::setHdrStaticInfo(const uint8_t* const data, const size_t len
     return format_.hdr10;
 }
 
+void PlatformCodec::setFrameRate(const int32_t framesPerSecond) noexcept {
+    if (framesPerSecond <= 0) return;
+    format_.framesPerSecond = framesPerSecond;
+}
+
 bool PlatformCodec::create() {
     codec_ = AMediaCodec_createCodecByName(format_.decoderName.c_str());
     return codec_ != nullptr;

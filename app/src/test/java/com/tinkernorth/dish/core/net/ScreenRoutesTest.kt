@@ -38,9 +38,9 @@ class ScreenRoutesTest {
         assertEquals(
             """{"app":"steamBigPicture","video":"self","keep":2915131307,"viewer":{"port":50734,""" +
                 """"salt":"0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",""" +
-                """"video":[{"codec":"hevc","maxWidth":3840,"maxHeight":2160,"maxFps":120,"hdr10":false}],""" +
+                """"video":[{"codec":"hevc","maxWidth":3840,"maxHeight":2160,"maxFps":120,"hdr10":false,"chroma":["420"]}],""" +
                 """"display":{"width":2400,"height":1080,"refreshHz":120,"hdr10":false},"audio":{"codecs":["opus"],"maxChannels":2},""" +
-                """"aead":["aes256gcm","chacha20poly1305"],"link":"wifi"}}""",
+                """"aead":["aes256gcm","chacha20poly1305"],"link":"wifi","liveCodecSwitch":false}}""",
             screenWriteBody(ScreenWriteDto(app = "steamBigPicture", video = "self", keep = 2_915_131_307, viewer = viewer)),
         )
     }
@@ -64,11 +64,11 @@ class ScreenRoutesTest {
             )
         assertEquals(
             """{"video":"self","viewer":{"port":50734,"salt":"${"0b".repeat(16)}",""" +
-                """"video":[{"codec":"hevc","maxWidth":3840,"maxHeight":2160,"maxFps":120,"hdr10":true},""" +
-                """{"codec":"h264","maxWidth":1920,"maxHeight":1080,"maxFps":60,"hdr10":false}],""" +
+                """"video":[{"codec":"hevc","maxWidth":3840,"maxHeight":2160,"maxFps":120,"hdr10":true,"chroma":["420"]},""" +
+                """{"codec":"h264","maxWidth":1920,"maxHeight":1080,"maxFps":60,"hdr10":false,"chroma":["420"]}],""" +
                 """"display":{"width":2560,"height":1440,"refreshHz":120,"hdr10":true,"maxLuminanceNits":1000},""" +
                 """"audio":{"codecs":["opus"],"maxChannels":2},"aead":["aes256gcm","chacha20poly1305"],""" +
-                """"link":"ethernet","cursor":true}}""",
+                """"link":"ethernet","cursor":true,"liveCodecSwitch":false}}""",
             screenWriteBody(ScreenWriteDto(video = "self", viewer = viewer)),
         )
     }

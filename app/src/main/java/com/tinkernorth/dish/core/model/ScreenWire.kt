@@ -200,7 +200,7 @@ data class ViewerVideoDto(
     val maxHeight: Int,
     val maxFps: Int,
     val hdr10: Boolean = false,
-    val chroma444: Boolean? = null,
+    val chroma: List<String> = listOf(StreamChromaPreference.YUV_420.wire),
 )
 
 @Serializable
@@ -237,6 +237,7 @@ data class ViewerDto(
     val aead: List<String>,
     val link: String,
     val cursor: Boolean? = null,
+    val liveCodecSwitch: Boolean = false,
 )
 
 /**
@@ -269,26 +270,35 @@ data class ScreenWriteDto(
     val quickSettings: ScreenQuickSettingsDto? = null,
 )
 
-/** Converts resolved client stream settings into Satellite Protocol 7's `quickSettings` object. */
-fun ResolvedStreamSettings.toWireQuickSettings(includeAutoResetBitrate: Boolean = false): ScreenQuickSettingsDto {
+/**
+ * Converts resolved client stream settings into Satellite Protocol 7's `quickSettings` object.
+ * When [includeAutoResets] is true (live updates via `keep`), emits explicit Satellite reset
+ * sentinels (`0` / `"auto"`) for every resettable knob so clearing an earlier override takes effect.
+ */
+fun ResolvedStreamSettings.toWireQuickSettings(includeAutoResets: Boolean = false): ScreenQuickSettingsDto {
     val s = effective
     val explicitWidth =
         when (s.resolution) {
-            StreamResolutionPreset.AUTO -> null
+            StreamResolutionPreset.AUTO -> if (includeAutoResets) 0 else null
             StreamResolutionPreset.NATIVE -> targetWidth
             else -> s.resolution.width
         }
     val explicitHeight =
         when (s.resolution) {
-            StreamResolutionPreset.AUTO -> null
+            StreamResolutionPreset.AUTO -> if (includeAutoResets) 0 else null
             StreamResolutionPreset.NATIVE -> targetHeight
             else -> s.resolution.height
         }
-    val maxFps = s.refreshRateHz.takeIf { it > 0 }
+    val maxFps =
+        when {
+            s.refreshRateHz > 0 -> s.refreshRateHz
+            includeAutoResets -> 0
+            else -> null
+        }
     val maxBitrateKbps =
         when {
             s.bitrateMbps > 0 -> s.bitrateMbps * 1000
-            includeAutoResetBitrate -> 0
+            includeAutoResets -> 0
             else -> null
         }
     val hdrWire =
@@ -297,11 +307,17 @@ fun ResolvedStreamSettings.toWireQuickSettings(includeAutoResetBitrate: Boolean 
             StreamHdrPreference.ON -> "hdr10"
             StreamHdrPreference.OFF -> "sdr"
         }
-    val codecWire = s.codec.takeIf { it != StreamCodecPreference.AUTO }?.wire
+    val codecWire =
+        when {
+            s.codec != StreamCodecPreference.AUTO -> s.codec.wire
+            includeAutoResets -> StreamCodecPreference.AUTO.wire
+            else -> null
+        }
+    val audioChannelsWire = s.audioChannels.channels ?: if (includeAutoResets) 0 else null
     val displayStratWire =
         when {
             s.displayStrategy != StreamDisplayStrategyPreference.AUTO -> s.displayStrategy.wire
-            includeAutoResetBitrate -> StreamDisplayStrategyPreference.AUTO.wire
+            includeAutoResets -> StreamDisplayStrategyPreference.AUTO.wire
             else -> null
         }
     return ScreenQuickSettingsDto(
@@ -312,7 +328,7 @@ fun ResolvedStreamSettings.toWireQuickSettings(includeAutoResetBitrate: Boolean 
         hdr = hdrWire,
         codec = codecWire,
         chroma = s.chroma.wire,
-        audioChannels = s.audioChannels.channels,
+        audioChannels = audioChannelsWire,
         pacingMode = s.pacing.wire,
         displayStrategy = displayStratWire,
     )
@@ -422,7 +438,7 @@ private fun screenAppOf(dto: ScreenAppDto): ScreenApp {
 internal fun screenStateOf(dto: ScreenStateDto): ScreenState =
     ScreenState(
         epoch = dto.epoch,
-        apps = dto.apps.filter { it.id.isNotEmpty() }.map(::screenAppOf),
+        apps = dto.apps.filter { it.id.isNotEmpty() && !it.hidden }.map(::screenAppOf),
         app = dto.app?.takeIf { it.id.isNotEmpty() }?.let { CurrentApp(it.id, starting = it.state == STARTING) },
         video = placeOf(dto.video.on, dto.video.target, dto.video.name, dto.video.sentBy),
         audio = soundOf(dto.audio),

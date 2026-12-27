@@ -421,6 +421,46 @@ class MoonlightHttp11ClientTest {
         assertEquals("hi", reply.body)
     }
 
+    @Test
+    fun `getBytes rejects oversized Content-Length, above Int_MAX_VALUE Content-Length, chunked, and unbounded streams`() {
+        // Declared Content-Length exceeding maxBodyBytes is rejected without truncation.
+        val oversizedDeclared = host { it.send("HTTP/1.1 200 OK\r\nContent-Length: 1025\r\n\r\n" + "a".repeat(1025)) }
+        val r1 = client().getBytes(oversizedDeclared, maxBodyBytes = 1024)
+        assertEquals(0, r1.status)
+        assertEquals(0, r1.bytes.size)
+        server.close()
+
+        // Declared Content-Length > Int.MAX_VALUE is rejected immediately without allocating.
+        val hugeDeclared = host { it.send("HTTP/1.1 200 OK\r\nContent-Length: 5000000000\r\n\r\nabc") }
+        val r2 = client().getBytes(hugeDeclared, maxBodyBytes = 1024)
+        assertEquals(0, r2.status)
+        assertEquals(0, r2.bytes.size)
+        server.close()
+
+        // Oversized chunked response is rejected without silently truncating.
+        val oversizedChunked =
+            host {
+                it.send("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n10\r\n0123456789abcdef\r\n1\r\nx\r\n0\r\n\r\n")
+            }
+        val r3 = client().getBytes(oversizedChunked, maxBodyBytes = 16)
+        assertEquals(0, r3.status)
+        assertEquals(0, r3.bytes.size)
+        server.close()
+
+        // Oversized EOF-delimited stream is rejected rather than truncated.
+        val oversizedUnbounded = host { it.send("HTTP/1.1 200 OK\r\n\r\n" + "z".repeat(17)) }
+        val r4 = client().getBytes(oversizedUnbounded, maxBodyBytes = 16)
+        assertEquals(0, r4.status)
+        assertEquals(0, r4.bytes.size)
+        server.close()
+
+        // Exact maxBodyBytes boundary succeeds cleanly.
+        val exactBoundary = host { it.send("HTTP/1.1 200 OK\r\nContent-Length: 16\r\n\r\n0123456789abcdef") }
+        val r5 = client().getBytes(exactBoundary, maxBodyBytes = 16)
+        assertEquals(200, r5.status)
+        assertEquals(16, r5.bytes.size)
+    }
+
     private companion object {
         const val TIMEOUT = 4_000
         const val READ_TIMEOUT_SHORT = 300

@@ -106,6 +106,8 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
     private val pipChangeListener = Consumer<PictureInPictureModeChangedInfo> { info -> handlePipChange(info.isInPictureInPictureMode) }
 
     private var currentVideo: StreamVideo? = null
+    private var lastNegotiatedVideo: StreamVideo? = null
+    private val formatTransitionGuard = LiveFormatTransitionGuard()
     private var activeHdrColorMode: Boolean = false
     private var attachedSurface: Surface? = null
     private var hadPicture: Boolean = false
@@ -146,7 +148,14 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
                 parsePlayLayer(savedLayer ?: intent.getStringExtra(EXTRA_PLAY_LAYER))
             }
         installOverlay(initialLayer)
-        quickSettings = createPlayQuickSettingsController(this, connectionId, isMoonlightSession, overlay)
+        quickSettings =
+            createPlayQuickSettingsController(
+                activity = this,
+                connectionId = connectionId,
+                isMoonlight = isMoonlightSession,
+                overlay = overlay,
+                onLiveFormatReconfigure = ::onLiveFormatReconfigureStarted,
+            )
         inputBridge =
             PlaySurfaceInputBridge(
                 connectionId = connectionId,
@@ -335,6 +344,15 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         }
     }
 
+    private fun onLiveFormatReconfigureStarted(resolved: com.tinkernorth.dish.core.model.ResolvedStreamSettings) {
+        formatTransitionGuard.beginTransition(
+            expectedWidth = resolved.targetWidth,
+            expectedHeight = resolved.targetHeight,
+            expectedHdr10 = resolved.hdr10Enabled,
+            nowMs = SystemClock.uptimeMillis(),
+        )
+    }
+
     private fun openStreamQualityOverlay() {
         if (::quickSettings.isInitialized) quickSettings.open(binding.playQuickSettingsContainer)
     }
@@ -352,6 +370,15 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         val picture = viewing?.picture
         if (picture != null) {
             hadPicture = true
+            if (videoFormatChanged(lastNegotiatedVideo, picture)) {
+                formatTransitionGuard.beginTransition(
+                    expectedWidth = picture.width,
+                    expectedHeight = picture.height,
+                    expectedHdr10 = picture.isHdr10,
+                    nowMs = SystemClock.uptimeMillis(),
+                )
+            }
+            lastNegotiatedVideo = picture
             updateVideoGeometryAndRate(picture)
             trackSoundNotices(screen)
         }
@@ -427,13 +454,16 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         val phase = status?.phase ?: viewing?.phase ?: ViewerPhase.OPENING
         val hostHides = status?.hostHidesItsScreen ?: viewing?.hostHidesItsScreen ?: false
         val hasMeasuredFrames = (status?.numbers?.framesShown ?: 0L) > 0L
+        val suppressStaleFormat = formatTransitionGuard.shouldSuppressStaleDecoderFormat(status, nowMs)
         val hdr10 =
-            if (hasMeasuredFrames && status != null) {
+            if (hasMeasuredFrames && status != null && !suppressStaleFormat) {
                 status.hdr10Active
             } else {
                 viewing?.picture?.isHdr10 ?: currentVideo?.isHdr10 == true
             }
-        syncLiveDecodedFormat(status, hdr10)
+        if (!suppressStaleFormat) {
+            syncLiveDecodedFormat(status, hdr10)
+        }
         applyWindowColorMode(hdr10)
         overlay.updateState(
             screen = screen,
@@ -453,6 +483,15 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         val base = currentVideo ?: return
         val next = resolveLiveDecodedVideo(base, status, hdr10)
         if (next != base) updateVideoGeometryAndRate(next)
+    }
+
+    private fun videoFormatChanged(
+        previous: StreamVideo?,
+        next: StreamVideo,
+    ): Boolean {
+        if (previous == null) return false
+        val sizeChanged = previous.width != next.width || previous.height != next.height
+        return sizeChanged || previous.isHdr10 != next.isHdr10
     }
 
     private fun updateVideoGeometryAndRate(video: StreamVideo) {

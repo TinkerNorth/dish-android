@@ -526,4 +526,53 @@ class CapabilityTest {
         val legacyOmitted = hostFeaturesFromServerCapabilities(ServerCapabilitiesDto())
         assertFalse(legacyOmitted.backendUnavailable)
     }
+
+    @Test
+    fun `fromServerCapabilities parses D-103 host screen codecs, encoders, virtual display envelope, liveReconfigure, and pacingModes`() {
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val raw =
+            """
+            {
+              "protocolVersion": 7,
+              "host": {
+                "catalog": { "supported": true },
+                "screen": {
+                  "supported": true,
+                  "available": true,
+                  "hdr10Supported": true,
+                  "codecs": ["hevc", "h264"],
+                  "encoders": [
+                    { "codec": "hevc", "maxWidth": 3840, "maxHeight": 2160, "hdr10": true, "chroma444": false },
+                    { "codec": "h264", "maxWidth": 3840, "maxHeight": 2160, "hdr10": false, "chroma444": false }
+                  ],
+                  "chroma444": false,
+                  "pyrowave": false,
+                  "virtualDisplayMaxWidth": 3840,
+                  "virtualDisplayMaxHeight": 2160,
+                  "virtualDisplayMaxRefreshHz": 240,
+                  "physicalMaxRefreshHz": 144,
+                  "liveReconfigureSupported": false,
+                  "pacingModes": ["lowest_latency", "balanced"]
+                }
+              }
+            }
+            """.trimIndent()
+        val caps = json.decodeFromString(ServerCapabilitiesDto.serializer(), raw)
+        val features = hostFeaturesFromServerCapabilities(caps)
+        val pipeline = features.screenPipeline
+        assertTrue(pipeline != null)
+        assertEquals(listOf("hevc", "h264"), pipeline?.codecs)
+        assertEquals(2, pipeline?.encoders?.size)
+        assertTrue(pipeline?.hdr10Supported == true)
+        assertFalse(pipeline?.hdr10ExplicitlyUnsupported == true)
+        assertEquals(false, pipeline?.chroma444)
+        assertEquals(false, pipeline?.pyrowave)
+        assertEquals(true, pipeline?.virtualDisplaySupported)
+        assertEquals(3840, pipeline?.virtualDisplayMaxWidth)
+        assertEquals(2160, pipeline?.virtualDisplayMaxHeight)
+        assertEquals(240, pipeline?.virtualDisplayMaxRefreshHz)
+        assertEquals(144, pipeline?.physicalMaxRefreshHz)
+        assertEquals(false, pipeline?.liveReconfigureSupported)
+        assertEquals(listOf("lowest_latency", "balanced"), pipeline?.pacingModes)
+    }
 }

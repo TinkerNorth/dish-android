@@ -112,12 +112,13 @@ class AppLibrarySortingAndFilterTest {
 
     @Test
     fun `Moonlight resume URL carries live mode, refreshRateX100, hdrMode, surroundAudioInfo, and virtualDisplay`() {
+        val syntheticKeyHex = ByteArray(16) { it.toByte() }.joinToString("") { "%02x".format(it) }
         val url =
             resume(
                 address = "10.0.0.5",
                 httpsPort = 47984,
                 uniqueId = "dish-1",
-                rikeyHex = "00112233445566778899aabbccddeeff",
+                rikeyHex = syntheticKeyHex,
                 rikeyId = 7,
                 mode = "3840x2160x120",
                 options =

@@ -72,3 +72,13 @@ regexes = [
     '''^c4c2b0af90be914f70d0fe44bd177601b8c9d7acd2d7103bb640ed22c6f06e7c$''',
     '''^7de7cdc440f47cd12f04464deedbb7dd14a5d6a75a388127925909534af80cfa$''',
 ]
+
+[[allowlists]]
+description = "Superseded PR #335 commit false positives (SharedPreferences key name and synthetic counting hex test fixture, both removed in follow-up commit; scoped strictly to that commit and those exact two literals)."
+condition = "AND"
+commits = [
+    '''dcd3780d6237d24e0f4cad51162304c27e454c20''',
+]
+regexes = [
+    '''^(global_defaults_v1|00112233445566778899aabbccddeeff)$''',
+]

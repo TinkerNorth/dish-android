@@ -114,6 +114,12 @@ object ScreenNative {
         pacingCode: Int,
     )
 
+    // Updates live target FPS via lock-free mailbox so decoder restarts keep the latest frame rate.
+    external fun setPictureFrameRate(
+        handle: Int,
+        fps: Int,
+    )
+
     // Stops the picture thread and frees FrameStore buffers on a kept stream that transitioned to
     // sound-only, keeping audio flowing uninterrupted on the same socket.
     external fun dropPicture(handle: Int)

@@ -8,6 +8,7 @@ import com.tinkernorth.dish.core.model.StreamQuickSettings
 import com.tinkernorth.dish.core.model.StreamSettingsOverride
 import com.tinkernorth.dish.core.model.resolveStreamSettings
 import com.tinkernorth.dish.core.model.sparseOverrideFrom
+import com.tinkernorth.dish.source.screen.DecoderFacts
 import com.tinkernorth.dish.source.screen.PanelFacts
 import com.tinkernorth.dish.source.screen.ViewerDeviceSource
 import kotlinx.coroutines.flow.StateFlow
@@ -33,6 +34,8 @@ class StreamSettingsRepository
         val panelState: StateFlow<PanelFacts> get() = deviceSource.panelState
 
         fun currentPanel(): PanelFacts = deviceSource.panel()
+
+        fun currentDecoders(panel: PanelFacts = deviceSource.panelState.value): List<DecoderFacts> = deviceSource.decoders(panel)
 
         fun resolve(
             hostId: String?,
@@ -61,24 +64,37 @@ class StreamSettingsRepository
             )
         }
 
-        /** Promotes live-session settings into Tier 3 Per-Game sparse overrides relative to Tier 1+2. */
+        /**
+         * Promotes only the explicitly edited [liveOverride] into Tier 3 Per-Game sparse overrides,
+         * merged over any existing Per-Game sparse override and re-sparsified against Tier 1+2.
+         */
         fun saveLiveForGame(
             hostId: String,
             appId: String,
-            liveEffective: StreamQuickSettings,
+            liveOverride: StreamSettingsOverride,
         ) {
+            val existingPerGame = perGameStore.overrideFor(hostId, appId)
+            val merged = liveOverride.normalized().mergedOver(existingPerGame)
             val parent = resolve(hostId = hostId, appId = null).effective
-            val sparse = sparseOverrideFrom(desired = liveEffective, parent = parent)
+            val effective = resolveStreamSettings(global = parent, perGame = merged).effective
+            val sparse = sparseOverrideFrom(desired = effective, parent = parent)
             perGameStore.update(hostId, appId, sparse)
         }
 
-        /** Promotes live-session settings into Tier 2 Per-PC sparse overrides relative to Tier 1 Global. */
+        /**
+         * Promotes only the explicitly edited [liveOverride] into Tier 2 Per-PC sparse overrides,
+         * merged over any existing Per-PC sparse override and re-sparsified against Tier 1 Global.
+         * Active Per-Game overrides are never flattened into the Per-PC store.
+         */
         fun saveLiveForPc(
             hostId: String,
-            liveEffective: StreamQuickSettings,
+            liveOverride: StreamSettingsOverride,
         ) {
+            val existingPerPc = perPcStore.overrideForHost(hostId)
+            val merged = liveOverride.normalized().mergedOver(existingPerPc)
             val global = globalStore.state.value
-            val sparse = sparseOverrideFrom(desired = liveEffective, parent = global)
+            val effective = resolveStreamSettings(global = global, perPc = merged).effective
+            val sparse = sparseOverrideFrom(desired = effective, parent = global)
             perPcStore.updateOverride(hostId, sparse)
         }
     }

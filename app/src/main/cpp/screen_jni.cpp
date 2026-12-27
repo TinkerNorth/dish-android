@@ -361,6 +361,13 @@ JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_setPictur
     viewer->setPicturePacing(static_cast<PacingMode>(clamped));
 }
 
+JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_setPictureFrameRate(
+    JNIEnv*, jobject, jint handle, jint fps) {
+    const auto viewer = viewers().find(handle);
+    if (!viewer || fps <= 0) return;
+    viewer->setPictureFrameRate(static_cast<uint32_t>(fps));
+}
+
 JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_dropPicture(JNIEnv*, jobject,
                                                                                    jint handle) {
     if (const auto viewer = viewers().find(handle)) viewer->dropPicture();

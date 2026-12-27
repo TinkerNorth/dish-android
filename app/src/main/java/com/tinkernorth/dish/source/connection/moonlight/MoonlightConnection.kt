@@ -29,6 +29,7 @@ import com.tinkernorth.dish.core.net.moonlight.touchNorm
 import com.tinkernorth.dish.source.connection.TelemetrySink
 import com.tinkernorth.dish.source.connection.TouchpadReport
 import com.tinkernorth.dish.source.screen.ViewerStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -262,6 +263,7 @@ class MoonlightConnection(
      * its own session start and not from when our control channel comes up.
      */
     fun startMediaPings(pinger: UdpMediaPinger) {
+        pingJob?.cancel()
         this.pinger?.let { old -> old.close() }
         this.pinger = pinger
         Log.i(TAG, "media pings for $id as ${pinger.mode} from ${pinger.localPorts}")
@@ -327,10 +329,19 @@ class MoonlightConnection(
         appId: String?,
         appName: String?,
     ) {
+        val previousSession = this.session
+        val previousPump = this.pumpJob
         this.session = session
         sessionAppId = appId
         sessionAppName = appName
         _state.value = MoonlightSessionState.Live
+        if (previousSession != null && previousSession !== session) {
+            previousSession.requestStop()
+        }
+        previousPump?.cancel()
+        if (previousSession != null && previousSession !== session) {
+            scope.launch(ioDispatcher) { bestEffort { previousSession.stop() } }
+        }
         session.enableAsyncPump()
         _pads.value.values.forEach(::announce)
         pumpJob =
@@ -339,14 +350,18 @@ class MoonlightConnection(
                 // acknowledging the host, so it is caught and reported rather
                 // than left to kill the coroutine silently.
                 val failure = runCatching { pumpUntilClosed(session) }.exceptionOrNull()
-                if (failure != null) Log.w(TAG, "control pump for $id stopped: ${failure.message}", failure)
+                if (failure != null && failure !is CancellationException) {
+                    Log.w(TAG, "control pump for $id stopped: ${failure.message}", failure)
+                }
                 Log.i(TAG, "control link for $id ended: ${session.disconnectReason ?: "closed"} (${session.linkStats()})")
                 // Deliberately no /cancel here. The host will be left holding the
                 // app it started for us, but a control stream that drops after
                 // going live is as likely to be a blip as a real end, and closing
                 // somebody's game out from under them is worse than the tidying is
                 // worth. The binding screen offers the cancel explicitly.
-                if (_state.value == MoonlightSessionState.Live) markDropped()
+                if (this@MoonlightConnection.session === session && _state.value == MoonlightSessionState.Live) {
+                    markDropped()
+                }
             }
     }
 

@@ -6,6 +6,7 @@ package com.tinkernorth.dish.source.screen
 import com.tinkernorth.dish.core.model.MediaCipher
 import com.tinkernorth.dish.core.model.SOUND_CHANNELS
 import com.tinkernorth.dish.core.model.SOUND_CODEC
+import com.tinkernorth.dish.core.model.StreamChromaPreference
 import com.tinkernorth.dish.core.model.VideoCodec
 import com.tinkernorth.dish.core.model.ViewerAudioDto
 import com.tinkernorth.dish.core.model.ViewerDisplayDto
@@ -211,7 +212,12 @@ internal fun viewerDescriptor(
                     maxHeight = it.maxHeight,
                     maxFps = it.maxFps,
                     hdr10 = panelHdr10 && it.hdr10,
-                    chroma444 = if (it.chroma444) true else null,
+                    chroma =
+                        if (it.chroma444) {
+                            listOf(StreamChromaPreference.YUV_420.wire, StreamChromaPreference.YUV_444.wire)
+                        } else {
+                            listOf(StreamChromaPreference.YUV_420.wire)
+                        },
                 )
             },
         display = ViewerDisplayDto(wide.width, wide.height, wide.refreshHz, hdr10 = panelHdr10, maxLuminanceNits = maxNits),
@@ -219,5 +225,6 @@ internal fun viewerDescriptor(
         aead = ciphersToOffer(hasHardwareAes).map(MediaCipher::wire),
         link = link.wire,
         cursor = true,
+        liveCodecSwitch = false,
     )
 }

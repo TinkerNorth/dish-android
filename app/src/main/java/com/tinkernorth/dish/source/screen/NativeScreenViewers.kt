@@ -56,6 +56,8 @@ private class NativeScreenViewer(
 
     override fun setPicturePacing(pacingCode: Int) = ScreenNative.setPicturePacing(handle, pacingCode)
 
+    override fun setPictureFrameRate(fps: Int) = ScreenNative.setPictureFrameRate(handle, fps)
+
     override fun dropPicture() = ScreenNative.dropPicture(handle)
 
     override fun setSurface(surface: Surface?) = ScreenNative.setSurface(handle, surface)

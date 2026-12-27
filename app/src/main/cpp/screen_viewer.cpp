@@ -68,6 +68,9 @@ bool ScreenViewer::open(const StreamOffer& offer, const sockaddr_in& host,
     // Its threads are gone before the next ones read the socket or the window.
     replaceWith(nullptr);
     cursor_.reset();
+    PictureConfig picCfg = config_.current();
+    picCfg.targetFps = 0U;
+    config_.publish(picCfg);
     try {
         std::shared_ptr<Stream> stream = make(offer, keys, host, std::move(parts));
         if (!stream) return false;
@@ -135,6 +138,16 @@ void ScreenViewer::setPicturePacing(const PacingMode pacing) {
     const Lock turn(turn_);
     PictureConfig next = config_.current();
     next.pacing = pacing;
+    config_.publish(next);
+    const std::shared_ptr<Stream> stream = current();
+    if (stream && stream->picture) stream->picture->wake();
+}
+
+void ScreenViewer::setPictureFrameRate(const uint32_t fps) {
+    if (fps == 0U) return;
+    const Lock turn(turn_);
+    PictureConfig next = config_.current();
+    next.targetFps = static_cast<uint16_t>(std::min<uint32_t>(fps, 480U));
     config_.publish(next);
     const std::shared_ptr<Stream> stream = current();
     if (stream && stream->picture) stream->picture->wake();

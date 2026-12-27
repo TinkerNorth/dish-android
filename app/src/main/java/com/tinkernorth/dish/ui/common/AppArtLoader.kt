@@ -27,11 +27,12 @@ class AppArtLoader(
         hostId: String,
         appId: String,
         variant: String = ScreenRoute.ART_VARIANT_COVER,
+        expectedEtag: String? = null,
         maxWidthPx: Int = DEFAULT_COVER_WIDTH_PX,
         maxHeightPx: Int = DEFAULT_COVER_HEIGHT_PX,
     ): ImageBitmap? =
         repository
-            .peekBitmap(hostId, appId, variant, maxWidthPx, maxHeightPx)
+            .peekBitmap(hostId, appId, variant, expectedEtag, maxWidthPx, maxHeightPx)
             ?.asImageBitmap()
 
     suspend fun loadImage(
@@ -64,7 +65,7 @@ fun rememberAppArtImage(
     val cleanAppId = appId?.takeIf(String::isNotBlank)
     val initial =
         if (activeLoader != null && cleanHostId != null && cleanAppId != null) {
-            activeLoader.peekImage(cleanHostId, cleanAppId, variant, maxWidthPx, maxHeightPx)
+            activeLoader.peekImage(cleanHostId, cleanAppId, variant, expectedEtag, maxWidthPx, maxHeightPx)
         } else {
             null
         }

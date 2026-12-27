@@ -13,8 +13,11 @@ import com.tinkernorth.dish.di.IoDispatcher
 import com.tinkernorth.dish.source.connection.SatelliteScreenApi
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
@@ -133,9 +136,10 @@ internal class AppArtCacheEngine<T : Any>(
         hostId: String,
         appId: String,
         variant: String,
-        maxWidthPx: Int,
-        maxHeightPx: Int,
-    ): T? = memoryGet(memoryKey(hostId, appId, variant, maxWidthPx, maxHeightPx))
+        expectedEtag: String? = null,
+        maxWidthPx: Int = DEFAULT_COVER_WIDTH_PX,
+        maxHeightPx: Int = DEFAULT_COVER_HEIGHT_PX,
+    ): T? = memoryGet(memoryKey(hostId, appId, variant, expectedEtag, maxWidthPx, maxHeightPx))
 
     suspend fun load(
         hostId: String,
@@ -145,7 +149,7 @@ internal class AppArtCacheEngine<T : Any>(
         maxWidthPx: Int = DEFAULT_COVER_WIDTH_PX,
         maxHeightPx: Int = DEFAULT_COVER_HEIGHT_PX,
     ): T? {
-        val memKey = memoryKey(hostId, appId, variant, maxWidthPx, maxHeightPx)
+        val memKey = memoryKey(hostId, appId, variant, expectedEtag, maxWidthPx, maxHeightPx)
         memoryGet(memKey)?.let { return it }
         return withContext(ioDispatcher) {
             val bytes = loadRawBytes(hostId, appId, variant, expectedEtag) ?: return@withContext null
@@ -177,16 +181,56 @@ internal class AppArtCacheEngine<T : Any>(
         if (cached != null && shouldServeDiskDirectly(cached.etag, expectedEtag)) {
             return cached.bytes
         }
-        val requestKey = "$diskKey|${expectedEtag.orEmpty()}"
+        val requestKey = framedKey(diskKey, expectedEtag.orEmpty())
         val waiter = CompletableDeferred<ByteArray?>()
-        val existing = inFlight.putIfAbsent(requestKey, waiter)
-        if (existing != null) return existing.await()
+        while (true) {
+            val existing = inFlight.putIfAbsent(requestKey, waiter)
+            if (existing == null) break
+            val joined = awaitExistingRequest(existing)
+            if (joined.completed) return joined.bytes
+        }
+        return runLeaderFetch(requestKey, waiter, hostId, appId, variant, diskKey, cached)
+    }
+
+    private class AwaitOutcome(
+        val completed: Boolean,
+        val bytes: ByteArray?,
+    )
+
+    private suspend fun awaitExistingRequest(existing: CompletableDeferred<ByteArray?>): AwaitOutcome =
+        try {
+            AwaitOutcome(completed = true, bytes = existing.await())
+        } catch (e: CancellationException) {
+            // Re-throw if this caller was cancelled; otherwise the leader was cancelled and we can retry.
+            if (!currentCoroutineContext().isActive) throw e
+            AwaitOutcome(completed = false, bytes = null)
+        }
+
+    private suspend fun runLeaderFetch(
+        requestKey: String,
+        waiter: CompletableDeferred<ByteArray?>,
+        hostId: String,
+        appId: String,
+        variant: String,
+        diskKey: String,
+        cached: DiskEntry?,
+    ): ByteArray? {
+        var resolved: ByteArray? = null
+        var cancelCause: CancellationException? = null
         return try {
-            val resolved = fetchAndUpdateDisk(hostId, appId, variant, diskKey, cached)
-            waiter.complete(resolved)
+            resolved = fetchAndUpdateDisk(hostId, appId, variant, diskKey, cached)
             resolved
+        } catch (e: CancellationException) {
+            cancelCause = e
+            throw e
         } finally {
             inFlight.remove(requestKey, waiter)
+            val cause = cancelCause
+            if (cause != null) {
+                waiter.cancel(cause)
+            } else if (!waiter.isCompleted) {
+                waiter.complete(resolved)
+            }
         }
     }
 
@@ -199,6 +243,7 @@ internal class AppArtCacheEngine<T : Any>(
     ): ByteArray? {
         val reply =
             runCatching { transport.fetch(hostId, appId, variant, cached?.etag) }
+                .onFailure { if (it is CancellationException) throw it }
                 .getOrElse { AppArtFetchResult(0) }
         return when {
             reply.isNotModified && cached != null -> {
@@ -289,21 +334,40 @@ internal class AppArtCacheEngine<T : Any>(
         }
     }
 
-    private fun memoryKey(
+    internal fun memoryKey(
         hostId: String,
         appId: String,
         variant: String,
+        expectedEtag: String?,
         maxWidthPx: Int,
         maxHeightPx: Int,
-    ): String = "$hostId|$appId|$variant|${maxWidthPx}x$maxHeightPx"
+    ): String =
+        framedKey(
+            hostId,
+            appId,
+            variant,
+            expectedEtag.orEmpty(),
+            maxWidthPx.toString(),
+            maxHeightPx.toString(),
+        )
 
-    private fun diskKey(
+    internal fun diskKey(
         hostId: String,
         appId: String,
         variant: String,
-    ): String = hostPrefix(hostId) + sha256Short("$appId|$variant")
+    ): String = hostPrefix(hostId) + sha256Short(framedKey(appId, variant))
 
-    private fun hostPrefix(hostId: String): String = "h_${sha256Short(hostId)}_"
+    private fun hostPrefix(hostId: String): String = "h_${sha256Short(framedKey(hostId))}_"
+
+    private fun framedKey(vararg parts: String): String =
+        buildString {
+            for (part in parts) {
+                append(part.length)
+                append('\u0000')
+                append(part)
+                append('\u0000')
+            }
+        }
 }
 
 @Singleton
@@ -336,9 +400,10 @@ class AppArtRepository
             hostId: String,
             appId: String,
             variant: String = ScreenRoute.ART_VARIANT_COVER,
+            expectedEtag: String? = null,
             maxWidthPx: Int = DEFAULT_COVER_WIDTH_PX,
             maxHeightPx: Int = DEFAULT_COVER_HEIGHT_PX,
-        ): Bitmap? = engine.peekMemory(hostId, appId, variant, maxWidthPx, maxHeightPx)
+        ): Bitmap? = engine.peekMemory(hostId, appId, variant, expectedEtag, maxWidthPx, maxHeightPx)
 
         suspend fun loadBitmap(
             hostId: String,

@@ -5,7 +5,9 @@ package com.tinkernorth.dish.source.screen
 
 import com.tinkernorth.dish.hotpath.overlay.DisplayModeInfo
 import com.tinkernorth.dish.hotpath.overlay.preferredDisplayModeIdForFps
+import com.tinkernorth.dish.ui.main.LiveFormatTransitionGuard
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -96,5 +98,39 @@ class DisplayProbeAndModeSwitchingTest {
                 preferHdr10 = false,
             ),
         )
+    }
+
+    @Test
+    fun `LiveFormatTransitionGuard suppresses stale 500 ms poll format until onFormat converges or grace elapses`() {
+        val guard = LiveFormatTransitionGuard(graceWindowMs = 2_500L)
+        guard.beginTransition(expectedWidth = 3840, expectedHeight = 2160, expectedHdr10 = true, nowMs = 1_000L)
+
+        // Stale pre-transition 1080p SDR decoder status is suppressed at +500 ms.
+        val staleStatus =
+            ViewerStatus(
+                phase = ViewerPhase.STREAMING,
+                hdr10Active = false,
+                outputWidth = 1920,
+                outputHeight = 1080,
+            )
+        assertTrue(guard.shouldSuppressStaleDecoderFormat(staleStatus, nowMs = 1_500L))
+        assertTrue(guard.isPending)
+
+        // Once decoder emits matching 4K HDR10 onFormat, guard clears immediately.
+        val convergedStatus =
+            ViewerStatus(
+                phase = ViewerPhase.STREAMING,
+                hdr10Active = true,
+                outputWidth = 3840,
+                outputHeight = 2160,
+            )
+        assertFalse(guard.shouldSuppressStaleDecoderFormat(convergedStatus, nowMs = 1_700L))
+        assertFalse(guard.isPending)
+
+        // If host falls back and never emits the requested format, guard expires cleanly after graceWindowMs.
+        guard.beginTransition(expectedWidth = 3840, expectedHeight = 2160, expectedHdr10 = true, nowMs = 5_000L)
+        assertTrue(guard.shouldSuppressStaleDecoderFormat(staleStatus, nowMs = 7_000L))
+        assertFalse(guard.shouldSuppressStaleDecoderFormat(staleStatus, nowMs = 7_500L))
+        assertFalse(guard.isPending)
     }
 }

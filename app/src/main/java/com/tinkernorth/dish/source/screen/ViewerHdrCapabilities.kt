@@ -18,9 +18,6 @@ internal const val PROFILE_HEVC_MAIN10_HDR10_PLUS = 8192
 internal const val PROFILE_AV1_MAIN10 = 2
 internal const val PROFILE_AV1_MAIN10_HDR10 = 4096
 internal const val PROFILE_AV1_MAIN10_HDR10_PLUS = 8192
-internal const val PROFILE_HEVC_REXT_444 = 4
-internal const val PROFILE_AV1_HIGH = 1
-internal const val PROFILE_AV1_PROFESSIONAL = 2
 internal const val MIME_VIDEO_HEVC = "video/hevc"
 internal const val MIME_VIDEO_AV1 = "video/av01"
 
@@ -54,19 +51,6 @@ fun formatPanelAutoSummary(
     val range = if (wide.hdr10) hdr10Label else sdrLabel
     return "${wide.width}\u00D7${wide.height} \u00B7 ${wide.refreshHz} Hz \u00B7 $range"
 }
-
-internal fun supportsYuv444Profile(
-    mime: String,
-    profiles: IntArray,
-    sdkInt: Int,
-): Boolean =
-    when (mime.lowercase(Locale.ROOT)) {
-        MIME_VIDEO_AV1 ->
-            sdkInt >= FIRST_API_WITH_HDR10_PLUS_AND_AV1 &&
-                profiles.any { it == PROFILE_AV1_HIGH || it == PROFILE_AV1_PROFESSIONAL }
-        MIME_VIDEO_HEVC -> profiles.any { it == PROFILE_HEVC_REXT_444 }
-        else -> false
-    }
 
 internal fun panelHdrFormatsOf(
     sdkInt: Int,

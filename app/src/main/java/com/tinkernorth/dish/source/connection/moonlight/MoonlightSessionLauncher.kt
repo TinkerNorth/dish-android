@@ -172,7 +172,7 @@ internal class MoonlightSessionLauncher(
                 ?: return false
         val rtsp = MoonlightRtspClient(host.address, rtspPort).handshake(announce) ?: return false
         attachPlayMedia(conn, host, request, rtsp, rikey, rikeyId)
-        val session = connectPlayControl(conn, host, announce, rtsp, rikey) ?: return false
+        val session = connectPlayControl(conn, host, announce, rtsp, rikey, cancelHostOnFailure = false) ?: return false
         val resolvedName = request.appName.ifEmpty { conn.sessionAppName.orEmpty() }
         conn.markLive(session, request.appId, resolvedName)
         callbacks.rememberLiveSession(host, request.appId, resolvedName)
@@ -280,10 +280,11 @@ internal class MoonlightSessionLauncher(
         announce: MoonlightAnnounceConfig,
         rtsp: MoonlightRtspClient.StreamPorts,
         rikey: ByteArray,
+        cancelHostOnFailure: Boolean = true,
     ): MoonlightControlSession? {
         val transport = runCatching { UdpControlTransport(host.address, rtsp.controlPort) }.getOrNull()
         if (transport == null) {
-            giveUp(conn, host)
+            if (cancelHostOnFailure) giveUp(conn, host) else failReconfigure(conn, host)
             return null
         }
         val adapter = MoonlightControlEventAdapter(this, conn, host)
@@ -297,7 +298,8 @@ internal class MoonlightSessionLauncher(
                 useV2Iv = (announce.encryptionFlags and 0x01) != 0,
             )
         if (!session.connect()) {
-            giveUp(conn, host)
+            bestEffort { session.stop() }
+            if (cancelHostOnFailure) giveUp(conn, host) else failReconfigure(conn, host)
             return null
         }
         return session
@@ -460,6 +462,16 @@ internal class MoonlightSessionLauncher(
     ) {
         conn.markDisconnected()
         bestEffort { cancelHostApp(host) }
+        events.emit(MoonlightConnectionEvent.SetupFailed(host))
+    }
+
+    // Live reconfigure failure must never cancel the user's running PC game: mark dropped so the
+    // game stays alive on the host and the user can reconnect cleanly.
+    private suspend fun failReconfigure(
+        conn: MoonlightConnection,
+        host: MoonlightHost,
+    ) {
+        conn.markDropped()
         events.emit(MoonlightConnectionEvent.SetupFailed(host))
     }
 

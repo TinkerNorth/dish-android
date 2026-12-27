@@ -46,6 +46,7 @@ data class RememberedScreenApp(
     val releaseYear: Int? = null,
     val genres: List<String> = emptyList(),
     val favorite: Boolean = false,
+    val hidden: Boolean = false,
     val hdrSupported: Boolean = false,
 )
 
@@ -89,6 +90,7 @@ fun RememberedScreenApp.toScreenApp(): ScreenApp {
         releaseYear = releaseYear,
         genres = genres,
         favorite = favorite,
+        hidden = hidden,
         hdrSupported = hdrSupported,
         art = art,
     )
@@ -118,6 +120,7 @@ fun ScreenApp.toRememberedScreenApp(): RememberedScreenApp =
         releaseYear = releaseYear,
         genres = genres,
         favorite = favorite,
+        hidden = hidden,
         hdrSupported = hdrSupported,
     )
 

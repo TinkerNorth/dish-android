@@ -112,20 +112,28 @@ class StreamSettingsCascadeAndWireTest {
     }
 
     @Test
-    fun `live POST api screen wire payload emits nested quickSettings and resets manual bitrate with 0`() {
+    fun `live POST api screen wire payload emits explicit reset sentinels for all resettable Auto knobs`() {
         val autoResolved = resolveStreamSettings(displayWidth = 3840, displayHeight = 2160, displayRefreshHz = 120, displayHdr10 = true)
         val liveBody =
             screenWriteBody(
                 ScreenWriteDto(
                     video = PLACE_SELF,
                     keep = 42L,
-                    quickSettings = autoResolved.toWireQuickSettings(includeAutoResetBitrate = true),
+                    sessionMode = autoResolved.effective.sessionMode.wire,
+                    quickSettings = autoResolved.toWireQuickSettings(includeAutoResets = true),
                 ),
             )
         assertTrue(liveBody.contains("\"keep\":42"))
+        assertTrue(liveBody.contains("\"sessionMode\":\"auto\""))
         assertTrue(liveBody.contains("\"quickSettings\":{"))
+        assertTrue(liveBody.contains("\"maxWidth\":0"))
+        assertTrue(liveBody.contains("\"maxHeight\":0"))
+        assertTrue(liveBody.contains("\"maxFps\":0"))
         assertTrue(liveBody.contains("\"maxBitrateKbps\":0"))
+        assertTrue(liveBody.contains("\"audioChannels\":0"))
+        assertTrue(liveBody.contains("\"codec\":\"auto\""))
         assertTrue(liveBody.contains("\"hdr\":\"auto\""))
+        assertTrue(liveBody.contains("\"displayStrategy\":\"auto\""))
         assertTrue(liveBody.contains("\"chroma\":\"420\""))
         assertTrue(liveBody.contains("\"pacingMode\":\"balanced\""))
 
@@ -149,7 +157,7 @@ class StreamSettingsCascadeAndWireTest {
                 ScreenWriteDto(
                     app = "steam-123",
                     video = PLACE_SELF,
-                    quickSettings = customResolved.toWireQuickSettings(includeAutoResetBitrate = false),
+                    quickSettings = customResolved.toWireQuickSettings(includeAutoResets = false),
                 ),
             )
         assertTrue(customBody.contains("\"maxWidth\":3840"))
@@ -161,6 +169,21 @@ class StreamSettingsCascadeAndWireTest {
         assertTrue(customBody.contains("\"chroma\":\"444\""))
         assertTrue(customBody.contains("\"audioChannels\":8"))
         assertTrue(customBody.contains("\"displayStrategy\":\"virtual\""))
+    }
+
+    @Test
+    fun `screenStateOf filters hidden apps alongside screenLibraryOf`() {
+        val stateDto =
+            ScreenStateDto(
+                epoch = 5,
+                apps =
+                    listOf(
+                        ScreenAppDto(id = "desktop", kind = "desktop", name = "Desktop", hidden = false),
+                        ScreenAppDto(id = "secret-tool", kind = "other", name = "Hidden Tool", hidden = true),
+                    ),
+            )
+        val state = screenStateOf(stateDto)
+        assertEquals(listOf("desktop"), state.apps.map(ScreenApp::id))
     }
 
     @Test

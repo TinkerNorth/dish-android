@@ -78,6 +78,69 @@ internal fun resolveLiveDecodedVideo(
     }
 }
 
+/**
+ * Prevents the 500 ms viewer poll from transiently reverting [PlaySurfaceActivity]'s active video
+ * geometry, `preferredDisplayModeId`, and `window.colorMode` back to the pre-reconfigure mode
+ * while a Fast Path 2/3 live reconfigure is in flight and the decoder has not yet emitted its new
+ * `onFormat` callback.
+ */
+internal class LiveFormatTransitionGuard(
+    private val graceWindowMs: Long = DEFAULT_GRACE_WINDOW_MS,
+) {
+    private var expectedWidth: Int = 0
+    private var expectedHeight: Int = 0
+    private var expectedHdr10: Boolean = false
+    private var startedAtMs: Long = 0L
+    private var active: Boolean = false
+
+    val isPending: Boolean get() = active
+
+    fun beginTransition(
+        expectedWidth: Int,
+        expectedHeight: Int,
+        expectedHdr10: Boolean,
+        nowMs: Long,
+    ) {
+        this.expectedWidth = expectedWidth
+        this.expectedHeight = expectedHeight
+        this.expectedHdr10 = expectedHdr10
+        this.startedAtMs = nowMs
+        this.active = true
+    }
+
+    fun clear() {
+        active = false
+    }
+
+    /**
+     * Returns true while stale pre-transition decoder status should be suppressed. Automatically
+     * clears once the decoder reports the expected format or once [graceWindowMs] elapses.
+     */
+    fun shouldSuppressStaleDecoderFormat(
+        status: ViewerStatus?,
+        nowMs: Long,
+    ): Boolean {
+        if (!active) return false
+        if (nowMs - startedAtMs >= graceWindowMs) {
+            active = false
+            return false
+        }
+        val outW = status?.outputWidth ?: 0
+        val outH = status?.outputHeight ?: 0
+        val dimsMatched = expectedWidth <= 0 || expectedHeight <= 0 || (outW == expectedWidth && outH == expectedHeight)
+        val hdrMatched = status != null && status.hdr10Active == expectedHdr10
+        if (dimsMatched && hdrMatched) {
+            active = false
+            return false
+        }
+        return true
+    }
+
+    companion object {
+        const val DEFAULT_GRACE_WINDOW_MS = 2_500L
+    }
+}
+
 internal fun applyPlayCutoutInsets(
     view: View,
     insets: WindowInsetsCompat,
@@ -121,6 +184,7 @@ internal fun createPlayQuickSettingsController(
     connectionId: String,
     isMoonlight: Boolean,
     overlay: PlaySurfacePillController,
+    onLiveFormatReconfigure: (com.tinkernorth.dish.core.model.ResolvedStreamSettings) -> Unit = {},
 ): PlayQuickSettingsController =
     PlayQuickSettingsController(
         activity = activity,
@@ -139,6 +203,7 @@ internal fun createPlayQuickSettingsController(
                 themePreferenceStore = activity.themePreferenceStore,
             ),
         onTransientBanner = overlay::setLiveQualityBanner,
+        onLiveFormatReconfigure = onLiveFormatReconfigure,
     )
 
 internal fun createPlaySurfaceLayers(

@@ -36,6 +36,14 @@ import com.tinkernorth.dish.ui.kit.toDishList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
+internal fun MainShellController.openAppLibrary(connectionId: String) {
+    navViewModel.update { it.copy(selectedLibraryConnectionId = connectionId) }
+}
+
+internal fun MainShellController.closeAppLibrary() {
+    navViewModel.update { it.copy(selectedLibraryConnectionId = null) }
+}
+
 @Composable
 internal fun AppLibraryPlaceHost(
     connectionId: String,
@@ -191,15 +199,19 @@ private fun mergeLibraryApps(
         pcScreens[connectionId]?.state?.apps?.forEach { byId[it.id] = it }
     }
     for (app in fetchedApps) {
-        val live = byId[app.id]
-        byId[app.id] =
-            if (live != null) {
-                app.copy(running = live.running || app.running, closing = live.closing || app.closing)
-            } else {
-                app
-            }
+        if (app.hidden) {
+            byId.remove(app.id)
+        } else {
+            val live = byId[app.id]
+            byId[app.id] =
+                if (live != null) {
+                    app.copy(running = live.running || app.running, closing = live.closing || app.closing)
+                } else {
+                    app
+                }
+        }
     }
-    return byId.values.toList()
+    return byId.values.filterNot { it.hidden }
 }
 
 private fun launchLibraryApp(

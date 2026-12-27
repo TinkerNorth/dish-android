@@ -218,6 +218,8 @@ class DishSettingsViewModelTest {
             val mapped = vm.buildUiFlow(Dispatchers.Default).first()
 
             assertEquals("tinkernorth.com/privacy", mapped.privacyPolicyHost)
+            assertFalse(mapped.localStreamCapabilities.chroma444Supported)
+            assertFalse(mapped.localStreamCapabilities.pyrowaveSupported)
             assertTrue("Expected DefaultDispatcher worker, got $resolveThread", resolveThread.startsWith("DefaultDispatcher-worker"))
         }
 

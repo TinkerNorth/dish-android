@@ -112,12 +112,18 @@ void PictureThread::applyConfig() noexcept {
     if (!config_->tryRead(lastConfigSeq_, cfg)) return;
     pacingMode_ = cfg.pacing;
     hdrOverride_ = cfg.hdrOverride;
+    if (cfg.targetFps > 0U) {
+        decoder_->setFrameRate(static_cast<int32_t>(cfg.targetFps));
+        targetFrameNs_ =
+            NS_PER_SECOND / static_cast<int64_t>(std::max<uint32_t>(cfg.targetFps, MIN_ADPF_FPS));
+    }
     bool needsReconfigure = false;
     if (cfg.hasHdrStaticInfo) {
         needsReconfigure =
             decoder_->setHdrStaticInfo(cfg.hdrStaticInfo.data(), cfg.hdrStaticInfo.size()) ||
             needsReconfigure;
-    } else if (hdrOverride_ == HdrOverrideMode::ForceSdr) {
+    } else if (hdrOverride_ == HdrOverrideMode::ForceSdr ||
+               hdrOverride_ == HdrOverrideMode::ForceHdr10) {
         needsReconfigure = decoder_->setHdrStaticInfo(nullptr, 0U) || needsReconfigure;
     }
     if (hdrOverride_ == HdrOverrideMode::ForceSdr) {

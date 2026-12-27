@@ -87,6 +87,10 @@ class ScreenViewer {
     // Updates live frame pacing mode for the picture thread via lock-free mailbox.
     void setPicturePacing(PacingMode pacing);
 
+    // Updates live target FPS for the picture thread via lock-free mailbox so subsequent
+    // HDR10 <-> SDR decoder restarts preserve the current effective frame rate.
+    void setPictureFrameRate(uint32_t fps);
+
     // Stops the picture thread and frees FrameStore buffers when a kept stream transitions to
     // sound-only, keeping audio uninterrupted on the same socket.
     void dropPicture();

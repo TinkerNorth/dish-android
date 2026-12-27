@@ -154,6 +154,9 @@ interface ScreenViewer {
     // Updates live picture pacing mode (0 = lowest latency, 1 = balanced, 2 = smooth).
     fun setPicturePacing(pacingCode: Int) = Unit
 
+    // Updates live target FPS so subsequent HDR10 <-> SDR decoder restarts preserve the active rate.
+    fun setPictureFrameRate(fps: Int) = Unit
+
     // Releases video buffers and stops the picture thread when a kept stream drops its picture
     // while continuing sound-only playback.
     fun dropPicture() = Unit
@@ -168,12 +171,12 @@ interface ScreenViewer {
         rgbaScratch: ByteArray? = null,
     ): Boolean = false
 
-    fun readCursor(rgbaScratch: ByteArray? = null): HardwareCursorState? {
-        val state = HardwareCursorState()
-        return if (readCursorInto(state, rgbaScratch)) state else null
-    }
-
     fun close()
+}
+
+fun ScreenViewer.readCursor(rgbaScratch: ByteArray? = null): HardwareCursorState? {
+    val state = HardwareCursorState()
+    return if (readCursorInto(state, rgbaScratch)) state else null
 }
 
 interface ScreenViewers {

@@ -15,12 +15,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.core.model.LiveReconfigurePath
+import com.tinkernorth.dish.core.model.ResolvedStreamSettings
 import com.tinkernorth.dish.core.model.StreamQuickSettings
 import com.tinkernorth.dish.core.model.StreamSettingsOverride
-import com.tinkernorth.dish.core.model.VideoCodec
 import com.tinkernorth.dish.core.model.classifyLiveReconfigurePath
 import com.tinkernorth.dish.core.model.sparseOverrideFrom
-import com.tinkernorth.dish.core.net.moonlight.MoonlightVendor
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.screen.ScreenController
 import com.tinkernorth.dish.source.screen.ViewerDeviceSource
@@ -33,7 +32,8 @@ import com.tinkernorth.dish.source.store.ThemeMode
 import com.tinkernorth.dish.source.store.ThemePreferenceStore
 import com.tinkernorth.dish.ui.screens.StreamCapabilitiesUi
 import com.tinkernorth.dish.ui.screens.StreamSettingsEditorUi
-import com.tinkernorth.dish.ui.screens.refreshPresetsForPanel
+import com.tinkernorth.dish.ui.screens.moonlightStreamCapabilities
+import com.tinkernorth.dish.ui.screens.satelliteStreamCapabilities
 import com.tinkernorth.dish.ui.theme.DishTheme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -64,6 +64,7 @@ internal class PlayQuickSettingsController(
     private val isHandheld: Boolean,
     private val deps: PlayQuickSettingsDeps,
     private val onTransientBanner: (String?) -> Unit,
+    private val onLiveFormatReconfigure: (ResolvedStreamSettings) -> Unit = {},
 ) {
     private val visible = MutableStateFlow(false)
     private val liveOverride = MutableStateFlow(StreamSettingsOverride.EMPTY)
@@ -103,29 +104,7 @@ internal class PlayQuickSettingsController(
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
             }
         val appId = currentAppId()
-        val resolved = deps.streamSettings.resolve(hostId = connectionId, appId = appId, liveSession = live, panel = panel)
-        val autoSummary =
-            activity.getString(
-                R.string.dish_auto_resolved_s,
-                formatPanelAutoSummary(
-                    panel = panel,
-                    hdr10Label = activity.getString(R.string.dish_hdr10),
-                    sdrLabel = activity.getString(R.string.dish_sdr),
-                ),
-            )
-        val hasGameOverride = !appId.isNullOrBlank() && perGame.containsKey(PerGameSettingsKey(connectionId, appId))
-        val editorUi =
-            StreamSettingsEditorUi(
-                effective = resolved.effective,
-                sparseOverride = live,
-                autoDisplaySummary = autoSummary,
-                capabilities = currentCapabilities(panel.refreshHz, panel.supportedRefreshRatesHz),
-                showResetAll = !live.isEmpty || !global.isAllAuto || perPc[connectionId] != null || hasGameOverride,
-                isLiveSession = true,
-                canSaveForGame = !appId.isNullOrBlank(),
-                canSaveForPc = connectionId.isNotBlank(),
-                statusNotice = notice,
-            )
+        val editorUi = buildOverlayEditorUi(appId, panel, global, perPc, perGame, live, notice)
         DishTheme(darkTheme = darkTheme) {
             PlayQuickSettingsOverlay(
                 ui = editorUi,
@@ -139,6 +118,47 @@ internal class PlayQuickSettingsController(
                 onDismiss = onDismiss,
             )
         }
+    }
+
+    private fun buildOverlayEditorUi(
+        appId: String?,
+        panel: com.tinkernorth.dish.source.screen.PanelFacts,
+        global: StreamQuickSettings,
+        perPc: Map<String, StreamSettingsOverride>,
+        perGame: Map<PerGameSettingsKey, StreamSettingsOverride>,
+        live: StreamSettingsOverride,
+        notice: String?,
+    ): StreamSettingsEditorUi {
+        val resolved = deps.streamSettings.resolve(hostId = connectionId, appId = appId, liveSession = live, panel = panel)
+        val autoSummary =
+            activity.getString(
+                R.string.dish_auto_resolved_s,
+                formatPanelAutoSummary(
+                    panel = panel,
+                    hdr10Label = activity.getString(R.string.dish_hdr10),
+                    sdrLabel = activity.getString(R.string.dish_sdr),
+                ),
+            )
+        val hasGameOverride = !appId.isNullOrBlank() && perGame.containsKey(PerGameSettingsKey(connectionId, appId))
+        val capabilities = currentCapabilities()
+        val liveNotice =
+            notice
+                ?: if (!capabilities.liveReconfigureSupported) {
+                    activity.getString(R.string.dish_applies_on_next_launch)
+                } else {
+                    null
+                }
+        return StreamSettingsEditorUi(
+            effective = resolved.effective,
+            sparseOverride = live,
+            autoDisplaySummary = autoSummary,
+            capabilities = capabilities,
+            showResetAll = !live.isEmpty || !global.isAllAuto || perPc[connectionId] != null || hasGameOverride,
+            isLiveSession = true,
+            canSaveForGame = !appId.isNullOrBlank(),
+            canSaveForPc = connectionId.isNotBlank(),
+            statusNotice = liveNotice,
+        )
     }
 
     fun close(container: ComposeView) {
@@ -164,17 +184,9 @@ internal class PlayQuickSettingsController(
                 ?.id
         }
 
-    private fun currentCapabilities(
-        maxRefreshHz: Int,
-        supportedRatesHz: Collection<Int>,
-    ): StreamCapabilitiesUi {
-        val presets = refreshPresetsForPanel(maxRefreshHz, supportedRatesHz)
+    private fun currentCapabilities(): StreamCapabilitiesUi {
         val panel = deps.deviceSource.panel()
         val decoders = deps.deviceSource.decoders(panel)
-        val hasAv1 = decoders.any { it.codec == VideoCodec.AV1 }
-        val hasHevc = decoders.any { it.codec == VideoCodec.HEVC }
-        val localHdr = panel.hdr10 && decoders.any { it.hdr10 }
-        val localChroma444 = decoders.any { it.chroma444 }
         return if (isMoonlight) {
             val info = deps.moonlightHostFacts.state.value[connectionId]
             val vendor =
@@ -183,32 +195,10 @@ internal class PlayQuickSettingsController(
                     ?.host
                     ?.value
                     ?.vendor
-            val virtualOk =
-                info?.supportsVirtualDisplay == true ||
-                    vendor == MoonlightVendor.APOLLO ||
-                    vendor == MoonlightVendor.VIBEPOLLO
-            StreamCapabilitiesUi(
-                hdrSupported = localHdr && (info == null || info.supportsHevcHdr10 || info.supportsAv1Hdr10),
-                chroma444Supported = localChroma444 && info?.supportsYuv444 == true,
-                virtualDisplaySupported = virtualOk,
-                pyrowaveSupported = false,
-                sessionModeSupported = false,
-                av1Supported = hasAv1 && (info == null || info.supportsAv1),
-                hevcSupported = hasHevc && (info == null || info.supportsHevc),
-                supportedRefreshPresetsHz = presets,
-            )
+            moonlightStreamCapabilities(panel, decoders, info, vendor)
         } else {
             val features = deps.hostFeaturesStore.featuresFor(connectionId)
-            StreamCapabilitiesUi(
-                hdrSupported = localHdr,
-                chroma444Supported = localChroma444,
-                virtualDisplaySupported = features?.screen != false,
-                pyrowaveSupported = false,
-                sessionModeSupported = true,
-                av1Supported = hasAv1,
-                hevcSupported = hasHevc,
-                supportedRefreshPresetsHz = presets,
-            )
+            satelliteStreamCapabilities(panel, decoders, features, hasConnection = connectionId.isNotBlank())
         }
     }
 
@@ -231,21 +221,28 @@ internal class PlayQuickSettingsController(
         } else {
             deps.screenController.setLocalPicturePacing(connectionId, after.effective.pacing)
         }
-        val pacingOnly = before.effective.copy(pacing = after.effective.pacing) == after.effective
-        if (pacingOnly) return
+        // Moonlight has no wire RPC for frame pacing; Satellite Fast Path 1 always sends pacingMode.
+        val dispatchAction =
+            liveReconfigureDispatchAction(
+                path = path,
+                isMoonlight = isMoonlight,
+                hostSupportsLiveReconfigure = currentCapabilities().liveReconfigureSupported,
+            )
+        if (!dispatchAction.sendToHost) return
+        if (path == LiveReconfigurePath.FAST_PATH_2_IN_PLACE || path == LiveReconfigurePath.FAST_PATH_3_RECONNECT) {
+            onLiveFormatReconfigure(after)
+        }
 
         val bannerText =
-            activity.getString(
-                if (path == LiveReconfigurePath.FAST_PATH_3_RECONNECT) {
-                    R.string.dish_switching
-                } else {
-                    R.string.dish_applying
-                },
-            )
+            when (dispatchAction.bannerKind) {
+                LiveReconfigureBanner.NONE -> null
+                LiveReconfigureBanner.APPLYING -> activity.getString(R.string.dish_applying)
+                LiveReconfigureBanner.SWITCHING -> activity.getString(R.string.dish_switching)
+            }
         applyJob?.cancel()
         applyJob =
             activity.lifecycleScope.launch {
-                onTransientBanner(bannerText)
+                if (bannerText != null) onTransientBanner(bannerText)
                 try {
                     if (isMoonlight) {
                         deps.moonlight.reconfigureLiveStream(connectionId, after, deps.deviceSource)
@@ -253,7 +250,7 @@ internal class PlayQuickSettingsController(
                         deps.screenController.applyLiveQuickSettings(connectionId, after, liveOverride.value)
                     }
                 } finally {
-                    onTransientBanner(null)
+                    if (bannerText != null) onTransientBanner(null)
                 }
             }
     }
@@ -264,16 +261,44 @@ internal class PlayQuickSettingsController(
 
     private fun saveForCurrentGame() {
         val appId = currentAppId() ?: return
-        val resolved = deps.streamSettings.resolve(hostId = connectionId, appId = appId, liveSession = liveOverride.value)
-        deps.streamSettings.saveLiveForGame(connectionId, appId, resolved.effective)
+        deps.streamSettings.saveLiveForGame(connectionId, appId, liveOverride.value)
         liveOverride.value = StreamSettingsOverride.EMPTY
         noticeText.value = activity.getString(R.string.dish_saved_for_this_game)
     }
 
     private fun saveForCurrentPc() {
-        val resolved = deps.streamSettings.resolve(hostId = connectionId, appId = currentAppId(), liveSession = liveOverride.value)
-        deps.streamSettings.saveLiveForPc(connectionId, resolved.effective)
+        deps.streamSettings.saveLiveForPc(connectionId, liveOverride.value)
         liveOverride.value = StreamSettingsOverride.EMPTY
         noticeText.value = activity.getString(R.string.dish_saved_for_this_pc)
     }
 }
+
+internal enum class LiveReconfigureBanner {
+    NONE,
+    APPLYING,
+    SWITCHING,
+}
+
+internal data class LiveReconfigureDispatch(
+    val sendToHost: Boolean,
+    val bannerKind: LiveReconfigureBanner,
+)
+
+internal fun liveReconfigureDispatchAction(
+    path: LiveReconfigurePath,
+    isMoonlight: Boolean,
+    hostSupportsLiveReconfigure: Boolean = true,
+): LiveReconfigureDispatch =
+    when {
+        path == LiveReconfigurePath.NONE -> LiveReconfigureDispatch(sendToHost = false, bannerKind = LiveReconfigureBanner.NONE)
+        isMoonlight && path == LiveReconfigurePath.FAST_PATH_1_ATOMIC ->
+            LiveReconfigureDispatch(sendToHost = false, bannerKind = LiveReconfigureBanner.NONE)
+        !isMoonlight && !hostSupportsLiveReconfigure ->
+            LiveReconfigureDispatch(sendToHost = false, bannerKind = LiveReconfigureBanner.NONE)
+        path == LiveReconfigurePath.FAST_PATH_1_ATOMIC ->
+            LiveReconfigureDispatch(sendToHost = true, bannerKind = LiveReconfigureBanner.NONE)
+        path == LiveReconfigurePath.FAST_PATH_3_RECONNECT ->
+            LiveReconfigureDispatch(sendToHost = true, bannerKind = LiveReconfigureBanner.SWITCHING)
+        else ->
+            LiveReconfigureDispatch(sendToHost = true, bannerKind = LiveReconfigureBanner.APPLYING)
+    }

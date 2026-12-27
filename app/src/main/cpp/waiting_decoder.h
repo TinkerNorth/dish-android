@@ -34,6 +34,7 @@ class WaitingCodec {
     virtual bool setHdrStaticInfo(const uint8_t* /*data*/, size_t /*len*/) noexcept {
         return false;
     }
+    virtual void setFrameRate(int32_t /*fps*/) noexcept {}
     virtual bool decode(int32_t input, const ReadyFrame& frame) = 0;
     virtual bool release(int32_t output, bool show) = 0;
     // Stops the codec, and both waits return.
@@ -73,6 +74,7 @@ class WaitingDecoder final : public PictureDecoder {
     bool setHdrStaticInfo(const uint8_t* data, const size_t len) noexcept override {
         return codec_->setHdrStaticInfo(data, len);
     }
+    void setFrameRate(const int32_t fps) noexcept override { codec_->setFrameRate(fps); }
     bool decode(const int32_t input, const ReadyFrame& frame) override {
         return codec_->decode(input, frame);
     }

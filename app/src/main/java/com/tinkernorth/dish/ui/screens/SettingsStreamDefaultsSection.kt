@@ -29,7 +29,6 @@ import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.system.LayoutModePreference
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishCardGroupPosition
-import com.tinkernorth.dish.ui.kit.DishList
 import com.tinkernorth.dish.ui.kit.DishSegmentOption
 import com.tinkernorth.dish.ui.kit.DishSegmentedChoice
 import com.tinkernorth.dish.ui.kit.DishSlotText
@@ -74,16 +73,16 @@ internal fun SettingsLayoutModeCard(
 internal fun SettingsStreamDefaultsCard(
     settings: StreamQuickSettings,
     autoDisplaySummary: String,
-    supportedRefreshPresetsHz: DishList<Int>,
+    capabilities: StreamCapabilitiesUi,
     onIntent: (SettingsIntent) -> Unit,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val editorUi =
-        remember(settings, autoDisplaySummary, supportedRefreshPresetsHz) {
+        remember(settings, autoDisplaySummary, capabilities) {
             StreamSettingsEditorUi(
                 effective = settings,
                 autoDisplaySummary = autoDisplaySummary,
-                capabilities = StreamCapabilitiesUi(supportedRefreshPresetsHz = supportedRefreshPresetsHz),
+                capabilities = capabilities,
                 showResetAll = !settings.isAllAuto,
             )
         }
