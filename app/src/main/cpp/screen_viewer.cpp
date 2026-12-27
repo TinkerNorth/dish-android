@@ -146,9 +146,7 @@ void ScreenViewer::setWindow(ANativeWindow* window) {
     const std::shared_ptr<Stream> stream = current();
     if (stream && stream->picture) stream->picture->wake();
     if (window != nullptr) return;
-    for (int waited = 0; waited < WINDOW_WAIT_MS && !windows_.isServed(ticket); ++waited) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
+    windows_.waitServed(ticket, static_cast<uint32_t>(WINDOW_WAIT_MS));
 }
 
 ViewerPhase ScreenViewer::phaseOf(const Stream& stream) noexcept {
@@ -185,7 +183,10 @@ ViewerReading ScreenViewer::read() {
     reading.captureUs = c.captureUs.load(RELAXED);
     reading.encodeUs = c.encodeUs.load(RELAXED);
     reading.hostQueueUs = c.hostQueueUs.load(RELAXED);
-    reading.decodeUs = c.decodeUs.load(RELAXED);
+    const uint32_t counterDecodeUs = c.decodeUs.load(RELAXED);
+    const uint16_t decode10us = stream->frames.decode10us.load(RELAXED);
+    reading.decodeUs =
+        counterDecodeUs != 0U ? counterDecodeUs : static_cast<uint32_t>(decode10us) * 10U;
     reading.renderUs = c.renderUs.load(RELAXED);
     reading.clientPipelineUs = c.clientPipelineUs.load(RELAXED);
     reading.jitterUs = c.jitterUs.load(RELAXED);

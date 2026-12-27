@@ -32,16 +32,26 @@ internal class ViewerStage {
     var held: HeldViewer? = null
         private set
 
-    // Hands the surface to the held viewer. When detaching (on == null), also detaches any viewer
-    // currently closing so surfaceDestroyed never returns while PictureThread still holds the Surface.
+    // Hands the surface to the held viewer. When attaching (on != null), posting to the mailbox is
+    // non-blocking so it runs under the lock. When detaching (on == null), setSurface(null) waits
+    // for PictureThread to let go of the Surface and therefore runs outside the lock so other
+    // threads are never stalled behind MediaCodec teardown.
     fun show(on: Surface?) {
-        val closingNow: List<ScreenViewer> =
+        val detachTargets: List<ScreenViewer> =
             synchronized(lock) {
                 surface = on
-                held?.viewer?.setSurface(on)
-                if (on == null) closing.toList() else emptyList()
+                val current = held?.viewer
+                if (on != null) {
+                    current?.setSurface(on)
+                    emptyList()
+                } else {
+                    val list = ArrayList<ScreenViewer>(closing.size + 1)
+                    if (current != null) list.add(current)
+                    list.addAll(closing)
+                    list
+                }
             }
-        for (viewer in closingNow) {
+        for (viewer in detachTargets) {
             viewer.setSurface(null)
         }
     }

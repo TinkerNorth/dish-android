@@ -53,10 +53,10 @@ struct Framed {
 // Frames one datagram's plaintext into out; false for a payload past the contract's ceiling.
 bool frame(Framed& out, uint16_t msgType, const uint8_t* payload, uint16_t payloadLen);
 
-// Seals the framed datagrams under consecutive counters and sends them back to back, holding the
-// session's gate once for all of them. Answers how many the socket took: a send refused for lack
-// of buffer space is a soft drop that counts as taken, with its counter spent. Nothing leaves a
-// session that is closed or whose counter is exhausted.
+// Enqueues the framed datagrams onto the session's lock-free TX ring so its dedicated sender
+// thread seals and sends them back-to-back under consecutive counters without blocking the caller.
+// Answers how many datagrams were accepted into the ring (0 if the session is closed, its counter
+// is already exhausted, or the TX ring is full).
 size_t sendFramed(const dish_session::SessionRef& ref, const Framed* datagrams, size_t count);
 
 bool sendEncrypted(const dish_session::SessionRef& session, uint16_t msgType,

@@ -87,6 +87,7 @@ internal fun screenStreamOf(dto: ScreenStreamDto): ScreenStream? {
         hasSound = dto.audio?.let(::playsHere) == true,
         reportEveryFrames = dto.reportEveryFrames.coerceAtLeast(1),
         maxFrameBytes = dto.maxFrameBytes,
+        captureStrategy = dto.captureStrategy?.takeIf { it.isNotBlank() },
         soundStrategy = hostSoundStrategyOf(dto.audio?.soundStrategy),
         telemetry = dto.telemetry?.let(::streamTelemetryOf),
     )

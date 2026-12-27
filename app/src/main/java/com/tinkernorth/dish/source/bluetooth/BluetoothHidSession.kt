@@ -40,6 +40,12 @@ class BluetoothHidSession(
 
     private val lock = Any()
     private var proxy: HidProxyClient? = null
+
+    // Published when state enters Connected and cleared on teardown/disconnect so sendReport runs
+    // lock-free and allocation-free on the hot input path.
+    @Volatile
+    private var activeProxy: HidProxyClient? = null
+
     private var generation: Int = 0
     private val listeners = mutableListOf<Listener>()
 
@@ -76,20 +82,19 @@ class BluetoothHidSession(
     }
 
     fun sendReport(report: ByteArray): Boolean {
-        val (px, canSend) =
-            synchronized(lock) {
-                proxy to (_state.value is BluetoothSessionState.Connected)
-            }
-        return if (canSend) px?.sendReport(report) ?: false else false
+        val px = activeProxy ?: return false
+        return px.sendReport(report)
     }
 
     private fun teardownLocked() {
         generation++
+        activeProxy = null
         proxy?.unregisterAndRelease()
         proxy = null
     }
 
     private fun emitLocked(state: BluetoothSessionState) {
+        activeProxy = if (state is BluetoothSessionState.Connected) proxy else null
         _state.value = state
         val snapshot = listeners.toList()
         snapshot.forEach { it.onStateChange(state) }

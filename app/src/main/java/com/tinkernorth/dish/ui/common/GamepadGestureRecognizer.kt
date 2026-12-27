@@ -67,8 +67,12 @@ internal class GamepadGestureRecognizer {
     private var rbPointerId = INVALID_POINTER
 
     // ABXY is live-tracked (not additive): each pointer's current zone is recomputed every
-    // MOVE so sliding from B into A drops B and picks up A.
-    private val abxyPointerBits = mutableMapOf<Int, Int>()
+    // MOVE so sliding from B into A drops B and picks up A. Stored in flat primitive arrays so
+    // pointer-down/move/up never boxes Int keys or values.
+    private val abxyPointerIds = IntArray(MAX_ABXY_POINTERS)
+    private val abxyPointerMasks = IntArray(MAX_ABXY_POINTERS)
+    private var abxyPointerCount = 0
+    private val stickScratch = StickAxesScratch()
     private val abxyMask =
         GamepadTouchView.BTN_A or GamepadTouchView.BTN_B or
             GamepadTouchView.BTN_X or GamepadTouchView.BTN_Y
@@ -156,7 +160,7 @@ internal class GamepadGestureRecognizer {
         dpadPointerId = INVALID_POINTER
         lbPointerId = INVALID_POINTER
         rbPointerId = INVALID_POINTER
-        abxyPointerBits.clear()
+        abxyPointerCount = 0
     }
 
     // The controls a finger can land on, in hit-test precedence.
@@ -185,8 +189,11 @@ internal class GamepadGestureRecognizer {
         y: Float,
         l: GamepadLayout,
     ): Region {
-        val under = HIT_ORDER.firstOrNull { control -> l.shows(control) && isUnder(control, x, y, l) }
-        return under?.let(::regionOf) ?: Region.NONE
+        for (i in HIT_ORDER.indices) {
+            val control = HIT_ORDER[i]
+            if (l.shows(control) && isUnder(control, x, y, l)) return regionOf(control)
+        }
+        return Region.NONE
     }
 
     private fun isUnder(
@@ -282,7 +289,7 @@ internal class GamepadGestureRecognizer {
                 state.hatSwitch = dpadHatSwitchFor(x, y, l)
             }
             Region.ABXY -> {
-                abxyPointerBits[pid] = abxyZoneBitsFor(x, y, l, abxyMask)
+                putAbxyPointer(pid, abxyZoneBitsFor(x, y, l, abxyMask))
                 refreshAbxyButtons()
             }
             // Momentary like the pad's own mute button: the press is an edge, and what it
@@ -310,32 +317,32 @@ internal class GamepadGestureRecognizer {
         eventTimeMs: Long,
     ) {
         if (pid == leftStickPointerId) {
-            val r = stickAxesAt(x, y, l.leftStick)
-            leftStickDx = r.dx
-            leftStickDy = r.dy
-            state.leftX = r.axisX
-            state.leftY = r.axisY
+            writeStickAxesAt(x, y, l.leftStick, stickScratch)
+            leftStickDx = stickScratch.dx
+            leftStickDy = stickScratch.dy
+            state.leftX = stickScratch.axisX
+            state.leftY = stickScratch.axisY
         }
         if (pid == rightStickPointerId) {
-            val r = stickAxesAt(x, y, l.rightStick)
-            rightStickDx = r.dx
-            rightStickDy = r.dy
-            state.rightX = r.axisX
-            state.rightY = r.axisY
+            writeStickAxesAt(x, y, l.rightStick, stickScratch)
+            rightStickDx = stickScratch.dx
+            rightStickDy = stickScratch.dy
+            state.rightX = stickScratch.axisX
+            state.rightY = stickScratch.axisY
         }
         if (pid == l3StickPointerId) {
-            val r = stickAxesAt(x, y, l.l3Stick)
-            l3StickDx = r.dx
-            l3StickDy = r.dy
-            state.leftX = r.axisX
-            state.leftY = r.axisY
+            writeStickAxesAt(x, y, l.l3Stick, stickScratch)
+            l3StickDx = stickScratch.dx
+            l3StickDy = stickScratch.dy
+            state.leftX = stickScratch.axisX
+            state.leftY = stickScratch.axisY
         }
         if (pid == r3StickPointerId) {
-            val r = stickAxesAt(x, y, l.r3Stick)
-            r3StickDx = r.dx
-            r3StickDy = r.dy
-            state.rightX = r.axisX
-            state.rightY = r.axisY
+            writeStickAxesAt(x, y, l.r3Stick, stickScratch)
+            r3StickDx = stickScratch.dx
+            r3StickDy = stickScratch.dy
+            state.rightX = stickScratch.axisX
+            state.rightY = stickScratch.axisY
         }
         if (pid == ltPointerId) {
             state.leftTrigger = triggerRailValue(y, l.ltRect.top, l.ltRect.bottom, analogTriggers)
@@ -346,11 +353,11 @@ internal class GamepadGestureRecognizer {
         if (pid == dpadPointerId) {
             state.hatSwitch = dpadHatSwitchFor(x, y, l)
         }
-        val currentBits = abxyPointerBits[pid]
-        if (currentBits != null) {
+        val abxyIdx = abxyPointerIndex(pid)
+        if (abxyIdx >= 0) {
             val newBits = abxyZoneBitsFor(x, y, l, abxyMask)
-            if (newBits != currentBits) {
-                abxyPointerBits[pid] = newBits
+            if (newBits != abxyPointerMasks[abxyIdx]) {
+                abxyPointerMasks[abxyIdx] = newBits
                 refreshAbxyButtons()
             }
         }
@@ -368,7 +375,7 @@ internal class GamepadGestureRecognizer {
             pid == ltPointerId -> Region.LT
             pid == rtPointerId -> Region.RT
             pid == dpadPointerId -> Region.DPAD
-            abxyPointerBits.containsKey(pid) -> Region.ABXY
+            abxyPointerIndex(pid) >= 0 -> Region.ABXY
             pid == lbPointerId -> Region.LB
             pid == rbPointerId -> Region.RB
             trackpad.isClickPointer(pid) -> Region.TRACKPAD_CLICK
@@ -399,7 +406,7 @@ internal class GamepadGestureRecognizer {
                 state.hatSwitch = GamepadTouchView.HAT_NONE
             }
             Region.ABXY -> {
-                abxyPointerBits.remove(pid)
+                removeAbxyPointer(pid)
                 refreshAbxyButtons()
             }
             Region.LB -> {
@@ -462,14 +469,47 @@ internal class GamepadGestureRecognizer {
         state.buttons = state.buttons and UNTRACKED_BUTTONS.inv()
     }
 
+    private fun abxyPointerIndex(pid: Int): Int {
+        for (i in 0 until abxyPointerCount) {
+            if (abxyPointerIds[i] == pid) return i
+        }
+        return -1
+    }
+
+    private fun putAbxyPointer(
+        pid: Int,
+        bits: Int,
+    ) {
+        val existing = abxyPointerIndex(pid)
+        if (existing >= 0) {
+            abxyPointerMasks[existing] = bits
+            return
+        }
+        if (abxyPointerCount < abxyPointerIds.size) {
+            abxyPointerIds[abxyPointerCount] = pid
+            abxyPointerMasks[abxyPointerCount] = bits
+            abxyPointerCount++
+        }
+    }
+
+    private fun removeAbxyPointer(pid: Int) {
+        val idx = abxyPointerIndex(pid)
+        if (idx < 0) return
+        val last = abxyPointerCount - 1
+        abxyPointerIds[idx] = abxyPointerIds[last]
+        abxyPointerMasks[idx] = abxyPointerMasks[last]
+        abxyPointerCount = last
+    }
+
     private fun refreshAbxyButtons() {
         var bits = 0
-        for (zoneBits in abxyPointerBits.values) bits = bits or zoneBits
+        for (i in 0 until abxyPointerCount) bits = bits or abxyPointerMasks[i]
         state.buttons = (state.buttons and abxyMask.inv()) or bits
     }
 
     companion object {
         private const val INVALID_POINTER = -1
+        private const val MAX_ABXY_POINTERS = 16
 
         // First match wins. The mic-mute pill is checked before the three centre circles, not just
         // before the trackpad: the pill hangs directly below the home button, and on a short screen

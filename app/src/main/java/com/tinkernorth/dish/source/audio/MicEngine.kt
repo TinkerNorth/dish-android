@@ -7,6 +7,7 @@ import android.util.Log
 import androidx.lifecycle.LifecycleOwner
 import com.tinkernorth.dish.architecture.abstracts.AbstractController
 import com.tinkernorth.dish.composer.MicCaptureComposer
+import com.tinkernorth.dish.source.connection.SatelliteConnection
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -138,11 +139,13 @@ class MicEngine
         private var generation = 0L
         private var stopped = false
 
-        /**
-         * The eligible targets, grouped by the endpoint their windows come from. Read by every
-         * capture thread for every window; written by the collector as one whole map.
-         */
-        @Volatile private var delivering: Map<Int, Set<MicCaptureTarget>> = emptyMap()
+        // Pre-resolved target held directly by each Recorder in an array so deliver() iterates by
+        // index with zero Int boxing and zero Set.iterator() allocations at 50 Hz.
+        private class ResolvedMicTarget(
+            val connectionId: String,
+            val slotId: String,
+            @Volatile var cachedConnection: SatelliteConnection? = null,
+        )
 
         /**
          * One recorder per route, kept for the life of the process rather than dropped when its
@@ -206,21 +209,33 @@ class MicEngine
             val byRoute =
                 value.plan.delivering
                     .groupBy { routing.forSlot(it.slotId).captureDeviceId }
-                    .mapValues { (_, targets) -> targets.toSet() }
+                    .mapValues { (_, targets) ->
+                        val unique = targets.toSet()
+                        Array(unique.size) { index ->
+                            val target = unique.elementAt(index)
+                            ResolvedMicTarget(target.connectionId, target.slotId)
+                        }
+                    }
             synchronized(lifecycleLock) {
                 if (!isCurrent(value.generation)) return
-                delivering = byRoute
                 reconcile(byRoute.keys)
+                publishRouteTargets(byRoute)
             }
             for (route in byRoute.keys) recorders[route]?.ensureStarted(value.generation)
             synchronized(lifecycleLock) { refreshState() }
+        }
+
+        private fun publishRouteTargets(byRoute: Map<Int, Array<ResolvedMicTarget>>) {
+            for ((route, recorder) in recorders) {
+                recorder.targets = byRoute[route] ?: EMPTY_MIC_TARGETS
+            }
         }
 
         override fun onStop(owner: LifecycleOwner) {
             synchronized(lifecycleLock) {
                 generation++
                 stopped = true
-                delivering = emptyMap()
+                publishRouteTargets(emptyMap())
                 reconcile(emptySet())
                 refreshState()
             }
@@ -263,6 +278,9 @@ class MicEngine
             private val preferredDeviceId: Int,
         ) {
             private val loop = loops.create(preferredDeviceId)
+
+            /** Pre-resolved targets for this endpoint; written by collector, read on capture thread. */
+            @Volatile var targets: Array<ResolvedMicTarget> = EMPTY_MIC_TARGETS
 
             /** The capture thread's continue condition, and the second half of the delivery gate. */
             @Volatile private var running = false
@@ -362,8 +380,14 @@ class MicEngine
                 // Re-read, do not cache: this is the check that makes mute mean zero packets rather
                 // than "zero packets soon".
                 if (!running) return
-                for (target in delivering[preferredDeviceId].orEmpty()) {
-                    satellite.get(target.connectionId)?.sendMicFrame(target.slotId, window)
+                val snapshot = targets
+                for (i in snapshot.indices) {
+                    val target = snapshot[i]
+                    val conn =
+                        target.cachedConnection
+                            ?: satellite.get(target.connectionId)?.also { target.cachedConnection = it }
+                            ?: continue
+                    conn.sendMicFrame(target.slotId, window)
                 }
             }
 
@@ -378,6 +402,7 @@ class MicEngine
 
         companion object {
             private const val TAG = "MicEngine"
+            private val EMPTY_MIC_TARGETS: Array<ResolvedMicTarget> = emptyArray()
 
             /** Fixed by the wire (contract §Controller audio), not by the device. */
             const val SAMPLE_RATE = 48_000

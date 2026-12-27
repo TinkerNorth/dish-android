@@ -112,6 +112,18 @@ class MoonlightHotSealer(
         return sealPlaintextScratch()
     }
 
+    /** CONTROLLER_MOTION, encoded and sealed in reused buffers without per-sample plaintext allocation. */
+    fun sealControllerMotion(
+        controllerNumber: Int,
+        motionType: Int,
+        x: Float,
+        y: Float,
+        z: Float,
+    ): ByteArray {
+        writeControllerMotion(plaintext, controllerNumber, motionType, x, y, z)
+        return sealPlaintextScratch()
+    }
+
     // Seals the message the plaintext scratch was just flipped to, under the next seq.
     private fun sealPlaintextScratch(): ByteArray {
         val currentSeq = seq

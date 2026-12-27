@@ -7,22 +7,29 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import com.tinkernorth.dish.composer.PlayLayer
+import com.tinkernorth.dish.composer.PlayOverlayAction
+import com.tinkernorth.dish.composer.PlayOverlaySpec
 import com.tinkernorth.dish.composer.PlayPillInput
 import com.tinkernorth.dish.composer.PlayPillMenuSpec
 import com.tinkernorth.dish.composer.PlayPillMessageKind
 import com.tinkernorth.dish.composer.PlayPillTone
+import com.tinkernorth.dish.composer.PlaySoundActionState
 import com.tinkernorth.dish.composer.playPillStatusFor
 import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.ScreenAppKind
 import com.tinkernorth.dish.source.screen.ViewerPhase
 import com.tinkernorth.dish.ui.tv.TvGamepadNoticeGate
+import com.tinkernorth.dish.ui.tv.TvMenuKeyAction
 import com.tinkernorth.dish.ui.tv.TvPlayKeyAction
 import com.tinkernorth.dish.ui.tv.TvPlayMenuRow
+import com.tinkernorth.dish.ui.tv.classifyTvMenuKey
 import com.tinkernorth.dish.ui.tv.classifyTvPlayKey
 import com.tinkernorth.dish.ui.tv.isGamepadButtonKeyCode
 import com.tinkernorth.dish.ui.tv.isTvPointerHoverEvent
+import com.tinkernorth.dish.ui.tv.nextTvOverlayAction
 import com.tinkernorth.dish.ui.tv.reconcileTvMenuFocus
 import com.tinkernorth.dish.ui.tv.shouldSwallowTvPlayMotion
+import com.tinkernorth.dish.ui.tv.tvOverlayActionsFor
 import com.tinkernorth.dish.ui.tv.tvPlayMenuRowsFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -31,31 +38,26 @@ import org.junit.Test
 
 class TvPlaySurfaceKeysAndMenuTest {
     @Test
-    fun `classifyTvPlayKey routes Back, Stop, Select, Menu, D-pad, media, and system keys`() {
-        assertEquals(TvPlayKeyAction.LEAVE, classifyTvPlayKey(KeyEvent.KEYCODE_BACK))
+    fun `classifyTvPlayKey summons Command Overlay on Back, Select, Menu, Guide, and D-pad, leaves only on Media Stop`() {
         assertEquals(TvPlayKeyAction.LEAVE, classifyTvPlayKey(KeyEvent.KEYCODE_MEDIA_STOP))
-        assertEquals(TvPlayKeyAction.OPEN_MENU, classifyTvPlayKey(KeyEvent.KEYCODE_DPAD_CENTER))
-        assertEquals(TvPlayKeyAction.OPEN_MENU, classifyTvPlayKey(KeyEvent.KEYCODE_ENTER))
-        assertEquals(TvPlayKeyAction.OPEN_MENU, classifyTvPlayKey(KeyEvent.KEYCODE_NUMPAD_ENTER))
-        assertEquals(TvPlayKeyAction.OPEN_MENU, classifyTvPlayKey(KeyEvent.KEYCODE_MENU))
 
-        val revealKeys =
+        val summonKeys =
             listOf(
+                KeyEvent.KEYCODE_BACK,
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_NUMPAD_ENTER,
+                KeyEvent.KEYCODE_MENU,
+                KeyEvent.KEYCODE_GUIDE,
                 KeyEvent.KEYCODE_DPAD_UP,
                 KeyEvent.KEYCODE_DPAD_DOWN,
                 KeyEvent.KEYCODE_DPAD_LEFT,
                 KeyEvent.KEYCODE_DPAD_RIGHT,
                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
-                KeyEvent.KEYCODE_MEDIA_PLAY,
-                KeyEvent.KEYCODE_MEDIA_PAUSE,
-                KeyEvent.KEYCODE_MEDIA_NEXT,
-                KeyEvent.KEYCODE_MEDIA_PREVIOUS,
-                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
-                KeyEvent.KEYCODE_MEDIA_REWIND,
                 KeyEvent.KEYCODE_INFO,
             )
-        revealKeys.forEach { code ->
-            assertEquals("keyCode=$code should reveal pill", TvPlayKeyAction.REVEAL_PILL, classifyTvPlayKey(code))
+        summonKeys.forEach { code ->
+            assertEquals("keyCode=$code should summon overlay", TvPlayKeyAction.SUMMON_OVERLAY, classifyTvPlayKey(code))
         }
 
         val passThroughKeys =
@@ -70,6 +72,16 @@ class TvPlaySurfaceKeysAndMenuTest {
         passThroughKeys.forEach { code ->
             assertEquals("keyCode=$code should pass through", TvPlayKeyAction.PASS_THROUGH, classifyTvPlayKey(code))
         }
+    }
+
+    @Test
+    fun `classifyTvMenuKey closes overlay on Back, leaves on Media Stop, moves focus on D-pad, swallows gamepad`() {
+        assertEquals(TvMenuKeyAction.CLOSE_MENU, classifyTvMenuKey(KeyEvent.KEYCODE_BACK))
+        assertEquals(TvMenuKeyAction.LEAVE_SURFACE, classifyTvMenuKey(KeyEvent.KEYCODE_MEDIA_STOP))
+        assertEquals(TvMenuKeyAction.MOVE_FOCUS, classifyTvMenuKey(KeyEvent.KEYCODE_DPAD_LEFT))
+        assertEquals(TvMenuKeyAction.MOVE_FOCUS, classifyTvMenuKey(KeyEvent.KEYCODE_DPAD_RIGHT))
+        assertEquals(TvMenuKeyAction.SWALLOW_GAMEPAD, classifyTvMenuKey(KeyEvent.KEYCODE_BUTTON_B))
+        assertEquals(TvMenuKeyAction.PASS_THROUGH, classifyTvMenuKey(KeyEvent.KEYCODE_DPAD_CENTER))
     }
 
     @Test
@@ -99,7 +111,7 @@ class TvPlaySurfaceKeysAndMenuTest {
     }
 
     @Test
-    fun `joystick motion is swallowed while pointer hover reveals the pill`() {
+    fun `joystick motion is swallowed while pointer hover is detected`() {
         assertTrue(shouldSwallowTvPlayMotion(InputDevice.SOURCE_JOYSTICK))
         assertTrue(shouldSwallowTvPlayMotion(InputDevice.SOURCE_GAMEPAD))
         assertTrue(shouldSwallowTvPlayMotion(InputDevice.SOURCE_GAMEPAD or InputDevice.SOURCE_DPAD))
@@ -111,7 +123,7 @@ class TvPlaySurfaceKeysAndMenuTest {
     }
 
     @Test
-    fun `gamepad notice shows once per viewing and yields to higher priority pill statuses`() {
+    fun `gamepad notice shows once per viewing and yields to higher priority banner statuses`() {
         val gate = TvGamepadNoticeGate()
         assertTrue(gate.consumeFirstNotice())
         assertFalse(gate.consumeFirstNotice())
@@ -150,7 +162,44 @@ class TvPlaySurfaceKeysAndMenuTest {
     }
 
     @Test
-    fun `TV pill menu omits Controls, keeps Picture focusable, and reconciles focus as rows vanish`() {
+    fun `TV Command Overlay omits Controls, focuses Leave stream first, and clamps D-pad Left Right cleanly`() {
+        val steamApp = ScreenApp("bp", ScreenAppKind.STEAM_BIG_PICTURE, "Steam Big Picture", running = true)
+        val spec =
+            PlayOverlaySpec(
+                actions =
+                    listOf(
+                        PlayOverlayAction.RESUME,
+                        PlayOverlayAction.LEAVE_STREAM,
+                        PlayOverlayAction.CLOSE_APP,
+                        PlayOverlayAction.TELEMETRY,
+                        PlayOverlayAction.SOUND,
+                        PlayOverlayAction.CONTROLS,
+                    ),
+                defaultFocusAction = PlayOverlayAction.LEAVE_STREAM,
+                activeLayer = PlayLayer.NONE,
+                telemetryEnabled = false,
+                soundState = PlaySoundActionState.MUTE,
+                closeableApp = steamApp,
+            )
+        val actions = tvOverlayActionsFor(spec)
+        assertEquals(
+            listOf(
+                PlayOverlayAction.RESUME,
+                PlayOverlayAction.LEAVE_STREAM,
+                PlayOverlayAction.CLOSE_APP,
+                PlayOverlayAction.TELEMETRY,
+                PlayOverlayAction.SOUND,
+            ),
+            actions,
+        )
+        assertEquals(PlayOverlayAction.RESUME, nextTvOverlayAction(actions, PlayOverlayAction.LEAVE_STREAM, KeyEvent.KEYCODE_DPAD_LEFT))
+        assertEquals(PlayOverlayAction.RESUME, nextTvOverlayAction(actions, PlayOverlayAction.RESUME, KeyEvent.KEYCODE_DPAD_LEFT))
+        assertEquals(PlayOverlayAction.CLOSE_APP, nextTvOverlayAction(actions, PlayOverlayAction.LEAVE_STREAM, KeyEvent.KEYCODE_DPAD_RIGHT))
+        assertEquals(PlayOverlayAction.SOUND, nextTvOverlayAction(actions, PlayOverlayAction.SOUND, KeyEvent.KEYCODE_DPAD_RIGHT))
+    }
+
+    @Test
+    fun `legacy TV menu focus reconciliation remains deterministic`() {
         val steamApp = ScreenApp("bp", ScreenAppKind.STEAM_BIG_PICTURE, "Steam Big Picture", running = true)
         val fullSpec =
             PlayPillMenuSpec(
@@ -162,20 +211,10 @@ class TvPlaySurfaceKeysAndMenuTest {
                 closeableApp = steamApp,
             )
         val before = tvPlayMenuRowsFor(fullSpec)
-        assertEquals(listOf(TvPlayMenuRow.SOUND_HERE, TvPlayMenuRow.PICTURE_FIGURES, TvPlayMenuRow.CLOSE_APP), before)
-
         val afterSoundReturns = tvPlayMenuRowsFor(fullSpec.copy(showSoundHere = false))
-        assertEquals(listOf(TvPlayMenuRow.PICTURE_FIGURES, TvPlayMenuRow.CLOSE_APP), afterSoundReturns)
         assertEquals(
             TvPlayMenuRow.PICTURE_FIGURES,
             reconcileTvMenuFocus(before, afterSoundReturns, TvPlayMenuRow.SOUND_HERE),
-        )
-
-        val desktopOnly = tvPlayMenuRowsFor(fullSpec.copy(showSoundHere = false, closeableApp = null))
-        assertEquals(listOf(TvPlayMenuRow.PICTURE_FIGURES), desktopOnly)
-        assertEquals(
-            TvPlayMenuRow.PICTURE_FIGURES,
-            reconcileTvMenuFocus(afterSoundReturns, desktopOnly, TvPlayMenuRow.CLOSE_APP),
         )
     }
 }

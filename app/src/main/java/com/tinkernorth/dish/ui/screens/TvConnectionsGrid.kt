@@ -190,6 +190,7 @@ internal fun ConnectionsSinglePaneSlot(
     detailFocusRequester: FocusRequester,
     listContent: @Composable (Modifier) -> Unit,
     detailPane: @Composable (showBackButton: Boolean, connectionId: String?) -> Unit,
+    listFallbackFocusRequester: FocusRequester = FocusRequester.Default,
 ) {
     val paneGateModifier =
         if (isTv) {
@@ -221,7 +222,7 @@ internal fun ConnectionsSinglePaneSlot(
                     Modifier
                         .fillMaxSize()
                         .focusRequester(listFocusRequester)
-                        .focusRestorer()
+                        .focusRestorer(fallback = listFallbackFocusRequester)
                         .focusGroup()
                 } else {
                     Modifier.widthIn(max = DishLayout.contentMaxReading).fillMaxSize()
@@ -232,3 +233,23 @@ internal fun ConnectionsSinglePaneSlot(
         }
     }
 }
+
+internal enum class ConnectionsHeaderFirstFocus {
+    CUSTOM,
+    BLUETOOTH,
+    SCAN,
+    NONE,
+}
+
+internal fun firstHeaderFocusFor(actions: ConnectionsHeaderActionsUi): ConnectionsHeaderFirstFocus =
+    when {
+        actions.showCustomConnection -> ConnectionsHeaderFirstFocus.CUSTOM
+        actions.showPairBluetooth -> ConnectionsHeaderFirstFocus.BLUETOOTH
+        actions.showScanAgain -> ConnectionsHeaderFirstFocus.SCAN
+        else -> ConnectionsHeaderFirstFocus.NONE
+    }
+
+internal fun Modifier.headerFocusIf(
+    isFirst: Boolean,
+    requester: FocusRequester?,
+): Modifier = if (isFirst && requester != null) focusRequester(requester) else this

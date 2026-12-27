@@ -164,6 +164,33 @@ fun controllerArrival(
 }
 
 /**
+ * Writes CONTROLLER_MOTION into a caller-owned reused [ByteBuffer] (position 0..28) so the hot
+ * sealer can encode IMU samples without per-sample ByteBuffer or ByteArray allocations.
+ */
+internal fun writeControllerMotion(
+    dst: ByteBuffer,
+    controllerNumber: Int,
+    motionType: Int,
+    x: Float,
+    y: Float,
+    z: Float,
+) {
+    dst.clear()
+    dst.order(ByteOrder.LITTLE_ENDIAN)
+    dst.putShort(CTRL_INPUT_DATA.toShort())
+    dst.putShort((CONTROLLER_MOTION_LEN - CONTROL_HEADER_LEN).toShort())
+    putIntBE(dst, CONTROLLER_MOTION_DATA_SIZE)
+    dst.putInt(INPUT_CONTROLLER_MOTION)
+    dst.put((controllerNumber and 0xFF).toByte())
+    dst.put((motionType and 0xFF).toByte())
+    dst.putShort(0) // reserved/alignment
+    dst.putFloat(x)
+    dst.putFloat(y)
+    dst.putFloat(z)
+    dst.flip()
+}
+
+/**
  * CONTROLLER_MOTION: one IMU sample. Wire units are the Moonlight
  * convention the host converts from: gyro in deg/s (Wolf deg2rad's them),
  * accel in m/s^2 (passed through to the virtual pad).
@@ -175,17 +202,8 @@ fun controllerMotion(
     y: Float,
     z: Float,
 ): ByteArray {
-    val buf = ByteBuffer.allocate(CONTROLLER_MOTION_LEN).order(ByteOrder.LITTLE_ENDIAN)
-    buf.putShort(CTRL_INPUT_DATA.toShort())
-    buf.putShort((CONTROLLER_MOTION_LEN - CONTROL_HEADER_LEN).toShort())
-    putIntBE(buf, CONTROLLER_MOTION_DATA_SIZE)
-    buf.putInt(INPUT_CONTROLLER_MOTION)
-    buf.put((controllerNumber and 0xFF).toByte())
-    buf.put((motionType and 0xFF).toByte())
-    buf.putShort(0) // reserved/alignment
-    buf.putFloat(x)
-    buf.putFloat(y)
-    buf.putFloat(z)
+    val buf = ByteBuffer.allocate(CONTROLLER_MOTION_LEN)
+    writeControllerMotion(buf, controllerNumber, motionType, x, y, z)
     return buf.toByteArray()
 }
 

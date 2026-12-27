@@ -3,7 +3,9 @@
 package com.tinkernorth.dish.source.bluetooth
 
 import com.tinkernorth.dish.core.input.GamepadProfile
+import com.tinkernorth.dish.core.input.REPORT_SIZE
 import com.tinkernorth.dish.core.input.buildHidReport
+import com.tinkernorth.dish.core.input.fillHidReport
 import com.tinkernorth.dish.repository.ConnectionStore
 import com.tinkernorth.dish.repository.RememberedBt
 import kotlinx.coroutines.channels.BufferOverflow
@@ -40,9 +42,19 @@ class BluetoothGamepadRegistry
             val acquiring: Boolean = false,
         )
 
+        private class ActiveBtRoute(
+            val connId: String,
+            val reportsCounter: AtomicLong,
+        )
+
         private val lock = Any()
         private var activeConnId: String? = null
         private val reportsSent = ConcurrentHashMap<String, AtomicLong>()
+
+        // Published once a host is Connected and cleared on teardown/stop so hot-path report
+        // dispatch reads a single volatile reference with zero locks and zero heap allocations.
+        @Volatile private var activeRoute: ActiveBtRoute? = null
+        private val scratchReport = ThreadLocal.withInitial { ByteArray(REPORT_SIZE) }
 
         fun reportsSent(connId: String): Long = reportsSent[connId]?.get() ?: 0L
 
@@ -102,6 +114,7 @@ class BluetoothGamepadRegistry
             synchronized(lock) {
                 activeConnId?.takeIf { it != connId }?.let { prior -> _states.update { it - prior } }
                 activeConnId = connId
+                activeRoute = null
                 _closedByThePerson.update { closed -> closed - connId }
                 _states.update { map ->
                     map + (
@@ -121,7 +134,10 @@ class BluetoothGamepadRegistry
             val wasActive =
                 synchronized(lock) {
                     val active = activeConnId == connId
-                    if (active) activeConnId = null
+                    if (active) {
+                        activeConnId = null
+                        activeRoute = null
+                    }
                     _states.update { it - connId }
                     active
                 }
@@ -142,19 +158,39 @@ class BluetoothGamepadRegistry
         fun stopAll() {
             synchronized(lock) {
                 activeConnId = null
+                activeRoute = null
                 _states.value = emptyMap()
             }
             session.stop()
+        }
+
+        // Lock-free, zero-allocation hot path: fills a per-thread 14-byte scratch buffer and hands
+        // it straight to BluetoothHidSession without taking any lock or allocating a ByteArray.
+        fun dispatchHidReport(
+            connId: String,
+            buttons: Int,
+            hat: Int,
+            lx: Short,
+            ly: Short,
+            rx: Short,
+            ry: Short,
+            lt: Int,
+            rt: Int,
+        ) {
+            val route = activeRoute ?: return
+            if (route.connId != connId) return
+            val buf = scratchReport.get() ?: return
+            fillHidReport(buf, buttons, hat, lx, ly, rx, ry, lt, rt)
+            if (session.sendReport(buf)) route.reportsCounter.incrementAndGet()
         }
 
         fun sendReport(
             connId: String,
             report: ByteArray,
         ) {
-            val active = synchronized(lock) { activeConnId == connId }
-            if (!active) return
-            if (!state(connId).connected) return
-            if (session.sendReport(report)) reportsSent.computeIfAbsent(connId) { AtomicLong() }.incrementAndGet()
+            val route = activeRoute ?: return
+            if (route.connId != connId) return
+            if (session.sendReport(report)) route.reportsCounter.incrementAndGet()
         }
 
         fun buildReport(
@@ -168,8 +204,8 @@ class BluetoothGamepadRegistry
             lt: Int,
             rt: Int,
         ): ByteArray? {
-            val active = synchronized(lock) { activeConnId == connId }
-            if (!active || !state(connId).connected) return null
+            val route = activeRoute ?: return null
+            if (route.connId != connId) return null
             return buildHidReport(buttons, hat, lx, ly, rx, ry, lt, rt)
         }
 
@@ -206,7 +242,10 @@ class BluetoothGamepadRegistry
         // when the session drops so no dead Idle/Offline card remains behind.
         private fun onSessionDown(connId: String) {
             synchronized(lock) {
-                if (activeConnId == connId) activeConnId = null
+                if (activeConnId == connId) {
+                    activeConnId = null
+                    activeRoute = null
+                }
             }
             val dropTransient =
                 connId.startsWith(BLUETOOTH_PENDING_PREFIX) && store.rememberedBt().none { it.id == connId }
@@ -230,6 +269,9 @@ class BluetoothGamepadRegistry
         }
 
         private fun onSessionRegistered(connId: String) {
+            synchronized(lock) {
+                if (activeConnId == connId) activeRoute = null
+            }
             _states.update { map ->
                 val cur = map[connId] ?: SlotState()
                 map + (
@@ -261,6 +303,7 @@ class BluetoothGamepadRegistry
             clearStale(stableId)
             synchronized(lock) {
                 if (currentId != stableId) activeConnId = stableId
+                activeRoute = ActiveBtRoute(stableId, reportsSent.computeIfAbsent(stableId) { AtomicLong() })
                 _states.update { map ->
                     val prior = map[currentId] ?: SlotState()
                     val next =

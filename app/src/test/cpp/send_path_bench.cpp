@@ -172,34 +172,6 @@ class DeadlineWait {
 #endif
 };
 
-// What the sendto calls of the current report did, on the thread that made them.
-struct SendWatch {
-    int sends = 0;
-    int softDrops = 0;
-    int errors = 0;
-    TimePoint first{};
-    TimePoint last{};
-};
-
-thread_local SendWatch t_watch;
-
-// The bench's DatagramPort: the real socket send, with the time it returned noted for the
-// calling thread's current report.
-ssize_t watchedSend(void*, const int sock, const uint8_t* packet, const size_t len,
-                    const sockaddr_in& dest) {
-    const ssize_t sent = dish_net::sendDatagram(sock, packet, len, dest);
-    const int sendErrno = errno;
-    const TimePoint returned = Clock::now();
-    SendWatch& watch = t_watch;
-    if (watch.sends == 0) watch.first = returned;
-    watch.last = returned;
-    watch.sends++;
-    if (sent < 0 && (sendErrno == EAGAIN || sendErrno == EWOULDBLOCK)) watch.softDrops++;
-    if (sent < 0 && sendErrno != EAGAIN && sendErrno != EWOULDBLOCK) watch.errors++;
-    errno = sendErrno;
-    return sent;
-}
-
 struct Options {
     int rateHz = DEFAULT_RATE_HZ;
     double secs = DEFAULT_SECS;
@@ -328,20 +300,31 @@ uint32_t clampNs(const int64_t ns) {
     return (uint32_t)std::min<int64_t>(std::max<int64_t>(ns, 0), UINT32_MAX);
 }
 
-void recordFrame(Stream& stream, const TimePoint due, const TimePoint inHand,
-                 const SendWatch& watch) {
-    stream.latenessNs.push_back(elapsedNanos(due, inHand));
-    stream.datagrams += (uint64_t)watch.sends;
-    stream.maxDatagrams = std::max<uint64_t>(stream.maxDatagrams, (uint64_t)watch.sends);
-    stream.softDrops += (uint64_t)watch.softDrops;
-    stream.errors += (uint64_t)watch.errors;
-    if (watch.sends == 0) {
-        stream.silent++;
-        return;
+// What the dedicated sender thread observes per datagram, grouped by controller (0=A, 1=B, 2=UI).
+// Written solely by the session's sender thread until flushTx(), then read by the main thread.
+struct BenchObserver {
+    std::array<Stream*, CONTROLLERS> byController{};
+
+    static void onSent(void* context, const uint16_t msgType, const uint8_t controller,
+                       const uint8_t indexInBatch, const uint8_t batchSize, const bool softDrop,
+                       const bool error, const int64_t enqueuedNs, const int64_t sentNs) {
+        if (msgType != dish_wire::MSG_GAMEPAD_DATA && msgType != dish_wire::MSG_MOTION &&
+            msgType != dish_wire::MSG_TOUCHPAD) {
+            return;
+        }
+        auto* const self = static_cast<BenchObserver*>(context);
+        if (controller >= CONTROLLERS || self->byController[controller] == nullptr) return;
+        Stream& stream = *self->byController[controller];
+        stream.datagrams++;
+        stream.maxDatagrams = std::max<uint64_t>(stream.maxDatagrams, batchSize);
+        if (softDrop) stream.softDrops++;
+        if (error) stream.errors++;
+        const uint32_t elapsed =
+            clampNs(sentNs > enqueuedNs && enqueuedNs != 0 ? sentNs - enqueuedNs : 0);
+        if (indexInBatch == 0) stream.inputNs.push_back(elapsed);
+        if (batchSize >= 3 && indexInBatch + 1 == batchSize) stream.wholeNs.push_back(elapsed);
     }
-    stream.inputNs.push_back(clampNs(elapsedNanos(inHand, watch.first)));
-    if (watch.sends >= 3) stream.wholeNs.push_back(clampNs(elapsedNanos(inHand, watch.last)));
-}
+};
 
 // A producer at absolute deadlines: frame k is due at start + k / rate, whatever happened to k - 1.
 void runProducer(Stream& stream, const TimePoint start,
@@ -352,9 +335,8 @@ void runProducer(Stream& stream, const TimePoint start,
         const TimePoint due = start + deadlineOffset(k, stream.rateHz);
         wait.until(due);
         const TimePoint inHand = Clock::now();
-        t_watch = SendWatch{};
+        stream.latenessNs.push_back(elapsedNanos(due, inHand));
         publish(k, elapsedNanos(start, inHand));
-        recordFrame(stream, due, inHand, t_watch);
     }
 }
 
@@ -770,7 +752,6 @@ ScenarioResult runScenario(const Scenario& scenario, const RunPlan& plan) {
     const int handle = table.open("127.0.0.1", peer.port());
     const dish_session::SessionRef session = table.find(handle);
     dish_session::setConnectionParams(session, TOKEN, key, 3);
-    session->port = dish_net::DatagramPort{&watchedSend, nullptr};
     slots.bindSatellite(DEVICE_A, handle, CONTROLLER_A);
     if (scenario.secondPoller) slots.bindSatellite(DEVICE_B, handle, CONTROLLER_B);
     if (scenario.uiInput) slots.bindSatellite(DEVICE_UI, handle, CONTROLLER_UI);
@@ -779,6 +760,7 @@ ScenarioResult runScenario(const Scenario& scenario, const RunPlan& plan) {
     lockstats::reset();
 #endif
     std::vector<Stream> streams;
+    streams.reserve(CONTROLLERS);
     streams.push_back(makeStream("A", ThreadRole::UsbPoller, plan.rateHz, plan.secs));
     if (scenario.secondPoller) {
         streams.push_back(makeStream("B", ThreadRole::UsbPoller, SECOND_POLLER_HZ, plan.secs));
@@ -787,6 +769,14 @@ ScenarioResult runScenario(const Scenario& scenario, const RunPlan& plan) {
     if (scenario.uiInput) {
         streams.push_back(makeStream("UI", ThreadRole::UiInput, UI_INPUT_HZ, plan.secs));
     }
+
+    BenchObserver observer{};
+    for (Stream& stream : streams) {
+        if (stream.name == "A") observer.byController[CONTROLLER_A] = &stream;
+        if (stream.name == "B") observer.byController[CONTROLLER_B] = &stream;
+        if (stream.name == "UI") observer.byController[CONTROLLER_UI] = &stream;
+    }
+    session->setObserver(dish_session::SendObserver{&BenchObserver::onSent, &observer});
 
     SatelliteTally satellite;
     std::atomic<bool> satelliteStop{false};
@@ -842,6 +832,13 @@ ScenarioResult runScenario(const Scenario& scenario, const RunPlan& plan) {
     coldStop = true;
     session->heartbeat.stop();
     for (std::thread& thread : cold) thread.join();
+    session->flushTx();
+    session->setObserver(dish_session::SendObserver{});
+    for (Stream& stream : streams) {
+        if (stream.planned > stream.inputNs.size()) {
+            stream.silent = stream.planned - stream.inputNs.size();
+        }
+    }
     satelliteStop = true;
     satelliteThread.join();
     table.close(handle);

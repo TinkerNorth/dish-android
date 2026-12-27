@@ -8,6 +8,11 @@ import com.tinkernorth.dish.architecture.testing.freshAppInstanceOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.ArrayDeque
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.function.LongSupplier
 
 // Above the boxed-Integer cache (-128..127), so a lookup that boxed the id would allocate.
@@ -652,6 +657,92 @@ class FrameworkLightGatewayTest {
         assertEquals(RED_ARGB, lightbars.barColorOf(FIRST_PAD))
     }
 
+    private class QueuingExecutor : Executor {
+        val pending = ArrayDeque<Runnable>()
+
+        override fun execute(command: Runnable) {
+            pending.addLast(command)
+        }
+
+        fun drainAll() {
+            while (pending.isNotEmpty()) {
+                pending.removeFirst().run()
+            }
+        }
+    }
+
+    private class BlockingWriteLightbar(
+        private val writeEntered: CountDownLatch,
+        private val allowReturn: CountDownLatch,
+        private val writes: MutableList<Int>,
+    ) : FrameworkLightGateway.Lightbar {
+        override fun write(argb: Int): Boolean {
+            writes += argb
+            writeEntered.countDown()
+            allowReturn.await(LOCK_FREE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            return true
+        }
+
+        override fun close() = Unit
+    }
+
+    private class BlockingLightbars(
+        private val bar: FrameworkLightGateway.Lightbar,
+    ) : FrameworkLightGateway.Lightbars {
+        override fun open(deviceId: Int): FrameworkLightGateway.Lightbar = bar
+    }
+
+    @Test
+    fun `setColor coalesces rapid writes onto the worker without calling binder synchronously`() {
+        val worker = QueuingExecutor()
+        val asyncGateway = FrameworkLightGateway(lightbars, worker)
+        lightbars.withBar += FIRST_PAD
+
+        asyncGateway.setColor(FIRST_PAD, SATELLITE_PAD, 0xFF, 0x00, 0x00)
+        asyncGateway.setColor(FIRST_PAD, SATELLITE_PAD, 0x00, 0xFF, 0x00)
+        asyncGateway.setColor(FIRST_PAD, SATELLITE_PAD, 0x00, 0x00, 0xFF)
+
+        assertTrue("binder open must stay off the calling thread", lightbars.opens.isEmpty())
+        assertEquals(1, worker.pending.size)
+
+        worker.drainAll()
+
+        assertEquals(listOf(BLUE_ARGB), lightbars.handles.getValue(FIRST_PAD).writes)
+    }
+
+    @Test
+    fun `setColor never blocks while the worker is inside a slow binder write`() {
+        val writeEntered = CountDownLatch(1)
+        val allowReturn = CountDownLatch(1)
+        val writes = mutableListOf<Int>()
+        val workerTasks = QueuingExecutor()
+        val asyncGateway =
+            FrameworkLightGateway(
+                BlockingLightbars(BlockingWriteLightbar(writeEntered, allowReturn, writes)),
+                workerTasks,
+            )
+
+        asyncGateway.setColor(FIRST_PAD, SATELLITE_PAD, 0xFF, 0x00, 0x00)
+        val workerThread = Thread({ workerTasks.drainAll() }, "test-lightbar-worker").also { it.start() }
+        assertTrue("worker entered binder write", writeEntered.await(LOCK_FREE_TIMEOUT_MS, TimeUnit.MILLISECONDS))
+
+        val callerFinished = AtomicBoolean(false)
+        val caller =
+            Thread(
+                {
+                    asyncGateway.setColor(FIRST_PAD, SATELLITE_PAD, 0x00, 0xFF, 0x00)
+                    callerFinished.set(true)
+                },
+                "test-lightbar-caller",
+            ).also { it.start() }
+        caller.join(LOCK_FREE_TIMEOUT_MS)
+        allowReturn.countDown()
+        workerThread.join(LOCK_FREE_TIMEOUT_MS)
+
+        assertTrue("caller must not wait on an in-flight binder write", callerFinished.get())
+        assertEquals(listOf(RED_ARGB, GREEN_ARGB), writes)
+    }
+
     @Test
     fun `a repeated color allocates nothing`() {
         val cycles = freshAppInstanceOf(RepeatedColorCycles::class.java)
@@ -667,6 +758,7 @@ class FrameworkLightGatewayTest {
     private companion object {
         const val WARMUP_CYCLES = 20
         const val MEASURED_RUNS = 3
+        const val LOCK_FREE_TIMEOUT_MS = 2_000L
 
         // Half the smallest object: a boxed id or color costs 16 bytes or more every call.
         const val BYTES_PER_COLOR_BOUND = 8

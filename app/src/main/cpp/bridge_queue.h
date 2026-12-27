@@ -49,7 +49,8 @@ class BridgeQueue final : public dish_slots::BridgeSink {
   public:
     // A report older than 64 newer ones is a stale stick position, worth nothing.
     static constexpr size_t REPORTS = 64;
-    // One per button press; a full ring makes the presser wait rather than lose an edge.
+    // Wait-free for hot USB pollers: drops the oldest edge if the bridge thread stalls so the
+    // poller never spins waiting for room.
     static constexpr size_t MIC_MUTE_EDGES = 16;
     // Coalesced UIPI pointer-refused edges; dropping oldest keeps the receive thread wait-free.
     static constexpr size_t POINTER_REFUSED_EDGES = 16;
@@ -63,7 +64,7 @@ class BridgeQueue final : public dish_slots::BridgeSink {
     // Drops the oldest report when the ring is full: a stale stick position is worth nothing.
     void push(const dish_slots::BridgeReport& report) override;
 
-    // Never drops: a lost mute edge would leave the app believing a muted pad is live.
+    // Wait-free for hot input threads: drops the oldest edge when full instead of spinning.
     void pushMicMute(int32_t deviceId, bool muted);
 
     // Wait-free for the receive thread: drops oldest edge if unconsumed.

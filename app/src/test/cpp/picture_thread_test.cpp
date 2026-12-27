@@ -290,6 +290,8 @@ class Pictures : public ::testing::TestWithParam<MediaPath> {
     }
 
     // One frame in and its picture out, so this way of starting it has shown something.
+    // Wait until PictureThread has finished judging the output and pushed it to link.decoded so
+    // subsequent frames never race ahead of load_.judge() for this picture.
     void showOnePicture(const uint32_t n) {
         const size_t before = fake.releases().size();
         frame(n, link.life.load());
@@ -297,6 +299,10 @@ class Pictures : public ::testing::TestWithParam<MediaPath> {
             [&] { return !fake.decodedFrames().empty() && fake.decodedFrames().back() == n; }));
         outputs({n});
         ASSERT_TRUE(eventually([&] { return fake.releases().size() == before + 1; }));
+        ASSERT_TRUE(eventually([&] {
+            DecodedFrame d;
+            return link.decoded.tryPop(d) && d.frame == n;
+        }));
     }
 
     void failTheDecoder() {

@@ -27,14 +27,14 @@ import kotlinx.coroutines.flow.map
 class TouchpadOverlayActivity : BaseInputOverlayActivity() {
     private lateinit var binding: ActivityTouchpadOverlayBinding
 
-    // @Volatile for main-thread write / resend-thread read.
-    @Volatile private var lastReportedState: TouchpadState? = null
+    // Reusable latch for zero-allocation main-thread write / resend-thread read handoff.
+    private val reportLatch = TouchpadReportLatch()
 
     // The wire frame, one per sending thread.
     private val uiReport = TouchpadReportBuffer()
     private val resendReport = TouchpadReportBuffer()
 
-    private var slotId: String = VIRTUAL_SLOT_ID
+    @Volatile private var slotId: String = VIRTUAL_SLOT_ID
     private var clickHeld = false
 
     private var optionsMenu: Menu? = null
@@ -58,9 +58,6 @@ class TouchpadOverlayActivity : BaseInputOverlayActivity() {
             )
         }
     }
-
-    // Resend-thread-only (single-threaded Handler dispatcher).
-    private var lastResentSnapshot: TouchpadState? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -97,22 +94,12 @@ class TouchpadOverlayActivity : BaseInputOverlayActivity() {
 
     private fun onPadClickHeld(held: Boolean) {
         clickHeld = held
-        report(latestFrame())
-    }
-
-    // The click button and the move surface merge into the slot's single frame stream:
-    // fingers come from the surface, the pad click from the button, so a click with no
-    // finger down is still a valid frame.
-    private fun latestFrame(): TouchpadState {
-        val frame = lastReportedState?.copy() ?: TouchpadState()
-        frame.buttonPressed = clickHeld
-        frame.eventTimeMs = SystemClock.uptimeMillis()
-        return frame
+        report(reportLatch.latestClickFrame(buttonPressed = held, nowMs = SystemClock.uptimeMillis()))
     }
 
     private fun report(state: TouchpadState) {
         inputRateStore.recordScreenSample()
-        lastReportedState = state
+        reportLatch.record(state)
         when (pointerRouteFor(hub.summary(connectionId))) {
             PointerRoute.SATELLITE -> sendSatelliteTouchpadReport(state, uiReport)
             PointerRoute.MOONLIGHT -> moonlight.get(connectionId)?.let { sendTouchpadReport(it, state, uiReport) }
@@ -121,14 +108,11 @@ class TouchpadOverlayActivity : BaseInputOverlayActivity() {
     }
 
     override fun resendOneIfReady() {
-        val state = lastReportedState ?: return
+        if (!reportLatch.hasReported) return
         if (!pointerResendAllowed(hub.summary(connectionId))) return
-        // The live state object mutates on the UI thread: copy() is the
-        // stable comparison base (a torn read just costs one extra burst).
-        val changed = state != lastResentSnapshot
-        if (changed) lastResentSnapshot = state.copy()
+        val changed = reportLatch.refreshResendSnapshot()
         if (!resendDue(changed)) return
-        sendSatelliteTouchpadReport(state, resendReport)
+        sendSatelliteTouchpadReport(reportLatch.resent, resendReport)
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {

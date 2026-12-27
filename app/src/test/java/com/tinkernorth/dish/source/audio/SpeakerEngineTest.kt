@@ -5,6 +5,8 @@ package com.tinkernorth.dish.source.audio
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import com.tinkernorth.dish.architecture.testing.fewestAllocatedBytesDuring
+import com.tinkernorth.dish.architecture.testing.freshAppInstanceOf
 import com.tinkernorth.dish.composer.SpeakerPlayoutComposer
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.hotpath.audio.SpeakerAudioBridge
@@ -12,6 +14,8 @@ import com.tinkernorth.dish.source.store.PadAudioRefusal
 import com.tinkernorth.dish.source.store.PadAudioRefusalStore
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -28,6 +32,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.function.LongSupplier
 
 /**
  * The playback engine: which slots hold an output, when they let it go, and what happens to a frame
@@ -459,4 +464,77 @@ class SpeakerEngineTest {
         deliver(pcm = window(0x21))
         assertEquals(1, sink.written.size)
     }
+
+    @Test
+    fun `onAudioFrame routes frames without boxing keys or allocating`() {
+        val cycle = freshAppInstanceOf(SpeakerFrameRouteCycle::class.java)
+        val run = cycle as Runnable
+        repeat(ALLOC_WARMUP) { run.run() }
+
+        val allocated = fewestAllocatedBytesDuring(ALLOC_RUNS, run::run)
+
+        assertTrue("speaker frames written", (cycle as LongSupplier).asLong > 0L)
+        assertEquals("expected zero bytes allocated across speaker frames", 0L, allocated)
+    }
+}
+
+private const val ALLOC_WARMUP = 20
+private const val ALLOC_RUNS = 3
+private const val SPEAKER_ALLOC_FRAMES = 500
+private const val SPEAKER_ALLOC_HANDLE = 7
+
+private class ZeroAllocPlayoutSession : SpeakerPlayoutSession {
+    var writtenFrames = 0L
+
+    override fun write(pcmStereo: ShortArray): Int {
+        writtenFrames++
+        return pcmStereo.size
+    }
+
+    override fun close() = Unit
+}
+
+private class ZeroAllocPlayoutSink(
+    private val session: ZeroAllocPlayoutSession,
+) : SpeakerPlayoutSink {
+    override fun open(
+        frameSamples: Int,
+        preferredDeviceId: Int,
+        channels: Int,
+        lane: PlayoutLane,
+    ): SpeakerPlayoutSession = session
+}
+
+private class NoOpFrameSource : SpeakerFrameSource {
+    override fun install(sink: SpeakerAudioBridge.Sink) = Unit
+
+    override fun uninstall() = Unit
+}
+
+internal class SpeakerFrameRouteCycle :
+    Runnable,
+    LongSupplier {
+    private val session = ZeroAllocPlayoutSession()
+    private val pcm = ShortArray(SpeakerEngine.FRAME_SAMPLES)
+    private val engine =
+        SpeakerEngine(
+            plans = mockk<SpeakerPlayoutComposer>(relaxed = true),
+            sink = ZeroAllocPlayoutSink(session),
+            frames = NoOpFrameSource(),
+            refusals = PadAudioRefusalStore(),
+            scope = CoroutineScope(Dispatchers.Unconfined),
+        )
+
+    init {
+        val target = SpeakerTarget(VIRTUAL_SLOT_ID, SPEAKER_ALLOC_HANDLE, 0, NO_AUDIO_DEVICE)
+        engine.apply(SpeakerPlayoutPlan(mapOf(speakerRouteKey(SPEAKER_ALLOC_HANDLE, 0, PlayoutLane.SPEAKER) to target)))
+    }
+
+    override fun run() {
+        repeat(SPEAKER_ALLOC_FRAMES) {
+            engine.onAudioFrame(SPEAKER_ALLOC_HANDLE, 0, SpeakerAudioBridge.LANE_SPEAKER, pcm, false)
+        }
+    }
+
+    override fun getAsLong(): Long = session.writtenFrames
 }

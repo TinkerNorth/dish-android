@@ -88,6 +88,36 @@ private const val REPORT_OFF_RT = 13
 private const val BYTE_MASK = 0xFF
 
 // Caller passes XInput axes (stick-up = +Y); HID Generic Desktop Y is the opposite sign, so Y is negated here.
+internal fun fillHidReport(
+    dst: ByteArray,
+    buttons: Int,
+    hatSwitch: Int,
+    leftX: Short,
+    leftY: Short,
+    rightX: Short,
+    rightY: Short,
+    leftTrigger: Int,
+    rightTrigger: Int,
+) {
+    val hidLeftY = (-leftY.toInt()).coerceAtMost(Short.MAX_VALUE.toInt())
+    val hidRightY = (-rightY.toInt()).coerceAtMost(Short.MAX_VALUE.toInt())
+    dst[REPORT_OFF_ID] = REPORT_ID.toByte()
+    dst[REPORT_OFF_BUTTONS_LO] = lowByte(buttons)
+    dst[REPORT_OFF_BUTTONS_HI] = highByte(buttons)
+    dst[REPORT_OFF_HAT] = lowByte(hatSwitch)
+    dst[REPORT_OFF_LX_LO] = lowByte(leftX.toInt())
+    dst[REPORT_OFF_LX_HI] = highByte(leftX.toInt())
+    dst[REPORT_OFF_LY_LO] = lowByte(hidLeftY)
+    dst[REPORT_OFF_LY_HI] = highByte(hidLeftY)
+    dst[REPORT_OFF_RX_LO] = lowByte(rightX.toInt())
+    dst[REPORT_OFF_RX_HI] = highByte(rightX.toInt())
+    dst[REPORT_OFF_RY_LO] = lowByte(hidRightY)
+    dst[REPORT_OFF_RY_HI] = highByte(hidRightY)
+    dst[REPORT_OFF_LT] = lowByte(leftTrigger)
+    dst[REPORT_OFF_RT] = lowByte(rightTrigger)
+}
+
+// Caller passes XInput axes (stick-up = +Y); HID Generic Desktop Y is the opposite sign, so Y is negated here.
 internal fun buildHidReport(
     buttons: Int,
     hatSwitch: Int,
@@ -98,23 +128,8 @@ internal fun buildHidReport(
     leftTrigger: Int,
     rightTrigger: Int,
 ): ByteArray {
-    val hidLeftY = (-leftY.toInt()).coerceAtMost(Short.MAX_VALUE.toInt())
-    val hidRightY = (-rightY.toInt()).coerceAtMost(Short.MAX_VALUE.toInt())
     val report = ByteArray(REPORT_SIZE)
-    report[REPORT_OFF_ID] = REPORT_ID.toByte()
-    report[REPORT_OFF_BUTTONS_LO] = lowByte(buttons)
-    report[REPORT_OFF_BUTTONS_HI] = highByte(buttons)
-    report[REPORT_OFF_HAT] = lowByte(hatSwitch)
-    report[REPORT_OFF_LX_LO] = lowByte(leftX.toInt())
-    report[REPORT_OFF_LX_HI] = highByte(leftX.toInt())
-    report[REPORT_OFF_LY_LO] = lowByte(hidLeftY)
-    report[REPORT_OFF_LY_HI] = highByte(hidLeftY)
-    report[REPORT_OFF_RX_LO] = lowByte(rightX.toInt())
-    report[REPORT_OFF_RX_HI] = highByte(rightX.toInt())
-    report[REPORT_OFF_RY_LO] = lowByte(hidRightY)
-    report[REPORT_OFF_RY_HI] = highByte(hidRightY)
-    report[REPORT_OFF_LT] = lowByte(leftTrigger)
-    report[REPORT_OFF_RT] = lowByte(rightTrigger)
+    fillHidReport(report, buttons, hatSwitch, leftX, leftY, rightX, rightY, leftTrigger, rightTrigger)
     return report
 }
 

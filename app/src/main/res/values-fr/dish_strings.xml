@@ -280,6 +280,17 @@
     <string name="dish_update_satellite_on_the_pc_to_play_it">Mettez à jour Satellite sur le PC pour y jouer.</string>
     <string name="dish_scan_this_code_or_open_the_address_on_another_device">Scannez ce code ou ouvrez l\'adresse sur un autre appareil.</string>
     <string name="dish_qr_code_of_the_address">Code QR de l\'adresse</string>
+    <string name="dish_closes_s_on_the_pc_and_stops_the_stream">Ferme %1$s sur le PC et arrête le flux.</string>
+    <string name="dish_force_close">Forcer la fermeture</string>
+    <string name="dish_force_close_s">Forcer la fermeture de %1$s ?</string>
+    <string name="dish_leave_stream">Quitter le flux</string>
+    <string name="dish_mute">Couper le son</string>
+    <string name="dish_resume">Reprendre</string>
+    <string name="dish_stops_viewing_here_the_app_keeps_running_on_the_pc_so_you_can">Arrête l\'affichage ici. L\'application reste ouverte sur le PC pour reprendre plus tard.</string>
+    <string name="dish_telemetry">Télémétrie</string>
+    <string name="dish_unmute">Rétablir le son</string>
+    <string name="dish_unsaved_progress_in_s_will_be_lost">La progression non enregistrée dans %1$s sera perdue.</string>
+    <string name="dish_s_is_still_running">%1$s est toujours en cours d\'exécution.</string>
     <string name="dish_hdr10">HDR10</string>
     <string name="dish_host_pipeline">Chaîne du PC</string>
     <string name="dish_physical_monitor">Moniteur physique</string>

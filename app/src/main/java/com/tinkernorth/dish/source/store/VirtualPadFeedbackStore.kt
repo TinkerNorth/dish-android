@@ -51,18 +51,33 @@ class VirtualPadFeedbackStore
             g: Int,
             b: Int,
         ) {
-            _state.value = _state.value.copy(lightbarColor = opaqueArgb(r, g, b))
+            val next = opaqueArgb(r, g, b)
+            while (true) {
+                val current = _state.value
+                if (current.lightbarColor == next) return
+                if (_state.compareAndSet(current, current.copy(lightbarColor = next))) return
+            }
         }
 
         fun setPlayerLeds(ledMask: Int) {
-            _state.value = _state.value.copy(playerLedMask = ledMask and PLAYER_LED_MASK)
+            val next = ledMask and PLAYER_LED_MASK
+            while (true) {
+                val current = _state.value
+                if (current.playerLedMask == next) return
+                if (_state.compareAndSet(current, current.copy(playerLedMask = next))) return
+            }
         }
 
         fun setTriggerEffects(
             leftActive: Boolean,
             rightActive: Boolean,
         ) {
-            _state.value = _state.value.copy(leftTriggerEffect = leftActive, rightTriggerEffect = rightActive)
+            while (true) {
+                val current = _state.value
+                if (current.leftTriggerEffect == leftActive && current.rightTriggerEffect == rightActive) return
+                val updated = current.copy(leftTriggerEffect = leftActive, rightTriggerEffect = rightActive)
+                if (_state.compareAndSet(current, updated)) return
+            }
         }
 
         /**
@@ -71,7 +86,12 @@ class VirtualPadFeedbackStore
          * of writing here, so the lamp always means "the host said this" and nothing else.
          */
         fun setMicLed(state: Int) {
-            _state.value = _state.value.copy(micLedState = state.coerceIn(MIC_LED_OFF, MIC_LED_PULSE))
+            val next = state.coerceIn(MIC_LED_OFF, MIC_LED_PULSE)
+            while (true) {
+                val current = _state.value
+                if (current.micLedState == next) return
+                if (_state.compareAndSet(current, current.copy(micLedState = next))) return
+            }
         }
     }
 

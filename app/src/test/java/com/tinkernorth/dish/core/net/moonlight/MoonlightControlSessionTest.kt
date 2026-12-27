@@ -20,6 +20,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 // The key an idle session is made with; it never seals with it.
 private const val IDLE_TOUCH_KEY_BYTES = 16
@@ -571,6 +574,68 @@ class MoonlightControlSessionTest {
         assertTrue("controller $controller, touch $touch bytes per send", touch <= controller)
     }
 
+    private class BlockingSendTransport : MoonlightControlSession.Transport {
+        val inbound = ArrayDeque<ByteArray>()
+        val blockNextSend = AtomicBoolean(false)
+        val sendEntered = CountDownLatch(1)
+        val releaseSend = CountDownLatch(1)
+
+        override fun send(datagram: ByteArray) {
+            if (blockNextSend.compareAndSet(true, false)) {
+                sendEntered.countDown()
+                releaseSend.await(LOCK_FREE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            }
+        }
+
+        override fun receive(timeoutMs: Int): ByteArray? = inbound.removeFirstOrNull()
+
+        override fun close() = Unit
+    }
+
+    @Test
+    fun `transport send runs outside the session lock so concurrent readers never stall`() {
+        val transport = BlockingSendTransport()
+        transport.inbound.addLast(verifyConnectDatagram())
+        val session = MoonlightControlSession(key, 0x1234, transport, { clock }, enetRandom = { CONNECT_ID })
+        assertTrue(session.connect())
+
+        transport.blockNextSend.set(true)
+        val sender =
+            Thread(
+                { session.sendControllerState(0, 1, BTN_A, 0, 0, 0, 0, 0, 0) },
+                "test-moonlight-sender",
+            ).also { it.start() }
+        assertTrue("sender reached transport.send", transport.sendEntered.await(LOCK_FREE_TIMEOUT_MS, TimeUnit.MILLISECONDS))
+
+        val readDone = AtomicBoolean(false)
+        val reader =
+            Thread(
+                {
+                    session.linkStats()
+                    readDone.set(true)
+                },
+                "test-moonlight-reader",
+            ).also { it.start() }
+        reader.join(LOCK_FREE_TIMEOUT_MS)
+        transport.releaseSend.countDown()
+        sender.join(LOCK_FREE_TIMEOUT_MS)
+
+        assertTrue("session lock must not be held across transport.send", readDone.get())
+    }
+
+    @Test
+    fun `motion send seals cleanly and allocates no more than a controller state send`() {
+        val transport = FakeTransport()
+        val session = connectedSession(transport)
+        session.sendControllerMotion(0, 1, 1.25f, -2.5f, 3.75f)
+        val expected = controllerMotion(0, 1, 1.25f, -2.5f, 3.75f)
+        assertEquals(bytesToHex(expected), bytesToHex(plaintextOf(transport.sent.single())))
+
+        val controller = bytesPerSend { it.sendControllerState(0, 1, BTN_A, 0, 0, 0, 0, 0, 0) }
+        val motion = bytesPerSend { it.sendControllerMotion(0, 1, 1.25f, -2.5f, 3.75f) }
+        assertTrue("controller $controller, motion $motion bytes per send", motion <= controller)
+    }
+
     @Test
     fun `a touch send dropped while not connected allocates nothing, even once MockK has rewritten the session class`() {
         mockk<MoonlightControlSession>(relaxed = true).sendControllerTouch(0, 0, 0, 0f, 0f, 0f)
@@ -578,6 +643,14 @@ class MoonlightControlSessionTest {
         touches.run()
         val allocated = fewestAllocatedBytesDuring(MEASURED_RUNS, touches::run)
         assertTrue("$allocated bytes over $IDLE_TOUCHES_PER_RUN sends", allocated < IDLE_TOUCHES_PER_RUN * BYTES_PER_SEND_BOUND)
+    }
+
+    @Test
+    fun `idle pump ticks allocate nothing when no datagrams or pings are due`() {
+        val cycle = freshAppInstanceOf(IdlePumpCycle::class.java) as Runnable
+        repeat(WARMUP_SENDS) { cycle.run() }
+        val allocated = fewestAllocatedBytesDuring(MEASURED_RUNS, cycle::run)
+        assertEquals("expected zero bytes allocated on idle Moonlight pump ticks", 0L, allocated)
     }
 
     private fun controlSeqOf(sealedReliableDatagram: ByteArray): Int {
@@ -588,6 +661,7 @@ class MoonlightControlSessionTest {
     private companion object {
         const val CONTROL_HEADER_LEN = 4
         const val RUMBLE_BODY_LEN = 10
+        const val LOCK_FREE_TIMEOUT_MS = 2_000L
 
         // What the session's injected ENet random draws, so the host fixture can echo it.
         const val CONNECT_ID = 0x5EED
@@ -618,5 +692,13 @@ class MoonlightControlSessionTest {
         // type 0x0206 LE, length 28 LE, wrapper size 24 BE, INPUT_CONTROLLER_TOUCH LE, number,
         // event type, two reserved bytes, pointer id LE, x, y and pressure as LE floats.
         const val TOUCH_WIRE_HEX = "06021c00000000180500005502010000040302010000803e0000403f0000803f"
+    }
+}
+
+internal class IdlePumpCycle : Runnable {
+    private val session = MoonlightControlSession(ByteArray(IDLE_TOUCH_KEY_BYTES), 0, NeverConnectedTransport(), { IDLE_NOW_MS })
+
+    override fun run() {
+        repeat(IDLE_TOUCHES_PER_RUN) { session.pump() }
     }
 }

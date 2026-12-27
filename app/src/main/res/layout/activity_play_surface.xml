@@ -4,7 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <!-- Picture ground: aspect-fitted SurfaceView centered on true black from Theme.Dish.Overlay.Picture (D-91). -->
+    <!-- Picture ground: aspect-fitted SurfaceView centered on true black from Theme.Dish.Overlay.Picture (D-91, D-96). -->
     <FrameLayout
         android:id="@+id/pictureFrame"
         android:layout_width="match_parent"
@@ -174,60 +174,144 @@
         </LinearLayout>
     </FrameLayout>
 
-    <!-- Floating Play pill over a picture: Back, optional status, Menu. No Dim (D-91). -->
+    <!-- D-96 Opt-in 2 Hz Live Telemetry HUD: strictly non-interactive pointer-passthrough capsule. -->
     <LinearLayout
-        android:id="@+id/playPill"
+        android:id="@+id/playTelemetryHud"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:layout_marginStart="@dimen/spacing_xl"
+        android:layout_marginTop="@dimen/spacing_xl"
+        android:background="@drawable/bg_play_telemetry_hud"
+        android:clickable="false"
+        android:focusable="false"
+        android:importantForAccessibility="noHideDescendants"
+        android:orientation="vertical"
+        android:paddingHorizontal="@dimen/spacing_lg"
+        android:paddingVertical="@dimen/spacing_sm"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tvPlayTelemetryHud"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:clickable="false"
+            android:focusable="false"
+            android:fontFeatureSettings="tnum"
+            android:textColor="@color/dish_on_surface"
+            android:textSize="@dimen/text_label"
+            android:typeface="monospace" />
+    </LinearLayout>
+
+    <!-- D-96 Quiet top-center summon handle (phones/tablets only when a touch layer is active). -->
+    <FrameLayout
+        android:id="@+id/playSummonHandle"
+        android:layout_width="@dimen/dish_target"
+        android:layout_height="@dimen/dish_target"
+        android:layout_gravity="top|center_horizontal"
+        android:clickable="true"
+        android:contentDescription="@string/play_overlay_summon_handle"
+        android:focusable="true"
+        android:visibility="gone">
+
+        <View
+            android:layout_width="@dimen/play_summon_handle_width"
+            android:layout_height="@dimen/play_summon_handle_height"
+            android:layout_gravity="top|center_horizontal"
+            android:layout_marginTop="@dimen/spacing_md"
+            android:alpha="0.28"
+            android:background="@drawable/bg_play_summon_handle" />
+    </FrameLayout>
+
+    <!-- D-96 Non-blocking transient status banner (zero chrome at rest when healthy). -->
+    <LinearLayout
+        android:id="@+id/playStatusBanner"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|center_horizontal"
-        android:layout_marginTop="@dimen/spacing_lg"
+        android:layout_marginTop="@dimen/spacing_xl"
         android:background="@drawable/bg_play_pill"
         android:elevation="@dimen/dish_elevation_floating"
         android:gravity="center_vertical"
-        android:minHeight="@dimen/dish_target"
+        android:minHeight="@dimen/card_status_min_height"
         android:orientation="horizontal"
-        android:paddingHorizontal="@dimen/spacing_xs">
+        android:paddingHorizontal="@dimen/spacing_xl"
+        android:paddingVertical="@dimen/spacing_sm"
+        android:visibility="gone">
 
-        <ImageButton
-            android:id="@+id/btnPlayPillBack"
-            android:layout_width="@dimen/dish_target"
-            android:layout_height="@dimen/dish_target"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/overlay_title_play"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_chevron_left"
-            app:tint="@color/dish_on_surface" />
+        <ProgressBar
+            android:id="@+id/pbPlayBannerProgress"
+            style="?android:attr/progressBarStyleSmall"
+            android:layout_width="@dimen/dish_glyph_sm"
+            android:layout_height="@dimen/dish_glyph_sm"
+            android:layout_marginEnd="@dimen/spacing_md"
+            android:indeterminate="true"
+            android:visibility="gone" />
 
-        <LinearLayout
-            android:id="@+id/playPillStatusGroup"
+        <ImageView
+            android:id="@+id/ivPlayBannerMark"
+            android:layout_width="@dimen/card_status_mark_size"
+            android:layout_height="@dimen/card_status_mark_size"
+            android:layout_marginEnd="@dimen/spacing_md"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_mark_triangle"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/tvPlayBannerText"
+            style="@style/TextAppearance.Dish.BodySmall"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="@color/dish_on_surface" />
+
+        <TextView
+            android:id="@+id/btnPlayBannerForceClose"
+            style="@style/TextAppearance.Dish.BodySmall"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/spacing_lg"
+            android:background="@drawable/bg_play_overlay_action"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:minHeight="@dimen/dish_target"
+            android:paddingHorizontal="@dimen/spacing_lg"
+            android:text="@string/dish_force_close"
+            android:textColor="@color/dish_error"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- D-96 Translucent video-player Command Overlay (hidden at rest; summoned on tap/handle/Back/Menu). -->
+    <FrameLayout
+        android:id="@+id/playCommandOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:elevation="@dimen/dish_elevation_floating"
+        android:visibility="gone">
+
+        <View
+            android:id="@+id/playOverlayScrim"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/dish_scrim" />
+
+        <LinearLayout
+            android:id="@+id/playOverlayTopBar"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|center_horizontal"
+            android:layout_marginTop="@dimen/spacing_3xl"
+            android:background="@drawable/bg_play_overlay_bar"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="@dimen/spacing_md"
-            android:visibility="gone">
-
-            <ProgressBar
-                android:id="@+id/pbPlayPillProgress"
-                style="?android:attr/progressBarStyleSmall"
-                android:layout_width="@dimen/dish_glyph_sm"
-                android:layout_height="@dimen/dish_glyph_sm"
-                android:layout_marginEnd="@dimen/spacing_md"
-                android:indeterminate="true"
-                android:visibility="gone" />
-
-            <ImageView
-                android:id="@+id/ivPlayPillMark"
-                android:layout_width="@dimen/card_status_mark_size"
-                android:layout_height="@dimen/card_status_mark_size"
-                android:layout_marginEnd="@dimen/spacing_md"
-                android:importantForAccessibility="no"
-                android:src="@drawable/ic_mark_triangle"
-                android:visibility="gone" />
+            android:paddingHorizontal="@dimen/play_overlay_action_padding_h"
+            android:paddingVertical="@dimen/play_overlay_bar_padding_v">
 
             <TextView
-                android:id="@+id/tvPlayPillStatus"
-                style="@style/TextAppearance.Dish.BodySmall"
+                android:id="@+id/tvPlayOverlayTitle"
+                style="@style/TextAppearance.Dish.Title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
@@ -235,122 +319,125 @@
                 android:textColor="@color/dish_on_surface" />
         </LinearLayout>
 
-        <ImageButton
-            android:id="@+id/btnPlayPillMenu"
-            android:layout_width="@dimen/dish_target"
-            android:layout_height="@dimen/dish_target"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/play_pill_menu"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_more_vert"
-            app:tint="@color/dish_on_surface" />
-    </LinearLayout>
-
-    <!-- Focusable TV Play pill menu: every row including Picture figures takes D-pad focus (D-92). -->
-    <LinearLayout
-        android:id="@+id/tvPlayPillMenu"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="top|center_horizontal"
-        android:layout_marginHorizontal="@dimen/tv_safe_horizontal"
-        android:layout_marginTop="@dimen/tv_play_menu_top_margin"
-        android:background="@drawable/bg_tv_play_menu"
-        android:elevation="@dimen/dish_elevation_floating"
-        android:minWidth="@dimen/tv_play_menu_min_width"
-        android:orientation="vertical"
-        android:padding="@dimen/tv_play_menu_padding"
-        android:visibility="gone">
-
-        <LinearLayout
-            android:id="@+id/tvMenuRowSoundHere"
-            android:layout_width="match_parent"
+        <HorizontalScrollView
+            android:id="@+id/playOverlayBottomScroll"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:background="@drawable/bg_tv_menu_row"
-            android:clickable="true"
-            android:focusable="true"
-            android:focusableInTouchMode="true"
-            android:gravity="center_vertical"
-            android:minHeight="@dimen/dish_target"
-            android:orientation="vertical"
-            android:paddingHorizontal="@dimen/tv_play_menu_row_padding_h"
-            android:paddingVertical="@dimen/tv_play_menu_row_padding_v"
-            android:visibility="gone">
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginHorizontal="@dimen/spacing_3xl"
+            android:layout_marginBottom="@dimen/spacing_3xl"
+            android:clipToPadding="false"
+            android:fillViewport="false"
+            android:scrollbars="none">
 
-            <TextView
-                android:id="@+id/tvMenuSoundHereTitle"
-                style="@style/TextAppearance.Dish.Title"
+            <LinearLayout
+                android:id="@+id/playOverlayActionBar"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="@string/dish_sound_here"
-                android:textColor="@color/dish_on_surface" />
+                android:background="@drawable/bg_play_overlay_bar"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="@dimen/play_overlay_bar_padding_h"
+                android:paddingVertical="@dimen/play_overlay_bar_padding_v">
 
-            <TextView
-                android:id="@+id/tvMenuSoundHereSubtitle"
-                style="@style/TextAppearance.Dish.BodySmall"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/dish_sound_not_supported"
-                android:textColor="@color/dish_muted"
-                android:visibility="gone" />
-        </LinearLayout>
+                <TextView
+                    android:id="@+id/btnPlayActionResume"
+                    style="@style/TextAppearance.Dish.Body"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_play_overlay_action"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minHeight="@dimen/dish_target"
+                    android:paddingHorizontal="@dimen/play_overlay_action_padding_h"
+                    android:paddingVertical="@dimen/play_overlay_action_padding_v"
+                    android:text="@string/dish_resume"
+                    android:textColor="@color/dish_on_surface" />
 
-        <LinearLayout
-            android:id="@+id/tvMenuRowPicture"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="@drawable/bg_tv_menu_row"
-            android:clickable="true"
-            android:focusable="true"
-            android:focusableInTouchMode="true"
-            android:gravity="center_vertical"
-            android:minHeight="@dimen/dish_target"
-            android:orientation="vertical"
-            android:paddingHorizontal="@dimen/tv_play_menu_row_padding_h"
-            android:paddingVertical="@dimen/tv_play_menu_row_padding_v"
-            android:visibility="gone">
+                <TextView
+                    android:id="@+id/btnPlayActionLeave"
+                    style="@style/TextAppearance.Dish.Body"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/spacing_sm"
+                    android:background="@drawable/bg_play_overlay_action"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minHeight="@dimen/dish_target"
+                    android:paddingHorizontal="@dimen/play_overlay_action_padding_h"
+                    android:paddingVertical="@dimen/play_overlay_action_padding_v"
+                    android:text="@string/dish_leave_stream"
+                    android:textColor="@color/dish_primary" />
 
-            <TextView
-                android:id="@+id/tvMenuPictureTitle"
-                style="@style/TextAppearance.Dish.BodySmall"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/dish_picture"
-                android:textColor="@color/dish_muted" />
+                <TextView
+                    android:id="@+id/btnPlayActionCloseApp"
+                    style="@style/TextAppearance.Dish.Body"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/spacing_sm"
+                    android:background="@drawable/bg_play_overlay_action"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minHeight="@dimen/dish_target"
+                    android:paddingHorizontal="@dimen/play_overlay_action_padding_h"
+                    android:paddingVertical="@dimen/play_overlay_action_padding_v"
+                    android:text="@string/dish_close_app"
+                    android:textColor="@color/dish_error"
+                    android:visibility="gone" />
 
-            <TextView
-                android:id="@+id/tvMenuPictureFigures"
-                style="@style/TextAppearance.Dish.Body"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFeatureSettings="tnum"
-                android:textColor="@color/dish_on_surface"
-                android:typeface="monospace" />
-        </LinearLayout>
+                <TextView
+                    android:id="@+id/btnPlayActionTelemetry"
+                    style="@style/TextAppearance.Dish.Body"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/spacing_sm"
+                    android:background="@drawable/bg_play_overlay_action"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minHeight="@dimen/dish_target"
+                    android:paddingHorizontal="@dimen/play_overlay_action_padding_h"
+                    android:paddingVertical="@dimen/play_overlay_action_padding_v"
+                    android:text="@string/play_telemetry_off"
+                    android:textColor="@color/dish_on_surface" />
 
-        <LinearLayout
-            android:id="@+id/tvMenuRowCloseApp"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="@drawable/bg_tv_menu_row"
-            android:clickable="true"
-            android:focusable="true"
-            android:focusableInTouchMode="true"
-            android:gravity="center_vertical"
-            android:minHeight="@dimen/dish_target"
-            android:orientation="vertical"
-            android:paddingHorizontal="@dimen/tv_play_menu_row_padding_h"
-            android:paddingVertical="@dimen/tv_play_menu_row_padding_v"
-            android:visibility="gone">
+                <TextView
+                    android:id="@+id/btnPlayActionSound"
+                    style="@style/TextAppearance.Dish.Body"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/spacing_sm"
+                    android:background="@drawable/bg_play_overlay_action"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minHeight="@dimen/dish_target"
+                    android:paddingHorizontal="@dimen/play_overlay_action_padding_h"
+                    android:paddingVertical="@dimen/play_overlay_action_padding_v"
+                    android:text="@string/dish_mute"
+                    android:textColor="@color/dish_on_surface" />
 
-            <TextView
-                android:id="@+id/tvMenuCloseAppTitle"
-                style="@style/TextAppearance.Dish.Title"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/dish_close_app"
-                android:textColor="@color/dish_on_surface" />
-        </LinearLayout>
-    </LinearLayout>
+                <TextView
+                    android:id="@+id/btnPlayActionControls"
+                    style="@style/TextAppearance.Dish.Body"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/spacing_sm"
+                    android:background="@drawable/bg_play_overlay_action"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minHeight="@dimen/dish_target"
+                    android:paddingHorizontal="@dimen/play_overlay_action_padding_h"
+                    android:paddingVertical="@dimen/play_overlay_action_padding_v"
+                    android:text="@string/dish_controls"
+                    android:textColor="@color/dish_on_surface" />
+            </LinearLayout>
+        </HorizontalScrollView>
+    </FrameLayout>
 
     <!-- Scaffolding uniformity: dim and streaming pill are suppressed over a picture (D-91). -->
     <include layout="@layout/overlay_low_power_chip" />

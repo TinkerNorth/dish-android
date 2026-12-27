@@ -280,6 +280,17 @@
     <string name="dish_update_satellite_on_the_pc_to_play_it">Ažurirajte Satellite na računaru da ga igrate.</string>
     <string name="dish_scan_this_code_or_open_the_address_on_another_device">Skenirajte ovaj kod ili otvorite adresu na drugom uređaju.</string>
     <string name="dish_qr_code_of_the_address">QR kod adrese</string>
+    <string name="dish_closes_s_on_the_pc_and_stops_the_stream">Zatvara %1$s na računaru i zaustavlja stream.</string>
+    <string name="dish_force_close">Prisilno zatvori</string>
+    <string name="dish_force_close_s">Prisilno zatvoriti %1$s?</string>
+    <string name="dish_leave_stream">Napusti stream</string>
+    <string name="dish_mute">Utišaj</string>
+    <string name="dish_resume">Nastavi</string>
+    <string name="dish_stops_viewing_here_the_app_keeps_running_on_the_pc_so_you_can">Zaustavlja prikaz ovdje. Aplikacija ostaje pokrenuta na računaru da možete nastaviti kasnije.</string>
+    <string name="dish_telemetry">Telemetrija</string>
+    <string name="dish_unmute">Uključi zvuk</string>
+    <string name="dish_unsaved_progress_in_s_will_be_lost">Nesačuvani napredak u aplikaciji %1$s bit će izgubljen.</string>
+    <string name="dish_s_is_still_running">%1$s je još pokrenuta.</string>
     <string name="dish_hdr10">HDR10</string>
     <string name="dish_host_pipeline">Putanja računara</string>
     <string name="dish_physical_monitor">Fizički monitor</string>

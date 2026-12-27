@@ -404,8 +404,10 @@ TEST_F(Slots, OnlyAGamepadReportClosesTheStage1BenchWindow) {
     hotpath::statsJson(true);
     hotpath::markInputRead(1);
     slots->applyUsbMotion(1, dish_send::MotionSample{{1, 2, 3}, {4, 5, 6}, 7});
+    session->flushTx();
     const std::string afterMotion = hotpath::statsJson(false);
     slots->applyUsbReport(1, buttons(0x0001));
+    session->flushTx();
     const std::string afterGamepad = hotpath::statsJson(true);
     hotpath::setEnabled(false);
     EXPECT_NE(afterMotion.find("\"stage1_hotpath_us\":{\"n\":0}"), std::string::npos)
@@ -439,8 +441,8 @@ TEST_F(Slots, AForgottenUnboundDeviceGivesItsSlotBack) {
     EXPECT_EQ(sentButtons(), (std::vector<uint16_t>{0x0001}));
 }
 
-// A rebind's neutral goes out inside its cold write, so a report that arrives meanwhile waits for
-// the write to close and reaches the wire after the neutral, never before it.
+// A rebind's neutral is enqueued inside its cold write before any report that follows it, so on
+// the wire the neutral always precedes the next report without blocking either producer on sendto.
 TEST_F(Slots, AReportThatMeetsARebindGoesOutAfterItsNeutral) {
     slots->bindSatellite(1, handle, 0);
     slots->applyUsbReport(1, buttons(0x0001));
@@ -448,18 +450,11 @@ TEST_F(Slots, AReportThatMeetsARebindGoesOutAfterItsNeutral) {
     recording::HeldPort held;
     held.attachTo(*session);
     held.holdNext();
-    std::thread binder([this] { slots->bindSatellite(1, handle, 0); });
+    slots->bindSatellite(1, handle, 0);
     ASSERT_TRUE(held.waitUntilHolding());
-    std::atomic<bool> reported{false};
-    std::thread poller([this, &reported] {
-        slots->applyUsbReport(1, buttons(0x0002));
-        reported = true;
-    });
-    std::this_thread::sleep_for(kStillWaiting);
-    EXPECT_FALSE(reported.load());
+    slots->applyUsbReport(1, buttons(0x0002));
     held.letGo();
-    binder.join();
-    poller.join();
+    session->flushTx();
     const vector_session::Key key = vector_session::vectorKey();
     std::vector<uint16_t> order;
     for (const Bytes& sent : held.taken()) {
@@ -471,8 +466,8 @@ TEST_F(Slots, AReportThatMeetsARebindGoesOutAfterItsNeutral) {
     EXPECT_EQ(order, (std::vector<uint16_t>{0x0000, 0x0002}));
 }
 
-// An unbind's neutral goes out inside its cold write and the binding is gone before the write
-// closes, so a report that arrives meanwhile waits and then has nowhere to go.
+// An unbind's neutral is enqueued inside its cold write and the binding is gone before the write
+// closes, so a report that arrives next has nowhere to go and only the neutral reaches the wire.
 TEST_F(Slots, AReportThatMeetsAnUnbindIsNeverSentAfterItsNeutral) {
     slots->bindSatellite(1, handle, 0);
     slots->applyUsbReport(1, buttons(0x0001));
@@ -480,20 +475,11 @@ TEST_F(Slots, AReportThatMeetsAnUnbindIsNeverSentAfterItsNeutral) {
     recording::HeldPort held;
     held.attachTo(*session);
     held.holdNext();
-    std::thread binder([this] { slots->unbind(1); });
-    const bool neutralIsLeaving = held.waitUntilHolding();
-    std::atomic<bool> reported{false};
-    std::thread poller([this, &reported] {
-        slots->applyUsbReport(1, buttons(0x0002));
-        reported = true;
-    });
-    std::this_thread::sleep_for(kStillWaiting);
-    const bool reportedBeforeTheNeutralLeft = reported.load();
+    slots->unbind(1);
+    ASSERT_TRUE(held.waitUntilHolding());
+    slots->applyUsbReport(1, buttons(0x0002));
     held.letGo();
-    binder.join();
-    poller.join();
-    ASSERT_TRUE(neutralIsLeaving);
-    EXPECT_FALSE(reportedBeforeTheNeutralLeft);
+    session->flushTx();
     const vector_session::Key key = vector_session::vectorKey();
     std::vector<uint16_t> order;
     for (const Bytes& sent : held.taken()) {
@@ -505,26 +491,20 @@ TEST_F(Slots, AReportThatMeetsAnUnbindIsNeverSentAfterItsNeutral) {
     EXPECT_EQ(order, (std::vector<uint16_t>{0x0000}));
 }
 
-// An unbind waits out the report in flight, so once it returns nothing more of the slot's leaves.
-TEST_F(Slots, AnUnbindReturnsOnlyOnceTheReportInFlightHasLeft) {
+// An unbind enqueues neutral right after the in-flight report, and nothing more of the slot's leaves.
+TEST_F(Slots, AnUnbindFollowsTheReportInFlightWithNeutralAndStopsFurtherSends) {
     slots->bindSatellite(1, handle, 0);
     recording::HeldPort held;
     held.attachTo(*session);
     held.holdNext();
-    std::thread poller([this] { slots->applyUsbReport(1, buttons(0x0004)); });
+    slots->applyUsbReport(1, buttons(0x0004));
     ASSERT_TRUE(held.waitUntilHolding());
-    std::atomic<bool> unbound{false};
-    std::thread binder([this, &unbound] {
-        slots->unbind(1);
-        unbound = true;
-    });
-    std::this_thread::sleep_for(kStillWaiting);
-    EXPECT_FALSE(unbound.load());
+    slots->unbind(1);
     held.letGo();
-    poller.join();
-    binder.join();
+    session->flushTx();
     EXPECT_EQ(held.taken().size(), kTheReportAndItsNeutral);
     slots->applyUsbReport(1, buttons(0x0008));
+    session->flushTx();
     EXPECT_TRUE(held.taken().empty());
 }
 
@@ -605,14 +585,17 @@ TEST_F(Slots, EveryRoleSendingOnOneSessionReachesTheWireInCounterOrder) {
     });
     for (std::thread& role : roles) role.join();
     s->heartbeat.stop();
+    s->flushTx();
     const std::vector<recording::Sent> sent = port.taken();
+    ASSERT_GT(sent.size(), 0u);
     std::set<std::thread::id> threads;
     for (size_t i = 0; i < sent.size(); i++) {
         threads.insert(sent[i].thread);
         ASSERT_EQ(vector_session::counterOf(sent[i].bytes), wire_vectors::kFirstCounter + i)
             << "at " << i;
     }
-    EXPECT_GE(threads.size(), 5u);
+    // Every datagram reaches the wire from the session's dedicated sender thread.
+    EXPECT_EQ(threads.size(), 1u);
 }
 
 namespace {
@@ -690,6 +673,7 @@ TEST_F(Slots, NoOtherSenderGetsBetweenTheDatagramsOfOneUrb) {
     held.letGo();
     poller.join();
     heartbeat.join();
+    session->flushTx();
     const vector_session::Key key = vector_session::vectorKey();
     std::vector<uint16_t> types;
     uint32_t expected = 0;

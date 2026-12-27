@@ -130,7 +130,10 @@ internal class PcScreenSession(
 
     suspend fun read(): ScreenResult = turn.withLock { putRightAfter(settle(links.api.read(id))) }
 
-    suspend fun closeApp(app: String): ScreenResult = turn.withLock { putRightAfter(settle(links.api.closeApp(id, app))) }
+    suspend fun closeApp(
+        app: String,
+        force: Boolean = false,
+    ): ScreenResult = turn.withLock { putRightAfter(settle(links.api.closeApp(id, app, force))) }
 
     suspend fun perform(ask: ScreenAsk): ScreenResult =
         turn.withLock {

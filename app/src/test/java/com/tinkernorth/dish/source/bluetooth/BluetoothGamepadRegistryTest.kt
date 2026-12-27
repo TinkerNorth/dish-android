@@ -2,6 +2,8 @@
 
 package com.tinkernorth.dish.source.bluetooth
 
+import com.tinkernorth.dish.architecture.testing.fewestAllocatedBytesDuring
+import com.tinkernorth.dish.architecture.testing.freshAppInstanceOf
 import com.tinkernorth.dish.core.input.GamepadProfile
 import com.tinkernorth.dish.repository.ConnectionStore
 import com.tinkernorth.dish.repository.RememberedBt
@@ -19,6 +21,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.function.LongSupplier
 
 class BluetoothGamepadRegistryTest {
     private lateinit var fake: FakeHidProxyClient
@@ -566,6 +569,18 @@ class BluetoothGamepadRegistryTest {
     }
 
     @Test
+    fun `dispatchHidReport sends reports lock-free and without heap allocation`() {
+        val cycle = freshAppInstanceOf(BluetoothHidDispatchCycle::class.java)
+        val run = cycle as Runnable
+        repeat(WARMUP_CYCLES) { run.run() }
+
+        val allocated = fewestAllocatedBytesDuring(MEASURED_RUNS, run::run)
+
+        assertTrue("HID reports dispatched", (cycle as LongSupplier).asLong > 0L)
+        assertEquals("expected zero bytes allocated on dispatchHidReport", 0L, allocated)
+    }
+
+    @Test
     fun `a report dropped before the session counts nothing`() {
         registry.start("bt-pending-1", GamepadProfile.XBOX)
 
@@ -573,4 +588,76 @@ class BluetoothGamepadRegistryTest {
 
         assertEquals(0L, registry.reportsSent("bt-pending-1"))
     }
+
+    private companion object {
+        const val WARMUP_CYCLES = 20
+        const val MEASURED_RUNS = 3
+    }
+}
+
+private const val BT_DISPATCH_CYCLES = 1000
+private const val BT_CONN_ID = "bt:AA:BB"
+
+private class CountingHidProxyClient : HidProxyClient {
+    var sent = 0L
+    private var events: HidProxyClient.Events? = null
+
+    override fun acquire(events: HidProxyClient.Events) {
+        this.events = events
+        events.onAcquired()
+    }
+
+    override fun registerApp(profile: GamepadProfile) {
+        events?.onAppRegistered()
+    }
+
+    override fun connectToHost(mac: String) = Unit
+
+    override fun isAdapterEnabled(): Boolean = true
+
+    override fun disconnectCurrentHost() = Unit
+
+    override fun findOsConnectedHost(mac: String): String? = null
+
+    override fun sendReport(report: ByteArray): Boolean {
+        sent++
+        return true
+    }
+
+    override fun unregisterAndRelease() = Unit
+
+    fun connectHost(mac: String) {
+        events?.onHostConnected(mac, "Host")
+    }
+}
+
+internal class BluetoothHidDispatchCycle :
+    Runnable,
+    LongSupplier {
+    private val proxy = CountingHidProxyClient()
+    private val session = BluetoothHidSession { proxy }
+    private val registry = BluetoothGamepadRegistry(mockk(relaxed = true), session)
+
+    init {
+        registry.start("bt-pending-1", GamepadProfile.XBOX)
+        proxy.connectHost("AA:BB")
+    }
+
+    override fun run() {
+        repeat(BT_DISPATCH_CYCLES) { i ->
+            registry.dispatchHidReport(
+                BT_CONN_ID,
+                i and 0xFF,
+                0,
+                i.toShort(),
+                (-i).toShort(),
+                0,
+                0,
+                i and 0xFF,
+                0,
+            )
+        }
+    }
+
+    override fun getAsLong(): Long = proxy.sent
 }

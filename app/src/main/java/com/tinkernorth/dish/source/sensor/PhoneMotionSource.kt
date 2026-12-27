@@ -23,6 +23,19 @@ class PhoneMotionSource(
         )
     }
 
+    // Allocation-free primitive callback for the 250 Hz gyro hot path (no MotionSample boxing).
+    fun interface PrimitiveEmit {
+        fun emit(
+            gyroX: Short,
+            gyroY: Short,
+            gyroZ: Short,
+            accelX: Short,
+            accelY: Short,
+            accelZ: Short,
+            timestampDeltaUs: Int,
+        )
+    }
+
     private val gyro: Sensor? = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
     private val accel: Sensor? = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
 
@@ -39,6 +52,8 @@ class PhoneMotionSource(
     @Volatile private var lastGyroMonoMs: Long = 0L
 
     @Volatile private var emit: Emit? = null
+
+    @Volatile private var primitiveEmit: PrimitiveEmit? = null
 
     @Volatile private var started = false
 
@@ -77,8 +92,20 @@ class PhoneMotionSource(
 
     fun start(emit: Emit) {
         if (started || gyro == null) return
-        started = true
         this.emit = emit
+        this.primitiveEmit = null
+        beginListening()
+    }
+
+    fun startPrimitive(emit: PrimitiveEmit) {
+        if (started || gyro == null) return
+        this.emit = null
+        this.primitiveEmit = emit
+        beginListening()
+    }
+
+    private fun beginListening() {
+        started = true
         // 4-arg registerListener moves callbacks off the UI thread.
         val handler = sensorDispatch.acquire()
         stallTickHandler = handler
@@ -88,7 +115,7 @@ class PhoneMotionSource(
         }
         setState(MotionStreamState.Streaming)
         scheduleStallTick(handler)
-        Log.i(TAG, "Phone motion source started (gyro=${gyro.name}, accel=${accel?.name})")
+        Log.i(TAG, "Phone motion source started (gyro=${gyro?.name}, accel=${accel?.name})")
     }
 
     fun stop() {
@@ -100,6 +127,7 @@ class PhoneMotionSource(
         sensorManager.unregisterListener(listener)
         sensorDispatch.release()
         emit = null
+        primitiveEmit = null
         rateLimiter.clearAll()
         accelX = 0
         accelY = 0
@@ -128,25 +156,26 @@ class PhoneMotionSource(
         if (state.value == MotionStreamState.Stalled) {
             setState(MotionStreamState.Streaming)
         }
-        val cb = emit ?: return
-        val sample = sampleFrom(values)
-        rateLimiter.publish(SINGLE_VIRTUAL_CONTROLLER, sample) { s, deltaUs -> cb.emit(s, deltaUs) }
-    }
-
-    // The sensor reports in device axes; landscape play rotates them, and X comes back negated
-    // because the wire convention is the opposite hand.
-    private fun sampleFrom(values: FloatArray): MotionRateLimiter.MotionSample {
+        val primCb = primitiveEmit
+        val sampleCb = emit
+        if (primCb == null && sampleCb == null) return
+        val deltaUs = rateLimiter.admitDeltaUs(SINGLE_VIRTUAL_CONTROLLER)
+        if (deltaUs == MotionRateLimiter.RATE_LIMITED) return
+        val wireDeltaUs = deltaUs.toInt()
         val rotation = rotationSupplier()
         val result = remapLandscape(values[0], values[1], values[2], rotation, remapScratch)
         if (result is RemapResult.Fallback) onUnknownRotation(result.unknownRotation)
-        return MotionRateLimiter.MotionSample(
-            gyroX = gyroRadToWire(-remapScratch[0]),
-            gyroY = gyroRadToWire(remapScratch[1]),
-            gyroZ = gyroRadToWire(remapScratch[2]),
-            accelX = accelX,
-            accelY = accelY,
-            accelZ = accelZ,
-        )
+        val gx = gyroRadToWire(-remapScratch[0])
+        val gy = gyroRadToWire(remapScratch[1])
+        val gz = gyroRadToWire(remapScratch[2])
+        if (primCb != null) {
+            primCb.emit(gx, gy, gz, accelX, accelY, accelZ, wireDeltaUs)
+        } else {
+            sampleCb?.emit(
+                MotionRateLimiter.MotionSample(gx, gy, gz, accelX, accelY, accelZ),
+                wireDeltaUs,
+            )
+        }
     }
 
     private fun onUnknownRotation(rotation: Int) {

@@ -52,6 +52,7 @@ class VectorSession : public ::testing::Test {
     void TearDown() override { table.close(handle); }
 
     std::vector<Bytes> sentBytes() {
+        if (session) session->flushTx();
         std::vector<Bytes> out;
         for (recording::Sent& sent : port.taken()) out.push_back(std::move(sent.bytes));
         return out;

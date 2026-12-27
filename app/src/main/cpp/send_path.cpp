@@ -2,26 +2,23 @@
 
 #include "send_path.h"
 
-#include <errno.h>
 #include <string.h>
 #include <unistd.h>
-
-#include <sodium.h>
 
 #include "audio_codec.h"
 #include "bits.h"
 #include "hotpath_latency.h"
 #include "log_port.h"
-#include "message_tally.h"
 #include "send_counter.h"
-#include "tracked_mutex.h"
 
 namespace dish_send {
 
-using dish_session::CTRL_INDEX_MASK;
-using dish_session::Material;
 using dish_session::Session;
 using dish_session::SessionRef;
+using dish_session::TX_BUFFER_BYTES;
+using dish_session::TX_MAX_BATCH;
+using dish_session::TxFrameMeta;
+using dish_session::TxItem;
 
 namespace {
 
@@ -52,47 +49,31 @@ void sleepUntilNextHeartbeat(Session& s, const int intervalMs) {
     }
 }
 
-// The gate's holder is the tallies' only writer, so a load and a store count without a
-// read-modify-write.
-void count(std::atomic<uint32_t>& tally) {
-    tally.store(tally.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
-}
-
-void countFor(Session& s, const Framed& d) {
-    const size_t controller = dish_bits::u32(d.controller) & CTRL_INDEX_MASK;
-    if (d.tally == Tally::Gamepad) count(s.sentByCtrl[controller]);
-    if (d.tally == Tally::Motion) count(s.motionByCtrl[controller]);
-    const int kind = dish_tally::sentKindOf(d.msgType);
-    if (kind != dish_tally::NO_KIND) count(s.sentByKind[kind]);
-}
-
-// Under the gate: the counter's place on the wire is kept from its draw to the return of sendto.
-// A send refused for lack of buffer space is a soft drop: UDP semantics absorb it and the next
-// tick refreshes the state.
-bool sealAndSend(Session& s, const Material& m, const uint32_t counter, const Framed& d) {
-    // Nonce: dir(1) | 0×7 | counter(4 BE). The direction byte keeps this
-    // direction's nonces disjoint from the server's under the shared key.
-    uint8_t nonce[12] = {};
-    nonce[0] = dish_wire::CRYPTO_DIR_CLIENT_TO_SERVER;
-    dish_bits::storeBe32(nonce + 8, counter);
-
-    uint8_t packet[dish_wire::MAX_DATAGRAM_BYTES];
-    // The ceiling made structural: a full-size inner payload plus header and
-    // tag is exactly one Ethernet MTU, so nothing this path emits can fragment.
-    static_assert(8 + sizeof(d.inner) + crypto_aead_chacha20poly1305_ietf_ABYTES == sizeof(packet),
-                  "send buffer must be exactly the contract's datagram ceiling");
-    memcpy(packet, m.token, 4);
-    dish_bits::storeBe32(packet + 4, counter);
-    unsigned long long cipherLen = 0;
-    crypto_aead_chacha20poly1305_ietf_encrypt(packet + 8, &cipherLen, d.inner, d.innerLen, m.token,
-                                              4, nullptr, nonce, m.key);
-
-    const size_t totalLen = 8 + (size_t)cipherLen;
-    blockingRegion("net.sendto");
-    const ssize_t sent = s.port.send(s.port.context, m.sock, packet, totalLen, m.dest);
-    const int sendErrno = errno;
-    if (sent < 0 && (sendErrno == EAGAIN || sendErrno == EWOULDBLOCK)) return true;
-    return sent == (ssize_t)totalLen;
+bool pushChunk(Session& s, const int32_t handle, const Framed* datagrams, const size_t count) {
+    TxItem item;
+    item.kind = TxItem::Kind::Data;
+    item.handle = handle;
+    item.count = static_cast<uint8_t>(count);
+    size_t offset = 0;
+    for (size_t i = 0; i < count; ++i) {
+        const Framed& d = datagrams[i];
+        TxFrameMeta& meta = item.meta[i];
+        meta.offset = static_cast<uint16_t>(offset);
+        meta.innerLen = d.innerLen;
+        meta.msgType = d.msgType;
+        meta.tally = static_cast<uint8_t>(d.tally);
+        meta.controller = d.controller;
+        meta.closesStage1 = d.closesStage1;
+        memcpy(item.data + offset, d.inner, d.innerLen);
+        offset += d.innerLen;
+        if (d.closesStage1 && item.stage1ReapNs == 0) {
+            hotpath::takePendingStage1(item.stage1DeviceId, item.stage1ReapNs);
+        }
+    }
+    if (s.observeEnabled.load(std::memory_order_relaxed)) {
+        item.enqueuedNs = hotpath::nowMonotonicNs();
+    }
+    return s.tx->tryPushData(item);
 }
 
 } // namespace
@@ -110,27 +91,30 @@ bool frame(Framed& out, const uint16_t msgType, const uint8_t* payload, const ui
     return true;
 }
 
-// The bench's mark is taken after the gate is let go: only the time it closes at is read under it.
 size_t sendFramed(const SessionRef& ref, const Framed* datagrams, const size_t count) {
-    if (!ref || count == 0) return 0;
+    if (!ref || datagrams == nullptr || count == 0) return 0;
     Session& s = *ref.entry;
-    size_t taken = 0;
-    int64_t stage1SentNs = 0;
-    s.gate.hold();
-    const Material m = dish_session::materialUnderGate(s);
-    const bool open = m.handle == ref.handle && m.sock >= 0;
-    for (size_t i = 0; open && i < count; i++) {
-        uint32_t counter = 0;
-        if (!dish_counter::acquireSendCounter(s.counter, &counter)) break;
-        countFor(s, datagrams[i]);
-        if (sealAndSend(s, m, counter, datagrams[i])) taken++;
-        if (datagrams[i].closesStage1 && hotpath::enabled()) {
-            stage1SentNs = hotpath::nowMonotonicNs();
+    if (s.openHandle.load(std::memory_order_acquire) != ref.handle || !s.tx) return 0;
+    if (s.counter.load(std::memory_order_acquire) > 0xFFFFFFFFULL) return 0;
+
+    size_t accepted = 0;
+    size_t pos = 0;
+    while (pos < count) {
+        size_t chunkCount = 0;
+        size_t chunkBytes = 0;
+        while (pos + chunkCount < count && chunkCount < TX_MAX_BATCH) {
+            const size_t len = datagrams[pos + chunkCount].innerLen;
+            if (len > TX_BUFFER_BYTES) return accepted;
+            if (chunkCount > 0 && chunkBytes + len > TX_BUFFER_BYTES) break;
+            chunkBytes += len;
+            chunkCount++;
         }
+        if (chunkCount == 0) break;
+        if (!pushChunk(s, ref.handle, datagrams + pos, chunkCount)) break;
+        accepted += chunkCount;
+        pos += chunkCount;
     }
-    s.gate.release();
-    if (stage1SentNs != 0) hotpath::markGamepadSentAt(stage1SentNs);
-    return taken;
+    return accepted;
 }
 
 bool sendEncrypted(const SessionRef& session, const uint16_t msgType, const uint8_t* payload,
@@ -246,35 +230,58 @@ bool sendPointerFrame(const SessionRef& session, const gamepad::TouchpadState& t
     return sendFramed(session, &d, 1) == 1;
 }
 
-// Refusing a window that is not exactly AUDIO_FRAME_SAMPLES is the encoder's
-// job, not a check duplicated here: a mis-framed buffer must not become a
-// packet the satellite cannot place in its timeline.
+namespace {
+
+class MicSlotGuard {
+  public:
+    explicit MicSlotGuard(std::atomic<bool>& flag) noexcept
+        : flag_(flag), owned_(!flag.exchange(true, std::memory_order_acq_rel)) {}
+    ~MicSlotGuard() {
+        if (owned_) flag_.store(false, std::memory_order_release);
+    }
+    MicSlotGuard(const MicSlotGuard&) = delete;
+    MicSlotGuard& operator=(const MicSlotGuard&) = delete;
+    bool owned() const noexcept { return owned_; }
+
+  private:
+    std::atomic<bool>& flag_;
+    bool owned_ = false;
+};
+
+} // namespace
+
+// MicCapture threads access SessionAudio::mic[] with a wait-free per-slot try-claim: steady state
+// has a single Recorder thread per route (zero locks, zero contention), and an overlapping frame
+// during a headset plug/unplug route handoff drops cleanly instead of racing on libopus state.
 bool sendMicFrame(const SessionRef& session, const uint8_t idx, const int16_t* pcm) {
     if (!session) return false;
     Session& s = *session;
-    // The wire ceiling, not a guess at the bitrate: libopus treats the output
-    // size as a hard limit it encodes down to, so the only refusal on this path
-    // should be one the contract actually imposes.
-    uint8_t payload[dish_wire::AUDIO_WIRE_HEADER_BYTES + dish_wire::AUDIO_WIRE_MAX_OPUS_BYTES];
-    size_t opusBytes = 0;
-    uint16_t seq = 0;
-    {
-        std::lock_guard<TrackedMutex> lock(s.audioMtx);
-        if (s.audioHandle != session.handle) return false;
-        dish_session::ControllerAudio& ca = s.audio[idx];
-        if (!ca.micEncoder) {
-            ca.micEncoder = dish_audio::OpusStreamEncoder::create(dish_audio::Stream::Mic);
-            if (!ca.micEncoder) {
-                dish_log::error("mic audio: no Opus encoder for ctrl %u", (unsigned)idx);
-                return false;
-            }
-        }
-        opusBytes = ca.micEncoder->encode(pcm, dish_audio::AUDIO_FRAME_SAMPLES,
-                                          payload + dish_wire::AUDIO_WIRE_HEADER_BYTES,
-                                          dish_wire::AUDIO_WIRE_MAX_OPUS_BYTES);
-        if (opusBytes == 0) return false;
-        seq = ca.micSeq++; // u16, wraps by design (contract §Controller audio)
+    if (s.audioHandle.load(std::memory_order_acquire) != session.handle || !s.audioStorage) {
+        return false;
     }
+    const uint32_t epoch = s.audioEpoch.load(std::memory_order_acquire);
+    dish_session::MicAudioSlot& slot = s.audioStorage->mic[dish_session::controllerSlot(idx)];
+    const MicSlotGuard guard(slot.inUse);
+    if (!guard.owned()) return false;
+    if (slot.epoch != epoch) {
+        slot.seq = 0;
+        if (slot.encoder) slot.encoder->reset();
+        slot.epoch = epoch;
+    }
+    if (!slot.encoder) {
+        slot.encoder = dish_audio::OpusStreamEncoder::create(dish_audio::Stream::Mic);
+        if (!slot.encoder) {
+            dish_log::error("mic audio: no Opus encoder for ctrl %u", (unsigned)idx);
+            return false;
+        }
+    }
+    uint8_t payload[dish_wire::AUDIO_WIRE_HEADER_BYTES + dish_wire::AUDIO_WIRE_MAX_OPUS_BYTES];
+    const size_t opusBytes = slot.encoder->encode(pcm, dish_audio::AUDIO_FRAME_SAMPLES,
+                                                  payload + dish_wire::AUDIO_WIRE_HEADER_BYTES,
+                                                  dish_wire::AUDIO_WIRE_MAX_OPUS_BYTES);
+    if (opusBytes == 0) return false;
+    if (s.audioHandle.load(std::memory_order_acquire) != session.handle) return false;
+    const uint16_t seq = slot.seq++; // u16, wraps by design (contract §Controller audio)
     dish_wire::encodeAudioFrameHeader(payload, idx, seq);
     const auto payloadLen = static_cast<uint16_t>(dish_wire::AUDIO_WIRE_HEADER_BYTES + opusBytes);
     return sendEncrypted(session, dish_wire::MSG_MIC_AUDIO, payload, payloadLen);

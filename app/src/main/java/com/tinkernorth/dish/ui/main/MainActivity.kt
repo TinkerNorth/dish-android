@@ -58,6 +58,7 @@ import com.tinkernorth.dish.source.connection.ConnectionEvent
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionEvent
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
+import com.tinkernorth.dish.source.connection.resolveServerById
 import com.tinkernorth.dish.source.inputrate.FrameworkInputTimingStore
 import com.tinkernorth.dish.source.notification.DishNotifications
 import com.tinkernorth.dish.source.screen.ScreenController
@@ -596,7 +597,7 @@ class MainActivity :
         when (event) {
             is MainEvent.ShowConnectionError -> {
                 val words = connectionErrorWords(event.error, ContextStringLookup(this))
-                shellController.onPairingError(words.body)
+                shellController.onPairingError(words.body, event.error)
                 notifications.warn(title = words.body, glyph = R.drawable.ic_satellite_off)
             }
             is MainEvent.ShowPairingDialog -> openPairingForId(event.connectionId)
@@ -608,14 +609,14 @@ class MainActivity :
         when (event) {
             is ConnectionEvent.PairingRequired -> shellController.openPairing(event.server)
             is ConnectionEvent.Error ->
-                shellController.onPairingError(connectionErrorWords(event.error, ContextStringLookup(this)).body)
+                shellController.onPairingError(connectionErrorWords(event.error, ContextStringLookup(this)).body, event.error)
         }
     }
 
     private fun openPairingForId(connectionId: String) {
-        val remembered = satellite.remembered().firstOrNull { it.id == connectionId }
-        if (remembered != null) {
-            shellController.openPairing(remembered.toDiscovered())
+        val server = satellite.resolveServerById(connectionId)
+        if (server != null) {
+            shellController.openPairing(server)
             return
         }
         nav.toConnectionsForPairing(connectionId)

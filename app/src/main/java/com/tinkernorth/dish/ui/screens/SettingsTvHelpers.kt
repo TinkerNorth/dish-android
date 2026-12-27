@@ -5,6 +5,7 @@ package com.tinkernorth.dish.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,6 +32,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishCardGroupPosition
@@ -39,11 +42,59 @@ import com.tinkernorth.dish.ui.kit.DishSlotText
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTextButton
 import com.tinkernorth.dish.ui.kit.DishTonalButton
+import com.tinkernorth.dish.ui.kit.TV_SAFE_HORIZONTAL
+import com.tinkernorth.dish.ui.kit.TV_SAFE_VERTICAL
+import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
+import com.tinkernorth.dish.ui.kit.rememberDishClearedContentPadding
 import com.tinkernorth.dish.ui.kit.requestFocusQuietly
+import com.tinkernorth.dish.ui.kit.requestFocusWithRetry
 import com.tinkernorth.dish.ui.kit.tvLeftEdgeOpensDrawer
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
+
+@Composable
+internal fun TvSettingsFocusEffect(
+    listRequester: FocusRequester,
+    fallbackRequester: FocusRequester,
+) {
+    val tabActive = LocalTvTabActive.current
+    val drawerExpanded = LocalTvDrawerExpanded.current
+    val drawerClosedToken = LocalTvDrawerClosedToken.current
+    LaunchedEffect(tabActive, drawerExpanded, drawerClosedToken) {
+        if (tabActive && !drawerExpanded) {
+            if (!listRequester.requestFocusWithRetry()) {
+                fallbackRequester.requestFocusWithRetry()
+            }
+        }
+    }
+}
+
+@Composable
+internal fun rememberSettingsContentPadding(
+    isTv: Boolean,
+    showInlineTitle: Boolean,
+    useMediumTopBar: Boolean,
+    extraBottomPadding: Dp,
+): PaddingValues {
+    val metrics = currentDishWindowMetrics()
+    val verticalPad = if (metrics.isCompactHeight) DishSpace.s4 else DishSpace.s6
+    return if (isTv) {
+        rememberDishClearedContentPadding(
+            start = if (showInlineTitle) 0.dp else TV_SAFE_HORIZONTAL,
+            top = TV_SAFE_VERTICAL,
+            end = TV_SAFE_HORIZONTAL,
+            baseBottom = TV_SAFE_VERTICAL + extraBottomPadding,
+        )
+    } else {
+        rememberDishClearedContentPadding(
+            start = metrics.pageInset,
+            top = if (useMediumTopBar) 0.dp else verticalPad,
+            end = metrics.pageInset,
+            baseBottom = verticalPad + extraBottomPadding,
+        )
+    }
+}
 
 @Composable
 internal fun SettingsHeaderRow(
@@ -135,11 +186,12 @@ internal fun SettingsTvDeviceNameCard(
     deviceName: String,
     defaultDeviceName: String,
     onIntent: (SettingsIntent) -> Unit,
+    primaryFocusRequester: FocusRequester? = null,
 ) {
     var editing by rememberSaveable { mutableStateOf(false) }
     var draft by rememberSaveable(deviceName) { mutableStateOf(deviceName) }
     var restoreRenameFocus by remember { mutableStateOf(false) }
-    val renameFocusRequester = remember { FocusRequester() }
+    val renameFocusRequester = primaryFocusRequester ?: remember { FocusRequester() }
     val saveEdit = {
         onIntent(SettingsIntent.SetDeviceName(draft))
         restoreRenameFocus = true

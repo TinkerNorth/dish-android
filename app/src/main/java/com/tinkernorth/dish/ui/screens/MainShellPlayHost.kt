@@ -141,14 +141,18 @@ internal fun ConnectionsDetailPaneWithScreenLeaf(
 ) {
     val context = LocalContext.current
     val isTv = sources.controller.deps.isTelevision
+    val initialPairing = remember(sources.controller) { sources.controller.state.value.activePairing }
+    val activePairing by remember(sources.controller) { sources.controller.activePairing }
+        .collectAsStateWithLifecycle(initialValue = initialPairing)
     val detailInput = rememberPcScreenAndSoundInput(sources, connUi, animatedConnectionId, scrollToScreenAndSoundToken)
     val selectedPcDetail =
-        remember(context, connUi, animatedConnectionId, canPinShortcut, isTv, detailInput) {
+        remember(context, connUi, animatedConnectionId, canPinShortcut, isTv, detailInput, activePairing) {
             val base =
                 animatedConnectionId?.let {
                     pcDetailUiForPlatform(context, connUi, it, canPinShortcut = canPinShortcut, isTelevision = isTv)
                 }
-            if (base != null && detailInput != null) base.withScreenAndSound(context, detailInput) else base
+            val withScreen = if (base != null && detailInput != null) base.withScreenAndSound(context, detailInput) else base
+            withScreen?.withActivePairingPin(activePairing)
         }
     if (selectedPcDetail == null) {
         EmptyDetailPane()

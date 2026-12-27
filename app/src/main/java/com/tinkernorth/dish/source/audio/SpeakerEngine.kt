@@ -116,10 +116,31 @@ class SpeakerEngine
         private class Voice(
             val target: SpeakerTarget,
             val session: SpeakerPlayoutSession,
+            val dropped: AtomicLong,
         )
 
-        /** Read by the native dispatch thread for every frame; replaced wholesale by the collector. */
-        @Volatile private var voices: Map<Long, Voice> = emptyMap()
+        // Immutable parallel arrays scanned without Long boxing on the 50 Hz audio dispatch thread.
+        private class VoiceTable(
+            val keys: LongArray,
+            val values: Array<Voice>,
+        ) {
+            fun find(key: Long): Voice? {
+                for (i in keys.indices) {
+                    if (keys[i] == key) return values[i]
+                }
+                return null
+            }
+
+            companion object {
+                val EMPTY = VoiceTable(LongArray(0), emptyArray())
+            }
+        }
+
+        // Guarded by lifecycleLock for cold reconciliation; voiceTable is the hot-path snapshot.
+        private var voices: Map<Long, Voice> = emptyMap()
+
+        /** Read by the native dispatch thread for every frame with zero boxing and zero allocations. */
+        @Volatile private var voiceTable: VoiceTable = VoiceTable.EMPTY
 
         // Guarded by lifecycleLock, alongside publication of voices.
         private var installed = false
@@ -198,10 +219,24 @@ class SpeakerEngine
             synchronized(lifecycleLock) {
                 if (!isCurrent(expectedGeneration)) return false
                 voices = opened.voices
+                voiceTable = voiceTableOf(opened.voices)
                 if (opened.voices.isNotEmpty()) installSink() else uninstallSink()
                 _state.value = playoutStateFor(opened)
                 true
             }
+
+        private fun voiceTableOf(map: Map<Long, Voice>): VoiceTable {
+            if (map.isEmpty()) return VoiceTable.EMPTY
+            val keys = LongArray(map.size)
+            val values = arrayOfNulls<Voice>(map.size)
+            var idx = 0
+            for ((k, v) in map) {
+                keys[idx] = k
+                values[idx] = v
+                idx++
+            }
+            return VoiceTable(keys, Array(values.size) { values[it]!! })
+        }
 
         // A route change (the pad's endpoint appeared, moved or went away) is a reopen: an
         // AudioTrack's preferred device and its width are settled when it is built.
@@ -211,6 +246,7 @@ class SpeakerEngine
             val gone = current.filterKeys { it !in kept.keys }
             if (gone.isEmpty()) return kept
             voices = kept
+            voiceTable = voiceTableOf(kept)
             gone.values.forEach { it.session.close() }
             return kept
         }
@@ -239,9 +275,10 @@ class SpeakerEngine
             for ((key, target) in desired) {
                 if (!isCurrent(expectedGeneration)) break
                 val existing = kept[key]
+                val dropped = droppedByRoute.computeIfAbsent(key) { AtomicLong() }
                 if (existing != null) {
                     // Same endpoint, possibly a renamed slot: keep the track, take the new target.
-                    open[key] = Voice(target, existing.session)
+                    open[key] = Voice(target, existing.session, dropped)
                 } else {
                     val session = sink.open(FRAME_SAMPLES, target.playbackDeviceId, target.deviceChannels, target.lane)
                     if (session == null) {
@@ -252,7 +289,7 @@ class SpeakerEngine
                     } else {
                         refusals.clear(target.slotId, target.lane)
                         created += session
-                        open[key] = Voice(target, session)
+                        open[key] = Voice(target, session, dropped)
                     }
                 }
             }
@@ -295,19 +332,19 @@ class SpeakerEngine
             pcmStereo: ShortArray,
             concealed: Boolean,
         ) {
-            val playoutLane =
+            val laneCode =
                 when (lane) {
-                    SpeakerAudioBridge.LANE_SPEAKER -> PlayoutLane.SPEAKER
-                    SpeakerAudioBridge.LANE_HAPTICS -> PlayoutLane.HAPTICS
+                    SpeakerAudioBridge.LANE_SPEAKER -> 0
+                    SpeakerAudioBridge.LANE_HAPTICS -> 1
                     else -> return
                 }
-            val key = speakerRouteKey(sessionHandle, controllerIndex, playoutLane)
-            val voice = voices[key] ?: return
+            val key = speakerRouteKey(sessionHandle, controllerIndex, laneCode)
+            val voice = voiceTable.find(key) ?: return
             val written = voice.session.write(pcmStereo)
             if (written < pcmStereo.size) {
                 val dropped = (pcmStereo.size - written).toLong()
                 droppedSamples.addAndGet(dropped)
-                droppedByRoute.computeIfAbsent(key) { AtomicLong() }.addAndGet(dropped)
+                voice.dropped.addAndGet(dropped)
             }
         }
 

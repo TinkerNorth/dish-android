@@ -11,6 +11,7 @@ import com.tinkernorth.dish.composer.PlayLayer
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.net.DISH_PROTOCOL_SESSION_POINTER
 import com.tinkernorth.dish.source.bluetooth.isBluetoothSessionId
+import com.tinkernorth.dish.source.connection.resolveServerById
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.ui.connections.ConnectionsUiState
 import com.tinkernorth.dish.ui.connections.MoonlightRow
@@ -36,7 +37,7 @@ internal fun MainShellController.handleConnectionPrimary(
     val btSummary = connectionsUi.bluetoothSummaries.firstOrNull { it.id == connectionId }
     when {
         satKnown != null -> handleSatelliteAction(satKnown)
-        satDisc != null -> deps.satellite.connect(satDisc.server)
+        satDisc != null -> openPairing(satDisc.server)
         moonKnown != null -> handleMoonlightAction(moonKnown)
         moonDisc != null -> hooks.pairMoonlight(moonDisc.host)
         btSummary != null -> handleBluetoothAction(btSummary)
@@ -74,8 +75,8 @@ private fun MainShellController.handleSatelliteAction(row: SatelliteRow.Known) {
         PcActionKind.CONNECT, PcActionKind.RECONNECT -> deps.hub.reconnectForThePerson(row.summary.id)
         PcActionKind.CANCEL -> deps.satellite.disconnect(row.summary.id)
         PcActionKind.PAIR, PcActionKind.PAIR_AGAIN -> {
-            val remembered = deps.satellite.remembered().firstOrNull { it.id == row.summary.id }
-            if (remembered != null) openPairing(remembered.toDiscovered())
+            val target = deps.satellite.resolveServerById(row.summary.id)
+            if (target != null) openPairing(target)
         }
         PcActionKind.OPEN_MOUSE -> openMouseForSatellite(row)
         PcActionKind.HOW_TO_UPDATE ->
@@ -104,7 +105,7 @@ internal fun MainShellController.handlePcDetail(
         PcDetailIntent.PrimaryAction -> handleConnectionPrimary(connectionId, connectionsUi)
         PcDetailIntent.OpenMouse -> openMouseForConnection(connectionId, connectionsUi)
         PcDetailIntent.Disconnect -> disconnectConnection(connectionId)
-        PcDetailIntent.PairAgain -> pairAgainConnection(connectionId)
+        PcDetailIntent.PairAgain, PcDetailIntent.ReopenPairing -> pairAgainConnection(connectionId)
         PcDetailIntent.ForgetConfirmed -> {
             deps.hub.forgetConnection(connectionId)
             navViewModel.update { it.copy(selectedConnectionId = null) }
@@ -132,9 +133,14 @@ internal fun MainShellController.disconnectConnection(connectionId: String) {
 }
 
 internal fun MainShellController.pairAgainConnection(connectionId: String) {
-    val rememberedSat = deps.satellite.remembered().firstOrNull { it.id == connectionId }
-    if (rememberedSat != null) {
-        openPairing(rememberedSat.toDiscovered())
+    val active = state.value.activePairing
+    if (active != null && satelliteConnectionIdFor(active.server) == connectionId) {
+        openPairing(active.server)
+        return
+    }
+    val satServer = deps.satellite.resolveServerById(connectionId)
+    if (satServer != null) {
+        openPairing(satServer)
         return
     }
     val moonlightHost = deps.moonlight.rememberedHost(connectionId)

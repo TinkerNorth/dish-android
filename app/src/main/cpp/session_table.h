@@ -8,7 +8,6 @@
 #include <cstdint>
 #include <memory>
 #include <type_traits>
-#include <unordered_map>
 
 #include "audio_codec.h"
 #include "audio_jitter.h"
@@ -16,8 +15,11 @@
 #include "heartbeat_thread.h"
 #include "hotpath_latency.h"
 #include "message_tally.h"
+#include "mpmc_ring.h"
 #include "tracked_mutex.h"
 #include "udp_socket.h"
+#include "wire_encoders.h"
+#include "worker_wake.h"
 
 namespace dish_session {
 
@@ -81,36 +83,58 @@ inline constexpr int32_t heartbeatAckActiveBitmap(const uint64_t packed) {
     return static_cast<int32_t>(packed & HEARTBEAT_ACK_U16_MASK);
 }
 
-// Bit layout of Session::screenEpoch (0 = no grant, nothing read):
-//   bit 63     : granted (the session holds the `screen` host feature)
-//   bits 0..31 : the PC's screen epoch as last read, 0 before the first read
-inline constexpr uint64_t SCREEN_GRANTED_BIT = uint64_t{1} << 63U;
+// Bit layout of Session::screenEpoch:
+//   bits 33..63 : the open session's handle (31-bit positive int32_t, 0 once closed)
+//   bit 32      : granted (the session holds the `screen` host feature)
+//   bits 0..31  : the PC's screen epoch as last read, 0 before the first read
+inline constexpr uint32_t SCREEN_HANDLE_SHIFT = 33U;
+inline constexpr uint64_t SCREEN_GRANTED_BIT = uint64_t{1} << 32U;
+
+inline constexpr uint64_t packScreenEpoch(const int32_t handle, const bool granted,
+                                          const uint32_t epoch) {
+    if (handle <= 0) return 0U;
+    return (static_cast<uint64_t>(static_cast<uint32_t>(handle)) << SCREEN_HANDLE_SHIFT) |
+           (granted ? SCREEN_GRANTED_BIT : 0U) | (granted ? dish_bits::u64(epoch) : 0U);
+}
+
+inline constexpr int32_t screenEpochHandle(const uint64_t packed) {
+    return static_cast<int32_t>(packed >> SCREEN_HANDLE_SHIFT);
+}
 
 struct ScreenEpoch {
     bool granted = false;
     uint32_t epoch = 0;
 };
 
-// One bound controller's audio working set: the outbound mic encoder with its
-// wrapping wire sequence, and the inbound speaker pair (reorder window feeding
-// the decoder whose gaps it declares). Allocated lazily on the slot's first
-// frame in that direction, because an Opus codec is ~20 KB of state each and
-// most controllers never carry audio at all.
-struct ControllerAudio {
-    std::unique_ptr<dish_audio::OpusStreamEncoder> micEncoder;
-    uint16_t micSeq = 0;
+// Per-controller outbound mic state; reset lazily when Session::audioEpoch advances on re-key or
+// session reuse. `inUse` is a wait-free try-claim so an overlapping route-switch frame from two
+// MicEngine Recorder threads drops cleanly instead of racing on libopus state.
+struct MicAudioSlot {
+    std::atomic<bool> inUse{false};
+    std::unique_ptr<dish_audio::OpusStreamEncoder> encoder;
+    uint16_t seq = 0;
+    uint32_t epoch = 0;
+};
 
-    // One reorder window and decoder per outbound lane: the two streams are
-    // independent on the wire (own seq, own silence suppression), so their
-    // gaps and their concealment state must never mix.
+// Per-controller inbound speaker + haptic decode state, owned solely by the AudioDispatch thread;
+// reset lazily when Session::audioEpoch advances, with zero locks.
+struct SpeakerAudioSlot {
     dish_audio::AudioJitterWindow speakerWindow;
     std::unique_ptr<dish_audio::OpusStreamDecoder> speakerDecoder;
     dish_audio::AudioJitterWindow hapticWindow;
     std::unique_ptr<dish_audio::OpusStreamDecoder> hapticDecoder;
+    uint32_t epoch = 0;
 };
 
-// What a datagram is sealed and addressed with, as the cold path publishes it. A handle of 0 is
-// an entry no session holds.
+// Heap-allocated once per opened session entry so SessionTable stays small on the stack while
+// MicCapture and AudioDispatch run on separate cache lines with zero locks and zero maps.
+struct SessionAudio {
+    alignas(64) std::array<MicAudioSlot, MAX_CONTROLLERS> mic{};
+    alignas(64) std::array<SpeakerAudioSlot, MAX_CONTROLLERS> speaker{};
+};
+
+// What a datagram is sealed and addressed with, as the cold path or sender thread publishes it.
+// A handle of 0 is an entry no session holds.
 struct Material {
     int32_t handle = 0;
     int32_t sock = -1;
@@ -122,38 +146,124 @@ static_assert(std::is_trivially_copyable_v<Material>, "the material is published
 inline constexpr size_t MATERIAL_WORDS =
     (sizeof(Material) + sizeof(uint64_t) - 1) / sizeof(uint64_t);
 
-// Held by one sender of a session at a time, from drawing its counter to the return of its send,
-// so the session's datagrams leave in counter order. The cold path holds it too, to change what a
-// sender reads, so a close or a re-key never overlaps a send under the old material and a counter
-// the new key restarts is never sealed under the old one. Taken while no other lock is held; a
-// sender that finds it taken yields until it is free.
-class SendGate {
+// Maximum framed messages carried back-to-back in one TX ring entry (a full USB URB carries
+// gamepad + motion + touch = 3 messages).
+inline constexpr size_t TX_MAX_BATCH = 3;
+inline constexpr size_t TX_BUFFER_BYTES =
+    dish_wire::INNER_HEADER_BYTES + dish_wire::MAX_INNER_PAYLOAD_BYTES;
+
+struct TxFrameMeta {
+    uint16_t offset = 0;
+    uint16_t innerLen = 0;
+    uint16_t msgType = 0;
+    uint8_t tally = 0;
+    uint8_t controller = 0;
+    bool closesStage1 = false;
+};
+
+// Optional hook installed by bench_send_path to measure end-to-end producer -> sendto latency.
+using SendObserverFn = void (*)(void* context, uint16_t msgType, uint8_t controller,
+                                uint8_t indexInBatch, uint8_t batchSize, bool softDrop, bool error,
+                                int64_t enqueuedNs, int64_t sentNs);
+
+struct SendObserver {
+    SendObserverFn fn = nullptr;
+    void* context = nullptr;
+};
+
+// One item on the session's lock-free MPSC TX ring: either a batch of 1..3 framed datagrams from
+// a hot producer, or a cold control message (re-key, port swap, flush fence) processed in strict
+// FIFO order by the session's dedicated sender thread.
+struct TxItem {
+    enum class Kind : uint8_t { Data, Rekey, SetPort, SetObserver, Fence };
+
+    Kind kind = Kind::Data;
+    int32_t handle = 0;
+    uint8_t count = 0;
+    uint64_t controlTicket = 0;
+    TxFrameMeta meta[TX_MAX_BATCH] = {};
+    uint8_t data[TX_BUFFER_BYTES] = {};
+    int32_t stage1DeviceId = 0;
+    int64_t stage1ReapNs = 0;
+    int64_t enqueuedNs = 0;
+    // Rekey payload
+    uint8_t token[4] = {};
+    uint8_t key[32] = {};
+    int32_t protocolVersion = 1;
+    // SetPort / SetObserver payload
+    dish_net::DatagramPort port{};
+    SendObserver observer{};
+};
+static_assert(std::is_trivially_copyable_v<TxItem>, "TxItem copies whole through MpmcRing");
+
+// Per-session lock-free MPSC TX ring feeding the session's dedicated sender thread. Hot producers
+// only call tryPushData() (zero locks, zero spin-waiting on sendto()); cold control callers
+// serialize on controlMtx_ so only one cold caller sleeps on controlDone_ at a time.
+class SessionTxQueue {
   public:
-    bool tryHold() noexcept;
-    void hold() noexcept;
-    void release() noexcept;
+    static constexpr size_t CAPACITY = 256;
+    // Reserve the last 4 slots for cold control items so a flood of data never starves
+    // re-key/flush.
+    static constexpr size_t DATA_HIGH_WATER = CAPACITY - 4;
+
+    SessionTxQueue() = default;
+    SessionTxQueue(const SessionTxQueue&) = delete;
+    SessionTxQueue& operator=(const SessionTxQueue&) = delete;
+
+    void resetForOpen();
+    bool tryPushData(const TxItem& item) noexcept;
+    void pushControlAndWait(TxItem item);
+    bool waitForWork();
+    bool tryPop(TxItem& out) noexcept { return ring_.tryPop(out); }
+    void completeControl(uint64_t ticket) noexcept;
+    void requestStop() noexcept;
+    void markStopped() noexcept;
+    uint64_t dropped() const noexcept { return dropped_.load(std::memory_order_relaxed); }
 
   private:
-    std::atomic<uint32_t> held_{0};
+    bool hasWork() const noexcept {
+        return stopping_.load(std::memory_order_seq_cst) || !ring_.empty();
+    }
+
+    TrackedMutex controlMtx_{"session.control"};
+    dish_hot::MpmcRing<TxItem, CAPACITY> ring_;
+    dish_hot::WorkerWake wake_;
+    dish_hot::WorkerWake controlDone_;
+    std::atomic<bool> stopping_{false};
+    std::atomic<bool> stopped_{true};
+    std::atomic<uint64_t> nextTicket_{0};
+    std::atomic<uint64_t> completedTicket_{0};
+    std::atomic<uint64_t> dropped_{0};
 };
 
 struct Session {
-    // Published: written by the cold path holding the gate, inside a seqlock write (gen odd), so a
-    // sender holding the gate reads it whole and the receive thread reads it under the seqlock.
+    // Published under a seqlock (gen odd while writing), read tear-free by the receive thread.
     std::atomic<uint32_t> gen{0};
     std::atomic<uint64_t> material[MATERIAL_WORDS] = {};
 
-    // Under the gate: drawn, read and restarted only by its holder.
-    alignas(64) SendGate gate;
-    // 64-bit so exhaustion goes silent instead of wrapping (send_counter.h).
+    // The handle currently open in this entry, 0 once closed. Hot producers check this before
+    // pushing into tx, and the sender thread checks its private senderMaterial.handle.
+    alignas(64) std::atomic<int32_t> openHandle{0};
+    // 64-bit so exhaustion goes silent instead of wrapping (send_counter.h). Owned by sender thread
+    // once open (tests may set it before sending or after flushTx()).
     std::atomic<uint64_t> counter{1};
-    // Negotiated at session PUT; picks which MSG_TOUCHPAD frame this session encodes.
+    // Negotiated at session PUT; picks which MSG_TOUCHPAD / MSG_GAMEPAD_DATA frame is encoded.
     std::atomic<int32_t> protocolVersion{1};
-    // Where the sealed datagrams go; set before the session's first send.
+    // Owned by the sender thread once open; tests swap via setPort() / setObserver().
     dish_net::DatagramPort port;
+    SendObserver observer;
+    // Sender-thread-only mirror of Material so the sender never needs a seqlock read.
+    Material senderMaterial;
     std::atomic<uint32_t> sentByCtrl[MAX_CONTROLLERS] = {};
     std::atomic<uint32_t> motionByCtrl[MAX_CONTROLLERS] = {};
     std::atomic<uint32_t> sentByKind[dish_tally::SENT_KINDS] = {};
+    std::atomic<uint32_t> sendErrors{0};
+    // Non-null when an observer is installed, letting hot producers skip timestamping otherwise.
+    std::atomic<bool> observeEnabled{false};
+
+    // Dedicated lock-free TX ring and sender thread (allocated once on first open of this entry).
+    std::unique_ptr<SessionTxQueue> tx;
+    dish::HeartbeatThread sender;
 
     // Written by the heartbeat and receive threads, read by the JNI getters.
     alignas(64) std::atomic<int> missedAcks{0};
@@ -175,7 +285,7 @@ struct Session {
     // Protocol 5 MSG_POINTER_REFUSED: 1 = UIPI refused active, 0 = clear.
     std::atomic<int8_t> pointerRefused{0};
 
-    // Protocol 6: the `screen` grant and the epoch the heartbeat names, in one word.
+    // Protocol 6: handle + `screen` grant + epoch in one atomic word (ABA-free CAS).
     std::atomic<uint64_t> screenEpoch{0};
 
     hotpath::RttStats rtt;
@@ -185,19 +295,23 @@ struct Session {
     // goes, so a receive never reads a closed or reused descriptor.
     dish::HeartbeatThread receiver;
 
-    // Per-controller audio state, keyed by ctrlIdx. Touched by the mic capture
-    // thread (encode) and the audio dispatch thread (decode), never by the
-    // receive thread, so one lock covers it: at 50 frames/s per direction the
-    // two threads are each inside for well under a millisecond a second.
-    TrackedMutex audioMtx{"session.audio"};
-    std::unordered_map<uint8_t, ControllerAudio> audio;
-    // Under audioMtx: the handle the audio state belongs to, 0 once the session closed, so a frame
-    // queued for a session that is gone never decodes into whichever session took the entry next.
-    int32_t audioHandle = 0;
+    // Lock-free per-controller audio state (MicCapture owns mic[], AudioDispatch owns speaker[]).
+    // Allocated once on first open of this entry; audioEpoch advances on open, re-key and close.
+    std::unique_ptr<SessionAudio> audioStorage;
+    std::atomic<int32_t> audioHandle{0};
+    std::atomic<uint32_t> audioEpoch{0};
+
+    // Cold-path helpers (tests & setup): drain all queued datagrams through the sender thread,
+    // or swap the DatagramPort / bench observer without racing the sender thread.
+    void flushTx();
+    void setPort(dish_net::DatagramPort next);
+    void setObserver(SendObserver next);
+    uint64_t txDropped() const noexcept { return tx ? tx->dropped() : 0; }
 };
 
 // A session as its handle names it: the table entry and the handle a sender expects to find in it.
-// Senders check the handle under the gate, so a reference outliving its session sends nothing.
+// Senders check the handle before pushing and the sender thread checks it before sealing, so a
+// reference outliving its session sends nothing.
 struct SessionRef {
     Session* entry = nullptr;
     int32_t handle = 0;
@@ -207,19 +321,17 @@ struct SessionRef {
     Session& operator*() const { return *entry; }
 };
 
-// The material as a sender holding the gate reads it: nothing can change it meanwhile.
-Material materialUnderGate(const Session& s);
-
-// The material as a thread without the gate reads it: under the seqlock, waiting out a write.
+// The material as a thread without exclusive ownership reads it: under the seqlock.
 Material readMaterial(const Session& s);
 
-// A new (token, key) pair: the counters, the replay guard, the ack state and the audio streams
-// restart with it (contract §Crypto).
+// A new (token, key) pair: queued through the TX ring in strict FIFO order so all earlier
+// datagrams seal under the old key and the counters, replay guard, ack state and audio streams
+// restart cleanly under the new key (contract §Crypto).
 void setConnectionParams(const SessionRef& ref, const uint8_t token[4], const uint8_t key[32],
                          int32_t protocolVersion);
 
-// The session's `screen` grant and the epoch its client last read. Nothing for a session that is
-// closed, whose entry may already be another's.
+// The session's `screen` grant and the epoch its client last read. Pure lock-free CAS keyed by
+// handle; does nothing for a closed session whose entry may already be another's.
 void setScreenEpoch(const SessionRef& ref, bool granted, uint32_t epoch);
 
 ScreenEpoch screenEpochOf(const Session& s);
@@ -236,7 +348,8 @@ class SessionTable {
     // entry is taken. Handles rise and are never reused.
     int open(const char* ip, int port);
 
-    // Stops the heartbeat, retires the codecs and closes the socket; an unknown handle is ignored.
+    // Stops the heartbeat, receiver, and sender thread, retires audio and closes the socket;
+    // an unknown handle is ignored.
     void close(int handle);
 
     // Lock-free; empty for a handle that is not open.

@@ -266,6 +266,17 @@
     <string name="dish_update_satellite_on_the_pc_to_play_it">Aktualisiere Satellite auf dem PC, um ihn zu spielen.</string>
     <string name="dish_scan_this_code_or_open_the_address_on_another_device">Scanne diesen Code oder öffne die Adresse auf einem anderen Gerät.</string>
     <string name="dish_qr_code_of_the_address">QR-Code der Adresse</string>
+    <string name="dish_closes_s_on_the_pc_and_stops_the_stream">Schließt %1$s auf dem PC und beendet den Stream.</string>
+    <string name="dish_force_close">Erzwingen</string>
+    <string name="dish_force_close_s">%1$s sofort beenden?</string>
+    <string name="dish_leave_stream">Stream verlassen</string>
+    <string name="dish_mute">Stumm</string>
+    <string name="dish_resume">Fortsetzen</string>
+    <string name="dish_stops_viewing_here_the_app_keeps_running_on_the_pc_so_you_can">Beendet die Anzeige hier. Die App läuft auf dem PC weiter, damit du später fortfahren kannst.</string>
+    <string name="dish_telemetry">Telemetrie</string>
+    <string name="dish_unmute">Ton an</string>
+    <string name="dish_unsaved_progress_in_s_will_be_lost">Ungespeicherter Fortschritt in %1$s geht verloren.</string>
+    <string name="dish_s_is_still_running">%1$s läuft noch.</string>
     <string name="dish_hdr10">HDR10</string>
     <string name="dish_host_pipeline">PC-Pipeline</string>
     <string name="dish_physical_monitor">Physischer Monitor</string>

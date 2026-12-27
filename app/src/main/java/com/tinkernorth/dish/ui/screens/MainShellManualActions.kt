@@ -5,6 +5,7 @@ package com.tinkernorth.dish.ui.screens
 
 import android.os.SystemClock
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.source.connection.nextDistinctPairingPin
 import com.tinkernorth.dish.ui.connections.ParsedHostPort
 import com.tinkernorth.dish.ui.connections.ParsedSatelliteAddress
 import com.tinkernorth.dish.ui.main.ControllerRow
@@ -73,18 +74,20 @@ internal fun MainShellController.submitPairingPin(pin: String) {
 
 internal fun MainShellController.retryPairingApproval() {
     val active = state.value.activePairing ?: return
+    val nextPin = nextDistinctPairingPin(active.clientPin)
     val deadline = SystemClock.elapsedRealtime() + PAIRING_RETRY_COUNTDOWN_MS
     navViewModel.update {
         it.copy(
             activePairing =
                 active.copy(
+                    clientPin = nextPin,
                     awaitingApproval = true,
                     expiresAtElapsedMs = deadline,
                     errorMessage = null,
                 ),
         )
     }
-    deps.satellite.requestApproval(active.server, active.clientPin)
+    deps.satellite.requestApproval(active.server, nextPin)
 }
 
 internal fun MainShellController.openGamepadFor(

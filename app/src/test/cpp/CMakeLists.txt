@@ -287,6 +287,7 @@ set(DISH_CORE_SOURCES
     "${SATELLITE_CPP}/send_path.cpp"
     "${SATELLITE_CPP}/receive_path.cpp"
     "${SATELLITE_CPP}/bridge_queue.cpp"
+    "${SATELLITE_CPP}/feedback_queue.cpp"
     "${SATELLITE_CPP}/speaker_queue.cpp"
     "${SATELLITE_CPP}/usb_output.cpp"
     "${SATELLITE_CPP}/gamepad_input.cpp"
@@ -342,8 +343,8 @@ endforeach()
 
 # send_path_test also holds the units to the bytes pinned in wire_vectors.h.
 foreach(unit_test udp_socket_test session_table_test send_path_test slot_table_test
-                  receive_path_test bridge_queue_test speaker_queue_test usb_device_table_test
-                  usb_output_test)
+                  receive_path_test bridge_queue_test feedback_queue_test speaker_queue_test
+                  usb_device_table_test usb_output_test)
     add_executable(${unit_test} ${unit_test}.cpp)
     target_compile_options(${unit_test} PRIVATE -Wall -Wextra -Wpedantic -Werror)
     target_link_libraries(${unit_test} PRIVATE GTest::gtest_main fake_satellite dish_core)
@@ -471,8 +472,8 @@ if(DISH_FUZZ)
     endforeach()
 endif()
 
-# Which locks each thread role takes on the hot path, held to lists that only shrink.
-add_executable(lock_laws_test lock_laws_test.cpp)
+# Which locks each thread role takes and what it allocates on the hot path, held to lists that only shrink.
+add_executable(lock_laws_test lock_laws_test.cpp counted_heap.cpp)
 target_compile_options(lock_laws_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
 target_link_libraries(lock_laws_test PRIVATE GTest::gtest_main fake_satellite dish_core_lockstats)
 
@@ -526,6 +527,7 @@ set(DISH_ALL_FIRST_PARTY_TARGETS
     slot_table_test
     receive_path_test
     bridge_queue_test
+    feedback_queue_test
     speaker_queue_test
     usb_device_table_test
     usb_output_test
@@ -568,6 +570,7 @@ gtest_discover_tests(session_table_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(slot_table_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(receive_path_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(bridge_queue_test DISCOVERY_MODE PRE_TEST)
+gtest_discover_tests(feedback_queue_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(speaker_queue_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(mpmc_ring_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(worker_wake_test DISCOVERY_MODE PRE_TEST)

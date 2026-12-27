@@ -99,7 +99,8 @@ class FeedbackRouter
             featureStores = FeedbackFeatureStores(rumbleEnabled, globalFeatures, lightBarEnabled),
         )
 
-        private val routes = FeedbackRouteCache(satellite)
+        @Volatile
+        internal var routes: FeedbackRouteCache = FeedbackRouteCache(satellite)
         private val direct = DirectSurfacesBySlot()
 
         fun dispatchPointerRefused(
@@ -180,6 +181,16 @@ class FeedbackRouter
             landLightbar(classifyTarget(slotId), slotId, source, r, g, b)
         }
 
+        /** Allocation-free light-bar delivery for callers caching a pre-classified [FeedbackRoute]. */
+        fun dispatchLightbarToRoute(
+            route: FeedbackRoute,
+            r: Int,
+            g: Int,
+            b: Int,
+        ) {
+            landLightbar(route.target, route.slotId, route.lightSource, r, g, b)
+        }
+
         // Trigger rumble is rumble, so the slot's rumble switch covers it. Off, the host's event
         // lands as a stop rather than being dropped: a Direct pad's trigger motors hold their last
         // level until the next write, so a dropped stop could leave them running.
@@ -188,11 +199,29 @@ class FeedbackRouter
             leftMagnitude: Int,
             rightMagnitude: Int,
         ) {
+            deliverTriggerRumble(classifyTarget(slotId), slotId, leftMagnitude, rightMagnitude)
+        }
+
+        /** Allocation-free trigger-rumble delivery for callers caching a pre-classified [FeedbackRoute]. */
+        fun dispatchTriggerRumbleToRoute(
+            route: FeedbackRoute,
+            leftMagnitude: Int,
+            rightMagnitude: Int,
+        ) {
+            deliverTriggerRumble(route.target, route.slotId, leftMagnitude, rightMagnitude)
+        }
+
+        private fun deliverTriggerRumble(
+            target: RumbleTarget,
+            slotId: String,
+            leftMagnitude: Int,
+            rightMagnitude: Int,
+        ) {
             feedbackActivity.note(slotId, FeedbackKind.TRIGGER_RUMBLE, feedbackPair(leftMagnitude, rightMagnitude))
             val rumbleOn = globalFeatures.rumbleAllowed && rumbleEnabled.isEnabled(slotId)
             val left = if (rumbleOn) leftMagnitude else TRIGGER_RUMBLE_STOP
             val right = if (rumbleOn) rightMagnitude else TRIGGER_RUMBLE_STOP
-            testTriggerRumble(slotId, left, right)
+            actuateTriggerRumble(target, left, right)
         }
 
         // ---- the inspector's bench: each test holds its surface from the game, then gives it back ----
@@ -285,13 +314,21 @@ class FeedbackRouter
             leftMagnitude: Int,
             rightMagnitude: Int,
         ) {
-            when (val target = classifyTarget(slotId)) {
+            actuateTriggerRumble(classifyTarget(slotId), leftMagnitude, rightMagnitude)
+        }
+
+        private fun actuateTriggerRumble(
+            target: RumbleTarget,
+            leftMagnitude: Int,
+            rightMagnitude: Int,
+        ) {
+            when (target) {
                 is RumbleTarget.DirectUsb ->
                     rumble.driveDirectTriggers(target.deviceId, leftMagnitude, rightMagnitude, TRIGGER_RUMBLE_HOLD_MS)
                 // The phone IS the virtual pad's motors: fold the trigger pair through
                 // the rumble path (left -> strong, right -> weak) so the delivery
                 // toggle, the stop-on-zero rule and the duration clamp all apply.
-                RumbleTarget.Phone ->
+                is RumbleTarget.Phone ->
                     rumble.dispatchToSlot(VIRTUAL_SLOT_ID, leftMagnitude, rightMagnitude, TRIGGER_RUMBLE_HOLD_MS)
                 else -> Unit
             }
@@ -302,7 +339,7 @@ class FeedbackRouter
             kind: FeedbackKind,
             value: Long,
         ) {
-            if (route.target == RumbleTarget.None) return
+            if (route.target is RumbleTarget.None) return
             feedbackActivity.note(route.slotId, kind, value)
         }
 
@@ -321,8 +358,8 @@ class FeedbackRouter
             when (target) {
                 is RumbleTarget.DirectUsb -> landDirectLightbar(target.deviceId, slotId, outR, outG, outB)
                 is RumbleTarget.Framework -> frameworkLights.setColor(target.deviceId, source, outR, outG, outB)
-                RumbleTarget.Phone -> virtualFeedback.setLightbar(outR, outG, outB)
-                RumbleTarget.None -> Unit
+                is RumbleTarget.Phone -> virtualFeedback.setLightbar(outR, outG, outB)
+                is RumbleTarget.None -> Unit
             }
         }
 
@@ -333,12 +370,12 @@ class FeedbackRouter
         ) {
             when (target) {
                 is RumbleTarget.DirectUsb -> landDirectTriggerEffects(target.deviceId, slotId, blocks)
-                RumbleTarget.Phone ->
+                is RumbleTarget.Phone ->
                     virtualFeedback.setTriggerEffects(
                         leftActive = triggerEffectActive(blocks, LEFT_BLOCK_OFFSET),
                         rightActive = triggerEffectActive(blocks, RIGHT_BLOCK_OFFSET),
                     )
-                is RumbleTarget.Framework, RumbleTarget.None -> Unit
+                is RumbleTarget.Framework, is RumbleTarget.None -> Unit
             }
         }
 
@@ -349,8 +386,8 @@ class FeedbackRouter
         ) {
             when (target) {
                 is RumbleTarget.DirectUsb -> landDirectPlayerLeds(target.deviceId, slotId, ledMask)
-                RumbleTarget.Phone -> virtualFeedback.setPlayerLeds(ledMask)
-                is RumbleTarget.Framework, RumbleTarget.None -> Unit
+                is RumbleTarget.Phone -> virtualFeedback.setPlayerLeds(ledMask)
+                is RumbleTarget.Framework, is RumbleTarget.None -> Unit
             }
         }
 
@@ -361,8 +398,8 @@ class FeedbackRouter
         ) {
             when (target) {
                 is RumbleTarget.DirectUsb -> landDirectMicLed(target.deviceId, slotId, state)
-                RumbleTarget.Phone -> virtualFeedback.setMicLed(state)
-                is RumbleTarget.Framework, RumbleTarget.None -> Unit
+                is RumbleTarget.Phone -> virtualFeedback.setMicLed(state)
+                is RumbleTarget.Framework, is RumbleTarget.None -> Unit
             }
         }
 

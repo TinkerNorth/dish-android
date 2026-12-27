@@ -27,6 +27,7 @@ import com.tinkernorth.dish.source.connection.ConnectionEvent
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionEvent
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
+import com.tinkernorth.dish.source.connection.resolveServerById
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.store.DeviceNameStore
 import com.tinkernorth.dish.source.store.ThemePreferenceStore
@@ -299,7 +300,7 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
                 satelliteConnectionIdFor(it.server) == connectionId
             }
         if (satDisc != null) {
-            satellite.connect(satDisc.server)
+            openPairing(satDisc.server)
             return
         }
         val moonKnown = state.moonlightRows.filterIsInstance<MoonlightRow.Known>().firstOrNull { it.summary.id == connectionId }
@@ -349,7 +350,7 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
             PcDetailIntent.PrimaryAction -> handlePrimaryConnectionAction(connectionId, state)
             PcDetailIntent.OpenMouse -> openMouseFor(connectionId, state)
             PcDetailIntent.Disconnect -> disconnectConnection(connectionId)
-            PcDetailIntent.PairAgain -> pairAgainConnection(connectionId)
+            PcDetailIntent.PairAgain, PcDetailIntent.ReopenPairing -> pairAgainConnection(connectionId)
             PcDetailIntent.ForgetConfirmed -> hub.forgetConnection(connectionId)
             PcDetailIntent.InspectHost -> nav.toHostInspector(connectionId, hub.summary(connectionId)?.label ?: connectionId)
             PcDetailIntent.PinToHomeScreen -> pinPcShortcut(connectionId, state)
@@ -424,8 +425,8 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
     }
 
     private fun openPairingById(connectionId: String) {
-        val remembered = satellite.remembered().firstOrNull { it.id == connectionId } ?: return
-        openPairing(remembered.toDiscovered())
+        val server = satellite.resolveServerById(connectionId) ?: return
+        openPairing(server)
     }
 
     private fun openPairing(server: DiscoveredServer) = viewModel.openSatellitePairing(server)
@@ -433,12 +434,16 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
     private fun onSatelliteEvent(ev: ConnectionEvent) {
         when (ev) {
             is ConnectionEvent.PairingRequired -> openPairing(ev.server)
-            is ConnectionEvent.Error -> onConnectionError(connectionErrorWords(ev.error, ContextStringLookup(this)).body)
+            is ConnectionEvent.Error ->
+                onConnectionError(connectionErrorWords(ev.error, ContextStringLookup(this)).body, ev.error)
         }
     }
 
-    private fun onConnectionError(message: String) {
-        if (viewModel.onSatellitePairingError(message)) return
+    private fun onConnectionError(
+        message: String,
+        error: com.tinkernorth.dish.source.connection.ConnectionError? = null,
+    ) {
+        if (viewModel.onSatellitePairingError(message, error)) return
         notifications.error(glyph = R.drawable.ic_satellite_off, title = getString(R.string.satellite_fallback_name), body = message)
     }
 
@@ -462,9 +467,9 @@ class ConnectionsActivity : BaseGamepadHostActivity() {
     }
 
     private fun pairAgainConnection(connectionId: String) {
-        val sat = satellite.remembered().firstOrNull { it.id == connectionId }
+        val sat = satellite.resolveServerById(connectionId)
         if (sat != null) {
-            openPairing(sat.toDiscovered())
+            openPairing(sat)
             return
         }
         moonlight.rememberedHost(connectionId)?.let(viewModel::pairMoonlight)

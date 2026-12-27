@@ -60,6 +60,7 @@ import com.tinkernorth.dish.ui.screens.pcDetailUiForPlatform
 import com.tinkernorth.dish.ui.screens.resolveBoundNamesForConnection
 import com.tinkernorth.dish.ui.screens.resolveDarkTheme
 import com.tinkernorth.dish.ui.screens.resolvePcCardMenuItems
+import com.tinkernorth.dish.ui.screens.withActivePairingPin
 import com.tinkernorth.dish.ui.theme.DishTheme
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -360,6 +361,7 @@ private fun ConnectionsActivityDetailPane(
     holder: ConnectionsStandaloneModalHolder,
 ) {
     val context = LocalContext.current
+    val activePairing by viewModel.activePairing.collectAsStateWithLifecycle()
     val detail =
         remember(context, state, animatedConnectionId, canPinShortcut) {
             animatedConnectionId?.let {
@@ -370,13 +372,14 @@ private fun ConnectionsActivityDetailPane(
                 }
             }
         }
-    if (detail != null) {
+    val displayedDetail = remember(detail, activePairing) { detail?.withActivePairingPin(activePairing) }
+    if (displayedDetail != null) {
         PcDetailScreen(
-            ui = detail,
+            ui = displayedDetail,
             showBackButton = showBack,
             onBack = { holder.selectConnection(null) },
-            onIntent = { intent -> holder.dispatchDetail(detail.id, intent, state) },
-            liveTelemetryCard = { PcLiveTelemetryCardLeaf(connectionId = detail.id, connections = viewModel) },
+            onIntent = { intent -> holder.dispatchDetail(displayedDetail.id, intent, state) },
+            liveTelemetryCard = { PcLiveTelemetryCardLeaf(connectionId = displayedDetail.id, connections = viewModel) },
         )
     }
 }

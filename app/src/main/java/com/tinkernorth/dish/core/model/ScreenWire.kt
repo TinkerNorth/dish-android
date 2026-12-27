@@ -15,6 +15,7 @@ data class ScreenAppDto(
     val name: String = "",
     val running: Boolean = false,
     val closing: Boolean = false,
+    val closeState: String? = null,
 )
 
 @Serializable
@@ -94,6 +95,7 @@ data class ScreenStreamDto(
     val audio: StreamAudioDto? = null,
     val reportEveryFrames: Int = 1,
     val maxFrameBytes: Int = 0,
+    val captureStrategy: String? = null,
     val telemetry: StreamTelemetryDto? = null,
 )
 
@@ -216,7 +218,8 @@ private fun soundOf(dto: ScreenSoundDto) =
 private fun endedViewingOf(dto: EndedViewingDto) =
     EndedViewing(endReasonOf(dto.reason), EndedPart.entries.firstOrNull { it.wire == dto.what }, dto.app, dto.epoch)
 
-private fun screenAppOf(dto: ScreenAppDto) = ScreenApp(dto.id, screenAppKindOf(dto.kind), dto.name, dto.running, dto.closing)
+private fun screenAppOf(dto: ScreenAppDto) =
+    ScreenApp(dto.id, screenAppKindOf(dto.kind), dto.name, dto.running, dto.closing, dto.closeState)
 
 internal fun screenStateOf(dto: ScreenStateDto): ScreenState =
     ScreenState(

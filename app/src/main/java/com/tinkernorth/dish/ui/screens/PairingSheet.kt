@@ -160,6 +160,10 @@ private fun PairingModalBody(
     var editingName by rememberSaveable { mutableStateOf(false) }
     var draftName by rememberSaveable(ui.deviceName) { mutableStateOf(ui.deviceName) }
 
+    LaunchedEffect(ui.wrongPinCount) {
+        if (ui.wrongPinCount > 0) typedPin = ""
+    }
+
     Column(
         verticalArrangement = Arrangement.spacedBy(if (sideBySide) DishSpace.s4 else DishSpace.s6),
         modifier =

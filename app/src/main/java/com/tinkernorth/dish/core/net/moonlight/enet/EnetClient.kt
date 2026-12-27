@@ -15,6 +15,11 @@ data class EnetLinkStats(
     val heldOutOfOrder: Int,
 )
 
+/** Primitive millisecond clock so ENet and Moonlight ticks never box `Long`. */
+fun interface MillisClock {
+    fun nowMs(): Long
+}
+
 /**
  * A minimal ENet client: the connect handshake, reliable send/receive on
  * channel 0, acknowledgements, ping and disconnect. Ported to pure Kotlin from
@@ -35,7 +40,7 @@ data class EnetLinkStats(
  */
 class EnetClient(
     private val connectData: Int,
-    private val nowMs: () -> Long,
+    private val clock: MillisClock,
     private val random: () -> Int = DEFAULT_RANDOM,
 ) {
     enum class State { CONNECTING, CONNECTED, DISCONNECTED }
@@ -114,7 +119,7 @@ class EnetClient(
         disconnectReason = null
         connectId = random()
         systemReliableSeq = 1
-        val now = nowMs()
+        val now = clock.nowMs()
         lastReceiveMs = now
         lastPingMs = now
         return trackAndWrap(EnetProtocol.SYSTEM_CHANNEL, systemReliableSeq, buildConnect(), now)
@@ -129,7 +134,7 @@ class EnetClient(
         if (state != State.CONNECTED) return null
         channelReliableSeq += 1
         val seq = channelReliableSeq
-        return trackAndWrap(DATA_CHANNEL, seq, buildSendReliable(seq, payload), nowMs())
+        return trackAndWrap(DATA_CHANNEL, seq, buildSendReliable(seq, payload), clock.nowMs())
     }
 
     /** Graceful DISCONNECT (unsequenced, matches enet_peer_disconnect_now). */
@@ -148,7 +153,7 @@ class EnetClient(
                     )
                     it.u32(0) // disconnect data
                 }.toByteArray()
-        return wrapRaw(command, nowMs())
+        return wrapRaw(command, clock.nowMs())
     }
 
     private class DatagramHeader(
@@ -209,7 +214,7 @@ class EnetClient(
         val datagramHeader = readDatagramHeader(buf) ?: return emptyList()
         if (!headerIsOurs(datagramHeader)) return emptyList()
 
-        val now = nowMs()
+        val now = clock.nowMs()
         lastReceiveMs = now
         val acks = mutableListOf<ByteArray>()
         while (buf.remaining() >= EnetProtocol.COMMAND_HEADER_LEN) {
@@ -236,21 +241,31 @@ class EnetClient(
      * has stopped acknowledging, and ping when the link is idle.
      */
     fun tick(): List<ByteArray> {
-        val now = nowMs()
-        val out = mutableListOf<ByteArray>()
+        val now = clock.nowMs()
+        var out: ArrayList<ByteArray>? = null
+        if (sentReliable.isNotEmpty()) {
+            out = collectRetransmits(now)
+            if (state == State.DISCONNECTED) return out ?: emptyList()
+        }
+        if (pingIsDue(now)) {
+            lastPingMs = now
+            val list = out ?: ArrayList<ByteArray>().also { out = it }
+            list += buildPing(now)
+        }
+        return out ?: emptyList()
+    }
+
+    private fun collectRetransmits(now: Long): ArrayList<ByteArray>? {
+        var out: ArrayList<ByteArray>? = null
         for (cmd in sentReliable.values) {
-            val dueForRetry = now - cmd.sentAtMs >= cmd.roundTripTimeout
-            if (!dueForRetry) continue
+            if (now - cmd.sentAtMs < cmd.roundTripTimeout) continue
             if (earliestTimeoutMs == 0L || cmd.sentAtMs < earliestTimeoutMs) earliestTimeoutMs = cmd.sentAtMs
             if (hasTimedOut(cmd, now)) {
                 giveUpOn(cmd, now)
                 return out
             }
-            out += retransmit(cmd, now)
-        }
-        if (pingIsDue(now)) {
-            lastPingMs = now
-            out += buildPing(now)
+            val list = out ?: ArrayList<ByteArray>().also { out = it }
+            list += retransmit(cmd, now)
         }
         return out
     }
@@ -591,7 +606,7 @@ class EnetClient(
         commandHeader(w, EnetProtocol.COMMAND_ACKNOWLEDGE, header.channelId, header.reliableSequenceNumber)
         w.u16(header.reliableSequenceNumber)
         w.u16(sentTime)
-        return wrapRaw(w.toByteArray(), nowMs())
+        return wrapRaw(w.toByteArray(), clock.nowMs())
     }
 
     private fun buildPing(now: Long): ByteArray {

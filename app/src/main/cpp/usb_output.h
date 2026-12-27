@@ -102,12 +102,15 @@ struct RumbleOut {
     int32_t deviceId = 0;
     uint16_t strong = 0;
     uint16_t weak = 0;
+    // Non-zero arms an output-worker stop deadline so Kotlin needs no coroutine stop timer.
+    uint16_t durationMs = 0;
 };
 
 struct TriggerRumbleOut {
     int32_t deviceId = 0;
     uint16_t left = 0;
     uint16_t right = 0;
+    uint16_t durationMs = 0;
 };
 
 struct LightbarOut {
@@ -159,8 +162,9 @@ class OutputWorker {
     // Detach: joins the worker. Nothing posted afterwards is written.
     void stop();
 
-    void postRumble(int32_t deviceId, uint16_t strong, uint16_t weak);
-    void postTriggerRumble(int32_t deviceId, uint16_t left, uint16_t right);
+    void postRumble(int32_t deviceId, uint16_t strong, uint16_t weak, uint16_t durationMs = 0);
+    void postTriggerRumble(int32_t deviceId, uint16_t left, uint16_t right,
+                           uint16_t durationMs = 0);
     void postLightbar(int32_t deviceId, uint8_t r, uint8_t g, uint8_t b);
     void postPlayerLeds(int32_t deviceId, uint8_t ledMask);
     void postTriggerEffects(int32_t deviceId, const uint8_t* left, const uint8_t* right);
@@ -192,10 +196,15 @@ class OutputWorker {
     void writeAcks();
     void writeLink(const LinkOut& link);
     void writePending(uint32_t kinds);
+    void expireStops(int64_t nowMs);
+    uint32_t nextWakeInMs(uint32_t refreshInMs, int64_t nowMs) const;
 
     // Written by start and stop only, read by the worker it starts.
     int32_t deviceId_ = 0;
     OutputDevice* device_ = nullptr;
+    // Worker thread only: steady-clock ms deadlines for stopping timed rumble, 0 when unarmed.
+    int64_t rumbleStopAtMs_ = 0;
+    int64_t triggerStopAtMs_ = 0;
     std::thread thread_;
     std::atomic<bool> running_{false};
 

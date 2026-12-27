@@ -217,13 +217,15 @@
     <dimen name="inspector_stick_plot_height">@dimen/size_160</dimen>
     <dimen name="inspector_touch_plot_height">@dimen/size_140</dimen>
 
-    <!-- Google TV safe area and Play pill menu geometry (D-92) -->
+    <!-- Google TV safe area and Play surface overlay geometry (D-92, D-96) -->
     <dimen name="tv_safe_horizontal">@dimen/size_48</dimen>
     <dimen name="tv_safe_vertical">27dp</dimen>
-    <dimen name="tv_play_menu_top_margin">@dimen/size_80</dimen>
-    <dimen name="tv_play_menu_min_width">@dimen/size_280</dimen>
-    <dimen name="tv_play_menu_padding">@dimen/size_8</dimen>
-    <dimen name="tv_play_menu_row_padding_h">@dimen/size_16</dimen>
-    <dimen name="tv_play_menu_row_padding_v">@dimen/size_10</dimen>
     <dimen name="tv_focus_ring_width">@dimen/size_2</dimen>
+    <dimen name="play_summon_handle_width">@dimen/size_36</dimen>
+    <dimen name="play_summon_handle_height">@dimen/size_4</dimen>
+    <dimen name="play_hud_offset_under_topbar">@dimen/size_80</dimen>
+    <dimen name="play_overlay_bar_padding_h">@dimen/size_12</dimen>
+    <dimen name="play_overlay_bar_padding_v">@dimen/size_8</dimen>
+    <dimen name="play_overlay_action_padding_h">@dimen/size_16</dimen>
+    <dimen name="play_overlay_action_padding_v">@dimen/size_10</dimen>
 </resources>

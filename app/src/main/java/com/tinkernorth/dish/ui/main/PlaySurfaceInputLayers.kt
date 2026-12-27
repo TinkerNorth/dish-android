@@ -65,19 +65,15 @@ internal class PlaySurfaceInputLayers(
     private val deps: PlaySurfaceLayerDeps,
     private val onBackgroundTouch: () -> Unit,
 ) : GamepadTouchView.Listener {
-    var activeLayer: PlayLayer = PlayLayer.NONE
+    @Volatile var activeLayer: PlayLayer = PlayLayer.NONE
         private set
 
     private val padOrientation = MutableStateFlow(PadOrientation.LANDSCAPE)
     private val skin: GamepadSkin = deps.lastPadSkin.state.value
 
-    @Volatile private var lastGamepadState: GamepadTouchView.GamepadState? = null
-
-    @Volatile private var lastGamepadTrackpad: TouchpadState? = null
-
-    @Volatile private var lastTouchpadState: TouchpadState? = null
-
     @Volatile private var micMuted: Boolean = false
+
+    @Volatile private var cachedTouchpadSlotId: String = VIRTUAL_SLOT_ID
     private var micMuteDown: Boolean = false
     private var touchpadClickHeld: Boolean = false
     private var mouseLeftHeld: Boolean = false
@@ -87,12 +83,12 @@ internal class PlaySurfaceInputLayers(
 
     private val uiReport = TouchpadReportBuffer()
     private val resendReport = TouchpadReportBuffer()
+    private val gamepadLatch = GamepadReportLatch()
+    private val gamepadTrackpadLatch = TouchpadReportLatch()
+    private val touchpadLatch = TouchpadReportLatch()
     private val mouseLatch = MouseReportLatch()
 
-    // Resend-thread-only snapshots and pacers.
-    private var lastResentGamepad: GamepadTouchView.GamepadState? = null
-    private var lastResentGamepadTrackpad: TouchpadState? = null
-    private var lastResentTouchpad: TouchpadState? = null
+    // Resend-thread-only pacer.
     private val trackpadResendPacer = ResendPacer()
 
     fun install(initialLayer: PlayLayer) {
@@ -144,7 +140,7 @@ internal class PlaySurfaceInputLayers(
     override fun onGamepadStateChanged(state: GamepadTouchView.GamepadState) {
         deps.inputRateStore.recordScreenSample()
         applyMicMuteEdge(state)
-        lastGamepadState = state
+        gamepadLatch.record(state)
         if (deps.hub
                 .summary(connectionId)
                 ?.live
@@ -157,7 +153,7 @@ internal class PlaySurfaceInputLayers(
 
     override fun onTrackpadStateChanged(state: TouchpadState) {
         deps.inputRateStore.recordScreenSample()
-        lastGamepadTrackpad = state
+        gamepadTrackpadLatch.record(state)
         if (deps.hub
                 .summary(connectionId)
                 ?.live
@@ -229,6 +225,14 @@ internal class PlaySurfaceInputLayers(
         activity.observeWhileStarted(deps.virtualFeedback.state, ::applyVirtualFeedback)
         activity.observeWhileStarted(deps.micMute.state, ::applyMicMuteState)
         activity.observeWhileStarted(activity.capabilityComposer.state, ::applySlotCapabilities)
+        activity.observeWhileStarted(deps.hub.bindings, ::applyBindings)
+    }
+
+    private fun applyBindings(bindings: Map<String, String>) {
+        cachedTouchpadSlotId =
+            bindings.entries
+                .firstOrNull { it.value == connectionId && it.key != VIRTUAL_SLOT_ID }
+                ?.key ?: VIRTUAL_SLOT_ID
     }
 
     private fun observePointerRefused() {
@@ -267,15 +271,12 @@ internal class PlaySurfaceInputLayers(
 
     private fun onTouchpadClickHeld(held: Boolean) {
         touchpadClickHeld = held
-        val frame = lastTouchpadState?.copy() ?: TouchpadState()
-        frame.buttonPressed = held
-        frame.eventTimeMs = SystemClock.uptimeMillis()
-        reportTouchpad(frame)
+        reportTouchpad(touchpadLatch.latestClickFrame(buttonPressed = held, nowMs = SystemClock.uptimeMillis()))
     }
 
     private fun reportTouchpad(state: TouchpadState) {
         deps.inputRateStore.recordScreenSample()
-        lastTouchpadState = state
+        touchpadLatch.record(state)
         if (deps.hub
                 .summary(connectionId)
                 ?.live
@@ -283,13 +284,8 @@ internal class PlaySurfaceInputLayers(
         ) {
             return
         }
-        sendSatelliteTouchpad(touchpadSlotId(), state, uiReport)
+        sendSatelliteTouchpad(cachedTouchpadSlotId, state, uiReport)
     }
-
-    private fun touchpadSlotId(): String =
-        deps.hub.bindings.value.entries
-            .firstOrNull { it.value == connectionId && it.key != VIRTUAL_SLOT_ID }
-            ?.key ?: VIRTUAL_SLOT_ID
 
     private fun setMouseLeftHeld(held: Boolean) {
         mouseLeftHeld = held
@@ -334,23 +330,22 @@ internal class PlaySurfaceInputLayers(
     }
 
     private fun resendGamepad(resendDue: (Boolean) -> Boolean) {
-        lastGamepadState?.let { state ->
-            val changed = state != lastResentGamepad
-            if (changed) lastResentGamepad = state.copy()
-            if (resendDue(changed)) sendSatelliteGamepad(state)
+        if (gamepadLatch.hasReported) {
+            val changed = gamepadLatch.refreshResendSnapshot()
+            if (resendDue(changed)) sendSatelliteGamepad(gamepadLatch.resent)
         }
-        lastGamepadTrackpad?.let { touch ->
-            val changed = touch != lastResentGamepadTrackpad
-            if (changed) lastResentGamepadTrackpad = touch.copy()
-            if (trackpadResendPacer.resendDue(changed)) sendSatelliteTouchpad(VIRTUAL_SLOT_ID, touch, resendReport)
+        if (gamepadTrackpadLatch.hasReported) {
+            val changed = gamepadTrackpadLatch.refreshResendSnapshot()
+            if (trackpadResendPacer.resendDue(changed)) {
+                sendSatelliteTouchpad(VIRTUAL_SLOT_ID, gamepadTrackpadLatch.resent, resendReport)
+            }
         }
     }
 
     private fun resendTouchpad(resendDue: (Boolean) -> Boolean) {
-        val state = lastTouchpadState ?: return
-        val changed = state != lastResentTouchpad
-        if (changed) lastResentTouchpad = state.copy()
-        if (resendDue(changed)) sendSatelliteTouchpad(touchpadSlotId(), state, resendReport)
+        if (!touchpadLatch.hasReported) return
+        val changed = touchpadLatch.refreshResendSnapshot()
+        if (resendDue(changed)) sendSatelliteTouchpad(cachedTouchpadSlotId, touchpadLatch.resent, resendReport)
     }
 
     private fun resendMouse(resendDue: (Boolean) -> Boolean) {

@@ -11,7 +11,7 @@ void BridgeQueue::push(const dish_slots::BridgeReport& report) {
 }
 
 void BridgeQueue::pushMicMute(const int32_t deviceId, const bool muted) {
-    mutes_.pushWaiting(MicMuteEdge{deviceId, muted});
+    (void)mutes_.pushDroppingOldest(MicMuteEdge{deviceId, muted});
     wake_.notify();
 }
 

@@ -36,12 +36,16 @@ class LightBarEnabledStore
             initial = emptyMap(),
         )
 
+        @Volatile
+        private var disabledSlots: Array<String> = disabledSlotArrayOf(initial)
+
         fun setEnabled(
             slotId: String,
             enabled: Boolean,
         ) {
             prefs?.edit { putBoolean(slotFlagKey(PREFIX, slotId), enabled) }
             setState { it + (slotId to enabled) }
+            disabledSlots = disabledSlotArrayOf(state.value)
         }
 
         /**
@@ -59,10 +63,12 @@ class LightBarEnabledStore
                 remove(slotFlagKey(PREFIX, fromSlotId))
             }
             setState { (it - fromSlotId) + (toSlotId to existing) }
+            disabledSlots = disabledSlotArrayOf(state.value)
         }
 
-        // Absent entry collapses to DEFAULT_ENABLED; the raw map keeps absence distinct.
-        fun isEnabled(slotId: String): Boolean = state.value[slotId] ?: DEFAULT_ENABLED
+        // Absent entry collapses to DEFAULT_ENABLED; hot paths scan the volatile disabled array
+        // without touching StateFlow or Map lookups.
+        fun isEnabled(slotId: String): Boolean = slotEnabledIn(disabledSlots, slotId)
 
         companion object {
             const val DEFAULT_ENABLED: Boolean = true

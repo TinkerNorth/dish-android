@@ -90,10 +90,12 @@ class NativeScreenViewersTest {
     fun `a time or loss not measured yet is null`() {
         reading[7] = -1
         reading[8] = -1
+        reading[16] = 0
         reading[20] = -1
         val numbers = viewerStatusOf(reading, "").numbers
         assertNull(numbers.roundTripUs)
         assertNull(numbers.latencyUs)
+        assertEquals(0L, numbers.decodeUs)
         assertNull(numbers.lossPerMillion)
     }
 

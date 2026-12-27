@@ -296,6 +296,17 @@
     <string name="dish_update_satellite_on_the_pc_to_play_it">Update Satellite on the PC to play it.</string>
     <string name="dish_scan_this_code_or_open_the_address_on_another_device">Scan this code or open the address on another device.</string>
     <string name="dish_qr_code_of_the_address">QR code of the address</string>
+    <string name="dish_closes_s_on_the_pc_and_stops_the_stream">Closes %1$s on the PC and stops the stream.</string>
+    <string name="dish_force_close">Force close</string>
+    <string name="dish_force_close_s">Force close %1$s?</string>
+    <string name="dish_leave_stream">Leave stream</string>
+    <string name="dish_mute">Mute</string>
+    <string name="dish_resume">Resume</string>
+    <string name="dish_stops_viewing_here_the_app_keeps_running_on_the_pc_so_you_can">Stops viewing here. The app keeps running on the PC so you can resume later.</string>
+    <string name="dish_telemetry">Telemetry</string>
+    <string name="dish_unmute">Unmute</string>
+    <string name="dish_unsaved_progress_in_s_will_be_lost">Unsaved progress in %1$s will be lost.</string>
+    <string name="dish_s_is_still_running">%1$s is still running.</string>
     <string name="dish_hdr10">HDR10</string>
     <string name="dish_host_pipeline">Host pipeline</string>
     <string name="dish_physical_monitor">Physical monitor</string>

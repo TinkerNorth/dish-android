@@ -155,6 +155,11 @@ data class SatelliteLinkDiagnostics(
     val awaitingApproval: Boolean = false,
 )
 
+internal fun SatelliteConnectionManager.resolveServerById(connectionId: String): DiscoveredServer? =
+    remembered().firstOrNull { it.id == connectionId }?.toDiscovered()
+        ?: discoveredServers.value.firstOrNull { satelliteConnectionIdFor(it) == connectionId }
+        ?: connections.value[connectionId]?.server?.value
+
 // Lazy per-install satellite client identity (device id persisted once, editable display name).
 internal class SatelliteDeviceIdentity(
     private val context: Context,
@@ -182,3 +187,21 @@ internal class SatelliteDeviceIdentity(
 // Stop: the user's disconnect of every satellite the manager holds, whatever its state. One idle
 // after its link died is waiting out the backoff of a silent retry, and would come back by itself.
 fun SatelliteConnectionManager.disconnectAll() = connections.value.keys.forEach(::disconnect)
+
+private const val DISTINCT_PIN_ATTEMPTS = 16
+
+/**
+ * Generates a fresh 4-digit pairing PIN distinct from [previousPin] so retrying Path B approval
+ * always presents a new code to confirm on the PC.
+ */
+internal fun nextDistinctPairingPin(
+    previousPin: String,
+    generator: () -> String = ::generatePin,
+): String {
+    repeat(DISTINCT_PIN_ATTEMPTS) {
+        val candidate = generator()
+        if (candidate != previousPin) return candidate
+    }
+    val numeric = previousPin.toIntOrNull() ?: 0
+    return ((numeric + 1) % 10_000).toString().padStart(4, '0')
+}

@@ -13,7 +13,6 @@ import android.view.KeyEvent
 import android.view.SurfaceView
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
-import android.widget.ImageButton
 import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -283,7 +282,9 @@ class TvPlayAndNavigationIntegrationTest : DirectPadDeviceTest() {
 
     private fun verifyTvPlaySurfaceChromeOnMain(playActivity: PlaySurfaceActivity) {
         assertEquals(View.VISIBLE, playActivity.findViewById<SurfaceView>(R.id.pictureSurfaceView).visibility)
-        assertEquals(View.GONE, playActivity.findViewById<ImageButton>(R.id.btnPlayPillBack).visibility)
+        assertEquals(View.GONE, playActivity.findViewById<View>(R.id.playCommandOverlay).visibility)
+        assertEquals(View.GONE, playActivity.findViewById<View>(R.id.playTelemetryHud).visibility)
+        assertEquals(View.GONE, playActivity.findViewById<View>(R.id.playSummonHandle).visibility)
         assertEquals(View.GONE, playActivity.findViewById<View>(R.id.playGamepadLayer).visibility)
         assertEquals(View.GONE, playActivity.findViewById<View>(R.id.playTouchpadLayer).visibility)
         assertEquals(View.GONE, playActivity.findViewById<View>(R.id.playMouseLayer).visibility)
@@ -294,7 +295,7 @@ class TvPlayAndNavigationIntegrationTest : DirectPadDeviceTest() {
         assertTrue("KEYCODE_BUTTON_B must not close PlaySurfaceActivity", resumedScreens().any { it is PlaySurfaceActivity })
         assertTrue(
             "first gamepad button press should reveal the one-time notice",
-            await { pillMessageText(playActivity) == context.getString(R.string.dish_controllers_connect_through_dish_on_your_phone) },
+            await { bannerMessageText(playActivity) == context.getString(R.string.dish_controllers_connect_through_dish_on_your_phone) },
         )
     }
 
@@ -302,30 +303,52 @@ class TvPlayAndNavigationIntegrationTest : DirectPadDeviceTest() {
         playActivity: PlaySurfaceActivity,
         session: FakeScreenSession,
     ) {
-        dispatchKeyOnMain(playActivity, KeyEvent.KEYCODE_DPAD_CENTER, InputDevice.SOURCE_DPAD)
-        assertTrue("DPAD_CENTER should open focusable TV pill menu", await { isViewVisibleOnMain(playActivity, R.id.tvPlayPillMenu) })
-        assertTrue(
-            "Picture figures row should be visible and focusable in TV pill menu",
-            isViewVisibleAndFocusableOnMain(playActivity, R.id.tvMenuRowPicture),
-        )
-        assertFalse("TV pill menu must omit Controls", hasUiText(context.getString(R.string.dish_controls)))
-
-        val writesBeforeMenuBack = session.screenWrites.size
+        val writesBeforeBackSummon = session.screenWrites.size
         dispatchKeyOnMain(playActivity, KeyEvent.KEYCODE_BACK, InputDevice.SOURCE_DPAD)
-        assertTrue("Back should close TV pill menu first", await { !isViewVisibleOnMain(playActivity, R.id.tvPlayPillMenu) })
-        assertTrue("closing menu must keep PlaySurfaceActivity open", resumedScreens().any { it is PlaySurfaceActivity })
+        assertTrue(
+            "Back at rest should summon the D-96 Command Overlay",
+            await { isViewVisibleOnMain(playActivity, R.id.playCommandOverlay) },
+        )
+        assertTrue(
+            "TV overlay initial focus must land safely on Leave stream",
+            await { isViewFocusedOnMain(playActivity, R.id.btnPlayActionLeave) },
+        )
+        assertTrue(
+            "Leave stream action should be visible and focusable",
+            isViewVisibleAndFocusableOnMain(playActivity, R.id.btnPlayActionLeave),
+        )
+        assertFalse("TV overlay must omit Controls", isViewVisibleOnMain(playActivity, R.id.btnPlayActionControls))
         assertFalse(
-            "closing menu must not stop picture",
-            session.screenWrites.drop(writesBeforeMenuBack).any { it.optString("video") == "none" },
+            "Back summoning overlay must not stop the picture",
+            session.screenWrites.drop(writesBeforeBackSummon).any { it.optString("video") == "none" },
         )
 
-        dispatchKeyOnMain(playActivity, KeyEvent.KEYCODE_BACK, InputDevice.SOURCE_GAMEPAD)
+        dispatchKeyOnMain(playActivity, KeyEvent.KEYCODE_BACK, InputDevice.SOURCE_DPAD)
         assertTrue(
-            "Back from SOURCE_GAMEPAD must stop picture with video: none",
+            "Back while overlay is open should dismiss back to clean video",
+            await { !isViewVisibleOnMain(playActivity, R.id.playCommandOverlay) },
+        )
+        assertTrue("dismissing overlay must keep PlaySurfaceActivity open", resumedScreens().any { it is PlaySurfaceActivity })
+        assertFalse(
+            "dismissing overlay must not stop picture",
+            session.screenWrites.drop(writesBeforeBackSummon).any { it.optString("video") == "none" },
+        )
+
+        dispatchKeyOnMain(playActivity, KeyEvent.KEYCODE_DPAD_CENTER, InputDevice.SOURCE_DPAD)
+        assertTrue(
+            "DPAD_CENTER at rest should summon the D-96 Command Overlay",
+            await {
+                isViewVisibleOnMain(playActivity, R.id.playCommandOverlay) &&
+                    isViewFocusedOnMain(playActivity, R.id.btnPlayActionLeave)
+            },
+        )
+        dispatchKeyOnMain(playActivity, KeyEvent.KEYCODE_DPAD_CENTER, InputDevice.SOURCE_DPAD)
+        assertTrue(
+            "Confirming Leave stream must stop picture with video: none",
             await { session.screenWrites.any { it.optString("video") == "none" } },
         )
         assertTrue(
-            "Back from SOURCE_GAMEPAD must close PlaySurfaceActivity",
+            "Confirming Leave stream must close PlaySurfaceActivity",
             await { resumedScreens().none { it is PlaySurfaceActivity } },
         )
     }
@@ -350,15 +373,24 @@ class TvPlayAndNavigationIntegrationTest : DirectPadDeviceTest() {
         activity.dispatchKeyEvent(up)
     }
 
-    private fun pillMessageText(playActivity: PlaySurfaceActivity): String {
+    private fun bannerMessageText(playActivity: PlaySurfaceActivity): String {
         val out = AtomicReference("")
-        instrumentation.runOnMainSync { out.set(readPillStatusTextOnMain(playActivity)) }
+        instrumentation.runOnMainSync { out.set(readBannerTextOnMain(playActivity)) }
         return out.get()
     }
 
-    private fun readPillStatusTextOnMain(playActivity: PlaySurfaceActivity): String {
-        val view = playActivity.findViewById<TextView>(R.id.tvPlayPillStatus)
+    private fun readBannerTextOnMain(playActivity: PlaySurfaceActivity): String {
+        val view = playActivity.findViewById<TextView>(R.id.tvPlayBannerText)
         return if (view.visibility == View.VISIBLE) view.text?.toString().orEmpty() else ""
+    }
+
+    private fun isViewFocusedOnMain(
+        playActivity: PlaySurfaceActivity,
+        viewId: Int,
+    ): Boolean {
+        val focused = AtomicBoolean(false)
+        instrumentation.runOnMainSync { focused.set(playActivity.findViewById<View>(viewId).isFocused) }
+        return focused.get()
     }
 
     private fun isViewVisibleOnMain(

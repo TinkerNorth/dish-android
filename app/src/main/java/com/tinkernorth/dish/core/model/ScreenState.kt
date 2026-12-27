@@ -19,6 +19,8 @@ enum class ScreenAppKind(
 
 internal fun screenAppKindOf(wire: String): ScreenAppKind = ScreenAppKind.entries.firstOrNull { it.wire == wire } ?: ScreenAppKind.OTHER
 
+const val CLOSE_STATE_STILL_RUNNING = "stillRunning"
+
 data class ScreenApp(
     // Opaque: the only thing sent back.
     val id: String,
@@ -27,7 +29,11 @@ data class ScreenApp(
     val running: Boolean,
     // The PC has asked it to close and waits for it to exit.
     val closing: Boolean = false,
-)
+    // Optional D-96 close lifecycle state ("none", "closing", "stillRunning").
+    val closeState: String? = null,
+) {
+    val isStillRunning: Boolean get() = closeState == CLOSE_STATE_STILL_RUNNING
+}
 
 data class CurrentApp(
     val id: String,
@@ -162,6 +168,8 @@ data class ScreenStream(
     val hasSound: Boolean,
     val reportEveryFrames: Int,
     val maxFrameBytes: Int,
+    // Optional D-96 capture strategy reported by Satellite ("virtual" or "mirror").
+    val captureStrategy: String? = null,
     val soundStrategy: HostSoundStrategy? = null,
     val telemetry: StreamTelemetry? = null,
 )

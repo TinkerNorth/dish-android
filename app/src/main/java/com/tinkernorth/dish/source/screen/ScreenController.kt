@@ -270,12 +270,13 @@ class ScreenController
         // The sound stopped here by something that was no choice in Dish.
         suspend fun silenceTheSound(id: String): ScreenResult = perform(id, ScreenAsk.SilenceTheSound)
 
-        // Asks the app to close and nothing more: the picture stays until the PC says otherwise, so a
-        // person can answer what the app asks before it goes.
+        // Asks the app to close (gracefully, or force-terminated after the 8 s grace timeout):
+        // the picture stays until the PC says otherwise.
         suspend fun closeApp(
             id: String,
             app: String,
-        ): ScreenResult = onSession(id) { it.closeApp(app) }
+            force: Boolean = false,
+        ): ScreenResult = onSession(id) { it.closeApp(app, force) }
 
         suspend fun refresh(id: String): ScreenResult = onSession(id, PcScreenSession::read)
 

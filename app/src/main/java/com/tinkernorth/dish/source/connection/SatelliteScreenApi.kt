@@ -48,7 +48,8 @@ class SatelliteScreenApi
         suspend fun closeApp(
             id: String,
             app: String,
-        ): ScreenAnswer<ScreenState> = screenStateAnswer(json, ask(id, ScreenRoute.CloseApp(app)))
+            force: Boolean = false,
+        ): ScreenAnswer<ScreenState> = screenStateAnswer(json, ask(id, ScreenRoute.CloseApp(app, force)))
 
         suspend fun castTargets(id: String): ScreenAnswer<CastTargets> = castTargetsAnswer(json, ask(id, ScreenRoute.Targets))
 

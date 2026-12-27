@@ -90,6 +90,10 @@ class InputRateStore
                 }
         }
 
+        // Returns the per-slot counter once so hot motion listeners increment it directly without
+        // touching the ConcurrentHashMap on every 250 Hz sample.
+        fun motionCounterFor(slotId: String): AtomicLong = motionCounts.computeIfAbsent(slotId) { AtomicLong() }
+
         // Called per emitted motion sample for routed (Standard/Bluetooth) pads and for the
         // virtual slot's phone gyro; Direct-mode motion is counted natively.
         fun recordMotionSample(slotId: String) {

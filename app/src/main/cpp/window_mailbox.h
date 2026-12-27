@@ -4,7 +4,10 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
+
+#include "worker_wake.h"
 
 struct ANativeWindow;
 
@@ -36,10 +39,29 @@ class WindowMailbox {
                served_.load(std::memory_order_seq_cst) - ticket < 0x80000000U;
     }
 
+    // Waits on a condition semaphore until the picture thread serves `ticket` (or exits), bounded
+    // by `timeoutMs`, avoiding 1 ms polling sleeps during surface teardown.
+    void waitServed(const uint32_t ticket, const uint32_t timeoutMs) noexcept {
+        if (isServed(ticket)) return;
+        const auto deadline =
+            std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+        while (!isServed(ticket)) {
+            const auto now = std::chrono::steady_clock::now();
+            if (now >= deadline) return;
+            const auto rem =
+                std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
+            const uint32_t waitMs = rem > 0 ? static_cast<uint32_t>(rem) : 1U;
+            servedWake_.sleepUnlessFor([this, ticket] { return isServed(ticket); }, waitMs);
+        }
+    }
+
     // The picture thread's side.
     void beginReading() noexcept { hasReader_.store(true, std::memory_order_seq_cst); }
     // There will be no picture thread after all.
-    void neverRead() noexcept { hasReader_.store(false, std::memory_order_seq_cst); }
+    void neverRead() noexcept {
+        hasReader_.store(false, std::memory_order_seq_cst);
+        servedWake_.notify();
+    }
     bool hasNews() const noexcept {
         return waiting_.load(std::memory_order_seq_cst) != unchanged() ||
                posted_.load(std::memory_order_seq_cst) != served_.load(std::memory_order_seq_cst);
@@ -55,6 +77,7 @@ class WindowMailbox {
     }
     void served(const uint32_t ticket) noexcept {
         served_.store(ticket, std::memory_order_seq_cst);
+        servedWake_.notify();
     }
     // Leaves the window for the next picture thread, unless a newer one is already waiting.
     void endReading(ANativeWindow* window) noexcept {
@@ -63,6 +86,7 @@ class WindowMailbox {
             drop(window);
         }
         hasReader_.store(false, std::memory_order_seq_cst);
+        servedWake_.notify();
     }
 
     void letGo(ANativeWindow* window) noexcept { drop(window); }
@@ -80,6 +104,7 @@ class WindowMailbox {
     std::atomic<uint32_t> posted_{0};
     std::atomic<uint32_t> served_{0};
     std::atomic<bool> hasReader_{false};
+    dish_hot::WorkerWake servedWake_;
 };
 
 } // namespace dish_screen

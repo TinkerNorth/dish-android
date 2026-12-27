@@ -36,18 +36,16 @@ object BluetoothGamepadBridge {
     ) {
         val r = registry ?: return
         val packed = xusbToHid(wButtons)
-        val report =
-            r.buildReport(
-                connectionId,
-                hidButtonsOf(packed),
-                hidHatOf(packed),
-                sLX.toShort(),
-                sLY.toShort(),
-                sRX.toShort(),
-                sRY.toShort(),
-                bLT,
-                bRT,
-            ) ?: return
-        r.sendReport(connectionId, report)
+        r.dispatchHidReport(
+            connectionId,
+            hidButtonsOf(packed),
+            hidHatOf(packed),
+            sLX.toShort(),
+            sLY.toShort(),
+            sRX.toShort(),
+            sRY.toShort(),
+            bLT,
+            bRT,
+        )
     }
 }

@@ -52,7 +52,7 @@ class PlayPillStateTest {
     )
 
     @Test
-    fun `play pill status follows exact priority order and returns null when healthy`() {
+    fun `play banner status follows exact D-96 priority order and returns null at rest when healthy`() {
         assertNull(playPillStatusFor(baseInput()))
 
         assertEquals(
@@ -76,7 +76,7 @@ class PlayPillStateTest {
             playPillStatusFor(baseInput(closingActive = true, stillRunningVisible = true)),
         )
         assertEquals(
-            PlayPillStatus(PlayPillMessageKind.STILL_RUNNING, PlayPillTone.MUTED),
+            PlayPillStatus(PlayPillMessageKind.STILL_RUNNING, PlayPillTone.WARNING),
             playPillStatusFor(baseInput(stillRunningVisible = true, soundFailedVisible = true)),
         )
         assertEquals(
@@ -90,16 +90,28 @@ class PlayPillStateTest {
     }
 
     @Test
-    fun `play pill hides when idle and stays visible for status, open menu, or screen reader`() {
-        assertFalse(playPillStaysVisible(hasStatus = false, menuOpen = false, screenReaderOn = false))
-        assertTrue(playPillStaysVisible(hasStatus = true, menuOpen = false, screenReaderOn = false))
-        assertTrue(playPillStaysVisible(hasStatus = false, menuOpen = true, screenReaderOn = false))
-        assertTrue(playPillStaysVisible(hasStatus = false, menuOpen = false, screenReaderOn = true))
+    fun `D-96 timing constants and auto-hide pause rules match contract`() {
+        assertEquals(4_000L, PLAY_OVERLAY_AUTO_HIDE_MS)
+        assertEquals(8_000L, PLAY_CLOSE_GRACE_MS)
+        assertEquals(3_000L, PLAY_PILL_TRANSIENT_STATUS_MS)
+
+        assertFalse(
+            playOverlayAutoHidePaused(
+                pointerHovered = false,
+                focusPinned = false,
+                dialogOpen = false,
+                screenReaderOn = false,
+            ),
+        )
+        assertTrue(playOverlayAutoHidePaused(pointerHovered = true, focusPinned = false, dialogOpen = false, screenReaderOn = false))
+        assertTrue(playOverlayAutoHidePaused(pointerHovered = false, focusPinned = true, dialogOpen = false, screenReaderOn = false))
+        assertTrue(playOverlayAutoHidePaused(pointerHovered = false, focusPinned = false, dialogOpen = true, screenReaderOn = false))
+        assertTrue(playOverlayAutoHidePaused(pointerHovered = false, focusPinned = false, dialogOpen = false, screenReaderOn = true))
     }
 
     @Test
-    fun `play pill menu omits Sound here while sound already plays here and disables it when sound unsupported`() {
-        val state =
+    fun `playOverlaySpecFor orders actions per D-96, omits Controls on TV, and defaults focus to Leave stream`() {
+        val steamState =
             ScreenState(
                 epoch = 1L,
                 apps = listOf(desktop, steam),
@@ -108,27 +120,94 @@ class PlayPillStateTest {
                 audio = ScreenSound(on = ScreenPlace.Here, route = SoundRoute.WITH_THE_PICTURE),
             )
         val features = HostFeatureSet.SATELLITE_DEFAULT.copy(protocolVersion = 6, screen = true, sound = true)
-        val withSound = PcScreen(grant = granted, state = state, viewing = Viewing(1L, video, sound = true))
-        val menuWithSound = playPillMenuFor(PlayLayer.GAMEPAD, withSound, features, "1920 × 1080 · 60 fps · 14 ms")
-        assertFalse(menuWithSound.showSoundHere)
-        assertEquals(steam, menuWithSound.closeableApp)
-        assertEquals("1920 × 1080 · 60 fps · 14 ms", menuWithSound.pictureFigures)
+        val withSound = PcScreen(grant = granted, state = steamState, viewing = Viewing(1L, video, sound = true))
 
-        val muted = PcScreen(grant = granted, state = state, viewing = Viewing(1L, video, sound = false))
-        val menuMuted = playPillMenuFor(PlayLayer.NONE, muted, features, null)
-        assertTrue(menuMuted.showSoundHere)
-        assertTrue(menuMuted.soundHereEnabled)
-        assertFalse(menuMuted.soundHereNotSupported)
+        val phoneSpec = playOverlaySpecFor(PlayLayer.GAMEPAD, withSound, features, telemetryEnabled = false, isTelevision = false)
+        assertEquals(
+            listOf(
+                PlayOverlayAction.RESUME,
+                PlayOverlayAction.LEAVE_STREAM,
+                PlayOverlayAction.CLOSE_APP,
+                PlayOverlayAction.TELEMETRY,
+                PlayOverlayAction.SOUND,
+                PlayOverlayAction.CONTROLS,
+            ),
+            phoneSpec.actions,
+        )
+        assertEquals(PlayOverlayAction.LEAVE_STREAM, phoneSpec.defaultFocusAction)
+        assertEquals(PlaySoundActionState.MUTE, phoneSpec.soundState)
+        assertEquals(steam, phoneSpec.closeableApp)
 
-        val noSound = features.copy(sound = false)
-        val menuNoSound = playPillMenuFor(PlayLayer.NONE, muted, noSound, null)
-        assertTrue(menuNoSound.showSoundHere)
-        assertFalse(menuNoSound.soundHereEnabled)
-        assertTrue(menuNoSound.soundHereNotSupported)
+        val tvSpec = playOverlaySpecFor(PlayLayer.GAMEPAD, withSound, features, telemetryEnabled = true, isTelevision = true)
+        assertEquals(
+            listOf(
+                PlayOverlayAction.RESUME,
+                PlayOverlayAction.LEAVE_STREAM,
+                PlayOverlayAction.CLOSE_APP,
+                PlayOverlayAction.TELEMETRY,
+                PlayOverlayAction.SOUND,
+            ),
+            tvSpec.actions,
+        )
+        assertEquals(PlayOverlayAction.LEAVE_STREAM, tvSpec.defaultFocusAction)
+        assertEquals(PlayLayer.NONE, tvSpec.activeLayer)
+    }
 
-        val desktopState = state.copy(app = CurrentApp(id = "desktop", starting = false))
-        val menuDesktop = playPillMenuFor(PlayLayer.MOUSE, PcScreen(grant = granted, state = desktopState), features, null)
-        assertNull(menuDesktop.closeableApp)
+    @Test
+    fun `playOverlaySpecFor omits Close app on Desktop and resolves all sound action states`() {
+        val steamState =
+            ScreenState(
+                epoch = 1L,
+                apps = listOf(desktop, steam),
+                app = CurrentApp(id = "steam", starting = false),
+                video = ScreenPlace.Here,
+                audio = ScreenSound(on = ScreenPlace.Here, route = SoundRoute.WITH_THE_PICTURE),
+            )
+        val features = HostFeatureSet.SATELLITE_DEFAULT.copy(protocolVersion = 6, screen = true, sound = true)
+        val desktopState = steamState.copy(app = CurrentApp(id = "desktop", starting = false))
+        val desktopSpec =
+            playOverlaySpecFor(
+                layer = PlayLayer.NONE,
+                screen = PcScreen(grant = granted, state = desktopState, viewing = Viewing(1L, video, sound = false)),
+                hostFeatures = features,
+                telemetryEnabled = false,
+                isTelevision = false,
+            )
+        assertFalse(PlayOverlayAction.CLOSE_APP in desktopSpec.actions)
+        assertNull(desktopSpec.closeableApp)
+        assertEquals(PlaySoundActionState.SOUND_HERE, desktopSpec.soundState)
+
+        val mutedState = steamState.copy(audio = ScreenSound(on = ScreenPlace.Nowhere, route = SoundRoute.OFF))
+        val unmuteSpec =
+            playOverlaySpecFor(
+                layer = PlayLayer.NONE,
+                screen = PcScreen(grant = granted, state = mutedState, viewing = Viewing(1L, video, sound = false)),
+                hostFeatures = features,
+                telemetryEnabled = false,
+                isTelevision = false,
+            )
+        assertEquals(PlaySoundActionState.UNMUTE, unmuteSpec.soundState)
+
+        val withSound = PcScreen(grant = granted, state = steamState, viewing = Viewing(1L, video, sound = true))
+        val noSoundSpec =
+            playOverlaySpecFor(
+                layer = PlayLayer.NONE,
+                screen = withSound,
+                hostFeatures = features.copy(sound = false),
+                telemetryEnabled = false,
+                isTelevision = false,
+            )
+        assertEquals(PlaySoundActionState.UNAVAILABLE, noSoundSpec.soundState)
+    }
+
+    @Test
+    fun `summon handle appears only on phones and tablets when a touch layer is active and overlay is closed`() {
+        assertFalse(shouldShowPlaySummonHandle(isTelevision = false, activeLayer = PlayLayer.NONE, overlayOpen = false))
+        assertTrue(shouldShowPlaySummonHandle(isTelevision = false, activeLayer = PlayLayer.GAMEPAD, overlayOpen = false))
+        assertTrue(shouldShowPlaySummonHandle(isTelevision = false, activeLayer = PlayLayer.TOUCHPAD, overlayOpen = false))
+        assertTrue(shouldShowPlaySummonHandle(isTelevision = false, activeLayer = PlayLayer.MOUSE, overlayOpen = false))
+        assertFalse(shouldShowPlaySummonHandle(isTelevision = false, activeLayer = PlayLayer.GAMEPAD, overlayOpen = true))
+        assertFalse(shouldShowPlaySummonHandle(isTelevision = true, activeLayer = PlayLayer.GAMEPAD, overlayOpen = false))
     }
 
     @Test

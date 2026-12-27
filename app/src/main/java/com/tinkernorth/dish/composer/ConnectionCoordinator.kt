@@ -104,7 +104,14 @@ class ConnectionCoordinator
 
         val connections: StateFlow<List<ConnectionSummary>> = composer.state
 
-        fun summary(id: String): ConnectionSummary? = connections.value.firstOrNull { it.id == id }
+        fun summary(id: String): ConnectionSummary? {
+            val list = connections.value
+            for (i in list.indices) {
+                val item = list[i]
+                if (item.id == id) return item
+            }
+            return null
+        }
 
         // A bindable slot is a logical slot (non-numeric ids like the on-screen
         // controller) or a device the registry currently knows. Binding an id

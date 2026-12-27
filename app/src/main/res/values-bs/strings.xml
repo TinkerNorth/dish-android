@@ -323,8 +323,6 @@
     <string name="sound_channel_description">Omogućava Dishu da nastavi reprodukovati zvuk računara u pozadini.</string>
     <string name="sound_notification_pause">Pauziraj</string>
     <string name="sound_notification_play">Reprodukuj</string>
-    <string name="play_pill_menu">Više opcija</string>
-    <string name="play_pill_back">Nazad</string>
     <string name="overlay_title_play">Igraj</string>
     <string name="streaming_notification_title">Dish · Striming</string>
     <string name="streaming_notification_title_reconnecting">Dish · Ponovno povezivanje</string>
@@ -993,4 +991,12 @@
     <string name="pad_control_mic_mute">Tipka za utišavanje</string>
     <string name="settings_section_updates">AŽURIRANJA</string>
     <string name="dish_rename_device">Preimenuj</string>
+    <string name="play_overlay_summon_handle">Prikaži kontrole streama</string>
+    <string name="play_hud_virtual">Virtuelni</string>
+    <string name="play_hud_mirror">Preslikavanje</string>
+    <string name="play_hud_sound_on">Zvuk uključen</string>
+    <string name="play_hud_sound_elsewhere">Zvuk na drugom uređaju</string>
+    <string name="play_hud_no_sound">Bez zvuka</string>
+    <string name="play_telemetry_on">Telemetrija: Uključena</string>
+    <string name="play_telemetry_off">Telemetrija: Isključena</string>
 </resources>

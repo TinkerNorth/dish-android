@@ -10,6 +10,8 @@ void OutputWorker::start(const int32_t deviceId, OutputDevice& device) {
     stop();
     deviceId_ = deviceId;
     device_ = &device;
+    rumbleStopAtMs_ = 0;
+    triggerStopAtMs_ = 0;
     pending_.store(0, std::memory_order_relaxed);
     AckOut stale;
     while (acks_.tryPop(stale)) {}
@@ -29,14 +31,15 @@ void OutputWorker::announce(const uint32_t kind) {
     wake_.notify();
 }
 
-void OutputWorker::postRumble(const int32_t deviceId, const uint16_t strong, const uint16_t weak) {
-    rumble_.post(RumbleOut{deviceId, strong, weak});
+void OutputWorker::postRumble(const int32_t deviceId, const uint16_t strong, const uint16_t weak,
+                              const uint16_t durationMs) {
+    rumble_.post(RumbleOut{deviceId, strong, weak, durationMs});
     announce(RUMBLE);
 }
 
 void OutputWorker::postTriggerRumble(const int32_t deviceId, const uint16_t left,
-                                     const uint16_t right) {
-    triggerRumble_.post(TriggerRumbleOut{deviceId, left, right});
+                                     const uint16_t right, const uint16_t durationMs) {
+    triggerRumble_.post(TriggerRumbleOut{deviceId, left, right, durationMs});
     announce(TRIGGER_RUMBLE);
 }
 
@@ -99,6 +102,8 @@ void OutputWorker::writeLink(const LinkOut& link) {
         device_->reconnected();
         return;
     }
+    rumbleStopAtMs_ = 0;
+    triggerStopAtMs_ = 0;
     device_->left();
 }
 
@@ -108,11 +113,19 @@ void OutputWorker::writePending(const uint32_t kinds) {
     if ((kinds & LINK) != 0) writeLink(link_.read());
     if ((kinds & RUMBLE) != 0) {
         const RumbleOut v = rumble_.read();
-        if (v.deviceId == deviceId_) device_->rumble(v.strong, v.weak);
+        if (v.deviceId == deviceId_) {
+            device_->rumble(v.strong, v.weak);
+            const bool armed = (v.strong != 0 || v.weak != 0) && v.durationMs > 0;
+            rumbleStopAtMs_ = armed ? outputClockMs() + static_cast<int64_t>(v.durationMs) : 0;
+        }
     }
     if ((kinds & TRIGGER_RUMBLE) != 0) {
         const TriggerRumbleOut v = triggerRumble_.read();
-        if (v.deviceId == deviceId_) device_->triggerRumble(v.left, v.right);
+        if (v.deviceId == deviceId_) {
+            device_->triggerRumble(v.left, v.right);
+            const bool armed = (v.left != 0 || v.right != 0) && v.durationMs > 0;
+            triggerStopAtMs_ = armed ? outputClockMs() + static_cast<int64_t>(v.durationMs) : 0;
+        }
     }
     if ((kinds & LIGHTBAR) != 0) {
         const LightbarOut v = lightbar_.read();
@@ -145,16 +158,44 @@ void OutputWorker::sleepUntilWorkOrRefresh(const uint32_t refreshInMs) {
     wake_.sleepUnlessFor(workArrived, refreshInMs);
 }
 
-// Acks first: each one answers a packet the pad is waiting on. The refresh comes last, after
-// whatever was posted, so a posted write is never held for it.
+void OutputWorker::expireStops(const int64_t nowMs) {
+    if (rumbleStopAtMs_ != 0 && nowMs >= rumbleStopAtMs_) {
+        rumbleStopAtMs_ = 0;
+        device_->rumble(0, 0);
+    }
+    if (triggerStopAtMs_ != 0 && nowMs >= triggerStopAtMs_) {
+        triggerStopAtMs_ = 0;
+        device_->triggerRumble(0, 0);
+    }
+}
+
+uint32_t OutputWorker::nextWakeInMs(const uint32_t refreshInMs, const int64_t nowMs) const {
+    uint32_t waitMs = refreshInMs;
+    const auto foldDeadline = [&](const int64_t stopAtMs) {
+        if (stopAtMs == 0) return;
+        const int64_t rem = stopAtMs - nowMs;
+        const uint32_t remMs = rem > 0 ? static_cast<uint32_t>(rem) : 1U;
+        if (waitMs == usbparsers::NO_REFRESH || remMs < waitMs) waitMs = remMs;
+    };
+    foldDeadline(rumbleStopAtMs_);
+    foldDeadline(triggerStopAtMs_);
+    return waitMs;
+}
+
+// Acks first: each one answers a packet the pad is waiting on. Timed stop expirations run next,
+// and the refresh comes last, after whatever was posted, so a posted write is never held for it.
 void OutputWorker::run() {
-    uint32_t refreshInMs = device_->refresh(outputClockMs());
+    int64_t nowMs = outputClockMs();
+    uint32_t wakeInMs = nextWakeInMs(device_->refresh(nowMs), nowMs);
     while (running_.load(std::memory_order_seq_cst)) {
-        sleepUntilWorkOrRefresh(refreshInMs);
+        sleepUntilWorkOrRefresh(wakeInMs);
         writeAcks();
         const uint32_t kinds = pending_.exchange(0, std::memory_order_acq_rel);
         if (kinds != 0) writePending(kinds);
-        refreshInMs = device_->refresh(outputClockMs());
+        nowMs = outputClockMs();
+        expireStops(nowMs);
+        const uint32_t refreshInMs = device_->refresh(nowMs);
+        wakeInMs = nextWakeInMs(refreshInMs, nowMs);
     }
 }
 

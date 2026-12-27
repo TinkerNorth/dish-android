@@ -25,6 +25,7 @@ import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.repository.ConnectionStore
 import com.tinkernorth.dish.repository.TOUCHPAD_MODE_MOUSE
+import com.tinkernorth.dish.source.connection.ConnectionError
 import com.tinkernorth.dish.source.connection.ManualSatelliteConnectResult
 import com.tinkernorth.dish.source.connection.SatelliteConnection
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
@@ -34,6 +35,7 @@ import com.tinkernorth.dish.source.connection.generatePin
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionEvent
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightManualAddResult
+import com.tinkernorth.dish.source.connection.nextDistinctPairingPin
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
 import com.tinkernorth.dish.source.store.MouseSurfaceStore
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
@@ -45,6 +47,7 @@ import com.tinkernorth.dish.ui.main.resolveCardText
 import com.tinkernorth.dish.ui.main.resolveComputeDispatcher
 import com.tinkernorth.dish.ui.screens.ActivePairingState
 import com.tinkernorth.dish.ui.screens.CustomConnectionSubmitResult
+import com.tinkernorth.dish.ui.screens.reducePairingError
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
@@ -595,8 +598,11 @@ class ConnectionsViewModel
         internal val activePairingExpiresAtElapsedMs: StateFlow<Long?> = activePairingDeadline.asStateFlow()
 
         internal fun openSatellitePairing(server: DiscoveredServer) {
+            val targetId = satelliteConnectionIdFor(server)
+            val now = SystemClock.elapsedRealtime()
+            if (activePairingState.value?.isActiveFor(targetId, now) == true) return
             val pin = generatePin()
-            val deadline = SystemClock.elapsedRealtime() + PAIRING_COUNTDOWN_MS
+            val deadline = now + PAIRING_COUNTDOWN_MS
             activePairingDeadline.value = deadline
             activePairingState.value =
                 ActivePairingState(
@@ -615,28 +621,27 @@ class ConnectionsViewModel
 
         internal fun retrySatellitePairingApproval() {
             val current = activePairingState.value ?: return
+            val nextPin = nextDistinctPairingPin(current.clientPin)
             val deadline = SystemClock.elapsedRealtime() + PAIRING_COUNTDOWN_MS
             activePairingDeadline.value = deadline
             activePairingState.value =
                 current.copy(
+                    clientPin = nextPin,
                     awaitingApproval = true,
                     expiresAtElapsedMs = deadline,
                     errorMessage = null,
                 )
-            satellite.requestApproval(current.server, current.clientPin)
+            satellite.requestApproval(current.server, nextPin)
         }
 
-        internal fun onSatellitePairingError(message: String): Boolean {
+        internal fun onSatellitePairingError(
+            message: String,
+            error: ConnectionError? = null,
+        ): Boolean {
             val current = activePairingState.value ?: return false
-            activePairingDeadline.value = null
-            activePairingState.value =
-                current.copy(
-                    expiresAtElapsedMs = null,
-                    submittingPin = false,
-                    awaitingApproval = false,
-                    wrongPinCount = current.wrongPinCount + 1,
-                    errorMessage = message,
-                )
+            val next = reducePairingError(current, message, error)
+            activePairingDeadline.value = next.expiresAtElapsedMs
+            activePairingState.value = next
             return true
         }
 

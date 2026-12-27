@@ -5,9 +5,11 @@
 #include <gtest/gtest.h>
 #include <sodium.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <thread>
 #include <vector>
 
@@ -66,7 +68,7 @@ TEST_F(SessionTable, ClosingASessionRetiresItForEveryoneStillHoldingIt) {
     dish_session::SessionTable table;
     const int handle = table.open("127.0.0.1", kSatellitePort);
     const dish_session::SessionRef held = table.find(handle);
-    held->audio[3];
+    const uint32_t epochBefore = held->audioEpoch.load();
     held->heartbeat.start([held] {
         while (held->heartbeat.running()) std::this_thread::sleep_for(kHeartbeatSlice);
     });
@@ -76,8 +78,8 @@ TEST_F(SessionTable, ClosingASessionRetiresItForEveryoneStillHoldingIt) {
     const dish_session::Material m = dish_session::readMaterial(*held);
     EXPECT_EQ(m.handle, 0);
     EXPECT_EQ(m.sock, -1);
-    EXPECT_EQ(held->audioHandle, 0);
-    EXPECT_TRUE(held->audio.empty());
+    EXPECT_EQ(held->audioHandle.load(), 0);
+    EXPECT_GT(held->audioEpoch.load(), epochBefore);
     EXPECT_FALSE(held->heartbeat.running());
     EXPECT_FALSE(dish_send::sendEncrypted(held, dish_wire::MSG_HEARTBEAT_PING, nullptr, 0));
     table.close(handle);
@@ -93,7 +95,7 @@ TEST_F(SessionTable, NewConnectionParamsRestartTheCountersTheGuardAndTheAudio) {
     s->connectionAlive.store(false);
     s->heartbeatAck.store(dish_session::packHeartbeatAck(true, 2, 5, 6));
     s->closeReason.store(2);
-    s->audio[1];
+    const uint32_t epochBefore = s->audioEpoch.load();
 
     const Key key = keyOf(0x30);
     dish_session::setConnectionParams(s, kToken, key.bytes, 2);
@@ -114,7 +116,7 @@ TEST_F(SessionTable, NewConnectionParamsRestartTheCountersTheGuardAndTheAudio) {
     EXPECT_EQ(dish_session::heartbeatAckActiveControllers(packed), -1);
     EXPECT_EQ(s->closeReason.load(), -1);
     EXPECT_EQ(s->protocolVersion.load(), 2);
-    EXPECT_TRUE(s->audio.empty());
+    EXPECT_GT(s->audioEpoch.load(), epochBefore);
 }
 
 TEST_F(SessionTable, ParamsForAClosedSessionChangeNothing) {
@@ -137,10 +139,10 @@ TEST_F(SessionTable, ClearingTheRttWindowsReachesEverySession) {
     hotpath::addRttSample(&table.find(a)->rtt, 1000, 2000);
     hotpath::addRttSample(&table.find(b)->rtt, 1000, 2000);
     hotpath::setEnabled(false);
-    ASSERT_EQ(table.find(a)->rtt.count, 1u);
+    ASSERT_EQ(table.find(a)->rtt.sampleCount(), 1u);
     table.clearRtt();
-    EXPECT_EQ(table.find(a)->rtt.count, 0u);
-    EXPECT_EQ(table.find(b)->rtt.count, 0u);
+    EXPECT_EQ(table.find(a)->rtt.sampleCount(), 0u);
+    EXPECT_EQ(table.find(b)->rtt.sampleCount(), 0u);
 }
 
 TEST_F(SessionTable, AFullTableRefusesTheNextSessionUntilOneCloses) {
@@ -173,7 +175,7 @@ TEST_F(SessionTable, ASessionInAReusedEntryStartsFresh) {
     old->sentByKind[dish_tally::SENT_BATTERY].store(5);
     old->receivedByKind[dish_tally::RECEIVED_RUMBLE].store(6);
     old->protocolVersion.store(3);
-    old->audio[0];
+    const uint32_t oldEpoch = old->audioEpoch.load();
     table.close(first);
     const int second = table.open("127.0.0.1", kSatellitePort);
     const dish_session::SessionRef s = table.find(second);
@@ -186,8 +188,8 @@ TEST_F(SessionTable, ASessionInAReusedEntryStartsFresh) {
     EXPECT_EQ(s->sentByKind[dish_tally::SENT_BATTERY].load(), 0u);
     EXPECT_EQ(s->receivedByKind[dish_tally::RECEIVED_RUMBLE].load(), 0u);
     EXPECT_EQ(s->protocolVersion.load(), 1);
-    EXPECT_EQ(s->audioHandle, second);
-    EXPECT_TRUE(s->audio.empty());
+    EXPECT_EQ(s->audioHandle.load(), second);
+    EXPECT_GT(s->audioEpoch.load(), oldEpoch);
 }
 
 TEST_F(SessionTable, TheScreenGrantAndItsEpochEndWithTheSessionsKeys) {
@@ -213,4 +215,75 @@ TEST_F(SessionTable, TheScreenGrantAndItsEpochEndWithTheSessionsKeys) {
     dish_session::setScreenEpoch(s, true, 6U);
     EXPECT_FALSE(dish_session::screenEpochOf(*table.find(next)).granted)
         << "a reference to the closed session changes nothing";
+}
+
+TEST_F(SessionTable, ConcurrentBackToBackControlBarriersCompleteStrictlyBeforeReturn) {
+    dish_session::SessionTable table;
+    const int handle = table.open("127.0.0.1", kSatellitePort);
+    const dish_session::SessionRef s = table.find(handle);
+    ASSERT_TRUE(s);
+    const uint8_t token[4] = {1, 2, 3, 4};
+    uint8_t key[32] = {};
+    for (uint8_t i = 0; i < 32; ++i) key[i] = i;
+    dish_session::setConnectionParams(s, token, key, dish_wire::PROTOCOL_VERSION_SCREEN);
+
+    std::atomic<bool> stopData{false};
+    std::thread producer([&] {
+        while (!stopData.load(std::memory_order_relaxed)) {
+            dish_send::sendHeartbeat(s);
+        }
+    });
+
+    // Back-to-back observer install -> data -> uninstall -> immediate context destruction exercises
+    // both the Dekker wakeup handshake and the while(!done()) surplus-token guard under TSan.
+    for (int round = 0; round < 60; ++round) {
+        auto ctx = std::make_unique<std::atomic<int>>(0);
+        auto* rawCtx = ctx.get();
+        s->setObserver(
+            dish_session::SendObserver{
+                [](void* c, uint16_t, uint8_t, uint8_t, uint8_t, bool, bool, int64_t, int64_t) {
+                    static_cast<std::atomic<int>*>(c)->fetch_add(1, std::memory_order_relaxed);
+                },
+                rawCtx,
+            });
+        dish_send::sendHeartbeat(s);
+        s->flushTx();
+        s->setObserver(dish_session::SendObserver{});
+        // Clearing must be strictly completed on the sender thread before ctx is freed.
+        ctx.reset();
+
+        key[0] = static_cast<uint8_t>(round);
+        dish_session::setConnectionParams(s, token, key, dish_wire::PROTOCOL_VERSION_SCREEN);
+    }
+
+    stopData.store(true, std::memory_order_relaxed);
+    producer.join();
+    table.close(handle);
+}
+
+TEST_F(SessionTable, ConcurrentMicRouteHandoffIsRaceFreeOnSameSlot) {
+    dish_session::SessionTable table;
+    const int handle = table.open("127.0.0.1", kSatellitePort);
+    const dish_session::SessionRef s = table.find(handle);
+    ASSERT_TRUE(s);
+    const uint8_t token[4] = {9, 8, 7, 6};
+    const uint8_t key[32] = {1};
+    dish_session::setConnectionParams(s, token, key, dish_wire::PROTOCOL_VERSION_SCREEN);
+
+    int16_t pcm[dish_audio::AUDIO_FRAME_SAMPLES] = {};
+    for (size_t i = 0; i < dish_audio::AUDIO_FRAME_SAMPLES; ++i) {
+        pcm[i] = static_cast<int16_t>((i * 19) & 0x0FFF);
+    }
+    std::atomic<int> sent{0};
+    auto worker = [&] {
+        for (int i = 0; i < 60; ++i) {
+            if (dish_send::sendMicFrame(s, 0, pcm)) sent.fetch_add(1, std::memory_order_relaxed);
+        }
+    };
+    std::thread t1(worker);
+    std::thread t2(worker);
+    t1.join();
+    t2.join();
+    EXPECT_GT(sent.load(), 0);
+    table.close(handle);
 }

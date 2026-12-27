@@ -4,6 +4,7 @@
 package com.tinkernorth.dish.ui.screens
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,6 +32,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,7 +44,6 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.ui.kit.DishActionUi
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishChevronRight
-import com.tinkernorth.dish.ui.kit.DishErrorBanner
 import com.tinkernorth.dish.ui.kit.DishEyebrow
 import com.tinkernorth.dish.ui.kit.DishList
 import com.tinkernorth.dish.ui.kit.DishOverlayDetailTopAppBarContainer
@@ -51,7 +55,6 @@ import com.tinkernorth.dish.ui.kit.DishStatusMark
 import com.tinkernorth.dish.ui.kit.DishStatusUi
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTextButton
-import com.tinkernorth.dish.ui.kit.DishTonalButton
 import com.tinkernorth.dish.ui.kit.DishWrapRow
 import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.TV_SAFE_HORIZONTAL
@@ -111,6 +114,7 @@ data class PcDetailUi(
     val disconnectTvStaysNote: String? = null,
     val forgetAlsoStopsTvNote: String? = null,
     val scrollToScreenAndSoundToken: Int = 0,
+    val activePairingPin: String? = null,
 )
 
 @Immutable
@@ -122,6 +126,8 @@ sealed interface PcDetailIntent {
     data object Disconnect : PcDetailIntent
 
     data object PairAgain : PcDetailIntent
+
+    data object ReopenPairing : PcDetailIntent
 
     data object ForgetConfirmed : PcDetailIntent
 
@@ -252,6 +258,9 @@ private fun PcDetailBody(
     onRequestForget: () -> Unit,
 ) {
     val isTv = LocalIsTelevision.current
+    val tvBodyFocusRequester = remember(ui.id) { FocusRequester() }
+    val tvFirstControlFocusRequester = remember(ui.id) { FocusRequester() }
+    if (isTv) TvPcDetailFocusEffect(ui.id, tvBodyFocusRequester, tvFirstControlFocusRequester)
     val contentPadding =
         rememberDishClearedContentPadding(
             start = if (isTv) 0.dp else DishSpace.s8,
@@ -259,48 +268,43 @@ private fun PcDetailBody(
             end = if (isTv) 0.dp else DishSpace.s8,
             baseBottom = if (isTv) TV_SAFE_VERTICAL else DishSpace.s6,
         )
+    val firstFocusTarget = pcDetailFirstFocusFor(ui)
+    val listModifier =
+        if (isTv) {
+            Modifier
+                .fillMaxSize()
+                .focusRequester(tvBodyFocusRequester)
+                .focusRestorer(fallback = tvFirstControlFocusRequester)
+                .focusGroup()
+        } else {
+            Modifier.fillMaxSize()
+        }
     LazyColumn(
         state = listState,
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(DishSpace.s6),
-        modifier = Modifier.fillMaxSize(),
+        modifier = listModifier,
     ) {
-        if (ui.identityChanged) {
-            item(key = "tofu_alert", contentType = "error_banner") {
-                DishErrorBanner(
-                    message = stringResource(id = R.string.dish_its_key_no_longer_matches),
-                    actionLabel = stringResource(id = R.string.dish_pair_again),
-                    onAction = { onIntent(PcDetailIntent.PairAgain) },
-                    modifier = Modifier.tvLeftEdgeOpensDrawer(),
-                )
-            }
-        }
+        pcDetailHeaderAlerts(ui, firstFocusTarget, tvFirstControlFocusRequester, onIntent)
         item(key = "status", contentType = "pc_status_slots_card") {
-            PcStatusAndSlotsCard(ui = ui, onIntent = onIntent)
-        }
-        if (ui.showLiveTelemetry && liveTelemetryCard != null) {
-            item(key = "live_telemetry", contentType = "pc_telemetry_card") {
-                liveTelemetryCard()
+            val focusReq = if (firstFocusTarget == PcDetailFirstFocus.PRIMARY_ACTION) tvFirstControlFocusRequester else null
+            CompositionLocalProvider(LocalTvFirstFocusRequester provides focusReq) {
+                PcStatusAndSlotsCard(ui = ui, onIntent = onIntent)
             }
         }
-        if (!isTv) {
-            item(key = "pointer", contentType = "pc_pointer_card") {
-                PcPointerCard(ui = ui, onOpenMouse = { onIntent(PcDetailIntent.OpenMouse) })
-            }
-        }
-        val screenAndSound = ui.screenAndSound
-        if (screenAndSound != null) {
-            item(key = "screen_and_sound", contentType = "pc_screen_and_sound_card") {
-                PcScreenAndSoundCard(ui = screenAndSound, onIntent = onIntent)
-            }
-        }
-        if (ui.tofuFingerprint != null) {
-            item(key = "security", contentType = "pc_security_card") {
-                PcSecurityCard(fingerprint = ui.tofuFingerprint)
-            }
-        }
+        pcDetailOptionalSections(
+            ui = ui,
+            isTv = isTv,
+            liveTelemetryCard = liveTelemetryCard,
+            pointerCard = { PcPointerCard(ui = ui, onOpenMouse = { onIntent(PcDetailIntent.OpenMouse) }) },
+            securityCard = { PcSecurityCard(fingerprint = it) },
+            onIntent = onIntent,
+        )
         item(key = "actions", contentType = "pc_management_card") {
-            PcDetailManagementItem(ui = ui, onIntent = onIntent, onRequestForget = onRequestForget)
+            val focusReq = if (firstFocusTarget == PcDetailFirstFocus.MANAGEMENT) tvFirstControlFocusRequester else null
+            CompositionLocalProvider(LocalTvFirstFocusRequester provides focusReq) {
+                PcDetailManagementItem(ui = ui, onIntent = onIntent, onRequestForget = onRequestForget)
+            }
         }
     }
 }
@@ -337,6 +341,7 @@ private fun PcStatusAndSlotsCard(
     ui: PcDetailUi,
     onIntent: (PcDetailIntent) -> Unit,
 ) {
+    val primaryActionFocusRequester = LocalTvFirstFocusRequester.current
     DishCard(modifier = Modifier.tvLeftEdgeOpensDrawer()) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -355,32 +360,12 @@ private fun PcStatusAndSlotsCard(
             Spacer(modifier = Modifier.height(DishSpace.s4))
             DishSlotMeter(ownSlots = ui.ownSlots, otherSlots = ui.otherSlots, maxSlots = ui.maxSlots)
         }
-        if (ui.boundControllers.isNotEmpty() || ui.canBindController) {
-            Spacer(modifier = Modifier.height(DishSpace.s5))
-            DishEyebrow(text = stringResource(id = R.string.pc_detail_active_bindings))
-            if (ui.boundControllers.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(DishSpace.s3))
-                Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s2)) {
-                    ui.boundControllers.forEach { controller ->
-                        key(controller.slotId) {
-                            PcBoundControllerRow(
-                                controller = controller,
-                                onOpen = { onIntent(PcDetailIntent.OpenController(controller.slotId)) },
-                            )
-                        }
-                    }
-                }
-            }
-            if (ui.canBindController) {
-                Spacer(modifier = Modifier.height(DishSpace.s4))
-                DishTonalButton(
-                    text = stringResource(id = R.string.pc_detail_bind_controller),
-                    iconRes = R.drawable.ic_add,
-                    onClick = { onIntent(PcDetailIntent.BindController) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
+        PcStatusBoundControllersSection(
+            ui = ui,
+            onOpenController = { onIntent(PcDetailIntent.OpenController(it)) },
+            onBindController = { onIntent(PcDetailIntent.BindController) },
+            rowRenderer = { controller, onOpen -> PcBoundControllerRow(controller = controller, onOpen = onOpen) },
+        )
         val primary = ui.primaryAction
         if (primary != null) {
             Spacer(modifier = Modifier.height(DishSpace.s6))
@@ -388,6 +373,7 @@ private fun PcStatusAndSlotsCard(
                 text = primary.label,
                 onClick = { onIntent(PcDetailIntent.PrimaryAction) },
                 enabled = primary.enabled,
+                modifier = Modifier.pcFocusIf(primaryActionFocusRequester != null, primaryActionFocusRequester),
             )
         }
     }
@@ -478,6 +464,8 @@ private fun PcManagementCard(
     onPinShortcut: () -> Unit,
     onRequestForget: () -> Unit,
 ) {
+    val firstActionFocusRequester = LocalTvFirstFocusRequester.current
+    val firstTarget = pcManagementFirstActionFor(canDisconnect, canEditAddress, canCopyAddress)
     DishCard(modifier = Modifier.tvLeftEdgeOpensDrawer()) {
         DishWrapRow(
             horizontalSpacing = DishSpace.s4,
@@ -487,23 +475,27 @@ private fun PcManagementCard(
                 DishSecondaryButton(
                     text = stringResource(id = disconnectLabelRes),
                     onClick = onDisconnect,
+                    modifier = Modifier.pcFocusIf(firstTarget == PcManagementFirstAction.DISCONNECT, firstActionFocusRequester),
                 )
             }
             if (canEditAddress) {
                 DishSecondaryButton(
                     text = stringResource(id = R.string.pc_detail_edit_address),
                     onClick = onEditAddress,
+                    modifier = Modifier.pcFocusIf(firstTarget == PcManagementFirstAction.EDIT_ADDRESS, firstActionFocusRequester),
                 )
             }
             if (canCopyAddress) {
                 DishSecondaryButton(
                     text = stringResource(id = R.string.pc_detail_copy_address),
                     onClick = onCopyAddress,
+                    modifier = Modifier.pcFocusIf(firstTarget == PcManagementFirstAction.COPY_ADDRESS, firstActionFocusRequester),
                 )
             }
             DishSecondaryButton(
                 text = stringResource(id = R.string.pc_detail_inspect),
                 onClick = onInspect,
+                modifier = Modifier.pcFocusIf(firstTarget == PcManagementFirstAction.INSPECT, firstActionFocusRequester),
             )
             if (canPinShortcut) {
                 DishSecondaryButton(

@@ -23,7 +23,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -163,17 +162,18 @@ private fun ConnectionsSinglePaneBody(
     val isTv = LocalIsTelevision.current
     val tabActive = LocalTvTabActive.current
     val drawerExpanded = LocalTvDrawerExpanded.current
+    val drawerClosedToken = LocalTvDrawerClosedToken.current
     val listFocusRequester = remember { FocusRequester() }
     val detailFocusRequester = remember { FocusRequester() }
-    var previousSelection by remember { mutableStateOf(ui.selectedConnectionId) }
+    val firstHeaderFocusRequester = remember { FocusRequester() }
 
     if (isTv) {
-        LaunchedEffect(ui.selectedConnectionId, tabActive, drawerExpanded) {
-            val changed = previousSelection != ui.selectedConnectionId
-            previousSelection = ui.selectedConnectionId
-            if (changed && tabActive && !drawerExpanded) {
+        LaunchedEffect(ui.selectedConnectionId, tabActive, drawerExpanded, drawerClosedToken) {
+            if (tabActive && !drawerExpanded) {
                 val target = if (ui.selectedConnectionId != null) detailFocusRequester else listFocusRequester
-                target.requestFocusWithRetry()
+                if (!target.requestFocusWithRetry() && ui.selectedConnectionId == null) {
+                    firstHeaderFocusRequester.requestFocusWithRetry()
+                }
             }
         }
     }
@@ -194,17 +194,20 @@ private fun ConnectionsSinglePaneBody(
             paneActive = animatedConnectionId == ui.selectedConnectionId,
             animatedConnectionId = animatedConnectionId,
             listFocusRequester = listFocusRequester,
+            listFallbackFocusRequester = firstHeaderFocusRequester,
             detailFocusRequester = detailFocusRequester,
             listContent = { paneModifier ->
-                ConnectionsListPane(
-                    ui = ui,
-                    listState = listState,
-                    showTitle = showTitle,
-                    extraBottomPadding = extraBottomPadding,
-                    headerAccessory = headerAccessory,
-                    callbacks = callbacks,
-                    modifier = paneModifier,
-                )
+                CompositionLocalProvider(LocalTvFirstFocusRequester provides firstHeaderFocusRequester) {
+                    ConnectionsListPane(
+                        ui = ui,
+                        listState = listState,
+                        showTitle = showTitle,
+                        extraBottomPadding = extraBottomPadding,
+                        headerAccessory = headerAccessory,
+                        callbacks = callbacks,
+                        modifier = paneModifier,
+                    )
+                }
             },
             detailPane = detailPane,
         )
@@ -549,13 +552,17 @@ private fun ConnectionsHeaderBar(
     headerAccessory: (@Composable () -> Unit)?,
     callbacks: ConnectionsListCallbacks,
 ) {
+    val firstHeaderFocusRequester = LocalTvFirstFocusRequester.current
     val hGap = if (callbacks.isTv) DishSpace.s12 else DishSpace.s3
     val vGap =
-        when {
-            callbacks.isTv -> DishSpace.s8
-            compactHeight -> DishSpace.s1
-            else -> DishSpace.s3
+        if (callbacks.isTv) {
+            DishSpace.s8
+        } else if (compactHeight) {
+            DishSpace.s1
+        } else {
+            DishSpace.s3
         }
+    val firstTarget = firstHeaderFocusFor(headerActions)
     Column(
         verticalArrangement = Arrangement.spacedBy(DishSpace.s4),
         modifier =
@@ -565,16 +572,13 @@ private fun ConnectionsHeaderBar(
                 .padding(top = if (callbacks.isTv) DishSpace.s2 else DishSpace.s0, bottom = DishSpace.s2),
     ) {
         if (showInlineAccessory) headerAccessory?.invoke()
-        DishWrapRow(
-            horizontalSpacing = hGap,
-            verticalSpacing = vGap,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        DishWrapRow(horizontalSpacing = hGap, verticalSpacing = vGap, verticalAlignment = Alignment.CenterVertically) {
             if (headerActions.showCustomConnection) {
                 DishTonalButton(
                     text = stringResource(id = R.string.dish_custom_connection),
                     onClick = callbacks.onAddByAddress,
                     iconRes = R.drawable.ic_add,
+                    modifier = Modifier.headerFocusIf(firstTarget == ConnectionsHeaderFirstFocus.CUSTOM, firstHeaderFocusRequester),
                 )
             }
             if (headerActions.showPairBluetooth) {
@@ -582,6 +586,7 @@ private fun ConnectionsHeaderBar(
                     text = stringResource(id = R.string.dish_pair_bluetooth),
                     onClick = callbacks.onAddBluetooth,
                     iconRes = R.drawable.ic_bluetooth,
+                    modifier = Modifier.headerFocusIf(firstTarget == ConnectionsHeaderFirstFocus.BLUETOOTH, firstHeaderFocusRequester),
                 )
             }
             if (headerActions.showScanAgain) {
@@ -591,6 +596,7 @@ private fun ConnectionsHeaderBar(
                     onClick = callbacks.onScan,
                     enabled = headerActions.scanEnabled,
                     iconRes = R.drawable.ic_refresh,
+                    modifier = Modifier.headerFocusIf(firstTarget == ConnectionsHeaderFirstFocus.SCAN, firstHeaderFocusRequester),
                 )
             }
         }
