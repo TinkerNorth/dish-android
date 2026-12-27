@@ -47,6 +47,8 @@ struct FakeDecoder {
     int moves = 0;
     bool refusesToMove = false;
     bool refusesToDecode = false;
+    bool hdr10 = false;
+    std::vector<bool> startedWithHdr10;
     int initialInputs = 4;
     bool holdInputs = false;
     std::condition_variable gateCv;
@@ -96,6 +98,7 @@ class FakePort : public PictureDecoder {
         const std::lock_guard<std::mutex> lock(fake_.mutex);
         ++fake_.starts;
         fake_.stepsTried.push_back(step);
+        fake_.startedWithHdr10.push_back(fake_.hdr10);
         if (fake_.stepsRefused.count(step) != 0) {
             // One that fails while it starts has already said things.
             events.inputFree(99);
@@ -113,6 +116,12 @@ class FakePort : public PictureDecoder {
         ++fake_.moves;
         if (fake_.refusesToMove) return false;
         fake_.window = window;
+        return true;
+    }
+    bool setHdr10(const bool hdr10) noexcept override {
+        const std::lock_guard<std::mutex> lock(fake_.mutex);
+        if (fake_.hdr10 == hdr10) return false;
+        fake_.hdr10 = hdr10;
         return true;
     }
     bool decode(const int32_t input, const ReadyFrame& frame) override {
@@ -176,6 +185,7 @@ class FakeWaitingPort final : public WaitingCodec {
         return output;
     }
     bool moveTo(ANativeWindow* window) override { return port_.moveTo(window); }
+    bool setHdr10(const bool hdr10) noexcept override { return port_.setHdr10(hdr10); }
     bool decode(const int32_t input, const ReadyFrame& frame) override {
         return port_.decode(input, frame);
     }
@@ -620,6 +630,45 @@ TEST_P(Pictures, TheWindowPassesToTheThreadOfTheNextStream) {
     ASSERT_TRUE(eventually([&] { return fake.startCount() == 2; }));
     EXPECT_EQ(fake.read<ANativeWindow*>([](const FakeDecoder& d) { return d.window; }),
               windowAt(1));
+}
+
+TEST_P(Pictures, MidStreamHdr10TransitionReconfiguresCleanlyWithoutSteppingDownLadder) {
+    show(windowAt(1));
+    ASSERT_TRUE(eventually([&] { return fake.startCount() == 1; }));
+    const uint8_t payload = 0x42;
+
+    // Frame 1: SDR decodes normally on life 0.
+    ReadyFrame sdrFrame{&payload, 1, 1, 0, 0, true, false};
+    ASSERT_TRUE(link.ready.tryPush(sdrFrame));
+    thread->wake();
+    ASSERT_TRUE(eventually([&] { return fake.decodedCount() == 1; }));
+
+    // Frame 2: transitions to HDR10 -> stops, restarts immediately at step 0 with hdr10=true,
+    // raises life to 1, and does not advance the ladder.
+    ReadyFrame hdrTrigger{&payload, 1, 2, 0, 1, true, true};
+    ASSERT_TRUE(link.ready.tryPush(hdrTrigger));
+    thread->wake();
+    ASSERT_TRUE(eventually([&] { return fake.startCount() == 2; }));
+    EXPECT_EQ(link.life.load(), 1u);
+    EXPECT_EQ(ladder.step, 0u);
+    EXPECT_EQ(fake.read<std::vector<bool>>([](const FakeDecoder& d) { return d.startedWithHdr10; }),
+              (std::vector<bool>{false, true}));
+
+    // Frame 3: HDR10 on life 1 decodes cleanly on the reconfigured decoder.
+    ReadyFrame hdrFrame{&payload, 1, 3, 1, 2, true, true};
+    ASSERT_TRUE(link.ready.tryPush(hdrFrame));
+    thread->wake();
+    ASSERT_TRUE(eventually([&] { return fake.decodedCount() == 2; }));
+
+    // Frame 4: transitions back to SDR -> restarts cleanly at step 0 with hdr10=false, life 2.
+    ReadyFrame backToSdr{&payload, 1, 4, 1, 3, true, false};
+    ASSERT_TRUE(link.ready.tryPush(backToSdr));
+    thread->wake();
+    ASSERT_TRUE(eventually([&] { return fake.startCount() == 3; }));
+    EXPECT_EQ(link.life.load(), 2u);
+    EXPECT_EQ(ladder.step, 0u);
+    EXPECT_EQ(fake.read<std::vector<bool>>([](const FakeDecoder& d) { return d.startedWithHdr10; }),
+              (std::vector<bool>{false, true, false}));
 }
 
 INSTANTIATE_TEST_SUITE_P(Drivers, Pictures,

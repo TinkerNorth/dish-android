@@ -134,6 +134,26 @@ TEST(CodecKeys, DroppingOperatingRateKeepsLowLatencyAndVendorKeysWhilePlainDrops
     EXPECT_EQ(operatingRateFor(120), 240);
     EXPECT_EQ(operatingRateFor(240), MAX_OPERATING_RATE);
     EXPECT_EQ(COLOR_STANDARD_BT709, 1);
+    EXPECT_EQ(COLOR_STANDARD_BT2020, 6);
     EXPECT_EQ(COLOR_RANGE_LIMITED, 2);
     EXPECT_EQ(COLOR_TRANSFER_SDR_VIDEO, 3);
+    EXPECT_EQ(COLOR_TRANSFER_ST2084, 6);
+
+    const ColorFormatKeys sdr = colorFormatFor(false, 35);
+    EXPECT_EQ(sdr.standard, COLOR_STANDARD_BT709);
+    EXPECT_EQ(sdr.range, COLOR_RANGE_LIMITED);
+    EXPECT_EQ(sdr.transfer, COLOR_TRANSFER_SDR_VIDEO);
+    EXPECT_EQ(sdr.dataSpace, DATA_SPACE_BT709);
+
+    const ColorFormatKeys hdr = colorFormatFor(true, 24);
+    EXPECT_EQ(hdr.standard, COLOR_STANDARD_BT2020);
+    EXPECT_EQ(hdr.range, COLOR_RANGE_LIMITED);
+    EXPECT_EQ(hdr.transfer, COLOR_TRANSFER_ST2084);
+    EXPECT_EQ(hdr.dataSpace, DATA_SPACE_BT2020_PQ);
+
+    // Pre-API 24 falls back safely to SDR BT.709 colorimetry.
+    const ColorFormatKeys legacyHdr = colorFormatFor(true, 23);
+    EXPECT_EQ(legacyHdr.standard, COLOR_STANDARD_BT709);
+    EXPECT_EQ(legacyHdr.transfer, COLOR_TRANSFER_SDR_VIDEO);
+    EXPECT_EQ(legacyHdr.dataSpace, DATA_SPACE_BT709);
 }

@@ -291,4 +291,13 @@
     <string name="dish_unmute">Activar sonido</string>
     <string name="dish_unsaved_progress_in_s_will_be_lost">Se perderá el progreso no guardado en %1$s.</string>
     <string name="dish_s_is_still_running">%1$s sigue ejecutándose.</string>
+    <string name="dish_hdr10">HDR10</string>
+    <string name="dish_host_pipeline">Canalización del PC</string>
+    <string name="dish_physical_monitor">Monitor físico</string>
+    <string name="dish_sdr">SDR</string>
+    <string name="dish_shared_speakers">Altavoces compartidos</string>
+    <string name="dish_software_encoding">Codificación por software</string>
+    <string name="dish_using_software_encoding_on_the_pc">Se usa codificación por software en el PC.</string>
+    <string name="dish_virtual_display">Pantalla virtual</string>
+    <string name="dish_virtual_sound">Sonido virtual</string>
 </resources>

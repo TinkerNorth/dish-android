@@ -96,7 +96,7 @@ FrameStore::Slot* FrameStore::slotFor(const VideoHeader& header, const ShardPlan
     if (known != nullptr) {
         const bool agrees = known->plan.frameBytes == plan.frameBytes &&
                             known->plan.dataShards == plan.dataShards &&
-                            known->keyframe == header.keyframe &&
+                            known->keyframe == header.keyframe && known->hdr10 == header.hdr10 &&
                             known->refFrame == header.refFrame;
         return agrees ? known : nullptr;
     }
@@ -104,11 +104,15 @@ FrameStore::Slot* FrameStore::slotFor(const VideoHeader& header, const ShardPlan
     if (slot == nullptr) return nullptr;
     slot->state = State::Filling;
     slot->keyframe = header.keyframe;
+    slot->hdr10 = header.hdr10;
     slot->rebuilt = false;
     slot->frame = header.frame;
     slot->refFrame = header.refFrame;
     slot->packets = 0;
     slot->captureUs = header.sendTimeUs - header.captureAgeUs;
+    slot->captureAgeUs = header.captureAgeUs;
+    slot->hostCapture10us = header.capture10us;
+    slot->hostEncode10us = header.encode10us;
     slot->blocksDone = 0;
     slot->firstArrivalUs = nowUs;
     slot->plan = plan;
@@ -203,8 +207,16 @@ void FrameStore::finishBlock(Slot& slot, const uint32_t block) noexcept {
 
 void FrameStore::complete(Slot& slot, const uint64_t nowUs) noexcept {
     slot.state = State::Complete;
+    const uint32_t hostCaptureUs = static_cast<uint32_t>(slot.hostCapture10us) * 10U;
+    const uint32_t hostEncodeUs = static_cast<uint32_t>(slot.hostEncode10us) * 10U;
+    const uint64_t stagesUs = static_cast<uint64_t>(hostCaptureUs) + hostEncodeUs;
+    const bool hasHostStages = slot.hostCapture10us != 0U || slot.hostEncode10us != 0U;
+    const uint32_t hostQueueUs = hasHostStages && slot.captureAgeUs > stagesUs
+                                     ? static_cast<uint32_t>(slot.captureAgeUs - stagesUs)
+                                     : 0U;
     records_[slot.frame % RECORDS] =
-        FrameRecord{slot.frame, slot.packets, slot.firstArrivalUs, nowUs, slot.captureUs};
+        FrameRecord{slot.frame,    slot.packets, slot.firstArrivalUs, nowUs,     slot.captureUs,
+                    hostCaptureUs, hostEncodeUs, hostQueueUs,         slot.hdr10};
     ++completed_;
     if (slot.rebuilt) ++repaired_;
     newestCompleted_[completed_ % MAX_TIMINGS] = slot.frame;
@@ -295,7 +307,8 @@ bool FrameStore::nextReady(ReadyFrame& out) noexcept {
                      next->frame,
                      life_,
                      static_cast<uint8_t>(next - slots_->data()),
-                     next->keyframe};
+                     next->keyframe,
+                     next->hdr10};
     return true;
 }
 

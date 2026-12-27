@@ -7,8 +7,10 @@ import android.view.Surface
 import com.tinkernorth.dish.composer.ScreenAsk
 import com.tinkernorth.dish.core.jni.ControllerRepository
 import com.tinkernorth.dish.core.model.CastTargets
+import com.tinkernorth.dish.core.model.HostScreenPipeline
 import com.tinkernorth.dish.core.model.ScreenPlace
 import com.tinkernorth.dish.core.model.ScreenStream
+import com.tinkernorth.dish.core.model.ScreenTelemetrySnapshot
 import com.tinkernorth.dish.core.model.SoundRoute
 import com.tinkernorth.dish.core.model.ViewerDto
 import com.tinkernorth.dish.core.net.ScreenAnswer
@@ -89,9 +91,18 @@ internal class PcScreenLinks(
     ): ViewerOffer? {
         val peer = satellites.peerFor(id) ?: return null
         val codec = stream.video?.codec
-        val decoder = device.decoders(device.panel()).firstOrNull { it.codec == codec }
+        val panel = device.panel()
+        val decoder = device.decoders(panel).firstOrNull { it.codec == codec }
         if (codec != null && decoder == null) return null
-        return ViewerOffer(peer.server.ip, peer.pairingKey, stream, decoder?.name.orEmpty(), device.soundBurstFrames())
+        val allowHdr10 = panel.hdr10 && decoder?.hdr10 == true
+        return ViewerOffer(
+            hostIp = peer.server.ip,
+            pairingKey = peer.pairingKey,
+            stream = stream,
+            decoderName = decoder?.name.orEmpty(),
+            soundBurstFrames = device.soundBurstFrames(),
+            allowHdr10 = allowHdr10,
+        )
     }
 
     fun onStreamOpened(id: String) = onOpened(id)
@@ -288,6 +299,18 @@ class ScreenController
 
         // Live numbers of the viewer on this device, null while it shows and plays nothing.
         fun viewerStatus(id: String): ViewerStatus? = sessions[id]?.status()
+
+        // Lock-free canonical 14-field per-stage telemetry snapshot (D-95) combining live wire
+        // timings with cached stream and host pipeline metadata; null when no stream is active.
+        fun telemetrySnapshot(
+            id: String,
+            pipeline: HostScreenPipeline? = null,
+        ): ScreenTelemetrySnapshot? {
+            val status = viewerStatus(id)
+            val stream = screens.screenOf(id)?.state?.stream
+            if (status == null && stream == null) return null
+            return screenTelemetrySnapshotOf(status, stream, pipeline)
+        }
 
         // Silences or restores sound locally during transient OS focus loss (e.g. a phone call)
         // without telling the PC to drop the sound route.

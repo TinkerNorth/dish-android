@@ -34,6 +34,7 @@ import com.tinkernorth.dish.composer.playOverlayAutoHidePaused
 import com.tinkernorth.dish.composer.playOverlaySpecFor
 import com.tinkernorth.dish.composer.playPillStatusFor
 import com.tinkernorth.dish.composer.resolvePlayHudAudioState
+import com.tinkernorth.dish.composer.resolvePlayHudCaptureStrategy
 import com.tinkernorth.dish.composer.shouldShowPlaySummonHandle
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.ScreenApp
@@ -514,7 +515,7 @@ internal class PlaySurfacePillController(
             }
         val audioState = resolvePlayHudAudioState(currentScreen, currentFeatures)
         val condensed = isPhonePortraitSurface(activity, isTelevision)
-        val strategy = currentScreen?.state?.stream?.captureStrategy
+        val strategy = resolvePlayHudCaptureStrategy(currentScreen?.state?.stream, currentFeatures)
         binding.tvPlayTelemetryHud.text =
             formatPlayTelemetryHud(
                 video = video,

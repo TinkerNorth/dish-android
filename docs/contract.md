@@ -147,6 +147,18 @@ client does where the contract leaves the choice to it:
   version does not know reads as `stopped`.
 - 422 `nothingPlayable` is an answer of its own (`ScreenAnswer.NothingPlayable`)
   and ends nothing: the next ask may be served.
+- Additive protocol 6 screen extensions: `screen_wire.h` reads the `VIDEO` (`0x01`)
+  `capture10us` (`bytes 2..3` BE), `encode10us` (`bytes 22..23` BE), and `VIDEO_HDR10`
+  (`0x04`) flag as well as optional `CURSOR` (`0x07`) packets without heap allocations
+  or locks; `frame_store.cpp` and `lane_receiver.cpp` propagate per-stage timings and
+  reset them unconditionally to `0` on legacy `0/0` frames into `ScreenTelemetrySnapshot`
+  (`source/screen/ScreenTelemetrySnapshotMapper.kt`). `ViewerDeviceSource` probes
+  display `HDR_TYPE_HDR10` and `MediaCodecList` 10-bit hardware profiles to advertise
+  `viewer.video[].hdr10` and `viewer.display.{hdr10,maxLuminanceNits}`, while
+  `platform_codec.cpp` and `picture_thread.cpp` configure BT.2020 PQ colorimetry and
+  reconfigure cleanly on mid-stream SDR/HDR10 transitions. Additive
+  `capabilities.host.{screen,sound}` and `stream.{video,audio,telemetry}` fields parse
+  leniently and stay omitted on pre-D-95 hosts.
 
 The test vectors in `app/src/test/cpp/screen-vectors/` are the satellite's, byte
 for byte. `tools/screen-reference/screen_reference.py` writes them again from the

@@ -291,4 +291,13 @@
     <string name="dish_unmute">Rétablir le son</string>
     <string name="dish_unsaved_progress_in_s_will_be_lost">La progression non enregistrée dans %1$s sera perdue.</string>
     <string name="dish_s_is_still_running">%1$s est toujours en cours d\'exécution.</string>
+    <string name="dish_hdr10">HDR10</string>
+    <string name="dish_host_pipeline">Chaîne du PC</string>
+    <string name="dish_physical_monitor">Moniteur physique</string>
+    <string name="dish_sdr">SDR</string>
+    <string name="dish_shared_speakers">Haut-parleurs partagés</string>
+    <string name="dish_software_encoding">Encodage logiciel</string>
+    <string name="dish_using_software_encoding_on_the_pc">Encodage logiciel utilisé sur le PC.</string>
+    <string name="dish_virtual_display">Écran virtuel</string>
+    <string name="dish_virtual_sound">Son virtuel</string>
 </resources>

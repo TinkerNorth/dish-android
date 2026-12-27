@@ -128,6 +128,48 @@ data class SlotCapabilities(
     }
 }
 
+enum class HostDisplayStrategy(
+    val wire: String,
+) {
+    VIRTUAL_DRIVER_ENCODE("virtual_driver_encode"),
+    VIRTUAL_CAPTURE("virtual_capture"),
+    PHYSICAL_MIRROR("physical_mirror"),
+}
+
+internal fun hostDisplayStrategyOf(wire: String?): HostDisplayStrategy? = HostDisplayStrategy.entries.firstOrNull { it.wire == wire }
+
+enum class HostSoundStrategy(
+    val wire: String,
+) {
+    VIRTUAL_SINK("virtual_sink"),
+    LOOPBACK_SHARED("loopback_shared"),
+}
+
+internal fun hostSoundStrategyOf(wire: String?): HostSoundStrategy? = HostSoundStrategy.entries.firstOrNull { it.wire == wire }
+
+enum class StreamHdrProfile(
+    val wire: String,
+) {
+    SDR("sdr"),
+    HDR10("hdr10"),
+}
+
+internal fun streamHdrProfileOf(wire: String?): StreamHdrProfile? = StreamHdrProfile.entries.firstOrNull { it.wire == wire }
+
+// Additive D-95 host screen and sound strategy metadata from GET /api/server/capabilities.
+// Null on pre-D-95 Satellites that do not advertise strategy metadata.
+data class HostScreenPipeline(
+    val displayStrategyConfigured: String? = null,
+    val displayStrategyActive: HostDisplayStrategy? = null,
+    val hdrMode: String? = null,
+    val hdr10Supported: Boolean = false,
+    val encoderName: String? = null,
+    val softwareEncoder: Boolean = false,
+    val soundStrategyConfigured: String? = null,
+    val soundStrategyActive: HostSoundStrategy? = null,
+    val soundPeriodMs: Double? = null,
+)
+
 data class HostFeatureSet(
     val hasCatalog: Boolean,
     val mouseControl: Boolean,
@@ -148,6 +190,8 @@ data class HostFeatureSet(
     val mouseControlDenyReason: String? = null,
     // Separate passive capabilities-probe and live controller-apply backend unavailability flags.
     val backendStatus: HostBackendStatus = HostBackendStatus.HEALTHY,
+    // Additive D-95 host pipeline metadata; null for pre-D-95 hosts.
+    val screenPipeline: HostScreenPipeline? = null,
 ) {
     val backendUnavailable: Boolean get() = backendStatus.unavailable
 
@@ -245,6 +289,36 @@ internal fun hostFeaturesFromServerCapabilities(caps: ServerCapabilitiesDto): Ho
         protocolVersion = caps.protocolVersion,
         mouseControlDenyReason = denyReason,
         backendStatus = HostBackendStatus(probedUnavailable = backendDown),
+        screenPipeline = hostScreenPipelineFrom(caps.host.screen, caps.host.sound),
+    )
+}
+
+internal fun hostScreenPipelineFrom(
+    screen: ServerHostScreenDto,
+    sound: ServerHostSoundDto,
+): HostScreenPipeline? {
+    val hasScreenMeta =
+        screen.strategyActive != null ||
+            screen.strategyConfigured != null ||
+            screen.hdrMode != null ||
+            screen.hdr10Supported != null ||
+            screen.softwareEncoder != null ||
+            !screen.encoderName.isNullOrBlank()
+    val hasSoundMeta =
+        sound.strategyActive != null ||
+            sound.strategyConfigured != null ||
+            sound.periodMs != null
+    if (!hasScreenMeta && !hasSoundMeta) return null
+    return HostScreenPipeline(
+        displayStrategyConfigured = screen.strategyConfigured,
+        displayStrategyActive = hostDisplayStrategyOf(screen.strategyActive),
+        hdrMode = screen.hdrMode,
+        hdr10Supported = screen.hdr10Supported == true,
+        encoderName = screen.encoderName?.takeIf { it.isNotBlank() },
+        softwareEncoder = screen.softwareEncoder == true,
+        soundStrategyConfigured = sound.strategyConfigured,
+        soundStrategyActive = hostSoundStrategyOf(sound.strategyActive),
+        soundPeriodMs = sound.periodMs,
     )
 }
 

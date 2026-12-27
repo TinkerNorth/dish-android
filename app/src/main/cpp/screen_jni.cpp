@@ -123,7 +123,15 @@ enum ReadingSlot : uint8_t {
     SLOT_DECODER_SPENT,
     SLOT_BEHIND,
     SLOT_SHOWN_PER_SECOND,
+    SLOT_CAPTURE_US,
+    SLOT_ENCODE_US,
+    SLOT_HOST_QUEUE_US,
     SLOT_DECODE_US,
+    SLOT_RENDER_US,
+    SLOT_CLIENT_PIPELINE_US,
+    SLOT_JITTER_US,
+    SLOT_LOSS_PER_MILLION,
+    SLOT_HDR10_ACTIVE,
     SLOT_COUNT,
 };
 
@@ -137,6 +145,8 @@ enum OpenSlot : uint8_t {
     OPEN_FPS,
     OPEN_IS_AES,
     OPEN_SOUND_BURST_FRAMES,
+    OPEN_IS_HDR10,
+    OPEN_ALLOW_HDR10,
     OPEN_COUNT,
 };
 
@@ -229,7 +239,8 @@ JNIEXPORT jboolean JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_openS
                 decoderOn(path, PictureFormat{textOf(env, decoderName),
                                               in[OPEN_IS_HEVC] != 0 ? "video/hevc" : "video/avc",
                                               in[OPEN_WIDTH], in[OPEN_HEIGHT], in[OPEN_FPS],
-                                              offer.maxFrameBytes});
+                                              offer.maxFrameBytes, in[OPEN_IS_HDR10] != 0,
+                                              in[OPEN_ALLOW_HDR10] != 0});
             if (!parts.decoder) return JNI_FALSE;
         }
         return viewer->open(offer, host, std::move(parts)) ? JNI_TRUE : JNI_FALSE;
@@ -279,7 +290,15 @@ JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_readViewe
     out[SLOT_DECODER_SPENT] = r.decoderSpent ? 1 : 0;
     out[SLOT_BEHIND] = r.behind ? 1 : 0;
     out[SLOT_SHOWN_PER_SECOND] = asLong(r.shownPerSecond);
+    out[SLOT_CAPTURE_US] = asLong(r.captureUs);
+    out[SLOT_ENCODE_US] = asLong(r.encodeUs);
+    out[SLOT_HOST_QUEUE_US] = asLong(r.hostQueueUs);
     out[SLOT_DECODE_US] = asLong(r.decodeUs);
+    out[SLOT_RENDER_US] = asLong(r.renderUs);
+    out[SLOT_CLIENT_PIPELINE_US] = asLong(r.clientPipelineUs);
+    out[SLOT_JITTER_US] = asLong(r.jitterUs);
+    out[SLOT_LOSS_PER_MILLION] = asLong(r.lossPerMillion);
+    out[SLOT_HDR10_ACTIVE] = r.hdr10Active ? 1 : 0;
     env->SetLongArrayRegion(into, 0, static_cast<jsize>(SLOT_COUNT), out.data());
 }
 

@@ -48,7 +48,7 @@ private class NativeScreenViewer(
             streamSalt = hexToBytes(stream.saltHex),
             viewerTag = hexToBytes(stream.viewerTag),
             decoderName = offer.decoderName,
-            numbers = openingNumbersOf(stream, offer.soundBurstFrames),
+            numbers = openingNumbersOf(stream, offer.soundBurstFrames, offer.allowHdr10),
         )
     }
 
@@ -70,6 +70,7 @@ private class NativeScreenViewer(
 internal fun openingNumbersOf(
     stream: ScreenStream,
     soundBurstFrames: Int,
+    allowHdr10: Boolean = false,
 ): IntArray {
     val numbers = IntArray(ScreenNative.OPEN_COUNT)
     numbers[ScreenNative.OPEN_REPORT_EVERY_FRAMES] = stream.reportEveryFrames
@@ -81,6 +82,8 @@ internal fun openingNumbersOf(
     numbers[ScreenNative.OPEN_WIDTH] = video.width
     numbers[ScreenNative.OPEN_HEIGHT] = video.height
     numbers[ScreenNative.OPEN_FPS] = video.fps
+    numbers[ScreenNative.OPEN_IS_HDR10] = if (video.isHdr10) 1 else 0
+    numbers[ScreenNative.OPEN_ALLOW_HDR10] = if (allowHdr10) 1 else 0
     return numbers
 }
 
@@ -97,6 +100,7 @@ internal fun viewerStatusOf(
         decoderName = decoderName.takeIf { reading[ScreenNative.SLOT_DECODER_RUNNING] != 0L },
         decoderSpent = reading[ScreenNative.SLOT_DECODER_SPENT] != 0L,
         isBehind = reading[ScreenNative.SLOT_BEHIND] != 0L,
+        hdr10Active = reading[ScreenNative.SLOT_HDR10_ACTIVE] != 0L,
         numbers =
             ViewerNumbers(
                 framesShown = reading[ScreenNative.SLOT_FRAMES_SHOWN],
@@ -104,9 +108,16 @@ internal fun viewerStatusOf(
                 framesRepaired = reading[ScreenNative.SLOT_FRAMES_REPAIRED],
                 roundTripUs = measured(reading[ScreenNative.SLOT_ROUND_TRIP_US]),
                 latencyUs = measured(reading[ScreenNative.SLOT_LATENCY_US]),
-                decodeUs = measured(reading[ScreenNative.SLOT_DECODE_US]),
                 bitsPerSecond = reading[ScreenNative.SLOT_BITS_PER_SECOND],
                 shownPerSecond = reading[ScreenNative.SLOT_SHOWN_PER_SECOND],
+                captureUs = reading[ScreenNative.SLOT_CAPTURE_US],
+                encodeUs = reading[ScreenNative.SLOT_ENCODE_US],
+                hostQueueUs = reading[ScreenNative.SLOT_HOST_QUEUE_US],
+                decodeUs = reading[ScreenNative.SLOT_DECODE_US],
+                renderUs = reading[ScreenNative.SLOT_RENDER_US],
+                clientPipelineUs = reading[ScreenNative.SLOT_CLIENT_PIPELINE_US],
+                jitterUs = reading[ScreenNative.SLOT_JITTER_US],
+                lossPerMillion = measured(reading[ScreenNative.SLOT_LOSS_PER_MILLION]),
             ),
     )
 }

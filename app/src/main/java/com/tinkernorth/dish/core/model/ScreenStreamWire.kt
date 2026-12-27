@@ -19,8 +19,41 @@ private const val U32_MAX = 0xFFFF_FFFFL
 private fun streamVideoOf(dto: StreamVideoDto): StreamVideo? {
     val codec = videoCodecOf(dto.codec) ?: return null
     val hasAShape = dto.width > 0 && dto.height > 0 && dto.fps > 0
-    return if (hasAShape) StreamVideo(codec, dto.width, dto.height, dto.fps) else null
+    if (!hasAShape) return null
+    return StreamVideo(
+        codec = codec,
+        width = dto.width,
+        height = dto.height,
+        fps = dto.fps,
+        hdr = streamHdrProfileOf(dto.hdr),
+        bitDepth = dto.bitDepth?.takeIf { it > 0 },
+        colorSpace = dto.colorSpace?.takeIf { it.isNotBlank() },
+        displayMode = hostDisplayStrategyOf(dto.displayMode),
+        virtualRefreshHz = dto.virtualRefreshHz?.takeIf { it > 0 },
+        cursorChannel = dto.cursorChannel == true,
+    )
 }
+
+private fun streamTelemetryOf(dto: StreamTelemetryDto): StreamTelemetry =
+    StreamTelemetry(
+        captureUs = dto.captureUs.coerceAtLeast(0L),
+        encodeUs = dto.encodeUs.coerceAtLeast(0L),
+        hostQueueUs = dto.hostQueueUs.coerceAtLeast(0L),
+        networkRttUs = dto.networkRttUs.coerceAtLeast(0L),
+        clientDecodeUs = dto.clientDecodeUs.coerceAtLeast(0L),
+        clientPipelineUs = dto.clientPipelineUs.coerceAtLeast(0L),
+        fps = dto.fps.coerceAtLeast(0),
+        bitrateBps = dto.bitrateBps.coerceAtLeast(0L),
+        targetBitrateBps = dto.targetBitrateBps.coerceAtLeast(0L),
+        lossPerMillion = dto.lossPerMillion?.coerceAtLeast(0L),
+        codec = videoCodecOf(dto.codec),
+        hdr = streamHdrProfileOf(dto.hdr),
+        displayMode = hostDisplayStrategyOf(dto.displayMode),
+        strategyActive = hostDisplayStrategyOf(dto.strategyActive),
+        soundStrategyActive = hostSoundStrategyOf(dto.soundStrategyActive),
+        encoderName = dto.encoderName?.takeIf { it.isNotBlank() },
+        softwareEncoder = dto.softwareEncoder == true,
+    )
 
 // The one sound the viewer plays: anything else is a stream without sound.
 private fun playsHere(dto: StreamAudioDto): Boolean {
@@ -55,5 +88,7 @@ internal fun screenStreamOf(dto: ScreenStreamDto): ScreenStream? {
         reportEveryFrames = dto.reportEveryFrames.coerceAtLeast(1),
         maxFrameBytes = dto.maxFrameBytes,
         captureStrategy = dto.captureStrategy?.takeIf { it.isNotBlank() },
+        soundStrategy = hostSoundStrategyOf(dto.audio?.soundStrategy),
+        telemetry = dto.telemetry?.let(::streamTelemetryOf),
     )
 }

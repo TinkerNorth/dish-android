@@ -178,10 +178,20 @@ ViewerReading ScreenViewer::read() {
     reading.framesRepaired = c.framesRepaired.load(RELAXED);
     reading.roundTripUs = c.roundTripUs.load(RELAXED);
     reading.latencyUs = c.latencyUs.load(RELAXED);
-    const uint16_t decode10us = stream->frames.decode10us.load(RELAXED);
-    reading.decodeUs = decode10us > 0 ? static_cast<uint64_t>(decode10us) * 10U : UNKNOWN_US;
     reading.bitsPerSecond = c.bitsPerSecond.load(RELAXED);
     reading.shownPerSecond = c.shownPerSecond.load(RELAXED);
+    reading.captureUs = c.captureUs.load(RELAXED);
+    reading.encodeUs = c.encodeUs.load(RELAXED);
+    reading.hostQueueUs = c.hostQueueUs.load(RELAXED);
+    const uint32_t counterDecodeUs = c.decodeUs.load(RELAXED);
+    const uint16_t decode10us = stream->frames.decode10us.load(RELAXED);
+    reading.decodeUs =
+        counterDecodeUs != 0U ? counterDecodeUs : static_cast<uint32_t>(decode10us) * 10U;
+    reading.renderUs = c.renderUs.load(RELAXED);
+    reading.clientPipelineUs = c.clientPipelineUs.load(RELAXED);
+    reading.jitterUs = c.jitterUs.load(RELAXED);
+    reading.lossPerMillion = c.lossPerMillion.load(RELAXED);
+    reading.hdr10Active = c.hdr10Active.load(RELAXED);
     return reading;
 }
 

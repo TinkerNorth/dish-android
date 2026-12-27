@@ -291,4 +291,13 @@
     <string name="dish_unmute">Uključi zvuk</string>
     <string name="dish_unsaved_progress_in_s_will_be_lost">Nesačuvani napredak u aplikaciji %1$s bit će izgubljen.</string>
     <string name="dish_s_is_still_running">%1$s je još pokrenuta.</string>
+    <string name="dish_hdr10">HDR10</string>
+    <string name="dish_host_pipeline">Putanja računara</string>
+    <string name="dish_physical_monitor">Fizički monitor</string>
+    <string name="dish_sdr">SDR</string>
+    <string name="dish_shared_speakers">Dijeljeni zvučnici</string>
+    <string name="dish_software_encoding">Softversko kodiranje</string>
+    <string name="dish_using_software_encoding_on_the_pc">Koristi se softversko kodiranje na računaru.</string>
+    <string name="dish_virtual_display">Virtuelni ekran</string>
+    <string name="dish_virtual_sound">Virtuelni zvuk</string>
 </resources>

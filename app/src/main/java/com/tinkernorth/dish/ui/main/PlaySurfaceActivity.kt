@@ -3,6 +3,7 @@
 
 package com.tinkernorth.dish.ui.main
 
+import android.content.pm.ActivityInfo
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -94,6 +95,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
     private val gamepadNoticeGate = TvGamepadNoticeGate()
 
     private var currentVideo: StreamVideo? = null
+    private var activeHdrColorMode: Boolean = false
     private var attachedSurface: Surface? = null
     private var hadPicture: Boolean = false
     private var hasShownFirstPicture: Boolean = false
@@ -158,6 +160,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         if (::layers.isInitialized) layers.onStop()
         val leaving = !isChangingConfigurations
         if (tvFormFactor.isTelevision) setTvLowLatencyMode(false)
+        applyWindowColorMode(hdr10 = false)
         if (leaving) {
             leaveAndStopPicture()
         }
@@ -396,6 +399,8 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         val viewing = screen?.viewing
         val phase = status?.phase ?: viewing?.phase ?: ViewerPhase.OPENING
         val hostHides = status?.hostHidesItsScreen ?: viewing?.hostHidesItsScreen ?: false
+        val hdr10 = status?.hdr10Active == true || viewing?.picture?.isHdr10 == true
+        applyWindowColorMode(hdr10)
         overlay.updateState(
             screen = screen,
             features = hostFeaturesStore.featuresFor(connectionId),
@@ -414,6 +419,14 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         fitSurfaceToContainer()
         setPictureTargetFps(video.fps)
         applySurfaceFrameRate(attachedSurface, video.fps)
+        applyWindowColorMode(video.isHdr10)
+    }
+
+    private fun applyWindowColorMode(hdr10: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        if (hdr10 == activeHdrColorMode) return
+        activeHdrColorMode = hdr10
+        window.colorMode = if (hdr10) ActivityInfo.COLOR_MODE_HDR else ActivityInfo.COLOR_MODE_DEFAULT
     }
 
     private fun fitSurfaceToContainer() {

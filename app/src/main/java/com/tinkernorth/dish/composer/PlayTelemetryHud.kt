@@ -3,8 +3,10 @@
 
 package com.tinkernorth.dish.composer
 
+import com.tinkernorth.dish.core.model.HostDisplayStrategy
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.ScreenPlace
+import com.tinkernorth.dish.core.model.ScreenStream
 import com.tinkernorth.dish.core.model.SoundRoute
 import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.core.model.VideoCodec
@@ -86,6 +88,26 @@ class TelemetryLossWindow(
     }
 }
 
+fun resolvePlayHudCaptureStrategy(
+    stream: ScreenStream?,
+    features: HostFeatureSet?,
+): String? {
+    val explicit = stream?.captureStrategy?.takeIf { it.isNotBlank() }
+    if (explicit != null) return explicit
+    val displayStrategy =
+        stream?.video?.displayMode
+            ?: stream?.telemetry?.strategyActive
+            ?: stream?.telemetry?.displayMode
+            ?: features?.screenPipeline?.displayStrategyActive
+            ?: return null
+    return when (displayStrategy) {
+        HostDisplayStrategy.VIRTUAL_DRIVER_ENCODE,
+        HostDisplayStrategy.VIRTUAL_CAPTURE,
+        -> "virtual"
+        HostDisplayStrategy.PHYSICAL_MIRROR -> "mirror"
+    }
+}
+
 fun resolvePlayHudAudioState(
     screen: PcScreen?,
     features: HostFeatureSet?,
@@ -134,7 +156,7 @@ fun formatPlayTelemetryHud(
 
     val e2eMs = usToMsOrNull(numbers?.latencyUs)
     val rttMs = usToMsOrNull(numbers?.roundTripUs)
-    val decMs = usToMsOrNull(numbers?.decodeUs)
+    val decMs = usToMsOrNull(numbers?.decodeUs?.takeIf { it > 0L })
     val latencyLine = formatLatencyLine(e2eMs, rttMs, decMs)
 
     val mbps = numbers?.bitsPerSecond?.takeIf { it > 0L }?.let { it.toDouble() / BITS_PER_MEGABIT }

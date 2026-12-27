@@ -277,4 +277,13 @@
     <string name="dish_unmute">Ton an</string>
     <string name="dish_unsaved_progress_in_s_will_be_lost">Ungespeicherter Fortschritt in %1$s geht verloren.</string>
     <string name="dish_s_is_still_running">%1$s läuft noch.</string>
+    <string name="dish_hdr10">HDR10</string>
+    <string name="dish_host_pipeline">PC-Pipeline</string>
+    <string name="dish_physical_monitor">Physischer Monitor</string>
+    <string name="dish_sdr">SDR</string>
+    <string name="dish_shared_speakers">Geteilte Lautsprecher</string>
+    <string name="dish_software_encoding">Software-Codierung</string>
+    <string name="dish_using_software_encoding_on_the_pc">Auf dem PC wird Software-Codierung verwendet.</string>
+    <string name="dish_virtual_display">Virtuelle Anzeige</string>
+    <string name="dish_virtual_sound">Virtueller Ton</string>
 </resources>

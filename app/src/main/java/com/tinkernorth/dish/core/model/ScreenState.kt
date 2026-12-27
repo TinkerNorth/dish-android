@@ -97,6 +97,62 @@ data class StreamVideo(
     val width: Int,
     val height: Int,
     val fps: Int,
+    val hdr: StreamHdrProfile? = null,
+    val bitDepth: Int? = null,
+    val colorSpace: String? = null,
+    val displayMode: HostDisplayStrategy? = null,
+    val virtualRefreshHz: Int? = null,
+    val cursorChannel: Boolean = false,
+) {
+    val isHdr10: Boolean get() = hdr == StreamHdrProfile.HDR10
+}
+
+// Live host-reported per-stage telemetry snapshot from GET /api/screen stream.telemetry.
+data class StreamTelemetry(
+    val captureUs: Long = 0,
+    val encodeUs: Long = 0,
+    val hostQueueUs: Long = 0,
+    val networkRttUs: Long = 0,
+    val clientDecodeUs: Long = 0,
+    val clientPipelineUs: Long = 0,
+    val fps: Int = 0,
+    val bitrateBps: Long = 0,
+    val targetBitrateBps: Long = 0,
+    val lossPerMillion: Long? = null,
+    val codec: VideoCodec? = null,
+    val hdr: StreamHdrProfile? = null,
+    val displayMode: HostDisplayStrategy? = null,
+    val strategyActive: HostDisplayStrategy? = null,
+    val soundStrategyActive: HostSoundStrategy? = null,
+    val encoderName: String? = null,
+    val softwareEncoder: Boolean = false,
+)
+
+// Canonical 14-field per-stage telemetry contract (D-95, contracts/screen-telemetry.json) plus
+// lock-free local client presentation & jitter counters. Unmeasured timing values are 0 and
+// unmeasured lossPerMillion is null.
+data class ScreenTelemetrySnapshot(
+    val captureUs: Long = 0,
+    val encodeUs: Long = 0,
+    val hostQueueUs: Long = 0,
+    val networkRttUs: Long = 0,
+    val clientDecodeUs: Long = 0,
+    val clientPipelineUs: Long = 0,
+    val fps: Int = 0,
+    val bitrateBps: Long = 0,
+    val lossPerMillion: Long? = null,
+    val codec: String = "",
+    val hdr: String = "",
+    val displayMode: String = "",
+    val strategyActive: String = "",
+    val soundStrategyActive: String = "",
+    val clientPresentUs: Long = 0,
+    val jitterUs: Long = 0,
+    val framesLost: Long = 0,
+    val framesRepaired: Long = 0,
+    val virtualRefreshHz: Int = 0,
+    val encoderName: String? = null,
+    val softwareEncoder: Boolean = false,
 )
 
 // The stream this device was offered. A stream's id, keys and picture never change; it may gain or
@@ -114,6 +170,8 @@ data class ScreenStream(
     val maxFrameBytes: Int,
     // Optional D-96 capture strategy reported by Satellite ("virtual" or "mirror").
     val captureStrategy: String? = null,
+    val soundStrategy: HostSoundStrategy? = null,
+    val telemetry: StreamTelemetry? = null,
 )
 
 // Why a viewing ended. The number is the lane's END reason, the word the state's.

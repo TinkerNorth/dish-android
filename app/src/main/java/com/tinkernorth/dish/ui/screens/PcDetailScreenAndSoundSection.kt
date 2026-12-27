@@ -88,10 +88,11 @@ internal fun PcScreenAndSoundCard(
             )
             Spacer(modifier = Modifier.height(DishSpace.s6))
             SoundSubsection(ui = ui, onIntent = onIntent)
-            if (ui.pictureFigures != null) {
-                Spacer(modifier = Modifier.height(DishSpace.s6))
-                PictureSubsection(figures = ui.pictureFigures)
-            }
+            HostPipelineAndPictureSubsections(
+                hostPipelineSummary = ui.hostPipelineSummary,
+                softwareEncodingNote = ui.hostPipelineSoftwareEncodingNote,
+                pictureFigures = ui.pictureFigures,
+            )
         }
     }
 
@@ -401,13 +402,6 @@ private fun SoundSubsection(
             )
         }
     }
-}
-
-@Composable
-private fun PictureSubsection(figures: String) {
-    DishEyebrow(text = stringResource(id = R.string.dish_picture))
-    Spacer(modifier = Modifier.height(DishSpace.s2))
-    DishText(text = figures, style = DishType.mono, color = DishTheme.colors.onSurface)
 }
 
 private val TV_PLAY_BUTTON_CORNER_RADIUS = 10.dp

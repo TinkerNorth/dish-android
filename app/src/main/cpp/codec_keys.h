@@ -142,10 +142,31 @@ constexpr int32_t operatingRateFor(const int32_t framesPerSecond) noexcept {
     return framesPerSecond > MAX_OPERATING_RATE / 2 ? MAX_OPERATING_RATE : framesPerSecond * 2;
 }
 
-// Explicit SDR colour keys matching the protocol contract (BT.709, limited range, SDR transfer).
+// Explicit SDR and HDR10 colour keys matching Android MediaFormat and protocol contract.
 inline constexpr int32_t COLOR_STANDARD_BT709 = 1;
+inline constexpr int32_t COLOR_STANDARD_BT2020 = 6;
 inline constexpr int32_t COLOR_RANGE_LIMITED = 2;
 inline constexpr int32_t COLOR_TRANSFER_SDR_VIDEO = 3;
+inline constexpr int32_t COLOR_TRANSFER_ST2084 = 6;
+inline constexpr int32_t DATA_SPACE_BT709 = 281083904;
+inline constexpr int32_t DATA_SPACE_BT2020_PQ = 163971072;
+inline constexpr int FIRST_API_WITH_HDR10_FORMAT = 24;
+inline constexpr int FIRST_API_WITH_DATASPACE = 28;
+
+struct ColorFormatKeys {
+    int32_t standard = COLOR_STANDARD_BT709;
+    int32_t range = COLOR_RANGE_LIMITED;
+    int32_t transfer = COLOR_TRANSFER_SDR_VIDEO;
+    int32_t dataSpace = DATA_SPACE_BT709;
+};
+
+constexpr ColorFormatKeys colorFormatFor(const bool hdr10, const int apiLevel) noexcept {
+    if (hdr10 && apiLevel >= FIRST_API_WITH_HDR10_FORMAT) {
+        return {COLOR_STANDARD_BT2020, COLOR_RANGE_LIMITED, COLOR_TRANSFER_ST2084,
+                DATA_SPACE_BT2020_PQ};
+    }
+    return {COLOR_STANDARD_BT709, COLOR_RANGE_LIMITED, COLOR_TRANSFER_SDR_VIDEO, DATA_SPACE_BT709};
+}
 
 // The decoders that are not told Android's own `low-latency`. Amlogic HEVC and Realtek start with
 // it and then show little or nothing, which costs a viewer two seconds to notice; HiSilicon's

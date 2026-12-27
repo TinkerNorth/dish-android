@@ -4,12 +4,16 @@
 package com.tinkernorth.dish.composer
 
 import com.tinkernorth.dish.core.model.CLOSE_STATE_STILL_RUNNING
+import com.tinkernorth.dish.core.model.HostDisplayStrategy
 import com.tinkernorth.dish.core.model.HostFeatureSet
+import com.tinkernorth.dish.core.model.HostScreenPipeline
+import com.tinkernorth.dish.core.model.MediaCipher
 import com.tinkernorth.dish.core.model.ScreenGrant
 import com.tinkernorth.dish.core.model.ScreenPlace
 import com.tinkernorth.dish.core.model.ScreenSound
 import com.tinkernorth.dish.core.model.ScreenState
 import com.tinkernorth.dish.core.model.ScreenStateDto
+import com.tinkernorth.dish.core.model.ScreenStream
 import com.tinkernorth.dish.core.model.SoundRoute
 import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.core.model.VideoCodec
@@ -93,7 +97,7 @@ class PlayTelemetryHudTest {
                         bitsPerSecond = 12_000_000L,
                         latencyUs = 18_000L,
                         roundTripUs = null,
-                        decodeUs = null,
+                        decodeUs = 0L,
                     ),
             )
         val fullMissing =
@@ -201,5 +205,29 @@ class PlayTelemetryHudTest {
         assertFalse(parsed.apps[1].isStillRunning)
         assertEquals("virtual", parsed.stream?.captureStrategy)
         assertNull(parsed.apps[1].closeState)
+    }
+
+    @Test
+    fun `resolvePlayHudCaptureStrategy prefers captureStrategy and falls back to D-95 HostDisplayStrategy`() {
+        val baseStream =
+            ScreenStream(
+                id = 1L,
+                port = 9900,
+                saltHex = "00".repeat(16),
+                viewerTag = "0123456789abcdef",
+                cipher = MediaCipher.AES_256_GCM,
+                video = hevc1080.copy(displayMode = HostDisplayStrategy.VIRTUAL_DRIVER_ENCODE),
+                hasSound = true,
+                reportEveryFrames = 1,
+                maxFrameBytes = 1_000_000,
+            )
+        assertEquals("virtual", resolvePlayHudCaptureStrategy(baseStream, null))
+        assertEquals("mirror", resolvePlayHudCaptureStrategy(baseStream.copy(captureStrategy = "mirror"), null))
+        val mirrorPipeline =
+            HostFeatureSet.SATELLITE_DEFAULT.copy(
+                screenPipeline = HostScreenPipeline(displayStrategyActive = HostDisplayStrategy.PHYSICAL_MIRROR),
+            )
+        assertEquals("mirror", resolvePlayHudCaptureStrategy(baseStream.copy(video = hevc1080), mirrorPipeline))
+        assertNull(resolvePlayHudCaptureStrategy(baseStream.copy(video = hevc1080), null))
     }
 }

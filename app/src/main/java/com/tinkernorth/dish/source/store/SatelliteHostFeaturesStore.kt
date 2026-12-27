@@ -5,6 +5,7 @@ package com.tinkernorth.dish.source.store
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
 import com.tinkernorth.dish.core.model.HostBackendStatus
 import com.tinkernorth.dish.core.model.HostFeatureSet
+import com.tinkernorth.dish.core.model.HostScreenPipeline
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -93,8 +94,9 @@ class SatelliteHostFeaturesStore
             connectionId: String,
             screen: Boolean,
             sound: Boolean,
+            screenPipeline: HostScreenPipeline? = null,
         ) {
-            setState { withScreen(it, connectionId, screen, sound) }
+            setState { withScreen(it, connectionId, screen, sound, screenPipeline) }
         }
 
         fun noteHostRuntime(
@@ -163,6 +165,7 @@ internal fun withCatalogFeatures(
                 protocolVersion = if (catalog.protocolVersion > 0) catalog.protocolVersion else prior.protocolVersion,
                 mouseControlDenyReason = catalog.mouseControlDenyReason ?: prior.mouseControlDenyReason,
                 backendStatus = prior.backendStatus,
+                screenPipeline = catalog.screenPipeline ?: prior.screenPipeline,
             )
         }
     return features + (connectionId to merged)
@@ -202,11 +205,12 @@ internal fun withScreen(
     connectionId: String,
     screen: Boolean,
     sound: Boolean,
+    screenPipeline: HostScreenPipeline? = null,
 ): Map<String, HostFeatureSet> {
     val base = features[connectionId] ?: HostFeatureSet.SATELLITE_DEFAULT
-    val isUnchanged = base.screen == screen && base.sound == sound
+    val isUnchanged = base.screen == screen && base.sound == sound && base.screenPipeline == screenPipeline
     if (isUnchanged) return features
-    return features + (connectionId to base.copy(screen = screen, sound = sound))
+    return features + (connectionId to base.copy(screen = screen, sound = sound, screenPipeline = screenPipeline))
 }
 
 internal fun withHostRuntime(
