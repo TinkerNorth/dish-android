@@ -35,7 +35,9 @@ object ScreenNative {
     const val SLOT_JITTER_US = 19
     const val SLOT_LOSS_PER_MILLION = 20
     const val SLOT_HDR10_ACTIVE = 21
-    const val SLOT_COUNT = 22
+    const val SLOT_OUTPUT_WIDTH = 22
+    const val SLOT_OUTPUT_HEIGHT = 23
+    const val SLOT_COUNT = 24
 
     // The numbers openStream takes, in screen_jni.cpp's order.
     // OPEN_IS_HEVC carries codec selector: 0 = H.264, 1 = HEVC, 2 = AV1.
@@ -104,6 +106,12 @@ object ScreenNative {
     external fun setSound(
         handle: Int,
         on: Boolean,
+    )
+
+    // Updates live frame pacing mode (0 = lowest latency, 1 = balanced, 2 = smooth) via lock-free mailbox.
+    external fun setPicturePacing(
+        handle: Int,
+        pacingCode: Int,
     )
 
     // Stops the picture thread and frees FrameStore buffers on a kept stream that transitioned to

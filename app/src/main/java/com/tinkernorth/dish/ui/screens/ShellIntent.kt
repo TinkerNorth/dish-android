@@ -161,6 +161,18 @@ sealed interface ShellIntent {
         val actionId: String,
     ) : ShellIntent
 
+    data class OpenAppLibrary(
+        val connectionId: String,
+    ) : ShellIntent
+
+    data object CloseAppLibrary : ShellIntent
+
+    data class OpenPcStreamQuality(
+        val connectionId: String,
+    ) : ShellIntent
+
+    data object DismissPcStreamQuality : ShellIntent
+
     data class ConnectionPrimary(
         val connectionId: String,
     ) : ShellIntent

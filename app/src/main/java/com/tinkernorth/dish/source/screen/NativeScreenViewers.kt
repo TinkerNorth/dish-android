@@ -54,6 +54,8 @@ private class NativeScreenViewer(
 
     override fun setSound(on: Boolean) = ScreenNative.setSound(handle, on)
 
+    override fun setPicturePacing(pacingCode: Int) = ScreenNative.setPicturePacing(handle, pacingCode)
+
     override fun dropPicture() = ScreenNative.dropPicture(handle)
 
     override fun setSurface(surface: Surface?) = ScreenNative.setSurface(handle, surface)
@@ -140,6 +142,8 @@ internal fun viewerStatusOf(
         decoderSpent = reading[ScreenNative.SLOT_DECODER_SPENT] != 0L,
         isBehind = reading[ScreenNative.SLOT_BEHIND] != 0L,
         hdr10Active = reading[ScreenNative.SLOT_HDR10_ACTIVE] != 0L,
+        outputWidth = reading[ScreenNative.SLOT_OUTPUT_WIDTH].toInt().coerceAtLeast(0),
+        outputHeight = reading[ScreenNative.SLOT_OUTPUT_HEIGHT].toInt().coerceAtLeast(0),
         numbers =
             ViewerNumbers(
                 framesShown = reading[ScreenNative.SLOT_FRAMES_SHOWN],

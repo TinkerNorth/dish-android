@@ -12,6 +12,7 @@
 
 #include "cursor_mailbox.h"
 #include "media_receiver.h"
+#include "picture_config_mailbox.h"
 #include "picture_thread.h"
 #include "sound_thread.h"
 #include "stream_clock.h"
@@ -55,6 +56,8 @@ struct ViewerReading {
     uint32_t jitterUs = 0;
     uint64_t lossPerMillion = UNKNOWN_US;
     bool hdr10Active = false;
+    uint32_t outputWidth = 0;
+    uint32_t outputHeight = 0;
 };
 
 // One bound socket and at most one stream on it. The interface's threads call it, and the stream's
@@ -80,6 +83,9 @@ class ScreenViewer {
     bool open(const StreamOffer& offer, const sockaddr_in& host, ViewerParts parts) noexcept;
 
     void setSound(bool isOn);
+
+    // Updates live frame pacing mode for the picture thread via lock-free mailbox.
+    void setPicturePacing(PacingMode pacing);
 
     // Stops the picture thread and frees FrameStore buffers when a kept stream transitions to
     // sound-only, keeping audio uninterrupted on the same socket.
@@ -136,6 +142,9 @@ class ScreenViewer {
     const int sock_;
     const uint16_t port_;
     WindowMailbox windows_;
+    // Lock-free pacing & HDR metadata mailbox outliving individual streams; writes serialize under
+    // cold turn_ while PictureThread reads with zero locks.
+    PictureConfigMailbox config_;
     // Lock-free hardware cursor mailbox outliving individual streams so 60 Hz reads take zero
     // locks.
     CursorMailbox cursor_;

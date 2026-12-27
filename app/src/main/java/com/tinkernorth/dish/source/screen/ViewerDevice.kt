@@ -26,6 +26,9 @@ data class PanelFacts(
     val refreshHz: Int,
     val hdr10: Boolean = false,
     val maxLuminanceNits: Int = 0,
+    val hdrFormats: Set<PanelHdrFormat> = if (hdr10) setOf(PanelHdrFormat.HDR10) else emptySet(),
+    val supportedRefreshRatesHz: Set<Int> = setOf(refreshHz.coerceAtLeast(1)),
+    val supportedModes: List<ProbedDisplayMode> = emptyList(),
 )
 
 data class VideoBounds(
@@ -74,6 +77,9 @@ internal fun widePanel(facts: PanelFacts): PanelFacts =
         refreshHz = facts.refreshHz.coerceAtLeast(1),
         hdr10 = facts.hdr10,
         maxLuminanceNits = if (facts.hdr10) facts.maxLuminanceNits.coerceAtLeast(0) else 0,
+        hdrFormats = facts.hdrFormats,
+        supportedRefreshRatesHz = facts.supportedRefreshRatesHz,
+        supportedModes = facts.supportedModes,
     )
 
 // The largest picture both a decoder and a panel can take, which is the size its rate is asked for at.

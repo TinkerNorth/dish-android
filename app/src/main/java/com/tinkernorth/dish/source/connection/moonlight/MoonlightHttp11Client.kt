@@ -103,6 +103,27 @@ internal class MoonlightHttp11Client(
         }
     }
 
+    fun getBytes(
+        urlString: String,
+        readTimeoutMs: Int = defaultReadTimeoutMs,
+        line: CallLine = CallLine(),
+        maxBodyBytes: Int = MAX_BINARY_BODY_BYTES,
+    ): MoonlightHttpGateway.BinaryReply {
+        val uri = runCatching { URI(urlString) }.getOrNull()
+        val host = uri?.host
+        val port = if (uri != null && uri.port > 0) uri.port else DEFAULT_HTTP_PORT
+        if (uri == null || host == null || port > MAX_PORT) {
+            Log.w(TAG, "not a usable http url: $urlString")
+            return UNREACHABLE_BINARY
+        }
+        return try {
+            exchangeBytes(uri, host, port, readTimeoutMs, line, maxBodyBytes)
+        } catch (e: IOException) {
+            Log.w(TAG, "GET binary failed for ${uri.path}: ${e.message}")
+            UNREACHABLE_BINARY
+        }
+    }
+
     /**
      * One request over one socket: connect, hand it to [upgrade], ask, read the
      * answer, close. Nested `use` on purpose, so the close that reaches the host
@@ -128,6 +149,28 @@ internal class MoonlightHttp11Client(
                     flush()
                 }
                 readReply(socket.getInputStream().buffered())
+            }
+        }
+
+    private fun exchangeBytes(
+        uri: URI,
+        host: String,
+        port: Int,
+        readTimeoutMs: Int,
+        line: CallLine,
+        maxBodyBytes: Int,
+    ): MoonlightHttpGateway.BinaryReply =
+        Socket().use { raw ->
+            line.attach(raw)
+            raw.connect(InetSocketAddress(host, port), connectTimeoutMs)
+            raw.soTimeout = readTimeoutMs
+            (upgrade?.invoke(raw, host, port) ?: raw).use { socket ->
+                socket.soTimeout = readTimeoutMs
+                socket.getOutputStream().apply {
+                    write(head(uri, host, port).toByteArray(Charsets.ISO_8859_1))
+                    flush()
+                }
+                readBinaryReply(socket.getInputStream().buffered(), maxBodyBytes)
             }
         }
 
@@ -165,7 +208,23 @@ internal class MoonlightHttp11Client(
             Log.w(TAG, "host answered but not with HTTP: ${lines.firstOrNull()?.take(STATUS_LOG_LEN)}")
             return UNREACHABLE
         }
-        return MoonlightHttpGateway.Reply(status, readBody(input, parseHeaders(lines)))
+        return MoonlightHttpGateway.Reply(status, readBodyBytes(input, parseHeaders(lines), MAX_BODY_BYTES).toString(Charsets.UTF_8))
+    }
+
+    private fun readBinaryReply(
+        input: InputStream,
+        maxBodyBytes: Int,
+    ): MoonlightHttpGateway.BinaryReply {
+        val lines = readHead(input) ?: return UNREACHABLE_BINARY
+        val status = parseStatus(lines.firstOrNull()) ?: return UNREACHABLE_BINARY
+        val headers = parseHeaders(lines)
+        val bytes = readBodyBytes(input, headers, maxBodyBytes)
+        return MoonlightHttpGateway.BinaryReply(
+            status = status,
+            bytes = bytes,
+            etag = headers[ETAG_HEADER],
+            contentType = headers[CONTENT_TYPE_HEADER],
+        )
     }
 
     /**
@@ -226,25 +285,27 @@ internal class MoonlightHttp11Client(
      * status, exactly as HttpURLConnection would hand it over; the XML parse
      * above the gateway then rejects it.
      */
-    private fun readBody(
+    private fun readBodyBytes(
         input: InputStream,
         headers: Map<String, String>,
-    ): String {
+        maxBytes: Int,
+    ): ByteArray {
         val chunked = headers[TRANSFER_ENCODING]?.contains(CHUNKED, ignoreCase = true) == true
         val declared = headers[CONTENT_LENGTH]?.toIntOrNull()
-        val bytes =
-            when {
-                chunked -> readChunked(input)
-                declared != null -> readExactly(input, declared.coerceIn(0, MAX_BODY_BYTES))
-                else -> readToEnd(input)
-            }
-        return bytes.toString(Charsets.UTF_8)
+        return when {
+            chunked -> readChunked(input, maxBytes)
+            declared != null -> readExactly(input, declared.coerceIn(0, maxBytes))
+            else -> readToEnd(input, maxBytes)
+        }
     }
 
     /** Sunshine sends Content-Length today; this keeps a chunked host working. */
-    private fun readChunked(input: InputStream): ByteArray {
+    private fun readChunked(
+        input: InputStream,
+        maxBytes: Int,
+    ): ByteArray {
         val out = ByteArrayOutputStream()
-        while (out.size() < MAX_BODY_BYTES) {
+        while (out.size() < maxBytes) {
             // A chunk header is the hex size, optionally followed by ";extension".
             val size =
                 readLine(input)
@@ -253,7 +314,8 @@ internal class MoonlightHttp11Client(
                     ?.toIntOrNull(HEX)
                     ?: break
             if (size <= 0) break // the terminating 0-chunk, or a size we cannot read
-            out.write(readExactly(input, size.coerceAtMost(MAX_BODY_BYTES)))
+            val remaining = (maxBytes - out.size()).coerceAtLeast(0)
+            out.write(readExactly(input, size.coerceAtMost(remaining)))
             readLine(input) // the CRLF that closes the chunk
         }
         return out.toByteArray()
@@ -284,11 +346,14 @@ internal class MoonlightHttp11Client(
         return out
     }
 
-    private fun readToEnd(input: InputStream): ByteArray {
+    private fun readToEnd(
+        input: InputStream,
+        maxBytes: Int,
+    ): ByteArray {
         val out = ByteArrayOutputStream()
         val chunk = ByteArray(COPY_BUFFER)
-        while (out.size() < MAX_BODY_BYTES) {
-            val n = input.read(chunk)
+        while (out.size() < maxBytes) {
+            val n = input.read(chunk, 0, minOf(chunk.size, maxBytes - out.size()))
             if (n < 0) break
             out.write(chunk, 0, n)
         }
@@ -309,12 +374,16 @@ internal class MoonlightHttp11Client(
         const val MAX_HEAD_BYTES = 16 * 1024
         const val MAX_LINE_BYTES = 1024
         const val MAX_BODY_BYTES = 1024 * 1024
+        const val MAX_BINARY_BODY_BYTES = 4 * 1024 * 1024
         const val COPY_BUFFER = 8 * 1024
         const val CONTENT_LENGTH = "content-length"
         const val TRANSFER_ENCODING = "transfer-encoding"
+        const val ETAG_HEADER = "etag"
+        const val CONTENT_TYPE_HEADER = "content-type"
         const val CHUNKED = "chunked"
 
         val UNREACHABLE = MoonlightHttpGateway.Reply(0, "")
+        val UNREACHABLE_BINARY = MoonlightHttpGateway.BinaryReply(0, ByteArray(0))
     }
 }
 

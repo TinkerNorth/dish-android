@@ -53,9 +53,17 @@ sealed class ScreenRoute(
 
     data class AppArt(
         val appId: String,
-    ) : ScreenRoute("GET", "$SCREEN_PATH/apps/${asPathSegment(appId)}/art", READ_TIMEOUT_MS)
+        val variant: String = ART_VARIANT_COVER,
+    ) : ScreenRoute("GET", "$SCREEN_PATH/apps/${asPathSegment(appId)}/art?variant=${asPathSegment(variant)}", READ_TIMEOUT_MS)
 
     data object HostSleep : ScreenRoute("POST", "/api/host/sleep", READ_TIMEOUT_MS)
+
+    companion object {
+        const val ART_VARIANT_COVER = "cover"
+        const val ART_VARIANT_HERO = "hero"
+        const val ART_VARIANT_LOGO = "logo"
+        const val ART_VARIANT_ICON = "icon"
+    }
 }
 
 /** What a /api/screen route answered. */

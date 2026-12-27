@@ -13,6 +13,7 @@
 
 #include "adpf_hint.h"
 #include "decoder_load.h"
+#include "picture_config_mailbox.h"
 #include "spsc_ring.h"
 #include "stream_clock.h"
 #include "viewer_link.h"
@@ -34,11 +35,29 @@ class DecoderEvents {
   public:
     void inputFree(const int32_t index) noexcept { note(inputs.tryPush(index)); }
     void outputReady(const DecoderOutput& output) noexcept { note(outputs.tryPush(output)); }
+    void formatChanged(const int32_t width, const int32_t height, const bool hasColorTransfer,
+                       const bool hdr10) noexcept {
+        if (width > 0 && height > 0) {
+            formatWidth.store(width, std::memory_order_relaxed);
+            formatHeight.store(height, std::memory_order_relaxed);
+        }
+        if (hasColorTransfer) {
+            formatColorKnown.store(true, std::memory_order_relaxed);
+            formatHdr10.store(hdr10, std::memory_order_relaxed);
+        }
+        formatSeq.fetch_add(1U, std::memory_order_release);
+        wake.notify();
+    }
     void failed() noexcept { note(false); }
 
     static constexpr size_t BUFFERS = 128;
     dish_hot::SpscRing<int32_t, BUFFERS> inputs;
     dish_hot::SpscRing<DecoderOutput, BUFFERS> outputs;
+    std::atomic<int32_t> formatWidth{0};
+    std::atomic<int32_t> formatHeight{0};
+    std::atomic<bool> formatColorKnown{false};
+    std::atomic<bool> formatHdr10{false};
+    std::atomic<uint32_t> formatSeq{0};
     std::atomic<bool> hasFailed{false};
     dish_hot::WorkerWake wake;
 
@@ -64,6 +83,11 @@ class PictureDecoder {
     // Updates dynamic-range colorimetry for the next decoder start; returns true when the decoder
     // must be stopped and restarted cleanly to apply the new colorimetry.
     virtual bool setHdr10(bool /*hdr10*/) noexcept { return false; }
+    // Updates CTA-861.3 Type 1 HDR static metadata (25 bytes) for AMediaCodec KEY_HDR_STATIC_INFO.
+    // Returns true when the decoder must restart to apply updated metadata while HDR10 is active.
+    virtual bool setHdrStaticInfo(const uint8_t* /*data*/, size_t /*len*/) noexcept {
+        return false;
+    }
     virtual bool decode(int32_t input, const ReadyFrame& frame) = 0;
     // Gives the output back, shown now or not at all.
     virtual bool release(int32_t output, bool show) = 0;
@@ -81,17 +105,14 @@ struct DecoderLadder {
 };
 
 // The thread that feeds the decoder and shows what comes out. Frames go in as they come and
-// pictures out at once, the newest of those that are ready: the others are given back unshown, so
-// there is never a queue. A decoder that fails or loses its window raises the link's life, which is
-// how the receive thread knows to ask for a keyframe, and is made anew while the stream goes on:
-// at once the first time, then after a growing pause. A way of starting it that ends without a
-// picture, or falls silent, is not tried again. While no decoder could take a keyframe the link
-// says so and none is asked for.
+// pictures out at once, the newest of those that are ready (or smoothly paced in Balanced/Smooth
+// mode): excess outputs are given back unshown, so latency stays strictly bounded.
 class PictureThread {
   public:
     PictureThread(DecoderLink& link, ViewerCounters& counters, const StreamClock& clock,
                   WindowMailbox& windows, std::unique_ptr<PictureDecoder> decoder,
-                  DecoderLadder& ladder, uint32_t targetFps = 60);
+                  DecoderLadder& ladder, uint32_t targetFps = 60,
+                  PictureConfigMailbox* config = nullptr);
     ~PictureThread();
     PictureThread(const PictureThread&) = delete;
     PictureThread& operator=(const PictureThread&) = delete;
@@ -121,6 +142,8 @@ class PictureThread {
 
     void run() noexcept;
     void takeWindow() noexcept;
+    void applyConfig() noexcept;
+    void applyFormatNews() noexcept;
     void showNewest() noexcept;
     void feed() noexcept;
     void reconfigureForColorimetry() noexcept;
@@ -146,6 +169,7 @@ class PictureThread {
     WindowMailbox& windows_;
     std::unique_ptr<PictureDecoder> decoder_;
     DecoderLadder& ladder_;
+    PictureConfigMailbox* config_ = nullptr;
     DecoderEvents events_;
     std::atomic<bool> stopping_{false};
     void* context_ = nullptr;
@@ -167,6 +191,10 @@ class PictureThread {
     std::array<FrameStamp, FED_STAMPS> fedStamps_{};
     int64_t targetFrameNs_ = 16'666'667;
     AdpfHintSession adpf_{};
+    uint32_t lastConfigSeq_ = 0;
+    uint32_t lastFormatSeq_ = 0;
+    PacingMode pacingMode_ = PacingMode::LowestLatency;
+    HdrOverrideMode hdrOverride_ = HdrOverrideMode::FollowStream;
 
     std::thread thread_;
 };

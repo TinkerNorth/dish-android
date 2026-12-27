@@ -14,11 +14,16 @@ import com.tinkernorth.dish.core.model.EndReason
 import com.tinkernorth.dish.core.model.EndedPart
 import com.tinkernorth.dish.core.model.EndedViewing
 import com.tinkernorth.dish.core.model.PLACE_SELF
+import com.tinkernorth.dish.core.model.ResolvedStreamSettings
 import com.tinkernorth.dish.core.model.ScreenGrant
 import com.tinkernorth.dish.core.model.ScreenState
 import com.tinkernorth.dish.core.model.ScreenStream
 import com.tinkernorth.dish.core.model.ScreenWriteDto
+import com.tinkernorth.dish.core.model.StreamFramePacing
+import com.tinkernorth.dish.core.model.StreamSessionModePreference
+import com.tinkernorth.dish.core.model.StreamSettingsOverride
 import com.tinkernorth.dish.core.model.ViewerDto
+import com.tinkernorth.dish.core.model.toWireQuickSettings
 import com.tinkernorth.dish.core.net.ScreenAnswer
 import com.tinkernorth.dish.repository.RememberedScreenApps
 import com.tinkernorth.dish.repository.toRememberedScreenApp
@@ -68,6 +73,10 @@ internal class PcScreenSession(
     @Volatile private var lastEpoch: Long? = null
 
     @Volatile private var access: ScreenAccess? = null
+
+    @Volatile private var activeLiveOverride: StreamSettingsOverride = StreamSettingsOverride.EMPTY
+
+    @Volatile private var activePacing: StreamFramePacing = StreamFramePacing.BALANCED
 
     private val screen: PcScreen? get() = links.screens.screenOf(id)
 
@@ -146,6 +155,36 @@ internal class PcScreenSession(
             }
         }
 
+    fun setLocalPicturePacing(pacing: StreamFramePacing) {
+        activePacing = pacing
+        stage.held?.viewer?.setPicturePacing(pacing.nativeCode)
+    }
+
+    suspend fun applyLiveQuickSettings(
+        resolved: ResolvedStreamSettings,
+        liveOverride: StreamSettingsOverride = StreamSettingsOverride.EMPTY,
+    ): ScreenResult =
+        turn.withLock {
+            activeLiveOverride = liveOverride
+            activePacing = resolved.effective.pacing
+            stage.held?.viewer?.setPicturePacing(resolved.effective.pacing.nativeCode)
+            val open = openStream ?: return@withLock ScreenResult.NO_VIEWER
+            val description = describeThisViewer() ?: return@withLock ScreenResult.NO_VIEWER
+            val sessionModeWire =
+                resolved.effective.sessionMode
+                    .takeIf { it != StreamSessionModePreference.AUTO }
+                    ?.wire
+            val body =
+                ScreenWriteDto(
+                    video = if (open.video != null) PLACE_SELF else null,
+                    keep = open.id,
+                    viewer = description,
+                    sessionMode = sessionModeWire,
+                    quickSettings = resolved.toWireQuickSettings(includeAutoResetBitrate = true),
+                )
+            putRightAfter(settle(links.api.write(id, body)))
+        }
+
     private suspend fun write(
         wish: ScreenWish,
         mayKeep: Boolean = true,
@@ -156,11 +195,48 @@ internal class PcScreenSession(
             releaseUnopened()
             return ScreenResult.NO_DECODER
         }
-        val keep = if (mayKeep) streamToKeep(wish) else null
-        val body = ScreenWriteDto(wish.app, wish.video, wish.audio, keep, description)
+        val body = buildScreenWriteBody(wish, mayKeep, description)
         val result = settle(links.api.write(id, body))
         val wasOffered = openStream != null
         if (!wasOffered) releaseUnopened()
+        return classifyWriteResult(wish, result, wasOffered)
+    }
+
+    private fun buildScreenWriteBody(
+        wish: ScreenWish,
+        mayKeep: Boolean,
+        description: ViewerDto?,
+    ): ScreenWriteDto {
+        val resolved = resolveWriteSettings(wish)
+        if (resolved != null) activePacing = resolved.effective.pacing
+        val sessionModeWire =
+            resolved
+                ?.effective
+                ?.sessionMode
+                ?.takeIf { it != StreamSessionModePreference.AUTO }
+                ?.wire
+        return ScreenWriteDto(
+            app = wish.app,
+            video = wish.video,
+            audio = wish.audio,
+            keep = if (mayKeep) streamToKeep(wish) else null,
+            viewer = description,
+            sessionMode = sessionModeWire,
+            quickSettings = resolved?.toWireQuickSettings(includeAutoResetBitrate = false),
+        )
+    }
+
+    private fun resolveWriteSettings(wish: ScreenWish): ResolvedStreamSettings? {
+        if (!wish.landsHere && wish.app == null) return null
+        val targetAppId = wish.app ?: screen?.state?.app?.id
+        return links.streamSettings?.resolve(hostId = id, appId = targetAppId, liveSession = activeLiveOverride)
+    }
+
+    private fun classifyWriteResult(
+        wish: ScreenWish,
+        result: ScreenResult,
+        wasOffered: Boolean,
+    ): ScreenResult {
         val answered = screen?.state
         return when {
             result != ScreenResult.DONE -> result
@@ -254,6 +330,7 @@ internal class PcScreenSession(
         val viewer = stage.held?.viewer
         if (offer == null || viewer == null) return failTheViewing(stream)
         viewer.setSound(stream.hasSound)
+        viewer.setPicturePacing(activePacing.nativeCode)
         if (!viewer.open(offer)) return failTheViewing(stream)
         ownEnd = null
         stage.note { it.copy(open = stream) }
@@ -404,6 +481,7 @@ internal class PcScreenSession(
     }
 
     private fun letGo() {
+        activeLiveOverride = StreamSettingsOverride.EMPTY
         stage.letGo()
         publish { null }
     }

@@ -726,6 +726,11 @@ void mergeLoss(LossFeedback& dst, const LossFeedback& src) noexcept {
 
 MoonlightMediaViewer::Stream::Stream(const MoonlightViewerConfig& cfg)
     : config(cfg), slotCap(cfg.maxFrameBytes) {
+    const bool initialHdr = cfg.hdr10 && cfg.allowHdr10;
+    liveHdr10.store(initialHdr, std::memory_order_relaxed);
+    counters.hdr10Active.store(initialHdr, std::memory_order_relaxed);
+    counters.outputWidth.store(cfg.width, std::memory_order_relaxed);
+    counters.outputHeight.store(cfg.height, std::memory_order_relaxed);
     videoSock = openNonBlockingUdp(2 * 1024 * 1024, localVideoPort);
     audioSock = openNonBlockingUdp(512 * 1024, localAudioPort);
     wakeFd = dish_screen::openWake();
@@ -847,7 +852,7 @@ void MoonlightMediaViewer::Stream::handleVideoDatagram(const uint8_t* data, cons
     rf.life = frames.life.load(std::memory_order_acquire);
     rf.slot = static_cast<uint8_t>(chosen);
     rf.keyframe = frameOut.keyframe;
-    rf.hdr10 = config.hdr10;
+    rf.hdr10 = liveHdr10.load(std::memory_order_relaxed);
     if (frames.ready.tryPush(rf)) {
         if (picture) picture->wake();
     } else {
@@ -986,10 +991,16 @@ bool MoonlightMediaViewer::start(const MoonlightViewerConfig& config,
     auto next = std::make_shared<Stream>(config);
     if (next->videoSock < 0 || next->audioSock < 0 || next->wakeFd < 0) return false;
 
+    dish_screen::PictureConfig picCfg = config_.current();
+    picCfg.hdrOverride = dish_screen::HdrOverrideMode::FollowStream;
+    picCfg.hasHdrStaticInfo = false;
+    picCfg.hdrStaticInfo.fill(0);
+    config_.publish(picCfg);
+
     if (decoder) {
         next->picture = std::make_unique<dish_screen::PictureThread>(
             next->frames, next->counters, next->clock, windows_, std::move(decoder), ladder_,
-            config.fps);
+            config.fps, &config_);
         next->picture->start(nullptr, [](void*) {});
         next->picture->wake();
     }
@@ -1016,6 +1027,39 @@ void MoonlightMediaViewer::setSound(const bool on) {
     soundOn_.store(on, std::memory_order_release);
     const auto s = current();
     if (s && s->sound) s->sound->setOn(on);
+}
+
+void MoonlightMediaViewer::setPicturePacing(const dish_screen::PacingMode pacing) {
+    const std::lock_guard<TrackedMutex> turn(turn_);
+    dish_screen::PictureConfig next = config_.current();
+    next.pacing = pacing;
+    config_.publish(next);
+    const auto s = current();
+    if (s && s->picture) s->picture->wake();
+}
+
+void MoonlightMediaViewer::setHdrMode(const bool enabled, const uint8_t* staticInfo25,
+                                      const size_t len) {
+    const std::lock_guard<TrackedMutex> turn(turn_);
+    const auto s = current();
+    const bool allowHdr = !s || s->config.allowHdr10;
+    const bool activeHdr = enabled && allowHdr;
+    if (s) {
+        s->liveHdr10.store(activeHdr, std::memory_order_relaxed);
+        s->counters.hdr10Active.store(activeHdr, std::memory_order_relaxed);
+    }
+    dish_screen::PictureConfig next = config_.current();
+    next.hdrOverride = activeHdr ? dish_screen::HdrOverrideMode::ForceHdr10
+                                 : dish_screen::HdrOverrideMode::ForceSdr;
+    if (activeHdr) {
+        dish_screen::copyHdrStaticInfo(staticInfo25, len, next.hasHdrStaticInfo,
+                                       next.hdrStaticInfo);
+    } else {
+        next.hasHdrStaticInfo = false;
+        next.hdrStaticInfo.fill(0);
+    }
+    config_.publish(next);
+    if (s && s->picture) s->picture->wake();
 }
 
 MoonlightReading MoonlightMediaViewer::read() {
@@ -1045,7 +1089,9 @@ MoonlightReading MoonlightMediaViewer::read() {
     r.shownPerSecond = s->counters.shownPerSecond.load(std::memory_order_relaxed);
     r.decodeUs = s->counters.decodeUs.load(std::memory_order_relaxed);
     r.renderUs = s->counters.renderUs.load(std::memory_order_relaxed);
-    r.hdr10Active = s->config.hdr10 && s->config.allowHdr10;
+    r.hdr10Active = s->counters.hdr10Active.load(std::memory_order_relaxed);
+    r.outputWidth = s->counters.outputWidth.load(std::memory_order_relaxed);
+    r.outputHeight = s->counters.outputHeight.load(std::memory_order_relaxed);
     return r;
 }
 

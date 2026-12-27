@@ -10,13 +10,15 @@ import com.tinkernorth.dish.core.model.SoundRoute
 import com.tinkernorth.dish.source.screen.PcScreen
 import com.tinkernorth.dish.source.store.PlayTelemetryHudMode
 
-/** Ordered action items in the D-96 translucent video-player Command Overlay. */
+/** Ordered action items in the D-96 translucent video-player Command Overlay (amended by D-103). */
 enum class PlayOverlayAction {
     RESUME,
     LEAVE_STREAM,
     CLOSE_APP,
     TELEMETRY,
     SOUND,
+    QUALITY,
+    MODE,
     CONTROLS,
 }
 
@@ -73,6 +75,8 @@ fun playOverlaySpecFor(
             if (closeableApp != null) add(PlayOverlayAction.CLOSE_APP)
             add(PlayOverlayAction.TELEMETRY)
             add(PlayOverlayAction.SOUND)
+            add(PlayOverlayAction.QUALITY)
+            add(PlayOverlayAction.MODE)
             if (!isTelevision) add(PlayOverlayAction.CONTROLS)
         }
     return PlayOverlaySpec(

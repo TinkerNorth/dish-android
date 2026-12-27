@@ -115,6 +115,9 @@ data class PcDetailUi(
     val forgetAlsoStopsTvNote: String? = null,
     val scrollToScreenAndSoundToken: Int = 0,
     val activePairingPin: String? = null,
+    val canOpenLibrary: Boolean = false,
+    val canConfigureStreamQuality: Boolean = false,
+    val streamQualitySummary: String? = null,
 )
 
 @Immutable
@@ -170,6 +173,10 @@ sealed interface PcDetailIntent {
     data object SelectSoundThisPhone : PcDetailIntent
 
     data object SelectSoundOff : PcDetailIntent
+
+    data object OpenAppLibrary : PcDetailIntent
+
+    data object OpenStreamQuality : PcDetailIntent
 }
 
 /**

@@ -35,6 +35,38 @@ data class HttpReply(
     val unreachable: Boolean get() = status == 0 || body.isBlank()
 }
 
+data class BinaryHttpReply(
+    val status: Int,
+    val bytes: ByteArray,
+    val etag: String?,
+    val contentType: String? = null,
+    val pinMismatch: Boolean = false,
+    val timedOut: Boolean = false,
+) {
+    val ok: Boolean get() = status in HttpURLConnection.HTTP_OK until HttpURLConnection.HTTP_MULT_CHOICE
+    val notModified: Boolean get() = status == HttpURLConnection.HTTP_NOT_MODIFIED
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is BinaryHttpReply) return false
+        return status == other.status &&
+            bytes.contentEquals(other.bytes) &&
+            etag == other.etag &&
+            contentType == other.contentType &&
+            pinMismatch == other.pinMismatch &&
+            timedOut == other.timedOut
+    }
+
+    override fun hashCode(): Int {
+        var result = status
+        result = 31 * result + bytes.contentHashCode()
+        result = 31 * result + (etag?.hashCode() ?: 0)
+        result = 31 * result + (contentType?.hashCode() ?: 0)
+        result = 31 * result + pinMismatch.hashCode()
+        return 31 * result + timedOut.hashCode()
+    }
+}
+
 // What one request adds to the defaults: extra headers, a shorter timeout for a request a person
 // is waiting on, and what its handshake trusts when the satellite holds no pin.
 data class RequestOptions(
@@ -317,8 +349,14 @@ class SatelliteHttpClient
             hmacProof: String,
             acceptLanguage: String,
             body: String?,
-        ): HttpReply =
-            requestWithMeta(
+            etag: String? = null,
+        ): HttpReply {
+            val headers =
+                buildMap {
+                    put(HEADER_ACCEPT_LANGUAGE, acceptLanguage)
+                    if (!etag.isNullOrBlank()) put(HEADER_IF_NONE_MATCH, etag)
+                }
+            return requestWithMeta(
                 method = route.method,
                 ip = ip,
                 port = port,
@@ -326,8 +364,38 @@ class SatelliteHttpClient
                 deviceId = deviceId,
                 hmacProof = hmacProof,
                 body = body,
-                options = RequestOptions(headers = mapOf(HEADER_ACCEPT_LANGUAGE to acceptLanguage), timeoutMs = route.timeoutMs),
+                options = RequestOptions(headers = headers, timeoutMs = route.timeoutMs),
             )
+        }
+
+        // Binary /api/screen routes (e.g., GET /api/screen/apps/{id}/art?variant=cover) with ETag
+        // revalidation and a hard byte cap so untrusted payloads cannot exhaust heap.
+        fun screenBytes(
+            ip: String,
+            port: Int,
+            route: ScreenRoute,
+            deviceId: String,
+            hmacProof: String,
+            acceptLanguage: String,
+            etag: String? = null,
+            maxBytes: Int = MAX_BINARY_BYTES,
+        ): BinaryHttpReply {
+            val headers =
+                buildMap {
+                    put(HEADER_ACCEPT_LANGUAGE, acceptLanguage)
+                    if (!etag.isNullOrBlank()) put(HEADER_IF_NONE_MATCH, etag)
+                }
+            return requestBytesWithMeta(
+                method = route.method,
+                ip = ip,
+                port = port,
+                path = route.path,
+                deviceId = deviceId,
+                hmacProof = hmacProof,
+                options = RequestOptions(headers = headers, timeoutMs = route.timeoutMs),
+                maxBytes = maxBytes,
+            )
+        }
 
         // No X-Device-Id: /api/pair is the only client route that bypasses clientAuthorized.
         // Pairing is trust on first use: it pins the satellite at the address.
@@ -431,6 +499,69 @@ class SatelliteHttpClient
             }
         }
 
+        private fun requestBytesWithMeta(
+            method: String,
+            ip: String,
+            port: Int,
+            path: String,
+            deviceId: String?,
+            hmacProof: String?,
+            options: RequestOptions,
+            maxBytes: Int,
+        ): BinaryHttpReply {
+            val url = URL(SCHEME, ip, port, path)
+            var conn: HttpsURLConnection? = null
+            var pooled = false
+            val pinMismatch = PinMismatchRecorder()
+            return try {
+                conn =
+                    openConnection(
+                        url,
+                        method,
+                        ip,
+                        options.pinPolicy,
+                        onMismatch = pinMismatch::record,
+                        timeoutMs = options.timeoutMs,
+                    )
+                conn.applyHeaders(deviceId, hmacProof, options.headers)
+                val status = conn.responseCode
+                val etag = conn.getHeaderField(HEADER_ETAG)
+                val contentType = conn.contentType
+                val stream = if (status in SUCCESS_STATUSES) conn.inputStream else conn.errorStream
+                val bytes =
+                    if (status == HttpURLConnection.HTTP_NOT_MODIFIED || stream == null) {
+                        ByteArray(0)
+                    } else {
+                        stream.use { readBoundedBytes(it, maxBytes) }
+                    }
+                pooled = options.pinPolicy !is PinPolicy.ReadOnlyProbe && bytes.size <= maxBytes
+                BinaryHttpReply(status, bytes, etag, contentType)
+            } catch (e: IOException) {
+                val timedOut = isTimeoutCause(e)
+                Log.w(TAG, "$method $path binary failed: ${e.message}")
+                BinaryHttpReply(0, ByteArray(0), null, null, pinMismatch.mismatched, timedOut = timedOut)
+            } finally {
+                if (!pooled) conn?.disconnect()
+            }
+        }
+
+        private fun readBoundedBytes(
+            input: java.io.InputStream,
+            maxBytes: Int,
+        ): ByteArray {
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(BINARY_COPY_BUFFER)
+            var total = 0
+            while (total <= maxBytes) {
+                val n = input.read(buf)
+                if (n < 0) break
+                total += n
+                if (total > maxBytes) return ByteArray(0)
+                out.write(buf, 0, n)
+            }
+            return out.toByteArray()
+        }
+
         private class PinMismatchRecorder {
             var mismatched: Boolean = false
                 private set
@@ -509,6 +640,8 @@ class SatelliteHttpClient
             const val TLS_CONTEXT = "TLS"
             const val CONNECT_TIMEOUT_MS = DEFAULT_TIMEOUT_MS
             const val READ_TIMEOUT_MS = DEFAULT_TIMEOUT_MS
+            const val MAX_BINARY_BYTES = 4 * 1024 * 1024
+            const val BINARY_COPY_BUFFER = 8 * 1024
 
             // The 2xx class: a body on the input stream; anything else has an error stream.
             val SUCCESS_STATUSES = HttpURLConnection.HTTP_OK until HttpURLConnection.HTTP_MULT_CHOICE

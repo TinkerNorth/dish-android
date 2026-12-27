@@ -124,6 +124,8 @@ internal fun moonlightDetailUi(
         canBindController = row.trust.holdsPairing() && hasFreeSlot,
         canEditAddress = true,
         showLiveTelemetry = liveTelemetry,
+        canOpenLibrary = row.trust.holdsPairing(),
+        canConfigureStreamQuality = row.trust.holdsPairing(),
     )
 }
 

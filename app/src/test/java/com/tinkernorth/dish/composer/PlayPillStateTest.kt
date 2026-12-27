@@ -130,6 +130,8 @@ class PlayPillStateTest {
                 PlayOverlayAction.CLOSE_APP,
                 PlayOverlayAction.TELEMETRY,
                 PlayOverlayAction.SOUND,
+                PlayOverlayAction.QUALITY,
+                PlayOverlayAction.MODE,
                 PlayOverlayAction.CONTROLS,
             ),
             phoneSpec.actions,
@@ -146,6 +148,8 @@ class PlayPillStateTest {
                 PlayOverlayAction.CLOSE_APP,
                 PlayOverlayAction.TELEMETRY,
                 PlayOverlayAction.SOUND,
+                PlayOverlayAction.QUALITY,
+                PlayOverlayAction.MODE,
             ),
             tvSpec.actions,
         )

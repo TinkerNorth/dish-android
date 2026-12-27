@@ -97,6 +97,9 @@ struct ViewerCounters {
     std::atomic<uint64_t> lossPerMillion{UNKNOWN_US};
     std::atomic<bool> hdr10Active{false};
     std::atomic<uint64_t> cursorPackets{0};
+    // Live decoder output dimensions reported by AMediaCodec onFormat (0 until known).
+    std::atomic<int32_t> outputWidth{0};
+    std::atomic<int32_t> outputHeight{0};
 };
 
 } // namespace dish_screen

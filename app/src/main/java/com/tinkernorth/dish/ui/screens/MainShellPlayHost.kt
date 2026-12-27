@@ -145,14 +145,38 @@ internal fun ConnectionsDetailPaneWithScreenLeaf(
     val activePairing by remember(sources.controller) { sources.controller.activePairing }
         .collectAsStateWithLifecycle(initialValue = initialPairing)
     val detailInput = rememberPcScreenAndSoundInput(sources, connUi, animatedConnectionId, scrollToScreenAndSoundToken)
+    val streamDeps = LocalMainShellStreamDeps.current
+    val perPcMap =
+        streamDeps
+            ?.streamSettings
+            ?.perPcOverrides
+            ?.collectAsStateWithLifecycle()
+            ?.value
+            .orEmpty()
+    val panel =
+        streamDeps
+            ?.streamSettings
+            ?.panelState
+            ?.collectAsStateWithLifecycle()
+            ?.value
+    val qualitySummary =
+        remember(context, animatedConnectionId, perPcMap, panel) {
+            if (animatedConnectionId == null || panel == null) {
+                null
+            } else {
+                formatPcStreamQualitySummary(context, perPcMap[animatedConnectionId], formatAutoDisplaySummary(context, panel))
+            }
+        }
     val selectedPcDetail =
-        remember(context, connUi, animatedConnectionId, canPinShortcut, isTv, detailInput, activePairing) {
+        remember(context, connUi, animatedConnectionId, canPinShortcut, isTv, detailInput, activePairing, qualitySummary) {
             val base =
                 animatedConnectionId?.let {
                     pcDetailUiForPlatform(context, connUi, it, canPinShortcut = canPinShortcut, isTelevision = isTv)
                 }
             val withScreen = if (base != null && detailInput != null) base.withScreenAndSound(context, detailInput) else base
-            withScreen?.withActivePairingPin(activePairing)
+            withScreen
+                ?.withActivePairingPin(activePairing)
+                ?.let { detail -> if (qualitySummary != null) detail.copy(streamQualitySummary = qualitySummary) else detail }
         }
     if (selectedPcDetail == null) {
         EmptyDetailPane()

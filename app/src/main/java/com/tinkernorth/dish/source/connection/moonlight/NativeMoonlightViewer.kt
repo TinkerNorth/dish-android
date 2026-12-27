@@ -62,6 +62,17 @@ class NativeMoonlightViewer internal constructor(
         MoonlightNative.setSound(handle, on)
     }
 
+    fun setPicturePacing(pacingCode: Int) {
+        MoonlightNative.setPicturePacing(handle, pacingCode)
+    }
+
+    fun setHdrMode(
+        enabled: Boolean,
+        hdrStaticInfo25: ByteArray?,
+    ) {
+        MoonlightNative.setHdrMode(handle, enabled, hdrStaticInfo25)
+    }
+
     fun status(): ViewerStatus {
         val raw = readingScratch
         MoonlightNative.readViewer(handle, raw)
@@ -72,6 +83,8 @@ class NativeMoonlightViewer internal constructor(
             decoderSpent = raw[MoonlightNative.ML_DECODER_SPENT] != 0L,
             isBehind = raw[MoonlightNative.ML_BEHIND] != 0L,
             hdr10Active = raw[MoonlightNative.ML_HDR10_ACTIVE] != 0L,
+            outputWidth = raw[MoonlightNative.ML_OUTPUT_WIDTH].toInt().coerceAtLeast(0),
+            outputHeight = raw[MoonlightNative.ML_OUTPUT_HEIGHT].toInt().coerceAtLeast(0),
             numbers =
                 ViewerNumbers(
                     framesShown = raw[MoonlightNative.ML_FRAMES_SHOWN],

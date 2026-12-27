@@ -88,6 +88,15 @@ internal fun ShellPlaceRouter(
         )
         return
     }
+    val libraryConnectionId = navState.selectedLibraryConnectionId
+    if (libraryConnectionId != null) {
+        AppLibraryPlaceHost(
+            connectionId = libraryConnectionId,
+            sources = sources,
+            onIntent = onIntent,
+        )
+        return
+    }
     DishRetainedTabHost(activePlace = place) { targetPlace ->
         val listState = listStateFor(targetPlace)
         when (targetPlace) {

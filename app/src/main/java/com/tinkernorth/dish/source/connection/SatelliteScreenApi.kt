@@ -9,6 +9,7 @@ import com.tinkernorth.dish.core.model.ScreenErrorDto
 import com.tinkernorth.dish.core.model.ScreenLibrary
 import com.tinkernorth.dish.core.model.ScreenState
 import com.tinkernorth.dish.core.model.ScreenWriteDto
+import com.tinkernorth.dish.core.net.BinaryHttpReply
 import com.tinkernorth.dish.core.net.DiscoveryGateway
 import com.tinkernorth.dish.core.net.HttpReply
 import com.tinkernorth.dish.core.net.ScreenAnswer
@@ -55,7 +56,38 @@ class SatelliteScreenApi
 
         suspend fun castTargets(id: String): ScreenAnswer<CastTargets> = castTargetsAnswer(json, ask(id, ScreenRoute.Targets))
 
-        suspend fun library(id: String): ScreenAnswer<ScreenLibrary> = screenLibraryAnswer(json, ask(id, ScreenRoute.Library))
+        suspend fun library(
+            id: String,
+            etag: String? = null,
+        ): ScreenAnswer<ScreenLibrary> = screenLibraryAnswer(json, ask(id, ScreenRoute.Library, etag = etag))
+
+        suspend fun appArtBytes(
+            id: String,
+            appId: String,
+            variant: String = ScreenRoute.ART_VARIANT_COVER,
+            etag: String? = null,
+        ): BinaryHttpReply {
+            val peer = satellites.peerFor(id) ?: return BinaryHttpReply(0, ByteArray(0), null)
+            val language = Locale.getDefault().toLanguageTag()
+            val reply =
+                gateway.screenBytes(
+                    ip = peer.server.ip,
+                    port = peer.server.httpPort,
+                    route = ScreenRoute.AppArt(appId, variant),
+                    deviceId = peer.deviceId,
+                    hmacProof = peer.proof,
+                    acceptLanguage = language,
+                    etag = etag,
+                )
+            if (reply.status == HttpURLConnection.HTTP_UNAUTHORIZED) {
+                val text = reply.bytes.toString(Charsets.UTF_8)
+                val code = runCatching { json.decodeFromString(ScreenErrorDto.serializer(), text).code }.getOrNull()
+                if (rejectsOurCredentials(code)) {
+                    satellites.onScreenCredentialsRejected(id, peer.proof)
+                }
+            }
+            return reply
+        }
 
         suspend fun putHostToSleep(id: String): Boolean = ask(id, ScreenRoute.HostSleep, "{}").status in 200..299
 
@@ -63,12 +95,13 @@ class SatelliteScreenApi
             id: String,
             route: ScreenRoute,
             body: String? = null,
+            etag: String? = null,
         ): HttpReply {
             val peer = satellites.peerFor(id) ?: return HttpReply(0, "", null)
             val language = Locale.getDefault().toLanguageTag()
             val reply =
                 replyOrNull {
-                    gateway.screen(peer.server.ip, peer.server.httpPort, route, peer.deviceId, peer.proof, language, body)
+                    gateway.screen(peer.server.ip, peer.server.httpPort, route, peer.deviceId, peer.proof, language, body, etag)
                 }
             if (reply != null && reply.status == HttpURLConnection.HTTP_UNAUTHORIZED) {
                 val code = runCatching { json.decodeFromString(ScreenErrorDto.serializer(), reply.body).code }.getOrNull()

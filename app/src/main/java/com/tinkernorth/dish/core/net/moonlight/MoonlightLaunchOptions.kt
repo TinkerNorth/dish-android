@@ -3,13 +3,17 @@
 
 package com.tinkernorth.dish.core.net.moonlight
 
-/** Optional stream parameters carried on `/launch` for audio layout, HDR, and Apollo/Vibepollo virtual displays. */
+/**
+ * Optional stream parameters carried on `/launch` and `/resume` for audio layout, HDR,
+ * refresh rate, and Apollo/Vibepollo virtual displays.
+ */
 data class MoonlightLaunchOptions(
     val audioChannels: Int = 2,
     val localAudioPlayMode: Int = 0,
     val hdr: Boolean = false,
     val virtualDisplay: Boolean = false,
     val scaleFactor: Int? = null,
+    val refreshRateX100: Int? = null,
 )
 
 fun appAsset(

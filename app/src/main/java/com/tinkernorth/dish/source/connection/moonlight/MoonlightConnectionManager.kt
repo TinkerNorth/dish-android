@@ -6,11 +6,15 @@ package com.tinkernorth.dish.source.connection.moonlight
 import android.content.Context
 import android.util.Log
 import com.tinkernorth.dish.core.bestEffort
+import com.tinkernorth.dish.core.model.ResolvedStreamSettings
+import com.tinkernorth.dish.core.model.StreamFramePacing
 import com.tinkernorth.dish.core.net.moonlight.AUTO
+import com.tinkernorth.dish.core.net.moonlight.MoonlightApp
 import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.core.net.moonlight.MoonlightIdentity
 import com.tinkernorth.dish.core.net.moonlight.RememberedMoonlight
 import com.tinkernorth.dish.core.net.moonlight.ServerInfo
+import com.tinkernorth.dish.core.net.moonlight.appAsset
 import com.tinkernorth.dish.core.net.moonlight.foldedRecords
 import com.tinkernorth.dish.core.net.moonlight.fromStored
 import com.tinkernorth.dish.core.net.moonlight.moonlightHostIdFor
@@ -19,6 +23,7 @@ import com.tinkernorth.dish.di.IoDispatcher
 import com.tinkernorth.dish.repository.MoonlightBindingRepository
 import com.tinkernorth.dish.repository.RememberedBinding
 import com.tinkernorth.dish.repository.RememberedMoonlightRepository
+import com.tinkernorth.dish.source.screen.ViewerDeviceSource
 import com.tinkernorth.dish.source.store.MoonlightHostFactsStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -674,6 +679,65 @@ class MoonlightConnectionManager
         val rememberedBindings: List<RememberedBinding> get() = bindings.all()
 
         fun rememberedHost(hostId: String): MoonlightHost? = hostFor(hostId)
+
+        /** Fetches the host's paired `/applist` over mutual TLS (empty when unreachable or unpaired). */
+        suspend fun fetchAppList(hostId: String): List<MoonlightApp> =
+            withContext(ioDispatcher) {
+                val host = hostFor(hostId) ?: return@withContext emptyList()
+                runCatching { pairingCoordinator.fetchAppList(host) }.getOrDefault(emptyList())
+            }
+
+        /** Fetches box-art bytes for [appId] via `/appasset?appid=...&AssetType=2&AssetIdx=0` over mTLS. */
+        suspend fun fetchAppAssetBytes(
+            hostId: String,
+            appId: String,
+        ): MoonlightHttpGateway.BinaryReply =
+            withContext(ioDispatcher) {
+                val host = hostFor(hostId) ?: return@withContext MoonlightHttpGateway.BinaryReply(0, ByteArray(0))
+                val url = appAsset(host.address, host.httpsPort, deviceIdentity.deviceId, appId)
+                gateway.getHttpsBytes(url, host.id)
+            }
+
+        /** Updates native Moonlight decoder frame pacing locally (zero network round-trip). */
+        fun setLocalPicturePacing(
+            hostId: String,
+            pacing: StreamFramePacing,
+        ) {
+            _connections.value[hostId]?.setPicturePacing(pacing.nativeCode)
+        }
+
+        /** Launches or resumes a full Moonlight play stream with D-103 resolved stream settings. */
+        suspend fun playAppStream(
+            hostId: String,
+            appId: String,
+            appName: String,
+            resolved: ResolvedStreamSettings,
+            device: ViewerDeviceSource,
+        ): Boolean =
+            withContext(ioDispatcher) {
+                val host = hostFor(hostId) ?: return@withContext false
+                val conn = findOrCreate(host)
+                conn.updateHost(host)
+                val info = hostFacts.state.value[hostId]
+                val request = buildMoonlightPlayStreamRequest(host, info, appId, appName, resolved, device)
+                sessionLauncher.openPlayStream(conn, host, request)
+            }
+
+        /** Re-negotiates an active Moonlight stream mid-session via `/resume` + RTSP `ANNOUNCE`. */
+        suspend fun reconfigureLiveStream(
+            hostId: String,
+            resolved: ResolvedStreamSettings,
+            device: ViewerDeviceSource,
+        ): Boolean =
+            withContext(ioDispatcher) {
+                val host = hostFor(hostId) ?: return@withContext false
+                val conn = _connections.value[hostId] ?: return@withContext false
+                val appId = conn.sessionAppId ?: store.get(hostId)?.lastAppId ?: return@withContext false
+                val appName = conn.sessionAppName ?: store.get(hostId)?.lastAppName.orEmpty()
+                val info = hostFacts.state.value[hostId]
+                val request = buildMoonlightPlayStreamRequest(host, info, appId, appName, resolved, device)
+                sessionLauncher.reconfigurePlayStream(conn, host, request)
+            }
 
         private inner class PairingCallbacksImpl : MoonlightPairingCallbacks {
             override fun keepFirstUniqueId(

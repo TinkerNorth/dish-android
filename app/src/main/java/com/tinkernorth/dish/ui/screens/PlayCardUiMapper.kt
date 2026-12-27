@@ -119,6 +119,11 @@ internal fun playCardUiFor(
     val disabledStatusWords = if (facts.tilesEnabled) null else statusUi.label
     val bar = buildPlayCardBarUi(context, pcName, facts, disabledStatusWords)
     val noAppsLine = facts.noAppsLine?.let { resolveNoAppsLineText(context, it, row) }
+    val appsById =
+        buildMap {
+            for (app in rememberedApps) put(app.id, app)
+            screen?.state?.apps?.forEach { put(it.id, it) }
+        }
 
     return DishPlayCardUi(
         id = row.summary.id,
@@ -131,7 +136,19 @@ internal fun playCardUiFor(
         statusDeviceName = (facts.status as? PlayCardStatus.OnTv)?.tvName,
         statusTailMuted = tailMuted,
         spokenCardLabel = "${context.getString(R.string.dish_play)}, $pcName, $where, $spokenStatus",
-        tiles = facts.tiles.map { playTileUiFor(context, it, pcName, facts.playsOn, disabledStatusWords) }.toDishList(),
+        tiles =
+            facts.tiles
+                .map {
+                    playTileUiFor(
+                        context = context,
+                        tile = it,
+                        hostId = row.summary.id,
+                        app = appsById[it.id],
+                        pcName = pcName,
+                        playsOn = facts.playsOn,
+                        disabledReason = disabledStatusWords,
+                    )
+                }.toDishList(),
         knownTileNames = knownTileNamesFor(context),
         soundAction = bar.soundAction,
         stopAction = bar.stopAction,
@@ -236,6 +253,8 @@ private fun buildPlayCardBarUi(
 private fun playTileUiFor(
     context: Context,
     tile: PlayCardTileFact,
+    hostId: String,
+    app: ScreenApp?,
     pcName: String,
     playsOn: PlayTileDestination,
     disabledReason: String?,
@@ -265,6 +284,8 @@ private fun playTileUiFor(
             else -> null
         }
     val spokenState = listOfNotNull(runWords, disabledReason).joinToString(separator = ", ").ifEmpty { null }
+    val hasArt = !tile.isAllApps && (app?.hasArt == true || app?.art?.cover?.available == true)
+    val artEtag = app?.art?.cover?.etag ?: app?.artEtag
     return DishPlayTileUi(
         id = tile.id,
         label = label,
@@ -276,6 +297,9 @@ private fun playTileUiFor(
         enabled = tile.enabled,
         spokenLabel = spokenLabel,
         spokenState = spokenState,
+        hostId = hostId,
+        hasArt = hasArt,
+        artEtag = artEtag,
     )
 }
 

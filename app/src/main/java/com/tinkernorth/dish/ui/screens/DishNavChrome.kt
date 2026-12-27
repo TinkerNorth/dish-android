@@ -160,6 +160,7 @@ private fun DishChromeBody(
                 snackbarHostState = snackbarHostState,
                 onSelectPlace = onSelectPlace,
                 content = content,
+                inAppLibrary = LocalHandheldLibraryContext.current,
             )
         metrics.navChromeKind == DishNavChromeKind.NAVIGATION_RAIL ->
             DishRailShell(

@@ -3,11 +3,14 @@
 
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 
 #include <media/NdkMediaCodec.h>
 
+#include "picture_config_mailbox.h"
 #include "picture_thread.h"
 
 namespace dish_screen {
@@ -21,6 +24,8 @@ struct PictureFormat {
     uint32_t maxFrameBytes = 0;
     bool hdr10 = false;
     bool allowHdr10 = false;
+    bool hasHdrStaticInfo = false;
+    std::array<uint8_t, HDR_STATIC_INFO_BYTES> hdrStaticInfo{};
 };
 
 // The platform's decoder of a stream's picture: how it is configured and what is done with its
@@ -42,6 +47,7 @@ class PlatformCodec {
     }
     bool moveTo(ANativeWindow* window);
     bool setHdr10(bool hdr10) noexcept;
+    bool setHdrStaticInfo(const uint8_t* data, size_t len) noexcept;
     bool decode(int32_t input, const ReadyFrame& frame);
     bool release(int32_t output, bool show);
     // Each does nothing where there is no codec.

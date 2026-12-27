@@ -6,6 +6,7 @@ import android.Manifest
 import android.content.Intent
 import android.graphics.PixelFormat
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -53,26 +54,33 @@ import com.tinkernorth.dish.core.net.moonlight.MoonlightHost
 import com.tinkernorth.dish.databinding.ActivityMainBinding
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.overlay.GamepadActivityHost
+import com.tinkernorth.dish.repository.AppArtRepository
 import com.tinkernorth.dish.source.bluetooth.BluetoothGamepadRegistry
 import com.tinkernorth.dish.source.connection.ConnectionEvent
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
+import com.tinkernorth.dish.source.connection.SatelliteScreenApi
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionEvent
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.connection.resolveServerById
 import com.tinkernorth.dish.source.inputrate.FrameworkInputTimingStore
 import com.tinkernorth.dish.source.notification.DishNotifications
 import com.tinkernorth.dish.source.screen.ScreenController
+import com.tinkernorth.dish.source.screen.ViewerDeviceSource
 import com.tinkernorth.dish.source.store.DimTimeoutStore
+import com.tinkernorth.dish.source.store.MoonlightHostFactsStore
 import com.tinkernorth.dish.source.store.OnboardingPreferenceStore
 import com.tinkernorth.dish.source.store.SatelliteHostFeaturesStore
+import com.tinkernorth.dish.source.store.StreamSettingsRepository
 import com.tinkernorth.dish.source.system.BackgroundPlayLedger
 import com.tinkernorth.dish.source.system.BluetoothPermissionStateObserver
+import com.tinkernorth.dish.source.system.HandheldFormFactor
 import com.tinkernorth.dish.source.system.PERMISSION
 import com.tinkernorth.dish.source.system.StoppedInBackground
 import com.tinkernorth.dish.source.system.TvFormFactor
 import com.tinkernorth.dish.source.system.requestPinPcShortcut
 import com.tinkernorth.dish.source.update.UpdateNotices
 import com.tinkernorth.dish.source.usb.UsbGamepadManager
+import com.tinkernorth.dish.ui.common.AppArtLoader
 import com.tinkernorth.dish.ui.common.DishNavigator
 import com.tinkernorth.dish.ui.common.FoldAwareSession
 import com.tinkernorth.dish.ui.common.LowPowerDims
@@ -104,6 +112,7 @@ import com.tinkernorth.dish.ui.screens.MainShellComposeSources
 import com.tinkernorth.dish.ui.screens.MainShellController
 import com.tinkernorth.dish.ui.screens.MainShellDeps
 import com.tinkernorth.dish.ui.screens.MainShellNavigationViewModel
+import com.tinkernorth.dish.ui.screens.MainShellStreamDeps
 import com.tinkernorth.dish.ui.screens.MainShellViewModels
 import com.tinkernorth.dish.ui.screens.PlaySessionCoordinator
 import com.tinkernorth.dish.ui.screens.PlayUiEvent
@@ -199,6 +208,18 @@ class MainActivity :
     @Inject lateinit var playSession: PlaySessionCoordinator
 
     @Inject lateinit var tvFormFactor: TvFormFactor
+
+    @Inject lateinit var handheldFormFactor: HandheldFormFactor
+
+    @Inject lateinit var streamSettingsRepository: StreamSettingsRepository
+
+    @Inject lateinit var viewerDeviceSource: ViewerDeviceSource
+
+    @Inject lateinit var appArtRepository: AppArtRepository
+
+    @Inject lateinit var satelliteScreenApi: SatelliteScreenApi
+
+    @Inject lateinit var moonlightHostFacts: MoonlightHostFactsStore
 
     private lateinit var gamepadHost: GamepadActivityHost
     private lateinit var streamTile: StreamTileController
@@ -321,12 +342,22 @@ class MainActivity :
                 updateNotices = updateNotices,
                 snackbarHostState = snackbarHostState,
             )
+        val streamDeps =
+            MainShellStreamDeps(
+                streamSettings = streamSettingsRepository,
+                viewerDeviceSource = viewerDeviceSource,
+                appArtLoader = AppArtLoader(appArtRepository),
+                satelliteScreenApi = satelliteScreenApi,
+                moonlightHostFacts = moonlightHostFacts,
+                handheldFormFactor = handheldFormFactor,
+            )
         binding.composeMainShell.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
         binding.composeMainShell.setContent {
             MainShellComposeRoot(
                 sources = sources,
                 onFirstStateRendered = ::onFirstComposeFrame,
                 posture = foldAwareSession.posture,
+                streamDeps = streamDeps,
             )
         }
     }
@@ -505,6 +536,7 @@ class MainActivity :
     override fun onStart() {
         super.onStart()
         shellStarted = true
+        viewerDeviceSource.observeDisplay(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else null)
         foregroundDiscovery.setMainActivityShellState(
             started = true,
             onConnectionsTab = shellNavViewModel.state.value.place == DishPlace.CONNECTIONS,

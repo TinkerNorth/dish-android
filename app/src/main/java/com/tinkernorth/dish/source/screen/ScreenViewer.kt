@@ -61,6 +61,9 @@ data class ViewerStatus(
     val numbers: ViewerNumbers = ViewerNumbers(),
     // True when the most recent completed video frame carried VIDEO_FLAG_HDR10.
     val hdr10Active: Boolean = false,
+    // Live decoded output dimensions reported by MediaCodec onFormat (0 until reported).
+    val outputWidth: Int = 0,
+    val outputHeight: Int = 0,
 )
 
 class HardwareCursorState {
@@ -147,6 +150,9 @@ interface ScreenViewer {
     fun open(offer: ViewerOffer): Boolean
 
     fun setSound(on: Boolean)
+
+    // Updates live picture pacing mode (0 = lowest latency, 1 = balanced, 2 = smooth).
+    fun setPicturePacing(pacingCode: Int) = Unit
 
     // Releases video buffers and stops the picture thread when a kept stream drops its picture
     // while continuing sound-only playback.

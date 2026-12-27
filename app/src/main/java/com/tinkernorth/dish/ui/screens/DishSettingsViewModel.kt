@@ -13,10 +13,13 @@ import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.CapabilityComposer
 import com.tinkernorth.dish.core.model.Feature
 import com.tinkernorth.dish.core.model.SlotCapabilities
+import com.tinkernorth.dish.core.model.StreamQuickSettings
 import com.tinkernorth.dish.source.controllerdb.ControllerDbStatus
 import com.tinkernorth.dish.source.controllerdb.ControllerDbUpdater
 import com.tinkernorth.dish.source.notification.NotificationAccess
 import com.tinkernorth.dish.source.notification.NotificationAccessSource
+import com.tinkernorth.dish.source.screen.PanelFacts
+import com.tinkernorth.dish.source.screen.formatPanelAutoSummary
 import com.tinkernorth.dish.source.store.CrashReportingStore
 import com.tinkernorth.dish.source.store.DeviceNameStore
 import com.tinkernorth.dish.source.store.DimTimeout
@@ -27,11 +30,14 @@ import com.tinkernorth.dish.source.store.GlobalLightBarMode
 import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.store.LeaveBehaviorStore
 import com.tinkernorth.dish.source.store.NotificationAskStore
+import com.tinkernorth.dish.source.store.StreamSettingsRepository
 import com.tinkernorth.dish.source.store.ThemeMode
 import com.tinkernorth.dish.source.store.ThemePreferenceStore
 import com.tinkernorth.dish.source.store.UsbDefaultPath
 import com.tinkernorth.dish.source.store.UsbDefaultPathStore
 import com.tinkernorth.dish.source.store.UsbInputPreferences
+import com.tinkernorth.dish.source.system.HandheldFormFactor
+import com.tinkernorth.dish.source.system.LayoutModePreference
 import com.tinkernorth.dish.source.system.TileSupport
 import com.tinkernorth.dish.source.system.tileSupportFor
 import com.tinkernorth.dish.source.update.UpdateNoticePhase
@@ -65,17 +71,60 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class SettingsStores
+class SettingsStores {
+    val deviceName: DeviceNameStore
+    val theme: ThemePreferenceStore
+    val globalFeatures: GlobalFeatureSettingsStore
+    val dimTimeout: DimTimeoutStore
+    val leaveBehavior: LeaveBehaviorStore
+    val usbDefaultPath: UsbDefaultPathStore
+    val crashReporting: CrashReportingStore
+    val streamSettings: StreamSettingsRepository?
+    val handheldFormFactor: HandheldFormFactor?
+
     @Inject
     constructor(
-        val deviceName: DeviceNameStore,
-        val theme: ThemePreferenceStore,
-        val globalFeatures: GlobalFeatureSettingsStore,
-        val dimTimeout: DimTimeoutStore,
-        val leaveBehavior: LeaveBehaviorStore,
-        val usbDefaultPath: UsbDefaultPathStore,
-        val crashReporting: CrashReportingStore,
-    )
+        deviceName: DeviceNameStore,
+        theme: ThemePreferenceStore,
+        globalFeatures: GlobalFeatureSettingsStore,
+        dimTimeout: DimTimeoutStore,
+        leaveBehavior: LeaveBehaviorStore,
+        usbDefaultPath: UsbDefaultPathStore,
+        crashReporting: CrashReportingStore,
+        streamSettings: StreamSettingsRepository,
+        handheldFormFactor: HandheldFormFactor,
+    ) {
+        this.deviceName = deviceName
+        this.theme = theme
+        this.globalFeatures = globalFeatures
+        this.dimTimeout = dimTimeout
+        this.leaveBehavior = leaveBehavior
+        this.usbDefaultPath = usbDefaultPath
+        this.crashReporting = crashReporting
+        this.streamSettings = streamSettings
+        this.handheldFormFactor = handheldFormFactor
+    }
+
+    internal constructor(
+        deviceName: DeviceNameStore,
+        theme: ThemePreferenceStore,
+        globalFeatures: GlobalFeatureSettingsStore,
+        dimTimeout: DimTimeoutStore,
+        leaveBehavior: LeaveBehaviorStore,
+        usbDefaultPath: UsbDefaultPathStore,
+        crashReporting: CrashReportingStore,
+    ) {
+        this.deviceName = deviceName
+        this.theme = theme
+        this.globalFeatures = globalFeatures
+        this.dimTimeout = dimTimeout
+        this.leaveBehavior = leaveBehavior
+        this.usbDefaultPath = usbDefaultPath
+        this.crashReporting = crashReporting
+        this.streamSettings = null
+        this.handheldFormFactor = null
+    }
+}
 
 @Singleton
 class SettingsPlatformServices
@@ -120,6 +169,8 @@ class DishSettingsViewModel
 
         val themeMode: StateFlow<ThemeMode> get() = stores.theme.state
         val deviceName: StateFlow<String> get() = stores.deviceName.state
+        val layoutMode: StateFlow<LayoutModePreference> =
+            stores.handheldFormFactor?.state ?: MutableStateFlow(LayoutModePreference.AUTO)
         val canFloatTile: Boolean get() = cachedTileSupport.canFloat
 
         val ui: StateFlow<SettingsScreenUi> =
@@ -148,16 +199,29 @@ class DishSettingsViewModel
                     notificationsRoute,
                     ::InputAndDiagSlice,
                 )
+            val streamAndLayoutFlow =
+                combine(
+                    stores.streamSettings?.globalState ?: MutableStateFlow(StreamQuickSettings()),
+                    stores.streamSettings?.panelState ?: MutableStateFlow(PanelFacts(1920, 1080, 60)),
+                    layoutMode,
+                    ::StreamAndLayoutSlice,
+                )
             val padFeaturesFlow =
                 services.capabilityComposer.state
                     .map(::anyPadFeaturesFor)
                     .distinctUntilChanged()
+            val statusAndPadFlow =
+                combine(
+                    services.updateNotices.status,
+                    services.controllerDbUpdater.status,
+                    padFeaturesFlow,
+                    ::StatusAndPadSlice,
+                )
             return combine(
                 prefsFlow,
                 inputAndDiagFlow,
-                services.updateNotices.status,
-                services.controllerDbUpdater.status,
-                padFeaturesFlow,
+                streamAndLayoutFlow,
+                statusAndPadFlow,
                 ::buildUi,
             ).distinctUntilChanged()
                 .flowOn(computeDispatcher)
@@ -173,6 +237,18 @@ class DishSettingsViewModel
         fun resetDeviceName() = stores.deviceName.resetToDefault()
 
         fun setThemeMode(mode: ThemeMode) = stores.theme.setMode(mode)
+
+        fun setLayoutMode(mode: LayoutModePreference) {
+            stores.handheldFormFactor?.setPreference(mode)
+        }
+
+        fun setGlobalStreamSettings(settings: StreamQuickSettings) {
+            stores.streamSettings?.globalStore?.update(settings)
+        }
+
+        fun resetGlobalStreamSettings() {
+            stores.streamSettings?.globalStore?.reset()
+        }
 
         fun setGlobalMotion(enabled: Boolean) = stores.globalFeatures.setMotionEnabled(enabled)
 
@@ -208,10 +284,12 @@ class DishSettingsViewModel
         private fun buildUi(
             prefs: PrefsSlice,
             input: InputAndDiagSlice,
-            updateStatus: UpdateNoticeStatus,
-            dbStatus: ControllerDbStatus,
-            padFeatures: AnyPadFeatureFlags,
+            streamAndLayout: StreamAndLayoutSlice,
+            statusAndPad: StatusAndPadSlice,
         ): SettingsScreenUi {
+            val updateStatus = statusAndPad.updateStatus
+            val dbStatus = statusAndPad.dbStatus
+            val padFeatures = statusAndPad.padFeatures
             val tile = cachedTileSupport
             val shownLeave = leaveBehaviorShown(prefs.leaveBehavior, tile)
             val notifRow = notificationsRowFor(input.notificationAccess, input.notificationsRoute)
@@ -219,10 +297,24 @@ class DishSettingsViewModel
             val updateBody =
                 updateLine.versionArg?.let { context.getString(updateLine.body, it) } ?: context.getString(updateLine.body)
             val ask = TIP_OFFER as? TipOffer.Ask
+            val panel = streamAndLayout.panel
+            val autoDisplaySummary =
+                context.getString(
+                    R.string.dish_auto_resolved_s,
+                    formatPanelAutoSummary(
+                        panel = panel,
+                        hdr10Label = context.getString(R.string.dish_hdr10),
+                        sdrLabel = context.getString(R.string.dish_sdr),
+                    ),
+                )
             return SettingsScreenUi(
                 deviceName = prefs.deviceName,
                 defaultDeviceName = stores.deviceName.defaultName,
                 themeMode = prefs.themeMode,
+                layoutMode = streamAndLayout.layoutMode,
+                globalStreamSettings = streamAndLayout.globalStreamSettings,
+                autoDisplaySummary = autoDisplaySummary,
+                supportedRefreshPresetsHz = refreshPresetsForPanel(panel.refreshHz, panel.supportedRefreshRatesHz),
                 globalFeatures = prefs.globalFeatures,
                 anyPadHasMotion = padFeatures.motion,
                 anyPadHasRumble = padFeatures.rumble,
@@ -285,6 +377,18 @@ class DishSettingsViewModel
             val crashReporting: Boolean,
             val notificationAccess: NotificationAccess,
             val notificationsRoute: NotificationsRoute,
+        )
+
+        private data class StreamAndLayoutSlice(
+            val globalStreamSettings: StreamQuickSettings,
+            val panel: PanelFacts,
+            val layoutMode: LayoutModePreference,
+        )
+
+        private data class StatusAndPadSlice(
+            val updateStatus: UpdateNoticeStatus,
+            val dbStatus: ControllerDbStatus,
+            val padFeatures: AnyPadFeatureFlags,
         )
 
         private companion object {

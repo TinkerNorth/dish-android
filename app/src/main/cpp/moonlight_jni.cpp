@@ -119,6 +119,8 @@ enum MlReadingSlot : uint8_t {
     ML_DECODE_US,
     ML_RENDER_US,
     ML_HDR10_ACTIVE,
+    ML_OUTPUT_WIDTH,
+    ML_OUTPUT_HEIGHT,
     ML_READING_COUNT,
 };
 
@@ -301,6 +303,30 @@ JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_MoonlightNative_setSou
     if (const auto v = viewers().find(handle)) v->setSound(on != JNI_FALSE);
 }
 
+JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_MoonlightNative_setPicturePacing(
+    JNIEnv*, jobject, jint handle, jint pacingCode) {
+    const auto v = viewers().find(handle);
+    if (!v) return;
+    const auto clamped = static_cast<uint8_t>(std::max<jint>(0, std::min<jint>(2, pacingCode)));
+    v->setPicturePacing(static_cast<PacingMode>(clamped));
+}
+
+JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_MoonlightNative_setHdrMode(
+    JNIEnv* env, jobject, jint handle, jboolean enabled, jbyteArray hdrStaticInfo25) {
+    const auto v = viewers().find(handle);
+    if (!v) return;
+    std::array<uint8_t, HDR_STATIC_INFO_BYTES> info{};
+    bool hasInfo = false;
+    if (hdrStaticInfo25 != nullptr &&
+        env->GetArrayLength(hdrStaticInfo25) >= static_cast<jsize>(HDR_STATIC_INFO_BYTES)) {
+        env->GetByteArrayRegion(hdrStaticInfo25, 0, static_cast<jsize>(HDR_STATIC_INFO_BYTES),
+                                reinterpret_cast<jbyte*>(info.data()));
+        hasInfo = env->ExceptionCheck() == JNI_FALSE;
+    }
+    v->setHdrMode(enabled != JNI_FALSE, hasInfo ? info.data() : nullptr,
+                  hasInfo ? HDR_STATIC_INFO_BYTES : 0U);
+}
+
 JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_MoonlightNative_readViewer(
     JNIEnv* env, jobject, jint handle, jlongArray into) {
     const auto v = viewers().find(handle);
@@ -321,6 +347,8 @@ JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_MoonlightNative_readVi
     out[ML_DECODE_US] = static_cast<jlong>(r.decodeUs);
     out[ML_RENDER_US] = static_cast<jlong>(r.renderUs);
     out[ML_HDR10_ACTIVE] = r.hdr10Active ? 1 : 0;
+    out[ML_OUTPUT_WIDTH] = static_cast<jlong>(r.outputWidth);
+    out[ML_OUTPUT_HEIGHT] = static_cast<jlong>(r.outputHeight);
     env->SetLongArrayRegion(into, 0, static_cast<jsize>(ML_READING_COUNT), out.data());
 }
 

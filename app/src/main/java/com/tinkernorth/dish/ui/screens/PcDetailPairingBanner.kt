@@ -146,6 +146,16 @@ internal fun LazyListScope.pcDetailOptionalSections(
             PcScreenAndSoundCard(ui = screenAndSound, onIntent = onIntent)
         }
     }
+    if (ui.canConfigureStreamQuality || ui.canOpenLibrary) {
+        item(key = "stream_quality_and_library", contentType = "pc_stream_quality_card") {
+            PcStreamQualityAndLibraryCard(
+                canConfigureStreamQuality = ui.canConfigureStreamQuality,
+                canOpenLibrary = ui.canOpenLibrary,
+                streamQualitySummary = ui.streamQualitySummary,
+                onIntent = onIntent,
+            )
+        }
+    }
     val fingerprint = ui.tofuFingerprint
     if (fingerprint != null) {
         item(key = "security", contentType = "pc_security_card") { securityCard(fingerprint) }

@@ -4,9 +4,28 @@
 package com.tinkernorth.dish.core.model
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonPrimitive
 
 // The bodies of the /api/screen routes. Every field has a default, so a PC that leaves one out or
 // adds one of its own still reads; screenStateOf decides what the app may trust.
+
+@Serializable
+data class ScreenAppArtSlotDto(
+    val available: Boolean = false,
+    val etag: String? = null,
+    val aspect: String? = null,
+)
+
+@Serializable
+data class ScreenAppArtDto(
+    val cover: ScreenAppArtSlotDto? = null,
+    val hero: ScreenAppArtSlotDto? = null,
+    val logo: ScreenAppArtSlotDto? = null,
+    val icon: ScreenAppArtSlotDto? = null,
+)
 
 @Serializable
 data class ScreenAppDto(
@@ -21,6 +40,18 @@ data class ScreenAppDto(
     val source: String? = null,
     val category: String? = null,
     val closable: Boolean = true,
+    // Additive D-104 offline library metadata fields.
+    val sortTitle: String? = null,
+    val installed: Boolean = true,
+    val lastPlayed: Long? = null,
+    val playtimeMinutes: Int? = null,
+    val sizeOnDiskBytes: Long? = null,
+    val releaseYear: Int? = null,
+    val genres: List<String> = emptyList(),
+    val favorite: Boolean = false,
+    val hidden: Boolean = false,
+    val hdrSupported: Boolean = false,
+    val art: JsonElement? = null,
 )
 
 @Serializable
@@ -127,6 +158,7 @@ data class ScreenStateDto(
 
 @Serializable
 data class ScreenLibraryDto(
+    val epoch: Long = 0,
     val apps: List<ScreenAppDto> = emptyList(),
 )
 
@@ -207,6 +239,24 @@ data class ViewerDto(
     val cursor: Boolean? = null,
 )
 
+/**
+ * Satellite Protocol 7 nested `quickSettings` payload for `POST /api/screen` (D-103).
+ * Setting `maxBitrateKbps = 0` resets any active manual bitrate cap back to adaptive Auto.
+ */
+@Serializable
+data class ScreenQuickSettingsDto(
+    val maxWidth: Int? = null,
+    val maxHeight: Int? = null,
+    val maxFps: Int? = null,
+    val maxBitrateKbps: Int? = null,
+    val hdr: String? = null,
+    val codec: String? = null,
+    val chroma: String? = null,
+    val audioChannels: Int? = null,
+    val pacingMode: String? = null,
+    val displayStrategy: String? = null,
+)
+
 @Serializable
 data class ScreenWriteDto(
     val app: String? = null,
@@ -216,13 +266,57 @@ data class ScreenWriteDto(
     val viewer: ViewerDto? = null,
     val sessionMode: String? = null,
     val onGameExit: String? = null,
-    val maxBitrateMbps: Int? = null,
-    val pacing: String? = null,
-    val preferredCodec: String? = null,
-    val preferredHdr: String? = null,
-    val preferredAudioChannels: Int? = null,
-    val targetResolution: String? = null,
+    val quickSettings: ScreenQuickSettingsDto? = null,
 )
+
+/** Converts resolved client stream settings into Satellite Protocol 7's `quickSettings` object. */
+fun ResolvedStreamSettings.toWireQuickSettings(includeAutoResetBitrate: Boolean = false): ScreenQuickSettingsDto {
+    val s = effective
+    val explicitWidth =
+        when (s.resolution) {
+            StreamResolutionPreset.AUTO -> null
+            StreamResolutionPreset.NATIVE -> targetWidth
+            else -> s.resolution.width
+        }
+    val explicitHeight =
+        when (s.resolution) {
+            StreamResolutionPreset.AUTO -> null
+            StreamResolutionPreset.NATIVE -> targetHeight
+            else -> s.resolution.height
+        }
+    val maxFps = s.refreshRateHz.takeIf { it > 0 }
+    val maxBitrateKbps =
+        when {
+            s.bitrateMbps > 0 -> s.bitrateMbps * 1000
+            includeAutoResetBitrate -> 0
+            else -> null
+        }
+    val hdrWire =
+        when (s.hdr) {
+            StreamHdrPreference.AUTO -> "auto"
+            StreamHdrPreference.ON -> "hdr10"
+            StreamHdrPreference.OFF -> "sdr"
+        }
+    val codecWire = s.codec.takeIf { it != StreamCodecPreference.AUTO }?.wire
+    val displayStratWire =
+        when {
+            s.displayStrategy != StreamDisplayStrategyPreference.AUTO -> s.displayStrategy.wire
+            includeAutoResetBitrate -> StreamDisplayStrategyPreference.AUTO.wire
+            else -> null
+        }
+    return ScreenQuickSettingsDto(
+        maxWidth = explicitWidth,
+        maxHeight = explicitHeight,
+        maxFps = maxFps,
+        maxBitrateKbps = maxBitrateKbps,
+        hdr = hdrWire,
+        codec = codecWire,
+        chroma = s.chroma.wire,
+        audioChannels = s.audioChannels.channels,
+        pacingMode = s.pacing.wire,
+        displayStrategy = displayStratWire,
+    )
+}
 
 const val PLACE_NONE = "none"
 const val PLACE_SELF = "self"
@@ -250,20 +344,80 @@ private fun soundOf(dto: ScreenSoundDto) =
 private fun endedViewingOf(dto: EndedViewingDto) =
     EndedViewing(endReasonOf(dto.reason), EndedPart.entries.firstOrNull { it.wire == dto.what }, dto.app, dto.epoch)
 
-private fun screenAppOf(dto: ScreenAppDto) =
-    ScreenApp(
+private fun artSlotFromJson(element: JsonElement?): ScreenAppArtSlot? {
+    val obj = element as? JsonObject ?: return null
+    val available = obj["available"]?.jsonPrimitive?.booleanOrNull == true
+    val etag =
+        obj["etag"]
+            ?.jsonPrimitive
+            ?.takeIf { it.isString }
+            ?.content
+            ?.takeIf(String::isNotBlank)
+    val aspect =
+        obj["aspect"]
+            ?.jsonPrimitive
+            ?.takeIf { it.isString }
+            ?.content
+            ?.takeIf(String::isNotBlank)
+    return if (available) ScreenAppArtSlot(available = true, etag = etag, aspect = aspect) else null
+}
+
+private fun screenAppArtOf(
+    element: JsonElement?,
+    legacyHasArt: Boolean,
+    legacyEtag: String?,
+): ScreenAppArt? {
+    val cleanEtag = legacyEtag?.takeIf(String::isNotBlank)
+    val obj = element as? JsonObject
+    if (obj == null) {
+        return if (legacyHasArt) {
+            ScreenAppArt(cover = ScreenAppArtSlot(available = true, etag = cleanEtag, aspect = "2:3"))
+        } else {
+            null
+        }
+    }
+    val cover =
+        artSlotFromJson(obj["cover"])
+            ?: if (legacyHasArt) ScreenAppArtSlot(available = true, etag = cleanEtag, aspect = "2:3") else null
+    val hero = artSlotFromJson(obj["hero"])
+    val logo = artSlotFromJson(obj["logo"])
+    val icon = artSlotFromJson(obj["icon"])
+    val hasPrimary = cover != null || hero != null
+    val hasSecondary = logo != null || icon != null
+    if (!hasPrimary && !hasSecondary) return null
+    return ScreenAppArt(cover = cover, hero = hero, logo = logo, icon = icon)
+}
+
+private fun screenAppOf(dto: ScreenAppDto): ScreenApp {
+    val art = screenAppArtOf(dto.art, dto.hasArt, dto.artEtag)
+    val hasCoverOrHero = dto.hasArt || art?.cover?.available == true || art?.hero?.available == true
+    val coverAvailable = hasCoverOrHero || art?.icon?.available == true
+    val coverEtag = dto.artEtag?.takeIf(String::isNotBlank) ?: art?.cover?.etag ?: art?.hero?.etag
+    return ScreenApp(
         id = dto.id,
         kind = screenAppKindOf(dto.kind),
         name = dto.name,
         running = dto.running,
         closing = dto.closing,
         closeState = dto.closeState,
-        hasArt = dto.hasArt,
-        artEtag = dto.artEtag?.takeIf { it.isNotBlank() },
+        hasArt = coverAvailable,
+        artEtag = coverEtag,
         source = dto.source?.takeIf { it.isNotBlank() },
         category = dto.category?.takeIf { it.isNotBlank() },
         closable = dto.closable,
+        sortTitle = dto.sortTitle?.takeIf(String::isNotBlank),
+        installed = dto.installed,
+        lastPlayed = dto.lastPlayed?.takeIf { it > 0L },
+        playtimeMinutes = dto.playtimeMinutes?.takeIf { it >= 0 },
+        sizeOnDiskBytes = dto.sizeOnDiskBytes?.takeIf { it > 0L },
+        releaseYear = dto.releaseYear?.takeIf { it > 0 },
+        genres = dto.genres.filter(String::isNotBlank),
+        favorite = dto.favorite,
+        hidden = dto.hidden,
+        hdrSupported = dto.hdrSupported,
+        art = art,
     )
+}
 
 internal fun screenStateOf(dto: ScreenStateDto): ScreenState =
     ScreenState(
@@ -278,7 +432,7 @@ internal fun screenStateOf(dto: ScreenStateDto): ScreenState =
     )
 
 internal fun screenLibraryOf(dto: ScreenLibraryDto): ScreenLibrary =
-    ScreenLibrary(apps = dto.apps.filter { it.id.isNotEmpty() }.map(::screenAppOf))
+    ScreenLibrary(apps = dto.apps.filter { it.id.isNotEmpty() && !it.hidden }.map(::screenAppOf))
 
 internal fun castTargetsOf(dto: CastTargetsDto): CastTargets =
     CastTargets(dto.searching, dto.targets.filter { it.id.isNotEmpty() }.map { CastTarget(it.id, it.name, it.model) })

@@ -7,6 +7,8 @@ import android.util.Log
 import android.view.Surface
 import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.core.input.WBUTTON_MIC_MUTE
+import com.tinkernorth.dish.core.model.StreamFramePacing
+import com.tinkernorth.dish.core.model.StreamHdrProfile
 import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.core.net.moonlight.BTN_TOUCHPAD
 import com.tinkernorth.dish.core.net.moonlight.FIRST_FINGER
@@ -123,6 +125,8 @@ class MoonlightConnection(
     @Volatile private var pendingSurface: Surface? = null
 
     @Volatile private var pendingSoundOn: Boolean = true
+
+    @Volatile private var pendingPacingCode: Int = StreamFramePacing.BALANCED.nativeCode
 
     private val padLock = Any()
 
@@ -281,7 +285,13 @@ class MoonlightConnection(
         mediaViewer = viewer
         activeVideo = video
         viewer.setSound(pendingSoundOn)
+        viewer.setPicturePacing(pendingPacingCode)
         pendingSurface?.let(viewer::setSurface)
+    }
+
+    fun setPicturePacing(pacingCode: Int) {
+        pendingPacingCode = pacingCode
+        mediaViewer?.setPicturePacing(pacingCode)
     }
 
     fun stopMediaViewer() {
@@ -650,8 +660,17 @@ class MoonlightConnection(
     }
 
     fun dispatchFeedback(event: MoonlightEvent) {
-        if (event is MoonlightEvent.MotionRequest) {
-            motionGate.onMotionRequest(event.controllerNumber, event.reportRateHz, event.motionType)
+        when (event) {
+            is MoonlightEvent.MotionRequest ->
+                motionGate.onMotionRequest(event.controllerNumber, event.reportRateHz, event.motionType)
+            is MoonlightEvent.HdrMode -> {
+                mediaViewer?.setHdrMode(event.enabled, event.hdrStaticInfo25)
+                activeVideo =
+                    activeVideo?.copy(
+                        hdr = if (event.enabled) StreamHdrProfile.HDR10 else StreamHdrProfile.SDR,
+                    )
+            }
+            else -> Unit
         }
         onFeedback(event)
     }

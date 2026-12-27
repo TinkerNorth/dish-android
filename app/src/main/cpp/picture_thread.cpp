@@ -31,9 +31,10 @@ int64_t threadCpuTimeNs() noexcept {
 
 PictureThread::PictureThread(DecoderLink& link, ViewerCounters& counters, const StreamClock& clock,
                              WindowMailbox& windows, std::unique_ptr<PictureDecoder> decoder,
-                             DecoderLadder& ladder, const uint32_t targetFps)
+                             DecoderLadder& ladder, const uint32_t targetFps,
+                             PictureConfigMailbox* const config)
     : link_(link), counters_(counters), clock_(clock), windows_(windows),
-      decoder_(std::move(decoder)), ladder_(ladder),
+      decoder_(std::move(decoder)), ladder_(ladder), config_(config),
       targetFrameNs_(NS_PER_SECOND / static_cast<int64_t>(std::max(targetFps, MIN_ADPF_FPS))) {}
 
 PictureThread::~PictureThread() { stop(); }
@@ -58,6 +59,8 @@ void PictureThread::stop() {
 
 bool PictureThread::hasWork() const noexcept {
     if (stopping_.load(std::memory_order_seq_cst) || windows_.hasNews()) return true;
+    if (config_ != nullptr && config_->hasNews(lastConfigSeq_)) return true;
+    if (events_.formatSeq.load(std::memory_order_acquire) != lastFormatSeq_) return true;
     if (events_.hasFailed.load(std::memory_order_seq_cst) || !events_.outputs.empty()) return true;
     if (mayStart()) return true;
     const size_t ready = link_.ready.depth();
@@ -83,6 +86,8 @@ void PictureThread::run() noexcept {
         const bool hadWork = !events_.outputs.empty() || !link_.ready.empty();
         const int64_t cpuStartNs = hadWork ? threadCpuTimeNs() : 0;
         takeWindow();
+        applyConfig();
+        applyFormatNews();
         if (events_.hasFailed.load(std::memory_order_seq_cst)) endRun(Ending::Failed);
         showNewest();
         if (running_ && load_.hasStopped(clock_.nowUs())) endRun(Ending::Stopped);
@@ -99,6 +104,47 @@ void PictureThread::run() noexcept {
     stopDecoder();
     adpf_.close();
     windows_.endReading(window_);
+}
+
+void PictureThread::applyConfig() noexcept {
+    if (config_ == nullptr) return;
+    PictureConfig cfg{};
+    if (!config_->tryRead(lastConfigSeq_, cfg)) return;
+    pacingMode_ = cfg.pacing;
+    hdrOverride_ = cfg.hdrOverride;
+    bool needsReconfigure = false;
+    if (cfg.hasHdrStaticInfo) {
+        needsReconfigure =
+            decoder_->setHdrStaticInfo(cfg.hdrStaticInfo.data(), cfg.hdrStaticInfo.size()) ||
+            needsReconfigure;
+    } else if (hdrOverride_ == HdrOverrideMode::ForceSdr) {
+        needsReconfigure = decoder_->setHdrStaticInfo(nullptr, 0U) || needsReconfigure;
+    }
+    if (hdrOverride_ == HdrOverrideMode::ForceSdr) {
+        counters_.hdr10Active.store(false, std::memory_order_relaxed);
+        needsReconfigure = decoder_->setHdr10(false) || needsReconfigure;
+    } else if (hdrOverride_ == HdrOverrideMode::ForceHdr10) {
+        counters_.hdr10Active.store(true, std::memory_order_relaxed);
+        needsReconfigure = decoder_->setHdr10(true) || needsReconfigure;
+    }
+    if (needsReconfigure && running_) reconfigureForColorimetry();
+}
+
+void PictureThread::applyFormatNews() noexcept {
+    const uint32_t seq = events_.formatSeq.load(std::memory_order_acquire);
+    if (seq == lastFormatSeq_) return;
+    lastFormatSeq_ = seq;
+    const int32_t width = events_.formatWidth.load(std::memory_order_relaxed);
+    const int32_t height = events_.formatHeight.load(std::memory_order_relaxed);
+    if (width > 0 && height > 0) {
+        counters_.outputWidth.store(width, std::memory_order_relaxed);
+        counters_.outputHeight.store(height, std::memory_order_relaxed);
+    }
+    if (events_.formatColorKnown.load(std::memory_order_relaxed) &&
+        hdrOverride_ == HdrOverrideMode::FollowStream) {
+        counters_.hdr10Active.store(events_.formatHdr10.load(std::memory_order_relaxed),
+                                    std::memory_order_relaxed);
+    }
 }
 
 void PictureThread::takeWindow() noexcept {
@@ -129,10 +175,16 @@ void PictureThread::showNewest() noexcept {
     bool isFine = true;
     bool isLast = false;
     bool isNews = false;
+    // In Balanced / Smooth pacing modes, allow a single extra frame to present cleanly when only
+    // 2 outputs are queued together, while dropping any deeper backlog to keep latency bounded.
+    const size_t pacedKeepTail =
+        pacingMode_ == PacingMode::Smooth ? 2U : (pacingMode_ == PacingMode::Balanced ? 1U : 0U);
     while (!isLast) {
         DecoderOutput next;
         isLast = !events_.outputs.tryPop(next);
-        const bool show = isLast && output.isPicture;
+        const bool show =
+            output.isPicture &&
+            (isLast || (pacedKeepTail > 0U && events_.outputs.depth() < pacedKeepTail));
         const uint64_t beforeReleaseUs = output.isPicture ? clock_.nowUs() : 0U;
         isFine = decoder_->release(output.index, show) && isFine;
         if (output.isPicture) {
@@ -170,7 +222,11 @@ void PictureThread::feed() noexcept {
             giveBack(frame);
             continue;
         }
-        if (decoder_->setHdr10(frame.hdr10)) {
+        const bool targetHdr10 =
+            hdrOverride_ == HdrOverrideMode::ForceSdr
+                ? false
+                : (hdrOverride_ == HdrOverrideMode::ForceHdr10 ? true : frame.hdr10);
+        if (decoder_->setHdr10(targetHdr10)) {
             giveBack(frame);
             reconfigureForColorimetry();
             return;

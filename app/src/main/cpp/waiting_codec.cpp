@@ -56,6 +56,9 @@ class PlatformWaitingCodec final : public WaitingCodec {
     }
     bool moveTo(ANativeWindow* window) override { return codec_.moveTo(window); }
     bool setHdr10(const bool hdr10) noexcept override { return codec_.setHdr10(hdr10); }
+    bool setHdrStaticInfo(const uint8_t* data, const size_t len) noexcept override {
+        return codec_.setHdrStaticInfo(data, len);
+    }
     bool decode(const int32_t input, const ReadyFrame& frame) override {
         return codec_.decode(input, frame);
     }

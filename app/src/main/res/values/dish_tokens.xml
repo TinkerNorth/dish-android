@@ -50,6 +50,8 @@
     <color name="dish_session_pill_fill">#29197B39</color>
     <color name="dish_session_pill_text">#FF0C1430</color>
     <color name="dish_mic_chip_live">#FF9C271B</color>
+    <color name="dish_art_scrim">#CC060818</color>
+    <color name="dish_art_on_scrim">#FFE6ECFF</color>
 
     <dimen name="dish_s0">0dp</dimen>
     <dimen name="dish_s1">2dp</dimen>
@@ -140,6 +142,8 @@
     <dimen name="dish_tv_safe_y_android">27dp</dimen>
     <dimen name="dish_tv_drawer_width">380dp</dimen>
     <dimen name="dish_handheld_drawer_width">340dp</dimen>
+    <dimen name="dish_desktop_inspector_width">340dp</dimen>
+    <dimen name="dish_poster_card_min_width">156dp</dimen>
     <item name="dish_opacity_hover" format="float" type="dimen">0.08</item>
     <item name="dish_opacity_pressed" format="float" type="dimen">0.12</item>
     <item name="dish_opacity_dragged" format="float" type="dimen">0.16</item>

@@ -37,6 +37,8 @@ internal fun MainShellController.handlePcDetailPlayIntent(
         PcDetailIntent.SelectSoundWithScreen -> playSession?.onSoundWithScreen(connectionId)
         PcDetailIntent.SelectSoundThisPhone -> playSession?.onSoundHereToggle(connectionId, currentlyOn = false)
         PcDetailIntent.SelectSoundOff -> playSession?.onSoundOff(connectionId)
+        PcDetailIntent.OpenAppLibrary -> openAppLibrary(connectionId)
+        PcDetailIntent.OpenStreamQuality -> openPcStreamQuality(connectionId)
         else -> Unit
     }
 }
@@ -47,7 +49,7 @@ internal fun MainShellController.handlePlayTile(
     connectionsUi: ConnectionsUiState,
 ) {
     if (appId == ALL_APPS_TILE_ID) {
-        requestSelectConnectionAtScreenAndSound(connectionId)
+        openAppLibrary(connectionId)
         return
     }
     val row = knownSatelliteRowForPlay(connectionId, connectionsUi) ?: return
