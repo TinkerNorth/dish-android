@@ -16,8 +16,10 @@ import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
 import com.tinkernorth.dish.source.connection.SatelliteConnection
 import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.SatelliteSessionState
+import com.tinkernorth.dish.source.lights.LightSource
 import com.tinkernorth.dish.source.store.FeedbackActivityStore
 import com.tinkernorth.dish.source.store.FeedbackKind
+import com.tinkernorth.dish.source.store.GlobalFeatureSettingsStore
 import com.tinkernorth.dish.source.store.RumbleEnabledStore
 import io.mockk.Called
 import io.mockk.every
@@ -656,6 +658,18 @@ class RumbleRouterTest {
         assertEquals("expected zero bytes allocated across $RUMBLE_MATH_CYCLES packets", 0L, allocated)
     }
 
+    @Test
+    fun `real RumbleRouter dispatch, dispatchToRoute, and dispatchToSlot allocate nothing per packet`() {
+        val cycle = freshAppInstanceOf(RumbleRouterDispatchCycle::class.java)
+        val run = cycle as Runnable
+        repeat(WARMUP_CYCLES) { run.run() }
+
+        val allocated = fewestAllocatedBytesDuring(MEASURED_RUNS, run::run)
+
+        assertTrue("rumble dispatches ran", (cycle as LongSupplier).asLong > 0L)
+        assertEquals("expected zero bytes allocated across direct RumbleRouter dispatches", 0L, allocated)
+    }
+
     private companion object {
         // The hold a host's trigger level gets.
         const val TRIGGER_HOLD_MS = 1500
@@ -690,4 +704,71 @@ private class RumbleMathCycle :
     }
 
     override fun getAsLong(): Long = checksum
+}
+
+private const val RUMBLE_DISPATCH_CYCLES = 1000
+private const val RUMBLE_DISPATCH_HANDLE = 7
+
+private class CountingHapticExecutor : Executor {
+    var scheduled = 0L
+
+    override fun execute(command: Runnable) {
+        scheduled++
+    }
+}
+
+internal class RumbleRouterDispatchCycle :
+    Runnable,
+    LongSupplier {
+    private val sessions = emptyMap<String, SatelliteConnection>()
+    private val phoneRoute = FeedbackRoute(RumbleTarget.Phone, VIRTUAL_SLOT_ID, LightSource("sat:1", 0))
+    private val staticRoutes =
+        FeedbackRoutes(
+            sessions = sessions,
+            connections = emptyArray(),
+            states = emptyArray(),
+            slots = emptyArray(),
+            handles = IntArray(0),
+            routeHandles = intArrayOf(RUMBLE_DISPATCH_HANDLE),
+            routeControllers = intArrayOf(0),
+            routes = arrayOf(phoneRoute),
+        )
+    private val activity = FeedbackActivityStore()
+    private val executor = CountingHapticExecutor()
+    private val context =
+        mockk<Context>(relaxed = true) {
+            every { getSystemService(any<String>()) } returns null
+            every { getSystemService(any<Class<*>>()) } returns null
+        }
+    private val rumbleEnabled = RumbleEnabledStore(context)
+    private val routeCache = FeedbackRouteCache(FeedbackSessionMapSource { sessions }, staticRoutes)
+    private val router =
+        RumbleRouter(
+            context = context,
+            satellite = mockk(relaxed = true),
+            native = PhysicalInputNative(),
+            rumbleEnabled = rumbleEnabled,
+            feedbackActivity = activity,
+            sdkInt = Build.VERSION_CODES.S,
+            globalFeatures = GlobalFeatureSettingsStore(null),
+            hapticExecutor = executor,
+            routes = routeCache,
+        )
+
+    init {
+        // Warm per-slot FeedbackActivityStore bucket once (attach time).
+        router.dispatch(RUMBLE_DISPATCH_HANDLE, 0, 10_000, 5_000, 100)
+    }
+
+    override fun run() {
+        repeat(RUMBLE_DISPATCH_CYCLES) { i ->
+            val strong = (i * 31) and 0xFFFF
+            val weak = (i * 17) and 0xFFFF
+            router.dispatch(RUMBLE_DISPATCH_HANDLE, 0, strong, weak, 120)
+            router.dispatchToRoute(phoneRoute, strong, weak, 120)
+            router.dispatchToSlot(VIRTUAL_SLOT_ID, strong, weak, 120)
+        }
+    }
+
+    override fun getAsLong(): Long = executor.scheduled
 }

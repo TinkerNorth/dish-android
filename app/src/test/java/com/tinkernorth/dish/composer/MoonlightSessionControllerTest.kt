@@ -548,8 +548,8 @@ class MoonlightSessionControllerTest {
 
             conn.dispatchFeedback(MoonlightEvent.Rumble(controllerNumber = 1, lowFrequency = 65535, highFrequency = 1000))
 
-            verify(exactly = 1) { rumble.dispatchToSlot("pad-b", 65535, 1000, any()) }
-            verify(exactly = 0) { rumble.dispatchToSlot("pad-a", any(), any(), any()) }
+            verify(exactly = 1) { rumble.dispatchToRoute(match { it.slotId == "pad-b" }, 65535, 1000, any()) }
+            verify(exactly = 0) { rumble.dispatchToRoute(match { it.slotId == "pad-a" }, any(), any(), any()) }
         }
 
     @Test
@@ -571,10 +571,17 @@ class MoonlightSessionControllerTest {
             conn.dispatchFeedback(MoonlightEvent.RumbleTriggers(controllerNumber = 0, left = 1234, right = 4321))
             conn.dispatchFeedback(MoonlightEvent.RgbLed(controllerNumber = 1, red = 10, green = 20, blue = 30))
 
-            verify(exactly = 1) { feedback.dispatchTriggerRumbleToSlot("pad-a", 1234, 4321) }
-            verify(exactly = 0) { feedback.dispatchTriggerRumbleToSlot("pad-b", any(), any()) }
-            verify(exactly = 1) { feedback.dispatchLightbarToSlot("pad-b", LightSource(conn.id, 1), 10, 20, 30) }
-            verify(exactly = 0) { feedback.dispatchLightbarToSlot("pad-a", any(), any(), any(), any()) }
+            verify(exactly = 1) { feedback.dispatchTriggerRumbleToRoute(match { it.slotId == "pad-a" }, 1234, 4321) }
+            verify(exactly = 0) { feedback.dispatchTriggerRumbleToRoute(match { it.slotId == "pad-b" }, any(), any()) }
+            verify(exactly = 1) {
+                feedback.dispatchLightbarToRoute(
+                    match { it.slotId == "pad-b" && it.lightSource == LightSource(conn.id, 1) },
+                    10,
+                    20,
+                    30,
+                )
+            }
+            verify(exactly = 0) { feedback.dispatchLightbarToRoute(match { it.slotId == "pad-a" }, any(), any(), any()) }
         }
 
     @Test
@@ -594,8 +601,8 @@ class MoonlightSessionControllerTest {
 
             conn.dispatchFeedback(MoonlightEvent.MotionRequest(controllerNumber = 0, reportRateHz = 100, motionType = 2))
 
-            verify(exactly = 0) { rumble.dispatchToSlot(any(), any(), any(), any()) }
-            verify(exactly = 0) { feedback.dispatchTriggerRumbleToSlot(any(), any(), any()) }
+            verify(exactly = 0) { rumble.dispatchToRoute(any(), any(), any(), any()) }
+            verify(exactly = 0) { feedback.dispatchTriggerRumbleToRoute(any(), any(), any()) }
             // The connection recorded the request: the sink now wants motion for the slot.
             org.junit.Assert.assertTrue(conn.motionWanted("pad-a"))
             conn.dispatchFeedback(MoonlightEvent.MotionRequest(controllerNumber = 0, reportRateHz = 0, motionType = 2))
@@ -621,7 +628,7 @@ class MoonlightSessionControllerTest {
 
             conn.dispatchFeedback(MoonlightEvent.Rumble(controllerNumber = 3, lowFrequency = 65535, highFrequency = 1000))
 
-            verify(exactly = 0) { rumble.dispatchToSlot(any(), any(), any(), any()) }
+            verify(exactly = 0) { rumble.dispatchToRoute(any(), any(), any(), any()) }
         }
 
     @Test
@@ -636,9 +643,9 @@ class MoonlightSessionControllerTest {
             conn.dispatchFeedback(MoonlightEvent.Termination(reason = 0))
             conn.dispatchFeedback(MoonlightEvent.Unknown(type = 0x0200))
 
-            verify(exactly = 0) { rumble.dispatchToSlot(any(), any(), any(), any()) }
-            verify(exactly = 0) { feedback.dispatchTriggerRumbleToSlot(any(), any(), any()) }
-            verify(exactly = 0) { feedback.dispatchLightbarToSlot(any(), any(), any(), any(), any()) }
+            verify(exactly = 0) { rumble.dispatchToRoute(any(), any(), any(), any()) }
+            verify(exactly = 0) { feedback.dispatchTriggerRumbleToRoute(any(), any(), any()) }
+            verify(exactly = 0) { feedback.dispatchLightbarToRoute(any(), any(), any(), any()) }
         }
 
     @Test

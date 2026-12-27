@@ -17,9 +17,11 @@ import com.tinkernorth.dish.core.net.moonlight.XBOX
 import com.tinkernorth.dish.core.net.moonlight.fromStored
 import com.tinkernorth.dish.core.net.moonlight.resolveMoonlightEmulatedType
 import com.tinkernorth.dish.core.net.moonlight.supportedButtons
+import com.tinkernorth.dish.hotpath.input.FeedbackRoute
 import com.tinkernorth.dish.hotpath.input.FeedbackRouter
 import com.tinkernorth.dish.hotpath.input.PhysicalGamepadRegistry
 import com.tinkernorth.dish.hotpath.input.RumbleRouter
+import com.tinkernorth.dish.hotpath.input.classifyTarget
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnection
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightPadRequest
@@ -89,7 +91,9 @@ class MoonlightSessionController
         private inner class FeedbackSink(
             private val conn: MoonlightConnection,
         ) : (MoonlightEvent) -> Unit {
-            override fun invoke(event: MoonlightEvent) = onHostFeedback(conn, event)
+            private val cachedRoutes = arrayOfNulls<FeedbackRoute>(MAX_MOONLIGHT_CONTROLLERS)
+
+            override fun invoke(event: MoonlightEvent) = onHostFeedback(conn, cachedRoutes, event)
         }
 
         // The devices are read only to re-resolve: Auto and the capability bits come from each
@@ -125,6 +129,7 @@ class MoonlightSessionController
 
         private fun onHostFeedback(
             conn: MoonlightConnection,
+            cachedRoutes: Array<FeedbackRoute?>,
             event: MoonlightEvent,
         ) {
             val controllerNumber =
@@ -135,24 +140,35 @@ class MoonlightSessionController
                     else -> return
                 }
             val slotId = conn.slotIdForNumber(controllerNumber) ?: return
+            val route = resolveMoonlightRoute(conn, cachedRoutes, controllerNumber, slotId)
             when (event) {
                 // Low frequency is the large motor, which the routers call strong. A
                 // Moonlight rumble has no duration: it holds until the host sends the
                 // next one, so each is delivered for as long as the router allows
                 // and a session that drops mid-buzz stops buzzing on its own.
                 is MoonlightEvent.Rumble ->
-                    rumble.dispatchToSlot(slotId, event.lowFrequency, event.highFrequency, RUMBLE_HOLD_MS)
+                    rumble.dispatchToRoute(route, event.lowFrequency, event.highFrequency, RUMBLE_HOLD_MS)
                 is MoonlightEvent.RumbleTriggers ->
-                    feedback.dispatchTriggerRumbleToSlot(slotId, event.left, event.right)
+                    feedback.dispatchTriggerRumbleToRoute(route, event.left, event.right)
                 is MoonlightEvent.RgbLed ->
-                    feedback.dispatchLightbarToSlot(
-                        slotId,
-                        LightSource(conn.id, controllerNumber),
-                        event.red,
-                        event.green,
-                        event.blue,
-                    )
+                    feedback.dispatchLightbarToRoute(route, event.red, event.green, event.blue)
             }
+        }
+
+        private fun resolveMoonlightRoute(
+            conn: MoonlightConnection,
+            cachedRoutes: Array<FeedbackRoute?>,
+            controllerNumber: Int,
+            slotId: String,
+        ): FeedbackRoute {
+            if (controllerNumber in cachedRoutes.indices) {
+                val existing = cachedRoutes[controllerNumber]
+                if (existing != null && existing.slotId == slotId) return existing
+                val created = FeedbackRoute(classifyTarget(slotId), slotId, LightSource(conn.id, controllerNumber))
+                cachedRoutes[controllerNumber] = created
+                return created
+            }
+            return FeedbackRoute(classifyTarget(slotId), slotId, LightSource(conn.id, controllerNumber))
         }
 
         override fun onStop(owner: LifecycleOwner) = Unit
@@ -234,6 +250,7 @@ class MoonlightSessionController
         private companion object {
             const val TAG = "MoonlightSessionCtl"
             const val RUMBLE_HOLD_MS = 1500
+            const val MAX_MOONLIGHT_CONTROLLERS = 4
             val NOTHING_DESIRED: MoonlightDesiredPads = emptyMap()
         }
     }

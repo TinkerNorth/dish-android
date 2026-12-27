@@ -136,3 +136,47 @@ TEST(FeedbackQueue, WorkerThreadDrainsEverythingBeforeStopping) {
     EXPECT_EQ(consumer.total() + queue.droppedItems(), 32u);
     EXPECT_GT(consumer.total(), 0u);
 }
+
+TEST(FeedbackQueue, MultiProducerMpscContentionUnderWorkerDrain) {
+    dish_receive::FeedbackQueue queue;
+    RecordingConsumer consumer;
+    std::thread worker([&] {
+        while (queue.waitForWork()) queue.drain(consumer);
+    });
+
+    constexpr int kProducers = 4;
+    constexpr int kItemsPerProducer = 250;
+    std::vector<std::thread> producers;
+    producers.reserve(kProducers);
+    for (int p = 0; p < kProducers; ++p) {
+        producers.emplace_back([&, p] {
+            uint8_t blocks[dish_wire::TRIGGER_EFFECTS_PAYLOAD_BYTES] = {};
+            blocks[0] = static_cast<uint8_t>(p + 1);
+            for (int i = 0; i < kItemsPerProducer; ++i) {
+                switch (i % 5) {
+                    case 0: queue.pushRumble(p + 1, 0, static_cast<uint16_t>(i), 100, 50); break;
+                    case 1:
+                        queue.pushLightbar(
+                            p + 1, dish_wire::LightbarPayload{0, static_cast<uint8_t>(p),
+                                                              static_cast<uint8_t>(i), 0x80});
+                        break;
+                    case 2: queue.pushTriggerEffects(p + 1, 0, blocks); break;
+                    case 3:
+                        queue.pushPlayerLeds(p + 1, dish_wire::PlayerLedsPayload{0, 0x0F});
+                        break;
+                    default:
+                        queue.pushMicLed(
+                            p + 1, dish_wire::MicLedPayload{0, dish_wire::MIC_LED_STATE_ON});
+                        break;
+                }
+            }
+        });
+    }
+    for (std::thread& t : producers) t.join();
+    queue.stop();
+    worker.join();
+
+    constexpr size_t kTotal = static_cast<size_t>(kProducers) * kItemsPerProducer;
+    EXPECT_EQ(consumer.total() + queue.droppedItems(), kTotal);
+    EXPECT_GT(consumer.total(), 0u);
+}

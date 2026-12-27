@@ -5,9 +5,11 @@
 #include <gtest/gtest.h>
 #include <sodium.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <thread>
 #include <vector>
 
@@ -213,4 +215,75 @@ TEST_F(SessionTable, TheScreenGrantAndItsEpochEndWithTheSessionsKeys) {
     dish_session::setScreenEpoch(s, true, 6U);
     EXPECT_FALSE(dish_session::screenEpochOf(*table.find(next)).granted)
         << "a reference to the closed session changes nothing";
+}
+
+TEST_F(SessionTable, ConcurrentBackToBackControlBarriersCompleteStrictlyBeforeReturn) {
+    dish_session::SessionTable table;
+    const int handle = table.open("127.0.0.1", kSatellitePort);
+    const dish_session::SessionRef s = table.find(handle);
+    ASSERT_TRUE(s);
+    const uint8_t token[4] = {1, 2, 3, 4};
+    uint8_t key[32] = {};
+    for (uint8_t i = 0; i < 32; ++i) key[i] = i;
+    dish_session::setConnectionParams(s, token, key, dish_wire::PROTOCOL_VERSION_SCREEN);
+
+    std::atomic<bool> stopData{false};
+    std::thread producer([&] {
+        while (!stopData.load(std::memory_order_relaxed)) {
+            dish_send::sendHeartbeat(s);
+        }
+    });
+
+    // Back-to-back observer install -> data -> uninstall -> immediate context destruction exercises
+    // both the Dekker wakeup handshake and the while(!done()) surplus-token guard under TSan.
+    for (int round = 0; round < 60; ++round) {
+        auto ctx = std::make_unique<std::atomic<int>>(0);
+        auto* rawCtx = ctx.get();
+        s->setObserver(
+            dish_session::SendObserver{
+                [](void* c, uint16_t, uint8_t, uint8_t, uint8_t, bool, bool, int64_t, int64_t) {
+                    static_cast<std::atomic<int>*>(c)->fetch_add(1, std::memory_order_relaxed);
+                },
+                rawCtx,
+            });
+        dish_send::sendHeartbeat(s);
+        s->flushTx();
+        s->setObserver(dish_session::SendObserver{});
+        // Clearing must be strictly completed on the sender thread before ctx is freed.
+        ctx.reset();
+
+        key[0] = static_cast<uint8_t>(round);
+        dish_session::setConnectionParams(s, token, key, dish_wire::PROTOCOL_VERSION_SCREEN);
+    }
+
+    stopData.store(true, std::memory_order_relaxed);
+    producer.join();
+    table.close(handle);
+}
+
+TEST_F(SessionTable, ConcurrentMicRouteHandoffIsRaceFreeOnSameSlot) {
+    dish_session::SessionTable table;
+    const int handle = table.open("127.0.0.1", kSatellitePort);
+    const dish_session::SessionRef s = table.find(handle);
+    ASSERT_TRUE(s);
+    const uint8_t token[4] = {9, 8, 7, 6};
+    const uint8_t key[32] = {1};
+    dish_session::setConnectionParams(s, token, key, dish_wire::PROTOCOL_VERSION_SCREEN);
+
+    int16_t pcm[dish_audio::AUDIO_FRAME_SAMPLES] = {};
+    for (size_t i = 0; i < dish_audio::AUDIO_FRAME_SAMPLES; ++i) {
+        pcm[i] = static_cast<int16_t>((i * 19) & 0x0FFF);
+    }
+    std::atomic<int> sent{0};
+    auto worker = [&] {
+        for (int i = 0; i < 60; ++i) {
+            if (dish_send::sendMicFrame(s, 0, pcm)) sent.fetch_add(1, std::memory_order_relaxed);
+        }
+    };
+    std::thread t1(worker);
+    std::thread t2(worker);
+    t1.join();
+    t2.join();
+    EXPECT_GT(sent.load(), 0);
+    table.close(handle);
 }

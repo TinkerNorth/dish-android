@@ -209,8 +209,8 @@ void SessionTxQueue::resetForOpen() {
     stopped_.store(false, std::memory_order_seq_cst);
     TxItem stale;
     while (ring_.tryPop(stale)) {}
-    nextTicket_.store(0, std::memory_order_relaxed);
-    completedTicket_.store(0, std::memory_order_relaxed);
+    nextTicket_.store(0, std::memory_order_seq_cst);
+    completedTicket_.store(0, std::memory_order_seq_cst);
     dropped_.store(0, std::memory_order_relaxed);
 }
 
@@ -226,22 +226,26 @@ bool SessionTxQueue::tryPushData(const TxItem& item) noexcept {
 
 void SessionTxQueue::pushControlAndWait(TxItem item) {
     const std::lock_guard<TrackedMutex> lock(controlMtx_);
-    if (stopping_.load(std::memory_order_acquire) || stopped_.load(std::memory_order_acquire)) {
+    if (stopping_.load(std::memory_order_seq_cst) || stopped_.load(std::memory_order_seq_cst)) {
         return;
     }
     const uint64_t ticket = nextTicket_.fetch_add(1, std::memory_order_acq_rel) + 1;
     item.controlTicket = ticket;
     while (!ring_.tryPush(item)) {
-        if (stopping_.load(std::memory_order_acquire) || stopped_.load(std::memory_order_acquire)) {
+        if (stopping_.load(std::memory_order_seq_cst) || stopped_.load(std::memory_order_seq_cst)) {
             return;
         }
         std::this_thread::yield();
     }
     wake_.notify();
-    controlDone_.sleepUnless([this, ticket] {
-        return completedTicket_.load(std::memory_order_acquire) >= ticket ||
-               stopped_.load(std::memory_order_acquire);
-    });
+    // Both completedTicket_/stopped_ and WorkerWake::sleeping_ use seq_cst to preserve the Dekker
+    // handshake without lost wakeups, and the while loop absorbs any surplus semaphore token from
+    // a prior raced notify() so the barrier never returns before this ticket executes.
+    const auto done = [this, ticket] {
+        return completedTicket_.load(std::memory_order_seq_cst) >= ticket ||
+               stopped_.load(std::memory_order_seq_cst);
+    };
+    while (!done()) { controlDone_.sleepUnless(done); }
 }
 
 bool SessionTxQueue::waitForWork() {
@@ -250,7 +254,7 @@ bool SessionTxQueue::waitForWork() {
 }
 
 void SessionTxQueue::completeControl(const uint64_t ticket) noexcept {
-    completedTicket_.store(ticket, std::memory_order_release);
+    completedTicket_.store(ticket, std::memory_order_seq_cst);
     controlDone_.notify();
 }
 

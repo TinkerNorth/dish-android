@@ -5,6 +5,7 @@ package com.tinkernorth.dish.core.net.moonlight
 
 import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.core.net.moonlight.enet.EnetClient
+import com.tinkernorth.dish.core.net.moonlight.enet.MillisClock
 
 /**
  * Drives the Moonlight control stream: the ENet connect handshake, the reliable
@@ -30,7 +31,7 @@ class MoonlightControlSession(
     rikey: ByteArray,
     private val enetConnectData: Int,
     private val transport: Transport,
-    private val nowMs: () -> Long,
+    private val clock: MillisClock,
     enetRandom: () -> Int = EnetClient.DEFAULT_RANDOM,
     private val onEvent: (MoonlightEvent) -> Unit = {},
 ) : MoonlightTouchSink {
@@ -50,7 +51,7 @@ class MoonlightControlSession(
     var state: State = State.IDLE
         private set
 
-    private val enet = EnetClient(enetConnectData, nowMs, enetRandom)
+    private val enet = EnetClient(enetConnectData, clock, enetRandom)
     private val sealer = MoonlightHotSealer(rikey)
     private val opener = MoonlightControlPacket(rikey)
 
@@ -78,7 +79,7 @@ class MoonlightControlSession(
      */
     fun connect(handshakeTimeoutMs: Int = DEFAULT_HANDSHAKE_TIMEOUT_MS): Boolean {
         beginHandshake()
-        pumpUntilHandshakeSettles(nowMs() + handshakeTimeoutMs)
+        pumpUntilHandshakeSettles(clock.nowMs() + handshakeTimeoutMs)
         return finishHandshake()
     }
 
@@ -94,7 +95,7 @@ class MoonlightControlSession(
     // A quiet poll still ticks, so a dropped connect request is retransmitted rather than waited
     // out until the deadline.
     private fun pumpUntilHandshakeSettles(deadline: Long) {
-        while (nowMs() < deadline && enetState() == EnetClient.State.CONNECTING) {
+        while (clock.nowMs() < deadline && enetState() == EnetClient.State.CONNECTING) {
             val datagram = transport.receive(HANDSHAKE_POLL_MS)
             val outgoing =
                 synchronized(lock) {
@@ -279,30 +280,33 @@ class MoonlightControlSession(
      * loop.
      */
     fun pump(budget: Int = RECEIVE_BUDGET) {
-        val events = mutableListOf<MoonlightEvent>()
-        receiveUpTo(budget, events)
+        val events = receiveUpTo(budget)
         tickAndObserveClose()
         // Dispatched outside the lock: a rumble sink is somebody else's code and must never be
-        // able to hold up the input thread.
-        events.forEach(onEvent)
+        // able to hold up the input thread. Idle ticks allocate nothing when no events arrive.
+        if (events != null) {
+            for (i in events.indices) onEvent(events[i])
+        }
     }
 
-    private fun receiveUpTo(
-        budget: Int,
-        events: MutableList<MoonlightEvent>,
-    ) {
+    private fun receiveUpTo(budget: Int): ArrayList<MoonlightEvent>? {
+        var events: ArrayList<MoonlightEvent>? = null
         var handled = 0
         while (handled < budget) {
             val datagram = transport.receive(RECEIVE_POLL_MS) ?: break
             val outgoing =
                 synchronized(lock) {
                     val out = enet.onDatagram(datagram)
-                    drainEventsLocked(events)
+                    if (enet.received.isNotEmpty()) {
+                        val list = events ?: ArrayList<MoonlightEvent>().also { events = it }
+                        drainEventsLocked(list)
+                    }
                     out
                 }
             for (i in outgoing.indices) transport.send(outgoing[i])
             handled += 1
         }
+        return events
     }
 
     private fun tickAndObserveClose() {
@@ -332,7 +336,7 @@ class MoonlightControlSession(
      * layer underneath is healthy.
      */
     private fun buildPingIfDueLocked(): ByteArray? {
-        val now = nowMs()
+        val now = clock.nowMs()
         if (state == State.CONNECTED && now - lastPingMs >= PING_INTERVAL_MS) {
             lastPingMs = now
             return buildControlPlaintextLocked(periodicPing())

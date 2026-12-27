@@ -98,18 +98,27 @@ fun feedbackRoutesOf(sessions: Map<String, SatelliteConnection>): FeedbackRoutes
     )
 }
 
+internal fun interface FeedbackSessionMapSource {
+    fun currentSessions(): Map<String, SatelliteConnection>
+}
+
 /**
  * The routes as of the last lookup, rebuilt by the first lookup after the sessions change. Two
  * receive threads that both see a change both rebuild, and either result is the same routes.
  */
-class FeedbackRouteCache(
-    private val satellite: SatelliteConnectionManager,
+class FeedbackRouteCache internal constructor(
+    private val sessionsSource: FeedbackSessionMapSource,
+    initialRoutes: FeedbackRoutes = feedbackRoutesOf(emptyMap()),
 ) {
+    constructor(satellite: SatelliteConnectionManager) : this(
+        sessionsSource = FeedbackSessionMapSource { satellite.connections.value },
+    )
+
     @Volatile
-    private var routes: FeedbackRoutes = feedbackRoutesOf(emptyMap())
+    private var routes: FeedbackRoutes = initialRoutes
 
     fun current(): FeedbackRoutes {
-        val sessions = satellite.connections.value
+        val sessions = sessionsSource.currentSessions()
         val cached = routes
         if (cached.isCurrentFor(sessions)) return cached
         return feedbackRoutesOf(sessions).also { routes = it }

@@ -106,9 +106,11 @@ struct ScreenEpoch {
     uint32_t epoch = 0;
 };
 
-// Per-controller outbound mic state, owned solely by the MicCapture thread; reset lazily when
-// Session::audioEpoch advances on re-key or session reuse, with zero locks.
+// Per-controller outbound mic state; reset lazily when Session::audioEpoch advances on re-key or
+// session reuse. `inUse` is a wait-free try-claim so an overlapping route-switch frame from two
+// MicEngine Recorder threads drops cleanly instead of racing on libopus state.
 struct MicAudioSlot {
+    std::atomic<bool> inUse{false};
     std::unique_ptr<dish_audio::OpusStreamEncoder> encoder;
     uint16_t seq = 0;
     uint32_t epoch = 0;

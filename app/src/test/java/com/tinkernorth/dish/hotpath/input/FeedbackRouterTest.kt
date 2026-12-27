@@ -2,6 +2,7 @@
 
 package com.tinkernorth.dish.hotpath.input
 
+import android.content.Context
 import com.tinkernorth.dish.architecture.testing.fewestAllocatedBytesDuring
 import com.tinkernorth.dish.architecture.testing.freshAppInstanceOf
 import com.tinkernorth.dish.core.jni.PhysicalInputNative
@@ -13,6 +14,8 @@ import com.tinkernorth.dish.source.lights.FrameworkLightGateway
 import com.tinkernorth.dish.source.lights.LightSource
 import com.tinkernorth.dish.source.store.FeedbackActivityStore
 import com.tinkernorth.dish.source.store.FeedbackKind
+import com.tinkernorth.dish.source.store.GlobalFeatureSettingsStore
+import com.tinkernorth.dish.source.store.LightBarEnabledStore
 import com.tinkernorth.dish.source.store.MIC_LED_OFF
 import com.tinkernorth.dish.source.store.MIC_LED_ON
 import com.tinkernorth.dish.source.store.MIC_LED_PULSE
@@ -697,6 +700,18 @@ class FeedbackRouterTest {
         assertEquals("expected zero bytes allocated across $FEEDBACK_ROUTER_CYCLES packets", 0L, allocated)
     }
 
+    @Test
+    fun `real FeedbackRouter dispatch methods allocate nothing on steady-state packets`() {
+        val cycle = freshAppInstanceOf(FeedbackRouterDispatchCycle::class.java)
+        val run = cycle as Runnable
+        repeat(WARMUP_CYCLES) { run.run() }
+
+        val allocated = fewestAllocatedBytesDuring(MEASURED_RUNS, run::run)
+
+        assertTrue("feedback router dispatches ran", (cycle as LongSupplier).asLong > 0L)
+        assertEquals("expected zero bytes allocated across real FeedbackRouter dispatches", 0L, allocated)
+    }
+
     private companion object {
         const val WARMUP_CYCLES = 20
         const val MEASURED_RUNS = 3
@@ -734,4 +749,92 @@ private class FeedbackHotPathCycle :
     }
 
     override fun getAsLong(): Long = landed
+}
+
+private const val FEEDBACK_DISPATCH_HANDLE = 7
+
+private class NoOpFeedbackHapticExecutor : java.util.concurrent.Executor {
+    var scheduled = 0L
+
+    override fun execute(command: Runnable) {
+        scheduled++
+    }
+}
+
+internal class FeedbackRouterDispatchCycle :
+    Runnable,
+    LongSupplier {
+    private val sessions = emptyMap<String, SatelliteConnection>()
+    private val phoneRoute = FeedbackRoute(RumbleTarget.Phone, VIRTUAL_SLOT_ID, LightSource("sat:1", 0))
+    private val staticRoutes =
+        FeedbackRoutes(
+            sessions = sessions,
+            connections = emptyArray(),
+            states = emptyArray(),
+            slots = emptyArray(),
+            handles = IntArray(0),
+            routeHandles = intArrayOf(FEEDBACK_DISPATCH_HANDLE),
+            routeControllers = intArrayOf(0),
+            routes = arrayOf(phoneRoute),
+        )
+    private val routeCache = FeedbackRouteCache(FeedbackSessionMapSource { sessions }, staticRoutes)
+    private val activity = FeedbackActivityStore()
+    private val virtualFeedback = VirtualPadFeedbackStore()
+    private val context =
+        mockk<Context>(relaxed = true) {
+            every { getSystemService(any<String>()) } returns null
+            every { getSystemService(any<Class<*>>()) } returns null
+        }
+    private val rumbleEnabled = RumbleEnabledStore(context)
+    private val globalFeatures = GlobalFeatureSettingsStore(null)
+    private val hapticExecutor = NoOpFeedbackHapticExecutor()
+    private val rumble =
+        RumbleRouter(
+            context = context,
+            satellite = mockk(relaxed = true),
+            native = PhysicalInputNative(),
+            rumbleEnabled = rumbleEnabled,
+            feedbackActivity = activity,
+            sdkInt = android.os.Build.VERSION_CODES.S,
+            globalFeatures = globalFeatures,
+            hapticExecutor = hapticExecutor,
+            routes = routeCache,
+        )
+    private val router =
+        FeedbackRouter(
+            satellite = mockk(relaxed = true),
+            native = PhysicalInputNative(),
+            virtualFeedback = virtualFeedback,
+            rumble = rumble,
+            feedbackActivity = activity,
+            frameworkLights = mockk(relaxed = true),
+            rumbleEnabled = rumbleEnabled,
+            globalFeatures = globalFeatures,
+            lightBarEnabled = LightBarEnabledStore(null),
+        ).also { it.routes = routeCache }
+    private val blocks = ByteArray(TRIGGER_EFFECT_BLOCK_BYTES * 2).also { it[0] = 0x21 }
+    private var dispatched = 0L
+
+    init {
+        // Warm per-slot activity bucket and settle steady-state virtual feedback once (attach time).
+        router.dispatchLightbar(FEEDBACK_DISPATCH_HANDLE, 0, 10, 20, 30)
+        router.dispatchTriggerEffects(FEEDBACK_DISPATCH_HANDLE, 0, blocks)
+        router.dispatchPlayerLeds(FEEDBACK_DISPATCH_HANDLE, 0, 0x05)
+        router.dispatchMicLed(FEEDBACK_DISPATCH_HANDLE, 0, MIC_LED_ON)
+        router.dispatchTriggerRumbleToRoute(phoneRoute, 8_000, 4_000)
+    }
+
+    override fun run() {
+        repeat(FEEDBACK_ROUTER_CYCLES) {
+            router.dispatchLightbar(FEEDBACK_DISPATCH_HANDLE, 0, 10, 20, 30)
+            router.dispatchTriggerEffects(FEEDBACK_DISPATCH_HANDLE, 0, blocks)
+            router.dispatchPlayerLeds(FEEDBACK_DISPATCH_HANDLE, 0, 0x05)
+            router.dispatchMicLed(FEEDBACK_DISPATCH_HANDLE, 0, MIC_LED_ON)
+            router.dispatchLightbarToRoute(phoneRoute, 10, 20, 30)
+            router.dispatchTriggerRumbleToRoute(phoneRoute, 8_000, 4_000)
+            dispatched += 6
+        }
+    }
+
+    override fun getAsLong(): Long = dispatched + hapticExecutor.scheduled
 }

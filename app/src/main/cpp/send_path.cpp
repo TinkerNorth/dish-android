@@ -230,8 +230,29 @@ bool sendPointerFrame(const SessionRef& session, const gamepad::TouchpadState& t
     return sendFramed(session, &d, 1) == 1;
 }
 
-// MicCapture is the sole thread accessing SessionAudio::mic[], so encoding runs with zero locks
-// and zero map lookups. Epoch changes (re-key or session reuse) reset the codec state in place.
+namespace {
+
+class MicSlotGuard {
+  public:
+    explicit MicSlotGuard(std::atomic<bool>& flag) noexcept
+        : flag_(flag), owned_(!flag.exchange(true, std::memory_order_acq_rel)) {}
+    ~MicSlotGuard() {
+        if (owned_) flag_.store(false, std::memory_order_release);
+    }
+    MicSlotGuard(const MicSlotGuard&) = delete;
+    MicSlotGuard& operator=(const MicSlotGuard&) = delete;
+    bool owned() const noexcept { return owned_; }
+
+  private:
+    std::atomic<bool>& flag_;
+    bool owned_ = false;
+};
+
+} // namespace
+
+// MicCapture threads access SessionAudio::mic[] with a wait-free per-slot try-claim: steady state
+// has a single Recorder thread per route (zero locks, zero contention), and an overlapping frame
+// during a headset plug/unplug route handoff drops cleanly instead of racing on libopus state.
 bool sendMicFrame(const SessionRef& session, const uint8_t idx, const int16_t* pcm) {
     if (!session) return false;
     Session& s = *session;
@@ -240,6 +261,8 @@ bool sendMicFrame(const SessionRef& session, const uint8_t idx, const int16_t* p
     }
     const uint32_t epoch = s.audioEpoch.load(std::memory_order_acquire);
     dish_session::MicAudioSlot& slot = s.audioStorage->mic[dish_session::controllerSlot(idx)];
+    const MicSlotGuard guard(slot.inUse);
+    if (!guard.owned()) return false;
     if (slot.epoch != epoch) {
         slot.seq = 0;
         if (slot.encoder) slot.encoder->reset();

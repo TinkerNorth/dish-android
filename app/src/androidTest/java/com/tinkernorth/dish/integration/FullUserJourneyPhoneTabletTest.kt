@@ -60,8 +60,11 @@ class FullUserJourneyPhoneTabletTest : DirectPadDeviceTest() {
         )
         clickUiLabelForTest(instrumentation, context, context.getString(R.string.nav_controllers))
         assertTrue(
-            "Controllers tab should display on-screen controller",
-            await { hasUiTextForTest(instrumentation, context, context.getString(R.string.dish_on_screen_controller)) },
+            "Controllers tab should display empty state when no controllers are bound yet",
+            await {
+                hasUiTextForTest(instrumentation, context, context.getString(R.string.dish_no_controllers_yet)) &&
+                    hasUiTextForTest(instrumentation, context, context.getString(R.string.dish_add_a_controller))
+            },
         )
         clickUiLabelForTest(instrumentation, context, context.getString(R.string.nav_settings))
         assertTrue(
@@ -153,6 +156,11 @@ class FullUserJourneyPhoneTabletTest : DirectPadDeviceTest() {
         assertTrue(
             "Binding on-screen controller to paired PC should succeed",
             AppSingletons.hub.bind(VIRTUAL_SLOT_ID, id, CONTROLLER_TYPE_XBOX),
+        )
+        clickUiLabelForTest(instrumentation, context, context.getString(R.string.nav_controllers))
+        assertTrue(
+            "Controllers tab should show bound on-screen controller card",
+            await { hasUiTextForTest(instrumentation, context, context.getString(R.string.default_virtual_controller_name)) },
         )
         clickUiLabelForTest(instrumentation, context, context.getString(R.string.nav_home))
         assertTrue(

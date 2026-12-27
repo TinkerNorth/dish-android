@@ -130,7 +130,7 @@ class PlaySurfaceVideoPlayerOverlayTest : DirectPadDeviceTest() {
         )
         instrumentation.runOnMainSync { verifyTelemetryHudNonInteractiveOnMain(playActivity) }
         val hudText = readPlayTextView(instrumentation, playActivity, R.id.tvPlayTelemetryHud)
-        assertTrue("Telemetry HUD should include resolution: $hudText", hudText.contains("320 \u00D7 240"))
+        assertTrue("Telemetry HUD should include resolution: $hudText", hudText.contains("320\u00D7240"))
         assertTrue("Telemetry HUD should include codec: $hudText", hudText.contains("H.264"))
         assertTrue("Telemetry HUD should include capture strategy: $hudText", hudText.contains("Virtual"))
     }

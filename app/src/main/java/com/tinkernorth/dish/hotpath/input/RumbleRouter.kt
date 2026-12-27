@@ -77,6 +77,7 @@ class RumbleRouter
         private val sdkInt: Int,
         private val globalFeatures: GlobalFeatureSettingsStore? = null,
         private val hapticExecutor: Executor = DirectHapticExecutor(),
+        private val routes: FeedbackRouteCache = FeedbackRouteCache(satellite),
     ) {
         @Inject
         constructor(
@@ -96,8 +97,6 @@ class RumbleRouter
             globalFeatures = globalFeatures,
             hapticExecutor = Executors.newSingleThreadExecutor(HapticWorkerThreadFactory()),
         )
-
-        private val routes = FeedbackRouteCache(satellite)
 
         // Small coalescing mailbox for Phone + Framework Binder vibrators; DirectUsb bypasses it
         // entirely and posts straight to the native lock-free OutputWorker with native durationMs.
@@ -174,6 +173,16 @@ class RumbleRouter
             deliver(classifyTarget(slotId), slotId, strongMagnitude, weakMagnitude, durationMs)
         }
 
+        /** Allocation-free delivery for callers that cache a pre-classified [FeedbackRoute]. */
+        fun dispatchToRoute(
+            route: FeedbackRoute,
+            strongMagnitude: Int,
+            weakMagnitude: Int,
+            durationMs: Int,
+        ) {
+            deliver(route.target, route.slotId, strongMagnitude, weakMagnitude, durationMs)
+        }
+
         private fun deliver(
             target: RumbleTarget,
             slotId: String,
@@ -198,7 +207,7 @@ class RumbleRouter
             durationMs: Int,
         ) {
             when (target) {
-                RumbleTarget.Phone ->
+                is RumbleTarget.Phone ->
                     enqueueHaptic(
                         isPhone = true,
                         deviceId = 0,
@@ -218,13 +227,13 @@ class RumbleRouter
                     )
                 is RumbleTarget.DirectUsb ->
                     native.sendUsbRumble(target.deviceId, strongMagnitude, weakMagnitude, durationMs)
-                RumbleTarget.None -> Unit
+                is RumbleTarget.None -> Unit
             }
         }
 
         private fun cancel(target: RumbleTarget) {
             when (target) {
-                RumbleTarget.Phone ->
+                is RumbleTarget.Phone ->
                     enqueueHaptic(isPhone = true, deviceId = 0, cancel = true, strong = 0, weak = 0, durationMs = 0L)
                 is RumbleTarget.Framework ->
                     enqueueHaptic(
@@ -236,7 +245,7 @@ class RumbleRouter
                         durationMs = 0L,
                     )
                 is RumbleTarget.DirectUsb -> native.sendUsbRumble(target.deviceId, 0, 0, 0)
-                RumbleTarget.None -> Unit
+                is RumbleTarget.None -> Unit
             }
         }
 

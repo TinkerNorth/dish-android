@@ -52,25 +52,32 @@ class VirtualPadFeedbackStore
             b: Int,
         ) {
             val next = opaqueArgb(r, g, b)
-            val current = _state.value
-            if (current.lightbarColor == next) return
-            _state.value = current.copy(lightbarColor = next)
+            while (true) {
+                val current = _state.value
+                if (current.lightbarColor == next) return
+                if (_state.compareAndSet(current, current.copy(lightbarColor = next))) return
+            }
         }
 
         fun setPlayerLeds(ledMask: Int) {
             val next = ledMask and PLAYER_LED_MASK
-            val current = _state.value
-            if (current.playerLedMask == next) return
-            _state.value = current.copy(playerLedMask = next)
+            while (true) {
+                val current = _state.value
+                if (current.playerLedMask == next) return
+                if (_state.compareAndSet(current, current.copy(playerLedMask = next))) return
+            }
         }
 
         fun setTriggerEffects(
             leftActive: Boolean,
             rightActive: Boolean,
         ) {
-            val current = _state.value
-            if (current.leftTriggerEffect == leftActive && current.rightTriggerEffect == rightActive) return
-            _state.value = current.copy(leftTriggerEffect = leftActive, rightTriggerEffect = rightActive)
+            while (true) {
+                val current = _state.value
+                if (current.leftTriggerEffect == leftActive && current.rightTriggerEffect == rightActive) return
+                val updated = current.copy(leftTriggerEffect = leftActive, rightTriggerEffect = rightActive)
+                if (_state.compareAndSet(current, updated)) return
+            }
         }
 
         /**
@@ -80,9 +87,11 @@ class VirtualPadFeedbackStore
          */
         fun setMicLed(state: Int) {
             val next = state.coerceIn(MIC_LED_OFF, MIC_LED_PULSE)
-            val current = _state.value
-            if (current.micLedState == next) return
-            _state.value = current.copy(micLedState = next)
+            while (true) {
+                val current = _state.value
+                if (current.micLedState == next) return
+                if (_state.compareAndSet(current, current.copy(micLedState = next))) return
+            }
         }
     }
 

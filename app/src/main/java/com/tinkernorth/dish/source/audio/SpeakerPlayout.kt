@@ -10,6 +10,9 @@ import android.media.AudioTrack
 import android.util.Log
 import com.tinkernorth.dish.core.bestEffort
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import java.util.concurrent.ThreadFactory
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
@@ -61,12 +64,17 @@ fun interface SpeakerPlayoutSink {
  */
 @Singleton
 class AudioTrackSpeakerSink
-    @Inject
-    constructor(
-        @ApplicationContext private val context: Context,
+    internal constructor(
+        private val audioManager: AudioManager?,
+        private val teardownExecutor: Executor,
     ) : SpeakerPlayoutSink {
-        private val audioManager: AudioManager? =
-            context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        @Inject
+        constructor(
+            @ApplicationContext context: Context,
+        ) : this(
+            audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager,
+            teardownExecutor = Executors.newSingleThreadExecutor(PlayoutTeardownThreadFactory()),
+        )
 
         override fun open(
             frameSamples: Int,
@@ -84,10 +92,11 @@ class AudioTrackSpeakerSink
             val track = openTrack(deviceFrameSamples, channelMask) ?: return null
             preferOwnEndpoint(track, preferredDeviceId)
             return TrackSession(
-                track,
+                track = track,
                 startThresholdSamples = deviceFrameSamples * START_THRESHOLD_FRAMES,
                 channels = channels,
                 pairOffset = lane.pairOffset,
+                teardownExecutor = teardownExecutor,
             )
         }
 
@@ -177,18 +186,21 @@ class AudioTrackSpeakerSink
          *
          * Lifetime is coordinated with a lock-free atomic in-flight counter ([lifecycleState]): the
          * single audio dispatch writer increments active writers before touching [track] and
-         * decrements on exit; [close] sets the closing bit and releases the track immediately if no
-         * write is in flight, or lets the exiting writer release it once its non-blocking write
-         * returns. Neither side ever holds a lock across `AudioTrack.stop()` or `release()`.
+         * decrements on exit; [close] sets the closing bit and releases the track immediately on
+         * the cold caller if no write is in flight, or lets the exiting writer hand teardown to
+         * [teardownExecutor] so `AudioTrack.stop()` / `release()` Binder IPC never stalls
+         * AudioDispatch.
          */
-        private class TrackSession(
+        internal class TrackSession(
             private val track: AudioTrack,
             private val startThresholdSamples: Int,
             private val channels: Int,
             private val pairOffset: Int,
+            private val teardownExecutor: Executor,
         ) : SpeakerPlayoutSession {
             private val lifecycleState = AtomicInteger(0)
             private val released = AtomicBoolean(false)
+            private val releaseTrackRunnable = Runnable(::releaseTrackOnce)
             private var buffered = 0
             private var playing = false
             private var reportedFailure = false
@@ -233,7 +245,7 @@ class AudioTrackSpeakerSink
 
             private fun releaseWriter() {
                 if (lifecycleState.decrementAndGet() == STATE_CLOSING_BIT) {
-                    releaseTrackOnce()
+                    teardownExecutor.execute(releaseTrackRunnable)
                 }
             }
 
@@ -297,11 +309,25 @@ class AudioTrackSpeakerSink
                 track.release()
             }
 
+            private class PlayoutTeardownThreadFactory : ThreadFactory {
+                override fun newThread(runnable: Runnable): Thread =
+                    Thread(runnable, "DishAudioTeardown").apply {
+                        isDaemon = true
+                    }
+            }
+
             private companion object {
                 const val STATE_CLOSING_BIT = Int.MIN_VALUE
                 const val STATE_ACTIVE_MASK = Int.MAX_VALUE
                 const val UNDERRUN_UNAVAILABLE = -1
             }
+        }
+
+        private class PlayoutTeardownThreadFactory : ThreadFactory {
+            override fun newThread(runnable: Runnable): Thread =
+                Thread(runnable, "DishAudioTeardown").apply {
+                    isDaemon = true
+                }
         }
 
         private companion object {

@@ -645,6 +645,14 @@ class MoonlightControlSessionTest {
         assertTrue("$allocated bytes over $IDLE_TOUCHES_PER_RUN sends", allocated < IDLE_TOUCHES_PER_RUN * BYTES_PER_SEND_BOUND)
     }
 
+    @Test
+    fun `idle pump ticks allocate nothing when no datagrams or pings are due`() {
+        val cycle = freshAppInstanceOf(IdlePumpCycle::class.java) as Runnable
+        repeat(WARMUP_SENDS) { cycle.run() }
+        val allocated = fewestAllocatedBytesDuring(MEASURED_RUNS, cycle::run)
+        assertEquals("expected zero bytes allocated on idle Moonlight pump ticks", 0L, allocated)
+    }
+
     private fun controlSeqOf(sealedReliableDatagram: ByteArray): Int {
         val seqStart = EnetProtocol.FULL_HEADER_LEN + EnetProtocol.SEND_RELIABLE_HEADER_LEN + CONTROL_HEADER_LEN
         return ByteBuffer.wrap(sealedReliableDatagram, seqStart, Int.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN).int
@@ -684,5 +692,13 @@ class MoonlightControlSessionTest {
         // type 0x0206 LE, length 28 LE, wrapper size 24 BE, INPUT_CONTROLLER_TOUCH LE, number,
         // event type, two reserved bytes, pointer id LE, x, y and pressure as LE floats.
         const val TOUCH_WIRE_HEX = "06021c00000000180500005502010000040302010000803e0000403f0000803f"
+    }
+}
+
+internal class IdlePumpCycle : Runnable {
+    private val session = MoonlightControlSession(ByteArray(IDLE_TOUCH_KEY_BYTES), 0, NeverConnectedTransport(), { IDLE_NOW_MS })
+
+    override fun run() {
+        repeat(IDLE_TOUCHES_PER_RUN) { session.pump() }
     }
 }

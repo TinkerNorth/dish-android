@@ -496,6 +496,11 @@ namespace {
 
 // The JVM as a native thread making a Bluetooth LE pad's writes sees it: attached on its first
 // write and detached when the thread ends. A JVM thread is attached already and stays so.
+struct BleWriteBuffer {
+    jbyteArray array = nullptr;
+    bool isLocal = false;
+};
+
 class JvmAttachment {
   public:
     JvmAttachment() = default;
@@ -503,24 +508,55 @@ class JvmAttachment {
     JvmAttachment& operator=(const JvmAttachment&) = delete;
 
     ~JvmAttachment() {
-        if (env_ != nullptr && bleScratch_ != nullptr) {
-            env_->DeleteGlobalRef(bleScratch_);
-            bleScratch_ = nullptr;
+        // On Android ART/Bionic, ART may destroy art::Thread before Bionic runs __cxa_thread_atexit
+        // for JVM threads. Always query g_jvm->GetEnv instead of dereferencing a cached JNIEnv*.
+        if (g_jvm != nullptr) {
+            JNIEnv* liveEnv = nullptr;
+            if (g_jvm->GetEnv(reinterpret_cast<void**>(&liveEnv), JNI_VERSION_1_6) == JNI_OK &&
+                liveEnv != nullptr) {
+                if (bleScratch_ != nullptr) {
+                    liveEnv->DeleteGlobalRef(bleScratch_);
+                    bleScratch_ = nullptr;
+                }
+                if (attachedHere_) g_jvm->DetachCurrentThread();
+            }
         }
-        if (attachedHere_) g_jvm->DetachCurrentThread();
+        bleScratch_ = nullptr;
+        bleScratchLen_ = 0;
+        env_ = nullptr;
     }
 
     JNIEnv* env() {
-        if (env_ == nullptr) attach();
+        if (attachedHere_) return env_;
+        if (g_jvm == nullptr) return nullptr;
+        JNIEnv* current = nullptr;
+        if (g_jvm->GetEnv(reinterpret_cast<void**>(&current), JNI_VERSION_1_6) == JNI_OK &&
+            current != nullptr) {
+            return current;
+        }
+        if (g_jvm->AttachCurrentThread(&current, nullptr) != JNI_OK || current == nullptr) {
+            return nullptr;
+        }
+        env_ = current;
+        attachedHere_ = true;
         return env_;
     }
 
-    // Reused global jbyteArray for Bluetooth LE writes on this thread so 25 Hz rumble refreshes
-    // allocate nothing on the JVM heap once sized.
-    jbyteArray bleBuffer(const jsize len) {
-        JNIEnv* const current = env();
-        if (current == nullptr) return nullptr;
-        if (bleScratch_ != nullptr && bleScratchLen_ == len) return bleScratch_;
+    // Reuses a global jbyteArray ONLY on native threads attached here (OutputWorker) so 25 Hz
+    // rumble refreshes allocate nothing on the JVM heap once sized. Cold JVM threads (startBlePad /
+    // detachBlePad) use a short-lived local jbyteArray so no GlobalRef is ever stranded across
+    // ART thread teardown.
+    BleWriteBuffer acquireBleBuffer(JNIEnv* const current, const jsize len) {
+        if (current == nullptr) return {};
+        if (!attachedHere_) {
+            jbyteArray local = current->NewByteArray(len);
+            if (local == nullptr) {
+                current->ExceptionClear();
+                return {};
+            }
+            return {local, true};
+        }
+        if (bleScratch_ != nullptr && bleScratchLen_ == len) return {bleScratch_, false};
         if (bleScratch_ != nullptr) {
             current->DeleteGlobalRef(bleScratch_);
             bleScratch_ = nullptr;
@@ -529,33 +565,19 @@ class JvmAttachment {
         jbyteArray local = current->NewByteArray(len);
         if (local == nullptr) {
             current->ExceptionClear();
-            return nullptr;
+            return {};
         }
         bleScratch_ = static_cast<jbyteArray>(current->NewGlobalRef(local));
         current->DeleteLocalRef(local);
         if (bleScratch_ == nullptr) {
             current->ExceptionClear();
-            return nullptr;
+            return {};
         }
         bleScratchLen_ = len;
-        return bleScratch_;
+        return {bleScratch_, false};
     }
 
   private:
-    void attach() {
-        if (g_jvm == nullptr) return;
-        JNIEnv* env = nullptr;
-        const bool alreadyAttached =
-            g_jvm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) == JNI_OK;
-        if (alreadyAttached) {
-            env_ = env;
-            return;
-        }
-        if (g_jvm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
-        env_ = env;
-        attachedHere_ = true;
-    }
-
     JNIEnv* env_ = nullptr;
     bool attachedHere_ = false;
     jbyteArray bleScratch_ = nullptr;
@@ -578,12 +600,13 @@ bool writeBlePad(const int32_t padId, const uint8_t target, const uint8_t* bytes
     const bool bridged =
         env != nullptr && g_steamBleBridgeClass != nullptr && g_steamBleWriteMethod != nullptr;
     if (!bridged) return false;
-    jbyteArray value = attachment.bleBuffer(static_cast<jsize>(len));
-    if (value == nullptr) return false;
-    env->SetByteArrayRegion(value, 0, static_cast<jsize>(len),
+    const BleWriteBuffer buffer = attachment.acquireBleBuffer(env, static_cast<jsize>(len));
+    if (buffer.array == nullptr) return false;
+    env->SetByteArrayRegion(buffer.array, 0, static_cast<jsize>(len),
                             reinterpret_cast<const jbyte*>(bytes));
     const jboolean written = env->CallStaticBooleanMethod(
-        g_steamBleBridgeClass, g_steamBleWriteMethod, (jint)padId, (jint)target, value);
+        g_steamBleBridgeClass, g_steamBleWriteMethod, (jint)padId, (jint)target, buffer.array);
+    if (buffer.isLocal) env->DeleteLocalRef(buffer.array);
     if (env->ExceptionCheck() != JNI_FALSE) {
         env->ExceptionClear();
         return false;
@@ -1100,7 +1123,8 @@ Java_com_tinkernorth_dish_core_jni_PhysicalSlotNative_processGamepadMotionEvent(
 
 JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_PhysicalSlotNative_releasePhysicalReport(
     JNIEnv*, jobject, jint deviceId) {
-    const ScopedThreadRole role(ThreadRole::UiInput);
+    // Cold focus-loss / teardown reset; tagged Other so it never pollutes UiInput hot-path stats.
+    const ScopedThreadRole role(ThreadRole::Other);
     g_slotTable.resetAndPublish((int32_t)deviceId);
 }
 

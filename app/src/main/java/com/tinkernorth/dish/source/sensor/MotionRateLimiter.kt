@@ -35,6 +35,7 @@ class MotionRateLimiter(
 
     // Fast path for the common single-controller case (phone gyro uses index 0; each physical
     // PadListener owns its own MotionRateLimiter for its one deviceId): zero boxing, zero map lookup.
+    @Volatile
     private var fastId: Int = UNASSIGNED_ID
     private val fastState = State()
     private val states = ConcurrentHashMap<Int, State>()
