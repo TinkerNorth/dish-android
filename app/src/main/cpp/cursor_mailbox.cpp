@@ -9,6 +9,43 @@
 
 namespace dish_screen {
 
+namespace {
+
+void packSnapshot(const CursorSnapshot& s, std::array<uint64_t, 4>& out) noexcept {
+    const uint64_t flags = (s.visible ? uint64_t{1} : uint64_t{0}) |
+                           (s.standardShape ? (uint64_t{1} << 1U) : uint64_t{0}) |
+                           ((static_cast<uint64_t>(s.rgbaSlot) & uint64_t{1}) << 2U);
+    out[0] = static_cast<uint64_t>(static_cast<uint16_t>(s.x)) |
+             (static_cast<uint64_t>(static_cast<uint16_t>(s.y)) << 16U) |
+             (static_cast<uint64_t>(s.shapeGen) << 32U) |
+             (static_cast<uint64_t>(s.standardShapeId) << 48U) | (flags << 56U);
+    out[1] = static_cast<uint64_t>(s.hotspotX) | (static_cast<uint64_t>(s.hotspotY) << 16U) |
+             (static_cast<uint64_t>(s.width) << 32U) | (static_cast<uint64_t>(s.height) << 48U);
+    out[2] = static_cast<uint64_t>(s.rgbaBytes);
+    out[3] = s.updateSeq;
+}
+
+CursorSnapshot unpackSnapshot(const std::array<uint64_t, 4>& raw) noexcept {
+    CursorSnapshot s{};
+    s.x = static_cast<int16_t>(static_cast<uint16_t>(raw[0] & 0xFFFFULL));
+    s.y = static_cast<int16_t>(static_cast<uint16_t>((raw[0] >> 16U) & 0xFFFFULL));
+    s.shapeGen = static_cast<uint16_t>((raw[0] >> 32U) & 0xFFFFULL);
+    s.standardShapeId = static_cast<uint8_t>((raw[0] >> 48U) & 0xFFULL);
+    const uint64_t flags = raw[0] >> 56U;
+    s.visible = (flags & uint64_t{1}) != 0ULL;
+    s.standardShape = ((flags >> 1U) & uint64_t{1}) != 0ULL;
+    s.rgbaSlot = static_cast<uint8_t>((flags >> 2U) & uint64_t{1});
+    s.hotspotX = static_cast<uint16_t>(raw[1] & 0xFFFFULL);
+    s.hotspotY = static_cast<uint16_t>((raw[1] >> 16U) & 0xFFFFULL);
+    s.width = static_cast<uint16_t>((raw[1] >> 32U) & 0xFFFFULL);
+    s.height = static_cast<uint16_t>((raw[1] >> 48U) & 0xFFFFULL);
+    s.rgbaBytes = static_cast<uint32_t>(raw[2] & 0xFFFFFFFFULL);
+    s.updateSeq = raw[3];
+    return s;
+}
+
+} // namespace
+
 void CursorMailbox::reset() noexcept {
     assemblingGen_ = 0;
     assemblingTotal_ = 0;
@@ -31,7 +68,7 @@ void CursorMailbox::reset() noexcept {
 
 void CursorMailbox::publishSnapshot(const CursorSnapshot& next) noexcept {
     std::array<uint64_t, SNAP_WORDS> raw{};
-    std::memcpy(raw.data(), &next, sizeof(next));
+    packSnapshot(next, raw);
     const uint32_t g = snapGen_.load(std::memory_order_relaxed);
     snapGen_.store(g + 1U, std::memory_order_relaxed);
     std::atomic_thread_fence(std::memory_order_release);
@@ -133,8 +170,7 @@ CursorSnapshot CursorMailbox::read(uint8_t* rgbaOut, const size_t rgbaCap, const
         std::atomic_thread_fence(std::memory_order_acquire);
         if (snapGen_.load(std::memory_order_relaxed) != before) continue;
 
-        CursorSnapshot copy{};
-        std::memcpy(&copy, raw.data(), sizeof(copy));
+        const CursorSnapshot copy = unpackSnapshot(raw);
         if (skipIfSeq != 0U && copy.updateSeq == skipIfSeq) return copy;
 
         const bool wantRgba =

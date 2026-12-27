@@ -48,7 +48,7 @@ class CursorMailbox {
                         int32_t skipRgbaIfShapeGen = -1) const noexcept;
 
   private:
-    static constexpr size_t SNAP_WORDS = (sizeof(CursorSnapshot) + sizeof(uint64_t) - 1U) / 8U;
+    static constexpr size_t SNAP_WORDS = 4;
     static constexpr size_t RGBA_WORDS = MAX_CURSOR_RGBA_BYTES / sizeof(uint64_t);
     static constexpr size_t MAX_CHUNK_BYTES = MAX_INNER_BYTES;
 
