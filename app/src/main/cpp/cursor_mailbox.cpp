@@ -70,10 +70,9 @@ void CursorMailbox::publishSnapshot(const CursorSnapshot& next) noexcept {
     std::array<uint64_t, SNAP_WORDS> raw{};
     packSnapshot(next, raw);
     const uint32_t g = snapGen_.load(std::memory_order_relaxed);
-    snapGen_.store(g + 1U, std::memory_order_relaxed);
-    std::atomic_thread_fence(std::memory_order_release);
+    snapGen_.store(g + 1U, std::memory_order_release);
     for (size_t i = 0; i < SNAP_WORDS; ++i) {
-        snapWords_[i].store(raw[i], std::memory_order_relaxed);
+        snapWords_[i].store(raw[i], std::memory_order_release);
     }
     snapGen_.store(g + 2U, std::memory_order_release);
 }
@@ -85,13 +84,13 @@ void CursorMailbox::storeRgbaSlot(const size_t slot, const uint8_t* bytes,
     for (size_t i = 0; i < fullWords; ++i) {
         uint64_t word = 0;
         std::memcpy(&word, bytes + i * sizeof(uint64_t), sizeof(uint64_t));
-        publishedRgba_[slot][i].store(word, std::memory_order_relaxed);
+        publishedRgba_[slot][i].store(word, std::memory_order_release);
     }
     const size_t rem = clamped % sizeof(uint64_t);
     if (rem > 0U && fullWords < RGBA_WORDS) {
         uint64_t tail = 0;
         std::memcpy(&tail, bytes + fullWords * sizeof(uint64_t), rem);
-        publishedRgba_[slot][fullWords].store(tail, std::memory_order_relaxed);
+        publishedRgba_[slot][fullWords].store(tail, std::memory_order_release);
     }
 }
 
@@ -99,12 +98,12 @@ void CursorMailbox::loadRgbaSlot(const size_t slot, uint8_t* out, const size_t l
     const size_t clamped = std::min(len, MAX_CURSOR_RGBA_BYTES);
     const size_t fullWords = clamped / sizeof(uint64_t);
     for (size_t i = 0; i < fullWords; ++i) {
-        const uint64_t word = publishedRgba_[slot][i].load(std::memory_order_relaxed);
+        const uint64_t word = publishedRgba_[slot][i].load(std::memory_order_acquire);
         std::memcpy(out + i * sizeof(uint64_t), &word, sizeof(uint64_t));
     }
     const size_t rem = clamped % sizeof(uint64_t);
     if (rem > 0U && fullWords < RGBA_WORDS) {
-        const uint64_t tail = publishedRgba_[slot][fullWords].load(std::memory_order_relaxed);
+        const uint64_t tail = publishedRgba_[slot][fullWords].load(std::memory_order_acquire);
         std::memcpy(out + fullWords * sizeof(uint64_t), &tail, rem);
     }
 }
@@ -165,10 +164,9 @@ CursorSnapshot CursorMailbox::read(uint8_t* rgbaOut, const size_t rgbaCap, const
         }
         std::array<uint64_t, SNAP_WORDS> raw{};
         for (size_t i = 0; i < SNAP_WORDS; ++i) {
-            raw[i] = snapWords_[i].load(std::memory_order_relaxed);
+            raw[i] = snapWords_[i].load(std::memory_order_acquire);
         }
-        std::atomic_thread_fence(std::memory_order_acquire);
-        if (snapGen_.load(std::memory_order_relaxed) != before) continue;
+        if (snapGen_.load(std::memory_order_acquire) != before) continue;
 
         const CursorSnapshot copy = unpackSnapshot(raw);
         if (skipIfSeq != 0U && copy.updateSeq == skipIfSeq) return copy;
@@ -182,8 +180,7 @@ CursorSnapshot CursorMailbox::read(uint8_t* rgbaOut, const size_t rgbaCap, const
         const size_t copyBytes =
             std::min({static_cast<size_t>(copy.rgbaBytes), rgbaCap, MAX_CURSOR_RGBA_BYTES});
         loadRgbaSlot(slot, rgbaOut, copyBytes);
-        std::atomic_thread_fence(std::memory_order_acquire);
-        if (snapGen_.load(std::memory_order_relaxed) == before) return copy;
+        if (snapGen_.load(std::memory_order_acquire) == before) return copy;
     }
 }
 

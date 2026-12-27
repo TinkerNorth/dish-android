@@ -166,11 +166,10 @@ class UsbDeviceTable {
         const int index = indexOf(deviceId);
         if (index < 0) return fallback;
         const T value = readStats(devices_[static_cast<size_t>(index)].stats);
-        // Acquire fence orders the preceding relaxed stats loads before the slot-tag recheck on
-        // weak memory models (ARM64), preventing a turnover from leaking another pad's counters.
-        std::atomic_thread_fence(std::memory_order_acquire);
-        const bool stillTheSame =
-            ids_[static_cast<size_t>(index)].load(std::memory_order_relaxed) == tagOf(deviceId);
+        // Fence-free acq_rel no-op RMW orders the preceding relaxed stats loads before checking
+        // the slot tag on weak memory models (ARM64) while staying 100% TSan-compatible.
+        const bool stillTheSame = ids_[static_cast<size_t>(index)].fetch_or(
+                                      0U, std::memory_order_acq_rel) == tagOf(deviceId);
         return stillTheSame ? value : fallback;
     }
 
@@ -250,7 +249,7 @@ class UsbDeviceTable {
         return -1;
     }
 
-    std::array<std::atomic<uint64_t>, MAX_USB_DEVICES> ids_ = {};
+    mutable std::array<std::atomic<uint64_t>, MAX_USB_DEVICES> ids_ = {};
     std::array<UsbDevice, MAX_USB_DEVICES> devices_;
     // The deliveries under way, never reset: one racing a turnover takes its own count back out.
     std::array<std::atomic<uint32_t>, MAX_USB_DEVICES> users_ = {};
