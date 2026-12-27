@@ -347,7 +347,9 @@ TEST(MoonlightMedia, AudioReassemblerDecryptsRecoversTwoPacketsViaRs64AndEmitsSt
         memcpy(fecPkt.data() + RTP_BASE_HEADER_BYTES + AUDIO_FEC_HEADER_BYTES, parity[pIdx].data(),
                16);
         rx.pushPacket(fecPkt.data(), fecPkt.size(), emit);
-        if (pIdx == 0) EXPECT_EQ(received.size(), 1U);
+        if (pIdx == 0) {
+            EXPECT_EQ(received.size(), 1U);
+        }
     }
 
     ASSERT_EQ(received.size(), 4U);
