@@ -53,22 +53,29 @@ constexpr uint8_t INV_SBOX[256] = {
 
 constexpr uint8_t RCON[10] = {0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1B, 0x36};
 
+inline uint32_t u32(const uint8_t x) noexcept { return static_cast<uint32_t>(x); }
+
+inline uint8_t xor8(const uint8_t a, const uint8_t b) noexcept {
+    return static_cast<uint8_t>(u32(a) ^ u32(b));
+}
+
 inline uint8_t xtime(const uint8_t x) noexcept {
-    return static_cast<uint8_t>((x << 1U) ^ ((x & 0x80U) != 0U ? 0x1BU : 0x00U));
+    const uint32_t ux = u32(x);
+    return static_cast<uint8_t>((ux << 1U) ^ ((ux & 0x80U) != 0U ? 0x1BU : 0x00U));
 }
 
 inline uint8_t gfMulAes(uint8_t a, uint8_t b) noexcept {
     uint8_t p = 0;
     for (int i = 0; i < 8; ++i) {
-        if ((b & 1U) != 0U) p ^= a;
+        if ((u32(b) & 1U) != 0U) p = xor8(p, a);
         a = xtime(a);
-        b >>= 1U;
+        b = static_cast<uint8_t>(u32(b) >> 1U);
     }
     return p;
 }
 
 void addRoundKey(uint8_t s[16], const uint8_t rk[16]) noexcept {
-    for (int i = 0; i < 16; ++i) s[i] ^= rk[i];
+    for (size_t i = 0; i < 16; ++i) s[i] = xor8(s[i], rk[i]);
 }
 
 void subBytes(uint8_t s[16]) noexcept {
@@ -122,35 +129,35 @@ void invShiftRows(uint8_t s[16]) noexcept {
 }
 
 void mixColumns(uint8_t s[16]) noexcept {
-    for (int c = 0; c < 4; ++c) {
-        const int i = c * 4;
-        const uint8_t a0 = s[i];
-        const uint8_t a1 = s[i + 1];
-        const uint8_t a2 = s[i + 2];
-        const uint8_t a3 = s[i + 3];
-        const uint8_t t = static_cast<uint8_t>(a0 ^ a1 ^ a2 ^ a3);
-        s[i] = static_cast<uint8_t>(a0 ^ t ^ xtime(static_cast<uint8_t>(a0 ^ a1)));
-        s[i + 1] = static_cast<uint8_t>(a1 ^ t ^ xtime(static_cast<uint8_t>(a1 ^ a2)));
-        s[i + 2] = static_cast<uint8_t>(a2 ^ t ^ xtime(static_cast<uint8_t>(a2 ^ a3)));
-        s[i + 3] = static_cast<uint8_t>(a3 ^ t ^ xtime(static_cast<uint8_t>(a3 ^ a0)));
+    for (size_t c = 0; c < 4; ++c) {
+        const size_t i = c * size_t{4};
+        const uint32_t a0 = s[i];
+        const uint32_t a1 = s[i + 1];
+        const uint32_t a2 = s[i + 2];
+        const uint32_t a3 = s[i + 3];
+        const uint32_t t = a0 ^ a1 ^ a2 ^ a3;
+        s[i] = static_cast<uint8_t>(a0 ^ t ^ u32(xtime(static_cast<uint8_t>(a0 ^ a1))));
+        s[i + 1] = static_cast<uint8_t>(a1 ^ t ^ u32(xtime(static_cast<uint8_t>(a1 ^ a2))));
+        s[i + 2] = static_cast<uint8_t>(a2 ^ t ^ u32(xtime(static_cast<uint8_t>(a2 ^ a3))));
+        s[i + 3] = static_cast<uint8_t>(a3 ^ t ^ u32(xtime(static_cast<uint8_t>(a3 ^ a0))));
     }
 }
 
 void invMixColumns(uint8_t s[16]) noexcept {
-    for (int c = 0; c < 4; ++c) {
-        const int i = c * 4;
+    for (size_t c = 0; c < 4; ++c) {
+        const size_t i = c * size_t{4};
         const uint8_t a0 = s[i];
         const uint8_t a1 = s[i + 1];
         const uint8_t a2 = s[i + 2];
         const uint8_t a3 = s[i + 3];
-        s[i] = static_cast<uint8_t>(gfMulAes(a0, 14) ^ gfMulAes(a1, 11) ^ gfMulAes(a2, 13) ^
-                                    gfMulAes(a3, 9));
-        s[i + 1] = static_cast<uint8_t>(gfMulAes(a0, 9) ^ gfMulAes(a1, 14) ^ gfMulAes(a2, 11) ^
-                                        gfMulAes(a3, 13));
-        s[i + 2] = static_cast<uint8_t>(gfMulAes(a0, 13) ^ gfMulAes(a1, 9) ^ gfMulAes(a2, 14) ^
-                                        gfMulAes(a3, 11));
-        s[i + 3] = static_cast<uint8_t>(gfMulAes(a0, 11) ^ gfMulAes(a1, 13) ^ gfMulAes(a2, 9) ^
-                                        gfMulAes(a3, 14));
+        s[i] = static_cast<uint8_t>(u32(gfMulAes(a0, 14)) ^ u32(gfMulAes(a1, 11)) ^
+                                    u32(gfMulAes(a2, 13)) ^ u32(gfMulAes(a3, 9)));
+        s[i + 1] = static_cast<uint8_t>(u32(gfMulAes(a0, 9)) ^ u32(gfMulAes(a1, 14)) ^
+                                        u32(gfMulAes(a2, 11)) ^ u32(gfMulAes(a3, 13)));
+        s[i + 2] = static_cast<uint8_t>(u32(gfMulAes(a0, 13)) ^ u32(gfMulAes(a1, 9)) ^
+                                        u32(gfMulAes(a2, 14)) ^ u32(gfMulAes(a3, 11)));
+        s[i + 3] = static_cast<uint8_t>(u32(gfMulAes(a0, 11)) ^ u32(gfMulAes(a1, 13)) ^
+                                        u32(gfMulAes(a2, 9)) ^ u32(gfMulAes(a3, 14)));
     }
 }
 
@@ -172,13 +179,13 @@ void gf128Mul(uint8_t x[16], const uint8_t h[16]) noexcept {
     uint64_t zLo = 0;
     const uint64_t xHi = loadBe64(x);
     const uint64_t xLo = loadBe64(x + 8);
-    for (int bit = 0; bit < 128; ++bit) {
-        const uint64_t xWord = bit < 64 ? xHi : xLo;
-        const int shift = 63 - (bit & 63);
-        const uint64_t mask = static_cast<uint64_t>(0) - ((xWord >> shift) & 1U);
+    for (uint32_t bit = 0; bit < 128U; ++bit) {
+        const uint64_t xWord = bit < 64U ? xHi : xLo;
+        const uint32_t shift = 63U - (bit & 63U);
+        const uint64_t mask = uint64_t{0} - ((xWord >> shift) & 1ULL);
         zHi ^= vHi & mask;
         zLo ^= vLo & mask;
-        const uint64_t lsbMask = static_cast<uint64_t>(0) - (vLo & 1U);
+        const uint64_t lsbMask = uint64_t{0} - (vLo & 1ULL);
         vLo = (vLo >> 1U) | (vHi << 63U);
         vHi = (vHi >> 1U) ^ (0xE100000000000000ULL & lsbMask);
     }
@@ -188,13 +195,13 @@ void gf128Mul(uint8_t x[16], const uint8_t h[16]) noexcept {
 
 void ghashUpdate(uint8_t y[16], const uint8_t h[16], const uint8_t* data, size_t len) noexcept {
     while (len >= 16) {
-        for (int i = 0; i < 16; ++i) y[i] ^= data[i];
+        for (size_t i = 0; i < 16; ++i) y[i] = xor8(y[i], data[i]);
         gf128Mul(y, h);
         data += 16;
         len -= 16;
     }
     if (len > 0) {
-        for (size_t i = 0; i < len; ++i) y[i] ^= data[i];
+        for (size_t i = 0; i < len; ++i) y[i] = xor8(y[i], data[i]);
         gf128Mul(y, h);
     }
 }
@@ -208,13 +215,13 @@ void inc32(uint8_t ctr[16]) noexcept {
 
 void Aes128Context::init(const uint8_t key[AES128_KEY_BYTES]) noexcept {
     memcpy(roundKeys_.data(), key, AES128_KEY_BYTES);
-    for (int round = 1; round <= 10; ++round) {
-        const uint8_t* prev = roundKeys_.data() + (round - 1) * 16;
-        uint8_t* cur = roundKeys_.data() + round * 16;
+    for (size_t round = 1; round <= 10; ++round) {
+        const uint8_t* prev = roundKeys_.data() + (round - 1U) * size_t{16};
+        uint8_t* cur = roundKeys_.data() + round * size_t{16};
         uint8_t temp[4] = {SBOX[prev[13]], SBOX[prev[14]], SBOX[prev[15]], SBOX[prev[12]]};
-        temp[0] ^= RCON[round - 1];
-        for (int i = 0; i < 4; ++i) cur[i] = static_cast<uint8_t>(prev[i] ^ temp[i]);
-        for (int i = 4; i < 16; ++i) cur[i] = static_cast<uint8_t>(prev[i] ^ cur[i - 4]);
+        temp[0] = xor8(temp[0], RCON[round - 1U]);
+        for (size_t i = 0; i < 4; ++i) cur[i] = xor8(prev[i], temp[i]);
+        for (size_t i = 4; i < 16; ++i) cur[i] = xor8(prev[i], cur[i - 4]);
     }
     ready_ = true;
     const uint8_t zero[16] = {};
@@ -226,15 +233,15 @@ void Aes128Context::encryptBlock(const uint8_t in[AES128_BLOCK_BYTES],
     uint8_t s[16];
     memcpy(s, in, 16);
     addRoundKey(s, roundKeys_.data());
-    for (int round = 1; round <= 9; ++round) {
+    for (size_t round = 1; round <= 9; ++round) {
         subBytes(s);
         shiftRows(s);
         mixColumns(s);
-        addRoundKey(s, roundKeys_.data() + round * 16);
+        addRoundKey(s, roundKeys_.data() + round * size_t{16});
     }
     subBytes(s);
     shiftRows(s);
-    addRoundKey(s, roundKeys_.data() + 10 * 16);
+    addRoundKey(s, roundKeys_.data() + size_t{10} * size_t{16});
     memcpy(out, s, 16);
 }
 
@@ -242,11 +249,11 @@ void Aes128Context::decryptBlock(const uint8_t in[AES128_BLOCK_BYTES],
                                  uint8_t out[AES128_BLOCK_BYTES]) const noexcept {
     uint8_t s[16];
     memcpy(s, in, 16);
-    addRoundKey(s, roundKeys_.data() + 10 * 16);
-    for (int round = 9; round >= 1; --round) {
+    addRoundKey(s, roundKeys_.data() + size_t{10} * size_t{16});
+    for (size_t round = 9; round >= 1; --round) {
         invShiftRows(s);
         invSubBytes(s);
-        addRoundKey(s, roundKeys_.data() + round * 16);
+        addRoundKey(s, roundKeys_.data() + round * size_t{16});
         invMixColumns(s);
     }
     invShiftRows(s);
@@ -276,8 +283,7 @@ void Aes128Context::gctr(const uint8_t icb[AES128_BLOCK_BYTES], const uint8_t* i
         encryptBlock(cb, ks);
         inc32(cb);
         const size_t chunk = (len - offset) < 16 ? (len - offset) : 16;
-        for (size_t i = 0; i < chunk; ++i)
-            out[offset + i] = static_cast<uint8_t>(in[offset + i] ^ ks[i]);
+        for (size_t i = 0; i < chunk; ++i) { out[offset + i] = xor8(in[offset + i], ks[i]); }
         offset += chunk;
     }
 }
@@ -301,7 +307,7 @@ bool Aes128Context::sealGcm(const uint8_t* iv, const size_t ivLen, const uint8_t
     ghash(aad, aadLen, cipherOut, len, s);
     uint8_t eJ0[16];
     encryptBlock(j0, eJ0);
-    for (int i = 0; i < 16; ++i) tagOut[i] = static_cast<uint8_t>(s[i] ^ eJ0[i]);
+    for (size_t i = 0; i < 16; ++i) tagOut[i] = xor8(s[i], eJ0[i]);
     return true;
 }
 
@@ -320,8 +326,8 @@ bool Aes128Context::openGcm(const uint8_t* iv, const size_t ivLen, const uint8_t
     ghash(aad, aadLen, cipher, len, s);
     uint8_t eJ0[16];
     encryptBlock(j0, eJ0);
-    uint8_t diff = 0;
-    for (int i = 0; i < 16; ++i) { diff |= static_cast<uint8_t>((s[i] ^ eJ0[i]) ^ tag[i]); }
+    uint32_t diff = 0;
+    for (size_t i = 0; i < 16; ++i) { diff |= (u32(s[i]) ^ u32(eJ0[i]) ^ u32(tag[i])); }
     if (diff != 0) {
         if (plainOut != nullptr && len > 0) memset(plainOut, 0, len);
         return false;
@@ -347,7 +353,7 @@ bool Aes128Context::decryptCbc(const uint8_t iv[AES128_BLOCK_BYTES], const uint8
         memcpy(nextPrev, cipher + off, 16);
         uint8_t dec[16];
         decryptBlock(cipher + off, dec);
-        for (int i = 0; i < 16; ++i) plainOut[off + i] = static_cast<uint8_t>(dec[i] ^ prev[i]);
+        for (size_t i = 0; i < 16; ++i) plainOut[off + i] = xor8(dec[i], prev[i]);
         memcpy(prev, nextPrev, 16);
     }
     if (!pkcs7Unpad) {
@@ -356,10 +362,8 @@ bool Aes128Context::decryptCbc(const uint8_t iv[AES128_BLOCK_BYTES], const uint8
     }
     const uint8_t pad = plainOut[cipherLen - 1];
     if (pad == 0 || pad > 16 || pad > cipherLen) return false;
-    uint8_t bad = 0;
-    for (size_t i = 0; i < pad; ++i) {
-        bad |= static_cast<uint8_t>(plainOut[cipherLen - 1 - i] ^ pad);
-    }
+    uint32_t bad = 0;
+    for (size_t i = 0; i < pad; ++i) { bad |= (u32(plainOut[cipherLen - 1 - i]) ^ u32(pad)); }
     if (bad != 0) return false;
     *outLen = cipherLen - pad;
     return true;
@@ -380,7 +384,7 @@ bool Aes128Context::encryptCbc(const uint8_t iv[AES128_BLOCK_BYTES], const uint8
         for (size_t i = 0; i < 16; ++i) {
             const size_t idx = off + i;
             const uint8_t byte = idx < plainLen ? plain[idx] : static_cast<uint8_t>(pad);
-            block[i] = static_cast<uint8_t>(byte ^ prev[i]);
+            block[i] = xor8(byte, prev[i]);
         }
         encryptBlock(block, cipherOut + off);
         memcpy(prev, cipherOut + off, 16);

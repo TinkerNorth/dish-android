@@ -200,21 +200,30 @@ struct CursorHeader {
 inline bool decodeCursor(const uint8_t* inner, const size_t len, CursorHeader& out) noexcept {
     namespace b = dish_bits;
     if (len < CURSOR_HEADER_BYTES || inner[0] != KIND_CURSOR) return false;
-    out = CursorHeader{};
-    out.visible = b::anyBit(inner[1], CURSOR_VISIBLE);
-    out.hasShape = b::anyBit(inner[1], CURSOR_HAS_SHAPE);
-    out.standardShape = !out.hasShape && b::anyBit(inner[1], CURSOR_STANDARD_SHAPE);
+    const bool visible = b::anyBit(inner[1], CURSOR_VISIBLE);
+    const bool hasShape = b::anyBit(inner[1], CURSOR_HAS_SHAPE);
+    const bool standardShape = !hasShape && b::anyBit(inner[1], CURSOR_STANDARD_SHAPE);
+    out.visible = visible;
+    out.hasShape = hasShape;
+    out.standardShape = standardShape;
+    out.standardShapeId = 0;
     out.shapeGen = b::loadBe16(inner + 2);
     out.x = b::asInt16(b::loadBe16(inner + 4));
     out.y = b::asInt16(b::loadBe16(inner + 6));
     out.hotspotX = b::loadBe16(inner + 8);
     out.hotspotY = b::loadBe16(inner + 10);
-    if (out.standardShape) {
+    out.width = 0;
+    out.height = 0;
+    out.chunkIdx = 0;
+    out.chunkTotal = 0;
+    out.shapeBytes = nullptr;
+    out.shapeLen = 0;
+    if (standardShape) {
         if (len < CURSOR_STANDARD_SHAPE_BYTES) return false;
         out.standardShapeId = inner[12];
         return true;
     }
-    if (!out.hasShape) return true;
+    if (!hasShape) return true;
     constexpr size_t SHAPE_PREFIX = CURSOR_HEADER_BYTES + CURSOR_SHAPE_HEADER_BYTES;
     if (len < SHAPE_PREFIX) return false;
     out.width = b::loadBe16(inner + 12);

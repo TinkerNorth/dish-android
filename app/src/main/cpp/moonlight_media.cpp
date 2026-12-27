@@ -47,10 +47,11 @@ bool detectAnnexBKeyframe(const uint8_t* p, const size_t len, const uint8_t code
         if (scLen > 0 && i + scLen < len) {
             const uint8_t nal = p[i + scLen];
             if (codecCode == CODEC_H264) {
-                const uint8_t nalType = static_cast<uint8_t>(nal & 0x1FU);
+                const auto nalType = static_cast<uint8_t>(static_cast<uint32_t>(nal) & 0x1FU);
                 if (nalType == 5U || nalType == 7U) return true;
             } else if (codecCode == CODEC_HEVC) {
-                const uint8_t nalType = static_cast<uint8_t>((nal >> 1U) & 0x3FU);
+                const auto nalType =
+                    static_cast<uint8_t>((static_cast<uint32_t>(nal) >> 1U) & 0x3FU);
                 if (nalType == 19U || nalType == 20U || nalType == 32U || nalType == 33U ||
                     nalType == 34U) {
                     return true;
@@ -68,8 +69,9 @@ bool detectAnnexBKeyframe(const uint8_t* p, const size_t len, const uint8_t code
 uint8_t cauchyCoeff(const uint8_t parityRow, const uint8_t dataCol,
                     const uint16_t dataShards) noexcept {
     if (parityRow == 0) return 1;
-    const uint8_t denom =
-        static_cast<uint8_t>((static_cast<uint16_t>(parityRow) + dataShards) ^ dataCol);
+    const auto denom = static_cast<uint8_t>(
+        (static_cast<uint32_t>(parityRow) + static_cast<uint32_t>(dataShards)) ^
+        static_cast<uint32_t>(dataCol));
     return denom == 0 ? 1 : dish_gf::inverse(denom);
 }
 
@@ -78,12 +80,12 @@ uint8_t cauchyCoeff(const uint8_t parityRow, const uint8_t dataCol,
 bool parseVideoPacketHeader(const uint8_t* packet, const size_t len,
                             VideoPacketHeader& out) noexcept {
     if (packet == nullptr || len < RTP_BASE_HEADER_BYTES + NV_VIDEO_PACKET_BYTES) return false;
-    const uint8_t v = static_cast<uint8_t>((packet[0] >> 6U) & 0x03U);
+    const auto v = static_cast<uint8_t>((static_cast<uint32_t>(packet[0]) >> 6U) & 0x03U);
     if (v != 2U) return false;
-    const size_t csrcCount = static_cast<size_t>(packet[0] & 0x0FU);
-    size_t offset = RTP_BASE_HEADER_BYTES + csrcCount * 4U;
+    const auto csrcCount = static_cast<size_t>(static_cast<uint32_t>(packet[0]) & 0x0FU);
+    size_t offset = RTP_BASE_HEADER_BYTES + csrcCount * size_t{4};
     // GameStream/Sunshine/Wolf sets the RTP extension bit (0x10) for its 4-byte fixed NV padding.
-    if ((packet[0] & 0x10U) != 0U) offset += 4U;
+    if ((static_cast<uint32_t>(packet[0]) & 0x10U) != 0U) offset += size_t{4};
     if (offset + NV_VIDEO_PACKET_BYTES > len) return false;
 
     out.rtpSeq = dish_bits::loadBe16(packet + 2);
@@ -96,8 +98,8 @@ bool parseVideoPacketHeader(const uint8_t* packet, const size_t len,
     out.flags = nv[8];
     out.multiFecFlags = nv[10];
     const uint8_t blocksByte = nv[11];
-    out.blockIndex = static_cast<uint8_t>((blocksByte >> 4U) & 0x03U);
-    out.lastBlockIndex = static_cast<uint8_t>((blocksByte >> 6U) & 0x03U);
+    out.blockIndex = static_cast<uint8_t>((static_cast<uint32_t>(blocksByte) >> 4U) & 0x03U);
+    out.lastBlockIndex = static_cast<uint8_t>((static_cast<uint32_t>(blocksByte) >> 6U) & 0x03U);
 
     const uint32_t fecInfo = dish_bits::loadLe32(nv + 12);
     out.fecPercent = static_cast<uint8_t>((fecInfo >> 4U) & 0xFFU);
@@ -120,8 +122,9 @@ bool detectKeyframe(const uint8_t* payload, const size_t len, const uint8_t code
     if (codecCode == CODEC_AV1) {
         // AV1 Sequence Header OBU (type 1) precedes every random-access keyframe.
         for (size_t i = 0; i < scanLen; ++i) {
-            const uint8_t obuType = static_cast<uint8_t>((payload[i] >> 3U) & 0x0FU);
-            if ((payload[i] & 0x80U) == 0U && obuType == 1U) return true;
+            const auto obuType =
+                static_cast<uint8_t>((static_cast<uint32_t>(payload[i]) >> 3U) & 0x0FU);
+            if ((static_cast<uint32_t>(payload[i]) & 0x80U) == 0U && obuType == 1U) return true;
         }
         return false;
     }
@@ -131,10 +134,10 @@ bool detectKeyframe(const uint8_t* payload, const size_t len, const uint8_t code
 MoonlightVideoReassembler::MoonlightVideoReassembler(const uint8_t codecCode,
                                                      const uint32_t maxFrameBytes)
     : codecCode_(codecCode), maxFrameBytes_(maxFrameBytes) {
-    assembled_.reserve(std::min<size_t>(maxFrameBytes_, 1024 * 1024));
+    assembled_.resize(maxFrameBytes_);
     for (FecBlock& b : blocks_) {
         b.dataBuf.resize(MAX_VIDEO_SHARDS_PER_BLOCK * MAX_VIDEO_SHARD_BYTES);
-        b.parityBuf.resize(64 * MAX_VIDEO_SHARD_BYTES);
+        b.parityBuf.resize(size_t{64} * MAX_VIDEO_SHARD_BYTES);
     }
 }
 
@@ -146,6 +149,7 @@ void MoonlightVideoReassembler::reset() noexcept {
     lastCompletedFrame_ = 0;
     pendingLoss_ = false;
     pendingIdr_ = false;
+    assembledLen_ = 0;
     for (FecBlock& b : blocks_) {
         b.dataShards = 0;
         b.dataReceived = 0;
@@ -295,7 +299,7 @@ bool MoonlightVideoReassembler::assembleCurrentFrame(VideoFrameOutput& out) noex
     for (uint8_t bi = 0; bi <= activeLastBlock_; ++bi) {
         if (!blocks_[bi].completed) return false;
     }
-    assembled_.clear();
+    assembledLen_ = 0;
     bool anyRepaired = false;
     bool isKeyframe = false;
     bool firstShard = true;
@@ -306,7 +310,7 @@ bool MoonlightVideoReassembler::assembleCurrentFrame(VideoFrameOutput& out) noex
         for (uint16_t si = 0; si < b.dataShards; ++si) {
             const uint8_t* shard =
                 b.dataBuf.data() + static_cast<size_t>(si) * MAX_VIDEO_SHARD_BYTES;
-            size_t shardLen = b.shardLengths[si];
+            const size_t shardLen = b.shardLengths[si];
             size_t startOff = 0;
             if (firstShard) {
                 firstShard = false;
@@ -317,10 +321,9 @@ bool MoonlightVideoReassembler::assembleCurrentFrame(VideoFrameOutput& out) noex
             }
             if (shardLen > startOff) {
                 const size_t copyLen = shardLen - startOff;
-                if (assembled_.size() + copyLen > maxFrameBytes_) return false;
-                const size_t prev = assembled_.size();
-                assembled_.resize(prev + copyLen);
-                memcpy(assembled_.data() + prev, shard + startOff, copyLen);
+                if (assembledLen_ + copyLen > assembled_.size()) return false;
+                memcpy(assembled_.data() + assembledLen_, shard + startOff, copyLen);
+                assembledLen_ += copyLen;
             }
         }
     }
@@ -335,8 +338,8 @@ bool MoonlightVideoReassembler::assembleCurrentFrame(VideoFrameOutput& out) noex
     out.keyframe = isKeyframe;
     out.repaired = anyRepaired;
     out.bytes = assembled_.data();
-    out.len = assembled_.size();
-    return !assembled_.empty();
+    out.len = assembledLen_;
+    return assembledLen_ > 0U;
 }
 
 bool MoonlightVideoReassembler::pushPacket(const uint8_t* packet, const size_t len,
@@ -386,7 +389,7 @@ bool MoonlightVideoReassembler::pushPacket(const uint8_t* packet, const size_t l
             block.dataReceived++;
         }
     } else {
-        const uint16_t parityRow = static_cast<uint16_t>(hdr.shardIndex - dataShards);
+        const auto parityRow = static_cast<uint16_t>(hdr.shardIndex - dataShards);
         if (parityRow < 64 && block.parityReceived < 64) {
             bool dup = false;
             for (uint16_t i = 0; i < block.parityReceived; ++i) {
@@ -477,7 +480,7 @@ MoonlightMediaViewer::~MoonlightMediaViewer() { close(); }
 
 bool MoonlightMediaViewer::start(const MoonlightViewerConfig& config,
                                  std::unique_ptr<dish_screen::PictureDecoder> decoder,
-                                 std::unique_ptr<dish_screen::SoundOutput> output) noexcept {
+                                 std::unique_ptr<dish_screen::SoundOutput> output) {
     close();
     config_ = config;
     stop_.store(false, std::memory_order_release);
@@ -494,7 +497,7 @@ bool MoonlightMediaViewer::start(const MoonlightViewerConfig& config,
     audioRx_.configureCrypto(config_.encryptAudio, config_.aesKey.data(), config_.riKeyId);
     audioRx_.reset();
     for (size_t i = 0; i < FRAME_SLOTS; ++i) {
-        slotBuffers_[i].reserve(std::min<size_t>(config_.maxFrameBytes, 256 * 1024));
+        slotBuffers_[i].resize(config_.maxFrameBytes);
         slotBusy_[i] = false;
     }
     nextSlot_ = 0;
@@ -632,7 +635,7 @@ void MoonlightMediaViewer::reclaimReturnedSlots() noexcept {
 }
 
 void MoonlightMediaViewer::handleVideoDatagram(const uint8_t* data, const size_t len,
-                                               const uint64_t nowUs) noexcept {
+                                               const uint64_t nowUs) {
     counters_.heardUs.store(nowUs, std::memory_order_relaxed);
     rxBytesWindow_ += len;
     if (!videoRx_) return;
@@ -652,7 +655,7 @@ void MoonlightMediaViewer::handleVideoDatagram(const uint8_t* data, const size_t
     if (chosen == FRAME_SLOTS) return;
 
     std::vector<uint8_t>& buf = slotBuffers_[chosen];
-    buf.resize(frameOut.len);
+    if (frameOut.len > buf.size()) return;
     memcpy(buf.data(), frameOut.bytes, frameOut.len);
     slotBusy_[chosen] = true;
 
@@ -722,14 +725,16 @@ void MoonlightMediaViewer::runReceiveLoop() {
         const uint64_t nowUs = clock_.nowUs();
 
         if (ready > 0) {
-            if ((pfds[0].revents & POLLIN) != 0) {
+            if ((static_cast<unsigned int>(pfds[0].revents) & static_cast<unsigned int>(POLLIN)) !=
+                0U) {
                 for (;;) {
                     const ssize_t n = recv(videoSock_, buf.data(), buf.size(), 0);
                     if (n <= 0) break;
                     handleVideoDatagram(buf.data(), static_cast<size_t>(n), nowUs);
                 }
             }
-            if ((pfds[1].revents & POLLIN) != 0) {
+            if ((static_cast<unsigned int>(pfds[1].revents) & static_cast<unsigned int>(POLLIN)) !=
+                0U) {
                 for (;;) {
                     const ssize_t n = recv(audioSock_, buf.data(), buf.size(), 0);
                     if (n <= 0) break;

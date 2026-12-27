@@ -30,7 +30,7 @@ class AdpfHintSession {
         if (!api.available) return;
         void* const mgr = api.getManager();
         if (mgr == nullptr) return;
-        const int32_t tid = static_cast<int32_t>(gettid());
+        const auto tid = static_cast<int32_t>(gettid());
         session_ = api.createSession(mgr, &tid, 1, targetDurationNs);
 #else
         static_cast<void>(targetDurationNs);

@@ -372,6 +372,7 @@ set(SCREEN_SOURCES
     "${SATELLITE_CPP}/gf256.cpp"
     "${SATELLITE_CPP}/shard_rebuild.cpp"
     "${SATELLITE_CPP}/frame_store.cpp"
+    "${SATELLITE_CPP}/cursor_mailbox.cpp"
     "${SATELLITE_CPP}/lane_receiver.cpp"
     "${SATELLITE_CPP}/sound_decoder.cpp"
     "${SATELLITE_CPP}/sound_thread.cpp"

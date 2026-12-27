@@ -93,7 +93,8 @@ struct LossFeedback {
 // Pure host-testable C++; all shard buffers allocated once up front.
 class MoonlightVideoReassembler {
   public:
-    explicit MoonlightVideoReassembler(uint8_t codecCode = 0, uint32_t maxFrameBytes = 1024 * 1024);
+    explicit MoonlightVideoReassembler(uint8_t codecCode = 0,
+                                       uint32_t maxFrameBytes = 1024U * 1024U);
 
     void setCodec(uint8_t codecCode) noexcept { codecCode_ = codecCode; }
     void reset() noexcept;
@@ -129,7 +130,7 @@ class MoonlightVideoReassembler {
     bool assembleCurrentFrame(VideoFrameOutput& out) noexcept;
 
     uint8_t codecCode_ = 0;
-    uint32_t maxFrameBytes_ = 1024 * 1024;
+    uint32_t maxFrameBytes_ = 1024U * 1024U;
     bool hasActiveFrame_ = false;
     uint32_t activeFrameIndex_ = 0;
     uint8_t activeLastBlock_ = 0;
@@ -144,6 +145,7 @@ class MoonlightVideoReassembler {
     uint64_t framesRepaired_ = 0;
     std::array<FecBlock, MAX_VIDEO_FEC_BLOCKS> blocks_;
     std::vector<uint8_t> assembled_;
+    size_t assembledLen_ = 0;
 };
 
 struct AudioPacketOutput {
@@ -166,7 +168,7 @@ class MoonlightAudioReassembler {
     // parity recovers missing data shards).
     template <typename Emit> void pushPacket(const uint8_t* packet, size_t len, Emit&& onFrame) {
         if (packet == nullptr || len < RTP_BASE_HEADER_BYTES) return;
-        const uint8_t pt = static_cast<uint8_t>(packet[1] & 0x7FU);
+        const auto pt = static_cast<uint8_t>(static_cast<uint32_t>(packet[1]) & 0x7FU);
         if (pt == RTP_PT_AUDIO_OPUS) {
             handleDataPacket(packet, len, onFrame);
         } else if (pt == RTP_PT_AUDIO_FEC) {
@@ -209,15 +211,15 @@ class MoonlightAudioReassembler {
 
     template <typename Emit>
     void handleDataPacket(const uint8_t* packet, const size_t len, Emit&& onFrame) {
-        const uint16_t seq = static_cast<uint16_t>((static_cast<uint16_t>(packet[2]) << 8U) |
-                                                   static_cast<uint16_t>(packet[3]));
+        const auto seq = static_cast<uint16_t>((static_cast<uint32_t>(packet[2]) << 8U) |
+                                               static_cast<uint32_t>(packet[3]));
         const uint8_t* payload = packet + RTP_BASE_HEADER_BYTES;
         const size_t payloadLen = len - RTP_BASE_HEADER_BYTES;
         if (payloadLen == 0 || payloadLen > MAX_AUDIO_PAYLOAD) return;
 
-        const uint16_t baseSeq = static_cast<uint16_t>(seq & ~uint16_t{3U});
+        const auto baseSeq = static_cast<uint16_t>(static_cast<uint32_t>(seq) & ~uint32_t{3U});
         if (!group_.active || group_.baseSeq != baseSeq) resetGroup(baseSeq);
-        const size_t idx = static_cast<size_t>(seq - baseSeq);
+        const auto idx = static_cast<size_t>(seq - baseSeq);
         if (idx < AUDIO_FEC_DATA_SHARDS) {
             group_.hasData[idx] = true;
             group_.dataLens[idx] = static_cast<uint16_t>(payloadLen);
@@ -233,8 +235,8 @@ class MoonlightAudioReassembler {
         if (len <= RTP_BASE_HEADER_BYTES + AUDIO_FEC_HEADER_BYTES) return;
         const uint8_t* hdr = packet + RTP_BASE_HEADER_BYTES;
         const uint8_t fecIdx = hdr[0];
-        const uint16_t baseSeq =
-            static_cast<uint16_t>((static_cast<uint16_t>(hdr[2]) << 8U) | hdr[3]);
+        const auto baseSeq = static_cast<uint16_t>((static_cast<uint32_t>(hdr[2]) << 8U) |
+                                                   static_cast<uint32_t>(hdr[3]));
         const uint8_t* parity = hdr + AUDIO_FEC_HEADER_BYTES;
         const size_t parityLen = len - RTP_BASE_HEADER_BYTES - AUDIO_FEC_HEADER_BYTES;
         if (fecIdx >= AUDIO_FEC_PARITY_SHARDS || parityLen == 0 || parityLen > MAX_AUDIO_PAYLOAD) {
@@ -257,12 +259,16 @@ class MoonlightAudioReassembler {
         if (missingCount == 0) return;
         // Single-loss recovery via XOR parity shard 0.
         if (missingCount == 1 && group_.hasParity[0] && group_.shardLen > 0) {
-            const size_t m = static_cast<size_t>(missing[0]);
+            const auto m = static_cast<size_t>(missing[0]);
             const size_t slen = group_.shardLen;
             memcpy(group_.data[m].data(), group_.parity[0].data(), slen);
             for (size_t i = 0; i < AUDIO_FEC_DATA_SHARDS; ++i) {
                 if (i == m) continue;
-                for (size_t b = 0; b < slen; ++b) { group_.data[m][b] ^= group_.data[i][b]; }
+                for (size_t b = 0; b < slen; ++b) {
+                    group_.data[m][b] =
+                        static_cast<uint8_t>(static_cast<uint32_t>(group_.data[m][b]) ^
+                                             static_cast<uint32_t>(group_.data[i][b]));
+                }
             }
             group_.hasData[m] = true;
             group_.dataLens[m] = static_cast<uint16_t>(slen);
@@ -287,7 +293,7 @@ struct MoonlightViewerConfig {
     uint32_t width = 1920;
     uint32_t height = 1080;
     uint32_t fps = 60;
-    uint32_t maxFrameBytes = 1024 * 1024;
+    uint32_t maxFrameBytes = 1024U * 1024U;
     uint32_t audioChannels = 2;
     bool hdr10 = false;
     bool allowHdr10 = false;
@@ -326,7 +332,7 @@ class MoonlightMediaViewer {
 
     bool start(const MoonlightViewerConfig& config,
                std::unique_ptr<dish_screen::PictureDecoder> decoder,
-               std::unique_ptr<dish_screen::SoundOutput> output) noexcept;
+               std::unique_ptr<dish_screen::SoundOutput> output);
     void setWindow(ANativeWindow* window);
     void setSound(bool on);
     MoonlightReading read();
@@ -338,7 +344,7 @@ class MoonlightMediaViewer {
 
     void runReceiveLoop();
     void sendPings(uint32_t seq) noexcept;
-    void handleVideoDatagram(const uint8_t* data, size_t len, uint64_t nowUs) noexcept;
+    void handleVideoDatagram(const uint8_t* data, size_t len, uint64_t nowUs);
     void handleAudioDatagram(const uint8_t* data, size_t len, uint64_t nowUs) noexcept;
     void reclaimReturnedSlots() noexcept;
 

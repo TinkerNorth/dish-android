@@ -167,6 +167,7 @@ add_library(satellite SHARED
     gf256.cpp
     shard_rebuild.cpp
     frame_store.cpp
+    cursor_mailbox.cpp
     lane_receiver.cpp
     media_socket.cpp
     media_receiver.cpp

@@ -78,7 +78,7 @@ class DriftResampler {
         }
 
         size_t outCount = 0;
-        const double limit = static_cast<double>(inFrames);
+        const auto limit = static_cast<double>(inFrames);
         while (phase_ < limit && outCount < maxOutFrames) {
             const auto idx = static_cast<int64_t>(std::floor(phase_));
             const double frac = phase_ - static_cast<double>(idx);
@@ -129,7 +129,7 @@ class DriftResampler {
                 hIdx < 0 ? 0 : static_cast<size_t>(std::min<int64_t>(hIdx, HISTORY_FRAMES - 1));
             return static_cast<double>(history_[clamped * MAX_SOUND_CHANNELS + ch]);
         }
-        const size_t clamped =
+        const auto clamped =
             static_cast<size_t>(std::min<int64_t>(frameIdx, static_cast<int64_t>(inFrames - 1)));
         return static_cast<double>(in[clamped * channels_ + ch]);
     }
