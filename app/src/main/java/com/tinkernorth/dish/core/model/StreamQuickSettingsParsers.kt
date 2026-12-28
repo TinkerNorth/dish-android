@@ -35,3 +35,10 @@ fun streamDisplayStrategyPreferenceOf(wire: String?): StreamDisplayStrategyPrefe
 
 fun streamSessionModePreferenceOf(wire: String?): StreamSessionModePreference =
     StreamSessionModePreference.entries.firstOrNull { it.wire == wire } ?: StreamSessionModePreference.AUTO
+
+fun streamSoundStrategyPreferenceOf(wire: String?): StreamSoundStrategyPreference =
+    when (wire) {
+        StreamSoundStrategyPreference.VIRTUAL.wire, "virtual" -> StreamSoundStrategyPreference.VIRTUAL
+        StreamSoundStrategyPreference.SHARED.wire, "shared" -> StreamSoundStrategyPreference.SHARED
+        else -> StreamSoundStrategyPreference.AUTO
+    }

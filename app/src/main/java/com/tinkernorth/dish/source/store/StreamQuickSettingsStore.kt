@@ -104,6 +104,7 @@ private fun applyOverrideToDefaults(override: StreamSettingsOverride): StreamQui
         audioChannels = override.audioChannels ?: d.audioChannels,
         displayStrategy = override.displayStrategy ?: d.displayStrategy,
         sessionMode = override.sessionMode ?: d.sessionMode,
+        soundStrategy = override.soundStrategy ?: d.soundStrategy,
     )
 }
 

@@ -157,6 +157,37 @@ class SoundAloneAndFocusTest {
         }
 
     @Test
+    fun `ScreenSoundFocus on Android TV ignores ACTION_AUDIO_BECOMING_NOISY during HDMI display changes`() =
+        runTest {
+            val context = mockk<Context>(relaxed = true)
+            val store = PcScreenStore()
+            val screenController =
+                mockk<ScreenController>(relaxed = true) {
+                    every { screens } returns store
+                }
+            val soundAlone = mockk<SoundAloneCoordinator>(relaxed = true)
+            val serviceLiveness = StreamingServiceLiveness()
+            val tvFocus =
+                ScreenSoundFocus(
+                    context = context,
+                    screenController = screenController,
+                    soundAlone = soundAlone,
+                    serviceLiveness = serviceLiveness,
+                    scope = this,
+                    sdkInt = { Build.VERSION_CODES.TIRAMISU },
+                    isTelevision = { true },
+                )
+
+            tvFocus.onSoundTargetChanged(ActiveSoundTarget("pc-tv", withPicture = true))
+            tvFocus.handleBecomingNoisy()
+            advanceUntilIdle()
+
+            assertFalse(tvFocus.isNoisyRegistered)
+            verify(exactly = 0) { screenController.setLocalSoundMuted("pc-tv", true) }
+            coVerify(exactly = 0) { screenController.silenceTheSound("pc-tv") }
+        }
+
+    @Test
     fun `ScreenSoundFocus requests and abandons audio focus on API 24 to 25`() =
         runTest {
             val audioManager = mockk<AudioManager>(relaxed = true)

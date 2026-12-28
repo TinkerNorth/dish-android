@@ -56,6 +56,7 @@
          colorOutlineVariant so dividers/switch tracks read as quiet
          structure instead of brand-cyan-tinted. -->
     <color name="navy_900">#FF060818</color>
+    <color name="navy_900_a92">#EB060818</color>
     <color name="navy_850">#FF080C1E</color>
     <color name="navy_800">#FF0C1027</color>
     <color name="navy_750">#FF0F1530</color>

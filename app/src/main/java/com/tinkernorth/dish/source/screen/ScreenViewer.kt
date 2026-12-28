@@ -45,6 +45,13 @@ data class ViewerNumbers(
     val jitterUs: Long = 0,
     // Packet loss in parts per million over the last second; null until measured.
     val lossPerMillion: Long? = null,
+    // Lock-free local audio output health counters (48 kHz frames).
+    val soundPlaying: Boolean = false,
+    val soundChannels: Int = 0,
+    val soundWaitingFrames: Int = 0,
+    val soundWantedFrames: Int = 0,
+    val soundBurstFrames: Int = 0,
+    val soundTimesDry: Int = 0,
 )
 
 data class ViewerStatus(

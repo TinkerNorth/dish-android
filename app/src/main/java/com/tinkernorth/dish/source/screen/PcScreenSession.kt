@@ -78,6 +78,10 @@ internal class PcScreenSession(
 
     @Volatile private var activePacing: StreamFramePacing = StreamFramePacing.BALANCED
 
+    @Volatile private var transientLocalMuted: Boolean = false
+
+    @Volatile private var userLocalMuted: Boolean = false
+
     private val screen: PcScreen? get() = links.screens.screenOf(id)
 
     private val openStream: ScreenStream? get() = stage.held?.open
@@ -316,7 +320,9 @@ internal class PcScreenSession(
     }
 
     private fun keep(stream: ScreenStream) {
-        if (stream.hasSound != openStream?.hasSound) stage.held?.viewer?.setSound(stream.hasSound)
+        if (stream.hasSound != openStream?.hasSound) {
+            stage.held?.viewer?.setSound(stream.hasSound && !transientLocalMuted && !userLocalMuted)
+        }
         if (openStream?.video != null && stream.video == null) stage.held?.viewer?.dropPicture()
         val nextFps = stream.video?.fps ?: 0
         if (nextFps > 0 && nextFps != openStream?.video?.fps) {
@@ -331,7 +337,7 @@ internal class PcScreenSession(
         val offer = links.offerFor(id, stream)
         val viewer = stage.held?.viewer
         if (offer == null || viewer == null) return failTheViewing(stream)
-        viewer.setSound(stream.hasSound)
+        viewer.setSound(stream.hasSound && !transientLocalMuted && !userLocalMuted)
         viewer.setPicturePacing(activePacing.nativeCode)
         if (!viewer.open(offer)) return failTheViewing(stream)
         ownEnd = null
@@ -457,9 +463,23 @@ internal class PcScreenSession(
     // Local-only mute/unmute for transient OS audio focus (e.g. an incoming phone call): does not
     // tell the PC, so the stream keeps playing and sound returns as soon as the call finishes.
     fun setLocalSoundMuted(muted: Boolean) {
+        transientLocalMuted = muted
+        applyEffectiveLocalSound()
+    }
+
+    // Explicit user-controlled local mute from the Audio stream menu: independent of transient OS
+    // audio focus so a finished phone call never overrides an intentional local mute.
+    fun setUserLocalSoundMuted(muted: Boolean) {
+        userLocalMuted = muted
+        applyEffectiveLocalSound()
+    }
+
+    fun isUserLocalSoundMuted(): Boolean = userLocalMuted
+
+    private fun applyEffectiveLocalSound() {
         val open = openStream ?: return
         if (!open.hasSound) return
-        stage.held?.viewer?.setSound(!muted)
+        stage.held?.viewer?.setSound(!transientLocalMuted && !userLocalMuted)
     }
 
     // Synchronously mutes local audio, detaches the viewer from ViewerStage, and clears viewing so
@@ -484,6 +504,8 @@ internal class PcScreenSession(
 
     private fun letGo() {
         activeLiveOverride = StreamSettingsOverride.EMPTY
+        transientLocalMuted = false
+        userLocalMuted = false
         stage.letGo()
         publish { null }
     }

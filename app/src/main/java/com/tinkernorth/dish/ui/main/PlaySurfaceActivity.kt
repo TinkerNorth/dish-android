@@ -100,6 +100,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
     private lateinit var overlay: PlaySurfacePillController
     private lateinit var inputBridge: PlaySurfaceInputBridge
     private lateinit var quickSettings: PlayQuickSettingsController
+    private lateinit var audioStream: PlayAudioStreamController
 
     private val surfaceCallback = PictureSurfaceCallback()
     private val pictureLayoutListener = PictureContainerLayoutListener()
@@ -156,6 +157,13 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
                 overlay = overlay,
                 onLiveFormatReconfigure = ::onLiveFormatReconfigureStarted,
             )
+        audioStream =
+            createPlayAudioStreamController(
+                activity = this,
+                connectionId = connectionId,
+                quickSettings = quickSettings,
+                overlay = overlay,
+            )
         inputBridge =
             PlaySurfaceInputBridge(
                 connectionId = connectionId,
@@ -193,6 +201,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
 
     override fun onStop() {
         if (::quickSettings.isInitialized) quickSettings.close(binding.playQuickSettingsContainer)
+        if (::audioStream.isInitialized) audioStream.close(binding.playAudioStreamContainer)
         if (::overlay.isInitialized) overlay.dismissPopups()
         if (::layers.isInitialized) layers.onStop()
         val leaving = !isChangingConfigurations
@@ -214,6 +223,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
             binding.pictureFrame.removeOnLayoutChangeListener(pictureLayoutListener)
         }
         detachSurface()
+        if (::audioStream.isInitialized) audioStream.dispose()
         if (::quickSettings.isInitialized) quickSettings.dispose()
         if (::overlay.isInitialized) overlay.dispose()
         super.onDestroy()
@@ -222,6 +232,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val gamepad = isGamepadButtonKeyCode(event.keyCode)
         return when {
+            ::audioStream.isInitialized && audioStream.isOpen -> super.dispatchKeyEvent(event)
             ::quickSettings.isInitialized && quickSettings.isOpen -> super.dispatchKeyEvent(event)
             overlay.isDialogOpen -> super.dispatchKeyEvent(event)
             overlay.isOverlayOpen ->
@@ -248,6 +259,10 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
     // D-96: Back never silently kills the stream. Precedence: close quick settings -> close dialog
     // -> dismiss overlay -> summon overlay (focused on Leave stream on TV).
     private fun onPlaySurfaceBackPressed() {
+        if (::audioStream.isInitialized && audioStream.isOpen) {
+            audioStream.close(binding.playAudioStreamContainer)
+            return
+        }
         if (::quickSettings.isInitialized && quickSettings.isOpen) {
             quickSettings.close(binding.playQuickSettingsContainer)
             return
@@ -277,8 +292,11 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
                         onCloseAppConfirmed = ::closeAppOnPc,
                         onToggleSessionMode = ::toggleSessionMode,
                         onOpenStreamQuality = ::openStreamQualityOverlay,
+                        onOpenAudioStream = ::openAudioStreamOverlay,
                     ),
                 isTelevision = tvFormFactor.isTelevision,
+                isSatellite = !isMoonlightSession,
+                isLocalSoundMuted = { !isMoonlightSession && screenController.isUserLocalSoundMuted(connectionId) },
             )
         overlay.install(
             initialLayer = initialLayer,
@@ -334,7 +352,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         val video = conn?.activeVideo
         if (video != null) {
             hadPicture = true
-            updateVideoGeometryAndRate(video)
+            applyNegotiatedVideoIfChanged(video)
         }
         val state = conn?.state?.value
         val ended = state == MoonlightSessionState.Ended || state == MoonlightSessionState.Dropped
@@ -354,12 +372,27 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
     }
 
     private fun openStreamQualityOverlay() {
+        if (::audioStream.isInitialized && audioStream.isOpen) {
+            audioStream.close(binding.playAudioStreamContainer)
+        }
         if (::quickSettings.isInitialized) quickSettings.open(binding.playQuickSettingsContainer)
+    }
+
+    private fun openAudioStreamOverlay() {
+        if (isMoonlightSession) return
+        if (::quickSettings.isInitialized && quickSettings.isOpen) {
+            quickSettings.close(binding.playQuickSettingsContainer)
+        }
+        if (::audioStream.isInitialized) audioStream.open(binding.playAudioStreamContainer)
     }
 
     private fun pollFastSurfaceState() {
         if (surfaceClosed || !::inputBridge.isInitialized) return
-        val blockingOpen = overlay.isOverlayOpen || overlay.isDialogOpen || (::quickSettings.isInitialized && quickSettings.isOpen)
+        val blockingOpen =
+            overlay.isOverlayOpen ||
+                overlay.isDialogOpen ||
+                (::quickSettings.isInitialized && quickSettings.isOpen) ||
+                (::audioStream.isInitialized && audioStream.isOpen)
         inputBridge.pollFastState(overlayOrDialogOpen = blockingOpen)
     }
 
@@ -370,16 +403,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         val picture = viewing?.picture
         if (picture != null) {
             hadPicture = true
-            if (videoFormatChanged(lastNegotiatedVideo, picture)) {
-                formatTransitionGuard.beginTransition(
-                    expectedWidth = picture.width,
-                    expectedHeight = picture.height,
-                    expectedHdr10 = picture.isHdr10,
-                    nowMs = SystemClock.uptimeMillis(),
-                )
-            }
-            lastNegotiatedVideo = picture
-            updateVideoGeometryAndRate(picture)
+            applyNegotiatedVideoIfChanged(picture)
             trackSoundNotices(screen)
         }
         val ended = screen?.ended
@@ -419,7 +443,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
             val conn = moonlight.get(connectionId)
             conn?.activeVideo?.let { video ->
                 hadPicture = true
-                updateVideoGeometryAndRate(video)
+                applyNegotiatedVideoIfChanged(video)
             }
             val status = conn?.viewerStatus()
             val nowMs = SystemClock.uptimeMillis()
@@ -483,6 +507,20 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         val base = currentVideo ?: return
         val next = resolveLiveDecodedVideo(base, status, hdr10)
         if (next != base) updateVideoGeometryAndRate(next)
+    }
+
+    private fun applyNegotiatedVideoIfChanged(video: StreamVideo) {
+        if (lastNegotiatedVideo == video) return
+        if (videoFormatChanged(lastNegotiatedVideo, video)) {
+            formatTransitionGuard.beginTransition(
+                expectedWidth = video.width,
+                expectedHeight = video.height,
+                expectedHdr10 = video.isHdr10,
+                nowMs = SystemClock.uptimeMillis(),
+            )
+        }
+        lastNegotiatedVideo = video
+        updateVideoGeometryAndRate(video)
     }
 
     private fun videoFormatChanged(
@@ -581,6 +619,7 @@ class PlaySurfaceActivity : BaseInputOverlayActivity() {
         clearPictureTargetMode()
         applyWindowColorMode(hdr10 = false)
         if (::quickSettings.isInitialized) quickSettings.close(binding.playQuickSettingsContainer)
+        if (::audioStream.isInitialized) audioStream.close(binding.playAudioStreamContainer)
         if (::overlay.isInitialized) overlay.dismissPopups()
         if (::layers.isInitialized) layers.onStop()
         detachSurface()

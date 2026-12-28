@@ -16,12 +16,20 @@ namespace dish_screen {
 
 namespace {
 
-// AMediaCodec_setAsyncNotifyCallback, new in Android 9 and so not there to link against.
+// AMediaCodec_setAsyncNotifyCallback and AMediaFormat_getRect (API 28+), opened dynamically so
+// API 24-27 devices keep linking cleanly.
 using SetCallback = media_status_t (*)(AMediaCodec*, AMediaCodecOnAsyncNotifyCallback, void*);
+using GetRect = bool (*)(AMediaFormat*, const char*, int32_t*, int32_t*, int32_t*, int32_t*);
 
 SetCallback findSetCallback() {
     static const auto found =
         reinterpret_cast<SetCallback>(dlsym(RTLD_DEFAULT, "AMediaCodec_setAsyncNotifyCallback"));
+    return found;
+}
+
+GetRect findGetRect() {
+    static const auto found =
+        reinterpret_cast<GetRect>(dlsym(RTLD_DEFAULT, "AMediaFormat_getRect"));
     return found;
 }
 
@@ -40,6 +48,8 @@ void onOutput(AMediaCodec*, void* userdata, const int32_t index, AMediaCodecBuff
 
 // Propagates live in-band resolution and color-transfer changes (SDR <-> HDR10) lock-free into
 // DecoderEvents so the Play surface refits aspect ratio, colorMode, and preferredDisplayModeId.
+// Reads the NDK "crop" rect (API 28+) before falling back to Java-style "crop-*" int32 keys or
+// raw padded buffer dimensions (e.g. 3840x2176 HEVC CTU alignment -> 3840x2160 visible crop).
 void onFormat(AMediaCodec*, void* userdata, AMediaFormat* format) {
     if (userdata == nullptr || format == nullptr) return;
     int32_t width = 0;
@@ -48,17 +58,27 @@ void onFormat(AMediaCodec*, void* userdata, AMediaFormat* format) {
     int32_t cropRight = 0;
     int32_t cropTop = 0;
     int32_t cropBottom = 0;
-    if (AMediaFormat_getInt32(format, "crop-left", &cropLeft) &&
-        AMediaFormat_getInt32(format, "crop-right", &cropRight) && cropRight >= cropLeft) {
-        width = cropRight - cropLeft + 1;
-    } else {
-        AMediaFormat_getInt32(format, AMEDIAFORMAT_KEY_WIDTH, &width);
+    bool hasCropRect = false;
+    if (const GetRect getRect = findGetRect(); getRect != nullptr) {
+        hasCropRect = getRect(format, "crop", &cropLeft, &cropTop, &cropRight, &cropBottom) &&
+                      cropRight >= cropLeft && cropBottom >= cropTop;
     }
-    if (AMediaFormat_getInt32(format, "crop-top", &cropTop) &&
-        AMediaFormat_getInt32(format, "crop-bottom", &cropBottom) && cropBottom >= cropTop) {
+    if (hasCropRect) {
+        width = cropRight - cropLeft + 1;
         height = cropBottom - cropTop + 1;
     } else {
-        AMediaFormat_getInt32(format, AMEDIAFORMAT_KEY_HEIGHT, &height);
+        if (AMediaFormat_getInt32(format, "crop-left", &cropLeft) &&
+            AMediaFormat_getInt32(format, "crop-right", &cropRight) && cropRight >= cropLeft) {
+            width = cropRight - cropLeft + 1;
+        } else {
+            AMediaFormat_getInt32(format, AMEDIAFORMAT_KEY_WIDTH, &width);
+        }
+        if (AMediaFormat_getInt32(format, "crop-top", &cropTop) &&
+            AMediaFormat_getInt32(format, "crop-bottom", &cropBottom) && cropBottom >= cropTop) {
+            height = cropBottom - cropTop + 1;
+        } else {
+            AMediaFormat_getInt32(format, AMEDIAFORMAT_KEY_HEIGHT, &height);
+        }
     }
     int32_t transfer = 0;
     const bool hasTransfer = AMediaFormat_getInt32(format, "color-transfer", &transfer);

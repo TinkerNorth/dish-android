@@ -93,6 +93,7 @@ internal fun screenStreamOf(dto: ScreenStreamDto): ScreenStream? {
         video = video,
         hasSound = dto.audio?.let(::playsHere) == true,
         audioChannels = dto.audio?.channels?.takeIf { it == SOUND_CHANNELS_51 || it == SOUND_CHANNELS_71 } ?: SOUND_CHANNELS,
+        audioBitrateKbps = dto.audio?.bitrateKbps?.coerceAtLeast(0) ?: 0,
         reportEveryFrames = dto.reportEveryFrames.coerceAtLeast(1),
         maxFrameBytes = dto.maxFrameBytes,
         captureStrategy = dto.captureStrategy?.takeIf { it.isNotBlank() },

@@ -79,11 +79,18 @@ internal fun SettingsStreamDefaultsCard(
     var expanded by rememberSaveable { mutableStateOf(false) }
     val editorUi =
         remember(settings, autoDisplaySummary, capabilities) {
+            val resolved =
+                com.tinkernorth.dish.core.model.resolveStreamSettings(
+                    global = settings,
+                )
             StreamSettingsEditorUi(
                 effective = settings,
                 autoDisplaySummary = autoDisplaySummary,
                 capabilities = capabilities,
                 showResetAll = !settings.isAllAuto,
+                resolvedWidth = resolved.targetWidth,
+                resolvedHeight = resolved.targetHeight,
+                resolvedRefreshHz = resolved.targetRefreshHz,
             )
         }
     DishCard(modifier = Modifier.tvLeftEdgeOpensDrawer()) {

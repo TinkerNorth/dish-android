@@ -97,6 +97,7 @@ data class StreamAudioDto(
     val channels: Int = 0,
     val sampleRate: Int = 0,
     val frameUs: Int = 0,
+    val bitrateKbps: Int = 0,
     val soundStrategy: String? = null,
 )
 
@@ -256,6 +257,7 @@ data class ScreenQuickSettingsDto(
     val audioChannels: Int? = null,
     val pacingMode: String? = null,
     val displayStrategy: String? = null,
+    val soundStrategy: String? = null,
 )
 
 @Serializable
@@ -320,6 +322,12 @@ fun ResolvedStreamSettings.toWireQuickSettings(includeAutoResets: Boolean = fals
             includeAutoResets -> StreamDisplayStrategyPreference.AUTO.wire
             else -> null
         }
+    val soundStratWire =
+        when {
+            s.soundStrategy != StreamSoundStrategyPreference.AUTO -> s.soundStrategy.wire
+            includeAutoResets -> StreamSoundStrategyPreference.AUTO.wire
+            else -> null
+        }
     return ScreenQuickSettingsDto(
         maxWidth = explicitWidth,
         maxHeight = explicitHeight,
@@ -331,6 +339,7 @@ fun ResolvedStreamSettings.toWireQuickSettings(includeAutoResets: Boolean = fals
         audioChannels = audioChannelsWire,
         pacingMode = s.pacing.wire,
         displayStrategy = displayStratWire,
+        soundStrategy = soundStratWire,
     )
 }
 

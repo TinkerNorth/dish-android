@@ -37,7 +37,13 @@ object ScreenNative {
     const val SLOT_HDR10_ACTIVE = 21
     const val SLOT_OUTPUT_WIDTH = 22
     const val SLOT_OUTPUT_HEIGHT = 23
-    const val SLOT_COUNT = 24
+    const val SLOT_SOUND_PLAYING = 24
+    const val SLOT_SOUND_CHANNELS = 25
+    const val SLOT_SOUND_WAITING_FRAMES = 26
+    const val SLOT_SOUND_WANTED_FRAMES = 27
+    const val SLOT_SOUND_BURST_FRAMES = 28
+    const val SLOT_SOUND_TIMES_DRY = 29
+    const val SLOT_COUNT = 30
 
     // The numbers openStream takes, in screen_jni.cpp's order.
     // OPEN_IS_HEVC carries codec selector: 0 = H.264, 1 = HEVC, 2 = AV1.

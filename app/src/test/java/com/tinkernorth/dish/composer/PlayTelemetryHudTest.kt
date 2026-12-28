@@ -3,10 +3,12 @@
 
 package com.tinkernorth.dish.composer
 
+import com.tinkernorth.dish.core.jni.ScreenNative
 import com.tinkernorth.dish.core.model.CLOSE_STATE_STILL_RUNNING
 import com.tinkernorth.dish.core.model.HostDisplayStrategy
 import com.tinkernorth.dish.core.model.HostFeatureSet
 import com.tinkernorth.dish.core.model.HostScreenPipeline
+import com.tinkernorth.dish.core.model.LiveReconfigurePath
 import com.tinkernorth.dish.core.model.MediaCipher
 import com.tinkernorth.dish.core.model.ScreenGrant
 import com.tinkernorth.dish.core.model.ScreenPlace
@@ -15,16 +17,30 @@ import com.tinkernorth.dish.core.model.ScreenState
 import com.tinkernorth.dish.core.model.ScreenStateDto
 import com.tinkernorth.dish.core.model.ScreenStream
 import com.tinkernorth.dish.core.model.SoundRoute
+import com.tinkernorth.dish.core.model.StreamCodecPreference
+import com.tinkernorth.dish.core.model.StreamQuickSettings
+import com.tinkernorth.dish.core.model.StreamSettingsOverride
+import com.tinkernorth.dish.core.model.StreamSoundStrategyPreference
 import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.core.model.VideoCodec
+import com.tinkernorth.dish.core.model.classifyLiveReconfigurePath
+import com.tinkernorth.dish.core.model.resolveStreamSettings
 import com.tinkernorth.dish.core.model.screenStateOf
+import com.tinkernorth.dish.core.model.toWireQuickSettings
 import com.tinkernorth.dish.core.net.ScreenRoute
 import com.tinkernorth.dish.source.screen.PcScreen
 import com.tinkernorth.dish.source.screen.ViewerNumbers
 import com.tinkernorth.dish.source.screen.ViewerPhase
 import com.tinkernorth.dish.source.screen.ViewerStatus
 import com.tinkernorth.dish.source.screen.Viewing
+import com.tinkernorth.dish.source.screen.viewerStatusOf
 import com.tinkernorth.dish.source.store.PlayTelemetryHudMode
+import com.tinkernorth.dish.source.store.decodeStreamOverride
+import com.tinkernorth.dish.source.store.encodeStreamOverride
+import com.tinkernorth.dish.ui.main.defaultOpusBitrateKbps
+import com.tinkernorth.dish.ui.main.formatOpusAudioLine
+import com.tinkernorth.dish.ui.main.framesToMsRounded
+import com.tinkernorth.dish.ui.screens.estimateSatelliteAutoBitrateRange
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -200,6 +216,7 @@ class PlayTelemetryHudTest {
                 viewing = Viewing(1L, hevc1080, sound = true),
             )
         assertEquals(PlayHudAudioState.SOUND_ON, resolvePlayHudAudioState(onScreen, features))
+        assertEquals(PlayHudAudioState.SOUND_OFF, resolvePlayHudAudioState(onScreen, features, localMuted = true))
         assertEquals(PlayHudAudioState.NO_SOUND, resolvePlayHudAudioState(onScreen, features.copy(sound = false)))
 
         val elsewhere =
@@ -275,5 +292,82 @@ class PlayTelemetryHudTest {
             )
         assertEquals("mirror", resolvePlayHudCaptureStrategy(baseStream.copy(video = hevc1080), mirrorPipeline))
         assertNull(resolvePlayHudCaptureStrategy(baseStream.copy(video = hevc1080), null))
+    }
+
+    @Test
+    fun `estimateSatelliteAutoBitrateRange mirrors Satellite pickRates across resolutions and codecs`() {
+        val uhdHevc =
+            estimateSatelliteAutoBitrateRange(
+                3840,
+                2160,
+                60,
+                StreamCodecPreference.HEVC,
+                av1Supported = false,
+                hevcSupported = true,
+            )
+        assertEquals(2, uhdHevc.floorMbps)
+        assertEquals(55, uhdHevc.startMbps)
+        assertEquals(150, uhdHevc.ceilingMbps)
+
+        val fhdHevc =
+            estimateSatelliteAutoBitrateRange(
+                1920,
+                1080,
+                60,
+                StreamCodecPreference.AUTO,
+                av1Supported = false,
+                hevcSupported = true,
+            )
+        assertEquals(14, fhdHevc.startMbps)
+        assertEquals(42, fhdHevc.ceilingMbps)
+
+        val uhdAv1 =
+            estimateSatelliteAutoBitrateRange(
+                3840,
+                2160,
+                60,
+                StreamCodecPreference.AUTO,
+                av1Supported = true,
+                hevcSupported = true,
+            )
+        assertEquals(45, uhdAv1.startMbps)
+        assertEquals(135, uhdAv1.ceilingMbps)
+    }
+
+    @Test
+    fun `soundStrategy wire, persistence, live reconfigure path, and audio telemetry slots work end to end`() {
+        val base = StreamQuickSettings()
+        val virtual = base.copy(soundStrategy = StreamSoundStrategyPreference.VIRTUAL)
+        assertEquals(LiveReconfigurePath.FAST_PATH_1_ATOMIC, classifyLiveReconfigurePath(base, virtual, isMoonlight = false))
+        assertEquals(LiveReconfigurePath.NONE, classifyLiveReconfigurePath(base, virtual, isMoonlight = true))
+
+        val override = StreamSettingsOverride(soundStrategy = StreamSoundStrategyPreference.SHARED)
+        val roundTripped = decodeStreamOverride(encodeStreamOverride(override))
+        assertEquals(StreamSoundStrategyPreference.SHARED, roundTripped.soundStrategy)
+
+        val resolved = resolveStreamSettings(global = base, liveSession = override)
+        assertEquals("loopback_shared", resolved.toWireQuickSettings(includeAutoResets = true).soundStrategy)
+        assertEquals("auto", resolveStreamSettings(global = base).toWireQuickSettings(includeAutoResets = true).soundStrategy)
+
+        val reading = LongArray(ScreenNative.SLOT_COUNT)
+        reading[ScreenNative.SLOT_PHASE] = ViewerPhase.STREAMING.ordinal.toLong()
+        reading[ScreenNative.SLOT_SOUND_PLAYING] = 1L
+        reading[ScreenNative.SLOT_SOUND_CHANNELS] = 6L
+        reading[ScreenNative.SLOT_SOUND_WAITING_FRAMES] = 720L
+        reading[ScreenNative.SLOT_SOUND_WANTED_FRAMES] = 720L
+        reading[ScreenNative.SLOT_SOUND_BURST_FRAMES] = 192L
+        reading[ScreenNative.SLOT_SOUND_TIMES_DRY] = 2L
+        val status = viewerStatusOf(reading, "c2.nvidia.hevc")
+        assertTrue(status.numbers.soundPlaying)
+        assertEquals(6, status.numbers.soundChannels)
+        assertEquals(720, status.numbers.soundWaitingFrames)
+        assertEquals(720, status.numbers.soundWantedFrames)
+        assertEquals(192, status.numbers.soundBurstFrames)
+        assertEquals(2, status.numbers.soundTimesDry)
+
+        assertEquals(256, defaultOpusBitrateKbps(6))
+        assertEquals(320, defaultOpusBitrateKbps(8))
+        assertEquals("Opus \u00B7 48 kHz \u00B7 5 ms \u00B7 5.1 \u00B7 256 kbps", formatOpusAudioLine(6, 256))
+        assertEquals(15, framesToMsRounded(720))
     }
 }

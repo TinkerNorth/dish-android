@@ -80,6 +80,7 @@ internal fun moonlightStreamCapabilities(
         av1Supported = local.av1Supported && (moonlightInfo == null || moonlightInfo.supportsAv1),
         hevcSupported = local.hevcSupported && (moonlightInfo == null || moonlightInfo.supportsHevc),
         liveReconfigureSupported = true,
+        isMoonlight = true,
         supportedRefreshPresetsHz = local.supportedRefreshPresetsHz,
     )
 }

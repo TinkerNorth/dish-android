@@ -191,6 +191,12 @@ enum ReadingSlot : uint8_t {
     SLOT_HDR10_ACTIVE,
     SLOT_OUTPUT_WIDTH,
     SLOT_OUTPUT_HEIGHT,
+    SLOT_SOUND_PLAYING,
+    SLOT_SOUND_CHANNELS,
+    SLOT_SOUND_WAITING_FRAMES,
+    SLOT_SOUND_WANTED_FRAMES,
+    SLOT_SOUND_BURST_FRAMES,
+    SLOT_SOUND_TIMES_DRY,
     SLOT_COUNT,
 };
 
@@ -416,6 +422,12 @@ JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_readViewe
     out[SLOT_HDR10_ACTIVE] = r.hdr10Active ? 1 : 0;
     out[SLOT_OUTPUT_WIDTH] = asLong(r.outputWidth);
     out[SLOT_OUTPUT_HEIGHT] = asLong(r.outputHeight);
+    out[SLOT_SOUND_PLAYING] = r.soundPlaying ? 1 : 0;
+    out[SLOT_SOUND_CHANNELS] = asLong(r.soundChannels);
+    out[SLOT_SOUND_WAITING_FRAMES] = asLong(r.soundWaitingFrames);
+    out[SLOT_SOUND_WANTED_FRAMES] = asLong(r.soundWantedFrames);
+    out[SLOT_SOUND_BURST_FRAMES] = asLong(r.soundBurstFrames);
+    out[SLOT_SOUND_TIMES_DRY] = asLong(r.soundTimesDry);
     env->SetLongArrayRegion(into, 0, static_cast<jsize>(SLOT_COUNT), out.data());
 }
 

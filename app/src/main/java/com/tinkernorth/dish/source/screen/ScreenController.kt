@@ -361,6 +361,17 @@ class ScreenController
             sessions[id]?.setLocalSoundMuted(muted)
         }
 
+        // User-initiated local mute from the Audio stream popup: silences playback on this device
+        // without changing PC speakers or stopping the PC audio stream.
+        fun setUserLocalSoundMuted(
+            id: String,
+            muted: Boolean,
+        ) {
+            sessions[id]?.setUserLocalSoundMuted(muted)
+        }
+
+        fun isUserLocalSoundMuted(id: String): Boolean = sessions[id]?.isUserLocalSoundMuted() == true
+
         // Immediately stops every active picture and sound on this device without waiting for
         // ACCESS_GRACE_MS (called by StreamingStop.stopEverything on Main Thread). Detaches and
         // mutes synchronously, then joins native threads off Main Thread via [ScreenControllerWork.closeContext].

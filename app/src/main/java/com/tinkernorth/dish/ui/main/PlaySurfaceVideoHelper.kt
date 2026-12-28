@@ -206,6 +206,25 @@ internal fun createPlayQuickSettingsController(
         onLiveFormatReconfigure = onLiveFormatReconfigure,
     )
 
+internal fun createPlayAudioStreamController(
+    activity: PlaySurfaceActivity,
+    connectionId: String,
+    quickSettings: PlayQuickSettingsController,
+    overlay: PlaySurfacePillController,
+): PlayAudioStreamController =
+    PlayAudioStreamController(
+        activity = activity,
+        connectionId = connectionId,
+        isTelevision = activity.tvFormFactor.isTelevision,
+        isHandheld = activity.handheldFormFactor.isHandheldActive(hasAttachedPhysicalController = true),
+        screenController = activity.screenController,
+        hostFeaturesStore = activity.hostFeaturesStore,
+        streamSettings = activity.streamSettingsRepository,
+        themePreferenceStore = activity.themePreferenceStore,
+        quickSettings = quickSettings,
+        onSoundFailed = overlay::showSoundFailed,
+    )
+
 internal fun createPlaySurfaceLayers(
     activity: PlaySurfaceActivity,
     binding: ActivityPlaySurfaceBinding,
