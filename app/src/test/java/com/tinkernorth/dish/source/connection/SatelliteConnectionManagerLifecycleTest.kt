@@ -373,6 +373,31 @@ class SatelliteConnectionManagerLifecycleTest : SatelliteConnectionManagerFixtur
         )
 
     @Test
+    fun `a Protocol 7 grant carrying a 32-byte salt opens the controller wire`() =
+        runMgrTest { mgr, events ->
+            stubStoredKey()
+            val v7SaltHex = (0xA0..0xBF).joinToString("") { "%02x".format(it) }
+            coEvery {
+                discoveryRepo.putSession(any(), any(), any(), any(), any(), any(), any(), any())
+            } returns
+                ok(
+                    sessionGrantBody()
+                        .replace(""""sessionSalt":"0102030405060708"""", """"sessionSalt":"$v7SaltHex"""")
+                        .replace(""""protocolVersion":2""", """"protocolVersion":$DISH_PROTOCOL_CURRENT"""),
+                )
+            every { controllerRepo.openSocket(any(), any()) } returns OPEN_SOCKET
+
+            mgr.connect(server, ConnectIntent.USER_INITIATED)
+            scope.testScheduler.runCurrent()
+
+            assertEquals(SatelliteSessionState.Live, mgr.get(serverId)?.state?.value)
+            assertTrue("expected no error events, got $events", events.isEmpty())
+            verify(exactly = 1) {
+                controllerRepo.setConnectionParams(OPEN_SOCKET, any(), any(), DISH_PROTOCOL_CURRENT)
+            }
+        }
+
+    @Test
     fun `a declined approval reports the decline and settles idle`() =
         runMgrTest { mgr, events ->
             coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), any()) } returns ok("""{"status":"pending"}""")
