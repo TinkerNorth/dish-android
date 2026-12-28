@@ -294,6 +294,13 @@ data class ResolvedStreamSettings(
     val resolvedAudioChannels: Int,
 )
 
+fun streamSoundStrategyPreferenceOf(wire: String?): StreamSoundStrategyPreference =
+    when (wire) {
+        StreamSoundStrategyPreference.VIRTUAL.wire, "virtual" -> StreamSoundStrategyPreference.VIRTUAL
+        StreamSoundStrategyPreference.SHARED.wire, "shared" -> StreamSoundStrategyPreference.SHARED
+        else -> StreamSoundStrategyPreference.AUTO
+    }
+
 fun resolveStreamSettings(
     global: StreamQuickSettings = StreamQuickSettings(),
     perPc: StreamSettingsOverride = StreamSettingsOverride.EMPTY,
@@ -305,60 +312,12 @@ fun resolveStreamSettings(
     displayHdr10: Boolean = false,
     deviceAudioMaxChannels: Int = SOUND_CHANNELS,
 ): ResolvedStreamSettings {
-    val g = global.normalized()
-    val pc = perPc.normalized()
-    val game = perGame.normalized()
-    val live = liveSession.normalized()
-
-    val (resolution, resTier) = pickKnob(g.resolution, pc.resolution, game.resolution, live.resolution, StreamResolutionPreset.AUTO)
-    val (refreshHz, fpsTier) = pickKnob(g.refreshRateHz, pc.refreshRateHz, game.refreshRateHz, live.refreshRateHz, STREAM_REFRESH_AUTO_HZ)
-    val (hdr, hdrTier) = pickKnob(g.hdr, pc.hdr, game.hdr, live.hdr, StreamHdrPreference.AUTO)
-    val (bitrateMbps, bitrateTier) = pickKnob(g.bitrateMbps, pc.bitrateMbps, game.bitrateMbps, live.bitrateMbps, STREAM_BITRATE_AUTO_MBPS)
-    val (pacing, pacingTier) = pickKnob(g.pacing, pc.pacing, game.pacing, live.pacing, null)
-    val (codec, codecTier) = pickKnob(g.codec, pc.codec, game.codec, live.codec, StreamCodecPreference.AUTO)
-    val (chroma, chromaTier) = pickKnob(g.chroma, pc.chroma, game.chroma, live.chroma, null)
-    val (audioPref, audioTier) =
-        pickKnob(
-            g.audioChannels,
-            pc.audioChannels,
-            game.audioChannels,
-            live.audioChannels,
-            StreamAudioChannelsPreference.AUTO,
-        )
-    val (displayStrat, dispTier) =
-        pickKnob(g.displayStrategy, pc.displayStrategy, game.displayStrategy, live.displayStrategy, StreamDisplayStrategyPreference.AUTO)
-    val (sessionMode, modeTier) =
-        pickKnob(g.sessionMode, pc.sessionMode, game.sessionMode, live.sessionMode, StreamSessionModePreference.AUTO)
-    val (soundStrat, soundStratTier) =
-        pickKnob(g.soundStrategy, pc.soundStrategy, game.soundStrategy, live.soundStrategy, StreamSoundStrategyPreference.AUTO)
-
-    val effective =
-        StreamQuickSettings(
-            resolution,
-            refreshHz,
-            bitrateMbps,
-            hdr,
-            pacing,
-            codec,
-            chroma,
-            audioPref,
-            displayStrat,
-            sessionMode,
-            soundStrat,
-        )
-    val sources =
-        ResolvedStreamSources(
-            resTier,
-            fpsTier,
-            hdrTier,
-            bitrateTier,
-            pacingTier,
-            codecTier,
-            chromaTier,
-            audioTier,
-            dispTier,
-            modeTier,
-            soundStratTier,
+    val (effective, sources) =
+        mergeStreamSettingTiers(
+            g = global.normalized(),
+            pc = perPc.normalized(),
+            game = perGame.normalized(),
+            live = liveSession.normalized(),
         )
     return buildResolvedStreamSettings(
         effective = effective,
@@ -369,6 +328,45 @@ fun resolveStreamSettings(
         displayHdr10 = displayHdr10,
         deviceAudioMaxChannels = deviceAudioMaxChannels,
     )
+}
+
+private fun mergeStreamSettingTiers(
+    g: StreamQuickSettings,
+    pc: StreamSettingsOverride,
+    game: StreamSettingsOverride,
+    live: StreamSettingsOverride,
+): Pair<StreamQuickSettings, ResolvedStreamSources> {
+    val (res, resTier) = pickKnob(g.resolution, pc.resolution, game.resolution, live.resolution, StreamResolutionPreset.AUTO)
+    val (fps, fpsTier) = pickKnob(g.refreshRateHz, pc.refreshRateHz, game.refreshRateHz, live.refreshRateHz, STREAM_REFRESH_AUTO_HZ)
+    val (hdr, hdrTier) = pickKnob(g.hdr, pc.hdr, game.hdr, live.hdr, StreamHdrPreference.AUTO)
+    val (mbps, mbpsTier) = pickKnob(g.bitrateMbps, pc.bitrateMbps, game.bitrateMbps, live.bitrateMbps, STREAM_BITRATE_AUTO_MBPS)
+    val (pacing, pacingTier) = pickKnob(g.pacing, pc.pacing, game.pacing, live.pacing, null)
+    val (codec, codecTier) = pickKnob(g.codec, pc.codec, game.codec, live.codec, StreamCodecPreference.AUTO)
+    val (chroma, chromaTier) = pickKnob(g.chroma, pc.chroma, game.chroma, live.chroma, null)
+    val autoCh = StreamAudioChannelsPreference.AUTO
+    val autoDisp = StreamDisplayStrategyPreference.AUTO
+    val autoMode = StreamSessionModePreference.AUTO
+    val autoSnd = StreamSoundStrategyPreference.AUTO
+    val (audio, audioTier) = pickKnob(g.audioChannels, pc.audioChannels, game.audioChannels, live.audioChannels, autoCh)
+    val (disp, dispTier) = pickKnob(g.displayStrategy, pc.displayStrategy, game.displayStrategy, live.displayStrategy, autoDisp)
+    val (mode, modeTier) = pickKnob(g.sessionMode, pc.sessionMode, game.sessionMode, live.sessionMode, autoMode)
+    val (snd, sndTier) = pickKnob(g.soundStrategy, pc.soundStrategy, game.soundStrategy, live.soundStrategy, autoSnd)
+    val effective = StreamQuickSettings(res, fps, mbps, hdr, pacing, codec, chroma, audio, disp, mode, snd)
+    val sources =
+        ResolvedStreamSources(
+            resTier,
+            fpsTier,
+            hdrTier,
+            mbpsTier,
+            pacingTier,
+            codecTier,
+            chromaTier,
+            audioTier,
+            dispTier,
+            modeTier,
+            sndTier,
+        )
+    return effective to sources
 }
 
 private fun buildResolvedStreamSettings(

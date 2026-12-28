@@ -124,24 +124,28 @@ private fun chooseModeForFps(
 ): DisplayModeInfo? {
     if (pool.isEmpty()) return null
     val currentInPool = pool.firstOrNull { it.modeId == current.modeId }
-    if (targetFps != null && targetFps > 0) {
-        // Avoid forcing an HDMI display-mode renegotiation between fractional and integer rates
-        // (e.g. 59.94 Hz vs 60.00 Hz) when the current mode already matches resolution, HDR, and
-        // is within REFRESH_RATE_EPSILON_HZ of the target rate.
-        if (currentInPool != null && abs(currentInPool.refreshRate - targetFps.toFloat()) <= REFRESH_RATE_EPSILON_HZ) {
-            return currentInPool
+    // Avoid forcing an HDMI display-mode renegotiation between fractional and integer rates
+    // (e.g. 59.94 Hz vs 60.00 Hz) when the current mode already matches resolution, HDR, and
+    // is within REFRESH_RATE_EPSILON_HZ of the target rate.
+    val matchedTarget =
+        if (targetFps != null && targetFps > 0) {
+            if (currentInPool != null && abs(currentInPool.refreshRate - targetFps.toFloat()) <= REFRESH_RATE_EPSILON_HZ) {
+                currentInPool
+            } else {
+                pool
+                    .minByOrNull { abs(it.refreshRate - targetFps.toFloat()) }
+                    ?.takeIf { abs(it.refreshRate - targetFps.toFloat()) <= REFRESH_RATE_EPSILON_HZ }
+            }
+        } else {
+            null
         }
-        val exact =
-            pool
-                .minByOrNull { abs(it.refreshRate - targetFps.toFloat()) }
-                ?.takeIf { abs(it.refreshRate - targetFps.toFloat()) <= REFRESH_RATE_EPSILON_HZ }
-        if (exact != null) return exact
-    }
-    val best = pool.maxByOrNull(DisplayModeInfo::refreshRate) ?: return null
-    if (currentInPool != null && best.refreshRate <= currentInPool.refreshRate + REFRESH_RATE_EPSILON_HZ) {
-        return currentInPool
-    }
-    return best
+    val best = pool.maxByOrNull(DisplayModeInfo::refreshRate)
+    return matchedTarget
+        ?: when {
+            best == null -> null
+            currentInPool != null && best.refreshRate <= currentInPool.refreshRate + REFRESH_RATE_EPSILON_HZ -> currentInPool
+            else -> best
+        }
 }
 
 // Panels report rates as floats (59.96, 60.0); require a clear gap so float noise can't trigger a switch.

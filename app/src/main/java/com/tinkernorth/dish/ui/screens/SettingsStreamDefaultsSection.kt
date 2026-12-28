@@ -80,9 +80,8 @@ internal fun SettingsStreamDefaultsCard(
     val editorUi =
         remember(settings, autoDisplaySummary, capabilities) {
             val resolved =
-                com.tinkernorth.dish.core.model.resolveStreamSettings(
-                    global = settings,
-                )
+                com.tinkernorth.dish.core.model
+                    .resolveStreamSettings(global = settings)
             StreamSettingsEditorUi(
                 effective = settings,
                 autoDisplaySummary = autoDisplaySummary,
@@ -100,27 +99,19 @@ internal fun SettingsStreamDefaultsCard(
             modifier = Modifier.fillMaxWidth(),
         ) {
             DishText(
-                text = stringResource(id = R.string.dish_stream_defaults),
+                text = stringResource(R.string.dish_stream_defaults),
                 style = DishType.heading,
                 color = DishTheme.colors.onSurface,
             )
             DishTextButton(
-                text = stringResource(id = if (expanded) R.string.dish_close else R.string.dish_stream_quality),
+                text = stringResource(if (expanded) R.string.dish_close else R.string.dish_stream_quality),
                 onClick = { expanded = !expanded },
             )
         }
-        DishText(
-            text = stringResource(id = R.string.dish_applies_on_next_launch),
-            style = DishType.caption,
-            color = DishTheme.colors.muted,
-        )
+        DishText(text = stringResource(R.string.dish_applies_on_next_launch), style = DishType.caption, color = DishTheme.colors.muted)
         if (autoDisplaySummary.isNotBlank()) {
             Spacer(modifier = Modifier.height(DishSpace.s2))
-            DishText(
-                text = autoDisplaySummary,
-                style = DishType.detail,
-                color = DishTheme.colors.onSurface,
-            )
+            DishText(text = autoDisplaySummary, style = DishType.detail, color = DishTheme.colors.onSurface)
         }
         if (expanded) {
             Spacer(modifier = Modifier.height(DishSpace.s5))

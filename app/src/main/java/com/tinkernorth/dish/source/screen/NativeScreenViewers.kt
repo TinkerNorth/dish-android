@@ -164,38 +164,15 @@ internal fun viewerStatusOf(
                 jitterUs = reading[ScreenNative.SLOT_JITTER_US],
                 lossPerMillion = measured(reading[ScreenNative.SLOT_LOSS_PER_MILLION]),
                 soundPlaying = reading.size > ScreenNative.SLOT_SOUND_PLAYING && reading[ScreenNative.SLOT_SOUND_PLAYING] != 0L,
-                soundChannels =
-                    if (reading.size > ScreenNative.SLOT_SOUND_CHANNELS) {
-                        reading[ScreenNative.SLOT_SOUND_CHANNELS].toInt().coerceAtLeast(0)
-                    } else {
-                        0
-                    },
-                soundWaitingFrames =
-                    if (reading.size > ScreenNative.SLOT_SOUND_WAITING_FRAMES) {
-                        reading[ScreenNative.SLOT_SOUND_WAITING_FRAMES].toInt().coerceAtLeast(0)
-                    } else {
-                        0
-                    },
-                soundWantedFrames =
-                    if (reading.size > ScreenNative.SLOT_SOUND_WANTED_FRAMES) {
-                        reading[ScreenNative.SLOT_SOUND_WANTED_FRAMES].toInt().coerceAtLeast(0)
-                    } else {
-                        0
-                    },
-                soundBurstFrames =
-                    if (reading.size > ScreenNative.SLOT_SOUND_BURST_FRAMES) {
-                        reading[ScreenNative.SLOT_SOUND_BURST_FRAMES].toInt().coerceAtLeast(0)
-                    } else {
-                        0
-                    },
-                soundTimesDry =
-                    if (reading.size > ScreenNative.SLOT_SOUND_TIMES_DRY) {
-                        reading[ScreenNative.SLOT_SOUND_TIMES_DRY].toInt().coerceAtLeast(0)
-                    } else {
-                        0
-                    },
+                soundChannels = reading.nonNegativeIntSlot(ScreenNative.SLOT_SOUND_CHANNELS),
+                soundWaitingFrames = reading.nonNegativeIntSlot(ScreenNative.SLOT_SOUND_WAITING_FRAMES),
+                soundWantedFrames = reading.nonNegativeIntSlot(ScreenNative.SLOT_SOUND_WANTED_FRAMES),
+                soundBurstFrames = reading.nonNegativeIntSlot(ScreenNative.SLOT_SOUND_BURST_FRAMES),
+                soundTimesDry = reading.nonNegativeIntSlot(ScreenNative.SLOT_SOUND_TIMES_DRY),
             ),
     )
 }
+
+private fun LongArray.nonNegativeIntSlot(slot: Int): Int = if (size > slot) this[slot].toInt().coerceAtLeast(0) else 0
 
 private fun measured(us: Long): Long? = us.takeIf { it >= 0 }

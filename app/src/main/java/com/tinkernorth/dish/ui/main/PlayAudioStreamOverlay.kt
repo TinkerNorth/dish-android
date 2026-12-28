@@ -31,7 +31,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -99,10 +98,8 @@ internal data class PlayAudioStreamUi(
 internal class PlayAudioStreamCallbacks(
     val onSelectRoute: (AudioStreamRouteChoice) -> Unit,
     val onSelectLocalMute: (AudioLocalMuteChoice) -> Unit,
-    val onSelectChannels: (StreamAudioChannelsPreference) -> Unit,
-    val onResetChannels: () -> Unit,
-    val onSelectSoundStrategy: (StreamSoundStrategyPreference) -> Unit,
-    val onResetSoundStrategy: () -> Unit,
+    val onSelectChannels: (StreamAudioChannelsPreference?) -> Unit,
+    val onSelectSoundStrategy: (StreamSoundStrategyPreference?) -> Unit,
     val onSaveForGame: () -> Unit,
     val onSaveForPc: () -> Unit,
     val onResetAudioDefaults: () -> Unit,
@@ -131,7 +128,15 @@ internal fun PlayAudioStreamOverlay(
                 Modifier
                     .fillMaxSize()
                     .background(DishTheme.colors.scrim)
-                    .onPreviewKeyEvent { event -> handleAudioOverlayBackKey(event, callbacks.onDismiss) },
+                    .onPreviewKeyEvent { event ->
+                        val isBack = event.key == Key.Back || event.key == Key.Escape || event.key == Key.ButtonB
+                        if (isBack && event.type == KeyEventType.KeyDown) {
+                            callbacks.onDismiss()
+                            true
+                        } else {
+                            false
+                        }
+                    },
         ) {
             val useTrailingDrawer = isTelevision || isHandheld || maxWidth >= AUDIO_WIDE_OVERLAY_THRESHOLD
             val dismissInteraction = remember { MutableInteractionSource() }
@@ -139,36 +144,16 @@ internal fun PlayAudioStreamOverlay(
                 modifier =
                     Modifier
                         .fillMaxSize()
-                        .clickable(
-                            interactionSource = dismissInteraction,
-                            indication = null,
-                            onClick = callbacks.onDismiss,
-                        ),
+                        .clickable(interactionSource = dismissInteraction, indication = null, onClick = callbacks.onDismiss),
             )
-            val panelWidth =
-                when {
-                    isTelevision -> DishLayout.tvDrawerWidth
-                    isHandheld -> DishLayout.handheldDrawerWidth
-                    else -> DishLayout.tvDrawerWidth
-                }
+            val panelWidth = if (isHandheld && !isTelevision) DishLayout.handheldDrawerWidth else DishLayout.tvDrawerWidth
             val panelModifier =
                 if (useTrailingDrawer) {
-                    Modifier
-                        .align(Alignment.CenterEnd)
-                        .width(panelWidth)
-                        .fillMaxHeight()
+                    Modifier.align(Alignment.CenterEnd).width(panelWidth).fillMaxHeight()
                 } else {
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .heightIn(max = maxHeight * AUDIO_PORTRAIT_SHEET_MAX_FRACTION)
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = maxHeight * AUDIO_PORTRAIT_SHEET_MAX_FRACTION)
                 }
-            PlayAudioStreamPanelCard(
-                ui = ui,
-                firstFocus = firstFocus,
-                callbacks = callbacks,
-                modifier = panelModifier,
-            )
+            PlayAudioStreamPanelCard(ui = ui, firstFocus = firstFocus, callbacks = callbacks, modifier = panelModifier)
         }
     }
 }
@@ -188,11 +173,8 @@ private fun PlayAudioStreamPanelCard(
             modifier
                 .padding(DishSpace.s4)
                 .clip(DishShape.card)
-                .drawDishSurface(
-                    shape = DishShape.card,
-                    fillColor = colors.surfaceFloating,
-                    borderColor = colors.outline,
-                ).clickable(interactionSource = consumeClick, indication = null, onClick = ::noopAudioOverlayClick)
+                .drawDishSurface(DishShape.card, colors.surfaceFloating, colors.outline)
+                .clickable(interactionSource = consumeClick, indication = null, onClick = {})
                 .focusGroup()
                 .padding(DishSpace.s6),
     ) {
@@ -201,13 +183,9 @@ private fun PlayAudioStreamPanelCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            DishText(
-                text = stringResource(id = R.string.play_action_audio_stream),
-                style = DishType.heading,
-                color = colors.onSurface,
-            )
+            DishText(text = stringResource(R.string.play_action_audio_stream), style = DishType.heading, color = colors.onSurface)
             DishTextButton(
-                text = stringResource(id = R.string.dish_resume),
+                text = stringResource(R.string.dish_resume),
                 onClick = callbacks.onDismiss,
                 modifier = Modifier.focusRequester(firstFocus),
             )
@@ -217,25 +195,13 @@ private fun PlayAudioStreamPanelCard(
             modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
         ) {
             if (!ui.statusNotice.isNullOrBlank()) {
-                DishText(
-                    text = ui.statusNotice,
-                    style = DishType.buttonLabel,
-                    color = colors.primary,
-                )
+                DishText(text = ui.statusNotice, style = DishType.buttonLabel, color = colors.primary)
             }
             AudioLiveStateCard(ui = ui)
             AudioRouteControl(ui = ui, onSelectRoute = callbacks.onSelectRoute)
             AudioLocalMuteControl(ui = ui, onSelectLocalMute = callbacks.onSelectLocalMute)
-            AudioFormatControl(
-                ui = ui,
-                onSelectChannels = callbacks.onSelectChannels,
-                onReset = callbacks.onResetChannels,
-            )
-            AudioCaptureStrategyControl(
-                ui = ui,
-                onSelectStrategy = callbacks.onSelectSoundStrategy,
-                onReset = callbacks.onResetSoundStrategy,
-            )
+            AudioFormatControl(ui = ui, onSelectChannels = callbacks.onSelectChannels)
+            AudioCaptureStrategyControl(ui = ui, onSelectStrategy = callbacks.onSelectSoundStrategy)
             AudioScopeFooter(ui = ui, callbacks = callbacks)
         }
     }
@@ -244,69 +210,32 @@ private fun PlayAudioStreamPanelCard(
 @Composable
 private fun AudioLiveStateCard(ui: PlayAudioStreamUi) {
     val colors = DishTheme.colors
+    val facts =
+        listOfNotNull(
+            DishFactRowUi(stringResource(R.string.play_audio_status_label), ui.statusText, ui.statusTone),
+            DishFactRowUi(stringResource(R.string.play_audio_format_label), ui.formatText),
+            DishFactRowUi(stringResource(R.string.play_audio_capture_label), ui.captureText),
+            ui.bufferText?.let { DishFactRowUi(stringResource(R.string.play_audio_buffer_label), it) },
+            ui.burstText?.let { DishFactRowUi(stringResource(R.string.play_audio_burst_label), it) },
+            ui.underrunCount?.let { count ->
+                DishFactRowUi(
+                    stringResource(R.string.play_audio_underruns_label),
+                    count.toString(),
+                    if (count > 0) DishTone.WARNING else DishTone.ON_SURFACE,
+                )
+            },
+        )
     Column(
         verticalArrangement = Arrangement.spacedBy(DishSpace.s2),
         modifier =
             Modifier
                 .fillMaxWidth()
                 .clip(DishShape.control)
-                .drawDishSurface(
-                    shape = DishShape.control,
-                    fillColor = colors.surfaceDim,
-                    borderColor = colors.outlineSubtle,
-                ).padding(DishSpace.s4),
+                .drawDishSurface(DishShape.control, colors.surfaceDim, colors.outlineSubtle)
+                .padding(DishSpace.s4),
     ) {
         DishEyebrow(text = stringResource(id = R.string.play_audio_state_eyebrow))
-        DishCardFactRow(
-            fact =
-                DishFactRowUi(
-                    label = stringResource(id = R.string.play_audio_status_label),
-                    value = ui.statusText,
-                    tone = ui.statusTone,
-                ),
-        )
-        DishCardFactRow(
-            fact =
-                DishFactRowUi(
-                    label = stringResource(id = R.string.play_audio_format_label),
-                    value = ui.formatText,
-                ),
-        )
-        DishCardFactRow(
-            fact =
-                DishFactRowUi(
-                    label = stringResource(id = R.string.play_audio_capture_label),
-                    value = ui.captureText,
-                ),
-        )
-        if (ui.bufferText != null) {
-            DishCardFactRow(
-                fact =
-                    DishFactRowUi(
-                        label = stringResource(id = R.string.play_audio_buffer_label),
-                        value = ui.bufferText,
-                    ),
-            )
-        }
-        if (ui.burstText != null) {
-            DishCardFactRow(
-                fact =
-                    DishFactRowUi(
-                        label = stringResource(id = R.string.play_audio_burst_label),
-                        value = ui.burstText,
-                    ),
-            )
-        }
-        if (ui.underrunCount != null) {
-            DishCardFactRow(
-                fact =
-                    DishFactRowUi(
-                        label = stringResource(id = R.string.play_audio_underruns_label),
-                        value = ui.underrunCount.toString(),
-                        tone = if (ui.underrunCount > 0) DishTone.WARNING else DishTone.ON_SURFACE,
-                    ),
-            )
-        }
+        facts.forEach { fact -> DishCardFactRow(fact = fact) }
     }
 }
 
@@ -373,8 +302,7 @@ private fun AudioLocalMuteControl(
 @Composable
 private fun AudioFormatControl(
     ui: PlayAudioStreamUi,
-    onSelectChannels: (StreamAudioChannelsPreference) -> Unit,
-    onReset: () -> Unit,
+    onSelectChannels: (StreamAudioChannelsPreference?) -> Unit,
 ) {
     val auto = stringResource(id = R.string.dish_auto)
     val stereo = stringResource(id = R.string.dish_stereo)
@@ -391,12 +319,12 @@ private fun AudioFormatControl(
         AudioKnobHeader(
             label = stringResource(id = R.string.dish_sound_format),
             isCustom = ui.audioChannelsCustom,
-            onReset = onReset,
+            onReset = { onSelectChannels(null) },
         )
         DishSegmentedChoice(
             options = options,
             selected = ui.audioChannels,
-            onSelect = onSelectChannels,
+            onSelect = { onSelectChannels(it) },
             enabled = ui.hostSupportsSound,
         )
         DishText(
@@ -410,8 +338,7 @@ private fun AudioFormatControl(
 @Composable
 private fun AudioCaptureStrategyControl(
     ui: PlayAudioStreamUi,
-    onSelectStrategy: (StreamSoundStrategyPreference) -> Unit,
-    onReset: () -> Unit,
+    onSelectStrategy: (StreamSoundStrategyPreference?) -> Unit,
 ) {
     val auto = stringResource(id = R.string.dish_auto)
     val virtual = stringResource(id = R.string.play_audio_capture_virtual)
@@ -434,7 +361,7 @@ private fun AudioCaptureStrategyControl(
         AudioKnobHeader(
             label = stringResource(id = R.string.play_audio_capture_eyebrow),
             isCustom = ui.soundStrategyCustom,
-            onReset = onReset,
+            onReset = { onSelectStrategy(null) },
         )
         if (ui.soundStrategyLockedByHost) {
             DishText(
@@ -446,7 +373,7 @@ private fun AudioCaptureStrategyControl(
         DishSegmentedChoice(
             options = options,
             selected = ui.soundStrategy,
-            onSelect = onSelectStrategy,
+            onSelect = { onSelectStrategy(it) },
             enabled = ui.hostSupportsSound && !ui.soundStrategyLockedByHost,
         )
         DishText(
@@ -527,18 +454,6 @@ private fun AudioScopeFooter(
         }
     }
 }
-
-private fun handleAudioOverlayBackKey(
-    event: KeyEvent,
-    onDismiss: () -> Unit,
-): Boolean {
-    val isBack = event.key == Key.Back || event.key == Key.Escape || event.key == Key.ButtonB
-    if (!isBack || event.type != KeyEventType.KeyDown) return false
-    onDismiss()
-    return true
-}
-
-private fun noopAudioOverlayClick() = Unit
 
 private val AUDIO_WIDE_OVERLAY_THRESHOLD = 600.dp
 private const val AUDIO_PORTRAIT_SHEET_MAX_FRACTION = 0.78f

@@ -44,6 +44,35 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.roundToInt
 
+internal class PlayAudioStreamDeps(
+    val screenController: ScreenController,
+    val hostFeaturesStore: SatelliteHostFeaturesStore,
+    val streamSettings: StreamSettingsRepository,
+    val themePreferenceStore: ThemePreferenceStore,
+)
+
+internal fun createPlayAudioStreamController(
+    activity: PlaySurfaceActivity,
+    connectionId: String,
+    quickSettings: PlayQuickSettingsController,
+    overlay: PlaySurfacePillController,
+): PlayAudioStreamController =
+    PlayAudioStreamController(
+        activity = activity,
+        connectionId = connectionId,
+        isTelevision = activity.tvFormFactor.isTelevision,
+        isHandheld = activity.handheldFormFactor.isHandheldActive(hasAttachedPhysicalController = true),
+        deps =
+            PlayAudioStreamDeps(
+                screenController = activity.screenController,
+                hostFeaturesStore = activity.hostFeaturesStore,
+                streamSettings = activity.streamSettingsRepository,
+                themePreferenceStore = activity.themePreferenceStore,
+            ),
+        quickSettings = quickSettings,
+        onSoundFailed = overlay::showSoundFailed,
+    )
+
 /**
  * Coordinates the live mid-stream Satellite Audio stream popup inside [PlaySurfaceActivity].
  * Shares live-session override state with [PlayQuickSettingsController] so channel layout and PC
@@ -55,10 +84,7 @@ internal class PlayAudioStreamController(
     private val connectionId: String,
     private val isTelevision: Boolean,
     private val isHandheld: Boolean,
-    private val screenController: ScreenController,
-    private val hostFeaturesStore: SatelliteHostFeaturesStore,
-    private val streamSettings: StreamSettingsRepository,
-    private val themePreferenceStore: ThemePreferenceStore,
+    private val deps: PlayAudioStreamDeps,
     private val quickSettings: PlayQuickSettingsController,
     private val onSoundFailed: () -> Unit,
 ) {
@@ -91,17 +117,17 @@ internal class PlayAudioStreamController(
     @Composable
     private fun AudioStreamOverlayContent(onDismiss: () -> Unit) {
         val isVisible by visible.collectAsStateWithLifecycle()
-        val themeMode by themePreferenceStore.state.collectAsStateWithLifecycle()
-        val screens by screenController.screens.state.collectAsStateWithLifecycle()
+        val themeMode by deps.themePreferenceStore.state.collectAsStateWithLifecycle()
+        val screens by deps.screenController.screens.state
+            .collectAsStateWithLifecycle()
         val live by quickSettings.liveOverrideState.collectAsStateWithLifecycle()
         val notice by quickSettings.noticeState.collectAsStateWithLifecycle()
-        val global by streamSettings.globalState.collectAsStateWithLifecycle()
-        val perPc by streamSettings.perPcOverrides.collectAsStateWithLifecycle()
-        val perGame by streamSettings.perGameOverrides.collectAsStateWithLifecycle()
-        val panel by streamSettings.panelState.collectAsStateWithLifecycle()
+        val global by deps.streamSettings.globalState.collectAsStateWithLifecycle()
+        val perPc by deps.streamSettings.perPcOverrides.collectAsStateWithLifecycle()
+        val perGame by deps.streamSettings.perGameOverrides.collectAsStateWithLifecycle()
+        val panel by deps.streamSettings.panelState.collectAsStateWithLifecycle()
         if (!isVisible) return
 
-        // Poll lock-free native audio health at 2 Hz only while the Audio stream overlay is open.
         var tick by remember { mutableLongStateOf(0L) }
         LaunchedEffect(Unit) {
             while (true) {
@@ -110,81 +136,62 @@ internal class PlayAudioStreamController(
             }
         }
         val screen = screens[connectionId]
-        val features = hostFeaturesStore.featuresFor(connectionId)
-        val status = remember(tick, screen) { screenController.viewerStatus(connectionId) }
-        val localMuted = remember(tick, screen) { screenController.isUserLocalSoundMuted(connectionId) }
         val appId = quickSettings.currentAppId()
         val resolved =
             remember(panel, global, perPc, perGame, live, appId) {
-                streamSettings.resolve(hostId = connectionId, appId = appId, liveSession = live, panel = panel)
+                deps.streamSettings.resolve(hostId = connectionId, appId = appId, liveSession = live, panel = panel)
             }
         val ui =
             buildAudioStreamUi(
                 screen = screen,
-                features = features,
-                status = status,
-                localMuted = localMuted,
+                features = deps.hostFeaturesStore.featuresFor(connectionId),
+                status = remember(tick, screen) { deps.screenController.viewerStatus(connectionId) },
+                localMuted = remember(tick, screen) { deps.screenController.isUserLocalSoundMuted(connectionId) },
                 effectiveChannels = resolved.effective.audioChannels,
                 effectiveSoundStrategy = resolved.effective.soundStrategy,
                 live = live,
                 appId = appId,
                 notice = notice,
             )
-        val darkTheme =
-            when (themeMode) {
-                ThemeMode.DARK -> true
-                ThemeMode.LIGHT -> false
-                ThemeMode.SYSTEM -> isSystemInDarkTheme()
-            }
-        val callbacks =
-            remember(onDismiss) {
-                PlayAudioStreamCallbacks(
-                    onSelectRoute = ::selectRoute,
-                    onSelectLocalMute = ::selectLocalMute,
-                    onSelectChannels = { ch ->
-                        quickSettings.applyLiveOverride(quickSettings.liveOverrideState.value.copy(audioChannels = ch))
-                    },
-                    onResetChannels = {
-                        quickSettings.applyLiveOverride(quickSettings.liveOverrideState.value.copy(audioChannels = null))
-                    },
-                    onSelectSoundStrategy = { strategy ->
-                        quickSettings.applyLiveOverride(quickSettings.liveOverrideState.value.copy(soundStrategy = strategy))
-                    },
-                    onResetSoundStrategy = {
-                        quickSettings.applyLiveOverride(quickSettings.liveOverrideState.value.copy(soundStrategy = null))
-                    },
-                    onSaveForGame = quickSettings::saveForCurrentGame,
-                    onSaveForPc = quickSettings::saveForCurrentPc,
-                    onResetAudioDefaults = ::resetAudioOverrides,
-                    onDismiss = onDismiss,
-                )
-            }
+        val darkTheme = themeMode == ThemeMode.DARK || (themeMode == ThemeMode.SYSTEM && isSystemInDarkTheme())
+        val callbacks = remember(onDismiss) { createCallbacks(onDismiss) }
         DishTheme(darkTheme = darkTheme) {
-            PlayAudioStreamOverlay(
-                ui = ui,
-                isTelevision = isTelevision,
-                isHandheld = isHandheld,
-                callbacks = callbacks,
-            )
+            PlayAudioStreamOverlay(ui = ui, isTelevision = isTelevision, isHandheld = isHandheld, callbacks = callbacks)
         }
     }
+
+    private fun createCallbacks(onDismiss: () -> Unit): PlayAudioStreamCallbacks =
+        PlayAudioStreamCallbacks(
+            onSelectRoute = ::selectRoute,
+            onSelectLocalMute = ::selectLocalMute,
+            onSelectChannels = { ch ->
+                quickSettings.applyLiveOverride(quickSettings.liveOverrideState.value.copy(audioChannels = ch))
+            },
+            onSelectSoundStrategy = { strategy ->
+                quickSettings.applyLiveOverride(quickSettings.liveOverrideState.value.copy(soundStrategy = strategy))
+            },
+            onSaveForGame = quickSettings::saveForCurrentGame,
+            onSaveForPc = quickSettings::saveForCurrentPc,
+            onResetAudioDefaults = ::resetAudioOverrides,
+            onDismiss = onDismiss,
+        )
 
     private fun selectRoute(choice: AudioStreamRouteChoice) {
         activity.lifecycleScope.launch {
             when (choice) {
                 AudioStreamRouteChoice.WITH_SCREEN -> {
-                    val result = screenController.giveTheSoundBack(connectionId)
+                    val result = deps.screenController.giveTheSoundBack(connectionId)
                     if (result == ScreenResult.NOTHING_PLAYABLE) onSoundFailed()
                 }
                 AudioStreamRouteChoice.OFF -> {
-                    screenController.silenceTheSound(connectionId)
+                    deps.screenController.silenceTheSound(connectionId)
                 }
             }
         }
     }
 
     private fun selectLocalMute(choice: AudioLocalMuteChoice) {
-        screenController.setUserLocalSoundMuted(connectionId, choice == AudioLocalMuteChoice.MUTED_LOCALLY)
+        deps.screenController.setUserLocalSoundMuted(connectionId, choice == AudioLocalMuteChoice.MUTED_LOCALLY)
     }
 
     private fun resetAudioOverrides() {
@@ -206,74 +213,33 @@ internal class PlayAudioStreamController(
         val hostSupportsSound = features?.sound != false
         val viewingSound = screen?.viewing?.sound == true
         val numbers = status?.numbers
-        val soundPlaying = numbers?.soundPlaying == true
-        val audioPlace = screen?.state?.audio?.on
-        val audioRoute = screen?.state?.audio?.route
         val (statusText, statusTone) =
             resolveAudioStatusLine(
                 hostSupportsSound = hostSupportsSound,
                 viewingSound = viewingSound,
                 localMuted = localMuted,
-                soundPlaying = soundPlaying,
-                audioPlace = audioPlace,
-                audioRoute = audioRoute,
+                soundPlaying = numbers?.soundPlaying == true,
+                audioPlace = screen?.state?.audio?.on,
+                audioRoute = screen?.state?.audio?.route,
             )
-        val stream = screen?.state?.stream
-        val activeChannels =
-            numbers?.soundChannels?.takeIf { it > 0 }
-                ?: stream?.audioChannels
-                ?: SOUND_CHANNELS
-        val bitrateKbps =
-            stream?.audioBitrateKbps?.takeIf { it > 0 } ?: defaultOpusBitrateKbps(activeChannels)
-        val formatText =
-            if (viewingSound || stream?.hasSound == true) {
-                formatOpusAudioLine(activeChannels, bitrateKbps)
-            } else {
-                activity.getString(R.string.play_audio_capture_inactive)
-            }
-        val activeStrategy =
-            stream?.soundStrategy
-                ?: stream?.telemetry?.soundStrategyActive
-                ?: features?.screenPipeline?.soundStrategyActive
-        val captureText = formatCaptureStrategyLine(activeStrategy, features?.screenPipeline?.soundPeriodMs)
-        val showLocalHealth = viewingSound && !localMuted && numbers != null
-        val bufferText =
-            if (showLocalHealth && numbers.soundWantedFrames > 0) {
-                val waitingMs = framesToMsRounded(numbers.soundWaitingFrames)
-                val targetMs = framesToMsRounded(numbers.soundWantedFrames)
-                activity.getString(R.string.play_audio_buffer_value_dd, waitingMs, targetMs)
-            } else {
-                null
-            }
-        val burstText =
-            if (showLocalHealth && numbers.soundBurstFrames > 0) {
-                val burstMs = String.format(Locale.ROOT, "%.1f", numbers.soundBurstFrames.toDouble() / AUDIO_FRAMES_PER_MS)
-                activity.resources.getQuantityString(
-                    R.plurals.play_audio_burst_value_sd,
-                    numbers.soundBurstFrames,
-                    burstMs,
-                    numbers.soundBurstFrames,
-                )
-            } else {
-                null
-            }
-        val underruns = if (showLocalHealth && soundPlaying) numbers.soundTimesDry else null
+        val health = buildLocalAudioHealth(viewingSound && !localMuted, numbers)
         val configuredOnHost = features?.screenPipeline?.soundStrategyConfigured
-        val lockedByHost =
-            !configuredOnHost.isNullOrBlank() &&
-                !configuredOnHost.equals("auto", ignoreCase = true)
-        val routeChoice =
-            if (audioRoute == SoundRoute.OFF) AudioStreamRouteChoice.OFF else AudioStreamRouteChoice.WITH_SCREEN
+        val lockedByHost = !configuredOnHost.isNullOrBlank() && !configuredOnHost.equals("auto", ignoreCase = true)
         return PlayAudioStreamUi(
             statusText = statusText,
             statusTone = statusTone,
-            formatText = formatText,
-            captureText = captureText,
-            bufferText = bufferText,
-            burstText = burstText,
-            underrunCount = underruns,
+            formatText = buildFormatLine(viewingSound, screen?.state?.stream, numbers),
+            captureText = formatCaptureStrategyLine(activeCaptureStrategy(screen, features), features?.screenPipeline?.soundPeriodMs),
+            bufferText = health.bufferText,
+            burstText = health.burstText,
+            underrunCount = health.underruns,
             hostSupportsSound = hostSupportsSound,
-            routeChoice = routeChoice,
+            routeChoice =
+                if (screen?.state?.audio?.route == SoundRoute.OFF) {
+                    AudioStreamRouteChoice.OFF
+                } else {
+                    AudioStreamRouteChoice.WITH_SCREEN
+                },
             receivingSoundStream = viewingSound,
             localMuteChoice = if (localMuted) AudioLocalMuteChoice.MUTED_LOCALLY else AudioLocalMuteChoice.ACTIVE,
             audioChannels = effectiveChannels,
@@ -286,6 +252,62 @@ internal class PlayAudioStreamController(
             hasCustomAudioOverrides = live.audioChannels != null || live.soundStrategy != null,
             statusNotice = notice,
         )
+    }
+
+    private fun buildFormatLine(
+        viewingSound: Boolean,
+        stream: com.tinkernorth.dish.core.model.ScreenStream?,
+        numbers: com.tinkernorth.dish.source.screen.ViewerNumbers?,
+    ): String {
+        if (!viewingSound && stream?.hasSound != true) return activity.getString(R.string.play_audio_capture_inactive)
+        val activeChannels = numbers?.soundChannels?.takeIf { it > 0 } ?: stream?.audioChannels ?: SOUND_CHANNELS
+        val bitrateKbps = stream?.audioBitrateKbps?.takeIf { it > 0 } ?: defaultOpusBitrateKbps(activeChannels)
+        return formatOpusAudioLine(activeChannels, bitrateKbps)
+    }
+
+    private fun activeCaptureStrategy(
+        screen: PcScreen?,
+        features: HostFeatureSet?,
+    ): HostSoundStrategy? {
+        val stream = screen?.state?.stream
+        return stream?.soundStrategy ?: stream?.telemetry?.soundStrategyActive ?: features?.screenPipeline?.soundStrategyActive
+    }
+
+    private data class LocalAudioHealth(
+        val bufferText: String?,
+        val burstText: String?,
+        val underruns: Int?,
+    )
+
+    private fun buildLocalAudioHealth(
+        showHealth: Boolean,
+        numbers: com.tinkernorth.dish.source.screen.ViewerNumbers?,
+    ): LocalAudioHealth {
+        if (!showHealth || numbers == null) return LocalAudioHealth(null, null, null)
+        val bufferText =
+            if (numbers.soundWantedFrames > 0) {
+                activity.getString(
+                    R.string.play_audio_buffer_value_dd,
+                    framesToMsRounded(numbers.soundWaitingFrames),
+                    framesToMsRounded(numbers.soundWantedFrames),
+                )
+            } else {
+                null
+            }
+        val burstText =
+            if (numbers.soundBurstFrames > 0) {
+                val burstMs = String.format(Locale.ROOT, "%.1f", numbers.soundBurstFrames.toDouble() / AUDIO_FRAMES_PER_MS)
+                activity.resources.getQuantityString(
+                    R.plurals.play_audio_burst_value_sd,
+                    numbers.soundBurstFrames,
+                    burstMs,
+                    numbers.soundBurstFrames,
+                )
+            } else {
+                null
+            }
+        val underruns = if (numbers.soundPlaying) numbers.soundTimesDry else null
+        return LocalAudioHealth(bufferText = bufferText, burstText = burstText, underruns = underruns)
     }
 
     private fun resolveAudioStatusLine(
