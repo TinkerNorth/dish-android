@@ -101,6 +101,44 @@ class DisplayProbeAndModeSwitchingTest {
     }
 
     @Test
+    fun `preferredDisplayModeIdForFps keeps 59_94 Hz Shield mode for 60 fps and avoids mode flip-flop`() {
+        val mode5994 = DisplayModeInfo(modeId = 1, width = 3840, height = 2160, refreshRate = 59.94006f, hdr10 = false)
+        val mode6000 = DisplayModeInfo(modeId = 2, width = 3840, height = 2160, refreshRate = 60.000004f, hdr10 = false)
+        val mode120 = DisplayModeInfo(modeId = 3, width = 3840, height = 2160, refreshRate = 120f, hdr10 = false)
+        val modes = listOf(mode5994, mode6000, mode120)
+
+        // Shield TV at default 59.94 Hz must stay on 59.94 Hz for a 60 fps stream (0 = keep current)
+        // instead of triggering an HDMI renegotiation to 60.00 Hz.
+        assertEquals(
+            0,
+            preferredDisplayModeIdForFps(
+                modes = modes,
+                current = mode5994,
+                targetFps = 60,
+                targetWidth = 3840,
+                targetHeight = 2160,
+                preferHdr10 = false,
+                currentPreferredModeId = 0,
+            ),
+        )
+
+        // Once locked to non-default mode 3 (120 Hz), re-evaluating after the display switches to
+        // mode 3 must preserve preferredDisplayModeId = 3 instead of resetting to 0 (default 59.94 Hz).
+        assertEquals(
+            3,
+            preferredDisplayModeIdForFps(
+                modes = modes,
+                current = mode120,
+                targetFps = 120,
+                targetWidth = 3840,
+                targetHeight = 2160,
+                preferHdr10 = false,
+                currentPreferredModeId = 3,
+            ),
+        )
+    }
+
+    @Test
     fun `LiveFormatTransitionGuard suppresses stale 500 ms poll format until onFormat converges or grace elapses`() {
         val guard = LiveFormatTransitionGuard(graceWindowMs = 2_500L)
         guard.beginTransition(expectedWidth = 3840, expectedHeight = 2160, expectedHdr10 = true, nowMs = 1_000L)

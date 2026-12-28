@@ -122,6 +122,10 @@
     <!-- ===== Scrim ===== -->
     <color name="colorOverlayScrim">@color/ink_900_a80</color>
 
+    <!-- ===== Play telemetry HUD (invariant dark capsule over live video) ===== -->
+    <color name="play_telemetry_hud_fill">@color/navy_900_a92</color>
+    <color name="play_telemetry_hud_stroke">@color/slate_550</color>
+
     <!-- ===== Low-power dim ===== -->
     <color name="colorLowPowerBackground">@color/ink_900</color>
     <color name="colorLowPowerText">@color/ash_500</color>

@@ -97,6 +97,7 @@ data class StreamAudioDto(
     val channels: Int = 0,
     val sampleRate: Int = 0,
     val frameUs: Int = 0,
+    val bitrateKbps: Int = 0,
     val soundStrategy: String? = null,
 )
 
@@ -256,6 +257,7 @@ data class ScreenQuickSettingsDto(
     val audioChannels: Int? = null,
     val pacingMode: String? = null,
     val displayStrategy: String? = null,
+    val soundStrategy: String? = null,
 )
 
 @Serializable
@@ -289,36 +291,13 @@ fun ResolvedStreamSettings.toWireQuickSettings(includeAutoResets: Boolean = fals
             StreamResolutionPreset.NATIVE -> targetHeight
             else -> s.resolution.height
         }
-    val maxFps =
-        when {
-            s.refreshRateHz > 0 -> s.refreshRateHz
-            includeAutoResets -> 0
-            else -> null
-        }
-    val maxBitrateKbps =
-        when {
-            s.bitrateMbps > 0 -> s.bitrateMbps * 1000
-            includeAutoResets -> 0
-            else -> null
-        }
+    val maxFps = s.refreshRateHz.takeIf { it > 0 } ?: 0.takeIf { includeAutoResets }
+    val maxBitrateKbps = (s.bitrateMbps * 1000).takeIf { s.bitrateMbps > 0 } ?: 0.takeIf { includeAutoResets }
     val hdrWire =
         when (s.hdr) {
             StreamHdrPreference.AUTO -> "auto"
             StreamHdrPreference.ON -> "hdr10"
             StreamHdrPreference.OFF -> "sdr"
-        }
-    val codecWire =
-        when {
-            s.codec != StreamCodecPreference.AUTO -> s.codec.wire
-            includeAutoResets -> StreamCodecPreference.AUTO.wire
-            else -> null
-        }
-    val audioChannelsWire = s.audioChannels.channels ?: if (includeAutoResets) 0 else null
-    val displayStratWire =
-        when {
-            s.displayStrategy != StreamDisplayStrategyPreference.AUTO -> s.displayStrategy.wire
-            includeAutoResets -> StreamDisplayStrategyPreference.AUTO.wire
-            else -> null
         }
     return ScreenQuickSettingsDto(
         maxWidth = explicitWidth,
@@ -326,11 +305,12 @@ fun ResolvedStreamSettings.toWireQuickSettings(includeAutoResets: Boolean = fals
         maxFps = maxFps,
         maxBitrateKbps = maxBitrateKbps,
         hdr = hdrWire,
-        codec = codecWire,
+        codec = s.codec.wire.takeIf { s.codec != StreamCodecPreference.AUTO || includeAutoResets },
         chroma = s.chroma.wire,
-        audioChannels = audioChannelsWire,
+        audioChannels = s.audioChannels.channels ?: 0.takeIf { includeAutoResets },
         pacingMode = s.pacing.wire,
-        displayStrategy = displayStratWire,
+        displayStrategy = s.displayStrategy.wire.takeIf { s.displayStrategy != StreamDisplayStrategyPreference.AUTO || includeAutoResets },
+        soundStrategy = s.soundStrategy.wire.takeIf { s.soundStrategy != StreamSoundStrategyPreference.AUTO || includeAutoResets },
     )
 }
 

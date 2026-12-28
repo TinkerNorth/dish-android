@@ -58,6 +58,12 @@ struct ViewerReading {
     bool hdr10Active = false;
     uint32_t outputWidth = 0;
     uint32_t outputHeight = 0;
+    bool soundPlaying = false;
+    uint32_t soundChannels = 0;
+    uint32_t soundWaitingFrames = 0;
+    uint32_t soundWantedFrames = 0;
+    uint32_t soundBurstFrames = 0;
+    uint32_t soundTimesDry = 0;
 };
 
 // One bound socket and at most one stream on it. The interface's threads call it, and the stream's

@@ -37,6 +37,8 @@ import com.tinkernorth.dish.ui.screens.satelliteStreamCapabilities
 import com.tinkernorth.dish.ui.theme.DishTheme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 internal class PlayQuickSettingsDeps(
@@ -73,6 +75,8 @@ internal class PlayQuickSettingsController(
     private var installed = false
 
     val isOpen: Boolean get() = visible.value
+    val liveOverrideState: StateFlow<StreamSettingsOverride> get() = liveOverride.asStateFlow()
+    val noticeState: StateFlow<String?> get() = noticeText.asStateFlow()
 
     fun open(container: ComposeView) {
         if (!installed) {
@@ -158,6 +162,9 @@ internal class PlayQuickSettingsController(
             canSaveForGame = !appId.isNullOrBlank(),
             canSaveForPc = connectionId.isNotBlank(),
             statusNotice = liveNotice,
+            resolvedWidth = resolved.targetWidth,
+            resolvedHeight = resolved.targetHeight,
+            resolvedRefreshHz = resolved.targetRefreshHz,
         )
     }
 
@@ -172,7 +179,11 @@ internal class PlayQuickSettingsController(
         visible.value = false
     }
 
-    private fun currentAppId(): String? =
+    internal fun clearNotice() {
+        noticeText.value = null
+    }
+
+    internal fun currentAppId(): String? =
         if (isMoonlight) {
             deps.moonlight.get(connectionId)?.sessionAppId
                 ?: deps.moonlight.rememberedAppId(connectionId).takeIf(String::isNotBlank)
@@ -202,12 +213,12 @@ internal class PlayQuickSettingsController(
         }
     }
 
-    private fun applyEffectiveChange(desired: StreamQuickSettings) {
+    internal fun applyEffectiveChange(desired: StreamQuickSettings) {
         val parent = deps.streamSettings.resolve(hostId = connectionId, appId = currentAppId()).effective
         applyLiveOverride(sparseOverrideFrom(desired = desired, parent = parent))
     }
 
-    private fun applyLiveOverride(nextOverride: StreamSettingsOverride) {
+    internal fun applyLiveOverride(nextOverride: StreamSettingsOverride) {
         val appId = currentAppId()
         val before = deps.streamSettings.resolve(hostId = connectionId, appId = appId, liveSession = liveOverride.value)
         liveOverride.value = nextOverride.normalized()
@@ -255,18 +266,18 @@ internal class PlayQuickSettingsController(
             }
     }
 
-    private fun resetLiveToDefaults() {
+    internal fun resetLiveToDefaults() {
         applyLiveOverride(StreamSettingsOverride.EMPTY)
     }
 
-    private fun saveForCurrentGame() {
+    internal fun saveForCurrentGame() {
         val appId = currentAppId() ?: return
         deps.streamSettings.saveLiveForGame(connectionId, appId, liveOverride.value)
         liveOverride.value = StreamSettingsOverride.EMPTY
         noticeText.value = activity.getString(R.string.dish_saved_for_this_game)
     }
 
-    private fun saveForCurrentPc() {
+    internal fun saveForCurrentPc() {
         deps.streamSettings.saveLiveForPc(connectionId, liveOverride.value)
         liveOverride.value = StreamSettingsOverride.EMPTY
         noticeText.value = activity.getString(R.string.dish_saved_for_this_pc)

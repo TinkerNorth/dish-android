@@ -74,6 +74,14 @@ enum class StreamDisplayStrategyPreference(
     PHYSICAL("physical"),
 }
 
+enum class StreamSoundStrategyPreference(
+    val wire: String,
+) {
+    AUTO("auto"),
+    VIRTUAL("virtual_sink"),
+    SHARED("loopback_shared"),
+}
+
 enum class StreamSessionModePreference(
     val wire: String,
 ) {
@@ -93,6 +101,7 @@ enum class StreamSettingKnob {
     AUDIO_CHANNELS,
     DISPLAY_STRATEGY,
     SESSION_MODE,
+    SOUND_STRATEGY,
 }
 
 enum class StreamSettingTier {
@@ -133,6 +142,7 @@ data class StreamQuickSettings(
     val audioChannels: StreamAudioChannelsPreference = StreamAudioChannelsPreference.AUTO,
     val displayStrategy: StreamDisplayStrategyPreference = StreamDisplayStrategyPreference.AUTO,
     val sessionMode: StreamSessionModePreference = StreamSessionModePreference.AUTO,
+    val soundStrategy: StreamSoundStrategyPreference = StreamSoundStrategyPreference.AUTO,
 ) {
     val isAllAuto: Boolean
         get() =
@@ -145,7 +155,8 @@ data class StreamQuickSettings(
                 chroma == StreamChromaPreference.YUV_420 &&
                 audioChannels == StreamAudioChannelsPreference.AUTO &&
                 displayStrategy == StreamDisplayStrategyPreference.AUTO &&
-                sessionMode == StreamSessionModePreference.AUTO
+                sessionMode == StreamSessionModePreference.AUTO &&
+                soundStrategy == StreamSoundStrategyPreference.AUTO
 
     fun normalized(): StreamQuickSettings =
         copy(
@@ -166,6 +177,7 @@ data class StreamSettingsOverride(
     val audioChannels: StreamAudioChannelsPreference? = null,
     val displayStrategy: StreamDisplayStrategyPreference? = null,
     val sessionMode: StreamSessionModePreference? = null,
+    val soundStrategy: StreamSoundStrategyPreference? = null,
 ) {
     val isEmpty: Boolean get() = overrideCount == 0
 
@@ -182,6 +194,7 @@ data class StreamSettingsOverride(
             if (audioChannels != null) count++
             if (displayStrategy != null) count++
             if (sessionMode != null) count++
+            if (soundStrategy != null) count++
             return count
         }
 
@@ -197,6 +210,7 @@ data class StreamSettingsOverride(
             StreamSettingKnob.AUDIO_CHANNELS -> audioChannels != null
             StreamSettingKnob.DISPLAY_STRATEGY -> displayStrategy != null
             StreamSettingKnob.SESSION_MODE -> sessionMode != null
+            StreamSettingKnob.SOUND_STRATEGY -> soundStrategy != null
         }
 
     fun clearing(knob: StreamSettingKnob): StreamSettingsOverride =
@@ -211,6 +225,7 @@ data class StreamSettingsOverride(
             StreamSettingKnob.AUDIO_CHANNELS -> copy(audioChannels = null)
             StreamSettingKnob.DISPLAY_STRATEGY -> copy(displayStrategy = null)
             StreamSettingKnob.SESSION_MODE -> copy(sessionMode = null)
+            StreamSettingKnob.SOUND_STRATEGY -> copy(soundStrategy = null)
         }
 
     fun normalized(): StreamSettingsOverride =
@@ -231,6 +246,7 @@ data class StreamSettingsOverride(
             audioChannels = audioChannels ?: base.audioChannels,
             displayStrategy = displayStrategy ?: base.displayStrategy,
             sessionMode = sessionMode ?: base.sessionMode,
+            soundStrategy = soundStrategy ?: base.soundStrategy,
         )
 
     companion object {
@@ -249,6 +265,7 @@ data class ResolvedStreamSources(
     val audioChannels: StreamSettingTier = StreamSettingTier.AUTO_DISPLAY,
     val displayStrategy: StreamSettingTier = StreamSettingTier.AUTO_DISPLAY,
     val sessionMode: StreamSettingTier = StreamSettingTier.AUTO_DISPLAY,
+    val soundStrategy: StreamSettingTier = StreamSettingTier.AUTO_DISPLAY,
 ) {
     fun tierOf(knob: StreamSettingKnob): StreamSettingTier =
         when (knob) {
@@ -262,6 +279,7 @@ data class ResolvedStreamSources(
             StreamSettingKnob.AUDIO_CHANNELS -> audioChannels
             StreamSettingKnob.DISPLAY_STRATEGY -> displayStrategy
             StreamSettingKnob.SESSION_MODE -> sessionMode
+            StreamSettingKnob.SOUND_STRATEGY -> soundStrategy
         }
 }
 
@@ -276,6 +294,13 @@ data class ResolvedStreamSettings(
     val resolvedAudioChannels: Int,
 )
 
+fun streamSoundStrategyPreferenceOf(wire: String?): StreamSoundStrategyPreference =
+    when (wire) {
+        StreamSoundStrategyPreference.VIRTUAL.wire, "virtual" -> StreamSoundStrategyPreference.VIRTUAL
+        StreamSoundStrategyPreference.SHARED.wire, "shared" -> StreamSoundStrategyPreference.SHARED
+        else -> StreamSoundStrategyPreference.AUTO
+    }
+
 fun resolveStreamSettings(
     global: StreamQuickSettings = StreamQuickSettings(),
     perPc: StreamSettingsOverride = StreamSettingsOverride.EMPTY,
@@ -287,35 +312,13 @@ fun resolveStreamSettings(
     displayHdr10: Boolean = false,
     deviceAudioMaxChannels: Int = SOUND_CHANNELS,
 ): ResolvedStreamSettings {
-    val g = global.normalized()
-    val pc = perPc.normalized()
-    val game = perGame.normalized()
-    val live = liveSession.normalized()
-
-    val (resolution, resTier) = pickKnob(g.resolution, pc.resolution, game.resolution, live.resolution, StreamResolutionPreset.AUTO)
-    val (refreshHz, fpsTier) = pickKnob(g.refreshRateHz, pc.refreshRateHz, game.refreshRateHz, live.refreshRateHz, STREAM_REFRESH_AUTO_HZ)
-    val (hdr, hdrTier) = pickKnob(g.hdr, pc.hdr, game.hdr, live.hdr, StreamHdrPreference.AUTO)
-    val (bitrateMbps, bitrateTier) = pickKnob(g.bitrateMbps, pc.bitrateMbps, game.bitrateMbps, live.bitrateMbps, STREAM_BITRATE_AUTO_MBPS)
-    val (pacing, pacingTier) = pickKnob(g.pacing, pc.pacing, game.pacing, live.pacing, null)
-    val (codec, codecTier) = pickKnob(g.codec, pc.codec, game.codec, live.codec, StreamCodecPreference.AUTO)
-    val (chroma, chromaTier) = pickKnob(g.chroma, pc.chroma, game.chroma, live.chroma, null)
-    val (audioPref, audioTier) =
-        pickKnob(
-            g.audioChannels,
-            pc.audioChannels,
-            game.audioChannels,
-            live.audioChannels,
-            StreamAudioChannelsPreference.AUTO,
+    val (effective, sources) =
+        mergeStreamSettingTiers(
+            g = global.normalized(),
+            pc = perPc.normalized(),
+            game = perGame.normalized(),
+            live = liveSession.normalized(),
         )
-    val (displayStrat, dispTier) =
-        pickKnob(g.displayStrategy, pc.displayStrategy, game.displayStrategy, live.displayStrategy, StreamDisplayStrategyPreference.AUTO)
-    val (sessionMode, modeTier) =
-        pickKnob(g.sessionMode, pc.sessionMode, game.sessionMode, live.sessionMode, StreamSessionModePreference.AUTO)
-
-    val effective =
-        StreamQuickSettings(resolution, refreshHz, bitrateMbps, hdr, pacing, codec, chroma, audioPref, displayStrat, sessionMode)
-    val sources =
-        ResolvedStreamSources(resTier, fpsTier, hdrTier, bitrateTier, pacingTier, codecTier, chromaTier, audioTier, dispTier, modeTier)
     return buildResolvedStreamSettings(
         effective = effective,
         sources = sources,
@@ -325,6 +328,45 @@ fun resolveStreamSettings(
         displayHdr10 = displayHdr10,
         deviceAudioMaxChannels = deviceAudioMaxChannels,
     )
+}
+
+private fun mergeStreamSettingTiers(
+    g: StreamQuickSettings,
+    pc: StreamSettingsOverride,
+    game: StreamSettingsOverride,
+    live: StreamSettingsOverride,
+): Pair<StreamQuickSettings, ResolvedStreamSources> {
+    val (res, resTier) = pickKnob(g.resolution, pc.resolution, game.resolution, live.resolution, StreamResolutionPreset.AUTO)
+    val (fps, fpsTier) = pickKnob(g.refreshRateHz, pc.refreshRateHz, game.refreshRateHz, live.refreshRateHz, STREAM_REFRESH_AUTO_HZ)
+    val (hdr, hdrTier) = pickKnob(g.hdr, pc.hdr, game.hdr, live.hdr, StreamHdrPreference.AUTO)
+    val (mbps, mbpsTier) = pickKnob(g.bitrateMbps, pc.bitrateMbps, game.bitrateMbps, live.bitrateMbps, STREAM_BITRATE_AUTO_MBPS)
+    val (pacing, pacingTier) = pickKnob(g.pacing, pc.pacing, game.pacing, live.pacing, null)
+    val (codec, codecTier) = pickKnob(g.codec, pc.codec, game.codec, live.codec, StreamCodecPreference.AUTO)
+    val (chroma, chromaTier) = pickKnob(g.chroma, pc.chroma, game.chroma, live.chroma, null)
+    val autoCh = StreamAudioChannelsPreference.AUTO
+    val autoDisp = StreamDisplayStrategyPreference.AUTO
+    val autoMode = StreamSessionModePreference.AUTO
+    val autoSnd = StreamSoundStrategyPreference.AUTO
+    val (audio, audioTier) = pickKnob(g.audioChannels, pc.audioChannels, game.audioChannels, live.audioChannels, autoCh)
+    val (disp, dispTier) = pickKnob(g.displayStrategy, pc.displayStrategy, game.displayStrategy, live.displayStrategy, autoDisp)
+    val (mode, modeTier) = pickKnob(g.sessionMode, pc.sessionMode, game.sessionMode, live.sessionMode, autoMode)
+    val (snd, sndTier) = pickKnob(g.soundStrategy, pc.soundStrategy, game.soundStrategy, live.soundStrategy, autoSnd)
+    val effective = StreamQuickSettings(res, fps, mbps, hdr, pacing, codec, chroma, audio, disp, mode, snd)
+    val sources =
+        ResolvedStreamSources(
+            resTier,
+            fpsTier,
+            hdrTier,
+            mbpsTier,
+            pacingTier,
+            codecTier,
+            chromaTier,
+            audioTier,
+            dispTier,
+            modeTier,
+            sndTier,
+        )
+    return effective to sources
 }
 
 private fun buildResolvedStreamSettings(
@@ -380,10 +422,11 @@ fun classifyLiveReconfigurePath(
     val a = before.normalized()
     val b = after.normalized()
     if (a == b) return LiveReconfigurePath.NONE
-    val pacingOnly = a.copy(pacing = b.pacing) == b
-    val fastPath1 = a.copy(bitrateMbps = b.bitrateMbps, pacing = b.pacing) == b
+    val pacingOnly = a.copy(pacing = b.pacing, soundStrategy = b.soundStrategy) == b
+    val fastPath1 = a.copy(bitrateMbps = b.bitrateMbps, pacing = b.pacing, soundStrategy = b.soundStrategy) == b
     val fastPath3KnobsChanged = a.codec != b.codec || a.chroma != b.chroma || a.audioChannels != b.audioChannels
     return when {
+        isMoonlight && a.copy(soundStrategy = b.soundStrategy) == b -> LiveReconfigurePath.NONE
         isMoonlight && pacingOnly -> LiveReconfigurePath.FAST_PATH_1_ATOMIC
         isMoonlight -> LiveReconfigurePath.FAST_PATH_3_RECONNECT
         fastPath3KnobsChanged -> LiveReconfigurePath.FAST_PATH_3_RECONNECT
@@ -410,5 +453,6 @@ fun sparseOverrideFrom(
         audioChannels = d.audioChannels.takeIf { it != p.audioChannels },
         displayStrategy = d.displayStrategy.takeIf { it != p.displayStrategy },
         sessionMode = d.sessionMode.takeIf { it != p.sessionMode },
+        soundStrategy = d.soundStrategy.takeIf { it != p.soundStrategy },
     )
 }

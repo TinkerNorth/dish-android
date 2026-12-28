@@ -204,7 +204,7 @@
             android:clickable="false"
             android:focusable="false"
             android:fontFeatureSettings="tnum"
-            android:textColor="@color/dish_on_surface"
+            android:textColor="@color/dish_art_on_scrim"
             android:textSize="@dimen/text_label"
             android:typeface="monospace" />
     </LinearLayout>
@@ -480,6 +480,14 @@
     <!-- D-103 Live mid-stream Stream Quick Settings overlay container (hidden at rest). -->
     <androidx.compose.ui.platform.ComposeView
         android:id="@+id/playQuickSettingsContainer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:elevation="@dimen/dish_elevation_floating"
+        android:visibility="gone" />
+
+    <!-- Live mid-stream Satellite Audio stream overlay container (hidden at rest). -->
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/playAudioStreamContainer"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:elevation="@dimen/dish_elevation_floating"

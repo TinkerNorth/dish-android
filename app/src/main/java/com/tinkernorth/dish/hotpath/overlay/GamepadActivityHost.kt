@@ -314,6 +314,7 @@ class GamepadActivityHost(
                 targetWidth = pictureTargetWidth,
                 targetHeight = pictureTargetHeight,
                 preferHdr10 = pictureTargetHdr10,
+                currentPreferredModeId = window.attributes.preferredDisplayModeId,
             )
         if (window.attributes.preferredDisplayModeId != modeId) {
             window.attributes = window.attributes.apply { preferredDisplayModeId = modeId }

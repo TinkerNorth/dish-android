@@ -7,7 +7,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.tinkernorth.dish.R
@@ -140,6 +144,7 @@ internal fun BitrateKnobRow(
     onOverrideChange: ((StreamSettingsOverride) -> Unit)?,
 ) {
     val auto = stringResource(id = R.string.dish_auto)
+    var guideExpanded by rememberSaveable { mutableStateOf(false) }
     val options =
         remember(auto) {
             STREAM_BITRATE_PRESETS_MBPS
@@ -147,14 +152,22 @@ internal fun BitrateKnobRow(
                     DishSegmentOption(mbps, if (mbps == STREAM_BITRATE_AUTO_MBPS) auto else "$mbps")
                 }.toDishSegmentOptions()
         }
+    val selectedPreset = nearestStreamBitratePreset(ui.effective.bitrateMbps)
+    val explanation = bitrateExplanationText(ui)
     Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s2), modifier = Modifier.fillMaxWidth()) {
         KnobLabelRow(stringResource(id = R.string.dish_quick_bitrate), StreamSettingKnob.BITRATE, ui, onOverrideChange)
         DishSegmentedChoice(
             options = options,
-            selected = nearestStreamBitratePreset(ui.effective.bitrateMbps),
+            selected = selectedPreset,
             onSelect = {
                 applyStreamKnobEdit(ui, onEffectiveChange, onOverrideChange, { copy(bitrateMbps = it) }, { copy(bitrateMbps = it) })
             },
+        )
+        BitrateExplanationPanel(
+            explanation = explanation,
+            guideExpanded = guideExpanded,
+            isMoonlight = ui.capabilities.isMoonlight,
+            onToggleGuide = { guideExpanded = !guideExpanded },
         )
     }
 }

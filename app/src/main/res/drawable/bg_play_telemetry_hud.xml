@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
-    <solid android:color="@color/dish_scrim" />
+    <solid android:color="@color/play_telemetry_hud_fill" />
     <stroke
         android:width="@dimen/border_thin"
-        android:color="@color/dish_outline_subtle" />
+        android:color="@color/play_telemetry_hud_stroke" />
     <corners android:radius="@dimen/dish_radius_control" />
 </shape>

@@ -19,6 +19,7 @@ import com.tinkernorth.dish.core.model.streamFramePacingOf
 import com.tinkernorth.dish.core.model.streamHdrPreferenceOf
 import com.tinkernorth.dish.core.model.streamResolutionPresetOf
 import com.tinkernorth.dish.core.model.streamSessionModePreferenceOf
+import com.tinkernorth.dish.core.model.streamSoundStrategyPreferenceOf
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -70,6 +71,7 @@ internal data class PersistedStreamOverrideDto(
     val audioChannels: String? = null,
     val displayStrategy: String? = null,
     val sessionMode: String? = null,
+    val soundStrategy: String? = null,
 )
 
 private val streamSettingsJson =
@@ -92,6 +94,7 @@ internal fun encodeStreamOverride(override: StreamSettingsOverride): String {
             audioChannels = n.audioChannels?.wire,
             displayStrategy = n.displayStrategy?.wire,
             sessionMode = n.sessionMode?.wire,
+            soundStrategy = n.soundStrategy?.wire,
         )
     return streamSettingsJson.encodeToString(PersistedStreamOverrideDto.serializer(), dto)
 }
@@ -112,6 +115,7 @@ internal fun decodeStreamOverride(raw: String?): StreamSettingsOverride {
         audioChannels = dto.audioChannels?.let(::streamAudioChannelsPreferenceOf),
         displayStrategy = dto.displayStrategy?.let(::streamDisplayStrategyPreferenceOf),
         sessionMode = dto.sessionMode?.let(::streamSessionModePreferenceOf),
+        soundStrategy = dto.soundStrategy?.let(::streamSoundStrategyPreferenceOf),
     )
 }
 
@@ -129,6 +133,7 @@ internal fun encodeGlobalStreamSettings(s: StreamQuickSettings): String {
             audioChannels = n.audioChannels.wire,
             displayStrategy = n.displayStrategy.wire,
             sessionMode = n.sessionMode.wire,
+            soundStrategy = n.soundStrategy.wire,
         )
     return streamSettingsJson.encodeToString(PersistedStreamOverrideDto.serializer(), dto)
 }
@@ -149,6 +154,7 @@ internal fun decodeGlobalStreamSettings(raw: String?): StreamQuickSettings {
         audioChannels = streamAudioChannelsPreferenceOf(dto.audioChannels),
         displayStrategy = streamDisplayStrategyPreferenceOf(dto.displayStrategy),
         sessionMode = streamSessionModePreferenceOf(dto.sessionMode),
+        soundStrategy = streamSoundStrategyPreferenceOf(dto.soundStrategy),
     )
 }
 

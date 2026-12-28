@@ -31,6 +31,16 @@ class SoundOutput {
     virtual void tuneForXRuns() noexcept {}
 };
 
+// Lock-free instant snapshot of local audio playback health for the Audio stream UI.
+struct SoundReading {
+    bool playing = false;
+    uint32_t channels = 0;
+    uint32_t waitingFrames = 0;
+    uint32_t wantedFrames = 0;
+    uint32_t burstFrames = 0;
+    uint32_t timesDry = 0;
+};
+
 // The thread that decodes the PC's sound and minds the device that plays it: it opens the device
 // for the first packet, opens another when that one goes away, and closes it when the PC has been
 // quiet for a minute or the sound is turned off.
@@ -47,6 +57,7 @@ class SoundThread {
 
     void setOn(bool isOn) noexcept;
     void wake() noexcept { wake_.notify(); }
+    SoundReading read() const noexcept;
 
   private:
     using Clock = std::chrono::steady_clock;
@@ -70,6 +81,8 @@ class SoundThread {
     dish_hot::WorkerWake wake_;
     std::atomic<bool> on_{false};
     std::atomic<bool> stopping_{false};
+    std::atomic<bool> playingAtomic_{false};
+    std::atomic<uint32_t> burstFramesAtomic_{0};
     // The thread's own.
     bool playing_ = false;
     Clock::time_point nextTry_{};

@@ -15,6 +15,7 @@ import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import com.tinkernorth.dish.source.screen.PcScreen
 import com.tinkernorth.dish.source.screen.ScreenController
+import com.tinkernorth.dish.source.system.TvFormFactor
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -70,6 +71,7 @@ class ScreenSoundFocus internal constructor(
     private val serviceLiveness: StreamingServiceLiveness,
     private val scope: CoroutineScope,
     private val sdkInt: () -> Int,
+    private val isTelevision: () -> Boolean = { false },
 ) {
     @Inject
     constructor(
@@ -78,7 +80,32 @@ class ScreenSoundFocus internal constructor(
         soundAlone: SoundAloneCoordinator,
         serviceLiveness: StreamingServiceLiveness,
         scope: CoroutineScope,
-    ) : this(context, screenController, soundAlone, serviceLiveness, scope, { Build.VERSION.SDK_INT })
+        tvFormFactor: TvFormFactor,
+    ) : this(
+        context = context,
+        screenController = screenController,
+        soundAlone = soundAlone,
+        serviceLiveness = serviceLiveness,
+        scope = scope,
+        sdkInt = { Build.VERSION.SDK_INT },
+        isTelevision = { tvFormFactor.isTelevision },
+    )
+
+    internal constructor(
+        context: Context,
+        screenController: ScreenController,
+        soundAlone: SoundAloneCoordinator,
+        serviceLiveness: StreamingServiceLiveness,
+        scope: CoroutineScope,
+    ) : this(
+        context = context,
+        screenController = screenController,
+        soundAlone = soundAlone,
+        serviceLiveness = serviceLiveness,
+        scope = scope,
+        sdkInt = { Build.VERSION.SDK_INT },
+        isTelevision = { false },
+    )
 
     private val lock = Any()
     private val audioManager: AudioManager? by lazy {
@@ -92,6 +119,9 @@ class ScreenSoundFocus internal constructor(
     private var noisyRegistered = false
     private var activeTarget: ActiveSoundTarget? = null
     private var job: Job? = null
+
+    internal val isNoisyRegistered: Boolean
+        get() = synchronized(lock) { noisyRegistered }
 
     fun start() {
         synchronized(lock) {
@@ -139,6 +169,10 @@ class ScreenSoundFocus internal constructor(
     }
 
     internal fun handleBecomingNoisy() {
+        // Android TV / HDMI boxes (e.g. NVIDIA Shield + AVR) broadcast ACTION_AUDIO_BECOMING_NOISY
+        // during transient HDMI mode/HDCP renegotiations. There is no headphone-to-handset-speaker
+        // leak on TV, and native SoundThread already reopens AAudio automatically after disconnect.
+        if (isTelevision()) return
         val target = synchronized(lock) { activeTarget } ?: return
         stopSoundFromSystem(target)
     }
@@ -154,7 +188,7 @@ class ScreenSoundFocus internal constructor(
 
     private fun acquireAudioFocusAndNoisyLocked() {
         requestFocusLocked()
-        if (!noisyRegistered) {
+        if (!isTelevision() && !noisyRegistered) {
             ContextCompat.registerReceiver(
                 context,
                 noisyReceiver,

@@ -163,8 +163,16 @@ internal fun viewerStatusOf(
                 clientPipelineUs = reading[ScreenNative.SLOT_CLIENT_PIPELINE_US],
                 jitterUs = reading[ScreenNative.SLOT_JITTER_US],
                 lossPerMillion = measured(reading[ScreenNative.SLOT_LOSS_PER_MILLION]),
+                soundPlaying = reading.size > ScreenNative.SLOT_SOUND_PLAYING && reading[ScreenNative.SLOT_SOUND_PLAYING] != 0L,
+                soundChannels = reading.nonNegativeIntSlot(ScreenNative.SLOT_SOUND_CHANNELS),
+                soundWaitingFrames = reading.nonNegativeIntSlot(ScreenNative.SLOT_SOUND_WAITING_FRAMES),
+                soundWantedFrames = reading.nonNegativeIntSlot(ScreenNative.SLOT_SOUND_WANTED_FRAMES),
+                soundBurstFrames = reading.nonNegativeIntSlot(ScreenNative.SLOT_SOUND_BURST_FRAMES),
+                soundTimesDry = reading.nonNegativeIntSlot(ScreenNative.SLOT_SOUND_TIMES_DRY),
             ),
     )
 }
+
+private fun LongArray.nonNegativeIntSlot(slot: Int): Int = if (size > slot) this[slot].toInt().coerceAtLeast(0) else 0
 
 private fun measured(us: Long): Long? = us.takeIf { it >= 0 }

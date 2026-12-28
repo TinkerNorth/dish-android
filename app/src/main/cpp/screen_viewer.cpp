@@ -219,6 +219,15 @@ ViewerReading ScreenViewer::read() {
     reading.hdr10Active = c.hdr10Active.load(RELAXED);
     reading.outputWidth = c.outputWidth.load(RELAXED);
     reading.outputHeight = c.outputHeight.load(RELAXED);
+    if (stream->sound) {
+        const SoundReading sr = stream->sound->read();
+        reading.soundPlaying = sr.playing;
+        reading.soundChannels = sr.channels;
+        reading.soundWaitingFrames = sr.waitingFrames;
+        reading.soundWantedFrames = sr.wantedFrames;
+        reading.soundBurstFrames = sr.burstFrames;
+        reading.soundTimesDry = sr.timesDry;
+    }
     return reading;
 }
 

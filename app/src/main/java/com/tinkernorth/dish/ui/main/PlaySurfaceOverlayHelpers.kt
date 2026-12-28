@@ -170,6 +170,12 @@ private fun bindPlaySoundAction(
 ) {
     val btn = binding.btnPlayActionSound
     when (soundState) {
+        PlaySoundActionState.AUDIO_STREAM -> {
+            btn.isEnabled = true
+            btn.setText(R.string.play_action_audio_stream)
+            btn.setTextColor(activity.getColor(R.color.dish_on_surface))
+            ViewCompat.setStateDescription(btn, null)
+        }
         PlaySoundActionState.MUTE -> {
             btn.isEnabled = true
             btn.setText(R.string.dish_mute)

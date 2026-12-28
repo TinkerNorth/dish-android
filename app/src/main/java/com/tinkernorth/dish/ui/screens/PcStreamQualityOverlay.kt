@@ -152,6 +152,9 @@ internal fun PcStreamQualityOverlayLeaf(
                 autoDisplaySummary = autoSummary,
                 capabilities = capabilities,
                 showResetAll = !sparse.isEmpty,
+                resolvedWidth = resolved.targetWidth,
+                resolvedHeight = resolved.targetHeight,
+                resolvedRefreshHz = resolved.targetRefreshHz,
             )
         }
     PcStreamQualityOverlayChrome(

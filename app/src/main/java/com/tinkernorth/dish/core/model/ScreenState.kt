@@ -248,6 +248,7 @@ data class ScreenStream(
     val soundStrategy: HostSoundStrategy? = null,
     val telemetry: StreamTelemetry? = null,
     val audioChannels: Int = SOUND_CHANNELS,
+    val audioBitrateKbps: Int = 0,
 )
 
 // Why a viewing ended. The number is the lane's END reason, the word the state's.

@@ -24,6 +24,7 @@ data class StreamCapabilitiesUi(
     val av1Supported: Boolean = true,
     val hevcSupported: Boolean = true,
     val liveReconfigureSupported: Boolean = true,
+    val isMoonlight: Boolean = false,
     val supportedPacingModes: DishList<StreamFramePacing> = DEFAULT_PACING_MODES,
     val supportedRefreshPresetsHz: DishList<Int> = DEFAULT_REFRESH_PRESETS,
 ) {
@@ -51,6 +52,9 @@ data class StreamSettingsEditorUi(
     val canSaveForGame: Boolean = false,
     val canSaveForPc: Boolean = false,
     val statusNotice: String? = null,
+    val resolvedWidth: Int = 1920,
+    val resolvedHeight: Int = 1080,
+    val resolvedRefreshHz: Int = 60,
 ) {
     fun isCustom(knob: StreamSettingKnob): Boolean = sparseOverride?.hasOverride(knob) == true
 }
@@ -76,6 +80,64 @@ fun refreshPresetsForPanel(
 
 internal val STREAM_BITRATE_PRESETS_MBPS: List<Int> =
     listOf(STREAM_BITRATE_AUTO_MBPS, 10, 20, 35, 50, 80, 120, 160, 250)
+
+internal const val SATELLITE_AUTO_BITRATE_FLOOR_MBPS = 2
+internal const val SATELLITE_AUTO_BITRATE_CEILING_MBPS = 150
+
+/**
+ * Mirrors Satellite's `pickRates()` adaptive rate-control bounds for the current target video mode
+ * so the UI can explain concretely what `Auto` means instead of looking uncapped or arbitrary.
+ */
+@Immutable
+internal data class SatelliteAutoBitrateEstimate(
+    val floorMbps: Int,
+    val startMbps: Int,
+    val ceilingMbps: Int,
+    val width: Int,
+    val height: Int,
+    val fps: Int,
+)
+
+internal fun estimateSatelliteAutoBitrateRange(
+    width: Int,
+    height: Int,
+    fps: Int,
+    codec: com.tinkernorth.dish.core.model.StreamCodecPreference,
+    av1Supported: Boolean,
+    hevcSupported: Boolean,
+): SatelliteAutoBitrateEstimate {
+    val safeW = width.coerceAtLeast(320)
+    val safeH = height.coerceAtLeast(240)
+    val safeFps = fps.coerceIn(24, 480)
+    val bpp =
+        when (codec) {
+            com.tinkernorth.dish.core.model.StreamCodecPreference.AV1 -> 0.09
+            com.tinkernorth.dish.core.model.StreamCodecPreference.HEVC -> 0.11
+            com.tinkernorth.dish.core.model.StreamCodecPreference.H264 -> 0.16
+            com.tinkernorth.dish.core.model.StreamCodecPreference.PYROWAVE -> 0.24
+            com.tinkernorth.dish.core.model.StreamCodecPreference.AUTO ->
+                when {
+                    av1Supported -> 0.09
+                    hevcSupported -> 0.11
+                    else -> 0.16
+                }
+        }
+    val rawStartMbps = (safeW.toDouble() * safeH.toDouble() * safeFps.toDouble() * bpp) / 1_000_000.0
+    val startMbps =
+        kotlin.math
+            .round(rawStartMbps)
+            .toInt()
+            .coerceIn(SATELLITE_AUTO_BITRATE_FLOOR_MBPS, SATELLITE_AUTO_BITRATE_CEILING_MBPS)
+    val ceilingMbps = (startMbps * 3).coerceIn(startMbps, SATELLITE_AUTO_BITRATE_CEILING_MBPS)
+    return SatelliteAutoBitrateEstimate(
+        floorMbps = SATELLITE_AUTO_BITRATE_FLOOR_MBPS,
+        startMbps = startMbps,
+        ceilingMbps = ceilingMbps,
+        width = safeW,
+        height = safeH,
+        fps = safeFps,
+    )
+}
 
 internal fun nearestStreamBitratePreset(mbps: Int): Int {
     if (mbps <= 0) return STREAM_BITRATE_AUTO_MBPS

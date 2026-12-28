@@ -202,6 +202,18 @@ class PlayPillStateTest {
                 isTelevision = false,
             )
         assertEquals(PlaySoundActionState.UNAVAILABLE, noSoundSpec.soundState)
+
+        // Satellite sessions always expose the Audio stream popup regardless of current mute/support state.
+        val audioStreamSpec =
+            playOverlaySpecFor(
+                layer = PlayLayer.NONE,
+                screen = PcScreen(grant = granted, state = mutedState, viewing = Viewing(1L, video, sound = false)),
+                hostFeatures = features.copy(sound = false),
+                telemetryEnabled = false,
+                isTelevision = true,
+                useAudioStreamPopup = true,
+            )
+        assertEquals(PlaySoundActionState.AUDIO_STREAM, audioStreamSpec.soundState)
     }
 
     @Test

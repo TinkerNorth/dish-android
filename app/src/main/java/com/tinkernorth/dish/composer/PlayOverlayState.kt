@@ -24,6 +24,7 @@ enum class PlayOverlayAction {
 
 /** Sound toggle presentation inside the D-96 Command Overlay. */
 enum class PlaySoundActionState {
+    AUDIO_STREAM,
     MUTE,
     UNMUTE,
     SOUND_HERE,
@@ -65,9 +66,15 @@ fun playOverlaySpecFor(
     telemetryEnabled: Boolean,
     isTelevision: Boolean,
     telemetryMode: PlayTelemetryHudMode = if (telemetryEnabled) PlayTelemetryHudMode.FULL else PlayTelemetryHudMode.OFF,
+    useAudioStreamPopup: Boolean = false,
 ): PlayOverlaySpec {
     val closeableApp = closeableAppFor(screen)
-    val soundState = playSoundActionStateFor(screen, hostFeatures)
+    val soundState =
+        if (useAudioStreamPopup) {
+            PlaySoundActionState.AUDIO_STREAM
+        } else {
+            playSoundActionStateFor(screen, hostFeatures)
+        }
     val actions =
         buildList {
             add(PlayOverlayAction.RESUME)

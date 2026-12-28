@@ -114,9 +114,12 @@ fun resolvePlayHudCaptureStrategy(
 fun resolvePlayHudAudioState(
     screen: PcScreen?,
     features: HostFeatureSet?,
+    localMuted: Boolean = false,
 ): PlayHudAudioState {
     if (features?.sound == false) return PlayHudAudioState.NO_SOUND
-    if (screen?.viewing?.sound == true) return PlayHudAudioState.SOUND_ON
+    if (screen?.viewing?.sound == true) {
+        return if (localMuted) PlayHudAudioState.SOUND_OFF else PlayHudAudioState.SOUND_ON
+    }
     val audio = screen?.state?.audio
     return when {
         audio?.route == SoundRoute.OFF -> PlayHudAudioState.SOUND_OFF

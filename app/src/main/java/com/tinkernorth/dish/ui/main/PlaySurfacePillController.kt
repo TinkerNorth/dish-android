@@ -59,6 +59,7 @@ internal class PlayPillActions(
     val onCloseAppConfirmed: (ScreenApp, Boolean) -> Unit,
     val onToggleSessionMode: () -> SessionMode,
     val onOpenStreamQuality: () -> Unit = {},
+    val onOpenAudioStream: () -> Unit = {},
 )
 
 /**
@@ -76,6 +77,8 @@ internal class PlaySurfacePillController(
     private val binding: ActivityPlaySurfaceBinding,
     private val actions: PlayPillActions,
     private val isTelevision: Boolean = false,
+    private val isSatellite: Boolean = true,
+    private val isLocalSoundMuted: () -> Boolean = { false },
 ) {
     private var hasShownFirstPicture = false
     private var viewerPhase = ViewerPhase.OPENING
@@ -465,6 +468,11 @@ internal class PlaySurfacePillController(
     private fun onSoundActionClicked() {
         val spec = currentOverlaySpec()
         when (spec.soundState) {
+            PlaySoundActionState.AUDIO_STREAM -> {
+                dismissOverlay()
+                actions.onOpenAudioStream()
+                return
+            }
             PlaySoundActionState.MUTE -> actions.onMuteSound()
             PlaySoundActionState.UNMUTE, PlaySoundActionState.SOUND_HERE -> actions.onRestoreSound()
             PlaySoundActionState.UNAVAILABLE -> return
@@ -506,6 +514,7 @@ internal class PlaySurfacePillController(
             telemetryEnabled = telemetryMode != PlayTelemetryHudMode.OFF,
             isTelevision = isTelevision,
             telemetryMode = telemetryMode,
+            useAudioStreamPopup = isSatellite,
         )
 
     private fun renderOverlayHeader() {
@@ -605,7 +614,7 @@ internal class PlaySurfacePillController(
                 } else {
                     0.0
                 }
-        val audioState = resolvePlayHudAudioState(currentScreen, currentFeatures)
+        val audioState = resolvePlayHudAudioState(currentScreen, currentFeatures, localMuted = isLocalSoundMuted())
         val condensed = isPhonePortraitSurface(activity, isTelevision)
         val strategy = resolvePlayHudCaptureStrategy(currentScreen?.state?.stream, currentFeatures)
         val audioChannels =
