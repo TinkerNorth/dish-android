@@ -56,12 +56,26 @@ class SessionCryptoTest {
     }
 
     @Test
+    fun `deriveSessionKey matches the satellite's pinned Protocol 7 32-byte salt HKDF vector`() {
+        val salt = ByteArray(SESSION_SALT_BYTES_V7) { (0xA0 + it).toByte() }
+        val token = byteArrayOf(0x12, 0x34, 0x56, 0x78)
+        val key = deriveSessionKey(pairingKey, salt, token)
+        assertEquals(
+            "b60d8d31697354d5f0773711a9757b50ec79ff5684ab07ab7cde67c35d57bd82",
+            key.joinToString("") { "%02x".format(it.toInt() and 0xFF) },
+        )
+    }
+
+    @Test
     fun `deriveSessionKey rejects malformed inputs instead of deriving garbage`() {
         assertThrows(IllegalArgumentException::class.java) {
             deriveSessionKey(ByteArray(16), ByteArray(8), ByteArray(4))
         }
         assertThrows(IllegalArgumentException::class.java) {
             deriveSessionKey(pairingKey, ByteArray(4), ByteArray(4))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            deriveSessionKey(pairingKey, ByteArray(16), ByteArray(4))
         }
         assertThrows(IllegalArgumentException::class.java) {
             deriveSessionKey(pairingKey, ByteArray(8), ByteArray(2))
@@ -73,6 +87,7 @@ class SessionCryptoTest {
         assertEquals(32, PAIRING_KEY_BYTES)
         assertEquals(64, PAIRING_KEY_HEX_LEN)
         assertEquals(8, SESSION_SALT_BYTES)
+        assertEquals(32, SESSION_SALT_BYTES_V7)
         assertEquals(4, TOKEN_BYTES)
     }
 }

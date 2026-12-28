@@ -19,7 +19,10 @@ private const val HKDF_FIRST_BLOCK: Byte = 0x01
 const val PAIRING_KEY_BYTES = 32
 const val PAIRING_KEY_HEX_LEN = PAIRING_KEY_BYTES * 2
 const val SESSION_SALT_BYTES = 8
+const val SESSION_SALT_BYTES_V7 = 32
 const val TOKEN_BYTES = 4
+
+fun isValidSessionSaltSize(size: Int): Boolean = size == SESSION_SALT_BYTES || size == SESSION_SALT_BYTES_V7
 
 private fun hmacSha256(
     key: ByteArray,
@@ -49,7 +52,9 @@ fun deriveSessionKey(
     token: ByteArray,
 ): ByteArray {
     require(pairingKey.size == PAIRING_KEY_BYTES) { "pairing key must be $PAIRING_KEY_BYTES bytes" }
-    require(sessionSalt.size == SESSION_SALT_BYTES) { "session salt must be $SESSION_SALT_BYTES bytes" }
+    require(isValidSessionSaltSize(sessionSalt.size)) {
+        "session salt must be $SESSION_SALT_BYTES or $SESSION_SALT_BYTES_V7 bytes"
+    }
     require(token.size == TOKEN_BYTES) { "token must be $TOKEN_BYTES bytes" }
     val prk = hmacSha256(sessionSalt, pairingKey)
     val info = HKDF_INFO_LABEL.toByteArray(Charsets.US_ASCII) + token + byteArrayOf(HKDF_FIRST_BLOCK)

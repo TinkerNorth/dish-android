@@ -10,10 +10,10 @@ import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.model.SessionResponse
 import com.tinkernorth.dish.core.net.ControllerDescriptor
 import com.tinkernorth.dish.core.net.HttpReply
-import com.tinkernorth.dish.core.net.SESSION_SALT_BYTES
 import com.tinkernorth.dish.core.net.TOKEN_BYTES
 import com.tinkernorth.dish.core.net.deriveSessionKey
 import com.tinkernorth.dish.core.net.hexToBytes
+import com.tinkernorth.dish.core.net.isValidSessionSaltSize
 import com.tinkernorth.dish.source.store.DeviceNameStore
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -96,7 +96,7 @@ internal fun ControllerRepository.openWire(
     val token = runCatching { hexToBytes(tokenHex) }.getOrNull()
     val salt = runCatching { hexToBytes(saltHex) }.getOrNull()
     val tokenIsWhole = token != null && token.size == TOKEN_BYTES
-    val saltIsWhole = salt != null && salt.size == SESSION_SALT_BYTES
+    val saltIsWhole = salt != null && isValidSessionSaltSize(salt.size)
     if (!tokenIsWhole || !saltIsWhole) return null
     val sessionKey = deriveSessionKey(pairingKey, salt, token)
     val handle = openSocket(server.ip, server.udpPort)

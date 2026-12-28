@@ -6,6 +6,8 @@ import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.core.model.DiscoveredServer
 import com.tinkernorth.dish.core.net.DISH_PROTOCOL_CURRENT
 import com.tinkernorth.dish.core.net.DISH_PROTOCOL_MIN
+import com.tinkernorth.dish.core.net.SESSION_SALT_BYTES
+import com.tinkernorth.dish.core.net.SESSION_SALT_BYTES_V7
 import com.tinkernorth.dish.core.net.bytesToHex
 import com.tinkernorth.dish.core.net.deriveSessionKey
 import com.tinkernorth.dish.core.net.hexToBytes
@@ -447,7 +449,9 @@ class FakeSatellite(
         lastControllers = json.optJSONArray("controllers") ?: JSONArray()
         tokenCounter += 1
         val tokenHex = "%08x".format(tokenCounter)
-        val saltHex = randomHex(8)
+        val negotiatedVersion = json.optInt("protocolVersion", 1)
+        val saltLen = if (negotiatedVersion >= DISH_PROTOCOL_CURRENT) SESSION_SALT_BYTES_V7 else SESSION_SALT_BYTES
+        val saltHex = randomHex(saltLen)
         lastTokenHex = tokenHex
         downCounter = 0
         sessionKey =
