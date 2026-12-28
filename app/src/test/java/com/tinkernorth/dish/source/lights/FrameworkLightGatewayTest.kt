@@ -711,6 +711,37 @@ class FrameworkLightGatewayTest {
     }
 
     @Test
+    fun `async worker drains show, release, drop, and releaseAll actions across pads`() {
+        val worker = QueuingExecutor()
+        val asyncGateway = FrameworkLightGateway(lightbars, worker)
+        lightbars.withBar += FIRST_PAD
+        lightbars.withBar += SECOND_PAD
+        lightbars.withBar += THIRD_PAD
+
+        asyncGateway.setColor(FIRST_PAD, SATELLITE_PAD, 0xFF, 0x00, 0x00)
+        asyncGateway.setColor(SECOND_PAD, SATELLITE_PAD, 0x00, 0xFF, 0x00)
+        asyncGateway.setColor(THIRD_PAD, SATELLITE_PAD, 0x00, 0x00, 0xFF)
+        worker.drainAll()
+        assertEquals(RED_ARGB, lightbars.barColorOf(FIRST_PAD))
+        assertEquals(GREEN_ARGB, lightbars.barColorOf(SECOND_PAD))
+        assertEquals(BLUE_ARGB, lightbars.barColorOf(THIRD_PAD))
+
+        asyncGateway.release(FIRST_PAD)
+        asyncGateway.forget(SECOND_PAD)
+        worker.drainAll()
+        assertEquals(OFF_ARGB, lightbars.barColorOf(FIRST_PAD))
+        assertEquals(0, lightbars.handles.getValue(FIRST_PAD).closes)
+        assertEquals(1, lightbars.handles.getValue(SECOND_PAD).closes)
+        assertEquals(BLUE_ARGB, lightbars.barColorOf(THIRD_PAD))
+
+        asyncGateway.releaseAll()
+        worker.drainAll()
+        assertEquals(1, lightbars.handles.getValue(FIRST_PAD).closes)
+        assertEquals(1, lightbars.handles.getValue(THIRD_PAD).closes)
+        assertEquals(OFF_ARGB, lightbars.barColorOf(THIRD_PAD))
+    }
+
+    @Test
     fun `setColor never blocks while the worker is inside a slow binder write`() {
         val writeEntered = CountDownLatch(1)
         val allowReturn = CountDownLatch(1)

@@ -41,6 +41,7 @@ class DishFoundationKitContractTest {
             val opts = dishSegmentOptionsOf(DishSegmentOption(1, "One"), DishSegmentOption(2, "Two"))
             assertEquals(2, opts.size)
             assertEquals(opts, listOf(DishSegmentOption(1, "One"), DishSegmentOption(2, "Two")).toDishSegmentOptions())
+            assertEquals(opts, opts.toDishSegmentOptions())
 
             val hinge = DishHingeBounds(listOf(Rect(0f, 0f, 10f, 100f)))
             assertEquals(1, hinge.rects.size)

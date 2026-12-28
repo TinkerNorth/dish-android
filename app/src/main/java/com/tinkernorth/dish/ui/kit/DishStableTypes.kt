@@ -59,11 +59,9 @@ value class DishSegmentOptions<T>(
 
 fun <T> dishSegmentOptionsOf(vararg options: DishSegmentOption<T>): DishSegmentOptions<T> = DishSegmentOptions(options.asList())
 
-fun <T> List<DishSegmentOption<T>>.toDishSegmentOptions(): DishSegmentOptions<T> =
-    when (this) {
-        is DishSegmentOptions<T> -> this
-        else -> DishSegmentOptions(this)
-    }
+fun <T> List<DishSegmentOption<T>>.toDishSegmentOptions(): DishSegmentOptions<T> = DishSegmentOptions(this)
+
+fun <T> DishSegmentOptions<T>.toDishSegmentOptions(): DishSegmentOptions<T> = this
 
 /**
  * Compose-immutable inline wrapper around book-posture foldable vertical hinge bounds provided via

@@ -98,7 +98,7 @@ fun ButtonRemapScreen(
         RemapPickerDialog(
             source = activeSource,
             current = overrides[activeSource] ?: activeSource,
-            onPick = { target -> onSetMapping(activeSource, target) },
+            onSetMapping = onSetMapping,
             onDismiss = { pickingFor = null },
         )
     }
@@ -147,7 +147,7 @@ private fun RemapListContent(
 private fun RemapPickerDialog(
     source: RemapButton,
     current: RemapButton,
-    onPick: (RemapButton) -> Unit,
+    onSetMapping: (source: RemapButton, target: RemapButton) -> Unit,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
@@ -165,7 +165,7 @@ private fun RemapPickerDialog(
                     RemapPickerOptionRow(
                         label = option.label,
                         selected = option == current,
-                        onClick = { applyRemapSelection(option, onPick, onDismiss) },
+                        onClick = { applyRemapSelection(source, option, onSetMapping, onDismiss) },
                     )
                     if (index < RemapButton.entries.lastIndex) {
                         DishDivider()
@@ -220,10 +220,11 @@ private fun RemapPickerOptionRow(
 }
 
 private fun applyRemapSelection(
+    source: RemapButton,
     option: RemapButton,
-    onPick: (RemapButton) -> Unit,
+    onSetMapping: (source: RemapButton, target: RemapButton) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    onPick(option)
+    onSetMapping(source, option)
     onDismiss()
 }

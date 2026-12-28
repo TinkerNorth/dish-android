@@ -107,8 +107,11 @@ class FrameworkLightGateway
         private val drainRunnable = Runnable(::drainWorker)
 
         // Owned exclusively by [worker] (single-threaded serialized execution): never touched under
-        // [stateLock], so open/write/close execute completely off-lock.
+        // [stateLock], except [nextDeviceId]/[nextTargetArgb] which [pollNextActionLocked] fills
+        // for the same worker turn immediately before returning.
         private val bars = ArrayList<Bar>(INITIAL_PADS)
+        private var nextDeviceId: Int = 0
+        private var nextTargetArgb: Int = OFF_ARGB
 
         /**
          * Paint [deviceId]'s light bar the color its host [source] sent, and keep it for [boundTo]. A
@@ -276,44 +279,38 @@ class FrameworkLightGateway
         // all Lightbar I/O completely outside stateLock.
         private fun drainWorker() {
             while (true) {
-                var doReleaseAll = false
-                var deviceId = 0
-                var action = ACTION_NONE
-                var targetArgb = OFF_ARGB
-                synchronized(stateLock) {
-                    if (pendingReleaseAll) {
-                        pendingReleaseAll = false
-                        doReleaseAll = true
-                    } else {
-                        for (i in intents.indices) {
-                            val intent = intents[i]
-                            if (intent.action != ACTION_NONE) {
-                                deviceId = intent.deviceId
-                                action = intent.action
-                                targetArgb = intent.targetArgb
-                                intent.action = ACTION_NONE
-                                if (action == ACTION_DROP && !intent.hasHostColor && !intent.benchHeld) {
-                                    intents.removeAt(i)
-                                }
-                                break
-                            }
-                        }
-                    }
-                    if (!doReleaseAll && action == ACTION_NONE) {
-                        drainScheduled.set(false)
-                        return
-                    }
-                }
-                if (doReleaseAll) {
-                    performReleaseAll()
-                } else {
-                    when (action) {
-                        ACTION_SHOW -> showColor(deviceId, targetArgb)
-                        ACTION_RELEASE -> bars.recordOf(deviceId)?.let(::releaseBar)
-                        ACTION_DROP -> bars.recordOf(deviceId)?.let(::drop)
-                    }
+                when (pollNextAction()) {
+                    ACTION_NONE -> return
+                    ACTION_RELEASE_ALL -> performReleaseAll()
+                    ACTION_SHOW -> showColor(nextDeviceId, nextTargetArgb)
+                    ACTION_RELEASE -> bars.recordOf(nextDeviceId)?.let(::releaseBar)
+                    ACTION_DROP -> bars.recordOf(nextDeviceId)?.let(::drop)
                 }
             }
+        }
+
+        private fun pollNextAction(): Int = synchronized(stateLock) { pollNextActionLocked() }
+
+        private fun pollNextActionLocked(): Int {
+            if (pendingReleaseAll) {
+                pendingReleaseAll = false
+                return ACTION_RELEASE_ALL
+            }
+            for (i in intents.indices) {
+                val intent = intents[i]
+                val action = intent.action
+                if (action != ACTION_NONE) {
+                    nextDeviceId = intent.deviceId
+                    nextTargetArgb = intent.targetArgb
+                    intent.action = ACTION_NONE
+                    if (action == ACTION_DROP && !intent.hasHostColor && !intent.benchHeld) {
+                        intents.removeAt(i)
+                    }
+                    return action
+                }
+            }
+            drainScheduled.set(false)
+            return ACTION_NONE
         }
 
         private fun intentOfLocked(deviceId: Int): PadIntent {
@@ -399,6 +396,7 @@ class FrameworkLightGateway
             const val ACTION_SHOW = 1
             const val ACTION_RELEASE = 2
             const val ACTION_DROP = 3
+            const val ACTION_RELEASE_ALL = 4
         }
     }
 
