@@ -18,10 +18,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -38,11 +36,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import com.tinkernorth.dish.R
+import com.tinkernorth.dish.core.model.StreamQuickSettings
 import com.tinkernorth.dish.source.store.DimTimeout
 import com.tinkernorth.dish.source.store.GlobalFeatureSettings
 import com.tinkernorth.dish.source.store.GlobalLightBarMode
@@ -50,6 +48,7 @@ import com.tinkernorth.dish.source.store.LeaveBehavior
 import com.tinkernorth.dish.source.store.ThemeMode
 import com.tinkernorth.dish.source.store.UsbDefaultPath
 import com.tinkernorth.dish.source.store.UsbInputPreferences
+import com.tinkernorth.dish.source.system.LayoutModePreference
 import com.tinkernorth.dish.ui.kit.DishCard
 import com.tinkernorth.dish.ui.kit.DishCardGroupPosition
 import com.tinkernorth.dish.ui.kit.DishCollapsingExpandedTitle
@@ -61,12 +60,10 @@ import com.tinkernorth.dish.ui.kit.DishSegmentedChoice
 import com.tinkernorth.dish.ui.kit.DishSlotText
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTextButton
-import com.tinkernorth.dish.ui.kit.DishWrapRow
 import com.tinkernorth.dish.ui.kit.LocalIsTelevision
 import com.tinkernorth.dish.ui.kit.currentDishWindowMetrics
 import com.tinkernorth.dish.ui.kit.dishSegmentOptionsOf
 import com.tinkernorth.dish.ui.kit.dishUsesMediumTopAppBar
-import com.tinkernorth.dish.ui.kit.toDishSegmentOptions
 import com.tinkernorth.dish.ui.kit.tvLeftEdgeOpensDrawer
 import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
@@ -106,6 +103,10 @@ data class SettingsScreenUi(
     val versionText: String,
     val supportDishBody: String?,
     val canRequestQuickSettingsTile: Boolean = false,
+    val layoutMode: LayoutModePreference = LayoutModePreference.AUTO,
+    val globalStreamSettings: StreamQuickSettings = StreamQuickSettings(),
+    val autoDisplaySummary: String = "",
+    val localStreamCapabilities: StreamCapabilitiesUi = StreamCapabilitiesUi(chroma444Supported = false, pyrowaveSupported = false),
 )
 
 @Immutable
@@ -119,6 +120,16 @@ sealed interface SettingsIntent {
     data class SetThemeMode(
         val mode: ThemeMode,
     ) : SettingsIntent
+
+    data class SetLayoutMode(
+        val mode: LayoutModePreference,
+    ) : SettingsIntent
+
+    data class SetGlobalStreamSettings(
+        val settings: StreamQuickSettings,
+    ) : SettingsIntent
+
+    data object ResetGlobalStreamSettings : SettingsIntent
 
     data class SetGlobalMotion(
         val enabled: Boolean,
@@ -334,27 +345,51 @@ private fun LazyListScope.settingsSectionsForPlatform(
     item(key = "s2_appearance", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_appearance) }
     item(key = "s2_appearance_card", contentType = "settings_chip_card") { SettingsAppearanceCard(ui.themeMode, onIntent) }
     if (!isTv) {
-        item(key = "s3_forwarded", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_forwarded_features) }
-        item(key = "s3_forwarded_card", contentType = "settings_forwarded_card") {
-            SettingsForwardedFeaturesCard(
-                ui.globalFeatures,
-                ui.anyPadHasMotion,
-                ui.anyPadHasRumble,
-                ui.anyPadHasTouchpad,
-                ui.anyPadHasLightBar,
-                onIntent,
-            )
-        }
-        item(key = "s4_power", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_power_screen) }
-        item(key = "s4_dim_card", contentType = "settings_filter_chips_card") {
-            SettingsPowerDimCard(ui.dimTimeout, DishCardGroupPosition.TOP, onIntent)
-        }
-        item(key = "s4_leave_card", contentType = "settings_chip_card") {
-            SettingsPowerLeaveCard(ui.leaveBehavior, ui.canFloatTile, ui.leaveDetailText, DishCardGroupPosition.BOTTOM, onIntent)
-        }
-        item(key = "s5_platform", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_platform_input) }
-        item(key = "s5_platform_card", contentType = "settings_platform_card") { SettingsPlatformSection(ui.usbPreferences, onIntent) }
+        item(key = "s2_layout_card", contentType = "settings_chip_card") { SettingsLayoutModeCard(ui.layoutMode, onIntent) }
     }
+    item(key = "s2_stream_defaults_card", contentType = "settings_stream_defaults_card") {
+        SettingsStreamDefaultsCard(
+            settings = ui.globalStreamSettings,
+            autoDisplaySummary = ui.autoDisplaySummary,
+            capabilities = ui.localStreamCapabilities,
+            onIntent = onIntent,
+        )
+    }
+    if (!isTv) settingsNonTvCoreSections(ui = ui, onIntent = onIntent)
+    settingsLowerSections(ui = ui, isTv = isTv, onIntent = onIntent)
+}
+
+private fun LazyListScope.settingsNonTvCoreSections(
+    ui: SettingsScreenUi,
+    onIntent: (SettingsIntent) -> Unit,
+) {
+    item(key = "s3_forwarded", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_forwarded_features) }
+    item(key = "s3_forwarded_card", contentType = "settings_forwarded_card") {
+        SettingsForwardedFeaturesCard(
+            ui.globalFeatures,
+            ui.anyPadHasMotion,
+            ui.anyPadHasRumble,
+            ui.anyPadHasTouchpad,
+            ui.anyPadHasLightBar,
+            onIntent,
+        )
+    }
+    item(key = "s4_power", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_power_screen) }
+    item(key = "s4_dim_card", contentType = "settings_filter_chips_card") {
+        SettingsPowerDimCard(ui.dimTimeout, DishCardGroupPosition.TOP, onIntent)
+    }
+    item(key = "s4_leave_card", contentType = "settings_chip_card") {
+        SettingsPowerLeaveCard(ui.leaveBehavior, ui.canFloatTile, ui.leaveDetailText, DishCardGroupPosition.BOTTOM, onIntent)
+    }
+    item(key = "s5_platform", contentType = "section_header") { SettingsSectionEyebrow(R.string.settings_section_platform_input) }
+    item(key = "s5_platform_card", contentType = "settings_platform_card") { SettingsPlatformSection(ui.usbPreferences, onIntent) }
+}
+
+private fun LazyListScope.settingsLowerSections(
+    ui: SettingsScreenUi,
+    isTv: Boolean,
+    onIntent: (SettingsIntent) -> Unit,
+) {
     if (!isTv || ui.appUpdatesSupported) {
         val updatesHeader = if (isTv) R.string.settings_section_updates else R.string.settings_section_updates_and_db
         item(key = "s6_updates", contentType = "section_header") { SettingsSectionEyebrow(updatesHeader) }
@@ -375,7 +410,7 @@ private fun LazyListScope.settingsSectionsForPlatform(
 }
 
 @Composable
-private fun SettingsSectionEyebrow(
+internal fun SettingsSectionEyebrow(
     @StringRes titleRes: Int,
 ) {
     DishEyebrow(
@@ -458,126 +493,3 @@ private fun SettingsAppearanceCard(
         )
     }
 }
-
-@Composable
-private fun SettingsForwardedFeaturesCard(
-    globalFeatures: GlobalFeatureSettings,
-    anyPadHasMotion: Boolean,
-    anyPadHasRumble: Boolean,
-    anyPadHasTouchpad: Boolean,
-    anyPadHasLightBar: Boolean,
-    onIntent: (SettingsIntent) -> Unit,
-) {
-    val noPadNote = stringResource(id = R.string.settings_forwarded_no_pad_note)
-    val followLabel = stringResource(id = R.string.settings_light_bar_follow_game)
-    val offLabel = stringResource(id = R.string.settings_light_bar_off)
-    val lightBarOptions =
-        remember(followLabel, offLabel) {
-            dishSegmentOptionsOf(
-                DishSegmentOption(GlobalLightBarMode.FOLLOW_GAME, followLabel),
-                DishSegmentOption(GlobalLightBarMode.OFF, offLabel),
-            )
-        }
-    DishCard {
-        SettingsSwitchItem(
-            title = stringResource(id = R.string.dish_motion),
-            subtitle = if (anyPadHasMotion) stringResource(id = R.string.settings_global_motion_body) else noPadNote,
-            checked = globalFeatures.motionEnabled,
-            onCheckedChange = { onIntent(SettingsIntent.SetGlobalMotion(it)) },
-        )
-        SettingsSwitchItem(
-            title = stringResource(id = R.string.binding_func_rumble),
-            subtitle = if (anyPadHasRumble) stringResource(id = R.string.settings_global_rumble_body) else noPadNote,
-            checked = globalFeatures.rumbleEnabled,
-            onCheckedChange = { onIntent(SettingsIntent.SetGlobalRumble(it)) },
-        )
-        SettingsSwitchItem(
-            title = stringResource(id = R.string.binding_func_touchpad),
-            subtitle = if (anyPadHasTouchpad) stringResource(id = R.string.settings_global_touchpad_body) else noPadNote,
-            checked = globalFeatures.touchpadEnabled,
-            onCheckedChange = { onIntent(SettingsIntent.SetGlobalTouchpad(it)) },
-        )
-        Spacer(modifier = Modifier.height(DishSpace.s3))
-        DishText(text = stringResource(id = R.string.settings_global_light_bar_title), style = DishType.detail)
-        DishText(
-            text = if (anyPadHasLightBar) stringResource(id = R.string.settings_global_light_bar_body) else noPadNote,
-            style = DishType.caption,
-            color = DishTheme.colors.muted,
-        )
-        Spacer(modifier = Modifier.height(DishSpace.s3))
-        DishSegmentedChoice(
-            options = lightBarOptions,
-            selected = globalFeatures.lightBarMode,
-            onSelect = { onIntent(SettingsIntent.SetGlobalLightBar(it)) },
-        )
-    }
-}
-
-@Composable
-private fun SettingsPowerDimCard(
-    dimTimeout: DimTimeout,
-    groupPosition: DishCardGroupPosition,
-    onIntent: (SettingsIntent) -> Unit,
-) {
-    val haptics = LocalHapticFeedback.current
-    DishCard(groupPosition = groupPosition) {
-        DishText(text = stringResource(id = R.string.settings_dim_timeout_title), style = DishType.heading)
-        DishText(text = stringResource(id = R.string.settings_dim_timeout_body), style = DishType.caption, color = DishTheme.colors.muted)
-        Spacer(modifier = Modifier.height(DishSpace.s3))
-        DishWrapRow(
-            horizontalSpacing = DishSpace.s3,
-            verticalSpacing = DishSpace.s2,
-            modifier = Modifier.selectableGroup(),
-        ) {
-            for (option in DimTimeout.entries) {
-                FilterChip(
-                    selected = dimTimeout == option,
-                    onClick = { selectDimTimeoutWithHaptic(option, dimTimeout, haptics, onIntent) },
-                    label = { DishSlotText(text = stringResource(id = DIM_TIMEOUT_LABELS.getValue(option))) },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingsPowerLeaveCard(
-    leaveBehavior: LeaveBehavior,
-    canFloatTile: Boolean,
-    leaveDetailText: String,
-    groupPosition: DishCardGroupPosition,
-    onIntent: (SettingsIntent) -> Unit,
-) {
-    val pauseLabel = stringResource(id = R.string.settings_leave_pause)
-    val tileLabel = stringResource(id = R.string.settings_leave_tile)
-    val backgroundLabel = stringResource(id = R.string.settings_leave_background)
-    val options =
-        remember(pauseLabel, tileLabel, backgroundLabel, canFloatTile) {
-            buildList {
-                add(DishSegmentOption(LeaveBehavior.PAUSE, pauseLabel))
-                if (canFloatTile) add(DishSegmentOption(LeaveBehavior.TILE, tileLabel))
-                add(DishSegmentOption(LeaveBehavior.BACKGROUND, backgroundLabel))
-            }.toDishSegmentOptions()
-        }
-    DishCard(groupPosition = groupPosition) {
-        DishText(text = stringResource(id = R.string.settings_leave_title), style = DishType.heading)
-        DishText(text = stringResource(id = R.string.settings_leave_body), style = DishType.caption, color = DishTheme.colors.muted)
-        Spacer(modifier = Modifier.height(DishSpace.s3))
-        DishSegmentedChoice(
-            options = options,
-            selected = leaveBehavior,
-            onSelect = { onIntent(SettingsIntent.SetLeaveBehavior(it)) },
-        )
-        Spacer(modifier = Modifier.height(DishSpace.s3))
-        DishText(text = leaveDetailText, style = DishType.caption, color = DishTheme.colors.muted)
-    }
-}
-
-private val DIM_TIMEOUT_LABELS =
-    mapOf(
-        DimTimeout.SEC_15 to R.string.settings_dim_15s,
-        DimTimeout.SEC_30 to R.string.settings_dim_30s,
-        DimTimeout.MIN_1 to R.string.settings_dim_1m,
-        DimTimeout.MIN_2 to R.string.settings_dim_2m,
-        DimTimeout.NEVER to R.string.settings_dim_never,
-    )

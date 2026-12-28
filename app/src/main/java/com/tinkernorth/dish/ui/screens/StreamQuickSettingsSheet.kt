@@ -16,27 +16,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.tinkernorth.dish.R
-import com.tinkernorth.dish.core.model.STREAM_BITRATE_AUTO_MBPS
-import com.tinkernorth.dish.core.model.StreamAudioChannelsPreference
-import com.tinkernorth.dish.core.model.StreamCodecPreference
-import com.tinkernorth.dish.core.model.StreamFramePacing
-import com.tinkernorth.dish.core.model.StreamHdrPreference
 import com.tinkernorth.dish.core.model.StreamQuickSettings
-import com.tinkernorth.dish.core.model.StreamResolutionPreset
+import com.tinkernorth.dish.core.model.StreamSettingKnob
+import com.tinkernorth.dish.core.model.StreamSettingsOverride
 import com.tinkernorth.dish.ui.kit.DishEyebrow
-import com.tinkernorth.dish.ui.kit.DishSegmentOption
-import com.tinkernorth.dish.ui.kit.DishSegmentedChoice
+import com.tinkernorth.dish.ui.kit.DishResponsiveRow
+import com.tinkernorth.dish.ui.kit.DishSecondaryButton
 import com.tinkernorth.dish.ui.kit.DishText
 import com.tinkernorth.dish.ui.kit.DishTextButton
-import com.tinkernorth.dish.ui.kit.dishSegmentOptionsOf
+import com.tinkernorth.dish.ui.kit.DishTonalButton
 import com.tinkernorth.dish.ui.theme.DishSpace
 import com.tinkernorth.dish.ui.theme.DishTheme
 import com.tinkernorth.dish.ui.theme.DishType
 
 /**
- * Per-PC 6-control Stream Quick Settings panel (D-101):
- * Resolution, Bitrate (Auto / 15 / 35 / 80 / 150 Mbps), HDR, Frame pacing, Codec, and Sound.
- * Defaults to Auto across every control so streaming works immediately with zero tuning.
+ * Legacy-compatible entry point rendering the full D-103 10-knob Stream Settings panel directly
+ * over a concrete [StreamQuickSettings].
  */
 @Composable
 fun StreamQuickSettingsPanel(
@@ -44,182 +39,191 @@ fun StreamQuickSettingsPanel(
     onChange: (StreamQuickSettings) -> Unit,
     onReset: () -> Unit,
     modifier: Modifier = Modifier,
+    autoDisplaySummary: String = "",
 ) {
+    val ui =
+        remember(settings, autoDisplaySummary) {
+            StreamSettingsEditorUi(
+                effective = settings,
+                autoDisplaySummary = autoDisplaySummary,
+                showResetAll = !settings.isAllAuto,
+            )
+        }
+    StreamSettingsEditorPanel(
+        ui = ui,
+        onEffectiveChange = onChange,
+        onOverrideChange = null,
+        onResetAll = onReset,
+        modifier = modifier,
+    )
+}
+
+/**
+ * Full 10-knob D-103 Stream Settings editor supporting Tier 1 Global defaults, Tier 2 Per-PC
+ * sparse overrides, Tier 3 Per-Game sparse overrides, and Tier 4 Live Session Quick Settings
+ * with capability gating and promotion actions (`Save for this game`, `Save for this PC`).
+ */
+@Composable
+fun StreamSettingsEditorPanel(
+    ui: StreamSettingsEditorUi,
+    onEffectiveChange: (StreamQuickSettings) -> Unit,
+    onOverrideChange: ((StreamSettingsOverride) -> Unit)?,
+    onResetAll: () -> Unit,
+    modifier: Modifier = Modifier,
+    title: String? = null,
+    scrollable: Boolean = true,
+    onSaveForGame: (() -> Unit)? = null,
+    onSaveForPc: (() -> Unit)? = null,
+) {
+    val scrollModifier = if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier
     Column(
         verticalArrangement = Arrangement.spacedBy(DishSpace.s5),
-        modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(DishSpace.s6),
+        modifier = modifier.fillMaxWidth().then(scrollModifier),
     ) {
+        StreamSettingsHeader(
+            title = title ?: stringResource(id = R.string.dish_stream_quality),
+            autoDisplaySummary = ui.autoDisplaySummary,
+            showResetAll = ui.showResetAll,
+            statusNotice = ui.statusNotice,
+            onResetAll = onResetAll,
+        )
+        ResolutionKnobRow(ui, onEffectiveChange, onOverrideChange)
+        RefreshRateKnobRow(ui, onEffectiveChange, onOverrideChange)
+        HdrKnobRow(ui, onEffectiveChange, onOverrideChange)
+        BitrateKnobRow(ui, onEffectiveChange, onOverrideChange)
+        PacingKnobRow(ui, onEffectiveChange, onOverrideChange)
+        CodecKnobRow(ui, onEffectiveChange, onOverrideChange)
+        ChromaKnobRow(ui, onEffectiveChange, onOverrideChange)
+        AudioKnobRow(ui, onEffectiveChange, onOverrideChange)
+        DisplayStrategyKnobRow(ui, onEffectiveChange, onOverrideChange)
+        if (ui.capabilities.sessionModeSupported) {
+            SessionModeKnobRow(ui, onEffectiveChange, onOverrideChange)
+        }
+        if (ui.isLiveSession) {
+            LiveSessionScopeFooter(
+                canSaveForGame = ui.canSaveForGame && onSaveForGame != null,
+                canSaveForPc = ui.canSaveForPc && onSaveForPc != null,
+                onSaveForGame = onSaveForGame,
+                onSaveForPc = onSaveForPc,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StreamSettingsHeader(
+    title: String,
+    autoDisplaySummary: String,
+    showResetAll: Boolean,
+    statusNotice: String?,
+    onResetAll: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s2), modifier = Modifier.fillMaxWidth()) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.fillMaxWidth(),
         ) {
             DishText(
-                text = stringResource(id = R.string.dish_stream_quality),
+                text = title,
                 style = DishType.heading,
                 color = DishTheme.colors.onSurface,
             )
-            if (!settings.isAllAuto) {
+            if (showResetAll) {
                 DishTextButton(
-                    text = stringResource(id = R.string.dish_reset_to_auto),
-                    onClick = onReset,
+                    text = stringResource(id = R.string.dish_reset_to_default),
+                    onClick = onResetAll,
                 )
             }
         }
-        QuickResolutionControl(settings, onChange)
-        QuickBitrateControl(settings, onChange)
-        QuickHdrControl(settings, onChange)
-        QuickPacingControl(settings, onChange)
-        QuickCodecControl(settings, onChange)
-        QuickSoundControl(settings, onChange)
+        if (autoDisplaySummary.isNotBlank()) {
+            DishText(
+                text = autoDisplaySummary,
+                style = DishType.detail,
+                color = DishTheme.colors.muted,
+            )
+        }
+        if (!statusNotice.isNullOrBlank()) {
+            DishText(
+                text = statusNotice,
+                style = DishType.buttonLabel,
+                color = DishTheme.colors.primary,
+            )
+        }
     }
 }
 
 @Composable
-private fun QuickResolutionControl(
-    settings: StreamQuickSettings,
-    onChange: (StreamQuickSettings) -> Unit,
+internal fun KnobLabelRow(
+    label: String,
+    knob: StreamSettingKnob,
+    ui: StreamSettingsEditorUi,
+    onOverrideChange: ((StreamSettingsOverride) -> Unit)?,
+    disabledNote: String? = null,
 ) {
-    val auto = stringResource(id = R.string.dish_auto)
-    val options =
-        remember(auto) {
-            dishSegmentOptionsOf(
-                DishSegmentOption(StreamResolutionPreset.AUTO, auto),
-                DishSegmentOption(StreamResolutionPreset.FHD_1080, "1080p"),
-                DishSegmentOption(StreamResolutionPreset.QHD_1440, "1440p"),
-                DishSegmentOption(StreamResolutionPreset.UHD_4K, "4K"),
+    val sparse = ui.sparseOverride
+    val isCustom = ui.isCustom(knob)
+    Column(verticalArrangement = Arrangement.spacedBy(DishSpace.s1), modifier = Modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            DishEyebrow(text = label)
+            if (sparse != null && onOverrideChange != null) {
+                if (isCustom) {
+                    DishTextButton(
+                        text = stringResource(id = R.string.dish_reset_to_default),
+                        onClick = { onOverrideChange(sparse.clearing(knob)) },
+                    )
+                } else {
+                    DishText(
+                        text = stringResource(id = R.string.dish_default),
+                        style = DishType.caption,
+                        color = DishTheme.colors.muted,
+                    )
+                }
+            }
+        }
+        if (!disabledNote.isNullOrBlank()) {
+            DishText(
+                text = disabledNote,
+                style = DishType.detail,
+                color = DishTheme.colors.muted,
             )
         }
-    DishEyebrow(text = stringResource(id = R.string.dish_quick_resolution))
-    DishSegmentedChoice(
-        options = options,
-        selected = settings.resolution,
-        onSelect = { onChange(settings.copy(resolution = it)) },
-    )
-}
-
-@Composable
-private fun QuickBitrateControl(
-    settings: StreamQuickSettings,
-    onChange: (StreamQuickSettings) -> Unit,
-) {
-    val auto = stringResource(id = R.string.dish_auto)
-    val options =
-        remember(auto) {
-            dishSegmentOptionsOf(
-                DishSegmentOption(STREAM_BITRATE_AUTO_MBPS, auto),
-                DishSegmentOption(20, "20"),
-                DishSegmentOption(50, "50"),
-                DishSegmentOption(100, "100"),
-                DishSegmentOption(200, "200"),
-            )
-        }
-    DishEyebrow(text = stringResource(id = R.string.dish_quick_bitrate))
-    DishSegmentedChoice(
-        options = options,
-        selected = nearestBitratePreset(settings.bitrateMbps),
-        onSelect = { onChange(settings.copy(bitrateMbps = it)) },
-    )
-}
-
-@Composable
-private fun QuickHdrControl(
-    settings: StreamQuickSettings,
-    onChange: (StreamQuickSettings) -> Unit,
-) {
-    val auto = stringResource(id = R.string.dish_auto)
-    val off = stringResource(id = R.string.dish_off)
-    val options =
-        remember(auto, off) {
-            dishSegmentOptionsOf(
-                DishSegmentOption(StreamHdrPreference.AUTO, auto),
-                DishSegmentOption(StreamHdrPreference.OFF, off),
-            )
-        }
-    DishEyebrow(text = stringResource(id = R.string.dish_quick_hdr))
-    DishSegmentedChoice(
-        options = options,
-        selected = settings.hdr,
-        onSelect = { onChange(settings.copy(hdr = it)) },
-    )
-}
-
-@Composable
-private fun QuickPacingControl(
-    settings: StreamQuickSettings,
-    onChange: (StreamQuickSettings) -> Unit,
-) {
-    val lowest = stringResource(id = R.string.dish_pacing_lowest)
-    val balanced = stringResource(id = R.string.dish_pacing_balanced)
-    val smooth = stringResource(id = R.string.dish_pacing_smooth)
-    val options =
-        remember(lowest, balanced, smooth) {
-            dishSegmentOptionsOf(
-                DishSegmentOption(StreamFramePacing.LOWEST_LATENCY, lowest),
-                DishSegmentOption(StreamFramePacing.BALANCED, balanced),
-                DishSegmentOption(StreamFramePacing.SMOOTH, smooth),
-            )
-        }
-    DishEyebrow(text = stringResource(id = R.string.dish_quick_pacing))
-    DishSegmentedChoice(
-        options = options,
-        selected = settings.pacing,
-        onSelect = { onChange(settings.copy(pacing = it)) },
-    )
-}
-
-@Composable
-private fun QuickCodecControl(
-    settings: StreamQuickSettings,
-    onChange: (StreamQuickSettings) -> Unit,
-) {
-    val auto = stringResource(id = R.string.dish_auto)
-    val options =
-        remember(auto) {
-            dishSegmentOptionsOf(
-                DishSegmentOption(StreamCodecPreference.AUTO, auto),
-                DishSegmentOption(StreamCodecPreference.AV1, "AV1"),
-                DishSegmentOption(StreamCodecPreference.HEVC, "HEVC"),
-                DishSegmentOption(StreamCodecPreference.H264, "H.264"),
-            )
-        }
-    DishEyebrow(text = stringResource(id = R.string.dish_quick_codec))
-    DishSegmentedChoice(
-        options = options,
-        selected = settings.codec,
-        onSelect = { onChange(settings.copy(codec = it)) },
-    )
-}
-
-@Composable
-private fun QuickSoundControl(
-    settings: StreamQuickSettings,
-    onChange: (StreamQuickSettings) -> Unit,
-) {
-    val auto = stringResource(id = R.string.dish_auto)
-    val stereo = stringResource(id = R.string.dish_sound_stereo)
-    val options =
-        remember(auto, stereo) {
-            dishSegmentOptionsOf(
-                DishSegmentOption(StreamAudioChannelsPreference.AUTO, auto),
-                DishSegmentOption(StreamAudioChannelsPreference.STEREO, stereo),
-                DishSegmentOption(StreamAudioChannelsPreference.SURROUND_51, "5.1"),
-                DishSegmentOption(StreamAudioChannelsPreference.SURROUND_71, "7.1"),
-            )
-        }
-    DishEyebrow(text = stringResource(id = R.string.dish_quick_sound))
-    DishSegmentedChoice(
-        options = options,
-        selected = settings.audioChannels,
-        onSelect = { onChange(settings.copy(audioChannels = it)) },
-    )
-}
-
-private fun nearestBitratePreset(mbps: Int): Int =
-    when {
-        mbps <= 0 -> STREAM_BITRATE_AUTO_MBPS
-        mbps <= 30 -> 20
-        mbps <= 75 -> 50
-        mbps <= 150 -> 100
-        else -> 200
     }
+}
+
+@Composable
+private fun LiveSessionScopeFooter(
+    canSaveForGame: Boolean,
+    canSaveForPc: Boolean,
+    onSaveForGame: (() -> Unit)?,
+    onSaveForPc: (() -> Unit)?,
+) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(DishSpace.s3),
+        modifier = Modifier.fillMaxWidth().padding(top = DishSpace.s2),
+    ) {
+        DishText(
+            text = stringResource(id = R.string.dish_this_session),
+            style = DishType.caption,
+            color = DishTheme.colors.muted,
+        )
+        DishResponsiveRow(horizontalSpacing = DishSpace.s3, modifier = Modifier.fillMaxWidth()) {
+            if (canSaveForGame && onSaveForGame != null) {
+                DishTonalButton(
+                    text = stringResource(id = R.string.dish_save_for_this_game),
+                    onClick = onSaveForGame,
+                )
+            }
+            if (canSaveForPc && onSaveForPc != null) {
+                DishSecondaryButton(
+                    text = stringResource(id = R.string.dish_save_for_this_pc),
+                    onClick = onSaveForPc,
+                )
+            }
+        }
+    }
+}

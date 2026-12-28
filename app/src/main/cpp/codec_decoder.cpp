@@ -8,6 +8,7 @@
 #include <android/api-level.h>
 #include <dlfcn.h>
 
+#include "codec_keys.h"
 #include "codec_output.h"
 #include "log_port.h"
 
@@ -37,8 +38,33 @@ void onOutput(AMediaCodec*, void* userdata, const int32_t index, AMediaCodecBuff
         outputOf(index, info->presentationTimeUs, info->size, isConfig, isEndOfStream));
 }
 
-// The picture is scaled to its window by whoever shows it, so a new format changes nothing here.
-void onFormat(AMediaCodec*, void*, AMediaFormat*) {}
+// Propagates live in-band resolution and color-transfer changes (SDR <-> HDR10) lock-free into
+// DecoderEvents so the Play surface refits aspect ratio, colorMode, and preferredDisplayModeId.
+void onFormat(AMediaCodec*, void* userdata, AMediaFormat* format) {
+    if (userdata == nullptr || format == nullptr) return;
+    int32_t width = 0;
+    int32_t height = 0;
+    int32_t cropLeft = 0;
+    int32_t cropRight = 0;
+    int32_t cropTop = 0;
+    int32_t cropBottom = 0;
+    if (AMediaFormat_getInt32(format, "crop-left", &cropLeft) &&
+        AMediaFormat_getInt32(format, "crop-right", &cropRight) && cropRight >= cropLeft) {
+        width = cropRight - cropLeft + 1;
+    } else {
+        AMediaFormat_getInt32(format, AMEDIAFORMAT_KEY_WIDTH, &width);
+    }
+    if (AMediaFormat_getInt32(format, "crop-top", &cropTop) &&
+        AMediaFormat_getInt32(format, "crop-bottom", &cropBottom) && cropBottom >= cropTop) {
+        height = cropBottom - cropTop + 1;
+    } else {
+        AMediaFormat_getInt32(format, AMEDIAFORMAT_KEY_HEIGHT, &height);
+    }
+    int32_t transfer = 0;
+    const bool hasTransfer = AMediaFormat_getInt32(format, "color-transfer", &transfer);
+    const bool isHdr10 = hasTransfer && transfer == COLOR_TRANSFER_ST2084;
+    eventsOf(userdata).formatChanged(width, height, hasTransfer, isHdr10);
+}
 
 void onError(AMediaCodec*, void* userdata, const media_status_t error, const int32_t action,
              const char* detail) {
@@ -66,6 +92,10 @@ class CodecDecoder final : public PictureDecoder {
     }
     bool moveTo(ANativeWindow* window) override { return codec_.moveTo(window); }
     bool setHdr10(const bool hdr10) noexcept override { return codec_.setHdr10(hdr10); }
+    bool setHdrStaticInfo(const uint8_t* data, const size_t len) noexcept override {
+        return codec_.setHdrStaticInfo(data, len);
+    }
+    void setFrameRate(const int32_t fps) noexcept override { codec_.setFrameRate(fps); }
     bool decode(const int32_t input, const ReadyFrame& frame) override {
         return codec_.decode(input, frame);
     }

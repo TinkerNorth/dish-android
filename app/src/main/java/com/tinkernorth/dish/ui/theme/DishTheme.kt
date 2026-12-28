@@ -113,7 +113,7 @@ data class DishGamepadColors(
     val padGlow: Color,
 )
 
-/** Touchpad, live-session pill and microphone chip component colour roles. */
+/** Touchpad, live-session pill, microphone chip and artwork legibility component colour roles. */
 @Immutable
 data class DishComponentColors(
     val touchpadOutline: Color,
@@ -121,6 +121,8 @@ data class DishComponentColors(
     val sessionPillFill: Color,
     val sessionPillText: Color,
     val micChipLive: Color,
+    val artScrim: Color,
+    val artOnScrim: Color,
 )
 
 /** Every Dish colour role, resolved for one theme. Read these, never palette steps. */
@@ -180,6 +182,8 @@ data class DishColors(
     val sessionPillFill: Color get() = components.sessionPillFill
     val sessionPillText: Color get() = components.sessionPillText
     val micChipLive: Color get() = components.micChipLive
+    val artScrim: Color get() = components.artScrim
+    val artOnScrim: Color get() = components.artOnScrim
 }
 
 val DishDarkColors =
@@ -250,6 +254,8 @@ val DishDarkColors =
                 sessionPillFill = Color(0x2922C55E),
                 sessionPillText = Color(0xFFE6ECFF),
                 micChipLive = Color(0xFFFF6B5C),
+                artScrim = Color(0xCC060818),
+                artOnScrim = Color(0xFFE6ECFF),
             ),
     )
 
@@ -321,6 +327,8 @@ val DishLightColors =
                 sessionPillFill = Color(0x29197B39),
                 sessionPillText = Color(0xFF0C1430),
                 micChipLive = Color(0xFF9C271B),
+                artScrim = Color(0xCC060818),
+                artOnScrim = Color(0xFFE6ECFF),
             ),
     )
 
@@ -580,6 +588,8 @@ object DishLayout {
     val tvSafeYAndroid = 27.dp
     val tvDrawerWidth = 380.dp
     val handheldDrawerWidth = 340.dp
+    val desktopInspectorWidth = 340.dp
+    val posterCardMinWidth = 156.dp
 }
 
 /** State-layer and disabled opacities. */

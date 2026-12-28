@@ -305,9 +305,23 @@ class DiscoveryGateway
             hmacProof: String,
             acceptLanguage: String,
             body: String? = null,
+            etag: String? = null,
         ): HttpReply =
             withContext(ioDispatcher) {
-                http.screen(ip, port, route, deviceId, hmacProof, acceptLanguage, body)
+                http.screen(ip, port, route, deviceId, hmacProof, acceptLanguage, body, etag)
+            }
+
+        suspend fun screenBytes(
+            ip: String,
+            port: Int,
+            route: ScreenRoute,
+            deviceId: String,
+            hmacProof: String,
+            acceptLanguage: String,
+            etag: String? = null,
+        ): BinaryHttpReply =
+            withContext(ioDispatcher) {
+                http.screenBytes(ip, port, route, deviceId, hmacProof, acceptLanguage, etag)
             }
 
         private companion object {

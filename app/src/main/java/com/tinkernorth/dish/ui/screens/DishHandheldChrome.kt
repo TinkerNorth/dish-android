@@ -100,12 +100,14 @@ fun stepHandheldPlace(
 
 internal val LocalIsHandheld = compositionLocalOf { false }
 internal val LocalHandheldGlyphBrand = compositionLocalOf { GamepadGlyphBrand.XBOX }
+internal val LocalHandheldLibraryContext = compositionLocalOf { false }
 
 /**
- * Android Gaming Handheld shell chrome (D-100):
+ * Android Gaming Handheld shell chrome (D-100, D-103, D-104):
  * - Top `48 dp` `LB` / `RB` tab bar across all 4 places (`Home · Controllers · Connections · Settings`).
  * - Full gamepad focus navigation inside [content].
- * - Bottom `36 dp` dynamic Button Prompt Bar adapting glyphs to the active controller brand.
+ * - Bottom `36 dp` dynamic Button Prompt Bar adapting glyphs to the active controller brand and
+ *   active screen context (`Game settings` / `Filter` in Library, `Details` / `Scan again` elsewhere).
  */
 @Composable
 internal fun DishHandheldChrome(
@@ -115,11 +117,18 @@ internal fun DishHandheldChrome(
     onSelectPlace: (DishPlace) -> Unit,
     content: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    inAppLibrary: Boolean = false,
 ) {
     val selectLabel = stringResource(id = R.string.dish_handheld_prompt_select)
     val backLabel = stringResource(id = R.string.dish_back)
-    val detailsLabel = stringResource(id = R.string.dish_handheld_prompt_details)
-    val scanLabel = stringResource(id = R.string.dish_scan_again)
+    val detailsLabel =
+        stringResource(
+            id = if (inAppLibrary) R.string.dish_game_settings else R.string.dish_handheld_prompt_details,
+        )
+    val scanLabel =
+        stringResource(
+            id = if (inAppLibrary) R.string.dish_handheld_prompt_filter else R.string.dish_scan_again,
+        )
     val prompts =
         remember(glyphBrand, selectLabel, backLabel, detailsLabel, scanLabel) {
             handheldPromptGlyphs(glyphBrand, selectLabel, backLabel, detailsLabel, scanLabel)

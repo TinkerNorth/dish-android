@@ -27,6 +27,7 @@ constexpr const char* KEY_LOW_LATENCY = "low-latency";
 constexpr const char* KEY_COLOR_STANDARD = "color-standard";
 constexpr const char* KEY_COLOR_RANGE = "color-range";
 constexpr const char* KEY_COLOR_TRANSFER = "color-transfer";
+constexpr const char* KEY_HDR_STATIC_INFO = "hdr-static-info";
 constexpr int32_t REALTIME = 0;
 constexpr int LOW_LATENCY_API = 30;
 constexpr int CHANGE_FRAME_RATE_STRATEGY_API = 31;
@@ -102,6 +103,10 @@ Format formatFor(const PictureFormat& picture, const Eagerness eagerness, const 
     AMediaFormat_setInt32(f, KEY_COLOR_STANDARD, color.standard);
     AMediaFormat_setInt32(f, KEY_COLOR_RANGE, color.range);
     AMediaFormat_setInt32(f, KEY_COLOR_TRANSFER, color.transfer);
+    if (picture.hdr10 && picture.hasHdrStaticInfo && apiLevel >= FIRST_API_WITH_HDR10_FORMAT) {
+        AMediaFormat_setBuffer(f, KEY_HDR_STATIC_INFO, picture.hdrStaticInfo.data(),
+                               picture.hdrStaticInfo.size());
+    }
     const EagernessFlags flags = flagsOf(eagerness);
     // Omitted in Eagerness::Plain so constrained 32-bit devices can fall back to their own buffer
     // sizing when allocating the full maxFrameBytes pool fails.
@@ -145,9 +150,31 @@ uint32_t PlatformCodec::steps() const { return startsOf(format_.decoderName, api
 
 bool PlatformCodec::setHdr10(const bool hdr10) noexcept {
     const bool target = hdr10 && format_.allowHdr10 && apiLevel_ >= FIRST_API_WITH_HDR10_FORMAT;
+    if (!target) {
+        format_.hasHdrStaticInfo = false;
+        format_.hdrStaticInfo.fill(0);
+    }
     if (target == format_.hdr10) return false;
     format_.hdr10 = target;
     return true;
+}
+
+bool PlatformCodec::setHdrStaticInfo(const uint8_t* const data, const size_t len) noexcept {
+    bool nextHasInfo = false;
+    std::array<uint8_t, HDR_STATIC_INFO_BYTES> nextInfo{};
+    copyHdrStaticInfo(data, len, nextHasInfo, nextInfo);
+    if (nextHasInfo == format_.hasHdrStaticInfo &&
+        (!nextHasInfo || nextInfo == format_.hdrStaticInfo)) {
+        return false;
+    }
+    format_.hasHdrStaticInfo = nextHasInfo;
+    format_.hdrStaticInfo = nextInfo;
+    return format_.hdr10;
+}
+
+void PlatformCodec::setFrameRate(const int32_t framesPerSecond) noexcept {
+    if (framesPerSecond <= 0) return;
+    format_.framesPerSecond = framesPerSecond;
 }
 
 bool PlatformCodec::create() {

@@ -9,6 +9,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstring>
 #include <deque>
 #include <functional>
 #include <memory>
@@ -48,7 +49,10 @@ struct FakeDecoder {
     bool refusesToMove = false;
     bool refusesToDecode = false;
     bool hdr10 = false;
+    int32_t lastTargetFps = 60;
     std::vector<bool> startedWithHdr10;
+    std::array<uint8_t, HDR_STATIC_INFO_BYTES> lastHdrStaticInfo{};
+    bool hasHdrStaticInfo = false;
     int initialInputs = 4;
     bool holdInputs = false;
     std::condition_variable gateCv;
@@ -123,6 +127,25 @@ class FakePort : public PictureDecoder {
         if (fake_.hdr10 == hdr10) return false;
         fake_.hdr10 = hdr10;
         return true;
+    }
+    bool setHdrStaticInfo(const uint8_t* data, const size_t len) noexcept override {
+        const std::lock_guard<std::mutex> lock(fake_.mutex);
+        const bool nextHas = data != nullptr && len >= HDR_STATIC_INFO_BYTES;
+        if (!nextHas) {
+            const bool changed = fake_.hasHdrStaticInfo;
+            fake_.hasHdrStaticInfo = false;
+            fake_.lastHdrStaticInfo.fill(0);
+            return changed && fake_.hdr10;
+        }
+        const bool same = fake_.hasHdrStaticInfo &&
+                          std::memcmp(fake_.lastHdrStaticInfo.data(), data, HDR_STATIC_INFO_BYTES) == 0;
+        std::memcpy(fake_.lastHdrStaticInfo.data(), data, HDR_STATIC_INFO_BYTES);
+        fake_.hasHdrStaticInfo = true;
+        return !same && fake_.hdr10;
+    }
+    void setFrameRate(const int32_t fps) noexcept override {
+        const std::lock_guard<std::mutex> lock(fake_.mutex);
+        fake_.lastTargetFps = fps;
     }
     bool decode(const int32_t input, const ReadyFrame& frame) override {
         const std::lock_guard<std::mutex> lock(fake_.mutex);
@@ -689,4 +712,196 @@ TEST(WindowMailbox, NobodyWaitsWhenNoThreadReads) {
         windows.post(windowAt(3));
     }
     EXPECT_EQ(letGo.load(), 3);
+}
+
+TEST(PictureConfigMailboxTest, LockFreePublishAndReadRoundTrip) {
+    PictureConfigMailbox mailbox;
+    uint32_t seenSeq = 0;
+    PictureConfig out{};
+    EXPECT_FALSE(mailbox.tryRead(seenSeq, out));
+
+    PictureConfig next{};
+    next.pacing = PacingMode::Smooth;
+    next.hdrOverride = HdrOverrideMode::ForceHdr10;
+    next.targetFps = 144;
+    std::array<uint8_t, HDR_STATIC_INFO_BYTES> meta{};
+    meta[0] = 0x00;
+    meta[1] = 0x7A;
+    meta[24] = 0x55;
+    copyHdrStaticInfo(meta.data(), meta.size(), next.hasHdrStaticInfo, next.hdrStaticInfo);
+    mailbox.publish(next);
+
+    EXPECT_TRUE(mailbox.hasNews(seenSeq));
+    ASSERT_TRUE(mailbox.tryRead(seenSeq, out));
+    EXPECT_EQ(out.pacing, PacingMode::Smooth);
+    EXPECT_EQ(out.hdrOverride, HdrOverrideMode::ForceHdr10);
+    EXPECT_EQ(out.targetFps, 144U);
+    EXPECT_TRUE(out.hasHdrStaticInfo);
+    EXPECT_EQ(out.hdrStaticInfo[1], 0x7A);
+    EXPECT_EQ(out.hdrStaticInfo[24], 0x55);
+    EXPECT_FALSE(mailbox.tryRead(seenSeq, out));
+}
+
+TEST(PictureConfigMailboxTest, ConcurrentPublishAndReadNeverTearsUnderTsan) {
+    PictureConfigMailbox mailbox;
+    // Default-constructed mailbox starts at Balanced / FollowStream / 0 fps.
+    const PictureConfig initial = mailbox.current();
+    EXPECT_EQ(initial.pacing, PacingMode::Balanced);
+    EXPECT_EQ(initial.hdrOverride, HdrOverrideMode::FollowStream);
+    EXPECT_EQ(initial.targetFps, 0U);
+    EXPECT_FALSE(initial.hasHdrStaticInfo);
+
+    constexpr uint32_t ITERATIONS = 40'000U;
+    std::atomic<bool> done{false};
+    std::atomic<uint64_t> reads{0};
+    std::atomic<bool> torn{false};
+
+    auto verifyConsistent = [&](const PictureConfig& cfg) {
+        if (cfg.targetFps == 0U && !cfg.hasHdrStaticInfo) return;
+        const uint8_t tag = static_cast<uint8_t>(cfg.targetFps & 0xFFU);
+        const PacingMode expectedPacing = static_cast<PacingMode>(tag % 3U);
+        const HdrOverrideMode expectedHdr = static_cast<HdrOverrideMode>(tag % 3U);
+        if (cfg.pacing != expectedPacing || cfg.hdrOverride != expectedHdr ||
+            cfg.hasHdrStaticInfo != ((tag & 1U) != 0U)) {
+            torn.store(true, std::memory_order_relaxed);
+            return;
+        }
+        if (cfg.hasHdrStaticInfo) {
+            for (size_t i = 0; i < HDR_STATIC_INFO_BYTES; ++i) {
+                if (cfg.hdrStaticInfo[i] != static_cast<uint8_t>(tag + i)) {
+                    torn.store(true, std::memory_order_relaxed);
+                    return;
+                }
+            }
+        }
+    };
+
+    std::thread tryReader([&] {
+        uint32_t seenSeq = 0;
+        PictureConfig snap{};
+        while (!done.load(std::memory_order_acquire)) {
+            if (mailbox.tryRead(seenSeq, snap)) {
+                verifyConsistent(snap);
+                reads.fetch_add(1U, std::memory_order_relaxed);
+            }
+        }
+        if (mailbox.tryRead(seenSeq, snap)) {
+            verifyConsistent(snap);
+            reads.fetch_add(1U, std::memory_order_relaxed);
+        }
+    });
+
+    std::thread currentReader([&] {
+        while (!done.load(std::memory_order_acquire)) {
+            const PictureConfig snap = mailbox.current();
+            verifyConsistent(snap);
+            reads.fetch_add(1U, std::memory_order_relaxed);
+        }
+    });
+
+    for (uint32_t i = 1U; i <= ITERATIONS; ++i) {
+        const uint8_t tag = static_cast<uint8_t>((i % 200U) + 1U);
+        PictureConfig cfg{};
+        cfg.pacing = static_cast<PacingMode>(tag % 3U);
+        cfg.hdrOverride = static_cast<HdrOverrideMode>(tag % 3U);
+        cfg.targetFps = static_cast<uint16_t>(256U + tag);
+        cfg.hasHdrStaticInfo = (tag & 1U) != 0U;
+        if (cfg.hasHdrStaticInfo) {
+            for (size_t b = 0; b < HDR_STATIC_INFO_BYTES; ++b) {
+                cfg.hdrStaticInfo[b] = static_cast<uint8_t>(tag + b);
+            }
+        }
+        mailbox.publish(cfg);
+    }
+    done.store(true, std::memory_order_release);
+    tryReader.join();
+    currentReader.join();
+
+    EXPECT_FALSE(torn.load());
+    EXPECT_GT(reads.load(), 0U);
+}
+
+TEST(PictureThreadConfigAndFormat, LiveHdrOverrideRevertsToSdrAndPropagatesFormatDimensions) {
+    DecoderLink link;
+    ViewerCounters counters;
+    StreamClock clock;
+    WindowMailbox windows([](ANativeWindow*) {});
+    FakeDecoder fake;
+    DecoderLadder ladder;
+    PictureConfigMailbox config;
+    auto thread = std::make_unique<PictureThread>(
+        link, counters, clock, windows, std::make_unique<FakePort>(fake), ladder, 60, &config);
+    thread->start(nullptr, [](void*) {});
+
+    windows.post(windowAt(1));
+    thread->wake();
+    const auto deadlineStart = std::chrono::steady_clock::now() + 2s;
+    while (fake.startCount() < 1 && std::chrono::steady_clock::now() < deadlineStart) {
+        std::this_thread::sleep_for(2ms);
+    }
+    ASSERT_EQ(fake.startCount(), 1);
+
+    // Format callback updates outputWidth, outputHeight, and hdr10Active lock-free.
+    {
+        const std::lock_guard<std::mutex> lock(fake.mutex);
+        ASSERT_NE(fake.events, nullptr);
+        fake.events->formatChanged(3840, 2160, true, true);
+    }
+    const auto deadlineFmt = std::chrono::steady_clock::now() + 2s;
+    while (counters.outputWidth.load() != 3840U && std::chrono::steady_clock::now() < deadlineFmt) {
+        std::this_thread::sleep_for(2ms);
+    }
+    EXPECT_EQ(counters.outputWidth.load(), 3840U);
+    EXPECT_EQ(counters.outputHeight.load(), 2160U);
+    EXPECT_TRUE(counters.hdr10Active.load());
+
+    // Live HdrOverrideMode::ForceHdr10 + metadata restarts decoder with HDR10, then ForceSdr reverts cleanly.
+    PictureConfig hdrCfg{};
+    hdrCfg.pacing = PacingMode::Balanced;
+    hdrCfg.hdrOverride = HdrOverrideMode::ForceHdr10;
+    hdrCfg.targetFps = 120;
+    std::array<uint8_t, HDR_STATIC_INFO_BYTES> meta{};
+    meta[0] = 0;
+    meta[17] = 0xE8;
+    copyHdrStaticInfo(meta.data(), meta.size(), hdrCfg.hasHdrStaticInfo, hdrCfg.hdrStaticInfo);
+    config.publish(hdrCfg);
+    thread->wake();
+    const auto deadlineHdr = std::chrono::steady_clock::now() + 2s;
+    while (fake.startCount() < 2 && std::chrono::steady_clock::now() < deadlineHdr) {
+        std::this_thread::sleep_for(2ms);
+    }
+    EXPECT_EQ(fake.startCount(), 2);
+    EXPECT_TRUE(fake.read<bool>([](const FakeDecoder& d) { return d.hdr10 && d.hasHdrStaticInfo; }));
+    EXPECT_EQ(fake.read<int32_t>([](const FakeDecoder& d) { return d.lastTargetFps; }), 120);
+
+    // ForceHdr10 without static metadata must clear stale hdrStaticInfo and preserve 120 fps.
+    PictureConfig hdrNoMetaCfg{};
+    hdrNoMetaCfg.pacing = PacingMode::Balanced;
+    hdrNoMetaCfg.hdrOverride = HdrOverrideMode::ForceHdr10;
+    hdrNoMetaCfg.hasHdrStaticInfo = false;
+    config.publish(hdrNoMetaCfg);
+    thread->wake();
+    const auto deadlineHdrNoMeta = std::chrono::steady_clock::now() + 2s;
+    while (fake.startCount() < 3 && std::chrono::steady_clock::now() < deadlineHdrNoMeta) {
+        std::this_thread::sleep_for(2ms);
+    }
+    EXPECT_EQ(fake.startCount(), 3);
+    EXPECT_TRUE(
+        fake.read<bool>([](const FakeDecoder& d) { return d.hdr10 && !d.hasHdrStaticInfo; }));
+    EXPECT_EQ(fake.read<int32_t>([](const FakeDecoder& d) { return d.lastTargetFps; }), 120);
+
+    PictureConfig sdrCfg{};
+    sdrCfg.pacing = PacingMode::LowestLatency;
+    sdrCfg.hdrOverride = HdrOverrideMode::ForceSdr;
+    config.publish(sdrCfg);
+    thread->wake();
+    const auto deadlineSdr = std::chrono::steady_clock::now() + 2s;
+    while (fake.startCount() < 4 && std::chrono::steady_clock::now() < deadlineSdr) {
+        std::this_thread::sleep_for(2ms);
+    }
+    EXPECT_EQ(fake.startCount(), 4);
+    EXPECT_FALSE(fake.read<bool>([](const FakeDecoder& d) { return d.hdr10; }));
+    EXPECT_FALSE(counters.hdr10Active.load());
+    EXPECT_EQ(fake.read<int32_t>([](const FakeDecoder& d) { return d.lastTargetFps; }), 120);
+    thread->stop();
 }

@@ -21,6 +21,35 @@ internal fun screenAppKindOf(wire: String): ScreenAppKind = ScreenAppKind.entrie
 
 const val CLOSE_STATE_STILL_RUNNING = "stillRunning"
 
+data class ScreenAppArtSlot(
+    val available: Boolean = false,
+    val etag: String? = null,
+    val aspect: String? = null,
+)
+
+data class ScreenAppArt(
+    val cover: ScreenAppArtSlot? = null,
+    val hero: ScreenAppArtSlot? = null,
+    val logo: ScreenAppArtSlot? = null,
+    val icon: ScreenAppArtSlot? = null,
+) {
+    fun etagFor(variant: String): String? =
+        when (variant) {
+            "hero" -> hero?.etag
+            "logo" -> logo?.etag
+            "icon" -> icon?.etag
+            else -> cover?.etag
+        }
+
+    fun isAvailable(variant: String): Boolean =
+        when (variant) {
+            "hero" -> hero?.available == true
+            "logo" -> logo?.available == true
+            "icon" -> icon?.available == true
+            else -> cover?.available == true
+        }
+}
+
 data class ScreenApp(
     // Opaque: the only thing sent back.
     val id: String,
@@ -31,14 +60,29 @@ data class ScreenApp(
     val closing: Boolean = false,
     // Optional D-96 close lifecycle state ("none", "closing", "stillRunning").
     val closeState: String? = null,
-    // Protocol 7 library & box-art metadata (D-99).
+    // Protocol 7 library & box-art metadata (D-99, D-104).
     val hasArt: Boolean = false,
     val artEtag: String? = null,
     val source: String? = null,
     val category: String? = null,
     val closable: Boolean = true,
+    val sortTitle: String? = null,
+    val installed: Boolean = true,
+    val lastPlayed: Long? = null,
+    val playtimeMinutes: Int? = null,
+    val sizeOnDiskBytes: Long? = null,
+    val releaseYear: Int? = null,
+    val genres: List<String> = emptyList(),
+    val favorite: Boolean = false,
+    val hidden: Boolean = false,
+    val hdrSupported: Boolean = false,
+    val art: ScreenAppArt? = null,
 ) {
     val isStillRunning: Boolean get() = closeState == CLOSE_STATE_STILL_RUNNING
+    val effectiveSortTitle: String get() = sortTitle?.takeIf(String::isNotBlank) ?: name
+    val hasCoverArt: Boolean get() = art?.cover?.available == true || hasArt
+    val hasHeroArt: Boolean get() = art?.hero?.available == true
+    val hasLogoArt: Boolean get() = art?.logo?.available == true
 }
 
 data class CurrentApp(

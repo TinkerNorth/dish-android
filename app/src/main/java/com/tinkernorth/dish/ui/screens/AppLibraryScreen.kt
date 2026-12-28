@@ -3,47 +3,49 @@
 
 package com.tinkernorth.dish.ui.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.ScreenAppKind
-import com.tinkernorth.dish.ui.kit.DishIcon
+import com.tinkernorth.dish.core.model.StreamQuickSettings
+import com.tinkernorth.dish.core.model.StreamSettingsOverride
+import com.tinkernorth.dish.ui.kit.DishEyebrow
 import com.tinkernorth.dish.ui.kit.DishList
-import com.tinkernorth.dish.ui.kit.DishSegmentOption
-import com.tinkernorth.dish.ui.kit.DishSegmentedChoice
-import com.tinkernorth.dish.ui.kit.DishText
-import com.tinkernorth.dish.ui.kit.dishSegmentOptionsOf
-import com.tinkernorth.dish.ui.kit.drawDishSurface
-import com.tinkernorth.dish.ui.theme.DishShape
-import com.tinkernorth.dish.ui.theme.DishSize
+import com.tinkernorth.dish.ui.kit.DishSlotText
+import com.tinkernorth.dish.ui.kit.LocalIsTelevision
+import com.tinkernorth.dish.ui.theme.DishLayout
 import com.tinkernorth.dish.ui.theme.DishSpace
-import com.tinkernorth.dish.ui.theme.DishTheme
-import com.tinkernorth.dish.ui.theme.DishType
 
 enum class AppLibraryFilter {
     RECENT,
@@ -68,17 +70,8 @@ fun filterAppLibraryTiles(
     val filtered =
         when (filter) {
             AppLibraryFilter.RECENT -> apps
-            AppLibraryFilter.LAUNCHERS ->
-                apps.filter {
-                    it.kind == ScreenAppKind.DESKTOP ||
-                        it.kind == ScreenAppKind.STEAM_BIG_PICTURE ||
-                        it.kind == ScreenAppKind.PLAYNITE ||
-                        it.category.equals("launcher", ignoreCase = true)
-                }
-            AppLibraryFilter.GAMES ->
-                apps.filter {
-                    it.kind == ScreenAppKind.OTHER && !it.category.equals("launcher", ignoreCase = true)
-                }
+            AppLibraryFilter.LAUNCHERS -> apps.filter(::isPinnedLauncherApp)
+            AppLibraryFilter.GAMES -> apps.filterNot(::isPinnedLauncherApp)
         }
     return filtered.map { app ->
         AppLibraryTileUi(
@@ -103,10 +96,7 @@ fun appLibraryColumnsFor(
         else -> 2
     }
 
-/**
- * Offline-first App Library grid (`D-99`): `Recent`, `Launchers`, `Games` filters with local host
- * artwork support and deterministic Dish glyph + title fallback tiles.
- */
+/** Legacy entry point delegating to [RichAppLibraryScreen] with sensible defaults. */
 @Composable
 fun AppLibraryScreen(
     pcName: String,
@@ -115,104 +105,287 @@ fun AppLibraryScreen(
     onLaunchApp: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var selectedFilter by remember { mutableStateOf(AppLibraryFilter.RECENT) }
-    val recentLabel = stringResource(id = R.string.dish_library_recent)
-    val launchersLabel = stringResource(id = R.string.dish_library_launchers)
-    val gamesLabel = stringResource(id = R.string.dish_library_games)
-    val options =
-        remember(recentLabel, launchersLabel, gamesLabel) {
-            dishSegmentOptionsOf(
-                DishSegmentOption(AppLibraryFilter.RECENT, recentLabel),
-                DishSegmentOption(AppLibraryFilter.LAUNCHERS, launchersLabel),
-                DishSegmentOption(AppLibraryFilter.GAMES, gamesLabel),
-            )
-        }
-    val visibleTiles = remember(apps, selectedFilter) { filterAppLibraryTiles(apps, selectedFilter) }
+    val items = remember(apps) { DishList(buildAppLibraryItems(apps, emptyMap(), hostId = "")) }
+    RichAppLibraryScreen(
+        hostId = "",
+        pcName = pcName,
+        items = items,
+        isRefreshing = false,
+        onRefresh = {},
+        onBack = {},
+        onLaunchApp = onLaunchApp,
+        onCloseApp = { _, _ -> },
+        resolveGameEditorUi = { StreamSettingsEditorUi(effective = StreamQuickSettings()) },
+        onGameOverrideChange = { _, _ -> },
+        onGameEffectiveChange = { _, _ -> },
+        onResetGameOverride = {},
+        fixedColumns = columns.takeIf { it > 0 },
+        modifier = modifier,
+    )
+}
 
-    Column(
-        verticalArrangement = Arrangement.spacedBy(DishSpace.s5),
-        modifier = modifier.fillMaxSize().padding(DishSpace.s6),
+/**
+ * Rich Offline Game Library (`D-104`) + Pre-Launch Per-Game Settings (`D-103`):
+ * - Phone / Tablet & Handheld: Instant search, filter chips (`All`, `Installed`, `Running`, active
+ *   sources, `Custom settings`), sort selector, pinned `16:9` launcher strip, `2:3` poster grid
+ *   (`GridCells.Adaptive(DishLayout.posterCardMinWidth)`), and pre-launch `ModalBottomSheet` /
+ *   `340 dp` handheld drawer.
+ * - Android TV: Crossfading `16:9` ambient hero backdrop under `artScrim` + Leanback horizontal
+ *   poster rails (`Launchers`, `Recently played`, `All games`) + `380 dp` trailing D-pad focus
+ *   drawer triggered by `Menu`, `X`, or long-press `OK` + bottom focus hint bar.
+ */
+@Composable
+internal fun RichAppLibraryScreen(
+    hostId: String,
+    pcName: String,
+    items: DishList<AppLibraryItemUi>,
+    isRefreshing: Boolean,
+    onRefresh: () -> Unit,
+    onBack: () -> Unit,
+    onLaunchApp: (String) -> Unit,
+    onCloseApp: (appId: String, force: Boolean) -> Unit,
+    resolveGameEditorUi: (AppLibraryItemUi) -> StreamSettingsEditorUi,
+    onGameOverrideChange: (appId: String, StreamSettingsOverride) -> Unit,
+    onGameEffectiveChange: (appId: String, StreamQuickSettings) -> Unit,
+    onResetGameOverride: (appId: String) -> Unit,
+    modifier: Modifier = Modifier,
+    fixedColumns: Int? = null,
+) {
+    var searchQuery by rememberSaveable(hostId) { mutableStateOf("") }
+    var quickFilter by rememberSaveable(hostId) { mutableStateOf(AppLibraryQuickFilter.ALL) }
+    var sourceFilter by rememberSaveable(hostId) { mutableStateOf<String?>(null) }
+    var sortOrder by rememberSaveable(hostId) { mutableStateOf(AppLibrarySortOrder.SMART) }
+    var focusedItemId by rememberSaveable(hostId) { mutableStateOf<String?>(null) }
+    var inspectedAppId by rememberSaveable(hostId) { mutableStateOf<String?>(null) }
+
+    val derived =
+        rememberRichLibraryDerived(items, searchQuery, quickFilter, sourceFilter, sortOrder, focusedItemId, inspectedAppId)
+    LaunchedEffect(derived.visibleItems) {
+        if (focusedItemId == null && derived.visibleItems.isNotEmpty()) focusedItemId = derived.visibleItems.first().id
+    }
+    val clearFilters: () -> Unit = {
+        searchQuery = ""
+        quickFilter = AppLibraryQuickFilter.ALL
+        sourceFilter = null
+    }
+    val callbacks =
+        RichLibraryCallbacks(
+            onSearchChange = { searchQuery = it },
+            onQuickFilterChange = { quickFilter = it },
+            onSourceFilterChange = { sourceFilter = it },
+            onSortOrderChange = { sortOrder = it },
+            onClearFilters = clearFilters,
+            onRefresh = onRefresh,
+            onBack = onBack,
+            onLaunchApp = onLaunchApp,
+            onOpenSettings = { inspectedAppId = it },
+            onFocusItem = { focusedItemId = it },
+        )
+    Box(
+        modifier =
+            modifier.fillMaxSize().onPreviewKeyEvent { event ->
+                handleLibraryHandheldKeys(
+                    event = event,
+                    drawerOpen = derived.inspectedItem != null,
+                    onOpenFocusedSettings = { (derived.focusedItem ?: derived.visibleItems.firstOrNull())?.let { inspectedAppId = it.id } },
+                    onCycleFilter = { quickFilter = nextQuickFilter(quickFilter) },
+                )
+            },
     ) {
-        DishText(
-            text = stringResource(id = R.string.dish_all_apps_for_pc, pcName),
-            style = DishType.heading,
-            color = DishTheme.colors.onSurface,
+        RichAppLibraryBody(hostId, pcName, items.size, derived, isRefreshing, fixedColumns, callbacks)
+        RichLibraryDetailOverlay(
+            hostId = hostId,
+            inspectedItem = derived.inspectedItem,
+            resolveGameEditorUi = resolveGameEditorUi,
+            onLaunchApp = onLaunchApp,
+            onCloseApp = onCloseApp,
+            onGameOverrideChange = onGameOverrideChange,
+            onGameEffectiveChange = onGameEffectiveChange,
+            onResetGameOverride = onResetGameOverride,
+            onDismiss = { inspectedAppId = null },
         )
-        DishSegmentedChoice(
-            options = options,
-            selected = selectedFilter,
-            onSelect = { selectedFilter = it },
+    }
+}
+
+@Composable
+private fun RichAppLibraryBody(
+    hostId: String,
+    pcName: String,
+    totalCount: Int,
+    derived: RichLibraryDerivedLists,
+    isRefreshing: Boolean,
+    fixedColumns: Int?,
+    callbacks: RichLibraryCallbacks,
+) {
+    if (LocalIsTelevision.current) {
+        TvRichAppLibraryContent(
+            hostId = hostId,
+            pcName = pcName,
+            focusedItem = derived.focusedItem,
+            pinnedLaunchers = derived.pinnedLaunchers,
+            gameItems = derived.gameItems,
+            quickFilter = derived.filterState.quickFilter,
+            isRefreshing = isRefreshing,
+            onSelectQuickFilter = callbacks.onQuickFilterChange,
+            onRefresh = callbacks.onRefresh,
+            onLaunchApp = callbacks.onLaunchApp,
+            onOpenSettings = callbacks.onOpenSettings,
+            onFocusItem = callbacks.onFocusItem,
         )
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(columns.coerceIn(2, 5)),
-            contentPadding = PaddingValues(bottom = DishSpace.s8),
-            horizontalArrangement = Arrangement.spacedBy(DishSpace.s4),
-            verticalArrangement = Arrangement.spacedBy(DishSpace.s4),
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-        ) {
-            items(items = visibleTiles, key = AppLibraryTileUi::id) { tile ->
-                AppLibraryPosterCard(tile = tile, onClick = { onLaunchApp(tile.id) })
-            }
+    } else {
+        PhoneAndHandheldLibraryContent(
+            hostId = hostId,
+            pcName = pcName,
+            totalCount = totalCount,
+            pinnedLaunchers = derived.pinnedLaunchers,
+            gameItems = derived.gameItems,
+            filterState = derived.filterState,
+            isRefreshing = isRefreshing,
+            fixedColumns = fixedColumns,
+            callbacks = callbacks,
+        )
+    }
+}
+
+@Composable
+private fun PhoneAndHandheldLibraryContent(
+    hostId: String,
+    pcName: String,
+    totalCount: Int,
+    pinnedLaunchers: DishList<AppLibraryItemUi>,
+    gameItems: DishList<AppLibraryItemUi>,
+    filterState: RichLibraryFilterState,
+    isRefreshing: Boolean,
+    fixedColumns: Int?,
+    callbacks: RichLibraryCallbacks,
+) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(DishSpace.s4),
+        modifier = Modifier.fillMaxSize().padding(horizontal = DishSpace.s6, vertical = DishSpace.s4),
+    ) {
+        PhoneLibraryTopHeader(
+            pcName = pcName,
+            totalCount = totalCount,
+            isRefreshing = isRefreshing,
+            onBack = callbacks.onBack,
+            onRefresh = callbacks.onRefresh,
+        )
+        OutlinedTextField(
+            value = filterState.searchQuery,
+            onValueChange = callbacks.onSearchChange,
+            singleLine = true,
+            label = { DishSlotText(text = stringResource(id = R.string.dish_search_library)) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        LibraryFilterAndSortBar(
+            quickFilter = filterState.quickFilter,
+            sourceFilter = filterState.sourceFilter,
+            availableSources = filterState.availableSources,
+            sortOrder = filterState.sortOrder,
+            onQuickFilterChange = callbacks.onQuickFilterChange,
+            onSourceFilterChange = callbacks.onSourceFilterChange,
+            onSortOrderChange = callbacks.onSortOrderChange,
+        )
+        if (pinnedLaunchers.isEmpty() && gameItems.isEmpty()) {
+            LibraryEmptyFilterState(onClearFilters = callbacks.onClearFilters, modifier = Modifier.weight(1f))
+        } else {
+            PhoneLibraryPosterGrid(
+                hostId = hostId,
+                pinnedLaunchers = pinnedLaunchers,
+                gameItems = gameItems,
+                fixedColumns = fixedColumns,
+                onLaunchApp = callbacks.onLaunchApp,
+                onOpenSettings = callbacks.onOpenSettings,
+                onFocusItem = callbacks.onFocusItem,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
         }
     }
 }
 
 @Composable
-private fun AppLibraryPosterCard(
-    tile: AppLibraryTileUi,
-    onClick: () -> Unit,
+private fun PhoneLibraryPosterGrid(
+    hostId: String,
+    pinnedLaunchers: DishList<AppLibraryItemUi>,
+    gameItems: DishList<AppLibraryItemUi>,
+    fixedColumns: Int?,
+    onLaunchApp: (String) -> Unit,
+    onOpenSettings: (String) -> Unit,
+    onFocusItem: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val colors = DishTheme.colors
-    val iconRes =
-        when (tile.kind) {
-            ScreenAppKind.DESKTOP -> R.drawable.ic_app_desktop
-            ScreenAppKind.STEAM_BIG_PICTURE, ScreenAppKind.PLAYNITE, ScreenAppKind.OTHER -> R.drawable.ic_gamepad
+    val columnsSpec =
+        if (fixedColumns != null) {
+            GridCells.Fixed(fixedColumns)
+        } else {
+            GridCells.Adaptive(minSize = DishLayout.posterCardMinWidth)
         }
-    Column(
-        verticalArrangement = Arrangement.spacedBy(DishSpace.s3),
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(POSTER_ASPECT_RATIO)
-                .clip(DishShape.card)
-                .drawDishSurface(
-                    shape = DishShape.card,
-                    fillColor = colors.surface,
-                    borderColor = if (tile.running) colors.primary else colors.outlineSubtle,
-                    borderWidth = if (tile.running) 2.dp else 1.dp,
-                ).clickable(onClick = onClick)
-                .padding(DishSpace.s4),
+    LazyVerticalGrid(
+        columns = columnsSpec,
+        contentPadding = PaddingValues(bottom = DishSpace.s12),
+        horizontalArrangement = Arrangement.spacedBy(DishSpace.s4),
+        verticalArrangement = Arrangement.spacedBy(DishSpace.s4),
+        modifier = modifier,
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier =
-                Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .clip(DishShape.control)
-                    .background(colors.surfaceDim),
-        ) {
-            DishIcon(
-                iconRes = iconRes,
-                tint = if (tile.running) colors.primary else colors.mutedStrong,
-                size = DishSize.glyphLg,
-            )
+        if (pinnedLaunchers.isNotEmpty()) {
+            item(key = "pinned_launchers_header", span = { GridItemSpan(maxLineSpan) }) {
+                DishEyebrow(text = stringResource(id = R.string.dish_library_launchers))
+            }
+            item(key = "pinned_launchers_row", span = { GridItemSpan(maxLineSpan) }) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(DishSpace.s4)) {
+                    items(items = pinnedLaunchers, key = AppLibraryItemUi::id) { item ->
+                        PinnedLauncherCard(
+                            hostId = hostId,
+                            item = item,
+                            onLaunch = { onLaunchApp(item.id) },
+                            onOpenSettings = { onOpenSettings(item.id) },
+                            onFocused = { onFocusItem(item.id) },
+                            modifier = Modifier.width(PINNED_LAUNCHER_WIDTH),
+                        )
+                    }
+                }
+            }
         }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            DishText(
-                text = tile.name,
-                style = DishType.buttonLabel,
-                color = colors.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
+        if (gameItems.isNotEmpty()) {
+            item(key = "games_header", span = { GridItemSpan(maxLineSpan) }) {
+                DishEyebrow(text = stringResource(id = R.string.dish_library_games))
+            }
+            items(items = gameItems, key = AppLibraryItemUi::id) { item ->
+                GamePosterCard(
+                    hostId = hostId,
+                    item = item,
+                    onLaunch = { onLaunchApp(item.id) },
+                    onOpenSettings = { onOpenSettings(item.id) },
+                    onFocused = { onFocusItem(item.id) },
+                )
+            }
         }
     }
 }
 
-private const val POSTER_ASPECT_RATIO = 0.72f
+private fun handleLibraryHandheldKeys(
+    event: KeyEvent,
+    drawerOpen: Boolean,
+    onOpenFocusedSettings: () -> Unit,
+    onCycleFilter: () -> Unit,
+): Boolean {
+    if (drawerOpen || event.type != KeyEventType.KeyDown) return false
+    return when (event.key) {
+        Key.ButtonX, Key.Menu -> {
+            onOpenFocusedSettings()
+            true
+        }
+        Key.ButtonY -> {
+            onCycleFilter()
+            true
+        }
+        else -> false
+    }
+}
+
+private fun nextQuickFilter(current: AppLibraryQuickFilter): AppLibraryQuickFilter {
+    val all = AppLibraryQuickFilter.entries
+    return all[(all.indexOf(current) + 1) % all.size]
+}
+
+private val PINNED_LAUNCHER_WIDTH = 220.dp

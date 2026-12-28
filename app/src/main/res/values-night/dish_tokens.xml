@@ -50,4 +50,6 @@
     <color name="dish_session_pill_fill">#2922C55E</color>
     <color name="dish_session_pill_text">#FFE6ECFF</color>
     <color name="dish_mic_chip_live">#FFFF6B5C</color>
+    <color name="dish_art_scrim">#CC060818</color>
+    <color name="dish_art_on_scrim">#FFE6ECFF</color>
 </resources>

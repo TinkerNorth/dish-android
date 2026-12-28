@@ -7,6 +7,8 @@ import android.util.Log
 import android.view.Surface
 import com.tinkernorth.dish.core.bestEffort
 import com.tinkernorth.dish.core.input.WBUTTON_MIC_MUTE
+import com.tinkernorth.dish.core.model.StreamFramePacing
+import com.tinkernorth.dish.core.model.StreamHdrProfile
 import com.tinkernorth.dish.core.model.StreamVideo
 import com.tinkernorth.dish.core.net.moonlight.BTN_TOUCHPAD
 import com.tinkernorth.dish.core.net.moonlight.FIRST_FINGER
@@ -27,6 +29,7 @@ import com.tinkernorth.dish.core.net.moonlight.touchNorm
 import com.tinkernorth.dish.source.connection.TelemetrySink
 import com.tinkernorth.dish.source.connection.TouchpadReport
 import com.tinkernorth.dish.source.screen.ViewerStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -123,6 +126,8 @@ class MoonlightConnection(
     @Volatile private var pendingSurface: Surface? = null
 
     @Volatile private var pendingSoundOn: Boolean = true
+
+    @Volatile private var pendingPacingCode: Int = StreamFramePacing.BALANCED.nativeCode
 
     private val padLock = Any()
 
@@ -258,6 +263,7 @@ class MoonlightConnection(
      * its own session start and not from when our control channel comes up.
      */
     fun startMediaPings(pinger: UdpMediaPinger) {
+        pingJob?.cancel()
         this.pinger?.let { old -> old.close() }
         this.pinger = pinger
         Log.i(TAG, "media pings for $id as ${pinger.mode} from ${pinger.localPorts}")
@@ -281,7 +287,13 @@ class MoonlightConnection(
         mediaViewer = viewer
         activeVideo = video
         viewer.setSound(pendingSoundOn)
+        viewer.setPicturePacing(pendingPacingCode)
         pendingSurface?.let(viewer::setSurface)
+    }
+
+    fun setPicturePacing(pacingCode: Int) {
+        pendingPacingCode = pacingCode
+        mediaViewer?.setPicturePacing(pacingCode)
     }
 
     fun stopMediaViewer() {
@@ -317,10 +329,19 @@ class MoonlightConnection(
         appId: String?,
         appName: String?,
     ) {
+        val previousSession = this.session
+        val previousPump = this.pumpJob
         this.session = session
         sessionAppId = appId
         sessionAppName = appName
         _state.value = MoonlightSessionState.Live
+        if (previousSession != null && previousSession !== session) {
+            previousSession.requestStop()
+        }
+        previousPump?.cancel()
+        if (previousSession != null && previousSession !== session) {
+            scope.launch(ioDispatcher) { bestEffort { previousSession.stop() } }
+        }
         session.enableAsyncPump()
         _pads.value.values.forEach(::announce)
         pumpJob =
@@ -329,14 +350,18 @@ class MoonlightConnection(
                 // acknowledging the host, so it is caught and reported rather
                 // than left to kill the coroutine silently.
                 val failure = runCatching { pumpUntilClosed(session) }.exceptionOrNull()
-                if (failure != null) Log.w(TAG, "control pump for $id stopped: ${failure.message}", failure)
+                if (failure != null && failure !is CancellationException) {
+                    Log.w(TAG, "control pump for $id stopped: ${failure.message}", failure)
+                }
                 Log.i(TAG, "control link for $id ended: ${session.disconnectReason ?: "closed"} (${session.linkStats()})")
                 // Deliberately no /cancel here. The host will be left holding the
                 // app it started for us, but a control stream that drops after
                 // going live is as likely to be a blip as a real end, and closing
                 // somebody's game out from under them is worse than the tidying is
                 // worth. The binding screen offers the cancel explicitly.
-                if (_state.value == MoonlightSessionState.Live) markDropped()
+                if (this@MoonlightConnection.session === session && _state.value == MoonlightSessionState.Live) {
+                    markDropped()
+                }
             }
     }
 
@@ -650,8 +675,17 @@ class MoonlightConnection(
     }
 
     fun dispatchFeedback(event: MoonlightEvent) {
-        if (event is MoonlightEvent.MotionRequest) {
-            motionGate.onMotionRequest(event.controllerNumber, event.reportRateHz, event.motionType)
+        when (event) {
+            is MoonlightEvent.MotionRequest ->
+                motionGate.onMotionRequest(event.controllerNumber, event.reportRateHz, event.motionType)
+            is MoonlightEvent.HdrMode -> {
+                mediaViewer?.setHdrMode(event.enabled, event.hdrStaticInfo25)
+                activeVideo =
+                    activeVideo?.copy(
+                        hdr = if (event.enabled) StreamHdrProfile.HDR10 else StreamHdrProfile.SDR,
+                    )
+            }
+            else -> Unit
         }
         onFeedback(event)
     }

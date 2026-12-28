@@ -12,16 +12,20 @@ import android.media.MediaCodecList
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.view.Display
 import com.tinkernorth.dish.core.model.SOUND_CHANNELS
 import com.tinkernorth.dish.core.model.SOUND_CHANNELS_51
 import com.tinkernorth.dish.core.model.SOUND_CHANNELS_71
 import com.tinkernorth.dish.core.model.VideoCodec
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.math.roundToInt
 
 /** Reads the viewer facts off this device: its panel, its video decoders and its active link. */
 @Singleton
@@ -30,33 +34,95 @@ class ViewerDeviceSource
     constructor(
         @ApplicationContext private val context: Context,
     ) {
-        // The decoders do not change while a process lives; the panel's own numbers do, on a foldable
-        // or a TV whose output mode moved, so only the list is kept.
+        // The decoders do not change while a process lives; the panel's own numbers do, on a foldable,
+        // external HDMI/USB-C display, DeX session, or TV whose output mode moved.
         private val videoDecoders: List<Pair<MediaCodecInfo, VideoCodec>> by lazy(::findVideoDecoders)
+        private val displayManager: DisplayManager? by lazy {
+            context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+        }
+        private val _panelState = MutableStateFlow(probePanel(display = null))
+        val panelState: StateFlow<PanelFacts> = _panelState.asStateFlow()
 
-        fun panel(): PanelFacts {
-            val displays = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
-            val display = displays.getDisplay(Display.DEFAULT_DISPLAY) ?: displays.displays.firstOrNull()
-            if (display == null) {
+        @Volatile private var preferredDisplayId: Int = Display.DEFAULT_DISPLAY
+        private val displayListener = PanelDisplayListener(::onDisplayTopologyChanged)
+
+        init {
+            registerDisplayListener()
+        }
+
+        private fun registerDisplayListener() {
+            val dm = displayManager ?: return
+            try {
+                val looper = Looper.getMainLooper()
+                dm.registerDisplayListener(displayListener, looper?.let(::Handler))
+            } catch (_: RuntimeException) {
+                // Unit-test contexts without an Android Looper skip listener registration.
+            }
+        }
+
+        private fun onDisplayTopologyChanged() {
+            val dm = displayManager
+            val target = dm?.getDisplay(preferredDisplayId) ?: dm?.getDisplay(Display.DEFAULT_DISPLAY)
+            _panelState.value = probePanel(target)
+        }
+
+        /** Updates the active Activity display (e.g. external HDMI, DeX, or unfolded screen) and re-probes. */
+        fun observeDisplay(display: Display?) {
+            if (display != null) {
+                preferredDisplayId = display.displayId
+            }
+            _panelState.value = probePanel(display)
+        }
+
+        fun panel(display: Display? = null): PanelFacts {
+            val probed = probePanel(display)
+            if (display == null || display.displayId == preferredDisplayId) {
+                _panelState.value = probed
+            }
+            return probed
+        }
+
+        private fun probePanel(display: Display?): PanelFacts {
+            val dm = displayManager
+            val resolved =
+                display
+                    ?: dm?.getDisplay(preferredDisplayId)
+                    ?: dm?.getDisplay(Display.DEFAULT_DISPLAY)
+                    ?: dm?.displays?.firstOrNull()
+            if (resolved == null) {
                 val metrics = context.resources.displayMetrics
                 return fallbackPanel(metrics.widthPixels, metrics.heightPixels)
             }
-            val mode = display.mode
-            // A panel that idles at a lower rate still shows a picture at its best one.
-            val rate =
-                display.supportedModes
-                    .filter { it.physicalWidth == mode.physicalWidth && it.physicalHeight == mode.physicalHeight }
-                    .maxOfOrNull { it.refreshRate } ?: mode.refreshRate
-            val hdrCaps = runCatching { display.hdrCapabilities }.getOrNull()
-            val hdrTypes = supportedHdrTypesOf(mode, hdrCaps)
-            val hdr10 = panelSupportsHdr10(Build.VERSION.SDK_INT, hdrTypes)
-            val maxLuminanceNits = maxLuminanceNitsOf(hdr10, hdrCaps?.desiredMaxLuminance ?: 0f)
-            return PanelFacts(
+            val hdrCaps = runCatching { resolved.hdrCapabilities }.getOrNull()
+            val displayHdrFormats = panelHdrFormatsOf(Build.VERSION.SDK_INT, legacySupportedHdrTypes(hdrCaps))
+            val isHdrDisplay = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && runCatching { resolved.isHdr }.getOrDefault(false)
+            val allModes =
+                runCatching { resolved.supportedModes }
+                    .getOrNull()
+                    .orEmpty()
+                    .map { toProbedMode(it, hdrCaps) }
+            val fallback = runCatching { resolved.mode }.getOrNull()?.let { toProbedMode(it, hdrCaps) }
+            return bestDisplayPanelOf(
+                modes = allModes,
+                fallbackMode = fallback,
+                displayHdrFormats = displayHdrFormats,
+                isHdrDisplay = isHdrDisplay,
+                desiredMaxLuminance = hdrCaps?.desiredMaxLuminance ?: 0f,
+                sdkInt = Build.VERSION.SDK_INT,
+            )
+        }
+
+        private fun toProbedMode(
+            mode: Display.Mode,
+            hdrCaps: Display.HdrCapabilities?,
+        ): ProbedDisplayMode {
+            val modeTypes = supportedHdrTypesOf(mode, hdrCaps)
+            return ProbedDisplayMode(
+                modeId = mode.modeId,
                 width = mode.physicalWidth,
                 height = mode.physicalHeight,
-                refreshHz = rate.roundToInt(),
-                hdr10 = hdr10,
-                maxLuminanceNits = maxLuminanceNits,
+                refreshHz = mode.refreshRate,
+                hdrFormats = panelHdrFormatsOf(Build.VERSION.SDK_INT, modeTypes),
             )
         }
 
@@ -144,7 +210,6 @@ class ViewerDeviceSource
             val profileLevels = capabilities.profileLevels.orEmpty()
             val profiles = IntArray(profileLevels.size) { index -> profileLevels[index].profile }
             val hdr10 = supportsHdr10Profile(codec.mime, profiles, Build.VERSION.SDK_INT)
-            val chroma444 = supportsYuv444Profile(codec.mime, profiles, Build.VERSION.SDK_INT)
             return DecoderFacts(
                 name = info.name,
                 codec = codec,
@@ -156,7 +221,8 @@ class ViewerDeviceSource
                 alias = alias,
                 excluded = excluded,
                 hdr10 = hdr10,
-                chroma444 = chroma444,
+                // Android MediaCodec Surface/GL output renders 4:2:0 (NV12/P010), never 4:4:4.
+                chroma444 = false,
             )
         }
 
@@ -173,13 +239,25 @@ class ViewerDeviceSource
                 else -> IntArray(0)
             }
 
-        private fun legacySupportedHdrTypes(hdrCaps: Display.HdrCapabilities): IntArray =
-            runCatching {
+        private fun legacySupportedHdrTypes(hdrCaps: Display.HdrCapabilities?): IntArray {
+            if (hdrCaps == null) return IntArray(0)
+            return runCatching {
                 Display.HdrCapabilities::class.java
                     .getMethod("getSupportedHdrTypes")
                     .invoke(hdrCaps) as? IntArray
             }.getOrNull() ?: IntArray(0)
+        }
     }
+
+private class PanelDisplayListener(
+    private val onChanged: () -> Unit,
+) : DisplayManager.DisplayListener {
+    override fun onDisplayAdded(displayId: Int) = onChanged()
+
+    override fun onDisplayRemoved(displayId: Int) = onChanged()
+
+    override fun onDisplayChanged(displayId: Int) = onChanged()
+}
 
 // The system promises neither the property nor that it holds a number.
 internal fun burstFramesOf(property: String?): Int = property?.toIntOrNull()?.coerceAtLeast(0) ?: 0

@@ -8,10 +8,13 @@ import com.tinkernorth.dish.composer.ScreenAsk
 import com.tinkernorth.dish.core.jni.ControllerRepository
 import com.tinkernorth.dish.core.model.CastTargets
 import com.tinkernorth.dish.core.model.HostScreenPipeline
+import com.tinkernorth.dish.core.model.ResolvedStreamSettings
 import com.tinkernorth.dish.core.model.ScreenPlace
 import com.tinkernorth.dish.core.model.ScreenStream
 import com.tinkernorth.dish.core.model.ScreenTelemetrySnapshot
 import com.tinkernorth.dish.core.model.SoundRoute
+import com.tinkernorth.dish.core.model.StreamFramePacing
+import com.tinkernorth.dish.core.model.StreamSettingsOverride
 import com.tinkernorth.dish.core.model.ViewerDto
 import com.tinkernorth.dish.core.net.ScreenAnswer
 import com.tinkernorth.dish.di.IoDispatcher
@@ -24,6 +27,7 @@ import com.tinkernorth.dish.source.connection.SatelliteConnectionManager
 import com.tinkernorth.dish.source.connection.SatelliteScreenApi
 import com.tinkernorth.dish.source.store.SatelliteScreenFacts
 import com.tinkernorth.dish.source.store.ScreenNoticeStore
+import com.tinkernorth.dish.source.store.StreamSettingsRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -59,6 +63,7 @@ internal class ScreenSessionStores(
     val screens: PcScreenStore,
     val notices: ScreenNoticeStore,
     val rememberedApps: RememberedScreenAppsRepository?,
+    val streamSettings: StreamSettingsRepository? = null,
 )
 
 /** What one PC's session needs of the rest of the app. */
@@ -75,6 +80,7 @@ internal class PcScreenLinks(
     val screens: PcScreenStore get() = stores.screens
     val notices: ScreenNoticeStore get() = stores.notices
     val rememberedApps: RememberedScreenAppsRepository? get() = stores.rememberedApps
+    val streamSettings: StreamSettingsRepository? get() = stores.streamSettings
 
     // Without the codecs whose decoder has already shown nothing. Null for a viewer that is closed.
     fun describe(held: HeldViewer): ViewerDto? {
@@ -225,7 +231,7 @@ class ScreenController
         private fun links() =
             PcScreenLinks(
                 api = api,
-                stores = ScreenSessionStores(screens, facts.notices, memory.apps),
+                stores = ScreenSessionStores(screens, facts.notices, memory.apps, facts.streamSettings),
                 viewers = viewers,
                 native = native,
                 device = device,
@@ -287,6 +293,19 @@ class ScreenController
         ): ScreenResult = onSession(id) { it.closeApp(app, force) }
 
         suspend fun refresh(id: String): ScreenResult = onSession(id, PcScreenSession::read)
+
+        fun setLocalPicturePacing(
+            id: String,
+            pacing: StreamFramePacing,
+        ) {
+            sessions[id]?.setLocalPicturePacing(pacing)
+        }
+
+        suspend fun applyLiveQuickSettings(
+            id: String,
+            resolved: ResolvedStreamSettings,
+            liveOverride: StreamSettingsOverride = StreamSettingsOverride.EMPTY,
+        ): ScreenResult = onSession(id) { it.applyLiveQuickSettings(resolved, liveOverride) }
 
         // Looks for as long as it is collected: the PC searches only while it is asked.
         fun castTargets(id: String): Flow<ScreenAnswer<CastTargets>> =

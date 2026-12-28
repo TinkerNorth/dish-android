@@ -122,7 +122,14 @@ private fun DishPlayTileHorizontal(
 ) {
     val colors = DishTheme.colors
     val palette = playTilePalette(colors, tile)
-    val ripple = remember(palette.text) { DishColorRipple(color = palette.text) }
+    val artBitmap =
+        if (!tile.isAllApps && tile.hasArt && !tile.hostId.isNullOrBlank()) {
+            LocalDishTileArtProvider.current?.invoke(tile.hostId, tile.id, tile.artEtag)
+        } else {
+            null
+        }
+    val labelColor = if (artBitmap != null && tile.enabled) colors.artOnScrim else palette.text
+    val ripple = remember(labelColor) { DishColorRipple(color = labelColor) }
     val selectedBar = if (tile.selected) Modifier.drawSelectedFootBar(palette.bar) else Modifier
     Box(
         modifier =
@@ -135,6 +142,9 @@ private fun DishPlayTileHorizontal(
                 .clickable(interactionSource = null, indication = ripple, enabled = tile.enabled, role = Role.Button, onClick = onClick)
                 .playTileSemantics(tile),
     ) {
+        if (artBitmap != null) {
+            DishPlayTileArtBackdrop(art = DishArtBitmap(artBitmap), scrimColor = colors.artScrim)
+        }
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier =
@@ -142,12 +152,16 @@ private fun DishPlayTileHorizontal(
                     .fillMaxWidth()
                     .padding(horizontal = TILE_HORIZONTAL_PAD, vertical = TILE_TOP_PAD),
         ) {
-            DishIcon(iconRes = tile.iconRes, tint = palette.glyph, size = TILE_GLYPH_SIZE)
-            Spacer(modifier = Modifier.height(DishSpace.s2))
+            if (artBitmap == null) {
+                DishIcon(iconRes = tile.iconRes, tint = palette.glyph, size = TILE_GLYPH_SIZE)
+                Spacer(modifier = Modifier.height(DishSpace.s2))
+            } else {
+                Spacer(modifier = Modifier.height(TILE_GLYPH_SIZE + DishSpace.s2))
+            }
             DishText(
                 text = tile.label,
                 style = CenteredCaptionStyle,
-                color = palette.text,
+                color = labelColor,
                 maxLines = MAX_TILE_NAME_LINES,
                 overflow = if (tile.isOpenName) TextOverflow.Ellipsis else TextOverflow.Clip,
             )

@@ -95,6 +95,19 @@ abstract class BaseGamepadHostActivity : AppCompatActivity() {
         gamepadHost?.setPictureTargetFps(fps)
     }
 
+    protected fun setPictureTargetMode(
+        width: Int?,
+        height: Int?,
+        fps: Int?,
+        hdr10: Boolean,
+    ) {
+        gamepadHost?.setPictureTargetMode(width, height, fps, hdr10)
+    }
+
+    protected fun clearPictureTargetMode() {
+        gamepadHost?.clearPictureTargetMode()
+    }
+
     protected fun openExternalUrl(url: String) = openExternalLink(url, notifications)
 
     protected fun openExternalUrl(

@@ -67,6 +67,8 @@ fun launch(
             put("rikeyid", rikeyId.toString())
             put("localAudioPlayMode", options.localAudioPlayMode.toString())
             put("surroundAudioInfo", surroundAudioInfoFor(options.audioChannels).toString())
+            val rateX100 = options.refreshRateX100
+            if (rateX100 != null && rateX100 > 0) put("refreshRateX100", rateX100.toString())
             if (options.hdr) put("hdrMode", "1")
             if (options.virtualDisplay) put("virtualDisplay", "1")
             val scale = options.scaleFactor
@@ -81,15 +83,28 @@ fun resume(
     uniqueId: String,
     rikeyHex: String,
     rikeyId: Int,
-): String =
-    "https://$address:$httpsPort/resume?" +
-        encodeMoonlightQuery(
-            mapOf(
-                "uniqueid" to uniqueId,
-                "rikey" to rikeyHex,
-                "rikeyid" to rikeyId.toString(),
-            ),
-        )
+    mode: String? = null,
+    options: MoonlightLaunchOptions? = null,
+): String {
+    val params =
+        LinkedHashMap<String, String>().apply {
+            put("uniqueid", uniqueId)
+            put("rikey", rikeyHex)
+            put("rikeyid", rikeyId.toString())
+            if (!mode.isNullOrBlank()) put("mode", mode)
+            if (options != null) {
+                put("localAudioPlayMode", options.localAudioPlayMode.toString())
+                put("surroundAudioInfo", surroundAudioInfoFor(options.audioChannels).toString())
+                val rateX100 = options.refreshRateX100
+                if (rateX100 != null && rateX100 > 0) put("refreshRateX100", rateX100.toString())
+                put("hdrMode", if (options.hdr) "1" else "0")
+                if (options.virtualDisplay) put("virtualDisplay", "1")
+                val scale = options.scaleFactor
+                if (scale != null && scale > 0) put("scaleFactor", scale.toString())
+            }
+        }
+    return "https://$address:$httpsPort/resume?" + encodeMoonlightQuery(params)
+}
 
 fun cancel(
     address: String,

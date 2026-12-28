@@ -5,6 +5,8 @@ package com.tinkernorth.dish.source.connection.moonlight
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.tinkernorth.dish.core.model.VideoCodec
+import com.tinkernorth.dish.core.model.resolveStreamSettings
 import com.tinkernorth.dish.core.net.moonlight.CAP_ACCELEROMETER
 import com.tinkernorth.dish.core.net.moonlight.CAP_GYRO
 import com.tinkernorth.dish.core.net.moonlight.CAP_RGB_LED
@@ -13,6 +15,9 @@ import com.tinkernorth.dish.core.net.moonlight.MoonlightIdentity
 import com.tinkernorth.dish.core.net.moonlight.PLAYSTATION
 import com.tinkernorth.dish.core.net.moonlight.RememberedMoonlight
 import com.tinkernorth.dish.core.net.moonlight.XBOX
+import com.tinkernorth.dish.source.screen.DecoderFacts
+import com.tinkernorth.dish.source.screen.PanelFacts
+import com.tinkernorth.dish.source.screen.ViewerDeviceSource
 import io.mockk.MockKMatcherScope
 import io.mockk.every
 import io.mockk.mockk
@@ -297,6 +302,71 @@ class MoonlightSessionLifecycleTest {
             assertTrue(seen.none { it is MoonlightConnectionEvent.AppAlreadyRunning })
             assertTrue(seen.none { it is MoonlightConnectionEvent.RejoinRefused })
             collector.cancel()
+        }
+
+    @Test
+    fun `markLive replacing an active session stops the old session and ignores stale pump exit`() =
+        runTest(dispatcher) {
+            bind("a")
+            var firstConnected = true
+            var secondConnected = true
+            var sawLiveWhenSecondPumped = false
+
+            val secondSession = mockk<MoonlightControlSession>(relaxed = true)
+            every { secondSession.state } answers {
+                if (secondConnected) MoonlightControlSession.State.CONNECTED else MoonlightControlSession.State.CLOSED
+            }
+            every { secondSession.pump() } answers {
+                sawLiveWhenSecondPumped = connection().state.value == MoonlightSessionState.Live
+                secondConnected = false
+                connection().markDisconnected()
+            }
+
+            val firstSession = mockk<MoonlightControlSession>(relaxed = true)
+            every { firstSession.state } answers {
+                if (firstConnected) MoonlightControlSession.State.CONNECTED else MoonlightControlSession.State.CLOSED
+            }
+            every { firstSession.pump() } answers {
+                // Simulate live reconfigure installing session 2 while session 1's pump is mid-flight.
+                connection().markLive(secondSession, "1", "Desktop")
+                firstConnected = false
+            }
+
+            connection().markLive(firstSession, "1", "Desktop")
+            dispatcher.scheduler.advanceUntilIdle()
+
+            verify(exactly = 1) { firstSession.requestStop() }
+            verify(exactly = 1) { firstSession.stop() }
+            assertTrue("Stale pump exit from session 1 must not drop session 2", sawLiveWhenSecondPumped)
+        }
+
+    @Test
+    fun `reconfigurePlayStream failure never invokes cancelHostApp so the running PC game stays alive`() =
+        runTest(dispatcher) {
+            bind("a")
+            val liveSession = mockk<MoonlightControlSession>(relaxed = true)
+            every { liveSession.state } returns MoonlightControlSession.State.CLOSED
+            connection().markLive(liveSession, "1", "Desktop")
+
+            // Host accepts /resume with an unreachable RTSP port so live reconfigure fails cleanly.
+            val closedSocket = java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))
+            val deadPort = closedSocket.localPort
+            closedSocket.close()
+            every { gateway.getHttps(match { it.contains("/resume") }, any()) } returns
+                reply("""<root status_code="200"><sessionUrl0>rtsp://127.0.0.1:$deadPort</sessionUrl0></root>""")
+
+            val panel = PanelFacts(1920, 1080, 60)
+            val avcDecoder = DecoderFacts("c2.test.avc", VideoCodec.H264, true, 1920, 1080, 60)
+            val device =
+                mockk<ViewerDeviceSource>(relaxed = true) {
+                    every { panel() } returns panel
+                    every { decoders(any()) } returns listOf(avcDecoder)
+                    every { soundBurstFrames() } returns 192
+                }
+            val resolved = resolveStreamSettings(displayWidth = 1920, displayHeight = 1080, displayRefreshHz = 60)
+            val reconfigured = manager.reconfigureLiveStream(remembered.id, resolved, device)
+            assertEquals(false, reconfigured)
+            verify(exactly = 0) { cancels() }
         }
 
     private companion object {

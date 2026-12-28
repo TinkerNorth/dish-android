@@ -207,6 +207,8 @@ class TvPlaySurfaceKeysAndMenuTest {
                         PlayOverlayAction.CLOSE_APP,
                         PlayOverlayAction.TELEMETRY,
                         PlayOverlayAction.SOUND,
+                        PlayOverlayAction.QUALITY,
+                        PlayOverlayAction.MODE,
                         PlayOverlayAction.CONTROLS,
                     ),
                 defaultFocusAction = PlayOverlayAction.LEAVE_STREAM,
@@ -223,13 +225,17 @@ class TvPlaySurfaceKeysAndMenuTest {
                 PlayOverlayAction.CLOSE_APP,
                 PlayOverlayAction.TELEMETRY,
                 PlayOverlayAction.SOUND,
+                PlayOverlayAction.QUALITY,
+                PlayOverlayAction.MODE,
             ),
             actions,
         )
         assertEquals(PlayOverlayAction.RESUME, nextTvOverlayAction(actions, PlayOverlayAction.LEAVE_STREAM, KeyEvent.KEYCODE_DPAD_LEFT))
         assertEquals(PlayOverlayAction.RESUME, nextTvOverlayAction(actions, PlayOverlayAction.RESUME, KeyEvent.KEYCODE_DPAD_LEFT))
         assertEquals(PlayOverlayAction.CLOSE_APP, nextTvOverlayAction(actions, PlayOverlayAction.LEAVE_STREAM, KeyEvent.KEYCODE_DPAD_RIGHT))
-        assertEquals(PlayOverlayAction.SOUND, nextTvOverlayAction(actions, PlayOverlayAction.SOUND, KeyEvent.KEYCODE_DPAD_RIGHT))
+        assertEquals(PlayOverlayAction.QUALITY, nextTvOverlayAction(actions, PlayOverlayAction.SOUND, KeyEvent.KEYCODE_DPAD_RIGHT))
+        assertEquals(PlayOverlayAction.MODE, nextTvOverlayAction(actions, PlayOverlayAction.QUALITY, KeyEvent.KEYCODE_DPAD_RIGHT))
+        assertEquals(PlayOverlayAction.MODE, nextTvOverlayAction(actions, PlayOverlayAction.MODE, KeyEvent.KEYCODE_DPAD_RIGHT))
     }
 
     @Test

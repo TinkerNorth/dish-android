@@ -189,6 +189,8 @@ enum ReadingSlot : uint8_t {
     SLOT_JITTER_US,
     SLOT_LOSS_PER_MILLION,
     SLOT_HDR10_ACTIVE,
+    SLOT_OUTPUT_WIDTH,
+    SLOT_OUTPUT_HEIGHT,
     SLOT_COUNT,
 };
 
@@ -351,6 +353,21 @@ JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_setSound(
     if (const auto viewer = viewers().find(handle)) viewer->setSound(on != JNI_FALSE);
 }
 
+JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_setPicturePacing(
+    JNIEnv*, jobject, jint handle, jint pacingCode) {
+    const auto viewer = viewers().find(handle);
+    if (!viewer) return;
+    const auto clamped = static_cast<uint8_t>(std::max<jint>(0, std::min<jint>(2, pacingCode)));
+    viewer->setPicturePacing(static_cast<PacingMode>(clamped));
+}
+
+JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_setPictureFrameRate(
+    JNIEnv*, jobject, jint handle, jint fps) {
+    const auto viewer = viewers().find(handle);
+    if (!viewer || fps <= 0) return;
+    viewer->setPictureFrameRate(static_cast<uint32_t>(fps));
+}
+
 JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_dropPicture(JNIEnv*, jobject,
                                                                                    jint handle) {
     if (const auto viewer = viewers().find(handle)) viewer->dropPicture();
@@ -397,6 +414,8 @@ JNIEXPORT void JNICALL Java_com_tinkernorth_dish_core_jni_ScreenNative_readViewe
     out[SLOT_JITTER_US] = asLong(r.jitterUs);
     out[SLOT_LOSS_PER_MILLION] = asLong(r.lossPerMillion);
     out[SLOT_HDR10_ACTIVE] = r.hdr10Active ? 1 : 0;
+    out[SLOT_OUTPUT_WIDTH] = asLong(r.outputWidth);
+    out[SLOT_OUTPUT_HEIGHT] = asLong(r.outputHeight);
     env->SetLongArrayRegion(into, 0, static_cast<jsize>(SLOT_COUNT), out.data());
 }
 

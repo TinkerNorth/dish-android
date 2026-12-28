@@ -52,7 +52,9 @@ object MoonlightNative {
     const val ML_DECODE_US = 9
     const val ML_RENDER_US = 10
     const val ML_HDR10_ACTIVE = 11
-    const val ML_READING_COUNT = 12
+    const val ML_OUTPUT_WIDTH = 12
+    const val ML_OUTPUT_HEIGHT = 13
+    const val ML_READING_COUNT = 14
 
     const val ML_LOSS_HAS = 0
     const val ML_LOSS_NEEDS_IDR = 1
@@ -102,6 +104,17 @@ object MoonlightNative {
     external fun setSound(
         handle: Int,
         on: Boolean,
+    )
+
+    external fun setPicturePacing(
+        handle: Int,
+        pacingCode: Int,
+    )
+
+    external fun setHdrMode(
+        handle: Int,
+        enabled: Boolean,
+        hdrStaticInfo25: ByteArray?,
     )
 
     external fun readViewer(

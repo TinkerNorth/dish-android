@@ -30,6 +30,7 @@ internal data class PersistedShellNavigationState(
     val showingControllerSettingsFromBinding: Boolean = false,
     val showingRemapForSlotId: String? = null,
     val selectedConnectionId: String? = null,
+    val selectedLibraryConnectionId: String? = null,
     val showAddAddressSheet: Boolean = false,
     val updateChipDismissed: Boolean = false,
 )
@@ -74,6 +75,7 @@ class MainShellNavigationViewModel
             const val KEY_CTRL_SETTINGS_FROM_BINDING = "shell_ctrl_settings_from_binding"
             const val KEY_REMAP_SLOT = "shell_remap_slot"
             const val KEY_SELECTED_CONN = "shell_selected_conn"
+            const val KEY_SELECTED_LIBRARY_CONN = "shell_selected_library_conn"
             const val KEY_ADD_ADDRESS_SHEET = "shell_add_address_sheet"
             const val KEY_UPDATE_DISMISSED = "shell_update_dismissed"
         }
@@ -90,6 +92,7 @@ class MainShellNavigationViewModel
                 showingControllerSettingsFromBinding = handle.get<Boolean>(KEY_CTRL_SETTINGS_FROM_BINDING) ?: false,
                 showingRemapForSlotId = handle.get<String>(KEY_REMAP_SLOT),
                 selectedConnectionId = handle.get<String>(KEY_SELECTED_CONN),
+                selectedLibraryConnectionId = handle.get<String>(KEY_SELECTED_LIBRARY_CONN),
                 showAddAddressSheet = handle.get<Boolean>(KEY_ADD_ADDRESS_SHEET) ?: false,
                 updateChipDismissed = handle.get<Boolean>(KEY_UPDATE_DISMISSED) ?: false,
             )
@@ -125,6 +128,7 @@ class MainShellNavigationViewModel
             handle[KEY_CTRL_SETTINGS_FROM_BINDING] = state.showingControllerSettingsFromBinding
             handle[KEY_REMAP_SLOT] = state.showingRemapForSlotId
             handle[KEY_SELECTED_CONN] = state.selectedConnectionId
+            handle[KEY_SELECTED_LIBRARY_CONN] = state.selectedLibraryConnectionId
             handle[KEY_ADD_ADDRESS_SHEET] = state.showAddAddressSheet
             handle[KEY_UPDATE_DISMISSED] = state.updateChipDismissed
         }
@@ -155,6 +159,7 @@ internal fun persistedSnapshotOf(state: ShellNavigationState): PersistedShellNav
         showingControllerSettingsFromBinding = state.showingControllerSettingsFromBinding,
         showingRemapForSlotId = state.showingRemapForSlotId,
         selectedConnectionId = state.selectedConnectionId,
+        selectedLibraryConnectionId = state.selectedLibraryConnectionId,
         showAddAddressSheet = state.showAddAddressSheet,
         updateChipDismissed = state.updateChipDismissed,
     )

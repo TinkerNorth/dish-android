@@ -61,6 +61,9 @@ data class ViewerStatus(
     val numbers: ViewerNumbers = ViewerNumbers(),
     // True when the most recent completed video frame carried VIDEO_FLAG_HDR10.
     val hdr10Active: Boolean = false,
+    // Live decoded output dimensions reported by MediaCodec onFormat (0 until reported).
+    val outputWidth: Int = 0,
+    val outputHeight: Int = 0,
 )
 
 class HardwareCursorState {
@@ -148,6 +151,12 @@ interface ScreenViewer {
 
     fun setSound(on: Boolean)
 
+    // Updates live picture pacing mode (0 = lowest latency, 1 = balanced, 2 = smooth).
+    fun setPicturePacing(pacingCode: Int) = Unit
+
+    // Updates live target FPS so subsequent HDR10 <-> SDR decoder restarts preserve the active rate.
+    fun setPictureFrameRate(fps: Int) = Unit
+
     // Releases video buffers and stops the picture thread when a kept stream drops its picture
     // while continuing sound-only playback.
     fun dropPicture() = Unit
@@ -162,12 +171,12 @@ interface ScreenViewer {
         rgbaScratch: ByteArray? = null,
     ): Boolean = false
 
-    fun readCursor(rgbaScratch: ByteArray? = null): HardwareCursorState? {
-        val state = HardwareCursorState()
-        return if (readCursorInto(state, rgbaScratch)) state else null
-    }
-
     fun close()
+}
+
+fun ScreenViewer.readCursor(rgbaScratch: ByteArray? = null): HardwareCursorState? {
+    val state = HardwareCursorState()
+    return if (readCursorInto(state, rgbaScratch)) state else null
 }
 
 interface ScreenViewers {

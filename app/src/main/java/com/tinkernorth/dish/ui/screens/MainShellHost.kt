@@ -85,6 +85,7 @@ internal data class ShellOverlayState(
     val pendingContextUnbind: PendingUnbindPrompt? = null,
     val pendingContextForget: PendingForgetPrompt? = null,
     val pendingBindControllerPicker: PendingBindControllerPicker? = null,
+    val streamQualityConnectionId: String? = null,
 )
 
 @Immutable
@@ -97,6 +98,8 @@ internal data class ShellNavigationState(
     val showingControllerSettingsFromBinding: Boolean = false,
     val showingRemapForSlotId: String? = null,
     val selectedConnectionId: String? = null,
+    val selectedLibraryConnectionId: String? = null,
+    val streamQualityConnectionId: String? = null,
     val showAddAddressSheet: Boolean = false,
     val addAddressPrefill: AddAddressPrefill? = null,
     val updateChipDismissed: Boolean = false,
@@ -110,6 +113,7 @@ internal data class ShellNavigationState(
     val hasOpenModal: Boolean
         get() =
             showAddAddressSheet ||
+                streamQualityConnectionId != null ||
                 pendingNavigation != null ||
                 activePairing != null ||
                 pendingContextUnbind != null ||
@@ -335,6 +339,10 @@ internal class MainShellController(
             is ShellIntent.PlayStop -> handlePlayStop(intent.connectionId)
             is ShellIntent.PlayFix -> handlePlayFix(intent.connectionId, connectionsUi)
             is ShellIntent.PlayContextMenu -> handlePlayContextMenu(intent.connectionId, intent.actionId, connectionsUi)
+            is ShellIntent.OpenAppLibrary -> openAppLibrary(intent.connectionId)
+            ShellIntent.CloseAppLibrary -> closeAppLibrary()
+            is ShellIntent.OpenPcStreamQuality -> openPcStreamQuality(intent.connectionId)
+            ShellIntent.DismissPcStreamQuality -> dismissPcStreamQuality()
             is ShellIntent.ConnectionPrimary -> handleConnectionPrimary(intent.connectionId, connectionsUi)
             is ShellIntent.ConnectionSecondary -> requestSelectConnection(intent.connectionId)
             is ShellIntent.PcContextMenu -> handlePcContextMenu(intent.connectionId, intent.actionId, connectionsUi)
@@ -403,6 +411,8 @@ internal class MainShellController(
     private fun handleKeyboardBack() {
         val current = state.value
         when {
+            current.streamQualityConnectionId != null -> dismissPcStreamQuality()
+            current.selectedLibraryConnectionId != null -> closeAppLibrary()
             current.showingRemapForSlotId != null -> navViewModel.update { it.copy(showingRemapForSlotId = null) }
             current.editingBindingSlotId != null && current.showingControllerSettingsFromBinding ->
                 closeControllerSettingsFromBinding()
@@ -469,6 +479,7 @@ internal class MainShellController(
         navViewModel.update {
             it.copy(
                 place = place,
+                selectedLibraryConnectionId = null,
                 editingBindingSlotId = null,
                 editingBindingIdentity = null,
                 showingControllerSettingsFromBinding = false,
@@ -739,6 +750,7 @@ internal fun stripPairingForChrome(state: ShellNavigationState): ShellNavigation
     state.copy(
         showAddAddressSheet = false,
         addAddressPrefill = null,
+        streamQualityConnectionId = null,
         activePairing = null,
         pendingNavigation = null,
         pendingDeepLink = null,
@@ -755,6 +767,7 @@ internal fun overlayStateOf(state: ShellNavigationState): ShellOverlayState =
         pendingContextUnbind = state.pendingContextUnbind,
         pendingContextForget = state.pendingContextForget,
         pendingBindControllerPicker = state.pendingBindControllerPicker,
+        streamQualityConnectionId = state.streamQualityConnectionId,
     )
 
 internal fun isSatelliteConnectedInUi(

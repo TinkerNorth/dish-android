@@ -31,6 +31,10 @@ class WaitingCodec {
     virtual DecoderOutput waitForOutput() = 0;
     virtual bool moveTo(ANativeWindow* window) = 0;
     virtual bool setHdr10(bool /*hdr10*/) noexcept { return false; }
+    virtual bool setHdrStaticInfo(const uint8_t* /*data*/, size_t /*len*/) noexcept {
+        return false;
+    }
+    virtual void setFrameRate(int32_t /*fps*/) noexcept {}
     virtual bool decode(int32_t input, const ReadyFrame& frame) = 0;
     virtual bool release(int32_t output, bool show) = 0;
     // Stops the codec, and both waits return.
@@ -67,6 +71,10 @@ class WaitingDecoder final : public PictureDecoder {
     bool start(uint32_t step, ANativeWindow* window, DecoderEvents& events) override;
     bool moveTo(ANativeWindow* window) override { return codec_->moveTo(window); }
     bool setHdr10(const bool hdr10) noexcept override { return codec_->setHdr10(hdr10); }
+    bool setHdrStaticInfo(const uint8_t* data, const size_t len) noexcept override {
+        return codec_->setHdrStaticInfo(data, len);
+    }
+    void setFrameRate(const int32_t fps) noexcept override { codec_->setFrameRate(fps); }
     bool decode(const int32_t input, const ReadyFrame& frame) override {
         return codec_->decode(input, frame);
     }

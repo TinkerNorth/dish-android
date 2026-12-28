@@ -427,6 +427,22 @@
                     android:textColor="@color/dish_on_surface" />
 
                 <TextView
+                    android:id="@+id/btnPlayActionQuality"
+                    style="@style/TextAppearance.Dish.Body"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/spacing_sm"
+                    android:background="@drawable/bg_play_overlay_action"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minHeight="@dimen/dish_target"
+                    android:paddingHorizontal="@dimen/play_overlay_action_padding_h"
+                    android:paddingVertical="@dimen/play_overlay_action_padding_v"
+                    android:text="@string/dish_stream_quality"
+                    android:textColor="@color/dish_on_surface" />
+
+                <TextView
                     android:id="@+id/btnPlayActionMode"
                     style="@style/TextAppearance.Dish.Body"
                     android:layout_width="wrap_content"
@@ -460,6 +476,14 @@
             </LinearLayout>
         </HorizontalScrollView>
     </FrameLayout>
+
+    <!-- D-103 Live mid-stream Stream Quick Settings overlay container (hidden at rest). -->
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/playQuickSettingsContainer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:elevation="@dimen/dish_elevation_floating"
+        android:visibility="gone" />
 
     <!-- Scaffolding uniformity: dim and streaming pill are suppressed over a picture (D-91). -->
     <include layout="@layout/overlay_low_power_chip" />

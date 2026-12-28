@@ -4,8 +4,24 @@
 package com.tinkernorth.dish.ui.kit
 
 import androidx.annotation.DrawableRes
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.graphics.ImageBitmap
 import kotlin.math.ceil
+
+/** Immutable Compose wrapper for [ImageBitmap] so skippable composables keep stable parameters. */
+@Immutable
+data class DishArtBitmap(
+    val bitmap: ImageBitmap,
+)
+
+/**
+ * Optional local cached artwork provider for Home Play Card tiles (D-104), supplied by the main
+ * shell so `ui/kit` stays strictly free of `repository/` and `source/` dependencies.
+ */
+val LocalDishTileArtProvider =
+    compositionLocalOf<(@Composable (hostId: String, appId: String, etag: String?) -> ImageBitmap?)?> { null }
 
 @Immutable
 data class DishPlayTileUi(
@@ -19,6 +35,9 @@ data class DishPlayTileUi(
     val enabled: Boolean,
     val spokenLabel: String,
     val spokenState: String? = null,
+    val hostId: String? = null,
+    val hasArt: Boolean = false,
+    val artEtag: String? = null,
 )
 
 @Immutable

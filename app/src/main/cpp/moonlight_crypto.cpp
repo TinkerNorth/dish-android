@@ -250,9 +250,12 @@ const ArmCryptoCaps& armCryptoCaps() noexcept {
 #if defined(__ARM_FEATURE_CRYPTO)
 #define DISH_ARM_AES_TARGET
 #define DISH_ARM_CRYPTO_TARGET
-#else
+#elif defined(__clang__)
 #define DISH_ARM_AES_TARGET __attribute__((target("aes")))
 #define DISH_ARM_CRYPTO_TARGET __attribute__((target("crypto")))
+#else
+#define DISH_ARM_AES_TARGET __attribute__((target("+crypto")))
+#define DISH_ARM_CRYPTO_TARGET __attribute__((target("+crypto")))
 #endif
 
 DISH_ARM_AES_TARGET void encryptBlockArmHw(const uint8_t roundKeys[11 * 16], const uint8_t in[16],

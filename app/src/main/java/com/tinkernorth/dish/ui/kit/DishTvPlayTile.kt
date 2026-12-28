@@ -3,6 +3,8 @@
 
 package com.tinkernorth.dish.ui.kit
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -27,8 +29,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasurePolicy
@@ -155,6 +159,12 @@ private fun TvLaneAppTile(
 ) {
     val colors = DishTheme.colors
     val palette = tvTilePalette(colors, tile)
+    val artBitmap =
+        if (!tile.isAllApps && tile.hasArt && !tile.hostId.isNullOrBlank()) {
+            LocalDishTileArtProvider.current?.invoke(tile.hostId, tile.id, tile.artEtag)
+        } else {
+            null
+        }
     val interactionSource = remember { MutableInteractionSource() }
     val ripple = remember(palette.text, tile.enabled) { if (tile.enabled) DishColorRipple(color = palette.text) else null }
     val selectedBar = if (tile.selected) Modifier.drawTvSelectedFootBar(palette.bar) else Modifier
@@ -185,7 +195,14 @@ private fun TvLaneAppTile(
                     if (!tile.enabled) disabled()
                 },
     ) {
-        TvLaneAppTileContent(tile = tile, palette = palette)
+        if (artBitmap != null) {
+            DishPlayTileArtBackdrop(art = DishArtBitmap(artBitmap), scrimColor = colors.artScrim)
+        }
+        TvLaneAppTileContent(
+            tile = tile,
+            palette = palette,
+            hasArtBackdrop = artBitmap != null,
+        )
         if (tile.running) {
             val dotColor = colors.success
             Spacer(
@@ -201,10 +218,35 @@ private fun TvLaneAppTile(
 }
 
 @Composable
+internal fun androidx.compose.foundation.layout.BoxScope.DishPlayTileArtBackdrop(
+    art: DishArtBitmap,
+    scrimColor: Color,
+) {
+    Image(
+        bitmap = art.bitmap,
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier.matchParentSize(),
+    )
+    Box(
+        modifier =
+            Modifier
+                .matchParentSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(scrimColor.copy(alpha = 0.25f), scrimColor),
+                    ),
+                ),
+    )
+}
+
+@Composable
 private fun TvLaneAppTileContent(
     tile: DishPlayTileUi,
     palette: TvTilePalette,
+    hasArtBackdrop: Boolean = false,
 ) {
+    val labelColor = if (hasArtBackdrop && tile.enabled) DishTheme.colors.artOnScrim else palette.text
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier =
@@ -212,12 +254,16 @@ private fun TvLaneAppTileContent(
                 .fillMaxWidth()
                 .padding(horizontal = TV_TILE_PAD_H, vertical = TV_TILE_PAD_TOP),
     ) {
-        DishIcon(iconRes = tile.iconRes, tint = palette.glyph, size = TV_TILE_GLYPH_SIZE)
-        Spacer(modifier = Modifier.height(TV_TILE_GLYPH_GAP))
+        if (!hasArtBackdrop) {
+            DishIcon(iconRes = tile.iconRes, tint = palette.glyph, size = TV_TILE_GLYPH_SIZE)
+            Spacer(modifier = Modifier.height(TV_TILE_GLYPH_GAP))
+        } else {
+            Spacer(modifier = Modifier.height(TV_TILE_GLYPH_SIZE + TV_TILE_GLYPH_GAP))
+        }
         DishText(
             text = tile.label,
             style = CenteredHeadingStyle,
-            color = palette.text,
+            color = labelColor,
             maxLines = if (tile.isOpenName) MAX_TILE_NAME_LINES else Int.MAX_VALUE,
             overflow = if (tile.isOpenName) TextOverflow.Ellipsis else TextOverflow.Clip,
         )

@@ -66,6 +66,9 @@ class GamepadActivityHost(
     private val screenHold = MutableStateFlow(false)
     private val pictureStill = MutableStateFlow(false)
     private var pictureTargetFps: Int? = null
+    private var pictureTargetWidth: Int? = null
+    private var pictureTargetHeight: Int? = null
+    private var pictureTargetHdr10: Boolean = false
     private var dims = false
 
     init {
@@ -147,9 +150,36 @@ class GamepadActivityHost(
     }
 
     fun setPictureTargetFps(fps: Int?) {
-        if (pictureTargetFps == fps) return
+        setPictureTargetMode(width = pictureTargetWidth, height = pictureTargetHeight, fps = fps, hdr10 = pictureTargetHdr10)
+    }
+
+    fun setPictureTargetMode(
+        width: Int?,
+        height: Int?,
+        fps: Int?,
+        hdr10: Boolean,
+    ) {
+        val unchanged =
+            pictureTargetWidth == width &&
+                pictureTargetHeight == height &&
+                pictureTargetFps == fps &&
+                pictureTargetHdr10 == hdr10
+        if (unchanged) return
+        pictureTargetWidth = width
+        pictureTargetHeight = height
         pictureTargetFps = fps
+        pictureTargetHdr10 = hdr10
         if (performanceHintsApplied) applyDisplayModeHint()
+    }
+
+    fun clearPictureTargetMode() {
+        pictureTargetWidth = null
+        pictureTargetHeight = null
+        pictureTargetFps = null
+        pictureTargetHdr10 = false
+        if (window.attributes.preferredDisplayModeId != 0) {
+            window.attributes = window.attributes.apply { preferredDisplayModeId = 0 }
+        }
     }
 
     fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -278,14 +308,26 @@ class GamepadActivityHost(
         val current = display.mode ?: return
         val modeId =
             preferredDisplayModeIdForFps(
-                display.supportedModes.map { it.toInfo() },
-                current.toInfo(),
-                pictureTargetFps,
+                modes = display.supportedModes.map { it.toInfo() },
+                current = current.toInfo(),
+                targetFps = pictureTargetFps,
+                targetWidth = pictureTargetWidth,
+                targetHeight = pictureTargetHeight,
+                preferHdr10 = pictureTargetHdr10,
             )
-        if (modeId != 0) {
+        if (window.attributes.preferredDisplayModeId != modeId) {
             window.attributes = window.attributes.apply { preferredDisplayModeId = modeId }
         }
     }
 
-    private fun Display.Mode.toInfo(): DisplayModeInfo = DisplayModeInfo(modeId, physicalWidth, physicalHeight, refreshRate)
+    private fun Display.Mode.toInfo(): DisplayModeInfo {
+        val hdr10 =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                Display.HdrCapabilities.HDR_TYPE_HDR10 in supportedHdrTypes ||
+                    Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS in supportedHdrTypes
+            } else {
+                false
+            }
+        return DisplayModeInfo(modeId, physicalWidth, physicalHeight, refreshRate, hdr10 = hdr10)
+    }
 }

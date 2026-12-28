@@ -14,6 +14,7 @@
 
 #include "gf256.h"
 #include "moonlight_crypto.h"
+#include "picture_config_mailbox.h"
 #include "picture_thread.h"
 #include "sound_thread.h"
 #include "spsc_ring.h"
@@ -386,6 +387,8 @@ struct MoonlightReading {
     uint32_t decodeUs = 0;
     uint32_t renderUs = 0;
     bool hdr10Active = false;
+    uint32_t outputWidth = 0;
+    uint32_t outputHeight = 0;
 };
 
 // Live Moonlight RTP Video + Audio viewer driving Dish's PictureThread (AMediaCodec) and
@@ -404,6 +407,8 @@ class MoonlightMediaViewer {
                std::unique_ptr<dish_screen::SoundOutput> output);
     void setWindow(ANativeWindow* window);
     void setSound(bool on);
+    void setPicturePacing(dish_screen::PacingMode pacing);
+    void setHdrMode(bool enabled, const uint8_t* staticInfo25, size_t len);
     MoonlightReading read();
     LossFeedback pollLossFeedback();
     uint16_t videoPort() const;
@@ -456,6 +461,7 @@ class MoonlightMediaViewer {
         uint16_t localVideoPort = 0;
         uint16_t localAudioPort = 0;
         std::atomic<bool> stop{false};
+        std::atomic<bool> liveHdr10{false};
         uint64_t rxBytesWindow = 0;
         uint64_t rxWindowStartUs = 0;
         uint64_t shownWindow = 0;
@@ -472,6 +478,7 @@ class MoonlightMediaViewer {
     void replaceWith(std::shared_ptr<Stream> next);
 
     dish_screen::WindowMailbox windows_;
+    dish_screen::PictureConfigMailbox config_;
     dish_screen::DecoderLadder ladder_;
     TrackedMutex turn_{"moonlight.turn"};
     mutable TrackedMutex guard_{"moonlight.stream"};

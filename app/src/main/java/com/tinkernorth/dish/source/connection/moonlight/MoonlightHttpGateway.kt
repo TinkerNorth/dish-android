@@ -54,6 +54,31 @@ class MoonlightHttpGateway
             val ok: Boolean get() = status in 200..299
         }
 
+        data class BinaryReply(
+            val status: Int,
+            val bytes: ByteArray,
+            val etag: String? = null,
+            val contentType: String? = null,
+        ) {
+            val ok: Boolean get() = status in 200..299 && bytes.isNotEmpty()
+
+            override fun equals(other: Any?): Boolean {
+                if (this === other) return true
+                if (other !is BinaryReply) return false
+                return status == other.status &&
+                    bytes.contentEquals(other.bytes) &&
+                    etag == other.etag &&
+                    contentType == other.contentType
+            }
+
+            override fun hashCode(): Int {
+                var result = status
+                result = 31 * result + bytes.contentHashCode()
+                result = 31 * result + (etag?.hashCode() ?: 0)
+                return 31 * result + (contentType?.hashCode() ?: 0)
+            }
+        }
+
         private val plain = MoonlightHttp11Client(TIMEOUT_MS, TIMEOUT_MS)
 
         /**
@@ -114,6 +139,15 @@ class MoonlightHttpGateway
             urlString: String,
             hostId: String,
         ): Reply = getHttpsOn(CallLine(), urlString, hostId)
+
+        /** Mutual-TLS binary GET (e.g., `/appasset?appid=...&AssetType=2&AssetIdx=0` box art). */
+        fun getHttpsBytes(
+            urlString: String,
+            hostId: String,
+        ): BinaryReply =
+            MoonlightHttp11Client(HTTPS_TIMEOUT_MS, HTTPS_TIMEOUT_MS) { socket, host, port ->
+                openTls(socket, host, port, arrayOf(TofuTrustManager(hostId, pins, Unpinned.FIRST_USE)))
+            }.getBytes(urlString)
 
         /** [getHttps] on a [line] the caller can hang up from another thread; see [hangingUpOnCancel]. */
         internal fun getHttpsOn(

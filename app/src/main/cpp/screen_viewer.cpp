@@ -68,6 +68,9 @@ bool ScreenViewer::open(const StreamOffer& offer, const sockaddr_in& host,
     // Its threads are gone before the next ones read the socket or the window.
     replaceWith(nullptr);
     cursor_.reset();
+    PictureConfig picCfg = config_.current();
+    picCfg.targetFps = 0U;
+    config_.publish(picCfg);
     try {
         std::shared_ptr<Stream> stream = make(offer, keys, host, std::move(parts));
         if (!stream) return false;
@@ -104,8 +107,9 @@ std::shared_ptr<ScreenViewer::Stream> ScreenViewer::make(const StreamOffer& offe
                                                   s->packets, s->counters, wakes, &cursor_);
     if (parts.decoder) {
         DecoderLadder& ladder = ladders_[parts.decoder->name()];
-        s->picture = std::make_unique<PictureThread>(s->frames, s->counters, s->clock, windows_,
-                                                     std::move(parts.decoder), ladder, offer.fps);
+        s->picture =
+            std::make_unique<PictureThread>(s->frames, s->counters, s->clock, windows_,
+                                            std::move(parts.decoder), ladder, offer.fps, &config_);
         s->picture->start(s->receiver.get(),
                           [](void* receiver) { static_cast<MediaReceiver*>(receiver)->wake(); });
     }
@@ -128,6 +132,25 @@ void ScreenViewer::setSound(const bool isOn) {
     const Lock lock(guard_);
     isSoundOn_ = isOn;
     if (stream_ && stream_->sound) stream_->sound->setOn(isOn);
+}
+
+void ScreenViewer::setPicturePacing(const PacingMode pacing) {
+    const Lock turn(turn_);
+    PictureConfig next = config_.current();
+    next.pacing = pacing;
+    config_.publish(next);
+    const std::shared_ptr<Stream> stream = current();
+    if (stream && stream->picture) stream->picture->wake();
+}
+
+void ScreenViewer::setPictureFrameRate(const uint32_t fps) {
+    if (fps == 0U) return;
+    const Lock turn(turn_);
+    PictureConfig next = config_.current();
+    next.targetFps = static_cast<uint16_t>(std::min<uint32_t>(fps, 480U));
+    config_.publish(next);
+    const std::shared_ptr<Stream> stream = current();
+    if (stream && stream->picture) stream->picture->wake();
 }
 
 void ScreenViewer::dropPicture() {
@@ -194,6 +217,8 @@ ViewerReading ScreenViewer::read() {
     reading.jitterUs = c.jitterUs.load(RELAXED);
     reading.lossPerMillion = c.lossPerMillion.load(RELAXED);
     reading.hdr10Active = c.hdr10Active.load(RELAXED);
+    reading.outputWidth = c.outputWidth.load(RELAXED);
+    reading.outputHeight = c.outputHeight.load(RELAXED);
     return reading;
 }
 

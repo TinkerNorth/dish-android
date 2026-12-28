@@ -76,14 +76,36 @@ sealed interface MoonlightEvent {
         val ledMask: Int,
     ) : MoonlightEvent
 
-    /** HDR Mode 0x010E {enabled u8, optional SS_HDR_METADATA (26B)}. */
+    /** HDR Mode 0x010E {enabled u8, optional SS_HDR_METADATA (24B)}. */
     data class HdrMode(
         val enabled: Boolean,
         val maxDisplayLuminance: Int = 0,
         val minDisplayLuminance: Int = 0,
         val maxContentLightLevel: Int = 0,
         val maxFrameAverageLightLevel: Int = 0,
-    ) : MoonlightEvent
+        // 25-byte CTA-861.3 Type 1 static metadata descriptor ([0x00, 24B SMPTE ST 2086 + MaxCLL/MaxFALL]).
+        val hdrStaticInfo25: ByteArray? = null,
+    ) : MoonlightEvent {
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (other !is HdrMode) return false
+            return enabled == other.enabled &&
+                maxDisplayLuminance == other.maxDisplayLuminance &&
+                minDisplayLuminance == other.minDisplayLuminance &&
+                maxContentLightLevel == other.maxContentLightLevel &&
+                maxFrameAverageLightLevel == other.maxFrameAverageLightLevel &&
+                hdrStaticInfo25.contentEquals(other.hdrStaticInfo25)
+        }
+
+        override fun hashCode(): Int {
+            var h = enabled.hashCode()
+            h = 31 * h + maxDisplayLuminance
+            h = 31 * h + minDisplayLuminance
+            h = 31 * h + maxContentLightLevel
+            h = 31 * h + maxFrameAverageLightLevel
+            return 31 * h + (hdrStaticInfo25?.contentHashCode() ?: 0)
+        }
+    }
 
     /**
      * TERMINATION 0x0100 {reason u32 BE}: the host is ending the session. Nothing
@@ -182,13 +204,23 @@ private fun decodeHdrMode(buf: ByteBuffer): MoonlightEvent? {
     if (buf.remaining() < HDR_MODE_MIN_BODY) return null
     val enabled = (buf.get().toInt() and 0xFF) != 0
     if (buf.remaining() < HDR_METADATA_BYTES) return MoonlightEvent.HdrMode(enabled = enabled)
-    // Skip 3 primaries (12B) + white point (4B) = 16B to read mastering luminance & MaxCLL/MaxFALL.
-    buf.position(buf.position() + HDR_PRIMARIES_BYTES)
+    val startPos = buf.position()
+    val staticInfo = ByteArray(HDR_STATIC_INFO_BYTES)
+    staticInfo[0] = 0 // CTA-861.3 Type 1 static metadata descriptor ID
+    buf.get(staticInfo, 1, HDR_METADATA_BYTES)
+    buf.position(startPos + HDR_PRIMARIES_BYTES)
     val maxLum = u16(buf)
     val minLum = u16(buf)
     val maxCll = u16(buf)
     val maxFall = u16(buf)
-    return MoonlightEvent.HdrMode(enabled, maxLum, minLum, maxCll, maxFall)
+    return MoonlightEvent.HdrMode(
+        enabled = enabled,
+        maxDisplayLuminance = maxLum,
+        minDisplayLuminance = minLum,
+        maxContentLightLevel = maxCll,
+        maxFrameAverageLightLevel = maxFall,
+        hdrStaticInfo25 = staticInfo,
+    )
 }
 
 // The reason is the one big-endian field in this family (Wolf control.hpp).
@@ -209,4 +241,5 @@ private const val PLAYER_LEDS_BODY = 3
 private const val HDR_MODE_MIN_BODY = 1
 private const val HDR_PRIMARIES_BYTES = 16
 private const val HDR_METADATA_BYTES = 24
+private const val HDR_STATIC_INFO_BYTES = 25
 private const val TERMINATION_BODY = 4

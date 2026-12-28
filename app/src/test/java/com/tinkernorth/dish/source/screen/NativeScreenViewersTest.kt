@@ -45,6 +45,8 @@ class NativeScreenViewersTest {
             310,
             0,
             1,
+            3840,
+            2160,
         )
 
     @Test
@@ -54,6 +56,8 @@ class NativeScreenViewersTest {
                 phase = ViewerPhase.STREAMING,
                 decoderName = "c2.maker.avc",
                 hdr10Active = true,
+                outputWidth = 3840,
+                outputHeight = 2160,
                 numbers =
                     ViewerNumbers(
                         framesShown = 500,

@@ -156,19 +156,46 @@ enum class StreamHdrProfile(
 
 internal fun streamHdrProfileOf(wire: String?): StreamHdrProfile? = StreamHdrProfile.entries.firstOrNull { it.wire == wire }
 
-// Additive D-95 host screen and sound strategy metadata from GET /api/server/capabilities.
-// Null on pre-D-95 Satellites that do not advertise strategy metadata.
+// Additive D-95/D-103 host screen and sound strategy + encoder metadata from GET /api/server/capabilities.
+// Null on pre-D-95 Satellites that do not advertise strategy or encoder metadata.
+data class HostScreenEncoder(
+    val codec: String,
+    val maxWidth: Int = 0,
+    val maxHeight: Int = 0,
+    val hdr10: Boolean = false,
+    val chroma444: Boolean = false,
+)
+
 data class HostScreenPipeline(
     val displayStrategyConfigured: String? = null,
     val displayStrategyActive: HostDisplayStrategy? = null,
     val hdrMode: String? = null,
     val hdr10Supported: Boolean = false,
+    val hdr10ExplicitlyUnsupported: Boolean = false,
     val encoderName: String? = null,
     val softwareEncoder: Boolean = false,
     val soundStrategyConfigured: String? = null,
     val soundStrategyActive: HostSoundStrategy? = null,
     val soundPeriodMs: Double? = null,
-)
+    val codecs: List<String>? = null,
+    val encoders: List<HostScreenEncoder>? = null,
+    val chroma444: Boolean? = null,
+    val pyrowave: Boolean? = null,
+    val virtualDisplayMaxWidth: Int? = null,
+    val virtualDisplayMaxHeight: Int? = null,
+    val virtualDisplayMaxRefreshHz: Int? = null,
+    val physicalMaxRefreshHz: Int? = null,
+    val liveReconfigureSupported: Boolean? = null,
+    val pacingModes: List<String>? = null,
+) {
+    val virtualDisplaySupported: Boolean?
+        get() =
+            if (virtualDisplayMaxWidth != null || virtualDisplayMaxHeight != null) {
+                (virtualDisplayMaxWidth ?: 0) > 0 && (virtualDisplayMaxHeight ?: 0) > 0
+            } else {
+                null
+            }
+}
 
 data class HostFeatureSet(
     val hasCatalog: Boolean,
@@ -297,30 +324,62 @@ internal fun hostScreenPipelineFrom(
     screen: ServerHostScreenDto,
     sound: ServerHostSoundDto,
 ): HostScreenPipeline? {
-    val hasScreenMeta =
-        screen.strategyActive != null ||
-            screen.strategyConfigured != null ||
-            screen.hdrMode != null ||
-            screen.hdr10Supported != null ||
-            screen.softwareEncoder != null ||
-            !screen.encoderName.isNullOrBlank()
-    val hasSoundMeta =
-        sound.strategyActive != null ||
-            sound.strategyConfigured != null ||
-            sound.periodMs != null
-    if (!hasScreenMeta && !hasSoundMeta) return null
+    if (!hasAnyPipelineMeta(screen, sound)) return null
+    val parsedEncoders =
+        screen.encoders
+            ?.filter { it.codec.isNotBlank() }
+            ?.map { HostScreenEncoder(it.codec.lowercase(), it.maxWidth, it.maxHeight, it.hdr10, it.chroma444) }
+    val parsedCodecs = screen.codecs?.map { it.lowercase() }?.filter(String::isNotBlank)
+    val parsedPacing = screen.pacingModes?.map { it.lowercase() }?.filter(String::isNotBlank)
     return HostScreenPipeline(
         displayStrategyConfigured = screen.strategyConfigured,
         displayStrategyActive = hostDisplayStrategyOf(screen.strategyActive),
         hdrMode = screen.hdrMode,
         hdr10Supported = screen.hdr10Supported == true,
+        hdr10ExplicitlyUnsupported = screen.hdr10Supported == false,
         encoderName = screen.encoderName?.takeIf { it.isNotBlank() },
         softwareEncoder = screen.softwareEncoder == true,
         soundStrategyConfigured = sound.strategyConfigured,
         soundStrategyActive = hostSoundStrategyOf(sound.strategyActive),
         soundPeriodMs = sound.periodMs,
+        codecs = parsedCodecs,
+        encoders = parsedEncoders,
+        chroma444 = screen.chroma444,
+        pyrowave = screen.pyrowave,
+        virtualDisplayMaxWidth = screen.virtualDisplayMaxWidth?.coerceAtLeast(0),
+        virtualDisplayMaxHeight = screen.virtualDisplayMaxHeight?.coerceAtLeast(0),
+        virtualDisplayMaxRefreshHz = screen.virtualDisplayMaxRefreshHz?.coerceAtLeast(0),
+        physicalMaxRefreshHz = screen.physicalMaxRefreshHz?.coerceAtLeast(0),
+        liveReconfigureSupported = screen.liveReconfigureSupported,
+        pacingModes = parsedPacing,
     )
 }
+
+private fun hasAnyPipelineMeta(
+    screen: ServerHostScreenDto,
+    sound: ServerHostSoundDto,
+): Boolean =
+    listOf(
+        screen.strategyActive,
+        screen.strategyConfigured,
+        screen.hdrMode,
+        screen.hdr10Supported,
+        screen.softwareEncoder,
+        screen.encoderName?.takeIf { it.isNotBlank() },
+        screen.codecs,
+        screen.encoders,
+        screen.chroma444,
+        screen.pyrowave,
+        screen.virtualDisplayMaxWidth,
+        screen.virtualDisplayMaxHeight,
+        screen.virtualDisplayMaxRefreshHz,
+        screen.physicalMaxRefreshHz,
+        screen.liveReconfigureSupported,
+        screen.pacingModes,
+        sound.strategyActive,
+        sound.strategyConfigured,
+        sound.periodMs,
+    ).any { it != null }
 
 internal fun resolveMouseDenyReason(
     feature: ServerHostFeatureDto,

@@ -54,7 +54,8 @@ class ViewerDeviceTest {
                 hasHardwareAes = true,
             )
         assertEquals(ViewerDisplayDto(2400, 1080, 120), viewer.display)
-        assertEquals(listOf(ViewerVideoDto("hevc", 3840, 1080, 120)), viewer.video)
+        assertEquals(listOf(ViewerVideoDto("hevc", 3840, 1080, 120, chroma = listOf("420"))), viewer.video)
+        assertFalse(viewer.liveCodecSwitch)
         assertEquals(listOf("aes256gcm", "chacha20poly1305"), viewer.aead)
         assertEquals("wifi", viewer.link)
         assertEquals(50_734, viewer.port)
