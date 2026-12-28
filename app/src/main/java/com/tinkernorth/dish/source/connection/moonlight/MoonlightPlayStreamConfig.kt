@@ -138,8 +138,8 @@ internal fun defaultAutoMoonlightBitrateKbps(
             pixelsPerSecond >= 3840L * 2160L * 120L -> 120_000
             pixelsPerSecond >= 3840L * 2160L * 60L -> 80_000
             pixelsPerSecond >= 2560L * 1440L * 120L -> 65_000
+            pixelsPerSecond >= 1920L * 1080L * 120L -> 48_000
             pixelsPerSecond >= 2560L * 1440L * 60L -> 45_000
-            pixelsPerSecond >= 1920L * 1080L * 120L -> 40_000
             pixelsPerSecond >= 1920L * 1080L * 60L -> 25_000
             else -> 15_000
         }
