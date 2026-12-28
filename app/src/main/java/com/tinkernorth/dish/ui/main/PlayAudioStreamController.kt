@@ -164,17 +164,21 @@ internal class PlayAudioStreamController(
         PlayAudioStreamCallbacks(
             onSelectRoute = ::selectRoute,
             onSelectLocalMute = ::selectLocalMute,
-            onSelectChannels = { ch ->
-                quickSettings.applyLiveOverride(quickSettings.liveOverrideState.value.copy(audioChannels = ch))
-            },
-            onSelectSoundStrategy = { strategy ->
-                quickSettings.applyLiveOverride(quickSettings.liveOverrideState.value.copy(soundStrategy = strategy))
-            },
+            onSelectChannels = ::selectChannels,
+            onSelectSoundStrategy = ::selectSoundStrategy,
             onSaveForGame = quickSettings::saveForCurrentGame,
             onSaveForPc = quickSettings::saveForCurrentPc,
             onResetAudioDefaults = ::resetAudioOverrides,
             onDismiss = onDismiss,
         )
+
+    private fun selectChannels(channels: StreamAudioChannelsPreference?) {
+        quickSettings.applyLiveOverride(quickSettings.liveOverrideState.value.copy(audioChannels = channels))
+    }
+
+    private fun selectSoundStrategy(strategy: StreamSoundStrategyPreference?) {
+        quickSettings.applyLiveOverride(quickSettings.liveOverrideState.value.copy(soundStrategy = strategy))
+    }
 
     private fun selectRoute(choice: AudioStreamRouteChoice) {
         activity.lifecycleScope.launch {
