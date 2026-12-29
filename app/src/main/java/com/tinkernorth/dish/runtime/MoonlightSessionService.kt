@@ -18,6 +18,7 @@ import com.tinkernorth.dish.composer.MoonlightServiceBody
 import com.tinkernorth.dish.composer.moonlightServiceBodyFor
 import com.tinkernorth.dish.source.connection.moonlight.MoonlightConnectionManager
 import com.tinkernorth.dish.source.notification.MOONLIGHT_CHANNEL
+import com.tinkernorth.dish.source.notification.MOONLIGHT_NOTIFICATION_ID
 import com.tinkernorth.dish.source.notification.openDishAsItWasLeft
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
@@ -83,7 +84,7 @@ class MoonlightSessionService : Service() {
 
     private fun refresh(hostIds: Set<String>) {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.notify(NOTIFICATION_ID, build(hostIds))
+        nm.notify(MOONLIGHT_NOTIFICATION_ID, build(hostIds))
     }
 
     private fun bodyFor(hostIds: Set<String>): String {
@@ -132,7 +133,7 @@ class MoonlightSessionService : Service() {
         fgsType: Int,
     ): Boolean =
         try {
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
+            ServiceCompat.startForeground(this, MOONLIGHT_NOTIFICATION_ID, notification, fgsType)
             true
         } catch (e: SecurityException) {
             Log.w(TAG, "foreground type ($fgsType) denied: ${e.message}")
@@ -155,7 +156,6 @@ class MoonlightSessionService : Service() {
     }
 
     companion object {
-        private const val NOTIFICATION_ID = 0x1D16
         private const val OPEN_REQUEST = 7
         private const val TAG = "MoonlightSessionService"
         private const val WAKE_LOCK_TAG = "Dish::MoonlightSession"

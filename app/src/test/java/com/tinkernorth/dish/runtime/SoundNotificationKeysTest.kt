@@ -5,6 +5,7 @@ package com.tinkernorth.dish.runtime
 
 import android.app.Notification
 import android.app.NotificationManager
+import com.tinkernorth.dish.source.notification.SOUND_NOTIFICATION_ID
 import io.mockk.every
 import io.mockk.mockk
 import org.junit.Assert.assertEquals

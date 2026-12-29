@@ -16,9 +16,8 @@ import androidx.core.app.NotificationCompat
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.composer.SoundAloneState
 import com.tinkernorth.dish.source.notification.SOUND_CHANNEL
+import com.tinkernorth.dish.source.notification.SOUND_NOTIFICATION_ID
 import com.tinkernorth.dish.source.notification.openDishAsItWasLeft
-
-internal const val SOUND_NOTIFICATION_ID = 0x1D16
 
 // Android posts and takes down a service's own notification late, under its bare id, over whatever is
 // there by then. The sound's notification that Dish posts itself has this tag too, out of its reach.

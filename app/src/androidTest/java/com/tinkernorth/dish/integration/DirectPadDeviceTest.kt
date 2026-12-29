@@ -20,9 +20,9 @@ import com.tinkernorth.dish.core.jni.PhysicalSlotNative
 import com.tinkernorth.dish.core.model.CONTROLLER_TYPE_XBOX
 import com.tinkernorth.dish.core.model.LeaveBehavior
 import com.tinkernorth.dish.core.model.VIRTUAL_SLOT_ID
-import com.tinkernorth.dish.runtime.STREAMING_NOTIFICATION_ID
 import com.tinkernorth.dish.source.connection.SatelliteSessionState
 import com.tinkernorth.dish.source.connection.satelliteConnectionIdFor
+import com.tinkernorth.dish.source.notification.STREAMING_NOTIFICATION_ID
 import com.tinkernorth.dish.source.system.BackgroundPlayMarker
 import com.tinkernorth.dish.source.system.DishPresence
 import org.junit.After

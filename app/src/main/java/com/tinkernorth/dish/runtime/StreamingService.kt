@@ -34,6 +34,8 @@ import com.tinkernorth.dish.source.audio.MicIndicatorState
 import com.tinkernorth.dish.source.audio.micIndicatorStateOf
 import com.tinkernorth.dish.source.notification.NotificationAccess
 import com.tinkernorth.dish.source.notification.NotificationAccessSource
+import com.tinkernorth.dish.source.notification.SOUND_NOTIFICATION_ID
+import com.tinkernorth.dish.source.notification.STREAMING_NOTIFICATION_ID
 import com.tinkernorth.dish.source.notification.StoppedNotice
 import com.tinkernorth.dish.source.system.TileSupport
 import com.tinkernorth.dish.source.system.isTelevision
