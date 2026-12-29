@@ -8,6 +8,9 @@
 #include <cerrno>
 #include <cstdlib>
 #include <new>
+#ifdef _WIN32
+#include <malloc.h>
+#endif
 
 // AddressSanitizer and ThreadSanitizer have a malloc of their own, which is not to be replaced.
 #if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
@@ -30,7 +33,9 @@ uint64_t counted_heap::takenBy(const ThreadRole role) {
     return taken[static_cast<size_t>(role)].load();
 }
 
-#ifdef HEAP_IS_THE_SANITIZERS
+// Intercepting C malloc via __libc_* symbols is glibc-specific; under sanitizers or on non-glibc
+// hosts (such as Windows MinGW), count C++ operator new allocations directly instead.
+#if defined(HEAP_IS_THE_SANITIZERS) || !defined(__GLIBC__)
 
 bool counted_heap::seesMalloc() { return false; }
 
@@ -43,7 +48,19 @@ void* allocate(const size_t size) noexcept {
 void* allocate(const size_t size, const std::align_val_t alignment) noexcept {
     count();
     const auto to = static_cast<size_t>(alignment);
-    return std::aligned_alloc(to, (size + to - 1) / to * to);
+    const size_t padded = (size + to - 1) / to * to;
+#ifdef _WIN32
+    return _aligned_malloc(padded == 0 ? to : padded, to);
+#else
+    return std::aligned_alloc(to, padded == 0 ? to : padded);
+#endif
+}
+void freeAligned(void* const at) noexcept {
+#ifdef _WIN32
+    _aligned_free(at);
+#else
+    std::free(at);
+#endif
 }
 void* orThrow(void* const at) {
     if (at == nullptr) throw std::bad_alloc();
@@ -74,10 +91,10 @@ void operator delete(void* at, size_t) noexcept { std::free(at); }
 void operator delete[](void* at, size_t) noexcept { std::free(at); }
 void operator delete(void* at, const std::nothrow_t&) noexcept { std::free(at); }
 void operator delete[](void* at, const std::nothrow_t&) noexcept { std::free(at); }
-void operator delete(void* at, std::align_val_t) noexcept { std::free(at); }
-void operator delete[](void* at, std::align_val_t) noexcept { std::free(at); }
-void operator delete(void* at, size_t, std::align_val_t) noexcept { std::free(at); }
-void operator delete[](void* at, size_t, std::align_val_t) noexcept { std::free(at); }
+void operator delete(void* at, std::align_val_t) noexcept { freeAligned(at); }
+void operator delete[](void* at, std::align_val_t) noexcept { freeAligned(at); }
+void operator delete(void* at, size_t, std::align_val_t) noexcept { freeAligned(at); }
+void operator delete[](void* at, size_t, std::align_val_t) noexcept { freeAligned(at); }
 
 #else
 
