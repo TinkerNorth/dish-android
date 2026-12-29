@@ -1065,6 +1065,8 @@
     <string name="stream_bitrate_guide_mid">35 a 50 Mbps: Tope equilibrado para 1080p a 1440p a 60 o 120 Hz.</string>
     <string name="stream_bitrate_guide_high">80 a 150 Mbps: Tope de alto detalle para 4K HDR o alta frecuencia en Wi-Fi rápido o LAN.</string>
     <string name="stream_bitrate_guide_ultra">200 a 250 Mbps: Supera el límite de 150 Mbps de Automático para Ethernet por cable y 4:4:4.</string>
-    <string name="conn_error_pairing_rate_limited">El código de emparejamiento caducó tras demasiados intentos. Inténtalo de nuevo pronto.</string>
-    <string name="conn_error_pairing_rate_limited_d">El código de emparejamiento caducó tras demasiados intentos. Inténtalo de nuevo en %1$s segundos.</string>
+    <string name="conn_error_title_pairing_window_closed">%1$s no acepta solicitudes de emparejamiento</string>
+    <string name="conn_error_pairing_window_closed">Haz clic primero en Emparejar un dispositivo en el PC o introduce el PIN del PC.</string>
+    <string name="conn_error_pairing_rate_limited">Demasiados intentos de emparejamiento. Inténtalo de nuevo pronto.</string>
+    <string name="conn_error_pairing_rate_limited_d">Demasiados intentos de emparejamiento. Inténtalo de nuevo en %1$s segundos.</string>
 </resources>

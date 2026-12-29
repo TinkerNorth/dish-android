@@ -1188,6 +1188,8 @@
     <string name="stream_bitrate_guide_mid">35 to 50 Mbps: Balanced cap for 1080p to 1440p at 60 to 120 Hz.</string>
     <string name="stream_bitrate_guide_high">80 to 150 Mbps: High-detail cap for 4K HDR or high refresh on fast Wi-Fi or LAN.</string>
     <string name="stream_bitrate_guide_ultra">200 to 250 Mbps: Raises the ceiling above Auto\'s 150 Mbps limit for wired Ethernet and 4:4:4.</string>
-    <string name="conn_error_pairing_rate_limited">Pairing code expired after too many attempts. Try again shortly.</string>
-    <string name="conn_error_pairing_rate_limited_d">Pairing code expired after too many attempts. Try again in %1$s seconds.</string>
+    <string name="conn_error_title_pairing_window_closed">%1$s is not accepting pairing requests</string>
+    <string name="conn_error_pairing_window_closed">Click Pair a device on the PC first, or enter the PC\'s PIN.</string>
+    <string name="conn_error_pairing_rate_limited">Too many pairing attempts. Try again shortly.</string>
+    <string name="conn_error_pairing_rate_limited_d">Too many pairing attempts. Try again in %1$s seconds.</string>
 </resources>

@@ -202,6 +202,32 @@ class PairingContinuityTest {
     }
 
     @Test
+    fun `Path B 403 pairingWindowClosed and 429 rateLimited stop countdown while keeping Path A usable`() {
+        val awaiting =
+            ActivePairingState(
+                server = discovered,
+                clientPin = "4821",
+                expiresAtElapsedMs = 999_000L,
+                awaitingApproval = true,
+                submittingPin = false,
+            )
+
+        val closed = reducePairingError(awaiting, "Click Pair a device on the PC first", ConnectionError.PairingWindowClosed)
+        assertFalse(closed.awaitingApproval)
+        assertNull(closed.expiresAtElapsedMs)
+        assertFalse(closed.submittingPin)
+        assertEquals(0, closed.wrongPinCount)
+        assertEquals("Click Pair a device on the PC first", closed.errorMessage)
+
+        val limited = reducePairingError(awaiting, "Too many pairing attempts", ConnectionError.PairingRateLimited(30))
+        assertFalse(limited.awaitingApproval)
+        assertNull(limited.expiresAtElapsedMs)
+        assertFalse(limited.submittingPin)
+        assertEquals(0, limited.wrongPinCount)
+        assertEquals("Too many pairing attempts", limited.errorMessage)
+    }
+
+    @Test
     fun `retryPairingApproval mints a fresh distinct 4-digit code`() {
         assertNotEquals("4242", nextDistinctPairingPin("4242") { "4242" })
         val satellite = mockk<SatelliteConnectionManager>(relaxed = true)

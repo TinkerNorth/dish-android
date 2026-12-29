@@ -802,6 +802,7 @@ internal fun isPathBTerminalPairingError(error: ConnectionError?): Boolean =
     when (error) {
         ConnectionError.ApprovalDeclined,
         ConnectionError.ApprovalTimedOut,
+        ConnectionError.PairingWindowClosed,
         ConnectionError.IdentityChanged,
         ConnectionError.SatelliteUpdateRequired,
         ConnectionError.AppUpdateRequired,

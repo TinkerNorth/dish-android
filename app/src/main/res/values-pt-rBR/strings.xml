@@ -1065,6 +1065,8 @@
     <string name="stream_bitrate_guide_mid">35 a 50 Mbps: Limite equilibrado para 1080p a 1440p a 60 ou 120 Hz.</string>
     <string name="stream_bitrate_guide_high">80 a 150 Mbps: Limite de alto detalhe para 4K HDR ou alta taxa em Wi-Fi rápido ou LAN.</string>
     <string name="stream_bitrate_guide_ultra">200 a 250 Mbps: Supera o limite de 150 Mbps do Automático para Ethernet com fio e 4:4:4.</string>
-    <string name="conn_error_pairing_rate_limited">O código de pareamento expirou após muitas tentativas. Tente novamente em breve.</string>
-    <string name="conn_error_pairing_rate_limited_d">O código de pareamento expirou após muitas tentativas. Tente novamente em %1$s segundos.</string>
+    <string name="conn_error_title_pairing_window_closed">%1$s não está aceitando pedidos de pareamento</string>
+    <string name="conn_error_pairing_window_closed">Clique primeiro em Parear um dispositivo no PC ou digite o PIN do PC.</string>
+    <string name="conn_error_pairing_rate_limited">Muitas tentativas de pareamento. Tente novamente em breve.</string>
+    <string name="conn_error_pairing_rate_limited_d">Muitas tentativas de pareamento. Tente novamente em %1$s segundos.</string>
 </resources>

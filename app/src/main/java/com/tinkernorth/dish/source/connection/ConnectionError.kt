@@ -30,6 +30,8 @@ sealed interface ConnectionError {
 
     data object ApprovalTimedOut : ConnectionError
 
+    data object PairingWindowClosed : ConnectionError
+
     data object PairingFailed : ConnectionError
 
     data class PairingRefused(

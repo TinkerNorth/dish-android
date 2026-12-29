@@ -121,12 +121,7 @@ internal class SatellitePairingCoordinator(
     ) {
         val id = conn.id
         val reply = protocol.pair(id, server, pin = "", clientPin = clientPin)
-        val pairFailure =
-            when {
-                reply == null || reply.unreachable -> unreachableMessage(reply)
-                reply.status == SatelliteProtocolNegotiator.HTTP_CONFLICT -> protocol.protocolRejectMessage(reply.body)
-                else -> null
-            }
+        val pairFailure = classifyApprovalReplyError(reply, protocol, json)
         if (pairFailure != null) return failApprovalRequest(conn, pairFailure, generation)
         if (gate.isSuperseded(id, generation)) return
         pollApprovalUntilSettled(conn, server, id, generation)
@@ -192,27 +187,27 @@ internal class SatellitePairingCoordinator(
     private fun parsePairReply(reply: HttpReply?): PairParse =
         when {
             reply == null || reply.unreachable -> PairParse.Failed(unreachableMessage(reply))
-            reply.status == HTTP_TOO_MANY_REQUESTS -> PairParse.Failed(parseRateLimitedPairingError(reply.body))
+            reply.status == HTTP_FORBIDDEN -> PairParse.Failed(parseForbiddenPairingError(json, reply.body))
+            reply.status == HTTP_TOO_MANY_REQUESTS -> PairParse.Failed(parseRateLimitedPairingError(json, reply.body))
             reply.status == SatelliteProtocolNegotiator.HTTP_SERVICE_UNAVAILABLE ->
                 PairParse.Failed(ConnectionError.ServerBusy)
             reply.status == SatelliteProtocolNegotiator.HTTP_CONFLICT ->
                 PairParse.Failed(protocol.protocolRejectMessage(reply.body))
             else -> {
-                val decoded = runCatching { json.decodeFromString(PairResponse.serializer(), reply.body) }.getOrNull()
+                val decoded = decodePairResponse(json, reply.body)
                 if (decoded == null) {
                     PairParse.Failed(ConnectionError.ServerUnreachable)
-                } else if (decoded.error == ERROR_PIN_BURNED || decoded.code == CODE_PAKE_CONFIRM_FAILED) {
+                } else if (
+                    decoded.error == ERROR_PIN_BURNED ||
+                    decoded.error == ERROR_RATE_LIMITED ||
+                    decoded.code == CODE_PAKE_CONFIRM_FAILED
+                ) {
                     PairParse.Failed(ConnectionError.PairingRateLimited(decoded.retryAfterSec?.takeIf { it > 0 }))
                 } else {
                     PairParse.Ready(decoded)
                 }
             }
         }
-
-    private fun parseRateLimitedPairingError(body: String): ConnectionError {
-        val decoded = runCatching { json.decodeFromString(PairResponse.serializer(), body) }.getOrNull()
-        return ConnectionError.PairingRateLimited(decoded?.retryAfterSec?.takeIf { it > 0 })
-    }
 
     private suspend fun handleMissingKey(
         conn: SatelliteConnection,
@@ -249,8 +244,5 @@ internal class SatellitePairingCoordinator(
         // Matches the satellite's 2-minute pairing-request TTL. Stop waiting
         // once the request can no longer be accepted on the other side.
         const val APPROVAL_TIMEOUT_MS = 120_000L
-        const val HTTP_TOO_MANY_REQUESTS = 429
-        const val ERROR_PIN_BURNED = "pinBurned"
-        const val CODE_PAKE_CONFIRM_FAILED = "pakeConfirmFailed"
     }
 }

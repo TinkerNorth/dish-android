@@ -1045,6 +1045,8 @@
     <string name="stream_bitrate_guide_mid">35 bis 50 Mbps: Ausgewogene Obergrenze für 1080p bis 1440p bei 60 bis 120 Hz.</string>
     <string name="stream_bitrate_guide_high">80 bis 150 Mbps: Hohe Details für 4K HDR oder hohe Bildraten im schnellen WLAN oder LAN.</string>
     <string name="stream_bitrate_guide_ultra">200 bis 250 Mbps: Über dem 150-Mbps-Limit von Automatisch für Kabel-Ethernet und 4:4:4.</string>
-    <string name="conn_error_pairing_rate_limited">Der Kopplungscode ist nach zu vielen Versuchen abgelaufen. Versuche es bald erneut.</string>
-    <string name="conn_error_pairing_rate_limited_d">Der Kopplungscode ist nach zu vielen Versuchen abgelaufen. Versuche es in %1$s Sekunden erneut.</string>
+    <string name="conn_error_title_pairing_window_closed">%1$s nimmt keine Kopplungsanfragen an</string>
+    <string name="conn_error_pairing_window_closed">Klicke zuerst auf dem PC auf Gerät koppeln oder gib die PIN des PCs ein.</string>
+    <string name="conn_error_pairing_rate_limited">Zu viele Kopplungsversuche. Versuche es bald erneut.</string>
+    <string name="conn_error_pairing_rate_limited_d">Zu viele Kopplungsversuche. Versuche es in %1$s Sekunden erneut.</string>
 </resources>

@@ -1110,4 +1110,49 @@ class SatelliteConnectionManagerLifecycleTest : SatelliteConnectionManagerFixtur
             scope.testScheduler.runCurrent()
             assertEquals(false, hostFeaturesStore.featuresFor(serverId)?.backendUnavailable)
         }
+
+    @Test
+    fun `Path B 403 pairingWindowClosed stops immediately without polling pair-status`() =
+        runMgrTest { mgr, events ->
+            coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), any()) } returns
+                reply(403, """{"ok":false,"error":"pairingWindowClosed"}""")
+
+            mgr.requestApproval(server, "4242")
+            scope.testScheduler.advanceTimeBy(125_000L)
+            scope.testScheduler.runCurrent()
+
+            assertEquals(listOf(ConnectionEvent.Error(ConnectionError.PairingWindowClosed)), events)
+            assertEquals(SatelliteSessionState.Idle, mgr.get(serverId)?.state?.value)
+            coVerify(exactly = 0) { discoveryRepo.pairStatus(any(), any(), any()) }
+        }
+
+    @Test
+    fun `Path B 429 rateLimited stops immediately without polling pair-status`() =
+        runMgrTest { mgr, events ->
+            coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), any()) } returns
+                reply(429, """{"ok":false,"error":"rateLimited","retryAfterSec":30}""")
+
+            mgr.requestApproval(server, "4242")
+            scope.testScheduler.advanceTimeBy(125_000L)
+            scope.testScheduler.runCurrent()
+
+            assertEquals(listOf(ConnectionEvent.Error(ConnectionError.PairingRateLimited(30))), events)
+            assertEquals(SatelliteSessionState.Idle, mgr.get(serverId)?.state?.value)
+            coVerify(exactly = 0) { discoveryRepo.pairStatus(any(), any(), any()) }
+        }
+
+    @Test
+    fun `Path B 429 pinBurned stops immediately without polling pair-status`() =
+        runMgrTest { mgr, events ->
+            coEvery { discoveryRepo.pair(any(), any(), any(), any(), any(), any()) } returns
+                reply(429, """{"ok":false,"error":"pinBurned","retryAfterSec":45}""")
+
+            mgr.requestApproval(server, "4242")
+            scope.testScheduler.advanceTimeBy(125_000L)
+            scope.testScheduler.runCurrent()
+
+            assertEquals(listOf(ConnectionEvent.Error(ConnectionError.PairingRateLimited(45))), events)
+            assertEquals(SatelliteSessionState.Idle, mgr.get(serverId)?.state?.value)
+            coVerify(exactly = 0) { discoveryRepo.pairStatus(any(), any(), any()) }
+        }
 }

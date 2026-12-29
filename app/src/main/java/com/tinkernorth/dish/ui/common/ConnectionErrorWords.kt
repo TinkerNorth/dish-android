@@ -48,19 +48,15 @@ internal fun connectionErrorWords(
             ConnectionErrorWords(R.string.conn_error_title_approval_declined, strings.format(R.string.conn_error_approval_declined))
         ConnectionError.ApprovalTimedOut ->
             ConnectionErrorWords(R.string.conn_error_title_approval_timed_out, strings.format(R.string.conn_error_approval_timed_out))
-        ConnectionError.PairingFailed ->
-            ConnectionErrorWords(R.string.conn_error_title_pairing_failed, strings.format(R.string.conn_error_pairing_failed))
-        is ConnectionError.PairingRefused ->
+        ConnectionError.PairingWindowClosed ->
             ConnectionErrorWords(
-                R.string.conn_error_title_pairing_failed,
-                strings.format(R.string.conn_error_pairing_refused, error.reason),
+                R.string.conn_error_title_pairing_window_closed,
+                strings.format(R.string.conn_error_pairing_window_closed),
             )
-        is ConnectionError.PairingRateLimited ->
-            ConnectionErrorWords(
-                R.string.conn_error_title_pairing_failed,
-                error.retryAfterSec?.let { strings.format(R.string.conn_error_pairing_rate_limited_d, it.toString()) }
-                    ?: strings.format(R.string.conn_error_pairing_rate_limited),
-            )
+        ConnectionError.PairingFailed,
+        is ConnectionError.PairingRefused,
+        is ConnectionError.PairingRateLimited,
+        -> pairingErrorWords(error, strings)
         ConnectionError.SessionFailed ->
             ConnectionErrorWords(R.string.conn_error_title_session_failed, strings.format(R.string.conn_error_session_failed))
         is ConnectionError.SessionRefused ->
@@ -73,6 +69,25 @@ internal fun connectionErrorWords(
                 R.string.conn_error_title_apply_failed,
                 strings.format(R.string.conn_error_apply_failed, error.serverName, error.failures),
             )
+    }
+
+private fun pairingErrorWords(
+    error: ConnectionError,
+    strings: StringLookup,
+): ConnectionErrorWords =
+    when (error) {
+        is ConnectionError.PairingRefused ->
+            ConnectionErrorWords(
+                R.string.conn_error_title_pairing_failed,
+                strings.format(R.string.conn_error_pairing_refused, error.reason),
+            )
+        is ConnectionError.PairingRateLimited ->
+            ConnectionErrorWords(
+                R.string.conn_error_title_pairing_failed,
+                error.retryAfterSec?.let { strings.format(R.string.conn_error_pairing_rate_limited_d, it.toString()) }
+                    ?: strings.format(R.string.conn_error_pairing_rate_limited),
+            )
+        else -> ConnectionErrorWords(R.string.conn_error_title_pairing_failed, strings.format(R.string.conn_error_pairing_failed))
     }
 
 internal fun moonlightErrorText(
