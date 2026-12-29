@@ -140,7 +140,12 @@ target_compile_options(opus PRIVATE $<$<CONFIG:Debug>:-O2>)
 
 # ── Main satellite library ──────────────────────────────────────────────────
 add_library(satellite SHARED
-    satellite_jni.cpp
+    jni_bridges.cpp
+    game_activity_glue.cpp
+    session_jni.cpp
+    physical_usb_jni.cpp
+    model_instrumentation_jni.cpp
+    discovery_beacon.cpp
     session_table.cpp
     slot_table.cpp
     send_path.cpp
@@ -152,6 +157,9 @@ add_library(satellite SHARED
     audio_codec.cpp
     gamepad_input.cpp
     usb_host.cpp
+    usb_transport_linux.cpp
+    usb_parser_io.cpp
+    usb_report_pipeline.cpp
     usb_output.cpp
     usb_parsers.cpp
     usb_parser_xbox.cpp
@@ -183,7 +191,9 @@ add_library(satellite SHARED
     queue_output.cpp
     opensl_output.cpp
     moonlight_crypto.cpp
-    moonlight_media.cpp
+    moonlight_video_reassembler.cpp
+    moonlight_audio_reassembler.cpp
+    moonlight_viewer.cpp
     moonlight_jni.cpp)
 
 include(controller_tables.cmake)

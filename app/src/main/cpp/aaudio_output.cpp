@@ -91,12 +91,14 @@ const AAudio& aaudio() {
 }
 
 constexpr int64_t STOP_WAIT_NS = 200'000'000;
-constexpr int32_t DEVICE_BURSTS = 2;
-constexpr int32_t MAX_DEVICE_BURSTS = 6;
-constexpr auto XRUN_POLL_INTERVAL = std::chrono::milliseconds(100);
 // API 32 AAudio channel masks for 5.1 (FL|FR|FC|LFE|BL|BR) and 7.1 (5.1|SL|SR).
 constexpr uint32_t AAUDIO_MASK_5POINT1 = 0x0000003FU;
 constexpr uint32_t AAUDIO_MASK_7POINT1 = 0x0000063FU;
+
+int64_t steadyNowMs() noexcept {
+    const auto elapsed = std::chrono::steady_clock::now().time_since_epoch();
+    return std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
+}
 
 aaudio_sharing_mode_t platformSharing(const AAudioSharing sharing) {
     return sharing == AAudioSharing::Exclusive ? AAUDIO_SHARING_MODE_EXCLUSIVE
@@ -161,11 +163,9 @@ class AAudioOutput final : public SoundOutput {
         const AAudioBufferPlan plan =
             planAAudioBuffer(burst, cap, activeChannels_, openedLowLatency_);
         burstFrames_ = burst > 0 ? static_cast<uint32_t>(burst) : 0;
-        currentBursts_ = plan.initialBursts;
-        maxBursts_ = plan.maxBursts;
-        lastXRuns_ = a.getXRunCount != nullptr ? a.getXRunCount(stream_) : 0;
-        lastTimesDry_ = buffer.timesDry();
-        lastXRunCheck_ = std::chrono::steady_clock::now();
+        const int32_t initialXRuns = a.getXRunCount != nullptr ? a.getXRunCount(stream_) : 0;
+        xrunTuner_.reset(burst, plan.initialBursts, plan.maxBursts, initialXRuns, buffer.timesDry(),
+                         steadyNowMs());
         if (plan.initialBufferFrames > 0) {
             a.setBufferSizeInFrames(stream_, plan.initialBufferFrames);
         }
@@ -226,27 +226,20 @@ class AAudioOutput final : public SoundOutput {
         callbacks_.detach();
     }
 
-    // Tunes AAudio's internal buffer up by one burst (capped at maxBursts_) if hardware xruns or
+    // Tunes AAudio's internal buffer up by one burst (capped at maxBursts) if hardware xruns or
     // PlaybackBuffer dry underruns occur, throttled to 10 Hz off the RT audio callback thread.
     void tuneBufferForXRuns(const uint32_t bufferTimesDry) noexcept {
-        if (stream_ == nullptr || burstFrames_ == 0) return;
+        if (stream_ == nullptr || !xrunTuner_.canEscalate()) return;
+        const int64_t nowMs = steadyNowMs();
+        if (!xrunTuner_.shouldPoll(nowMs)) return;
         const AAudio& a = aaudio();
-        if (currentBursts_ >= maxBursts_) return;
-        const auto now = std::chrono::steady_clock::now();
-        if (now - lastXRunCheck_ < XRUN_POLL_INTERVAL) return;
-        lastXRunCheck_ = now;
-        const int32_t xruns = a.getXRunCount != nullptr ? a.getXRunCount(stream_) : lastXRuns_;
-        const bool hadXRun = xruns > lastXRuns_;
-        const bool hadDry = bufferTimesDry > lastTimesDry_;
-        if (hadXRun || hadDry) {
-            if (hadXRun) lastXRuns_ = xruns;
-            if (hadDry) lastTimesDry_ = bufferTimesDry;
-            ++currentBursts_;
-            const int32_t target = static_cast<int32_t>(burstFrames_) * currentBursts_;
-            const int32_t cap = a.getBufferCapacityInFrames != nullptr
-                                    ? a.getBufferCapacityInFrames(stream_)
-                                    : target;
-            a.setBufferSizeInFrames(stream_, std::min(target, cap));
+        const int32_t xruns =
+            a.getXRunCount != nullptr ? a.getXRunCount(stream_) : xrunTuner_.lastXRuns();
+        const int32_t cap =
+            a.getBufferCapacityInFrames != nullptr ? a.getBufferCapacityInFrames(stream_) : 0;
+        if (const std::optional<int32_t> nextSize =
+                xrunTuner_.evaluate(nowMs, xruns, bufferTimesDry, cap)) {
+            a.setBufferSizeInFrames(stream_, *nextSize);
         }
     }
 
@@ -279,11 +272,7 @@ class AAudioOutput final : public SoundOutput {
     SoundCallbacks& callbacks_ = callbackPool().borrow();
     AAudioStream* stream_ = nullptr;
     uint32_t burstFrames_ = 0;
-    int32_t currentBursts_ = DEVICE_BURSTS;
-    int32_t maxBursts_ = MAX_DEVICE_BURSTS;
-    int32_t lastXRuns_ = 0;
-    uint32_t lastTimesDry_ = 0;
-    std::chrono::steady_clock::time_point lastXRunCheck_{};
+    AAudioXRunTuner xrunTuner_;
 };
 
 } // namespace

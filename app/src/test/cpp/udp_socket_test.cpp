@@ -120,3 +120,44 @@ TEST(UdpDestination, RefusesAnythingButAnIpv4Literal) {
     EXPECT_FALSE(dish_net::ipv4Destination("256.1.1.1", 1, out));
     EXPECT_FALSE(dish_net::ipv4Destination("", 1, out));
 }
+
+TEST(DiscoverySocket, BindsEphemeralPortAndReceivesSenderIpv4) {
+    uint16_t boundPort = 0;
+    const int rx = dish_net::openDiscoverySocket(0, 100, &boundPort);
+    ASSERT_GE(rx, 0);
+    ASSERT_GT(boundPort, 0U);
+
+    const int tx = dish_net::openSessionSocket();
+    ASSERT_GE(tx, 0);
+    sockaddr_in dst{};
+    ASSERT_TRUE(dish_net::ipv4Destination("127.0.0.1", static_cast<int>(boundPort), dst));
+
+    const Bytes payload{'h', 'e', 'l', 'l', 'o'};
+    ASSERT_EQ(dish_net::sendDatagram(tx, payload.data(), payload.size(), dst),
+              static_cast<ssize_t>(payload.size()));
+
+    uint8_t buf[64]{};
+    std::string senderIp;
+    const ssize_t n = dish_net::receiveDatagramFrom(rx, buf, sizeof(buf), senderIp);
+    ASSERT_EQ(n, static_cast<ssize_t>(payload.size()));
+    EXPECT_EQ(Bytes(buf, buf + n), payload);
+    EXPECT_EQ(senderIp, "127.0.0.1");
+
+    dish_net::closeSocket(tx);
+    dish_net::closeSocket(rx);
+}
+
+TEST(DiscoverySocket, TimesOutWhenNoDatagramArrives) {
+    uint16_t boundPort = 0;
+    const int rx = dish_net::openDiscoverySocket(0, 40, &boundPort);
+    ASSERT_GE(rx, 0);
+
+    uint8_t buf[64]{};
+    std::string senderIp = "stale";
+    const ssize_t n = dish_net::receiveDatagramFrom(rx, buf, sizeof(buf), senderIp);
+    EXPECT_EQ(n, -1);
+    EXPECT_TRUE(senderIp.empty());
+    EXPECT_TRUE(errno == EAGAIN || errno == EWOULDBLOCK) << "errno " << errno;
+
+    dish_net::closeSocket(rx);
+}

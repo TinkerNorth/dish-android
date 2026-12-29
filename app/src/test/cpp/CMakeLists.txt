@@ -176,6 +176,7 @@ target_link_libraries(message_tally_test PRIVATE GTest::gtest_main)
 # builders build and test host-side across their per-family translation units.
 set(USB_PARSER_SOURCES
     "${SATELLITE_CPP}/usb_parsers.cpp"
+    "${SATELLITE_CPP}/usb_parser_io.cpp"
     "${SATELLITE_CPP}/usb_parser_xbox.cpp"
     "${SATELLITE_CPP}/usb_parser_sony.cpp"
     "${SATELLITE_CPP}/usb_parser_nintendo.cpp"
@@ -282,6 +283,7 @@ target_link_libraries(audio_codec_test PRIVATE GTest::gtest_main opus)
 # Their socket calls go through udp_socket.h, POSIX on a POSIX host and Winsock through the
 # test-side udp_socket_windows.cpp on a Windows one.
 set(DISH_CORE_SOURCES
+    "${SATELLITE_CPP}/discovery_beacon.cpp"
     "${SATELLITE_CPP}/session_table.cpp"
     "${SATELLITE_CPP}/slot_table.cpp"
     "${SATELLITE_CPP}/send_path.cpp"
@@ -341,14 +343,46 @@ foreach(primitive_test mpmc_ring_test worker_wake_test)
     target_link_libraries(${primitive_test} PRIVATE GTest::gtest_main Threads::Threads)
 endforeach()
 
+# Pure lock-free Direct-USB feedback bypass router and rumble duration clamp (TSan-tested).
+add_executable(direct_feedback_router_test
+    direct_feedback_router_test.cpp
+)
+target_include_directories(direct_feedback_router_test PRIVATE "${SATELLITE_CPP}")
+target_compile_options(direct_feedback_router_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+target_link_libraries(direct_feedback_router_test PRIVATE GTest::gtest_main Threads::Threads)
+
 # send_path_test also holds the units to the bytes pinned in wire_vectors.h.
-foreach(unit_test udp_socket_test session_table_test send_path_test slot_table_test
-                  receive_path_test bridge_queue_test feedback_queue_test speaker_queue_test
-                  usb_device_table_test usb_output_test)
+foreach(unit_test udp_socket_test discovery_beacon_test session_table_test send_path_test
+                  slot_table_test receive_path_test bridge_queue_test feedback_queue_test
+                  speaker_queue_test usb_device_table_test usb_output_test)
     add_executable(${unit_test} ${unit_test}.cpp)
     target_compile_options(${unit_test} PRIVATE -Wall -Wextra -Wpedantic -Werror)
     target_link_libraries(${unit_test} PRIVATE GTest::gtest_main fake_satellite dish_core)
 endforeach()
+
+# Pure host-tested Direct-USB report pipeline (125 Hz IMU cap, Switch handshake, BLE scheduler,
+# JSON output, GIP acks, receiver slot links) and USB parser I/O over FakeUsbTransport.
+add_executable(usb_report_pipeline_test
+    usb_report_pipeline_test.cpp
+    "${SATELLITE_CPP}/usb_report_pipeline.cpp"
+    ${USB_PARSER_SOURCES}
+    "${SATELLITE_CPP}/usb_hid_descriptor.cpp"
+)
+target_include_directories(usb_report_pipeline_test PRIVATE "${SATELLITE_CPP}")
+target_compile_options(usb_report_pipeline_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+target_link_libraries(usb_report_pipeline_test PRIVATE GTest::gtest_main dish_core)
+dish_use_controller_tables(usb_report_pipeline_test)
+
+add_executable(usb_parser_io_test
+    usb_parser_io_test.cpp
+    ${USB_PARSER_SOURCES}
+    "${SATELLITE_CPP}/usb_hid_descriptor.cpp"
+    "${SATELLITE_CPP}/gamepad_input.cpp"
+)
+target_include_directories(usb_parser_io_test PRIVATE "${SATELLITE_CPP}")
+target_compile_options(usb_parser_io_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+target_link_libraries(usb_parser_io_test PRIVATE GTest::gtest_main)
+dish_use_controller_tables(usb_parser_io_test)
 
 # The byte-level assembly (shifts, masks, sign extension) at 0x00, 0x7F, 0x80 and 0xFF in every
 # position, across the wire encoders, both paths, the USB decoders and the HID descriptor reader.
@@ -380,14 +414,16 @@ set(SCREEN_SOURCES
     "${SATELLITE_CPP}/waiting_decoder.cpp"
     "${SATELLITE_CPP}/queue_output.cpp"
     "${SATELLITE_CPP}/moonlight_crypto.cpp"
-    "${SATELLITE_CPP}/moonlight_media.cpp"
+    "${SATELLITE_CPP}/moonlight_video_reassembler.cpp"
+    "${SATELLITE_CPP}/moonlight_audio_reassembler.cpp"
 )
 # The socket and its thread sleep on ppoll and an eventfd and read with recvmmsg, as Android can.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     list(APPEND SCREEN_SOURCES
         "${SATELLITE_CPP}/media_socket.cpp"
         "${SATELLITE_CPP}/media_receiver.cpp"
-        "${SATELLITE_CPP}/screen_viewer.cpp")
+        "${SATELLITE_CPP}/screen_viewer.cpp"
+        "${SATELLITE_CPP}/moonlight_viewer.cpp")
 endif()
 add_library(dish_screen STATIC ${SCREEN_SOURCES})
 add_library(dish_screen_lockstats STATIC ${SCREEN_SOURCES})
@@ -403,8 +439,8 @@ foreach(screen dish_screen dish_screen_lockstats)
 endforeach()
 set(SCREEN_UNIT_TESTS replay_window_test media_crypto_test screen_wire_test shard_rebuild_test
     spsc_ring_test stream_clock_test frame_store_test lane_receiver_test
-    sound_playback_test sound_callbacks_test picture_thread_test decoder_load_test
-    viewer_behind_test viewer_identity_test codec_keys_test
+    sound_playback_test sound_callbacks_test aaudio_xrun_tuner_test picture_thread_test
+    decoder_load_test viewer_behind_test viewer_identity_test codec_keys_test
     media_path_test waiting_decoder_test queue_output_test
     audio_resampler_test moonlight_media_test protocol7_wire_test)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -417,6 +453,14 @@ foreach(unit_test ${SCREEN_UNIT_TESTS})
     target_compile_options(${unit_test} PRIVATE -Wall -Wextra -Wpedantic -Werror)
     target_link_libraries(${unit_test} PRIVATE GTest::gtest_main dish_screen)
 endforeach()
+# Shared lock-free ViewerTable (screen_jni + moonlight_jni) verified under TSan and DISH_LOCK_STATS.
+add_executable(viewer_table_test viewer_table_test.cpp)
+set_target_properties(viewer_table_test PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+target_include_directories(viewer_table_test PRIVATE "${CMAKE_SOURCE_DIR}")
+target_compile_options(viewer_table_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+target_link_libraries(viewer_table_test PRIVATE GTest::gtest_main dish_screen_lockstats)
+list(APPEND SCREEN_UNIT_TESTS viewer_table_test)
+
 # The locks and the heap, thread by thread, over a whole stream.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(viewer_laws_test viewer_laws_test.cpp counted_heap.cpp)
@@ -424,6 +468,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_compile_options(viewer_laws_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
     target_link_libraries(viewer_laws_test PRIVATE GTest::gtest_main dish_screen_lockstats)
     list(APPEND SCREEN_UNIT_TESTS viewer_laws_test)
+
+    add_executable(moonlight_viewer_laws_test moonlight_viewer_laws_test.cpp counted_heap.cpp)
+    target_include_directories(moonlight_viewer_laws_test PRIVATE "${CMAKE_SOURCE_DIR}")
+    target_compile_options(moonlight_viewer_laws_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    target_link_libraries(moonlight_viewer_laws_test PRIVATE GTest::gtest_main dish_screen_lockstats)
+    list(APPEND SCREEN_UNIT_TESTS moonlight_viewer_laws_test)
 endif()
 
 # Deterministic parser fuzz corpus + mutation replay over HID descriptors, all USB/BLE controller
@@ -526,6 +576,8 @@ set(DISH_ALL_FIRST_PARTY_TARGETS
     mpmc_ring_test
     worker_wake_test
     udp_socket_test
+    discovery_beacon_test
+    direct_feedback_router_test
     session_table_test
     send_path_test
     slot_table_test
@@ -535,6 +587,8 @@ set(DISH_ALL_FIRST_PARTY_TARGETS
     speaker_queue_test
     usb_device_table_test
     usb_output_test
+    usb_report_pipeline_test
+    usb_parser_io_test
     byte_boundaries_test
     fuzz_corpus_test
     lock_laws_test
@@ -570,6 +624,8 @@ gtest_discover_tests(send_counter_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(message_tally_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(send_path_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(udp_socket_test DISCOVERY_MODE PRE_TEST)
+gtest_discover_tests(discovery_beacon_test DISCOVERY_MODE PRE_TEST)
+gtest_discover_tests(direct_feedback_router_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(session_table_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(slot_table_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(receive_path_test DISCOVERY_MODE PRE_TEST)
@@ -580,6 +636,8 @@ gtest_discover_tests(mpmc_ring_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(worker_wake_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(usb_device_table_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(usb_output_test DISCOVERY_MODE PRE_TEST)
+gtest_discover_tests(usb_report_pipeline_test DISCOVERY_MODE PRE_TEST)
+gtest_discover_tests(usb_parser_io_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(tracked_mutex_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(tracked_mutex_stats_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(lock_laws_test DISCOVERY_MODE PRE_TEST PROPERTIES RUN_SERIAL TRUE)
@@ -590,7 +648,8 @@ gtest_discover_tests(audio_codec_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(bridge_connection_ids_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(byte_boundaries_test DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(fuzz_corpus_test DISCOVERY_MODE PRE_TEST)
-set(SERIAL_SCREEN_TESTS media_loopback_test screen_viewer_test viewer_laws_test)
+set(SERIAL_SCREEN_TESTS media_loopback_test screen_viewer_test viewer_laws_test
+    moonlight_viewer_laws_test)
 foreach(unit_test ${SCREEN_UNIT_TESTS})
     if(unit_test IN_LIST SERIAL_SCREEN_TESTS)
         gtest_discover_tests(${unit_test} DISCOVERY_MODE PRE_TEST PROPERTIES RUN_SERIAL TRUE)

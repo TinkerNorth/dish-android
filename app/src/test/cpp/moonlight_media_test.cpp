@@ -110,12 +110,11 @@ TEST(MoonlightCrypto, MatchesFips197AndNistGcmTestVectors) {
                              0xdb, 0xad, 0xde, 0xca, 0xf8, 0x88};
     const uint8_t aad4[20] = {0xfe, 0xed, 0xfa, 0xce, 0xde, 0xad, 0xbe, 0xef, 0xfe, 0xed,
                               0xfa, 0xce, 0xde, 0xad, 0xbe, 0xef, 0xab, 0xad, 0xda, 0xd2};
-    const uint8_t pt4[60] = {0xd9, 0x31, 0x32, 0x25, 0xf8, 0x84, 0x06, 0xe5, 0xa5, 0x59,
-                             0x09, 0xc5, 0xaf, 0xf5, 0x26, 0x9a, 0x86, 0xa7, 0xa9, 0x53,
-                             0x15, 0x34, 0xf7, 0xda, 0x2e, 0x4c, 0x30, 0x3d, 0x8a, 0x31,
-                             0x8a, 0x72, 0x1c, 0x3c, 0x0c, 0x95, 0x95, 0x68, 0x09, 0x53,
-                             0x2f, 0xcf, 0x0e, 0x24, 0x49, 0xa6, 0xb5, 0x25, 0xb1, 0x6a,
-                             0xed, 0xf5, 0xaa, 0x0d, 0xe6, 0x57, 0xba, 0x63, 0x7b, 0x39};
+    const uint8_t pt4[60] = {
+        0xd9, 0x31, 0x32, 0x25, 0xf8, 0x84, 0x06, 0xe5, 0xa5, 0x59, 0x09, 0xc5, 0xaf, 0xf5, 0x26,
+        0x9a, 0x86, 0xa7, 0xa9, 0x53, 0x15, 0x34, 0xf7, 0xda, 0x2e, 0x4c, 0x30, 0x3d, 0x8a, 0x31,
+        0x8a, 0x72, 0x1c, 0x3c, 0x0c, 0x95, 0x95, 0x68, 0x09, 0x53, 0x2f, 0xcf, 0x0e, 0x24, 0x49,
+        0xa6, 0xb5, 0x25, 0xb1, 0x6a, 0xed, 0xf5, 0xaa, 0x0d, 0xe6, 0x57, 0xba, 0x63, 0x7b, 0x39};
     const uint8_t expectedCt4[60] = {
         0x42, 0x83, 0x1e, 0xc2, 0x21, 0x77, 0x74, 0x24, 0x4b, 0x72, 0x21, 0xb7, 0x84, 0xd0, 0xd4,
         0x9c, 0xe3, 0xaa, 0x21, 0x2f, 0x2c, 0x02, 0xa4, 0xe0, 0x35, 0xc1, 0x7e, 0x23, 0x29, 0xac,
@@ -155,7 +154,7 @@ TEST(MoonlightCrypto, ControlV2IvAndAudioCbcRoundtrip) {
 
     const uint8_t key[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
     Aes128Context ctx(key);
-    const uint8_t opus[23] = {0xF8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+    const uint8_t opus[23] = {0xF8, 1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11,
                               12,   13, 14, 15, 16, 17, 18, 19, 20, 21, 22};
     uint8_t cipher[64]{};
     size_t cipherLen = 0;
@@ -256,7 +255,8 @@ TEST(MoonlightMedia, VideoReassemblerRecoversTwoMissingShardsViaVandermondeFecAn
     EXPECT_EQ(rx.framesRepaired(), 1U);
 }
 
-TEST(MoonlightMedia, VideoReassemblerToleratesInterFrameReorderingAndCountsBurstLossWithoutStarvation) {
+TEST(MoonlightMedia,
+     VideoReassemblerToleratesInterFrameReorderingAndCountsBurstLossWithoutStarvation) {
     MoonlightVideoReassembler rx(0, 65536);
 
     const std::vector<uint8_t> s0 = {0x01, 0, 0, 0x01, 0, 0, 0, 0, 0x00, 0x00, 0x00, 0x01, 0x41};
@@ -266,7 +266,8 @@ TEST(MoonlightMedia, VideoReassemblerToleratesInterFrameReorderingAndCountsBurst
         static_cast<uint8_t>(uint32_t{NV_FLAG_SOF} | uint32_t{NV_FLAG_CONTAINS_PIC_DATA});
     const auto eofFlags =
         static_cast<uint8_t>(uint32_t{NV_FLAG_EOF} | uint32_t{NV_FLAG_CONTAINS_PIC_DATA});
-    // Frame 10 shard 0 arrives, then Frame 11 shard 0 arrives out of order before Frame 10 finishes.
+    // Frame 10 shard 0 arrives, then Frame 11 shard 0 arrives out of order before Frame 10
+    // finishes.
     const auto f10s0 = makeVideoPacket(1, 10, sofFlags, 0, 0, 0, 2, s0);
     const auto f11s0 = makeVideoPacket(2, 11, sofFlags, 0, 0, 0, 2, s0);
     const auto f10s1 = makeVideoPacket(3, 10, eofFlags, 0, 0, 1, 2, s1);
@@ -305,7 +306,8 @@ TEST(MoonlightMedia, AudioReassemblerDecryptsRecoversTwoPacketsViaRs64AndEmitsSt
 
     std::vector<std::vector<uint8_t>> cipherShards(4);
     for (uint16_t i = 0; i < 4; ++i) {
-        const uint8_t plain[12] = {0xFC, static_cast<uint8_t>(i + 1), 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
+        const uint8_t plain[12] = {0xFC, static_cast<uint8_t>(i + 1), 2, 3, 4, 5, 6, 7, 8, 9, 10,
+                                   11};
         uint8_t iv[16]{};
         buildAudioIv(riKeyId, static_cast<uint16_t>(100 + i), iv);
         cipherShards[i].resize(16);
@@ -347,9 +349,7 @@ TEST(MoonlightMedia, AudioReassemblerDecryptsRecoversTwoPacketsViaRs64AndEmitsSt
         memcpy(fecPkt.data() + RTP_BASE_HEADER_BYTES + AUDIO_FEC_HEADER_BYTES, parity[pIdx].data(),
                16);
         rx.pushPacket(fecPkt.data(), fecPkt.size(), emit);
-        if (pIdx == 0) {
-            EXPECT_EQ(received.size(), 1U);
-        }
+        if (pIdx == 0) { EXPECT_EQ(received.size(), 1U); }
     }
 
     ASSERT_EQ(received.size(), 4U);
@@ -358,4 +358,202 @@ TEST(MoonlightMedia, AudioReassemblerDecryptsRecoversTwoPacketsViaRs64AndEmitsSt
         EXPECT_EQ(received[i].second, static_cast<uint8_t>(i + 1));
     }
     EXPECT_EQ(rx.packetsRecovered(), 2U);
+}
+
+TEST(MoonlightMedia, BuildNatPingAndDetectKeyframesForHevcAndAv1) {
+    const uint8_t payload[PING_PAYLOAD_BYTES] = {0, 1, 2,  3,  4,  5,  6,  7,
+                                                 8, 9, 10, 11, 12, 13, 14, 15};
+    uint8_t ping[PING_PAYLOAD_BYTES + 4]{};
+    buildNatPing(payload, 0x11223344U, ping);
+    EXPECT_EQ(memcmp(ping, payload, PING_PAYLOAD_BYTES), 0);
+    EXPECT_EQ(dish_bits::loadLe32(ping + PING_PAYLOAD_BYTES), 0x11223344U);
+
+    // HEVC VPS NAL (type 32 -> byte (32 << 1) = 0x40) after Annex-B start code.
+    const uint8_t hevcIdr[] = {0x00, 0x00, 0x00, 0x01, 0x40, 0x01};
+    const uint8_t hevcTrail[] = {0x00, 0x00, 0x00, 0x01, 0x02, 0x01};
+    EXPECT_TRUE(detectKeyframe(hevcIdr, sizeof(hevcIdr), 1, false));
+    EXPECT_FALSE(detectKeyframe(hevcTrail, sizeof(hevcTrail), 1, false));
+
+    // AV1 Sequence Header OBU (type 1 -> (1 << 3) = 0x08, forbidden bit 0).
+    const uint8_t av1SeqHdr[] = {0x0A, 0x04, 0x00};
+    const uint8_t av1Frame[] = {0x32, 0x04, 0x00};
+    EXPECT_TRUE(detectKeyframe(av1SeqHdr, sizeof(av1SeqHdr), 2, false));
+    EXPECT_FALSE(detectKeyframe(av1Frame, sizeof(av1Frame), 2, false));
+    EXPECT_FALSE(detectKeyframe(nullptr, 0, 0, false));
+}
+
+TEST(MoonlightMedia, VideoReassemblerSupportsMultiBlockAndDirectPushPacketInto) {
+    MoonlightVideoReassembler rx(0, 65536, false);
+    std::vector<uint8_t> callerDst(4096, 0);
+
+    const std::vector<uint8_t> b0s0 = {0x00, 0x00, 0x00, 0x01, 0x65, 0x11, 0x22, 0x33};
+    const std::vector<uint8_t> b1s0 = {0x44, 0x55, 0x66, 0x77};
+
+    const auto p0 =
+        makeVideoPacket(1, 5, NV_FLAG_SOF | NV_FLAG_CONTAINS_PIC_DATA, 0, 1, 0, 1, b0s0);
+    const auto p1 =
+        makeVideoPacket(2, 5, NV_FLAG_EOF | NV_FLAG_CONTAINS_PIC_DATA, 1, 1, 0, 1, b1s0);
+
+    VideoFrameOutput out{};
+    EXPECT_FALSE(rx.pushPacketInto(p0.data(), p0.size(), callerDst.data(), callerDst.size(), out));
+    ASSERT_TRUE(rx.pushPacketInto(p1.data(), p1.size(), callerDst.data(), callerDst.size(), out));
+    EXPECT_EQ(out.frameIndex, 5U);
+    EXPECT_EQ(out.bytes, callerDst.data());
+    EXPECT_TRUE(out.keyframe);
+    EXPECT_FALSE(out.repaired);
+    ASSERT_EQ(out.len, b0s0.size() + b1s0.size());
+    EXPECT_EQ(memcmp(out.bytes, b0s0.data(), b0s0.size()), 0);
+    EXPECT_EQ(memcmp(out.bytes + b0s0.size(), b1s0.data(), b1s0.size()), 0);
+
+    // Older frame is ignored after completion; reset() clears history so frame 1 is accepted again.
+    EXPECT_FALSE(rx.pushPacketInto(p0.data(), p0.size(), callerDst.data(), callerDst.size(), out));
+    rx.reset();
+    const auto pFresh = makeVideoPacket(3, 1, NV_FLAG_SOF | NV_FLAG_EOF | NV_FLAG_CONTAINS_PIC_DATA,
+                                        0, 0, 0, 1, b0s0);
+    ASSERT_TRUE(
+        rx.pushPacketInto(pFresh.data(), pFresh.size(), callerDst.data(), callerDst.size(), out));
+    EXPECT_EQ(out.frameIndex, 1U);
+}
+
+TEST(MoonlightMedia, AudioReassemblerRecoversWhenParityArrivesBeforeDataAndFlushesUnrecoveredTail) {
+    MoonlightAudioReassembler rx;
+    const std::vector<std::vector<uint8_t>> plainShards = {
+        {0xF8, 0x10, 0x01, 0x02},
+        {0xF8, 0x20, 0x03, 0x04},
+        {0xF8, 0x30, 0x05, 0x06},
+        {0xF8, 0x40, 0x07, 0x08},
+    };
+    const auto parity = encodeSystematicParity(plainShards, 2);
+
+    std::vector<std::pair<uint16_t, uint8_t>> emitted;
+    const auto emit = [&](const AudioPacketOutput& pkt) {
+        emitted.emplace_back(pkt.seq, pkt.opusBytes[1]);
+    };
+
+    // Deliver parity 0 FIRST (before any data packets of group 200), then shards 1, 2, 3 (shard 0
+    // missing) -> must recover shard 0 and emit 200..203 strictly in order.
+    std::vector<uint8_t> fec0(RTP_BASE_HEADER_BYTES + AUDIO_FEC_HEADER_BYTES + 4, 0);
+    fec0[0] = 0x80;
+    fec0[1] = RTP_PT_AUDIO_FEC;
+    fec0[RTP_BASE_HEADER_BYTES + 0] = 0;
+    fec0[RTP_BASE_HEADER_BYTES + 1] = RTP_PT_AUDIO_OPUS;
+    dish_bits::storeBe16(fec0.data() + RTP_BASE_HEADER_BYTES + 2, 200);
+    memcpy(fec0.data() + RTP_BASE_HEADER_BYTES + AUDIO_FEC_HEADER_BYTES, parity[0].data(), 4);
+    rx.pushPacket(fec0.data(), fec0.size(), emit);
+    EXPECT_TRUE(emitted.empty());
+
+    for (const uint16_t i : {uint16_t{1}, uint16_t{2}, uint16_t{3}}) {
+        std::vector<uint8_t> pkt(RTP_BASE_HEADER_BYTES + 4, 0);
+        pkt[0] = 0x80;
+        pkt[1] = RTP_PT_AUDIO_OPUS;
+        dish_bits::storeBe16(pkt.data() + 2, static_cast<uint16_t>(200 + i));
+        memcpy(pkt.data() + RTP_BASE_HEADER_BYTES, plainShards[i].data(), 4);
+        rx.pushPacket(pkt.data(), pkt.size(), emit);
+    }
+    ASSERT_EQ(emitted.size(), 4U);
+    EXPECT_EQ(emitted[0], std::make_pair(uint16_t{200}, uint8_t{0x10}));
+    EXPECT_EQ(emitted[3], std::make_pair(uint16_t{203}, uint8_t{0x40}));
+    EXPECT_EQ(rx.packetsRecovered(), 1U);
+
+    // Next group 204 arrives with only shard 2 (unrecovered gap at 204, 205) -> flush() emits 206.
+    emitted.clear();
+    std::vector<uint8_t> tail(RTP_BASE_HEADER_BYTES + 4, 0);
+    tail[0] = 0x80;
+    tail[1] = RTP_PT_AUDIO_OPUS;
+    dish_bits::storeBe16(tail.data() + 2, 206);
+    memcpy(tail.data() + RTP_BASE_HEADER_BYTES, plainShards[2].data(), 4);
+    rx.pushPacket(tail.data(), tail.size(), emit);
+    EXPECT_TRUE(emitted.empty());
+    rx.flush(emit);
+    ASSERT_EQ(emitted.size(), 1U);
+    EXPECT_EQ(emitted[0], std::make_pair(uint16_t{206}, uint8_t{0x30}));
+}
+
+TEST(MoonlightMedia, ParseVideoHeaderRejectsMalformedAndSupportsCsrcAndRtpExtension) {
+    VideoPacketHeader hdr{};
+    EXPECT_FALSE(parseVideoPacketHeader(nullptr, 0, hdr));
+    std::vector<uint8_t> shortPkt(20, 0);
+    shortPkt[0] = 0x80;
+    EXPECT_FALSE(parseVideoPacketHeader(shortPkt.data(), shortPkt.size(), hdr));
+
+    // Wrong RTP version (V=1 instead of V=2).
+    std::vector<uint8_t> badVer(40, 0);
+    badVer[0] = 0x40;
+    EXPECT_FALSE(parseVideoPacketHeader(badVer.data(), badVer.size(), hdr));
+
+    // Valid packet with V=2, CC=1 (4 bytes CSRC), X=1 (4 bytes NV padding) -> nvOffset == 20.
+    std::vector<uint8_t> withCsrc(20 + NV_VIDEO_PACKET_BYTES + 8, 0);
+    withCsrc[0] = 0x91;
+    dish_bits::storeBe16(withCsrc.data() + 2, 0x0123);
+    dish_bits::storeLe32(withCsrc.data() + 20 + 4, 77U);
+    ASSERT_TRUE(parseVideoPacketHeader(withCsrc.data(), withCsrc.size(), hdr));
+    EXPECT_EQ(hdr.nvOffset, 20U);
+    EXPECT_EQ(hdr.payloadOffset, 20U + NV_VIDEO_PACKET_BYTES);
+    EXPECT_EQ(hdr.rtpSeq, 0x0123U);
+    EXPECT_EQ(hdr.frameIndex, 77U);
+}
+
+TEST(MoonlightMedia, SystematicVandermondeRejectsInvalidDimensions) {
+    uint8_t buf[64]{};
+    EXPECT_FALSE(buildSystematicVandermondeParity(0, 1, buf));
+    EXPECT_FALSE(buildSystematicVandermondeParity(4, 0, buf));
+    EXPECT_FALSE(buildSystematicVandermondeParity(4, 2, nullptr));
+    EXPECT_FALSE(buildSystematicVandermondeParity(200, 60, buf)); // > 256 total
+    EXPECT_FALSE(buildSystematicVandermondeParity(4, MAX_VIDEO_PARITY_SHARDS + 1, buf));
+}
+
+TEST(MoonlightMedia, AudioReassemblerHandlesUint16SequenceWraparound) {
+    MoonlightAudioReassembler rx;
+    std::vector<uint16_t> seqs;
+    const auto emit = [&](const AudioPacketOutput& pkt) { seqs.push_back(pkt.seq); };
+
+    const uint16_t order[] = {65532, 65533, 65534, 65535, 0, 1, 2, 3};
+    for (const uint16_t s : order) {
+        std::vector<uint8_t> pkt(RTP_BASE_HEADER_BYTES + 4, 0);
+        pkt[0] = 0x80;
+        pkt[1] = RTP_PT_AUDIO_OPUS;
+        dish_bits::storeBe16(pkt.data() + 2, s);
+        pkt[RTP_BASE_HEADER_BYTES] = 0xF8;
+        rx.pushPacket(pkt.data(), pkt.size(), emit);
+    }
+    ASSERT_EQ(seqs.size(), 8U);
+    EXPECT_EQ(seqs[3], 65535U);
+    EXPECT_EQ(seqs[4], 0U);
+    EXPECT_EQ(seqs[7], 3U);
+}
+
+TEST(MoonlightMedia, VideoReassemblerEvictsOldestIncompleteSlotOnThirdFrame) {
+    MoonlightVideoReassembler rx(0, 65536);
+    const std::vector<uint8_t> s0 = {0x00, 0x00, 0x00, 0x01, 0x41, 0xAA, 0xBB, 0xCC};
+    const auto f1 = makeVideoPacket(1, 1, NV_FLAG_SOF | NV_FLAG_CONTAINS_PIC_DATA, 0, 0, 0, 2, s0);
+    const auto f2 = makeVideoPacket(2, 2, NV_FLAG_SOF | NV_FLAG_CONTAINS_PIC_DATA, 0, 0, 0, 2, s0);
+    const auto f3 = makeVideoPacket(3, 3, NV_FLAG_SOF | NV_FLAG_CONTAINS_PIC_DATA, 0, 0, 0, 2, s0);
+
+    VideoFrameOutput out{};
+    EXPECT_FALSE(rx.pushPacket(f1.data(), f1.size(), out));
+    EXPECT_FALSE(rx.pushPacket(f2.data(), f2.size(), out));
+    EXPECT_FALSE(rx.pollLossFeedback().hasLoss);
+
+    // Frame 3 evicts incomplete frame 1 from the 2-slot active window and records 1 lost frame.
+    EXPECT_FALSE(rx.pushPacket(f3.data(), f3.size(), out));
+    const LossFeedback fb = rx.pollLossFeedback();
+    EXPECT_TRUE(fb.hasLoss);
+    EXPECT_TRUE(fb.needsIdr);
+    EXPECT_EQ(fb.startFrame, 1U);
+    EXPECT_EQ(fb.endFrame, 1U);
+    EXPECT_EQ(rx.framesLost(), 1U);
+}
+
+TEST(MoonlightMedia, AudioReassemblerIgnoresUnknownPayloadTypesAndShortPackets) {
+    MoonlightAudioReassembler rx;
+    int count = 0;
+    const auto emit = [&](const AudioPacketOutput&) { ++count; };
+
+    rx.pushPacket(nullptr, 0, emit);
+    const uint8_t shortPkt[4] = {0x80, RTP_PT_AUDIO_OPUS, 0, 0};
+    rx.pushPacket(shortPkt, sizeof(shortPkt), emit);
+    const uint8_t wrongPt[16] = {0x80, 96, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4};
+    rx.pushPacket(wrongPt, sizeof(wrongPt), emit);
+    rx.flush(emit);
+    EXPECT_EQ(count, 0);
 }
