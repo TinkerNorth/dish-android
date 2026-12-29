@@ -6,7 +6,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
-import dagger.hilt.android.qualifiers.ApplicationContext
+import com.tinkernorth.dish.di.USER_PREFERENCES_NAME
+import com.tinkernorth.dish.di.UserPrefs
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -24,12 +25,11 @@ data class UpdatePreferences(
 class UpdatePreferenceStore
     @Inject
     constructor(
-        @ApplicationContext context: Context,
+        @UserPrefs private val prefs: SharedPreferences,
     ) : AbstractStateSource<UpdatePreferences>(
-            initialState = readInitialUpdatePreferences(context),
+            initialState = readInitialUpdatePreferences(prefs),
         ) {
-        private val prefs: SharedPreferences =
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        internal constructor(context: Context) : this(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE))
 
         fun setChecksEnabled(enabled: Boolean) {
             prefs.edit { putBoolean(KEY_CHECKS_ENABLED, enabled) }
@@ -49,7 +49,7 @@ class UpdatePreferenceStore
         }
 
         companion object {
-            const val PREFS_NAME = "user_preferences"
+            const val PREFS_NAME = USER_PREFERENCES_NAME
             const val KEY_CHECKS_ENABLED = "updates_check_enabled"
             const val KEY_SKIPPED_VERSION = "updates_skipped_version"
             const val KEY_LAST_CHECK_UTC_MS = "updates_last_check_utc_ms"
@@ -57,9 +57,8 @@ class UpdatePreferenceStore
         }
     }
 
-private fun readInitialUpdatePreferences(context: Context): UpdatePreferences {
-    val prefs = context.getSharedPreferences(UpdatePreferenceStore.PREFS_NAME, Context.MODE_PRIVATE)
-    return UpdatePreferences(
+private fun readInitialUpdatePreferences(prefs: SharedPreferences): UpdatePreferences =
+    UpdatePreferences(
         checksEnabled =
             prefs.getBoolean(
                 UpdatePreferenceStore.KEY_CHECKS_ENABLED,
@@ -67,4 +66,3 @@ private fun readInitialUpdatePreferences(context: Context): UpdatePreferences {
             ),
         skippedVersion = prefs.getString(UpdatePreferenceStore.KEY_SKIPPED_VERSION, "").orEmpty(),
     )
-}

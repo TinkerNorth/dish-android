@@ -93,11 +93,13 @@ class AppArtRepositoryTest {
                 val offline = engine.load("pc-1", "game-1", "cover", expectedEtag = null)
                 assertArrayEquals(fakePng, offline)
 
-                // Updated ETag replaces cached bytes.
+                // Updated ETag replaces cached bytes atomically without leaving .tmp/.new files behind.
                 mem.clear()
                 transport.reply = AppArtFetchResult(HttpURLConnection.HTTP_OK, fakePngV2, "\"v2\"")
                 val refreshed = engine.load("pc-1", "game-1", "cover", expectedEtag = "\"v2\"")
                 assertArrayEquals(fakePngV2, refreshed)
+                val leftovers = dir.listFiles()?.filter { it.name.endsWith(".tmp") || it.name.endsWith(".new") }.orEmpty()
+                assertEquals(emptyList<String>(), leftovers.map { it.name })
 
                 // evictHost wipes cached files for that host.
                 engine.evictHost("pc-1")

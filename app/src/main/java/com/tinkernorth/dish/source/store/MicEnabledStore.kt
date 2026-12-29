@@ -6,7 +6,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
-import dagger.hilt.android.qualifiers.ApplicationContext
+import com.tinkernorth.dish.di.USER_PREFERENCES_NAME
+import com.tinkernorth.dish.di.UserPrefs
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -19,10 +20,9 @@ import javax.inject.Singleton
 class MicEnabledStore
     @Inject
     constructor(
-        @ApplicationContext context: Context,
-    ) : AbstractStateSource<Map<String, Boolean>>(initialState = readSlotFlags(context, PREFIX)) {
-        private val prefs: SharedPreferences =
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        @UserPrefs private val prefs: SharedPreferences,
+    ) : AbstractStateSource<Map<String, Boolean>>(initialState = readSlotFlags(prefs, PREFIX)) {
+        internal constructor(context: Context) : this(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE))
 
         fun setEnabled(
             slotId: String,
@@ -37,7 +37,7 @@ class MicEnabledStore
 
         companion object {
             const val DEFAULT_ENABLED: Boolean = false
-            private const val PREFS_NAME = "user_preferences"
+            private const val PREFS_NAME = USER_PREFERENCES_NAME
             private const val PREFIX = "mic_enabled:"
         }
     }

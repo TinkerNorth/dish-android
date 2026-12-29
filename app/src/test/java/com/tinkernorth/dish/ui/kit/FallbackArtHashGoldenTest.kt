@@ -44,10 +44,21 @@ class FallbackArtHashGoldenTest {
     }
 
     @Test
-    fun `fallbackMonogramFor extracts grapheme-safe 1-2 char monograms skipping leading articles`() {
-        assertEquals("W3", fallbackMonogramFor("The Witcher 3"))
-        assertEquals("NA", fallbackMonogramFor("NieR:Automata"))
-        assertEquals("HA", fallbackMonogramFor("Hades"))
-        assertEquals("?", fallbackMonogramFor("   "))
+    fun `fallbackMonogramFor matches all canonical cross-fleet golden vectors`() {
+        val vectors =
+            listOf(
+                "The Witcher 3" to "W3",
+                "Half-Life 2" to "H2",
+                "A Plague Tale" to "PT",
+                "Cyberpunk" to "CY",
+                "Hades" to "HA",
+                "Portal" to "PO",
+                "The Matrix" to "MA",
+                "X" to "X",
+                "   " to "?",
+            )
+        for ((title, expected) in vectors) {
+            assertEquals("Monogram mismatch for '$title'", expected, fallbackMonogramFor(title))
+        }
     }
 }

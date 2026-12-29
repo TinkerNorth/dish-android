@@ -3,9 +3,7 @@
 
 package com.tinkernorth.dish.source.store
 
-import android.content.Context
-
-private const val SLOT_FLAG_PREFS = "user_preferences"
+import android.content.SharedPreferences
 
 // The per-slot toggles live side by side in one prefs file, each family behind its own prefix.
 internal fun slotFlagKey(
@@ -15,13 +13,12 @@ internal fun slotFlagKey(
 
 // Every entry under [prefix]; an entry of another type is not a toggle and is left out.
 internal fun readSlotFlags(
-    context: Context,
+    prefs: SharedPreferences?,
     prefix: String,
 ): Map<String, Boolean> {
+    if (prefs == null) return emptyMap()
     val entries =
-        context
-            .getSharedPreferences(SLOT_FLAG_PREFS, Context.MODE_PRIVATE)
-            .all
+        prefs.all
             .asSequence()
             .filter { it.key.startsWith(prefix) && it.value is Boolean }
             .associate { it.key.removePrefix(prefix) to (it.value as Boolean) }

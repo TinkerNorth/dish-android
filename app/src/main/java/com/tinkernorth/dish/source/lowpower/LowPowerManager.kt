@@ -2,56 +2,37 @@
 
 package com.tinkernorth.dish.source.lowpower
 
-import android.os.CountDownTimer
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
-import android.view.View
-import android.view.Window
-import android.widget.LinearLayout
-import android.widget.TextView
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
-import java.util.Locale
-
-// The pre-dim countdown; countdownSecondsShown says what each tick reads.
-private class DimCountdown(
-    seconds: Int,
-    private val label: android.widget.TextView,
-    private val onFinished: () -> Unit,
-) : CountDownTimer(seconds * MS_PER_SECOND, MS_PER_SECOND) {
-    override fun onTick(millisUntilFinished: Long) {
-        val secondsRemaining = countdownSecondsShown(millisUntilFinished)
-        label.text = String.format(Locale.getDefault(), "%d", secondsRemaining)
-    }
-
-    override fun onFinish() = onFinished()
-}
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 class LowPowerManager(
-    private val window: Window,
+    private val scope: CoroutineScope,
     private val uptimeMs: () -> Long = SystemClock::uptimeMillis,
 ) : AbstractStateSource<LowPowerManager.State>(State.IDLE) {
-    data class Views(
-        val llCountdownBanner: LinearLayout,
-        val tvCountdownSeconds: TextView,
-        val llStreamingHint: LinearLayout,
+    enum class State { IDLE, COUNTDOWN, ACTIVE }
+
+    data class ChromeState(
+        val phase: State = State.IDLE,
+        val countdownSeconds: Int = 0,
+        val showStreamingHint: Boolean = false,
     )
 
-    var views: Views? = null
-
-    enum class State { IDLE, COUNTDOWN, ACTIVE }
+    private val _chrome = MutableStateFlow(ChromeState())
+    val chrome: StateFlow<ChromeState> = _chrome.asStateFlow()
 
     private var isStreaming = false
     private var dimsEnabled = false
     private var streamingHintSuppressed = false
     private var inactivityDelayMs: Long? = INACTIVITY_DELAY_MS
     private var lastIdleResetAtMs = Long.MIN_VALUE
-
-    private var savedBrightness = -1f
-    private val inactivityHandler = Handler(Looper.getMainLooper())
-    private var countdownTimer: CountDownTimer? = null
-
-    private val inactivityRunnable = Runnable { startCountdown() }
+    private var timerJob: Job? = null
 
     fun setInactivityDelayMs(delayMs: Long?) {
         inactivityDelayMs = delayMs
@@ -64,16 +45,14 @@ class LowPowerManager(
     /** Suppresses the legacy XML streaming pill on screens whose Compose chrome owns session actions. */
     fun suppressStreamingHint() {
         streamingHintSuppressed = true
-        views?.llStreamingHint?.visibility = View.GONE
+        publishChrome()
     }
 
     /** Manually enters the OLED dim overlay right away (e.g. from the session bar's Dim button). */
     fun dimNow() {
         if (!isStreaming) return
-        inactivityHandler.removeCallbacks(inactivityRunnable)
-        countdownTimer?.cancel()
-        countdownTimer = null
-        enter()
+        stopTimer()
+        updatePhase(State.ACTIVE)
     }
 
     fun onLockStateChanged(
@@ -88,24 +67,16 @@ class LowPowerManager(
         } else if (!active) {
             cancel()
         }
-        applyStreamingHintVisibility()
+        publishChrome()
     }
 
     fun onUserInteraction() {
         when (state.value) {
-            State.ACTIVE -> {
+            State.ACTIVE, State.COUNTDOWN -> {
                 lastIdleResetAtMs = Long.MIN_VALUE
-                exit()
+                stopTimer()
+                updatePhase(State.IDLE)
                 resetInactivityTimer()
-            }
-            State.COUNTDOWN -> {
-                lastIdleResetAtMs = Long.MIN_VALUE
-                countdownTimer?.cancel()
-                countdownTimer = null
-                views?.llCountdownBanner?.visibility = View.GONE
-                setState(State.IDLE)
-                resetInactivityTimer()
-                applyStreamingHintVisibility()
             }
             State.IDLE -> {
                 val now = uptimeMs()
@@ -122,71 +93,51 @@ class LowPowerManager(
     // lifecycle observer, so it deliberately does not override onStop.
     fun cancel() {
         lastIdleResetAtMs = Long.MIN_VALUE
-        inactivityHandler.removeCallbacks(inactivityRunnable)
-        exit()
-    }
-
-    private fun resetInactivityTimer() {
-        inactivityHandler.removeCallbacks(inactivityRunnable)
-        val delay = inactivityDelayMs ?: return
-        if (state.value == State.IDLE) {
-            inactivityHandler.postDelayed(inactivityRunnable, delay)
+        stopTimer()
+        if (state.value != State.IDLE) {
+            updatePhase(State.IDLE)
         }
     }
 
-    private fun startCountdown() {
-        val v = views ?: return
-        setState(State.COUNTDOWN)
-        v.llCountdownBanner.visibility = View.VISIBLE
-        applyStreamingHintVisibility()
-        v.tvCountdownSeconds.text = String.format(Locale.getDefault(), "%d", COUNTDOWN_SECONDS)
-        countdownTimer?.cancel()
-        countdownTimer = DimCountdown(COUNTDOWN_SECONDS, v.tvCountdownSeconds, ::enter).start()
+    private fun stopTimer() {
+        timerJob?.cancel()
+        timerJob = null
     }
 
-    private fun enter() {
-        setState(State.ACTIVE)
-        val v = views ?: return
-        v.llCountdownBanner.visibility = View.GONE
-        applyStreamingHintVisibility()
-        val lp = window.attributes
-        savedBrightness = lp.screenBrightness
-        lp.screenBrightness = MIN_BRIGHTNESS
-        window.attributes = lp
+    private fun resetInactivityTimer() {
+        stopTimer()
+        val delayMs = inactivityDelayMs ?: return
+        if (!dimsEnabled || state.value != State.IDLE) return
+        timerJob =
+            scope.launch {
+                delay(delayMs)
+                for (remaining in COUNTDOWN_SECONDS downTo 1) {
+                    updatePhase(State.COUNTDOWN, countdownSeconds = remaining)
+                    delay(MS_PER_SECOND)
+                }
+                updatePhase(State.ACTIVE)
+            }
     }
 
-    private fun exit() {
-        if (state.value == State.IDLE) return
-        setState(State.IDLE)
-        countdownTimer?.cancel()
-        countdownTimer = null
-        views?.llCountdownBanner?.visibility = View.GONE
-        val lp = window.attributes
-        lp.screenBrightness = if (savedBrightness >= 0) savedBrightness else -1f
-        window.attributes = lp
-        savedBrightness = -1f
-        applyStreamingHintVisibility()
+    private fun updatePhase(
+        phase: State,
+        countdownSeconds: Int = 0,
+    ) {
+        setState(phase)
+        publishChrome(countdownSeconds)
     }
 
-    private fun applyStreamingHintVisibility() {
-        val v = views ?: return
-        v.llStreamingHint.visibility =
-            if (!streamingHintSuppressed && isStreaming && state.value == State.IDLE) View.VISIBLE else View.GONE
+    private fun publishChrome(countdownSeconds: Int = _chrome.value.countdownSeconds) {
+        val phase = state.value
+        val showHint = !streamingHintSuppressed && isStreaming && phase == State.IDLE
+        val seconds = if (phase == State.COUNTDOWN) countdownSeconds else 0
+        _chrome.value = ChromeState(phase = phase, countdownSeconds = seconds, showStreamingHint = showHint)
     }
 
     companion object {
-        private const val INACTIVITY_DELAY_MS = 15_000L
+        internal const val INACTIVITY_DELAY_MS = 15_000L
         internal const val INTERACTION_DEBOUNCE_MS = 500L
-        private const val COUNTDOWN_SECONDS = 5
-        private const val MIN_BRIGHTNESS = 0.01f
+        internal const val COUNTDOWN_SECONDS = 5
+        internal const val MS_PER_SECOND = 1_000L
     }
-}
-
-private const val MS_PER_SECOND = 1000L
-
-// Counts the second in progress: a tick lands just after its whole second (4999 ms left reads
-// "5", 999 ms reads "1"), and one landing exactly on it (3000 ms) already reads the next up, "4".
-internal fun countdownSecondsShown(millisUntilFinished: Long): Long {
-    val wholeSecondsLeft = millisUntilFinished / MS_PER_SECOND
-    return wholeSecondsLeft + 1
 }

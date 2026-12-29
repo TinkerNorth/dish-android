@@ -25,6 +25,7 @@ import com.tinkernorth.dish.composer.ConnectionCoordinator
 import com.tinkernorth.dish.composer.MicIndicatorCoordinator
 import com.tinkernorth.dish.composer.PlayComposer
 import com.tinkernorth.dish.databinding.OverlayLowPowerBinding
+import com.tinkernorth.dish.databinding.OverlayLowPowerChipBinding
 import com.tinkernorth.dish.source.lowpower.LowPowerManager
 import com.tinkernorth.dish.source.lowpower.LowPowerSignal
 import kotlinx.coroutines.coroutineScope
@@ -41,6 +42,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import java.util.Locale
 import javax.inject.Inject
 import kotlin.coroutines.resume
 
@@ -55,9 +57,10 @@ class LowPowerDims
     ) {
         fun attach(
             activity: AppCompatActivity,
-            lowPower: StateFlow<LowPowerManager.State>,
+            rootView: View,
+            lowPowerChrome: StateFlow<LowPowerManager.ChromeState>,
         ): LowPowerDim =
-            LowPowerDim(activity, lowPower, signal, play, hub, mic)
+            LowPowerDim(activity, rootView, lowPowerChrome, signal, play, hub, mic)
                 .also { it.install() }
     }
 
@@ -71,7 +74,8 @@ class LowPowerDims
  */
 class LowPowerDim internal constructor(
     private val activity: AppCompatActivity,
-    private val lowPower: StateFlow<LowPowerManager.State>,
+    rootView: View,
+    private val lowPowerChrome: StateFlow<LowPowerManager.ChromeState>,
     private val signal: LowPowerSignal,
     private val play: PlayComposer,
     private val hub: ConnectionCoordinator,
@@ -79,6 +83,7 @@ class LowPowerDim internal constructor(
 ) {
     private val content = activity.findViewById<ViewGroup>(android.R.id.content)
     private val dim = OverlayLowPowerBinding.inflate(activity.layoutInflater, content, true)
+    private val chip = OverlayLowPowerChipBinding.bind(rootView)
 
     // Android shares one copy of the dot's shape between every status dot that has not asked for
     // its own, so a colour set on the shared one would follow into the dots drawn after it.
@@ -95,20 +100,28 @@ class LowPowerDim internal constructor(
         ViewGroupCompat.installCompatInsetsDispatch(content)
         ViewCompat.setOnApplyWindowInsetsListener(dim.root, ::keepClearOfTheEdges)
         ViewCompat.requestApplyInsets(dim.root)
-        lowPower.onEach(::tellTheProcess).launchIn(activity.lifecycleScope)
+        lowPowerChrome.onEach(::applyChrome).launchIn(activity.lifecycleScope)
         activity.lifecycleScope.launch {
             activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                lowPower.map(::isDim).distinctUntilChanged().collectLatest(::dimWhileOn)
+                lowPowerChrome.map { isDim(it.phase) }.distinctUntilChanged().collectLatest(::dimWhileOn)
             }
         }
     }
 
-    private fun tellTheProcess(state: LowPowerManager.State) = signal.setActive(isDim(state))
+    private fun applyChrome(chrome: LowPowerManager.ChromeState) {
+        signal.setActive(isDim(chrome.phase))
+        chip.llCountdownBanner.isVisible = chrome.phase == LowPowerManager.State.COUNTDOWN
+        if (chrome.countdownSeconds > 0) {
+            chip.tvCountdownSeconds.text = String.format(Locale.getDefault(), "%d", chrome.countdownSeconds)
+        }
+        chip.llStreamingHint.isVisible = chrome.showStreamingHint
+    }
 
     private suspend fun dimWhileOn(isOn: Boolean) {
         if (!isOn) return
         val bars = barsAsTheyAre()
         val beneath = whatIsBeneath()
+        val savedBrightness = activity.window.attributes.screenBrightness
         hideTheScreen(beneath)
         try {
             coroutineScope {
@@ -116,7 +129,7 @@ class LowPowerDim internal constructor(
                 launch { drift() }
             }
         } finally {
-            giveTheScreenBack(bars, beneath)
+            giveTheScreenBack(bars, beneath, savedBrightness)
         }
     }
 
@@ -139,6 +152,7 @@ class LowPowerDim internal constructor(
         ViewCompat.getRootWindowInsets(dim.root)?.let { applyEdgeClearance(dim.root, it) }
         dim.root.visibility = View.VISIBLE
         beneath.forEach { it.view.visibility = View.INVISIBLE }
+        activity.window.attributes = activity.window.attributes.apply { screenBrightness = MIN_BRIGHTNESS }
         insetsController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         insetsController.hide(WindowInsetsCompat.Type.systemBars())
         ViewCompat.requestApplyInsets(dim.root)
@@ -147,7 +161,12 @@ class LowPowerDim internal constructor(
     private fun giveTheScreenBack(
         bars: Bars,
         beneath: List<Beneath>,
+        savedBrightness: Float,
     ) {
+        activity.window.attributes =
+            activity.window.attributes.apply {
+                screenBrightness = if (savedBrightness >= 0f) savedBrightness else -1f
+            }
         insetsController.systemBarsBehavior = bars.behaviour
         if (bars.areShown) insetsController.show(WindowInsetsCompat.Type.systemBars())
         beneath.forEach { it.view.visibility = it.visibility }
@@ -242,6 +261,7 @@ class LowPowerDim internal constructor(
         const val HINTS_SHOWN_MS = 10_000L
         const val HINT_FADE_MS = 300L
         const val COMPACT_HEIGHT_DP = 480
+        const val MIN_BRIGHTNESS = 0.01f
     }
 }
 

@@ -9,6 +9,7 @@ import android.os.Build
 import androidx.core.content.edit
 import com.tinkernorth.dish.R
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
+import com.tinkernorth.dish.di.UserPrefs
 import com.tinkernorth.dish.source.system.isTelevision
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -28,9 +29,10 @@ class DeviceNameStore
         ) {
         @Inject
         constructor(
+            @UserPrefs prefs: SharedPreferences,
             @ApplicationContext context: Context,
         ) : this(
-            prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
+            prefs = prefs,
             fallbackModel =
                 if (context.isTelevision()) {
                     context.getString(R.string.dish_this_tv)
@@ -60,7 +62,6 @@ class DeviceNameStore
         companion object {
             const val MAX_NAME_LENGTH = 64
             const val DEFAULT_FALLBACK = "Android"
-            private const val PREFS_NAME = "user_preferences"
             private const val KEY_DEVICE_NAME = "device_display_name"
         }
     }

@@ -3,22 +3,17 @@
 package com.tinkernorth.dish.runtime
 
 import android.content.Context
-import android.net.wifi.WifiManager
 import android.os.Build
-import android.os.PowerManager
 import androidx.lifecycle.LifecycleOwner
 import com.tinkernorth.dish.architecture.abstracts.AbstractController
 import com.tinkernorth.dish.composer.WakeState
 import com.tinkernorth.dish.composer.WakeStateComposer
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -28,13 +23,9 @@ class WakeStateController
     constructor(
         @ApplicationContext context: Context,
         private val composer: WakeStateComposer,
-        private val scope: CoroutineScope,
+        scope: CoroutineScope,
     ) : AbstractController<WakeState>(scope) {
-        private val powerManager =
-            context.getSystemService(Context.POWER_SERVICE) as PowerManager
-
-        private val wifiManager =
-            context.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        private val locks = RadioWakeLockHolder(context, scope, WAKE_LOCK_TAG, WIFI_LOCK_TAG)
 
         private val _streamingSlotCount = MutableStateFlow(0)
         val streamingSlotCount: StateFlow<Int> = _streamingSlotCount.asStateFlow()
@@ -51,9 +42,6 @@ class WakeStateController
         val shouldKeepScreenOn: StateFlow<Boolean> = _shouldKeepScreenOn.asStateFlow()
 
         private val lock = Any()
-        private var wakeLock: PowerManager.WakeLock? = null
-        private var wifiLocks: List<WifiManager.WifiLock> = emptyList()
-        private var renewal: Job? = null
         private var awake = false
         private var stopped = false
 
@@ -68,7 +56,7 @@ class WakeStateController
             synchronized(lock) {
                 stopped = true
                 awake = false
-                release()
+                locks.release()
             }
             cancelCollection()
             _streamingSlotCount.value = 0
@@ -86,44 +74,8 @@ class WakeStateController
                 _shouldKeepScreenOn.value = value.shouldKeepScreenOn
                 if (value.keepsAwake == awake) return
                 awake = value.keepsAwake
-                if (awake) acquire() else release()
+                if (awake) locks.acquire() else locks.release()
             }
-        }
-
-        // Call under [lock] only.
-        private fun acquire() {
-            if (wakeLock?.isHeld == true) return
-            wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG).apply(::holdRenewably)
-            // Keep the radio out of Wi-Fi power-save so input/rumble packets aren't delayed by PSM wakeups.
-            wifiLocks = wifiLockModes(Build.VERSION.SDK_INT).map(::heldWifiLock)
-            renewal = scope.launch { renewWhileAwake() }
-        }
-
-        // Not reference counted, so a later acquire replaces the timeout instead of stacking on it.
-        private fun holdRenewably(held: PowerManager.WakeLock) {
-            held.setReferenceCounted(false)
-            held.acquire(WAKE_LOCK_TIMEOUT_MS)
-        }
-
-        private fun heldWifiLock(mode: Int): WifiManager.WifiLock = wifiManager.createWifiLock(mode, WIFI_LOCK_TAG).apply { acquire() }
-
-        // The timeout is the OS's safety net should this process hang; while it is healthy the
-        // lock is renewed well inside it, so a long session has no cliff to fall off.
-        private suspend fun renewWhileAwake() {
-            while (true) {
-                delay(WAKE_LOCK_RENEW_MS)
-                synchronized(lock) { wakeLock?.acquire(WAKE_LOCK_TIMEOUT_MS) }
-            }
-        }
-
-        // Call under [lock] only.
-        private fun release() {
-            renewal?.cancel()
-            renewal = null
-            wakeLock?.let { if (it.isHeld) it.release() }
-            wakeLock = null
-            wifiLocks.forEach { if (it.isHeld) it.release() }
-            wifiLocks = emptyList()
         }
 
         private companion object {

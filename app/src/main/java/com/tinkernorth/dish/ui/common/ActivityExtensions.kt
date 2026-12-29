@@ -55,7 +55,7 @@ fun AppCompatActivity.attachGamepadHost(
     return GamepadActivityHost(this, rootView, play, gamepadRegistry, inputTiming, reachability, capabilities, isTelevision = isTv).also {
         it.install(notifications)
         if (!isTv) {
-            lowPowerDims.attach(this, it.lowPower)
+            lowPowerDims.attach(this, rootView, it.lowPowerChrome)
             if (micIndicator != null) MicChipController(this, rootView, micIndicator).install()
         }
     }

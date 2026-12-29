@@ -7,10 +7,8 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
-import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -49,8 +47,7 @@ class MoonlightSessionService : Service() {
     @Inject lateinit var processScope: CoroutineScope
 
     private var observerJob: Job? = null
-    private var wakeLock: PowerManager.WakeLock? = null
-    private var wifiLocks: List<WifiManager.WifiLock> = emptyList()
+    private var locks: RadioWakeLockHolder? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -146,23 +143,15 @@ class MoonlightSessionService : Service() {
         }
 
     // The foreground service exempts the process from the idle network restrictions
-    // that were killing the socket; the wake lock is what keeps the control pump and
-    // the media pings running once the screen is off.
+    // that were killing the socket; the renewable wake lock keeps the control pump and
+    // media pings alive past 6-hour marathon sessions once the screen is off.
     private fun acquireLocks() {
-        val power = getSystemService(Context.POWER_SERVICE) as PowerManager
-        wakeLock =
-            power
-                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG)
-                .apply { acquire(WAKE_LOCK_TIMEOUT_MS) }
-        val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-        wifiLocks = wifiLockModes(Build.VERSION.SDK_INT).map { mode -> wifi.createWifiLock(mode, WIFI_LOCK_TAG).apply { acquire() } }
+        locks = RadioWakeLockHolder(applicationContext, processScope, WAKE_LOCK_TAG, WIFI_LOCK_TAG).also(RadioWakeLockHolder::acquire)
     }
 
     private fun releaseLocks() {
-        wakeLock?.let { if (it.isHeld) it.release() }
-        wakeLock = null
-        wifiLocks.forEach { if (it.isHeld) it.release() }
-        wifiLocks = emptyList()
+        locks?.release()
+        locks = null
     }
 
     companion object {
@@ -171,9 +160,6 @@ class MoonlightSessionService : Service() {
         private const val TAG = "MoonlightSessionService"
         private const val WAKE_LOCK_TAG = "Dish::MoonlightSession"
         private const val WIFI_LOCK_TAG = "Dish::MoonlightWifi"
-
-        // OS safety-net release; the service lifetime is the actual session keep-alive.
-        private const val WAKE_LOCK_TIMEOUT_MS = 6L * 60L * 60L * 1000L
     }
 }
 

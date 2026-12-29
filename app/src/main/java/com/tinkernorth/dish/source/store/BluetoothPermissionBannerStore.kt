@@ -6,7 +6,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
-import dagger.hilt.android.qualifiers.ApplicationContext
+import com.tinkernorth.dish.di.USER_PREFERENCES_NAME
+import com.tinkernorth.dish.di.UserPrefs
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -14,12 +15,11 @@ import javax.inject.Singleton
 class BluetoothPermissionBannerStore
     @Inject
     constructor(
-        @ApplicationContext context: Context,
+        @UserPrefs private val prefs: SharedPreferences,
     ) : AbstractStateSource<Boolean>(
-            initialState = readBannerDismissed(context),
+            initialState = prefs.getBoolean(KEY_BANNER_DISMISSED, false),
         ) {
-        private val prefs: SharedPreferences =
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        internal constructor(context: Context) : this(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE))
 
         fun markDismissed() {
             prefs.edit { putBoolean(KEY_BANNER_DISMISSED, true) }
@@ -27,12 +27,7 @@ class BluetoothPermissionBannerStore
         }
 
         companion object {
-            const val PREFS_NAME = "user_preferences"
+            const val PREFS_NAME = USER_PREFERENCES_NAME
             const val KEY_BANNER_DISMISSED = "bt_permission_banner_dismissed"
         }
     }
-
-private fun readBannerDismissed(context: Context): Boolean =
-    context
-        .getSharedPreferences(BluetoothPermissionBannerStore.PREFS_NAME, Context.MODE_PRIVATE)
-        .getBoolean(BluetoothPermissionBannerStore.KEY_BANNER_DISMISSED, false)

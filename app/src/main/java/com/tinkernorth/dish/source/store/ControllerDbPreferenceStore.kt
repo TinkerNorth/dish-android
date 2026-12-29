@@ -8,7 +8,8 @@ import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
 import com.tinkernorth.dish.core.controllerdb.ControllerDbCheckResult
-import dagger.hilt.android.qualifiers.ApplicationContext
+import com.tinkernorth.dish.di.USER_PREFERENCES_NAME
+import com.tinkernorth.dish.di.UserPrefs
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -25,12 +26,11 @@ data class ControllerDbPreferences(
 class ControllerDbPreferenceStore
     @Inject
     constructor(
-        @ApplicationContext context: Context,
+        @UserPrefs private val prefs: SharedPreferences,
     ) : AbstractStateSource<ControllerDbPreferences>(
-            initialState = readControllerDbPreferences(context),
+            initialState = readControllerDbPreferences(prefs),
         ) {
-        private val prefs: SharedPreferences =
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        internal constructor(context: Context) : this(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE))
 
         fun setChecksEnabled(enabled: Boolean) {
             prefs.edit { putBoolean(KEY_CHECKS_ENABLED, enabled) }
@@ -57,7 +57,7 @@ class ControllerDbPreferenceStore
         }
 
         companion object {
-            const val PREFS_NAME = "user_preferences"
+            const val PREFS_NAME = USER_PREFERENCES_NAME
             const val KEY_CHECKS_ENABLED = "controller_db_checks_enabled"
             const val KEY_LAST_CHECK_MS = "controller_db_last_check_utc_ms"
             const val KEY_LAST_CHECK_RESULT = "controller_db_last_check_result"
@@ -66,8 +66,7 @@ class ControllerDbPreferenceStore
         }
     }
 
-private fun readControllerDbPreferences(context: Context): ControllerDbPreferences {
-    val prefs = context.getSharedPreferences(ControllerDbPreferenceStore.PREFS_NAME, Context.MODE_PRIVATE)
+private fun readControllerDbPreferences(prefs: SharedPreferences): ControllerDbPreferences {
     val resultName = prefs.getString(ControllerDbPreferenceStore.KEY_LAST_CHECK_RESULT, null)
     return ControllerDbPreferences(
         checksEnabled =

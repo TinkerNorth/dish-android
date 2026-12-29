@@ -314,13 +314,6 @@ class AudioTrackSpeakerSink
                 track.release()
             }
 
-            private class PlayoutTeardownThreadFactory : ThreadFactory {
-                override fun newThread(runnable: Runnable): Thread =
-                    Thread(runnable, "DishAudioTeardown").apply {
-                        isDaemon = true
-                    }
-            }
-
             private companion object {
                 const val STATE_CLOSING_BIT = Int.MIN_VALUE
                 const val STATE_ACTIVE_MASK = Int.MAX_VALUE

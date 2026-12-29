@@ -1059,4 +1059,7 @@
     <string name="conn_error_pairing_rate_limited_d">Trop de tentatives d\'appairage. Réessayez dans %1$s secondes.</string>
     <string name="overlay_back_again_to_leave">Appuyez à nouveau sur Retour pour quitter</string>
     <string name="settings_section_streaming">Diffusion</string>
+    <string name="app_playtime_hours_whole">%1$d h</string>
+    <string name="app_playtime_hours_decimal">%1$.1f h</string>
+    <string name="app_playtime_minutes">%1$d min</string>
 </resources>

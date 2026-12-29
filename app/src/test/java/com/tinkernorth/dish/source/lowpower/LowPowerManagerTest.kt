@@ -2,347 +2,247 @@
 
 package com.tinkernorth.dish.source.lowpower
 
-import android.os.Handler
-import android.os.Looper
-import android.view.View
-import android.view.Window
-import android.view.WindowManager
-import android.widget.LinearLayout
-import android.widget.TextView
-import io.mockk.clearMocks
-import io.mockk.every
-import io.mockk.mockk
-import io.mockk.mockkStatic
-import io.mockk.unmockkAll
-import io.mockk.verify
-import org.junit.After
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Before
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class LowPowerManagerTest {
-    private lateinit var window: Window
-    private lateinit var streamingHint: LinearLayout
-    private lateinit var lpm: LowPowerManager
+    private fun TestScope.manager(clock: () -> Long = { testScheduler.currentTime }): LowPowerManager =
+        LowPowerManager(backgroundScope, clock)
 
-    @Before
-    fun setUp() {
-        mockkStatic(Looper::class)
-        every { Looper.getMainLooper() } returns mockk(relaxed = true)
+    @Test
+    fun `state starts IDLE and transitions through 5 second countdown into ACTIVE`() =
+        runTest(StandardTestDispatcher()) {
+            val lpm = manager()
+            assertEquals(LowPowerManager.State.IDLE, lpm.state.value)
+            assertFalse(lpm.chrome.value.showStreamingHint)
 
-        val params = WindowManager.LayoutParams()
-        window =
-            mockk(relaxed = true) {
-                every { attributes } returns params
+            lpm.onLockStateChanged(active = true)
+            assertTrue(lpm.chrome.value.showStreamingHint)
+
+            advanceTimeBy(LowPowerManager.INACTIVITY_DELAY_MS - 1L)
+            runCurrent()
+            assertEquals(LowPowerManager.State.IDLE, lpm.state.value)
+
+            advanceTimeBy(1L)
+            runCurrent()
+            assertEquals(LowPowerManager.State.COUNTDOWN, lpm.state.value)
+            assertEquals(5, lpm.chrome.value.countdownSeconds)
+            assertFalse(lpm.chrome.value.showStreamingHint)
+
+            for (expected in 4 downTo 1) {
+                advanceTimeBy(LowPowerManager.MS_PER_SECOND)
+                runCurrent()
+                assertEquals(LowPowerManager.State.COUNTDOWN, lpm.state.value)
+                assertEquals(expected, lpm.chrome.value.countdownSeconds)
             }
-        val countdownBanner = mockk<LinearLayout>(relaxed = true)
-        val countdownSeconds = mockk<TextView>(relaxed = true)
-        streamingHint = mockk(relaxed = true)
 
-        lpm = LowPowerManager(window)
-        lpm.views =
-            LowPowerManager.Views(
-                llCountdownBanner = countdownBanner,
-                tvCountdownSeconds = countdownSeconds,
-                llStreamingHint = streamingHint,
-            )
-    }
-
-    @After
-    fun tearDown() {
-        unmockkAll()
-    }
-
-    // Drives the state through the source's own protected setter (AbstractStateSource.setState),
-    // which is what the manager's transitions call, rather than reaching into the flow.
-    private fun setStateDirect(state: LowPowerManager.State) {
-        val setter = LowPowerManager::class.java.superclass!!.getDeclaredMethod("setState", Any::class.java)
-        setter.isAccessible = true
-        setter.invoke(lpm, state)
-    }
-
-    @Test
-    fun `state flow starts at IDLE`() {
-        assertEquals(LowPowerManager.State.IDLE, lpm.state.value)
-    }
-
-    @Test
-    fun `state flow reflects ACTIVE when internal state advances`() {
-        setStateDirect(LowPowerManager.State.ACTIVE)
-
-        assertEquals(LowPowerManager.State.ACTIVE, lpm.state.value)
-    }
-
-    @Test
-    fun `state flow reflects COUNTDOWN when internal state advances`() {
-        setStateDirect(LowPowerManager.State.COUNTDOWN)
-
-        assertEquals(LowPowerManager.State.COUNTDOWN, lpm.state.value)
-    }
-
-    @Test
-    fun `state flow value reaches every enum entry`() {
-        for (target in LowPowerManager.State.entries) {
-            setStateDirect(target)
-            assertEquals("state.value must mirror set state for $target", target, lpm.state.value)
+            advanceTimeBy(LowPowerManager.MS_PER_SECOND)
+            runCurrent()
+            assertEquals(LowPowerManager.State.ACTIVE, lpm.state.value)
+            assertEquals(0, lpm.chrome.value.countdownSeconds)
+            assertFalse(lpm.chrome.value.showStreamingHint)
         }
-    }
-
-    private fun setPrivateField(
-        name: String,
-        value: Any,
-    ) {
-        val field = LowPowerManager::class.java.getDeclaredField(name)
-        field.isAccessible = true
-        field.set(lpm, value)
-    }
 
     @Test
-    fun `dismissing the dim re-arms the inactivity timer`() {
-        val inactivityHandler = mockk<Handler>(relaxed = true)
-        setPrivateField("inactivityHandler", inactivityHandler)
+    fun `waking from ACTIVE or COUNTDOWN returns to IDLE and re-arms the inactivity timer`() =
+        runTest(StandardTestDispatcher()) {
+            val lpm = manager()
+            lpm.onLockStateChanged(active = true)
 
-        setStateDirect(LowPowerManager.State.ACTIVE)
+            // Reach COUNTDOWN, wake up, verify timer re-armed for full inactivity window.
+            advanceTimeBy(LowPowerManager.INACTIVITY_DELAY_MS)
+            runCurrent()
+            assertEquals(LowPowerManager.State.COUNTDOWN, lpm.state.value)
 
-        lpm.onUserInteraction()
+            lpm.onUserInteraction()
+            assertEquals(LowPowerManager.State.IDLE, lpm.state.value)
+            assertTrue(lpm.chrome.value.showStreamingHint)
 
-        assertEquals(LowPowerManager.State.IDLE, lpm.state.value)
-        verify { inactivityHandler.postDelayed(any(), 15_000L) }
-    }
+            advanceTimeBy(LowPowerManager.INACTIVITY_DELAY_MS - 1L)
+            runCurrent()
+            assertEquals(LowPowerManager.State.IDLE, lpm.state.value)
 
-    @Test
-    fun `dismissing the countdown still re-arms the inactivity timer`() {
-        val inactivityHandler = mockk<Handler>(relaxed = true)
-        setPrivateField("inactivityHandler", inactivityHandler)
+            // Reach ACTIVE, wake up, verify timer re-armed again.
+            advanceTimeBy(1L + LowPowerManager.COUNTDOWN_SECONDS * LowPowerManager.MS_PER_SECOND)
+            runCurrent()
+            assertEquals(LowPowerManager.State.ACTIVE, lpm.state.value)
 
-        setStateDirect(LowPowerManager.State.COUNTDOWN)
+            lpm.onUserInteraction()
+            assertEquals(LowPowerManager.State.IDLE, lpm.state.value)
+            assertTrue(lpm.chrome.value.showStreamingHint)
 
-        lpm.onUserInteraction()
-
-        assertEquals(LowPowerManager.State.IDLE, lpm.state.value)
-        verify { inactivityHandler.postDelayed(any(), 15_000L) }
-    }
-
-    @Test
-    fun `streaming hint shows when wake state goes active while idle`() {
-        val inactivityHandler = mockk<Handler>(relaxed = true)
-        setPrivateField("inactivityHandler", inactivityHandler)
-
-        lpm.onLockStateChanged(active = true)
-
-        verify { streamingHint.visibility = View.VISIBLE }
-    }
+            advanceTimeBy(LowPowerManager.INACTIVITY_DELAY_MS)
+            runCurrent()
+            assertEquals(LowPowerManager.State.COUNTDOWN, lpm.state.value)
+        }
 
     @Test
-    fun `streaming hint hides when wake state clears`() {
-        val inactivityHandler = mockk<Handler>(relaxed = true)
-        setPrivateField("inactivityHandler", inactivityHandler)
-        lpm.onLockStateChanged(active = true)
+    fun `screen hold without streaming arms the dim while keeping the streaming hint hidden`() =
+        runTest(StandardTestDispatcher()) {
+            val lpm = manager()
+            lpm.onLockStateChanged(active = true, streaming = false)
 
-        lpm.onLockStateChanged(active = false)
-
-        val captured = mutableListOf<Int>()
-        verify(atLeast = 1) { streamingHint.visibility = capture(captured) }
-        assertEquals(View.GONE, captured.last())
-    }
-
-    @Test
-    fun `streaming hint stays hidden while countdown banner is showing`() {
-        val inactivityHandler = mockk<Handler>(relaxed = true)
-        setPrivateField("inactivityHandler", inactivityHandler)
-        setStateDirect(LowPowerManager.State.COUNTDOWN)
-
-        lpm.onLockStateChanged(active = true)
-
-        verify { streamingHint.visibility = View.GONE }
-    }
+            assertFalse(lpm.chrome.value.showStreamingHint)
+            advanceTimeBy(LowPowerManager.INACTIVITY_DELAY_MS)
+            runCurrent()
+            assertEquals(LowPowerManager.State.COUNTDOWN, lpm.state.value)
+        }
 
     @Test
-    fun `streaming hint reappears after user wakes from dim while still streaming`() {
-        val inactivityHandler = mockk<Handler>(relaxed = true)
-        setPrivateField("inactivityHandler", inactivityHandler)
-        lpm.onLockStateChanged(active = true)
-        setStateDirect(LowPowerManager.State.ACTIVE)
+    fun `suppressStreamingHint hides the streaming pill even while streaming`() =
+        runTest(StandardTestDispatcher()) {
+            val lpm = manager()
+            lpm.onLockStateChanged(active = true, streaming = true)
+            assertTrue(lpm.chrome.value.showStreamingHint)
 
-        lpm.onUserInteraction()
-
-        val captured = mutableListOf<Int>()
-        verify(atLeast = 1) { streamingHint.visibility = capture(captured) }
-        assertEquals(View.VISIBLE, captured.last())
-    }
+            lpm.suppressStreamingHint()
+            assertFalse(lpm.chrome.value.showStreamingHint)
+        }
 
     @Test
-    fun `a screen hold without streaming arms the dim but keeps the streaming hint hidden`() {
-        val inactivityHandler = mockk<Handler>(relaxed = true)
-        setPrivateField("inactivityHandler", inactivityHandler)
+    fun `dimNow enters ACTIVE immediately only when streaming`() =
+        runTest(StandardTestDispatcher()) {
+            val lpm = manager()
+            lpm.dimNow()
+            assertEquals(LowPowerManager.State.IDLE, lpm.state.value)
 
-        lpm.onLockStateChanged(active = true, streaming = false)
-
-        verify { inactivityHandler.postDelayed(any(), 15_000L) }
-        verify { streamingHint.visibility = View.GONE }
-        verify(exactly = 0) { streamingHint.visibility = View.VISIBLE }
-    }
-
-    @Test
-    fun `a lock while already counting down does not restart the timer`() {
-        val inactivityHandler = mockk<Handler>(relaxed = true)
-        setPrivateField("inactivityHandler", inactivityHandler)
-        setStateDirect(LowPowerManager.State.COUNTDOWN)
-
-        lpm.onLockStateChanged(active = true)
-
-        verify(exactly = 0) { inactivityHandler.postDelayed(any(), any()) }
-        assertEquals(LowPowerManager.State.COUNTDOWN, lpm.state.value)
-    }
+            lpm.onLockStateChanged(active = true, streaming = true)
+            lpm.dimNow()
+            assertEquals(LowPowerManager.State.ACTIVE, lpm.state.value)
+            assertFalse(lpm.chrome.value.showStreamingHint)
+        }
 
     @Test
-    fun `a lock while already dimmed does not re-arm or reset`() {
-        val inactivityHandler = mockk<Handler>(relaxed = true)
-        setPrivateField("inactivityHandler", inactivityHandler)
-        setStateDirect(LowPowerManager.State.ACTIVE)
+    fun `repeated lock updates while counting down or active do not reset phase`() =
+        runTest(StandardTestDispatcher()) {
+            val lpm = manager()
+            lpm.onLockStateChanged(active = true)
+            advanceTimeBy(LowPowerManager.INACTIVITY_DELAY_MS)
+            runCurrent()
+            assertEquals(LowPowerManager.State.COUNTDOWN, lpm.state.value)
 
-        lpm.onLockStateChanged(active = true)
+            lpm.onLockStateChanged(active = true)
+            assertEquals(LowPowerManager.State.COUNTDOWN, lpm.state.value)
+            assertFalse(lpm.chrome.value.showStreamingHint)
 
-        verify(exactly = 0) { inactivityHandler.postDelayed(any(), any()) }
-        assertEquals(LowPowerManager.State.ACTIVE, lpm.state.value)
-    }
+            advanceTimeBy(LowPowerManager.COUNTDOWN_SECONDS * LowPowerManager.MS_PER_SECOND)
+            runCurrent()
+            assertEquals(LowPowerManager.State.ACTIVE, lpm.state.value)
+
+            lpm.onLockStateChanged(active = true)
+            assertEquals(LowPowerManager.State.ACTIVE, lpm.state.value)
+        }
 
     @Test
-    fun `losing the lock cancels from any state`() {
-        val inactivityHandler = mockk<Handler>(relaxed = true)
-        setPrivateField("inactivityHandler", inactivityHandler)
-        for (state in LowPowerManager.State.entries) {
-            setStateDirect(state)
-
+    fun `losing the lock cancels timer and returns to IDLE from every phase`() =
+        runTest(StandardTestDispatcher()) {
+            val lpm = manager()
+            lpm.onLockStateChanged(active = true)
             lpm.onLockStateChanged(active = false)
+            assertEquals(LowPowerManager.State.IDLE, lpm.state.value)
+            assertFalse(lpm.chrome.value.showStreamingHint)
 
-            assertEquals("from $state", LowPowerManager.State.IDLE, lpm.state.value)
-        }
-        verify(atLeast = 3) { inactivityHandler.removeCallbacks(any()) }
-    }
+            lpm.onLockStateChanged(active = true)
+            advanceTimeBy(LowPowerManager.INACTIVITY_DELAY_MS)
+            runCurrent()
+            assertEquals(LowPowerManager.State.COUNTDOWN, lpm.state.value)
+            lpm.onLockStateChanged(active = false)
+            assertEquals(LowPowerManager.State.IDLE, lpm.state.value)
 
-    // ── the countdown tick: it counts the second in progress, floor(ms / 1000) + 1 ──
+            lpm.onLockStateChanged(active = true)
+            lpm.dimNow()
+            assertEquals(LowPowerManager.State.ACTIVE, lpm.state.value)
+            lpm.onLockStateChanged(active = false)
+            assertEquals(LowPowerManager.State.IDLE, lpm.state.value)
 
-    @Test
-    fun `the last moment of the countdown reads one`() {
-        assertEquals(1L, countdownSecondsShown(millisUntilFinished = 0L))
-        assertEquals(1L, countdownSecondsShown(millisUntilFinished = 999L))
-    }
-
-    @Test
-    fun `a tick just short of a whole second reads that second`() {
-        assertEquals(3L, countdownSecondsShown(millisUntilFinished = 2_999L))
-        assertEquals(5L, countdownSecondsShown(millisUntilFinished = 4_999L))
-    }
-
-    @Test
-    fun `a tick on an exact whole second reads the next one up`() {
-        assertEquals(2L, countdownSecondsShown(millisUntilFinished = 1_000L))
-        assertEquals(4L, countdownSecondsShown(millisUntilFinished = 3_000L))
-    }
-
-    @Test
-    fun `a tick between whole seconds reads the second in progress`() {
-        assertEquals(4L, countdownSecondsShown(millisUntilFinished = 3_500L))
-    }
-
-    // ── D-82 Pillar 3: 500 ms IDLE debounce prevents looper thrash on scroll ACTION_MOVE ──
-
-    private fun managerWithClock(
-        clock: () -> Long,
-        inactivityHandler: Handler,
-    ): LowPowerManager =
-        LowPowerManager(window, clock).also { instance ->
-            LowPowerManager::class.java.getDeclaredField("inactivityHandler").apply {
-                isAccessible = true
-                set(instance, inactivityHandler)
-            }
+            advanceTimeBy(LowPowerManager.INACTIVITY_DELAY_MS * 2)
+            runCurrent()
+            assertEquals(LowPowerManager.State.IDLE, lpm.state.value)
         }
 
-    private fun setInstanceState(
-        instance: LowPowerManager,
-        state: LowPowerManager.State,
-    ) {
-        LowPowerManager::class.java.superclass!!.getDeclaredMethod("setState", Any::class.java).apply {
-            isAccessible = true
-            invoke(instance, state)
+    @Test
+    fun `null inactivity delay disables automatic dimming`() =
+        runTest(StandardTestDispatcher()) {
+            val lpm = manager()
+            lpm.onLockStateChanged(active = true)
+            lpm.setInactivityDelayMs(null)
+
+            advanceTimeBy(LowPowerManager.INACTIVITY_DELAY_MS * 3)
+            runCurrent()
+            assertEquals(LowPowerManager.State.IDLE, lpm.state.value)
         }
-    }
 
     @Test
-    fun `rapid user interaction while IDLE is debounced within 500 ms window`() {
-        var nowMs = 1_000L
-        val inactivityHandler = mockk<Handler>(relaxed = true)
-        val debounced = managerWithClock({ nowMs }, inactivityHandler)
-        debounced.onLockStateChanged(active = true)
-        clearMocks(inactivityHandler, answers = false)
+    fun `rapid user interaction while IDLE is debounced within 500 ms and re-arms after 500 ms`() =
+        runTest(StandardTestDispatcher()) {
+            var nowMs = 1_000L
+            val lpm = manager { nowMs }
+            lpm.onLockStateChanged(active = true)
 
-        debounced.onUserInteraction()
-        nowMs = 1_100L
-        debounced.onUserInteraction()
-        nowMs = 1_499L
-        debounced.onUserInteraction()
+            // First interaction at t=1000 re-arms timer.
+            advanceTimeBy(5_000L)
+            runCurrent()
+            lpm.onUserInteraction()
 
-        verify(exactly = 1) { inactivityHandler.postDelayed(any(), 15_000L) }
-    }
+            // Interactions at +100ms and +499ms are debounced (do NOT push the deadline further).
+            advanceTimeBy(100L)
+            nowMs = 1_100L
+            lpm.onUserInteraction()
+            advanceTimeBy(399L)
+            nowMs = 1_499L
+            lpm.onUserInteraction()
 
-    @Test
-    fun `user interaction after 500 ms window re-arms timer once per window`() {
-        var nowMs = 1_000L
-        val inactivityHandler = mockk<Handler>(relaxed = true)
-        val debounced = managerWithClock({ nowMs }, inactivityHandler)
-        debounced.onLockStateChanged(active = true)
-        clearMocks(inactivityHandler, answers = false)
+            // 15_000ms after the first interaction (14_501ms from now), countdown MUST start.
+            advanceTimeBy(LowPowerManager.INACTIVITY_DELAY_MS - 499L)
+            runCurrent()
+            assertEquals(LowPowerManager.State.COUNTDOWN, lpm.state.value)
 
-        debounced.onUserInteraction()
-        nowMs = 1_500L
-        debounced.onUserInteraction()
+            // Wake and verify interaction after >= 500 ms window DOES push the deadline forward.
+            lpm.onUserInteraction()
+            assertEquals(LowPowerManager.State.IDLE, lpm.state.value)
+            nowMs = 2_000L
+            lpm.onUserInteraction()
+            advanceTimeBy(500L)
+            nowMs = 2_500L
+            lpm.onUserInteraction()
 
-        verify(exactly = 2) { inactivityHandler.postDelayed(any(), 15_000L) }
-    }
-
-    @Test
-    fun `waking from ACTIVE bypasses the 500 ms IDLE debounce immediately`() {
-        var nowMs = 1_000L
-        val inactivityHandler = mockk<Handler>(relaxed = true)
-        val debounced = managerWithClock({ nowMs }, inactivityHandler)
-        debounced.onLockStateChanged(active = true)
-        debounced.onUserInteraction()
-        setInstanceState(debounced, LowPowerManager.State.ACTIVE)
-        clearMocks(inactivityHandler, answers = false)
-
-        nowMs = 1_050L
-        debounced.onUserInteraction()
-
-        assertEquals(LowPowerManager.State.IDLE, debounced.state.value)
-        verify(exactly = 1) { inactivityHandler.postDelayed(any(), 15_000L) }
-    }
+            advanceTimeBy(LowPowerManager.INACTIVITY_DELAY_MS - 1L)
+            runCurrent()
+            assertEquals(LowPowerManager.State.IDLE, lpm.state.value)
+            advanceTimeBy(1L)
+            runCurrent()
+            assertEquals(LowPowerManager.State.COUNTDOWN, lpm.state.value)
+        }
 
     @Test
-    fun `waking from COUNTDOWN bypasses the 500 ms IDLE debounce immediately`() {
-        var nowMs = 1_000L
-        val inactivityHandler = mockk<Handler>(relaxed = true)
-        val debounced = managerWithClock({ nowMs }, inactivityHandler)
-        debounced.onLockStateChanged(active = true)
-        debounced.onUserInteraction()
-        setInstanceState(debounced, LowPowerManager.State.COUNTDOWN)
-        clearMocks(inactivityHandler, answers = false)
+    fun `waking from ACTIVE or COUNTDOWN bypasses the 500 ms IDLE debounce immediately`() =
+        runTest(StandardTestDispatcher()) {
+            var nowMs = 1_000L
+            val lpm = manager { nowMs }
+            lpm.onLockStateChanged(active = true)
+            lpm.onUserInteraction()
+            lpm.dimNow()
+            assertEquals(LowPowerManager.State.ACTIVE, lpm.state.value)
 
-        nowMs = 1_050L
-        debounced.onUserInteraction()
+            nowMs = 1_050L
+            lpm.onUserInteraction()
+            assertEquals(LowPowerManager.State.IDLE, lpm.state.value)
 
-        assertEquals(LowPowerManager.State.IDLE, debounced.state.value)
-        verify(exactly = 1) { inactivityHandler.postDelayed(any(), 15_000L) }
-    }
+            advanceTimeBy(LowPowerManager.INACTIVITY_DELAY_MS)
+            runCurrent()
+            assertEquals(LowPowerManager.State.COUNTDOWN, lpm.state.value)
 
-    @Test
-    fun `starting countdown without attached views keeps state IDLE`() {
-        lpm.views = null
-        val startCountdown = LowPowerManager::class.java.getDeclaredMethod("startCountdown")
-        startCountdown.isAccessible = true
-
-        startCountdown.invoke(lpm)
-
-        assertEquals(LowPowerManager.State.IDLE, lpm.state.value)
-    }
+            nowMs = 1_080L
+            lpm.onUserInteraction()
+            assertEquals(LowPowerManager.State.IDLE, lpm.state.value)
+        }
 }

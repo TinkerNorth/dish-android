@@ -10,7 +10,8 @@ import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
 import com.tinkernorth.dish.core.model.PlayTelemetryHudMode
 import com.tinkernorth.dish.core.model.nextPlayTelemetryHudMode
 import com.tinkernorth.dish.core.model.playTelemetryHudModeOf
-import dagger.hilt.android.qualifiers.ApplicationContext
+import com.tinkernorth.dish.di.USER_PREFERENCES_NAME
+import com.tinkernorth.dish.di.UserPrefs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,14 +27,13 @@ import javax.inject.Singleton
 class PlayTelemetryPreferenceStore
     @Inject
     constructor(
-        @ApplicationContext context: Context,
+        @UserPrefs private val prefs: SharedPreferences,
     ) : AbstractStateSource<Boolean>(
-            initialState = readInitialTelemetryMode(context) != PlayTelemetryHudMode.OFF,
+            initialState = readInitialTelemetryMode(prefs) != PlayTelemetryHudMode.OFF,
         ) {
-        private val prefs: SharedPreferences =
-            context.getSharedPreferences(ThemePreferenceStore.PREFS_NAME, Context.MODE_PRIVATE)
+        internal constructor(context: Context) : this(context.getSharedPreferences(USER_PREFERENCES_NAME, Context.MODE_PRIVATE))
 
-        private val mutableMode = MutableStateFlow(readInitialTelemetryMode(context))
+        private val mutableMode = MutableStateFlow(readInitialTelemetryMode(prefs))
         val hudMode: StateFlow<PlayTelemetryHudMode> = mutableMode.asStateFlow()
 
         val mode: PlayTelemetryHudMode get() = mutableMode.value
@@ -69,8 +69,7 @@ class PlayTelemetryPreferenceStore
         }
     }
 
-private fun readInitialTelemetryMode(context: Context): PlayTelemetryHudMode {
-    val prefs = context.getSharedPreferences(ThemePreferenceStore.PREFS_NAME, Context.MODE_PRIVATE)
+private fun readInitialTelemetryMode(prefs: SharedPreferences): PlayTelemetryHudMode {
     val saved = prefs.getString(PlayTelemetryPreferenceStore.KEY_PLAY_TELEMETRY_HUD_MODE, null)
     if (saved != null) return playTelemetryHudModeOf(saved)
     return if (prefs.getBoolean(PlayTelemetryPreferenceStore.KEY_PLAY_TELEMETRY_HUD_ENABLED, false)) {

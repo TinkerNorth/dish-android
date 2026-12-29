@@ -1060,4 +1060,7 @@
     <string name="conn_error_pairing_rate_limited_d">Demasiados intentos de emparejamiento. Inténtalo de nuevo en %1$s segundos.</string>
     <string name="overlay_back_again_to_leave">Pulsa Atrás otra vez para salir</string>
     <string name="settings_section_streaming">Transmisión</string>
+    <string name="app_playtime_hours_whole">%1$d h</string>
+    <string name="app_playtime_hours_decimal">%1$.1f h</string>
+    <string name="app_playtime_minutes">%1$d min</string>
 </resources>

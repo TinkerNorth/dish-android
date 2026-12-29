@@ -7,7 +7,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
-import dagger.hilt.android.qualifiers.ApplicationContext
+import com.tinkernorth.dish.di.USER_PREFERENCES_NAME
+import com.tinkernorth.dish.di.UserPrefs
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -25,15 +26,14 @@ class LightBarEnabledStore
     ) : AbstractStateSource<Map<String, Boolean>>(initialState = initial) {
         @Inject
         constructor(
-            @ApplicationContext context: Context,
+            @UserPrefs prefs: SharedPreferences?,
         ) : this(
-            prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
-            initial = readSlotFlags(context, PREFIX),
+            prefs = prefs,
+            initial = readSlotFlags(prefs, PREFIX),
         )
 
-        internal constructor(prefs: SharedPreferences?) : this(
-            prefs = prefs,
-            initial = emptyMap(),
+        internal constructor(context: Context) : this(
+            prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
         )
 
         @Volatile
@@ -72,7 +72,7 @@ class LightBarEnabledStore
 
         companion object {
             const val DEFAULT_ENABLED: Boolean = true
-            private const val PREFS_NAME = "user_preferences"
+            private const val PREFS_NAME = USER_PREFERENCES_NAME
             private const val PREFIX = "lightbar_enabled:"
         }
     }

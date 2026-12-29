@@ -1040,4 +1040,7 @@
     <string name="conn_error_pairing_rate_limited_d">Zu viele Kopplungsversuche. Versuche es in %1$s Sekunden erneut.</string>
     <string name="overlay_back_again_to_leave">Zum Verlassen erneut Zurück drücken</string>
     <string name="settings_section_streaming">Streaming</string>
+    <string name="app_playtime_hours_whole">%1$d h</string>
+    <string name="app_playtime_hours_decimal">%1$.1f h</string>
+    <string name="app_playtime_minutes">%1$d min</string>
 </resources>

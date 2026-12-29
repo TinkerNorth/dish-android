@@ -3,6 +3,9 @@
 
 package com.tinkernorth.dish.ui.screens
 
+import android.content.Context
+import android.text.format.Formatter
+import com.tinkernorth.dish.R
 import com.tinkernorth.dish.core.model.PerGameSettingsKey
 import com.tinkernorth.dish.core.model.ScreenApp
 import com.tinkernorth.dish.core.model.ScreenAppKind
@@ -13,6 +16,10 @@ import com.tinkernorth.dish.core.net.moonlight.MoonlightEvent
 import com.tinkernorth.dish.core.net.moonlight.MoonlightLaunchOptions
 import com.tinkernorth.dish.core.net.moonlight.decodeMoonlightEvent
 import com.tinkernorth.dish.core.net.moonlight.resume
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -99,15 +106,30 @@ class AppLibrarySortingAndFilterTest {
     }
 
     @Test
-    fun `install size, playtime, and deterministic monogram helpers format cleanly`() {
-        assertEquals("70.0 GB", formatInstallSizeBytes(75_161_927_680L))
-        assertEquals("512 MB", formatInstallSizeBytes(512L * 1024L * 1024L))
-        assertEquals("45 min", formatPlaytimeCompact(45))
-        assertEquals("5.3 h", formatPlaytimeCompact(320))
-        assertEquals("40 h", formatPlaytimeCompact(2400))
-        assertEquals("AW", deterministicMonogramFor("Alan Wake 2"))
-        assertEquals("C2", deterministicMonogramFor("Cyberpunk 2077"))
-        assertEquals("HA", deterministicMonogramFor("Hades"))
+    fun `install size and playtime formatters delegate to localized Android Formatter and string resources`() {
+        val context =
+            mockk<Context> {
+                every { getString(R.string.app_playtime_minutes, 45) } returns "45 min"
+                every { getString(R.string.app_playtime_hours_decimal, any<Double>()) } answers {
+                    val hours = secondArg<Array<Any>>()[0] as Double
+                    String.format(java.util.Locale.US, "%.1f h", hours)
+                }
+                every { getString(R.string.app_playtime_hours_whole, 40) } returns "40 h"
+            }
+        mockkStatic(Formatter::class)
+        try {
+            every { Formatter.formatShortFileSize(context, 75_161_927_680L) } returns "75.2 GB"
+            every { Formatter.formatShortFileSize(context, 512L * 1024L * 1024L) } returns "537 MB"
+            assertEquals("", formatInstallSizeBytes(context, 0L))
+            assertEquals("75.2 GB", formatInstallSizeBytes(context, 75_161_927_680L))
+            assertEquals("537 MB", formatInstallSizeBytes(context, 512L * 1024L * 1024L))
+        } finally {
+            unmockkStatic(Formatter::class)
+        }
+        assertEquals("", formatPlaytimeCompact(context, 0))
+        assertEquals("45 min", formatPlaytimeCompact(context, 45))
+        assertEquals("5.3 h", formatPlaytimeCompact(context, 320))
+        assertEquals("40 h", formatPlaytimeCompact(context, 2400))
     }
 
     @Test

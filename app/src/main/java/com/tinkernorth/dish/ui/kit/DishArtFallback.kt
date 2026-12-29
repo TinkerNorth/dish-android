@@ -65,7 +65,7 @@ fun fallbackPaletteIndex(appId: String): Int = (fnv1a64AppId(appId) and FALLBACK
 
 /**
  * Grapheme-safe 1-2 character monogram for art-less titles (`"The Witcher 3"` -> `"W3"`,
- * `"NieR:Automata"` -> `"NA"`).
+ * `"Half-Life 2"` -> `"H2"`, `"Cyberpunk"` -> `"CY"`).
  */
 fun fallbackMonogramFor(title: String): String {
     val words =
@@ -228,5 +228,5 @@ fun BoxScope.DishAspectFramedArt(
     Box(modifier = Modifier.matchParentSize().background(gradient))
 }
 
-private val MONOGRAM_SPLIT_REGEX = Regex("""[\s:_\-/]+""")
+private val MONOGRAM_SPLIT_REGEX = Regex("""\s+""")
 private val IGNORED_ARTICLES = setOf("the", "a", "an")

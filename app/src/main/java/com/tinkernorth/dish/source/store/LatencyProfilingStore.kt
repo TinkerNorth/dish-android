@@ -6,7 +6,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
-import dagger.hilt.android.qualifiers.ApplicationContext
+import com.tinkernorth.dish.di.USER_PREFERENCES_NAME
+import com.tinkernorth.dish.di.UserPrefs
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -18,12 +19,11 @@ import javax.inject.Singleton
 class LatencyProfilingStore
     @Inject
     constructor(
-        @ApplicationContext context: Context,
+        @UserPrefs private val prefs: SharedPreferences,
     ) : AbstractStateSource<Boolean>(
-            initialState = readLatencyProfilingEnabled(context),
+            initialState = prefs.getBoolean(KEY, DEFAULT_ENABLED),
         ) {
-        private val prefs: SharedPreferences =
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        internal constructor(context: Context) : this(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE))
 
         fun setEnabled(enabled: Boolean) {
             prefs.edit { putBoolean(KEY, enabled) }
@@ -31,13 +31,8 @@ class LatencyProfilingStore
         }
 
         companion object {
-            const val PREFS_NAME = "user_preferences"
+            const val PREFS_NAME = USER_PREFERENCES_NAME
             const val KEY = "latency_profiling_enabled"
             const val DEFAULT_ENABLED = false
         }
     }
-
-private fun readLatencyProfilingEnabled(context: Context): Boolean {
-    val prefs = context.getSharedPreferences(LatencyProfilingStore.PREFS_NAME, Context.MODE_PRIVATE)
-    return prefs.getBoolean(LatencyProfilingStore.KEY, LatencyProfilingStore.DEFAULT_ENABLED)
-}

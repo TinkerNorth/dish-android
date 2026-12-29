@@ -6,7 +6,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.tinkernorth.dish.architecture.abstracts.AbstractStateSource
-import dagger.hilt.android.qualifiers.ApplicationContext
+import com.tinkernorth.dish.di.USER_PREFERENCES_NAME
+import com.tinkernorth.dish.di.UserPrefs
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -18,12 +19,11 @@ data class OnboardingState(
 class OnboardingPreferenceStore
     @Inject
     constructor(
-        @ApplicationContext context: Context,
+        @UserPrefs private val prefs: SharedPreferences,
     ) : AbstractStateSource<OnboardingState>(
-            initialState = readOnboardingState(context),
+            initialState = OnboardingState(welcomeCompleted = prefs.getBoolean(KEY_WELCOME_COMPLETED, false)),
         ) {
-        private val prefs: SharedPreferences =
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        internal constructor(context: Context) : this(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE))
 
         fun markWelcomeCompleted() {
             prefs.edit { putBoolean(KEY_WELCOME_COMPLETED, true) }
@@ -36,15 +36,7 @@ class OnboardingPreferenceStore
         }
 
         companion object {
-            const val PREFS_NAME = "user_preferences"
+            const val PREFS_NAME = USER_PREFERENCES_NAME
             const val KEY_WELCOME_COMPLETED = "onboarding_welcome_completed"
         }
     }
-
-private fun readOnboardingState(context: Context): OnboardingState =
-    OnboardingState(
-        welcomeCompleted =
-            context
-                .getSharedPreferences(OnboardingPreferenceStore.PREFS_NAME, Context.MODE_PRIVATE)
-                .getBoolean(OnboardingPreferenceStore.KEY_WELCOME_COMPLETED, false),
-    )

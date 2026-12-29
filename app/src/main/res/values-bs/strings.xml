@@ -1057,4 +1057,7 @@
     <string name="conn_error_pairing_rate_limited_d">Previše pokušaja uparivanja. Pokušajte ponovo za %1$s sekundi.</string>
     <string name="overlay_back_again_to_leave">Pritisnite Nazad ponovo za izlaz</string>
     <string name="settings_section_streaming">Prijenos</string>
+    <string name="app_playtime_hours_whole">%1$d h</string>
+    <string name="app_playtime_hours_decimal">%1$.1f h</string>
+    <string name="app_playtime_minutes">%1$d min</string>
 </resources>
