@@ -259,27 +259,31 @@ class PlaySurfaceIntegrationTest : DirectPadDeviceTest() {
         playActivity: PlaySurfaceActivity,
         optionRes: Int,
     ) {
-        if (!hasUiText(context.getString(optionRes))) {
-            instrumentation.runOnMainSync { summonOverlayOnMain(playActivity) }
-            instrumentation.waitForIdleSync()
-            if (playActivity.findViewById<View>(R.id.playCommandOverlay).visibility == View.VISIBLE) {
-                instrumentation.runOnMainSync { openControlsMenuOnMain(playActivity) }
+        val optionLabel = context.getString(optionRes)
+        val handleLabel = context.getString(R.string.play_overlay_summon_handle)
+        if (!hasUiText(optionLabel)) {
+            if (!tryClickLabel(handleLabel)) {
+                instrumentation.runOnMainSync { summonAndOpenControlsOnMain(playActivity) }
+                instrumentation.waitForIdleSync()
             }
         }
-        clickUiLabel(context.getString(optionRes))
+        clickUiLabel(optionLabel)
+        // Selecting a mode collapses PlayQuickPillDock asynchronously on the next Compose frame;
+        // wait for the collapsed handle so the next switch never races an in-flight collapse.
+        assertTrue(
+            "controls pill should collapse after selecting '$optionLabel' (visible=${dumpVisibleText(context.packageName)})",
+            await { hasUiText(handleLabel) },
+        )
     }
 
-    private fun summonOverlayOnMain(playActivity: PlaySurfaceActivity) {
-        val handle = playActivity.findViewById<View>(R.id.playSummonHandle)
-        if (handle.visibility == View.VISIBLE) {
-            handle.performClick()
-        } else {
+    private fun summonAndOpenControlsOnMain(playActivity: PlaySurfaceActivity) {
+        val overlay = playActivity.findViewById<View>(R.id.playCommandOverlay)
+        if (overlay.visibility != View.VISIBLE) {
             playActivity.findViewById<View>(R.id.pictureFrame).performClick()
         }
-    }
-
-    private fun openControlsMenuOnMain(playActivity: PlaySurfaceActivity) {
-        playActivity.findViewById<View>(R.id.btnPlayActionControls).performClick()
+        if (overlay.visibility == View.VISIBLE) {
+            playActivity.findViewById<View>(R.id.btnPlayActionControls).performClick()
+        }
     }
 
     private fun assertLayerVisibility(
